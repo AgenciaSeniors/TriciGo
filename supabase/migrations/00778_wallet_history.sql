@@ -12,10 +12,14 @@
 --    personal wallets (customer_cash, tricicoin, and the historical driver_cash and driver_quota).
 --    Starts from the caller's entries on that wallet, sums them per transaction (bigint), drops
 --    zero nets before the limit, filters by an allowlisted group, pages by the strict tuple
---    (created_at, id) descending and returns one extra row so the client knows there is a next
---    page. Returns no user or peer account ids, names, balances, actor, idempotency key, metadata
---    or description, even for the creator. A ride id or payment intent id only when the caller
---    created the transaction (as 00729). A gift note only for a participant of that gift.
+--    (created_at, id) descending and returns at most p_limit rows (1 to 1000, the PostgREST
+--    response cap max_rows), each with has_more = whether more rows follow, so a full page of
+--    1000 still has a next page. Returns no user or peer account ids, names, balances, actor,
+--    idempotency key, metadata or description, even for the creator. A ride id only when the
+--    caller created the ride transaction (as 00729); a payment intent id only for a recharge the
+--    caller created (never its refund, which carries the same id). A reference category from an
+--    allowlist ('other' otherwise; 'wallet_account' is the FX revaluation, 00458). A gift note
+--    only for a participant of that gift.
 --    A wallet that is missing, someone else's, or not personal (driver_hold, corporate, platform)
 --    is refused with the same 42501, for staff too.
 --    Focus mode (p_gift_transfer_id, alone): the movement of one gift the caller RECEIVED, on
@@ -27,8 +31,9 @@
 --    historical). Never creates a wallet.
 --
 -- 3. get_my_month_ride_value(): the caller's completed rides as rider (completed, or completed and
---    later disputed) with completed_at inside the current calendar month of America/Havana
---    (half-open), counted once each whatever the payment method. total_fare_cup is the sum of
+--    later disputed) with completed_at inside the current calendar month of Cuba's official
+--    clock (public.cuba_tz, 00670: UTC-4 while Cuba keeps summer time and tzdata does not;
+--    half-open bounds from _cuba_month_bounds), counted once each whatever the payment method. total_fare_cup is the sum of
 --    final_fare_cup, or NULL when any of those rides has no stored fare. It is the value of the
 --    rides, not the caller's spending (shared, company-paid and cash rides count whole).
 --
@@ -106,7 +111,8 @@ RETURNS TABLE (
   ride_id uuid,
   payment_intent_id uuid,
   gift_note text,
-  gift_reversed boolean
+  gift_reversed boolean,
+  has_more boolean
 )
 LANGUAGE plpgsql
 STABLE
@@ -118,7 +124,7 @@ DECLARE
   c_personal constant text[] := ARRAY['customer_cash', 'tricicoin', 'driver_cash', 'driver_quota'];
   c_refs     constant text[] := ARRAY['ride', 'payment_intent', 'wallet_transfer', 'tip', 'referral',
                                       'cancellation_penalty', 'driver_approval_bonus', 'fx_revaluation',
-                                      'admin_action', 'dispute', 'promotion'];
+                                      'wallet_account', 'admin_action', 'dispute', 'promotion'];
   v_uid      uuid := auth.uid();
   v_filter   text := COALESCE(p_filter, 'all');
   v_limit    integer := LEAST(GREATEST(COALESCE(p_limit, 20), 1), 1000);
@@ -188,6 +194,11 @@ BEGIN
        AND (p_before_at IS NULL OR (r.at, r.txn_id) < (p_before_at, p_before_id))
      ORDER BY r.at DESC, r.txn_id DESC
      LIMIT v_limit + 1
+  ), counted AS (
+    SELECT pg.*, count(*) OVER () > v_limit AS more
+      FROM page pg
+     ORDER BY pg.at DESC, pg.txn_id DESC
+     LIMIT v_limit
   )
   SELECT p.acct,
          p.acct_type,
@@ -200,10 +211,11 @@ BEGIN
          p.net,
          p.amounts,
          CASE WHEN p.creator = v_uid AND p.ref = 'ride' THEN p.ref_id END,
-         CASE WHEN p.creator = v_uid AND p.ref = 'payment_intent' THEN p.ref_id END,
+         CASE WHEN p.creator = v_uid AND p.ref = 'payment_intent' AND p.k = 'recharge' THEN p.ref_id END,
          g.note,
-         g.reversed
-    FROM page p
+         g.reversed,
+         p.more
+    FROM counted p
     LEFT JOIN LATERAL (
       SELECT wt.note, wt.reversed_at IS NOT NULL AS reversed
         FROM public.wallet_transfers wt
@@ -259,6 +271,52 @@ $function$;
 
 -- ── 3. get_my_month_ride_value ───────────────────────────────────────────────────────────────
 
+-- The calendar month of Cuba's official clock that holds p_at, as a half-open UTC interval
+-- (public.cuba_tz, 00670): December 2026 is [2026-12-01 04:00Z, 2027-01-01 04:00Z), not the tzdata
+-- 05:00Z, and November 2026 starts at 04:00Z (Cuba never fell back on 2026-11-01). A bound is the
+-- earliest instant that reads as that local midnight on Cuba's clock, from the two zones cuba_tz
+-- can return; reading the midnight in one fixed zone gets one side of 2026-11-01 05:00Z wrong.
+CREATE OR REPLACE FUNCTION public._cuba_month_bounds(p_at timestamptz)
+RETURNS TABLE (month_start timestamptz, month_end timestamptz)
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  WITH m AS (
+    SELECT date_trunc('month', p_at AT TIME ZONE public.cuba_tz(p_at)) AS s
+  ), b AS (
+    SELECT k, l.local_midnight,
+           (SELECT min(c.at)
+              FROM unnest(ARRAY['America/Santo_Domingo', 'America/Havana']) z(zone)
+             CROSS JOIN LATERAL (SELECT l.local_midnight AT TIME ZONE z.zone AS at) c
+             WHERE c.at AT TIME ZONE public.cuba_tz(c.at) = l.local_midnight) AS at
+      FROM m
+     CROSS JOIN LATERAL (VALUES (1, m.s), (2, m.s + interval '1 month')) l(k, local_midnight)
+  )
+  SELECT (SELECT b.at FROM b WHERE b.k = 1), (SELECT b.at FROM b WHERE b.k = 2)
+$function$;
+
+-- The month value of one rider at an instant (the body of get_my_month_ride_value, testable at any
+-- date). Not callable by clients.
+CREATE OR REPLACE FUNCTION public._month_ride_value(p_uid uuid, p_at timestamptz)
+RETURNS TABLE (month_start timestamptz, ride_count integer, total_fare_cup bigint)
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT b.month_start,
+         count(DISTINCT r.id)::integer,
+         CASE WHEN count(r.id) > 0 AND bool_and(r.final_fare_cup IS NOT NULL)
+              THEN sum(r.final_fare_cup)::bigint END
+    FROM public._cuba_month_bounds(p_at) b
+    LEFT JOIN public.rides r
+      ON r.customer_id = p_uid
+     AND r.status::text IN ('completed', 'disputed')
+     AND r.completed_at >= b.month_start
+     AND r.completed_at < b.month_end
+   GROUP BY b.month_start
+$function$;
+
 CREATE OR REPLACE FUNCTION public.get_my_month_ride_value()
 RETURNS TABLE (
   month_start timestamptz,
@@ -273,9 +331,6 @@ AS $function$
 #variable_conflict use_column
 DECLARE
   v_uid   uuid := auth.uid();
-  v_local timestamp := date_trunc('month', now() AT TIME ZONE 'America/Havana');
-  v_start timestamptz := v_local AT TIME ZONE 'America/Havana';
-  v_end   timestamptz := (v_local + interval '1 month') AT TIME ZONE 'America/Havana';
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = '42501',
@@ -283,15 +338,8 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  SELECT v_start,
-         count(DISTINCT r.id)::integer,
-         CASE WHEN count(*) > 0 AND bool_and(r.final_fare_cup IS NOT NULL)
-              THEN sum(r.final_fare_cup) END
-    FROM public.rides r
-   WHERE r.customer_id = v_uid
-     AND r.status::text IN ('completed', 'disputed')
-     AND r.completed_at >= v_start
-     AND r.completed_at < v_end;
+  SELECT v.month_start, v.ride_count, v.total_fare_cup
+    FROM public._month_ride_value(v_uid, now()) v;
 END
 $function$;
 
@@ -303,6 +351,8 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY[
     'public._wallet_movement_kind(text, text, text)'::regprocedure,
     'public._wallet_movement_group(text)'::regprocedure,
+    'public._cuba_month_bounds(timestamptz)'::regprocedure,
+    'public._month_ride_value(uuid, timestamptz)'::regprocedure,
     'public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid)'::regprocedure,
     'public.get_my_wallet_history_accounts()'::regprocedure,
     'public.get_my_month_ride_value()'::regprocedure
@@ -318,6 +368,8 @@ $crlf$;
 
 REVOKE ALL ON FUNCTION public._wallet_movement_kind(text, text, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public._wallet_movement_group(text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public._cuba_month_bounds(timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public._month_ride_value(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid) FROM PUBLIC, anon, service_role;
 REVOKE ALL ON FUNCTION public.get_my_wallet_history_accounts() FROM PUBLIC, anon, service_role;
 REVOKE ALL ON FUNCTION public.get_my_month_ride_value() FROM PUBLIC, anon, service_role;
@@ -327,12 +379,12 @@ GRANT EXECUTE ON FUNCTION public.get_my_month_ride_value() TO authenticated;
 
 COMMENT ON FUNCTION public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid) IS
   '00778 (TG-122): signed nonzero movements of one of the caller''s personal wallets, filtered and '
-  'paged by (created_at, id) with one extra row; or one received gift by transfer id. No peer ids, '
+  'paged by (created_at, id), at most 1000 rows with has_more; or one received gift by transfer id. No peer ids, '
   'names, balances, metadata or descriptions.';
 COMMENT ON FUNCTION public.get_my_wallet_history_accounts() IS
   '00778 (TG-122): the caller''s personal wallets with a history to show.';
 COMMENT ON FUNCTION public.get_my_month_ride_value() IS
-  '00778 (TG-122): the caller''s completed rides this Havana month and their stored fare value.';
+  '00778 (TG-122): the caller''s completed rides this Cuban calendar month (cuba_tz) and their stored fare value.';
 
 -- ── 5. Checks ────────────────────────────────────────────────────────────────────────────────
 
@@ -369,7 +421,9 @@ BEGIN
   END LOOP;
   FOREACH v_fn IN ARRAY ARRAY[
     'public._wallet_movement_kind(text, text, text)'::regprocedure,
-    'public._wallet_movement_group(text)'::regprocedure
+    'public._wallet_movement_group(text)'::regprocedure,
+    'public._cuba_month_bounds(timestamptz)'::regprocedure,
+    'public._month_ride_value(uuid, timestamptz)'::regprocedure
   ] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00778 check: a client can run %', v_fn;

@@ -271,7 +271,7 @@ BEGIN
        || rehearsal.mv(c_d, c_wdt || ', ''all'', 50');
   SELECT string_agg(DISTINCT k, ',' ORDER BY k) INTO v_txt FROM jsonb_array_elements(v) x, jsonb_object_keys(x) k;
   PERFORM rehearsal.ok('M5 a movement has exactly the contract''s fields',
-    v_txt = 'account_id,account_type,created_at,gift_note,gift_reversed,kind,leg_amounts,net_amount,payment_intent_id,reference_category,ride_id,transaction_id,txn_status,txn_type',
+    v_txt = 'account_id,account_type,created_at,gift_note,gift_reversed,has_more,kind,leg_amounts,net_amount,payment_intent_id,reference_category,ride_id,transaction_id,txn_status,txn_type',
     v_txt);
   v_txt := v::text;
   PERFORM rehearsal.ok('M5b no staff, peer or platform ids, reasons, keys or metadata leak',
@@ -310,16 +310,17 @@ BEGIN
   PERFORM rehearsal.ok('M7b D''s legacy driver_cash shows its old transfer as a transfer',
     rehearsal.ids(v) = '15' AND v -> 0 ->> 'kind' = 'transfer' AND v -> 0 ->> 'account_type' = 'driver_cash', v::text);
 
-  -- M8: pages: 20 rows plus one extra; the next page from the 20th row's tuple returns the other 9;
-  -- together they are the whole feed, the tie included, nothing repeated.
+  -- M8: pages: 20 rows marked has_more; the next page from the 20th row's tuple returns the other
+  -- 9 marked as the last; together they are the whole feed, the tie included, nothing repeated.
   v := rehearsal.mv(c_d, c_wdt || ', ''all'', 20');
   r := v -> 19;
   v2 := rehearsal.mv(c_d, c_wdt || format(', ''all'', 20, %L::timestamptz, %L::uuid', r ->> 'created_at', r ->> 'transaction_id'));
   SELECT count(DISTINCT x ->> 'transaction_id') INTO v_n
-    FROM jsonb_array_elements((v - 20) || v2) x;
-  PERFORM rehearsal.ok('M8 a page of 20 brings one extra row and the next page the remaining 9, no gaps or repeats',
-    jsonb_array_length(v) = 21 AND jsonb_array_length(v2) = 9 AND v_n = 29
-    AND (v -> 20 ->> 'transaction_id') = (v2 -> 0 ->> 'transaction_id'),
+    FROM jsonb_array_elements(v || v2) x;
+  PERFORM rehearsal.ok('M8 a page of 20 says more follow and the next page brings the remaining 9, no gaps or repeats',
+    jsonb_array_length(v) = 20 AND jsonb_array_length(v2) = 9 AND v_n = 29
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v) x WHERE (x ->> 'has_more')::boolean IS NOT TRUE)
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v2) x WHERE (x ->> 'has_more')::boolean IS NOT FALSE),
     format('%s + %s, %s distinct', jsonb_array_length(v), jsonb_array_length(v2), v_n));
 
   -- M9: the filter applies before the limit: the gift, older than 20 rows, is the first gift.
@@ -407,13 +408,19 @@ DECLARE
   c_n   constant text := 'a1000000-0000-4000-8000-000000000004';
   c_s   constant text := 'a1000000-0000-4000-8000-000000000002';
   c_u   constant text := 'a1000000-0000-4000-8000-000000000003';
-  v_start timestamptz := date_trunc('month', now() AT TIME ZONE 'America/Havana') AT TIME ZONE 'America/Havana';
-  v_next  timestamptz := (date_trunc('month', now() AT TIME ZONE 'America/Havana') + interval '1 month') AT TIME ZONE 'America/Havana';
+  v_start timestamptz;
+  v_next  timestamptz;
   v jsonb;
 BEGIN
   IF to_regprocedure('public.get_my_month_ride_value()') IS NULL THEN RETURN; END IF;
+  -- The current month's bounds; _cuba_month_bounds itself is checked with literals in $cm$.
+  IF to_regprocedure('public._cuba_month_bounds(timestamptz)') IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D0 _cuba_month_bounds exists', NULL);
+    RETURN;
+  END IF;
+  SELECT month_start, month_end INTO v_start, v_next FROM public._cuba_month_bounds(now());
   -- N (no wallet): a cash ride at the first instant of the month, and the edges that do not count:
-  -- one a second before the month (Havana midnight), one at the start of next month, a canceled
+  -- one a second before the month (Cuban midnight), one at the start of next month, a canceled
   -- one, an unfinished one.
   INSERT INTO public.rides (id, customer_id, status, payment_method, final_fare_cup, completed_at) VALUES
     ('e2000000-0000-4000-8000-000000000001', c_n::uuid, 'completed', 'cash', 851, v_start),
@@ -448,3 +455,127 @@ BEGIN
   PERFORM rehearsal.ok('D6 anon cannot run it', v ->> 'error' = '42501', v::text);
 END
 $mo$;
+
+-- ── Review round 1 (TG-122) ──────────────────────────────────────────────────────────────────
+
+-- B1: the Cuban calendar month, with independent literal bounds (00670: UTC-4 from 2026-11-01
+-- 05:00Z to 2027-11-07 05:00Z, tzdata's UTC-5 outside winter of the extension).
+DO $cm$
+DECLARE
+  c_x constant uuid := 'a1000000-0000-4000-8000-000000000005';
+  r record;
+  v jsonb;
+BEGIN
+  IF to_regprocedure('public._cuba_month_bounds(timestamptz)') IS NULL
+     OR to_regprocedure('public._month_ride_value(uuid, timestamptz)') IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('B1 _cuba_month_bounds and _month_ride_value exist', NULL);
+    RETURN;
+  END IF;
+  FOR r IN SELECT * FROM (VALUES
+      ('2026-12-18 12:00+00'::timestamptz, '2026-12-01 04:00+00'::timestamptz, '2027-01-01 04:00+00'::timestamptz),
+      ('2026-12-01 04:00+00', '2026-12-01 04:00+00', '2027-01-01 04:00+00'),
+      ('2026-12-01 03:59:59+00', '2026-11-01 04:00+00', '2026-12-01 04:00+00'),
+      ('2026-11-15 12:00+00', '2026-11-01 04:00+00', '2026-12-01 04:00+00'),
+      ('2026-10-10 12:00+00', '2026-10-01 04:00+00', '2026-11-01 04:00+00'),
+      ('2026-01-15 12:00+00', '2026-01-01 05:00+00', '2026-02-01 05:00+00'),
+      ('2027-01-01 03:59:59+00', '2026-12-01 04:00+00', '2027-01-01 04:00+00'),
+      ('2027-03-20 12:00+00', '2027-03-01 04:00+00', '2027-04-01 04:00+00'),
+      ('2027-11-20 12:00+00', '2027-11-01 04:00+00', '2027-12-01 05:00+00'),
+      ('2027-12-01 04:30+00', '2027-11-01 04:00+00', '2027-12-01 05:00+00')) AS t(at, s, e) LOOP
+    PERFORM rehearsal.ok(format('B1 the Cuban month of %s is [%s, %s)', r.at, r.s, r.e),
+      (SELECT b.month_start = r.s AND b.month_end = r.e FROM public._cuba_month_bounds(r.at) b),
+      (SELECT format('%s .. %s', b.month_start, b.month_end) FROM public._cuba_month_bounds(r.at) b));
+  END LOOP;
+
+  -- The reproduction: 851 CUP at 2026-12-01 00:30 Cuban time and 1000 CUP at 2027-01-01 00:30 Cuban
+  -- time (tzdata would read them as 30 Nov 23:30 and 31 Dec 23:30); a ride a second before
+  -- December 2026 does not count either.
+  INSERT INTO public.users (id, role, full_name) VALUES (c_x, 'customer', 'Xenia Ruiz');
+  INSERT INTO public.rides (id, customer_id, status, payment_method, final_fare_cup, completed_at) VALUES
+    ('e2000000-0000-4000-8000-000000000011', c_x, 'completed', 'cash', 851, '2026-12-01 04:30+00'),
+    ('e2000000-0000-4000-8000-000000000012', c_x, 'completed', 'cash', 1000, '2027-01-01 04:30+00'),
+    ('e2000000-0000-4000-8000-000000000013', c_x, 'completed', 'cash', 777, '2026-12-01 03:59:59+00');
+  SELECT to_jsonb(v0) INTO v FROM public._month_ride_value(c_x, '2026-12-18 12:00+00') v0;
+  PERFORM rehearsal.ok('B1 December 2026: one ride worth 851 CUP, starting 2026-12-01 04:00Z',
+    v ->> 'ride_count' = '1' AND v ->> 'total_fare_cup' = '851'
+    AND (v ->> 'month_start')::timestamptz = '2026-12-01 04:00+00', v::text);
+  SELECT to_jsonb(v0) INTO v FROM public._month_ride_value(c_x, '2027-01-15 12:00+00') v0;
+  PERFORM rehearsal.ok('B1 January 2027: the 1000 CUP ride only',
+    v ->> 'ride_count' = '1' AND v ->> 'total_fare_cup' = '1000', v::text);
+  SELECT to_jsonb(v0) INTO v FROM public._month_ride_value(c_x, '2026-11-15 12:00+00') v0;
+  PERFORM rehearsal.ok('B1 November 2026: the 777 CUP ride a second before December',
+    v ->> 'ride_count' = '1' AND v ->> 'total_fare_cup' = '777', v::text);
+  v := rehearsal.as_user(c_x::text, 'authenticated', 'SELECT * FROM public._month_ride_value(auth.uid(), now())');
+  PERFORM rehearsal.ok('B1 a client cannot run the month helpers', v ->> 'error' = '42501', v::text);
+END
+$cm$;
+
+-- B2, R3, R4: a wallet with 1001 movements; a recharge and its refund on the same payment intent;
+-- an FX revaluation (reference wallet_account, 00458) and an unknown reference.
+DO $rr$
+DECLARE
+  c_y  constant uuid := 'a1000000-0000-4000-8000-000000000006';
+  c_wy constant uuid := 'ac000000-0000-4000-8000-000000000016';
+  c_pi constant uuid := 'bb000000-0000-4000-8000-000000000009';
+  c_wq constant text := '''ac000000-0000-4000-8000-000000000016''';
+  v  jsonb;
+  v2 jsonb;
+  r  jsonb;
+  v_n integer;
+BEGIN
+  IF to_regprocedure('public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid)') IS NULL THEN RETURN; END IF;
+  INSERT INTO public.users (id, role, full_name) VALUES (c_y, 'customer', 'Yuri Vega');
+  INSERT INTO public.wallet_accounts (id, user_id, account_type, balance) VALUES (c_wy, c_y, 'customer_cash', 0);
+  -- 999 adjustments, then a recharge, its refund, an FX revaluation and a transfer with an unknown
+  -- reference: 1003 movements, 1000 of them under "adjustments" (the 999 and the FX).
+  INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, reference_type, reference_id, created_by, created_at)
+  SELECT ('71000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'rr:' || g, 'adjustment', 'posted', 'admin_action',
+         NULL, c_y, timestamptz '2026-12-10 12:00+00' + make_interval(secs => g)
+    FROM generate_series(1, 999) g;
+  INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, reference_type, reference_id, created_by, created_at) VALUES
+    ('73000000-0000-4000-8000-000000000001', 'rr:pi', 'recharge', 'posted', 'payment_intent', c_pi, c_y, '2026-12-11 12:00+00'),
+    ('73000000-0000-4000-8000-000000000002', 'rr:refund', 'refund', 'posted', 'payment_intent', c_pi, c_y, '2026-12-11 13:00+00'),
+    ('73000000-0000-4000-8000-000000000003', 'rr:fx', 'fx_revaluation', 'posted', 'wallet_account', c_wy, c_y, '2026-12-11 14:00+00'),
+    ('73000000-0000-4000-8000-000000000004', 'rr:new', 'transfer_in', 'posted', 'something_new', NULL, c_y, '2026-12-11 15:00+00');
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
+  SELECT lt.id, c_wy, CASE lt.type WHEN 'refund' THEN -500 ELSE 1 END, 0
+    FROM public.ledger_transactions lt WHERE lt.created_by = c_y;
+
+  -- B2: never more than 1000 rows (PostgREST max_rows), and has_more tells a full page from the end.
+  v := rehearsal.mv(c_y::text, c_wq || ', ''all'', 1000');
+  r := v -> 999;
+  v2 := rehearsal.mv(c_y::text, c_wq || format(', ''all'', 1000, %L::timestamptz, %L::uuid', r ->> 'created_at', r ->> 'transaction_id'));
+  SELECT count(DISTINCT x ->> 'transaction_id') INTO v_n FROM jsonb_array_elements(v || v2) x;
+  PERFORM rehearsal.ok('B2 1003 movements in pages of 1000: 1000 with has_more, then 3 without, each once',
+    jsonb_array_length(v) = 1000 AND (v -> 0 ->> 'has_more')::boolean AND jsonb_array_length(v2) = 3
+    AND NOT (v2 -> 0 ->> 'has_more')::boolean AND v_n = 1003,
+    format('%s + %s, %s distinct', jsonb_array_length(v), jsonb_array_length(v2), v_n));
+  v := rehearsal.mv(c_y::text, c_wq || ', ''all'', 5000');
+  PERFORM rehearsal.ok('B2 a larger request still returns 1000 rows', jsonb_array_length(v) = 1000, jsonb_array_length(v)::text);
+  v := rehearsal.mv(c_y::text, c_wq || ', ''adjustments'', 1000');
+  PERFORM rehearsal.ok('B2 exactly 1000 adjustments fit one page with has_more false',
+    jsonb_array_length(v) = 1000 AND NOT (v -> 0 ->> 'has_more')::boolean, jsonb_array_length(v)::text);
+  v := rehearsal.mv(c_y::text, c_wq || ', ''adjustments'', 999');
+  r := v -> 998;
+  v2 := rehearsal.mv(c_y::text, c_wq || format(', ''adjustments'', 999, %L::timestamptz, %L::uuid', r ->> 'created_at', r ->> 'transaction_id'));
+  PERFORM rehearsal.ok('B2 1000 adjustments in pages of 999: 999 with has_more, then 1 without',
+    jsonb_array_length(v) = 999 AND (v -> 0 ->> 'has_more')::boolean
+    AND jsonb_array_length(v2) = 1 AND NOT (v2 -> 0 ->> 'has_more')::boolean,
+    format('%s + %s', jsonb_array_length(v), jsonb_array_length(v2)));
+
+  -- R3: the recharge carries its payment intent, its refund does not.
+  v := rehearsal.mv(c_y::text, c_wq || ', ''all'', 4');
+  SELECT x INTO r FROM jsonb_array_elements(v) x WHERE x ->> 'transaction_id' = '73000000-0000-4000-8000-000000000002';
+  PERFORM rehearsal.ok('R3 a refund on a payment intent has no payment_intent_id',
+    r ->> 'kind' = 'refund' AND r ->> 'payment_intent_id' IS NULL AND r ->> 'reference_category' = 'payment_intent', r::text);
+  SELECT x INTO r FROM jsonb_array_elements(v) x WHERE x ->> 'transaction_id' = '73000000-0000-4000-8000-000000000001';
+  PERFORM rehearsal.ok('R3 the recharge keeps its payment_intent_id',
+    r ->> 'kind' = 'recharge' AND r ->> 'payment_intent_id' = c_pi::text, r::text);
+  -- R4: the FX revaluation's category is wallet_account (as the degraded reader gives); unknown is other.
+  SELECT x INTO r FROM jsonb_array_elements(v) x WHERE x ->> 'transaction_id' = '73000000-0000-4000-8000-000000000003';
+  PERFORM rehearsal.ok('R4 an FX revaluation is fx with category wallet_account',
+    r ->> 'kind' = 'fx' AND r ->> 'reference_category' = 'wallet_account', r::text);
+  SELECT x INTO r FROM jsonb_array_elements(v) x WHERE x ->> 'transaction_id' = '73000000-0000-4000-8000-000000000004';
+  PERFORM rehearsal.ok('R4 an unknown reference is other', r ->> 'reference_category' = 'other', r::text);
+END
+$rr$;

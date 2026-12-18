@@ -38,6 +38,35 @@ let warnedTxnsFallback = false;
 let warnedMovementsFallback = false;
 
 const HISTORY_KINDS: readonly WalletHistoryAccountKind[] = ['customer_cash', 'tricicoin', 'driver_cash', 'driver_quota'];
+/**
+ * The reference categories a movement may name (00778's c_refs); anything else is 'other' and a
+ * missing one is null. Both readers apply this list, so they give the same category.
+ * 'wallet_account' is the FX revaluation's reference (00458).
+ */
+export const WALLET_REFERENCE_CATEGORIES: readonly string[] = ['ride', 'payment_intent', 'wallet_transfer', 'tip',
+  'referral', 'cancellation_penalty', 'driver_approval_bonus', 'fx_revaluation', 'wallet_account', 'admin_action',
+  'dispute', 'promotion'];
+
+/** The largest page the server returns (PostgREST max_rows = 1000, supabase/config.toml). */
+export const WALLET_MOVEMENTS_MAX_PAGE = 1000;
+
+function referenceCategory(ref: string | null): string | null {
+  if (ref == null) return null;
+  return WALLET_REFERENCE_CATEGORIES.includes(ref) ? ref : 'other';
+}
+
+/**
+ * The legs of a movement: a non-empty list of safe whole numbers (JSON numbers or numeric
+ * strings) that add up exactly to the net; null otherwise.
+ */
+function legsMatchingNet(value: unknown, net: number): number[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const legs = value.map(wholeNumber);
+  if (legs.some((l) => l == null || !Number.isSafeInteger(l))) return null;
+  const sum = (legs as number[]).reduce((a, b) => a + b, 0);
+  return Number.isSafeInteger(sum) && sum === net ? (legs as number[]) : null;
+}
+
 const MOVEMENT_KINDS: readonly WalletMovement['kind'][] = ['recharge', 'ride', 'commission', 'gift', 'gift_reversal',
   'tip', 'penalty', 'bonus', 'refund', 'adjustment', 'fx', 'transfer', 'insurance', 'other'];
 
@@ -71,13 +100,14 @@ function toMovement(raw: unknown, accountId: string | null): WalletMovement | nu
   const txn = text(r.transaction_id);
   const at = text(r.created_at);
   const net = wholeNumber(r.net_amount);
-  if (!account || !txn || !at || net == null || net === 0) return null;
+  if (!account || !txn || !at || net == null || net === 0 || !Number.isSafeInteger(net)) return null;
   if (accountId && account !== accountId) return null;
-  const legs = Array.isArray(r.leg_amounts) ? r.leg_amounts.map(wholeNumber) : [];
-  if (legs.some((l) => l == null)) return null;
+  const legs = legsMatchingNet(r.leg_amounts, net);
+  if (!legs) return null;
   const type = text(r.txn_type) ?? '';
   const kindRaw = text(r.kind);
   const accountType = text(r.account_type);
+  const kind = MOVEMENT_KINDS.includes(kindRaw as WalletMovement['kind']) ? (kindRaw as WalletMovement['kind']) : 'other';
   return {
     account_id: account,
     account_type: HISTORY_KINDS.includes(accountType as WalletHistoryAccountKind) ? (accountType as WalletHistoryAccountKind) : null,
@@ -85,12 +115,12 @@ function toMovement(raw: unknown, accountId: string | null): WalletMovement | nu
     created_at: at,
     txn_type: type,
     txn_status: text(r.txn_status) ?? '',
-    reference_category: text(r.reference_category),
-    kind: MOVEMENT_KINDS.includes(kindRaw as WalletMovement['kind']) ? (kindRaw as WalletMovement['kind']) : 'other',
+    reference_category: referenceCategory(text(r.reference_category)),
+    kind,
     net_amount: net,
-    leg_amounts: legs as number[],
+    leg_amounts: legs,
     ride_id: text(r.ride_id),
-    payment_intent_id: text(r.payment_intent_id),
+    payment_intent_id: kind === 'recharge' ? text(r.payment_intent_id) : null,
     gift_note: text(r.gift_note),
     gift_reversed: typeof r.gift_reversed === 'boolean' ? r.gift_reversed : null,
   };
@@ -117,6 +147,7 @@ function legacyToMovement(raw: unknown, accountId: string): WalletMovement | nul
   const meta = r.metadata && typeof r.metadata === 'object' ? (r.metadata as Record<string, unknown>) : null;
   const kind = classifyWalletMovement(type, ref, typeof meta?.kind === 'string' ? meta.kind : null);
   const ownRef = text(r.created_by) ? text(r.reference_id) : null;
+  // A payment intent id is the receipt link of a recharge only (a refund carries the same id).
   return {
     account_id: accountId,
     account_type: null,
@@ -124,12 +155,12 @@ function legacyToMovement(raw: unknown, accountId: string): WalletMovement | nul
     created_at: at,
     txn_type: type,
     txn_status: text(r.status) ?? '',
-    reference_category: ref,
+    reference_category: referenceCategory(ref),
     kind,
     net_amount: net,
     leg_amounts: mine as number[],
     ride_id: ref === 'ride' ? ownRef : null,
-    payment_intent_id: ref === 'payment_intent' ? ownRef : null,
+    payment_intent_id: ref === 'payment_intent' && kind === 'recharge' ? ownRef : null,
     gift_note: kind === 'gift' && ref === 'wallet_transfer' ? text(r.description) : null,
     gift_reversed: null,
   };
@@ -264,12 +295,16 @@ export const walletService = {
    * TG-122: one page of the caller's movements on ONE of their personal wallets, newest first:
    * the signed net of each ledger transaction on that wallet, never zero, filtered on the server
    * (get_my_wallet_movements, 00778). Pass the returned `next` to read the following page; reset
-   * it when the wallet, the filter or the user changes.
+   * it when the wallet, the filter or the user changes. A page has at most 1000 rows (the
+   * PostgREST response cap); the server says in `has_more` whether more follow, so a full page of
+   * 1000 still has a next cursor.
    *
    * Until 00778 is applied (PGRST202) an unfiltered read degrades to get_my_wallet_transactions
    * (00729) with the same safe fields and `degraded: true`; a filtered read throws
-   * WALLET_FILTER_UNAVAILABLE. Any other error (a refusal, the network) is thrown as is and never
-   * retried against a broader reader.
+   * WALLET_FILTER_UNAVAILABLE. If 00778 disappears between pages (a cursor from it, then PGRST202)
+   * this throws WALLET_HISTORY_RESTART: the caller must start the history over (cursor null), because
+   * the older reader pages differently and would repeat the first rows as a continuation. Any other
+   * error (a refusal, the network) is thrown as is and never retried against a broader reader.
    */
   async getMovements(params: {
     accountId: string;
@@ -279,7 +314,7 @@ export const walletService = {
   }): Promise<WalletMovementPage> {
     const supabase = getSupabaseClient();
     const filter = params.filter ?? 'all';
-    const limit = Math.min(Math.max(Math.trunc(params.limit ?? 20), 1), 1000);
+    const limit = Math.min(Math.max(Math.trunc(params.limit ?? 20), 1), WALLET_MOVEMENTS_MAX_PAGE);
     const cursor = params.cursor ?? null;
 
     if (!cursor || 'at' in cursor) {
@@ -290,16 +325,22 @@ export const walletService = {
       }
       const { data, error } = await supabase.rpc('get_my_wallet_movements', args);
       if (!error) {
-        const rows = Array.isArray(data) ? data : [];
-        const items = rows.slice(0, limit).map((r) => toMovement(r, params.accountId))
+        const rows = (Array.isArray(data) ? data : []).slice(0, limit) as Record<string, unknown>[];
+        const items = rows.map((r) => toMovement(r, params.accountId))
           .filter((m): m is WalletMovement => m != null);
-        const lastRaw = rows.length > limit ? (rows[limit - 1] as Record<string, unknown>) : null;
-        const next = lastRaw && text(lastRaw.created_at) && text(lastRaw.transaction_id)
+        // The server returns at most `limit` rows and says on each one whether more follow. The
+        // cursor is the last row received, so a page the response cap shortened still continues.
+        const lastRaw = rows.length > 0 ? rows[rows.length - 1]! : null;
+        const more = rows.some((r) => r.has_more === true);
+        const next = more && lastRaw && text(lastRaw.created_at) && text(lastRaw.transaction_id)
           ? { at: lastRaw.created_at as string, id: lastRaw.transaction_id as string }
           : null;
         return { items, next, degraded: false };
       }
       if (!isMissingFunction(error)) throw rpcFailure(error);
+      if (cursor) {
+        throw new AppError('El historial cambió. Vuelve a cargarlo desde el principio.', 'WALLET_HISTORY_RESTART', 409);
+      }
       if (!warnedMovementsFallback) {
         warnedMovementsFallback = true;
         logger.warn('[wallet] get_my_wallet_movements unavailable, reading get_my_wallet_transactions');

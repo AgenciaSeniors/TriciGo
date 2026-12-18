@@ -5,6 +5,8 @@
 --     client writes revoked (00627).
 --   * wallet_transfers (00009 + 00343), rides with the columns the month aggregate reads.
 --   * auth.uid(), is_admin() and is_operator() shims.
+--   * public.cuba_tz() exactly as 00670 defines it (Cuba's clock: UTC-4 from 2026-11-01 05:00Z to
+--     2027-11-07 05:00Z, where tzdata still says UTC-5).
 SET client_min_messages = warning;
 
 DO $roles$
@@ -34,6 +36,13 @@ CREATE TYPE public.ledger_entry_type AS ENUM ('recharge', 'ride_payment', 'ride_
   'commission', 'transfer_in', 'transfer_out', 'promo_credit', 'redemption', 'adjustment', 'quota_deduction',
   'quota_recharge', 'insurance_premium', 'refund', 'fx_revaluation');
 CREATE TYPE public.ledger_transaction_status AS ENUM ('pending', 'posted', 'archived', 'reversed');
+
+-- 00670, verbatim.
+CREATE OR REPLACE FUNCTION public.cuba_tz(p_at timestamptz DEFAULT now())
+RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE
+AS $cuba_tz$ SELECT CASE WHEN p_at >= timestamptz '2026-11-01 05:00:00+00' AND p_at < timestamptz '2027-11-07 05:00:00+00' THEN 'America/Santo_Domingo' ELSE 'America/Havana' END $cuba_tz$;
+REVOKE ALL ON FUNCTION public.cuba_tz(timestamptz) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.cuba_tz(timestamptz) TO anon, authenticated, service_role;
 
 CREATE TABLE public.users (id uuid PRIMARY KEY, role public.user_role NOT NULL DEFAULT 'customer',
   full_name text);

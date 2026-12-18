@@ -79,3 +79,63 @@ No new user-facing copy keys were added in this pass (no screen changed), so the
 - Before release, compare the live `pg_policies`, `relrowsecurity`, table ACLs and `has_function_privilege` for anon, authenticated and service_role with the rehearsal scaffold, as the plan asks. The new functions are not granted to `service_role` on purpose (plan section 1: authenticated only).
 - The CI "Migration rehearsal" check runs `supabase/tests/00778/run.sh` both ways.
 - What is left of the plan is listed in its section 7.
+
+## Review round 1 fixes
+
+Codex round 1 was BLOQUEADO (B1, B2 P1; R1 to R4 P2). 00778 is not applied anywhere, so it was edited in place.
+
+| Finding | Fix |
+|---|---|
+| B1 month in the wrong zone | `_cuba_month_bounds(p_at)` uses `public.cuba_tz()` (00670): each bound is the earliest instant that reads as that local midnight on Cuba's clock (December 2026 = [2026-12-01 04:00Z, 2027-01-01 04:00Z); November 2026 starts at 04:00Z, no fall-back). `_month_ride_value(uid, at)` holds the aggregate (owner-only); `get_my_month_ride_value()` calls it with `auth.uid()` and `now()`. The scaffold has `cuba_tz` verbatim from 00670. Tests use literal bounds for 10 instants and the 851 / 1000 reproduction. |
+| B2 a page of 1000 ended the history | The RPC returns at most `p_limit` rows (1..1000, the PostgREST `max_rows`) with `has_more` on each row; the service builds the cursor from the last row received when `has_more` is true. The export limit stays 1000 (`WALLET_MOVEMENTS_MAX_PAGE`). |
+| R1 legs not checked | `legsMatchingNet`: non-empty, safe integers (numbers or numeric strings), summing exactly to the net; the gift fixture now has `leg_amounts: [900]`. |
+| R2 fallback between pages repeated page 1 | A tuple cursor followed by PGRST202 throws `AppError` `WALLET_HISTORY_RESTART` (409); 00729 is not called. |
+| R3 refund got the receipt id | `payment_intent_id` only for kind `recharge`, in the RPC, the new mapper and the degraded mapper. |
+| R4 degraded category list | `WALLET_REFERENCE_CATEGORIES` (same list as the RPC's `c_refs`, plus `wallet_account`, the FX revaluation's real reference from 00458) applied in both mappers: unknown -> `other`, missing -> null. |
+
+### Red (before the fixes)
+
+TypeScript, `packages/api/src/services/__tests__/wallet.test.ts` against the service of 0cc988225:
+
+```
+     × asks the server for the filter, limit + cursor, and returns one page plus the next cursor 5ms
+     × B2 walks 1000 movements with pages of 999 under the 1000-row cap, each exactly once 11ms
+     × B2 walks 1001 movements with pages of 999 under the 1000-row cap, each exactly once 6ms
+     × B2 walks 1001 movements with pages of 1000 under the 1000-row cap, each exactly once 6ms
+     × B2 keeps the 1000-row export limit: a larger request asks for 1000 2ms
+     × R1 rejects legs that do not add up to the net, and accepts numeric strings that do 1ms
+     × R2 a cursor from 00778 followed by PGRST202 asks for a restart, never the first page again 1ms
+     × R3 only a recharge carries its payment intent id, in both readers; its refund does not 1ms
+     × R4 both readers give the same reference category: wallet_account (FX), unknown -> other, ride, null 1ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+      Tests  9 failed | 24 passed (33)
+```
+
+SQL rehearsal with the new tests and the 00778 of 0cc988225 (`run.sh <old 00778>`, exit 1):
+
+```
+FAIL B1 _cuba_month_bounds and _month_ride_value exist
+FAIL B2 1000 adjustments in pages of 999: 999 with has_more, then 1 without: 1000 + 1
+FAIL B2 1003 movements in pages of 1000: 1000 with has_more, then 3 without, each once: 1001 + 3, 1003 distinct
+FAIL B2 a larger request still returns 1000 rows: 1001
+FAIL B2 exactly 1000 adjustments fit one page with has_more false: 1000
+FAIL D0 _cuba_month_bounds exists
+FAIL M5 a movement has exactly the contract's fields: account_id,account_type,created_at,gift_note,gift_reversed,kind,leg_amounts,net_amount,payment_intent_id,reference_category,ride_id,transaction_id
+FAIL M8 a page of 20 says more follow and the next page brings the remaining 9, no gaps or repeats: 21 + 9, 29 distinct
+FAIL R3 a refund on a payment intent has no payment_intent_id: {"kind": "refund", "ride_id": null, "txn_type": "refund", "gift_note": null, "account_id": "ac000000-0000-4000-8000-000000000016", "creat
+FAIL R4 an FX revaluation is fx with category wallet_account: {"kind": "fx", "ride_id": null, "txn_type": "fx_revaluation", "gift_note": null, "account_id": "ac000000-0000-4000-8000-000000000016", "cr
+FAIL N1 a CRLF copy passes the tests: (the same list)
+```
+
+### Green
+
+```
+$ bash supabase/tests/00778/run.sh none                                            -> FAIL B1 ..., FAIL M0 ..., exit 1
+$ bash supabase/tests/00778/run.sh supabase/migrations/00778_wallet_history.sql    -> PASS, exit 0 (run twice, PASS both times)
+$ pnpm --filter @tricigo/api test      -> 190 files, 3620 tests passed
+$ pnpm --filter @tricigo/utils test    -> 112 files, 2096 tests passed
+$ pnpm check-types                     -> 10 tasks successful
+$ node scripts/check-migration-grants.mjs -> ✓ (no new tables)
+```
+
+Rehearsal run on Linux, Postgres 16.

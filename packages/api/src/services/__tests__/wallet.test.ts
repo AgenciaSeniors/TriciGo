@@ -292,9 +292,8 @@ describe('walletService movements (TG-122)', () => {
 
   it('asks the server for the filter, limit + cursor, and returns one page plus the next cursor', async () => {
     mockRpc.mockResolvedValueOnce({
-      data: [row({ transaction_id: 't3', created_at: '2026-12-17T12:00:00Z' }),
-             row({ transaction_id: 't2', created_at: '2026-12-17T11:00:00Z', net_amount: '125', leg_amounts: ['125'] }),
-             row({ transaction_id: 't1' })],
+      data: [row({ transaction_id: 't3', created_at: '2026-12-17T12:00:00Z', has_more: true }),
+             row({ transaction_id: 't2', created_at: '2026-12-17T11:00:00Z', net_amount: '125', leg_amounts: ['125'], has_more: true })],
       error: null,
     });
     const page = await walletService.getMovements({ accountId: W, filter: 'adjustments', limit: 2,
@@ -309,8 +308,8 @@ describe('walletService movements (TG-122)', () => {
     expect(page.degraded).toBe(false);
   });
 
-  it('has no next page when the server returns no extra row', async () => {
-    mockRpc.mockResolvedValueOnce({ data: [row()], error: null });
+  it('has no next page when the server says no more rows follow', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [row({ has_more: false })], error: null });
     const page = await walletService.getMovements({ accountId: W, limit: 20 });
     expect(page.next).toBeNull();
     expect(page.items).toHaveLength(1);
@@ -372,7 +371,7 @@ describe('walletService movements (TG-122)', () => {
   });
 
   it('focuses one received gift by transfer id only', async () => {
-    mockRpc.mockResolvedValueOnce({ data: [row({ kind: 'gift', net_amount: 900, gift_note: 'Gracias' })], error: null });
+    mockRpc.mockResolvedValueOnce({ data: [row({ kind: 'gift', net_amount: 900, leg_amounts: [900], gift_note: 'Gracias' })], error: null });
     const m = await walletService.getGiftMovement('cf000000-0000-4000-8000-000000000003');
     expect(mockRpc).toHaveBeenCalledWith('get_my_wallet_movements', { p_gift_transfer_id: 'cf000000-0000-4000-8000-000000000003' });
     expect(m?.net_amount).toBe(900);
@@ -398,5 +397,146 @@ describe('walletService movements (TG-122)', () => {
     expect((await walletService.getMonthRideValue())?.total_fare_cup).toBeNull();
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'not found' } });
     expect(await walletService.getMonthRideValue()).toBeNull();
+  });
+});
+
+describe('walletService movements, review round 1 (TG-122)', () => {
+  const W = 'ac000000-0000-4000-8000-000000000001';
+  const row = (over: Record<string, unknown> = {}) => ({
+    account_id: W, account_type: 'customer_cash', transaction_id: 't1', created_at: '2026-12-17T10:00:00Z',
+    txn_type: 'adjustment', txn_status: 'posted', reference_category: 'admin_action', kind: 'adjustment',
+    net_amount: -1, leg_amounts: [-1], ride_id: null, payment_intent_id: null, gift_note: null, gift_reversed: null,
+    has_more: false,
+    ...over,
+  });
+
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  /**
+   * get_my_wallet_movements as 00778 answers it (at most p_limit rows, clamped to 1000, each with
+   * has_more), behind PostgREST's response cap of max_rows = 1000 (supabase/config.toml).
+   */
+  function serveMovements(total: number) {
+    const all = Array.from({ length: total }, (_, i) => {
+      const n = total - i;
+      return row({
+        transaction_id: `t${String(n).padStart(5, '0')}`,
+        created_at: new Date(Date.UTC(2026, 11, 1) + n * 1000).toISOString(),
+        net_amount: n, leg_amounts: [n],
+      });
+    });
+    mockRpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn !== 'get_my_wallet_movements') return { data: null, error: { code: 'PGRST202', message: 'not found' } };
+      const limit = Math.min(Math.max(Number(args.p_limit ?? 20), 1), 1000);
+      const after = all.filter((r) => !args.p_before_at
+        || r.created_at < (args.p_before_at as string)
+        || (r.created_at === args.p_before_at && (r.transaction_id as string) < (args.p_before_id as string)));
+      const page = after.slice(0, limit).map((r) => ({ ...r, has_more: after.length > limit }));
+      return { data: page.slice(0, 1000), error: null };
+    });
+    return all;
+  }
+
+  for (const total of [999, 1000, 1001]) {
+    for (const limit of [999, 1000]) {
+      it(`B2 walks ${total} movements with pages of ${limit} under the 1000-row cap, each exactly once`, async () => {
+        const all = serveMovements(total);
+        const seen: string[] = [];
+        let cursor: { at: string; id: string } | { offset: number } | null = null;
+        for (let i = 0; i < 5; i++) {
+          const page = await walletService.getMovements({ accountId: W, limit, cursor });
+          expect(page.items.length).toBeLessThanOrEqual(limit);
+          seen.push(...page.items.map((m) => m.transaction_id));
+          cursor = page.next;
+          if (!cursor) break;
+        }
+        expect(cursor).toBeNull();
+        expect(seen).toEqual(all.map((r) => r.transaction_id));
+        expect(new Set(seen).size).toBe(total);
+      });
+    }
+  }
+
+  it('B2 keeps the 1000-row export limit: a larger request asks for 1000', async () => {
+    serveMovements(1001);
+    const page = await walletService.getMovements({ accountId: W, limit: 5000 });
+    expect(mockRpc).toHaveBeenCalledWith('get_my_wallet_movements', { p_account_id: W, p_filter: 'all', p_limit: 1000 });
+    expect(page.items).toHaveLength(1000);
+    expect(page.next).not.toBeNull();
+  });
+
+  it('R1 rejects legs that do not add up to the net, and accepts numeric strings that do', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [
+        row({ transaction_id: 'one', net_amount: 900, leg_amounts: [-1] }),
+        row({ transaction_id: 'empty', net_amount: 900, leg_amounts: [] }),
+        row({ transaction_id: 'missing', net_amount: 900, leg_amounts: undefined }),
+        row({ transaction_id: 'null', net_amount: 900, leg_amounts: null }),
+        row({ transaction_id: 'frac', net_amount: 900, leg_amounts: [899.5, 0.5] }),
+        row({ transaction_id: 'unsafe', net_amount: 900, leg_amounts: [2 ** 53, 900 - 2 ** 53] }),
+        row({ transaction_id: 'ok', net_amount: 250, leg_amounts: [400, -150] }),
+        row({ transaction_id: 'str', net_amount: '250', leg_amounts: ['400', '-150'] }),
+      ],
+      error: null,
+    });
+    const page = await walletService.getMovements({ accountId: W });
+    expect(page.items.map((m) => [m.transaction_id, m.net_amount, m.leg_amounts])).toEqual([
+      ['ok', 250, [400, -150]], ['str', 250, [400, -150]],
+    ]);
+  });
+
+  it('R2 a cursor from 00778 followed by PGRST202 asks for a restart, never the first page again', async () => {
+    mockRpc
+      .mockResolvedValueOnce({ data: [row({ transaction_id: 't2', created_at: '2026-12-17T11:00:00Z', has_more: true })], error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+    const first = await walletService.getMovements({ accountId: W, limit: 1 });
+    expect(first.next).toEqual({ at: '2026-12-17T11:00:00Z', id: 't2' });
+    await expect(walletService.getMovements({ accountId: W, limit: 1, cursor: first.next }))
+      .rejects.toMatchObject({ code: 'WALLET_HISTORY_RESTART' });
+    expect(mockRpc).not.toHaveBeenCalledWith('get_my_wallet_transactions', expect.anything());
+  });
+
+  const legacy = (over: Record<string, unknown>) => ({
+    id: 'x', type: 'adjustment', status: 'posted', reference_type: null, reference_id: null, description: '',
+    metadata: null, created_by: 'me', idempotency_key: 'k', created_at: '2026-12-17T10:00:00Z',
+    ledger_entries: [{ account_id: W, amount: 10 }], ...over,
+  });
+
+  it('R3 only a recharge carries its payment intent id, in both readers; its refund does not', async () => {
+    const PI = 'bb000000-0000-4000-8000-000000000001';
+    mockRpc.mockResolvedValueOnce({
+      data: [row({ transaction_id: 'refund', kind: 'refund', txn_type: 'refund', reference_category: 'payment_intent', net_amount: -1000, leg_amounts: [-1000], payment_intent_id: PI }),
+             row({ transaction_id: 'recharge', kind: 'recharge', txn_type: 'recharge', reference_category: 'payment_intent', net_amount: 1000, leg_amounts: [1000], payment_intent_id: PI })],
+      error: null,
+    });
+    const page = await walletService.getMovements({ accountId: W });
+    expect(page.items.map((m) => [m.transaction_id, m.payment_intent_id])).toEqual([['refund', null], ['recharge', PI]]);
+
+    mockRpc
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'not found' } })
+      .mockResolvedValueOnce({
+        data: [legacy({ id: 'refund', type: 'refund', reference_type: 'payment_intent', reference_id: PI, ledger_entries: [{ account_id: W, amount: -1000 }] }),
+               legacy({ id: 'recharge', type: 'recharge', reference_type: 'payment_intent', reference_id: PI, ledger_entries: [{ account_id: W, amount: 1000 }] })],
+        error: null,
+      });
+    const degraded = await walletService.getMovements({ accountId: W, limit: 5 });
+    expect(degraded.items.map((m) => [m.transaction_id, m.payment_intent_id])).toEqual([['refund', null], ['recharge', PI]]);
+  });
+
+  it('R4 both readers give the same reference category: wallet_account (FX), unknown -> other, ride, null', async () => {
+    const refs = ['wallet_account', 'something_new', 'ride', null];
+    mockRpc.mockResolvedValueOnce({
+      data: refs.map((ref, i) => row({ transaction_id: `t${i}`, reference_category: ref, net_amount: 10, leg_amounts: [10] })),
+      error: null,
+    });
+    const fresh = await walletService.getMovements({ accountId: W });
+    mockRpc
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'not found' } })
+      .mockResolvedValueOnce({ data: refs.map((ref, i) => legacy({ id: `t${i}`, reference_type: ref })), error: null });
+    const degraded = await walletService.getMovements({ accountId: W, limit: 10 });
+    const cats = (p: { items: { transaction_id: string; reference_category: string | null }[] }) =>
+      p.items.map((m) => [m.transaction_id, m.reference_category]);
+    expect(cats(fresh)).toEqual([['t0', 'wallet_account'], ['t1', 'other'], ['t2', 'ride'], ['t3', null]]);
+    expect(cats(degraded)).toEqual(cats(fresh));
   });
 });
