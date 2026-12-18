@@ -1544,6 +1544,8 @@ export function useDriverRideActions() {
             final_fare_cup: result.final_fare_cup, payment_method: result.payment_method ?? activeTrip.payment_method,
             cash_amount_cup: result.cash_amount_cup ?? undefined, wallet_amount_cup: result.wallet_amount_cup ?? undefined,
             wait_time_charge_cup: result.wait_time_charge_cup ?? undefined, wait_time_minutes: result.wait_time_minutes ?? undefined,
+            // TG-110 B1: the commission the server snapshotted, for the summary and the home.
+            commission_amount: Number.isFinite(result.commission_amount) ? result.commission_amount : undefined,
           }),
           version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
           actual_distance_m: result.actual_distance_m ?? result.server_distance_m ?? result.preparedDistanceM,
@@ -1818,7 +1820,19 @@ export function useDriverRideActions() {
     if (driverId && activeTrip) {
       void forgetOpenTrip(driverId, activeTrip.id);
       // The home's "+2.210 CUP" (TG-110): only a figure the server stands behind.
-      useLastRideStore.getState().setLast({ driverId, rideId: activeTrip.id, netCup: reliableRideNet(activeTrip) });
+      const netCup = reliableRideNet(activeTrip);
+      useLastRideStore.getState().setLast({ driverId, rideId: activeTrip.id, netCup });
+      // TG-110 B1: a close confirmed by reading the ride (lost answer, offline replay, support) has no
+      // commission on the row. The final pricing snapshot has it; read it once, and only fill this
+      // ride's figure if it is still the last one closed.
+      if (netCup === null && reliableRideNet({ ...activeTrip, commission_amount: 0 }) !== null) {
+        const closed = activeTrip;
+        void Promise.resolve().then(() => driverService.getFinalCommission(closed.id)).then((commission) => {
+          const last = useLastRideStore.getState().last;
+          if (commission == null || last?.rideId !== closed.id || last.driverId !== driverId) return;
+          useLastRideStore.getState().setLast({ ...last, netCup: reliableRideNet({ ...closed, commission_amount: commission }) });
+        }).catch((err) => console.warn('[DriverRide] Could not read the final commission:', err));
+      }
     }
     setActiveTrip(null);
   }, [driverId]);

@@ -1121,6 +1121,23 @@ export const driverService = {
   },
 
   /**
+   * The commission complete_ride_and_pay snapshotted for a completed ride (its final pricing
+   * snapshot), or null when there is none (TG-110 B1). A failed read throws.
+   */
+  async getFinalCommission(rideId: string): Promise<number | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('ride_pricing_snapshots')
+      .select('snapshot_type, commission_amount')
+      .eq('ride_id', rideId)
+      .eq('snapshot_type', 'final')
+      .limit(1);
+    if (error) throw error;
+    const commission = (data as Array<{ commission_amount?: number | null }> | null)?.[0]?.commission_amount;
+    return typeof commission === 'number' && Number.isFinite(commission) ? commission : null;
+  },
+
+  /**
    * BUG-222: driver justifies why their route exceeded 1.3× the estimate.
    * Called from the post-completion modal when excess_distance_uncharged_m > 0.
    */
