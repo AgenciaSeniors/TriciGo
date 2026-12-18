@@ -48,6 +48,7 @@ describe('the vehicle on the offer card', () => {
     ['auto_standard', 'auto'],
     ['auto_confort', 'confort'],
     ['mensajeria', 'mensajeria'],
+    ['bicicleta_envio', 'bicicleta'],
   ])('%s shows the picture of a %s, with its name', async (service, vehicle) => {
     await card(service);
     expect(pictures()).not.toHaveLength(0);
@@ -57,7 +58,7 @@ describe('the vehicle on the offer card', () => {
   });
 
   it('a service this version does not know shows no vehicle, never another one', async () => {
-    await card('bicicleta_envio');
+    await card('patineta_envio');
     expect(pictures()).toEqual([]);
   });
 });

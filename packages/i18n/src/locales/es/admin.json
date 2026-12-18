@@ -11,7 +11,7 @@
   },
   "guest_ride": {
     "title": "Viaje para otra persona",
-    "requester": "Quien pidi? el viaje"
+    "requester": "Quien pidió el viaje"
   },
   "moto_deportiva": {
     "show_card_title": "Poner la tarjeta en la app",
@@ -366,6 +366,11 @@
     "no_pending_drivers": "Sin verificaciones pendientes"
   },
   "drivers": {
+    "type_bicicleta": "Bicicleta",
+    "cargo_only": "Solo mensajería",
+    "cargo_only_total": "{{total}} en solo mensajería",
+    "filter_work_aria": "Tipo de trabajo",
+    "filter_any_work": "Viajes y mensajería",
     "suspend_effect_offline": "Queda fuera de línea y no recibe viajes nuevos.",
     "suspend_effect_ride": "Si tiene un viaje en curso, el viaje sigue: no se cancela.",
     "suspend_effect_wallet": "Su billetera no cambia.",
@@ -389,6 +394,7 @@
     "suspension_reason": "Motivo de suspensión",
     "all": "Todos",
     "under_review": "En revisión",
+    "load_error": "No pudimos cargar los conductores.",
     "no_drivers": "No hay conductores registrados aún",
     "driver_detail": "Detalle del conductor",
     "personal_info": "Información personal",
@@ -566,6 +572,7 @@
     "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "type_bicicleta": "Bicicleta",
     "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversación",
@@ -583,6 +590,8 @@
     "col_status": "Estado",
     "col_fare": "Tarifa",
     "col_distance": "Distancia",
+    "distance_warning": "Revisa la distancia",
+    "distance_reason": "La velocidad media supera los 180 km/h.",
     "col_payment": "Pago",
     "col_date": "Fecha",
     "filter_all": "Todos",
@@ -656,7 +665,8 @@
     "filter_by_city_aria": "Filtrar por ciudad",
     "all_cities": "Todas las ciudades",
     "export_csv": "Exportar CSV",
-    "search_address_placeholder": "Buscar por dirección o código del viaje…",
+    "search_address_placeholder": "Busca por dirección, código, nombre o teléfono",
+    "search_limited": "Por ahora solo puedes buscar por dirección o código del viaje.",
     "csv_col_origin": "Origen",
     "csv_col_destination": "Destino",
     "csv_col_status": "Estado",
@@ -775,7 +785,7 @@
     "filter_all": "Todos",
     "filter_customer": "Pasajeros",
     "filter_driver": "Conductores",
-    "filter_admin": "Administradores",
+    "filter_team": "Equipo",
     "no_users": "No hay usuarios",
     "user_not_found": "Usuario no encontrado",
     "personal_info": "Información personal",
@@ -817,7 +827,7 @@
     "col_type": "Tipo",
     "col_note": "Nota",
     "page_eyebrow": "Gente · pasajeros",
-    "page_description": "Todas las personas registradas en TriciGo — pasajeros, conductores y equipo.",
+    "page_description": "Aquí aparecen los pasajeros, los conductores y el equipo de TriciGo.",
     "load_error": "No pudimos cargar los pasajeros.",
     "export_csv": "Exportar CSV",
     "csv_marketing": "Acepta novedades",
@@ -826,7 +836,7 @@
     "role_driver": "Conductor",
     "role_admin": "Administrador",
     "role_super_admin": "Superadministrador",
-    "search_placeholder": "Buscar por nombre, teléfono o email…",
+    "search_placeholder": "Busca por nombre, teléfono o correo",
     "col_email": "Email",
     "col_active": "Activo",
     "status_active": "Activo",
@@ -972,6 +982,7 @@
     "priority_high": "Alta",
     "priority_urgent": "Urgente",
     "load_error": "No pudimos cargar los tickets.",
+    "messages_loading": "Cargando mensajes…",
     "messages_error": "No pudimos cargar los mensajes.",
     "toast_sent": "Respuesta enviada",
     "send_error": "No pudimos enviar la respuesta.",
@@ -1471,6 +1482,7 @@
     "no_service_types": "Sin tipos de servicio"
   },
   "pricing": {
+    "follows_moto": "Sigue el precio de la moto",
     "rate_unavailable": "No pudimos confirmar la tasa de cambio. No se guardaron los cambios. Inténtalo de nuevo.",
     "usd_anchor_note": "Los precios están anclados en USD. Editas el valor en CUP de hoy y queda guardado su equivalente en dólares; el CUP se recalcula solo con la tasa de ElToque para que la inflación no afecte nuestro ingreso.",
     "title": "Reglas de precio",
@@ -1843,6 +1855,10 @@
     "type_review_abuse": "Reseña denunciada"
   },
   "platform_config": {
+    "bicicleta_public": "Envíos en bicicleta para todos",
+    "bicicleta_public_help": "Con true, cualquier persona puede pedir un envío en bicicleta. Con false, solo las cuentas de prueba.",
+    "bicicleta_discount_pct": "Descuento de la bicicleta (%)",
+    "bicicleta_discount_pct_help": "Cuánto más barata es la bicicleta que la moto. De 0 a 90, con hasta 4 decimales; otro valor cuenta como 20. Sus tarifas se recalculan solas cuando cambian las de la moto o la tasa de cambio.",
     "database_only": "Se edita desde la base de datos",
     "replace_secret": "Reemplazar",
     "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",
@@ -2586,6 +2602,7 @@
     "action_unfeature": "Quitar de destacadas"
   },
   "segments": {
+    "unavailable": "Los segmentos todavía no están disponibles. Intenta de nuevo más tarde.",
     "title": "Segmentos",
     "new_users": "Nuevos",
     "power_users": "Power Users",
@@ -3302,6 +3319,8 @@
     "as_driver": "Como conductor ({{status}})"
   },
   "ride_assist": {
+    "error_driver_cargo_only": "Este conductor está en «Solo mensajería» y no recibe viajes de pasajeros.",
+    "error_vehicle_cannot_carry": "El vehículo con el que trabaja este conductor no lleva este paquete (categoría, peso o medidas).",
     "ride_ended": "Este viaje ya terminó (estado: {{status}}).",
     "offer_sent_at": "Último envío: {{time}}",
     "chip_real": "Conductor real",
@@ -3863,6 +3882,7 @@
     "doc_load_error": "No se pudo cargar",
     "docs_missing_hint": "Para aprobarlo hacen falta la foto y la circulación del vehículo.",
     "docs_missing_hint_no_plate": "Para aprobarlo hacen falta la foto del vehículo y su circulación o la factura de compra.",
+    "license_missing_hint": "La licencia de conducción más reciente de este conductor falta o todavía no está verificada. Revísala en su ficha antes de aprobar este vehículo.",
     "review_with_profile": "Se revisa junto con el perfil del conductor.",
     "approve": "Aprobar",
     "confirm_plate": "Confirmar chapa",
@@ -3939,6 +3959,7 @@
     "vehicle_changed": "Este vehículo cambió mientras lo mirabas. Recargamos la lista.",
     "driver_in_review": "Este conductor está en revisión: su vehículo se aprueba con su perfil.",
     "vehicle_documents_missing": "Falta la foto o la circulación del vehículo.",
+    "driver_license_missing": "La licencia de conducción más reciente del conductor falta o no está verificada.",
     "plate_in_use_elsewhere": "Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte.",
     "invalid_decision": "Esa decisión no existe.",
     "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico."

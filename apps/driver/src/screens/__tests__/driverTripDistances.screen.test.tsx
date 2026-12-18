@@ -101,6 +101,7 @@ vi.mock('@/lib/nativeMapbox', async () => {
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
+    configure: vi.fn(), refresh: vi.fn(async () => ({})),
     addEventListener: () => () => {},
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
   },
@@ -1072,6 +1073,21 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     expect(footerText()).toContain(tr('trip.action_start', D));
   });
 
+  it('the wait rate comes from the band the server uses when bands overlap, whatever order they arrive in (00780)', async () => {
+    // A Tuesday at 10:02:12 in Cuba. An all-day band arrives first; the server (_wait_charge_for,
+    // 00780) tries bands for certain days first, then windows, as orderPricingRules does.
+    vi.spyOn(serverClock, 'serverNowMs').mockReturnValue(Date.parse('2026-12-08T14:02:12.000Z'));
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ free_wait_minutes: 5, per_wait_minute_rate_cup: 12 }]));
+    backend.onPath('/rest/v1/pricing_rules', (req) => restRowsResponse(req, [
+      { id: 'a0000000-0000-4000-8000-000000000001', derived_from: null, per_wait_minute_rate_cup: 50, time_window_start: null, time_window_end: null, day_of_week: null },
+      { id: 'b0000000-0000-4000-8000-000000000002', derived_from: null, per_wait_minute_rate_cup: 79, time_window_start: '06:00:00', time_window_end: '18:00:00', day_of_week: [2] },
+    ]));
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { service_type: 'moto_standard', driver_arrived_at: '2026-12-08T14:00:00.000Z' }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitRows().rule).toBe('Después: 79 CUP/min, hasta 20 min'), WAIT_MS);
+  });
+
   it('an earlier step, at the destination: «Ya terminé el viaje» leads and the step\'s button steps back', async () => {
     useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
@@ -1332,6 +1348,9 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
     await renderScreen(DriverTripView);
     await waitFor(() => expect(screenText()).toContain(tr('guest_ride.pickup', { ...D, name: 'Mara P.' })));
+    // Check the Spanish copy independently of the dictionary used by the buttons.
+    expect(screenText()).toContain('Llamar a quien viaja');
+    expect(screenText()).toContain('Llamar a quien pidió el viaje');
     await press(getButton(label('call_passenger')));
     await press(getButton(label('call_requester')));
     expect(open.mock.calls.map(([url]) => url)).toEqual(['tel:+12025550102', 'tel:+12025550101']);
