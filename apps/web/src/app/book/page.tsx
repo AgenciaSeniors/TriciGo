@@ -7,6 +7,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { getMapFallbackLatLng } from '@/config/demo';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -144,7 +145,11 @@ export default function BookPage() {
   const [pickupNotes, setPickupNotes] = useState('');
   const [dropoffNotes, setDropoffNotes] = useState('');
   const [selectionStep, setSelectionStep] = useState<SelectionStep>('pickup');
-  const [mapCenter, setMapCenter] = useState({ latitude: 23.1136, longitude: -82.3666 });
+  // TG-126 (F25): the page and the map start from the same point (La Habana in
+  // production, the demo city in demo mode), and the map then reports where it
+  // settled.
+  const [initialMapCenter] = useState(() => getMapFallbackLatLng());
+  const [mapCenter, setMapCenter] = useState(initialMapCenter);
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const handleMapUnavailable = useCallback(() => setMapUnavailable(true), []);
 
@@ -199,6 +204,8 @@ export default function BookPage() {
   /* ─── Center pin state (for BookingMap) ─── */
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
   const [centerAddressLoading, setCenterAddressLoading] = useState(false);
+  // The point centerAddress was looked up for (also when the lookup failed).
+  const [centerAddressPoint, setCenterAddressPoint] = useState<{ latitude: number; longitude: number } | null>(null);
   const pickupGeoIdRef = useRef(0); // Race condition guard for pickup reverse geocode
   const dropoffGeoIdRef = useRef(0); // Race condition guard for dropoff reverse geocode
   const [flyToTarget, setFlyToTarget] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -468,20 +475,28 @@ export default function BookPage() {
   useEffect(() => {
     if (selectionStep === 'done' || mapUnavailable) {
       setCenterAddress(null);
+      setCenterAddressPoint(null);
       return;
     }
+    // TG-126 (F25): the text of the previous point goes at once.
+    setCenterAddress(null);
+    setCenterAddressPoint(null);
     setCenterAddressLoading(true);
+    const point = { latitude: mapCenter.latitude, longitude: mapCenter.longitude };
     // Set when the map moves, the step changes or the page closes: a lookup
     // already out then writes nothing.
     let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
-        const addr = await reverseGeocode(mapCenter.latitude, mapCenter.longitude);
+        const addr = await reverseGeocode(point.latitude, point.longitude);
         if (!cancelled) setCenterAddress(addr);
       } catch {
         if (!cancelled) setCenterAddress(null);
       } finally {
-        if (!cancelled) setCenterAddressLoading(false);
+        if (!cancelled) {
+          setCenterAddressPoint(point);
+          setCenterAddressLoading(false);
+        }
       }
     }, 400);
     return () => {
@@ -1349,8 +1364,10 @@ export default function BookPage() {
           routeLoading={routeLoading}
           nearbyVehicles={nearbyVehicles}
           selectedServiceType={serviceType}
+          initialCenter={initialMapCenter}
           onMapCenterChange={setMapCenter}
           centerAddress={centerAddress}
+          centerAddressPoint={centerAddressPoint}
           centerAddressLoading={centerAddressLoading}
           onConfirmLocation={handleConfirmLocation}
           onMapUnavailable={handleMapUnavailable}

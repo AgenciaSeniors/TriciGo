@@ -10,6 +10,10 @@ const gl = vi.hoisted(() => ({
   addControl: vi.fn(),
   remove: vi.fn(),
   handlers: new Map<string, (event: { error: Error }) => void>(),
+  // TG-126: a map that works. Every listener of an event, and the camera.
+  listeners: new Map<string, Array<(event?: unknown) => void>>(),
+  center: { lng: 0, lat: 0 },
+  moving: false,
 }));
 const navigation = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
@@ -31,14 +35,44 @@ vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
 vi.mock('mapbox-gl', () => {
   class FakeMap {
-    constructor(options: unknown) { gl.initialize(options); }
+    constructor(options: { center?: [number, number] }) {
+      gl.initialize(options);
+      if (options?.center) gl.center = { lng: options.center[0], lat: options.center[1] };
+    }
     addControl = gl.addControl;
     remove = gl.remove;
-    on(event: string, handler: (event: { error: Error }) => void) { gl.handlers.set(event, handler); }
-    off(event: string) { gl.handlers.delete(event); }
+    on(event: string, handler: (event: { error: Error }) => void) {
+      gl.handlers.set(event, handler);
+      gl.listeners.set(event, [...(gl.listeners.get(event) ?? []), handler as (event?: unknown) => void]);
+    }
+    off(event: string, handler?: unknown) {
+      gl.handlers.delete(event);
+      gl.listeners.set(event, (gl.listeners.get(event) ?? []).filter((h) => handler !== undefined && h !== handler));
+    }
+    getCenter() { return { ...gl.center }; }
+    isMoving() { return gl.moving; }
+    flyTo() { /* the camera moves only when a test says so */ }
+    fitBounds() {}
+    addSource() {}
+    addLayer() {}
+    getLayer() { return undefined; }
+    getSource() { return undefined; }
+    setPaintProperty() {}
+    setLayoutProperty() {}
+    hasImage() { return true; }
+    addImage() {}
+    getStyle() { return { layers: [], sources: {} }; }
+    setStyle() {}
   }
   class Control {}
-  return { default: { Map: FakeMap, supported: gl.supported, NavigationControl: Control, AttributionControl: Control } };
+  class Marker {
+    setLngLat() { return this; }
+    addTo() { return this; }
+    remove() {}
+    getElement() { return document.createElement('div'); }
+  }
+  class LngLatBounds { extend() { return this; } }
+  return { default: { Map: FakeMap, Marker, LngLatBounds, supported: gl.supported, NavigationControl: Control, AttributionControl: Control } };
 });
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
@@ -82,6 +116,8 @@ beforeEach(async () => {
   gl.supported.mockReset().mockReturnValue(true);
   gl.initialize.mockReset();
   gl.handlers.clear();
+  gl.listeners.clear();
+  gl.moving = false;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -202,5 +238,70 @@ describe('other web map slots (TG-153)', () => {
     expect(getByText(expectedNotice)).toBeTruthy();
     expect(screenText()).not.toContain(notice());
     expect(gl.initialize).not.toHaveBeenCalled();
+  });
+});
+
+// TG-126 (F25): the point the rider confirms on an untouched map is the point
+// the page describes. The map used to start in the middle of Cuba (21.5,
+// -79.5) while the page looked up La Habana, and "Confirmar recogida" sent the
+// middle of Cuba with La Habana's text.
+describe('/book map confirm (TG-126 F25)', { timeout: 30_000 }, () => {
+  const fire = async (event: string) => {
+    await act(async () => { for (const h of gl.listeners.get(event) ?? []) h({}); });
+  };
+  const confirm = () => getButton(bookText('confirm_pickup'));
+
+  it('an untouched map confirms the point it shows and describes', async () => {
+    const asked: Array<{ p_lat?: number; p_lng?: number }> = [];
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', (req) => {
+      asked.push(req.body as { p_lat?: number; p_lng?: number });
+      return json([{ main_street: 'Prado', cross_streets: ['Neptuno', 'Virtudes'], municipality: 'Centro Habana' }]);
+    });
+    await renderScreen(BookRoute);
+    expect(gl.initialize).toHaveBeenCalledWith(expect.objectContaining({ center: [-82.3666, 23.1136] }));
+    expect(isDisabled(confirm())).toBe(true);
+    await fire('load');
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    // The page looked up the point the map shows (a late lookup of the previous test may also land here).
+    expect(asked.some((b) => b.p_lat === 23.1136 && b.p_lng === -82.3666)).toBe(true);
+
+    await press(confirm());
+    await pickAddress('dropoff_placeholder', 'hotel nac', DROPOFF);
+    await press(getButton(/^Triciclo/));
+    const request = await waitFor(() => {
+      const button = getButton(bookText('request_now_aria'));
+      expect(isDisabled(button)).toBe(false);
+      return button;
+    }, 8000);
+    await press(request);
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), 8000);
+    const rides = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
+    expect(rides).toHaveLength(1);
+    expect(rides[0]?.body).toMatchObject({ pickup_location: 'POINT(-82.3666 23.1136)' });
+    expect(JSON.stringify(rides[0]?.body)).not.toContain('-79.5');
+  });
+
+  it('after a pan the old text cannot confirm the new point, and a moving camera cannot confirm', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    await renderScreen(BookRoute);
+    await fire('load');
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+
+    gl.moving = true;
+    await fire('movestart');
+    expect(isDisabled(confirm())).toBe(true);
+    gl.center = { lng: -82.3816, lat: 23.1437 };
+    gl.moving = false;
+    await fire('moveend');
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    // The camera drifts with no move end: a click describes the new point first.
+    gl.center = { lng: -82.36, lat: 23.13 };
+    await press(confirm());
+    // Not confirmed: still choosing the pickup, and the new point is looked up.
+    expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(0);
+    expect(isDisabled(confirm())).toBe(true);
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    await press(confirm());
+    await waitFor(() => expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(1), 8000);
   });
 });
