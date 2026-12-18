@@ -371,11 +371,13 @@
     "moto-deportiva": {
       "state": "flag",
       "flags": [
+        "moto_deportiva_card_visible",
         "moto_deportiva_show_when_unavailable"
       ],
       "screens": [
         "apps/client/app/(tabs)/index.tsx",
-        "apps/web/src/app/book/page.tsx"
+        "apps/web/src/app/book/page.tsx",
+        "apps/web/src/app/track/[id]/page.tsx"
       ],
       "articles": {
         "pasajero": "viajes/moto-deportiva"
@@ -1024,6 +1026,7 @@
       "screens": [
         "apps/client/app/(tabs)/index.tsx",
         "apps/web/src/app/auto/page.tsx",
+        "apps/web/src/app/book/page.tsx",
         "apps/web/src/app/moto/page.tsx",
         "apps/web/src/app/triciclo/page.tsx",
         "apps/web/src/app/uber-cuba/page.tsx"
