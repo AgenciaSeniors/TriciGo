@@ -925,7 +925,9 @@
     "all_caught_up_desc": "You have no unread notifications.",
     "all_caught_up_title": "All caught up",
     "mark_all_read_toast": "All marked as read",
-    "show_all": "Show all"
+    "show_all": "Show all",
+    "load_error_title": "We couldn't load your notifications",
+    "load_error_desc": "Check your connection and try again."
   },
 
   "locations": {
@@ -941,6 +943,7 @@
     "mensajeria": "Packages"
   },
   "service_type": {
+    "bicicleta_envio": "Bicycle",
     "moto_deportiva": "Sport Motorbike",
     "triciclo_basico": "Tricycle",
     "triciclo_premium": "Premium Tricycle",
@@ -1202,6 +1205,7 @@
 
   "lost_found": {
     "title": "Lost & Found",
+    "read_failed": "We couldn't check whether you already reported a lost item on this ride.",
     "report_item": "Report lost item",
     "description_label": "Item description",
     "description_placeholder": "Describe the item you lost...",

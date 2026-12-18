@@ -11,10 +11,9 @@ import { JsonLd } from '@/components/JsonLd';
 import { ReferralCapture } from './ReferralCapture';
 import { DriverStoreButtons } from './DriverStoreButtons';
 import { pageShareMetadata } from '@/lib/siteMetadata';
+import { PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 const SITE = 'https://tricigo.com';
-const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.driver';
-const APPSTORE_DRIVER = 'https://apps.apple.com/app/id6785157051';
 
 export const metadata: Metadata = {
   title: { absolute: 'Hazte conductor de TriciGo: genera ingresos con tu vehículo' },
@@ -128,7 +127,7 @@ export default function ConductoresPage() {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '3rem' }}>
         <a
-          href={PLAY_DRIVER}
+          href={PLAY_STORE_DRIVER}
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -140,7 +139,7 @@ export default function ConductoresPage() {
           Descargar en Google Play
         </a>
         <a
-          href={APPSTORE_DRIVER}
+          href={APP_STORE_DRIVER}
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -248,7 +247,7 @@ export default function ConductoresPage() {
         <p style={{ margin: '0 0 1.25rem', fontSize: '0.95rem', opacity: 0.95 }}>
           Descarga TriciGo Conductor y completa tu registro hoy.
         </p>
-        <DriverStoreButtons playUrl={PLAY_DRIVER} appStoreUrl={APPSTORE_DRIVER} />
+        <DriverStoreButtons playUrl={PLAY_STORE_DRIVER} appStoreUrl={APP_STORE_DRIVER} />
       </div>
     </main>
   );

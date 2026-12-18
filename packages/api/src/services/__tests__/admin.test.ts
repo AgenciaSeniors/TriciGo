@@ -43,6 +43,7 @@ vi.mock('../exchange-rate.service', () => ({
 
 // Import after mock is set up
 import { adminService } from '../admin.service';
+import { rideAssistService } from '../ride-assist.service';
 import { exchangeRateService } from '../exchange-rate.service';
 
 describe('adminService', () => {
@@ -1731,10 +1732,24 @@ describe('adminService', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(T0);
+      // The "Solo mensajería" mark (TG-4) is its own read: these tests count the vehicle reads only.
+      vi.spyOn(rideAssistService, 'getCargoOnlyFlags').mockResolvedValue({});
     });
 
     afterEach(() => {
       vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('marks the drivers on "Solo mensajería" (TG-4)', async () => {
+      const id = 'dp-fleet-cargo-only';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'bicicleta', plate_number: 'Sin chapa' }]));
+      vi.mocked(rideAssistService.getCargoOnlyFlags).mockResolvedValueOnce({ [id]: true });
+
+      const fleet = await adminService.getOnlineFleet();
+      expect(rideAssistService.getCargoOnlyFlags).toHaveBeenCalledWith([id]);
+      expect(fleet[0]).toMatchObject({ driver_id: id, cargo_only: true, vehicle_type: 'bicicleta' });
     });
 
     it("keeps a driver's vehicle for a minute, then reads it again and shows the new one", async () => {

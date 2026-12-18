@@ -83,3 +83,53 @@ describe('contact phones from abroad', () => {
     expect(getField(PHONE).parentElement?.textContent ?? '').not.toContain('+53');
   });
 });
+
+// TG-211: in a short window the sheet caps its height at 88 % and Save fell
+// below the screen with nothing to scroll. Every control of the form has to
+// live inside one vertical scroll container in the sheet, and that container
+// must not grow past its content (no blank space under a small form) but must
+// shrink to the cap so its content scrolls instead of overflowing.
+function scrollParent(el: Element): HTMLElement | null {
+  let parent = el.parentElement;
+  while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
+  return parent;
+}
+
+function expectInOneScroll(elements: Element[]) {
+  const sheet = document.querySelector('[aria-modal="true"]') ?? document.body;
+  const scroll = scrollParent(elements[0]!);
+  expect(scroll).not.toBeNull();
+  expect(sheet.contains(scroll)).toBe(true);
+  for (const el of elements) expect(scrollParent(el)).toBe(scroll);
+  expect(getComputedStyle(scroll!).flexGrow).toBe('0');
+  expect(getComputedStyle(scroll!).flexShrink).toBe('1');
+}
+
+const formControls = () => [
+  getByText(tr('trusted_contacts.add_contact')),
+  getField('Juan Pérez'),
+  getField(PHONE),
+  ...Array.from(document.querySelectorAll('input[role="switch"]')),
+  getButton(tr('save')),
+];
+
+describe('contact form scrolls in a short window (TG-211)', () => {
+  const open = () => renderScreen(AddContactSheet, { visible: true, onClose: vi.fn(), userId: ID, onAdded: vi.fn() });
+
+  it('keeps every control of the empty form in one vertical scroll container', async () => {
+    await open();
+    expect(document.querySelectorAll('input[role="switch"]')).toHaveLength(2);
+    expectInOneScroll(formControls());
+  });
+
+  it('keeps the controls scrollable with both fields filled and after a switch change', async () => {
+    await open();
+    await typeInto(getField('Juan Pérez'), 'Luis');
+    await typeInto(getField(PHONE), '+34 612 345 678');
+    const emergency = document.querySelector<HTMLInputElement>(
+      `input[role="switch"][aria-label="${tr('trusted_contacts.is_emergency')}"]`)!;
+    await press(emergency);
+    expect(emergency.checked).toBe(true);
+    expectInOneScroll(formControls());
+  });
+});
