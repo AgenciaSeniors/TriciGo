@@ -982,6 +982,7 @@
     "priority_high": "Alta",
     "priority_urgent": "Urgente",
     "load_error": "Não foi possível carregar os tickets.",
+    "messages_loading": "Carregando mensagens…",
     "messages_error": "Não foi possível carregar as mensagens.",
     "toast_sent": "Resposta enviada",
     "send_error": "Não foi possível enviar a resposta.",
