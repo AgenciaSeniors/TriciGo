@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { adminService, type AuditMovementEntry } from '@tricigo/api/services/admin';
 import { formatCUP } from '@tricigo/utils';
 import type { AdminAction } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { comparison } from './auditPresentation';
 
-const financial = new Set(['dispute_escalation_refunded', 'reverse_gift', 'approve_recharge']);
+const financial = ['dispute_escalation_refunded', 'reverse_gift', 'approve_recharge'] as const;
+type Financial = typeof financial[number];
+const isFinancial = (action: string): action is Financial => (financial as readonly string[]).includes(action);
 
 interface MovementResult {
   rows: AdminAction[];
@@ -13,41 +15,63 @@ interface MovementResult {
   entries: Map<string, AuditMovementEntry[]>;
 }
 
-// The list owns the row array. A new query or role invalidates it synchronously.
-export function useAuditMovements(rows: AdminAction[]) {
+// Each kind of movement has its own lookup and deadline, so a hung dispute read never hides
+// a recharge that could be verified. The list owns the row array: a new query or role
+// invalidates every kind synchronously.
+function useMovementKind(rows: AdminAction[], action: Financial) {
+  const subset = useMemo(() => rows.filter(row => row.action === action), [rows, action]);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<MovementResult>();
   useEffect(() => {
-    if (!rows.some(row => financial.has(row.action))) return;
+    if (!subset.length) return;
     const controller = new AbortController();
     const { signal } = controller;
     function finish(entries = new Map<string, AuditMovementEntry[]>()) {
-      if (!signal.aborted) setResult({ rows, revision, entries });
+      if (!signal.aborted) setResult({ rows: subset, revision, entries });
       clearTimeout(timer);
     }
     const timer = setTimeout(() => {
       finish();
       controller.abort();
     }, 8000);
-    void adminService.getAuditMovements(rows, signal).then(finish, () => finish());
+    void adminService.getAuditMovements(subset, signal).then(finish, () => finish());
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [rows, revision]);
+  }, [subset, revision]);
   return {
-    entries: result?.rows === rows && result.revision === revision ? result.entries : undefined,
+    entries: result?.rows === subset && result.revision === revision ? result.entries : undefined,
     retry: () => setRevision(n => n + 1),
   };
 }
 
-export function AuditChanges({ row, entries, retry }: { row: AdminAction } & ReturnType<typeof useAuditMovements>) {
+export function useAuditMovements(rows: AdminAction[]) {
+  const kinds: Record<Financial, ReturnType<typeof useMovementKind>> = {
+    dispute_escalation_refunded: useMovementKind(rows, 'dispute_escalation_refunded'),
+    reverse_gift: useMovementKind(rows, 'reverse_gift'),
+    approve_recharge: useMovementKind(rows, 'approve_recharge'),
+  };
+  return {
+    // undefined while checking, null when the movement cannot be shown.
+    movement(row: AdminAction): AuditMovementEntry[] | null | undefined {
+      if (!isFinancial(row.action)) return null;
+      const { entries } = kinds[row.action];
+      return entries && (entries.get(row.id) ?? null);
+    },
+    retry(row: AdminAction) {
+      if (isFinancial(row.action)) kinds[row.action].retry();
+    },
+  };
+}
+
+export function AuditChanges({ row, movement: lookup, retry }: { row: AdminAction } & ReturnType<typeof useAuditMovements>) {
   const { t } = useTranslation('admin');
-  const movement = entries?.get(row.id);
+  const movement = lookup(row);
   const { changes, withheld, proposed } = comparison(row, t);
   return (
     <div className="flex min-w-0 max-w-sm flex-col gap-2 text-xs [overflow-wrap:anywhere]">
       {row.action === 'adjust_wallet' && <span>{t('audit.ledger_unlinked')}</span>}
-      {financial.has(row.action) && (
+      {isFinancial(row.action) && (
         <div aria-live="polite" className="space-y-1">
-          {!entries ? t('audit.checking') : movement ? (
+          {movement === undefined ? t('audit.checking') : movement ? (
             <>
               <p className="font-medium">{t('audit.ledger_linked')}</p>
               {movement.map(entry => (
@@ -61,7 +85,7 @@ export function AuditChanges({ row, entries, retry }: { row: AdminAction } & Ret
           ) : (
             <>
               <p>{t('audit.amount_unknown')}</p>
-              <button type="button" className="underline" onClick={retry}>{t('common.retry')}</button>
+              <button type="button" className="underline" onClick={() => retry(row)}>{t('common.retry')}</button>
             </>
           )}
         </div>

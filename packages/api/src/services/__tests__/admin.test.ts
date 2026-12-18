@@ -1116,10 +1116,11 @@ describe('adminService', () => {
       const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
       const events = [1, 2].map(n => ({
         id: id(n + 10), action: 'approve_recharge', target_type: 'wallet_recharge_request', target_id: id(n), new_values: null,
+        admin_id: id(9),
       }));
       const transactions = [1, 2].map(n => ({
         id: id(n + 20), idempotency_key: 'recharge:' + id(n), type: 'recharge', status: 'posted',
-        reference_type: 'recharge_request', reference_id: id(n),
+        reference_type: 'recharge_request', reference_id: id(n), created_by: id(9),
         ledger_entries: [{ account_id: id(4), amount: 50, balance_after: 70 }],
       }));
       const accounts = createMockQueryChain({ data: [{ id: id(4), user_id: id(3), account_type: 'customer_cash' }], error: null });
@@ -1130,6 +1131,28 @@ describe('adminService', () => {
       expect(accounts.in).toHaveBeenCalledWith('user_id', [id(3)]);
       expect([...result]).toEqual([[id(11), [{ amount: 50, before: 20, after: 70 }]]]);
       expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('links a recharge movement only to the event of the admin who created the transaction', async () => {
+      const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+      const events = [7, 8].map(admin => ({
+        id: id(admin + 10), action: 'approve_recharge', target_type: 'wallet_recharge_request', target_id: id(1),
+        new_values: null, admin_id: id(admin),
+      }));
+      const transaction = {
+        id: id(21), idempotency_key: 'recharge:' + id(1), type: 'recharge', status: 'posted',
+        reference_type: 'recharge_request', reference_id: id(1), created_by: id(7),
+        ledger_entries: [{ account_id: id(4), amount: 50, balance_after: 70 }],
+      };
+      const transactions = createMockQueryChain({ data: [transaction], error: null });
+      mockFrom.mockReturnValueOnce(transactions)
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(1), user_id: id(3), amount: 50, status: 'approved' }], error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(4), user_id: id(3), account_type: 'customer_cash' }], error: null }));
+      const result = await adminService.getAuditMovements(events);
+      expect([...result.keys()]).toEqual([id(17)]);
+      expect(transactions.in).toHaveBeenCalledWith('idempotency_key', ['recharge:' + id(1)]);
+      expect(transactions.select.mock.calls[0][0]).toContain('created_by');
+      expect(JSON.stringify(mockFrom.mock.results.map(r => r.value.eq?.mock?.calls ?? []))).not.toContain(id(7));
     });
 
     it('chunks visible audit targets and exact keys into groups of at most twenty', async () => {

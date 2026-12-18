@@ -49,23 +49,26 @@ export function attribution(row: AdminAction) {
   };
 }
 
-type Formatter = (value: unknown, t: Translate) => string | undefined;
-const count: Formatter = value => typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('es-CU') : undefined;
-const flag: Formatter = (v, t) => typeof v === 'boolean' ? t(v ? 'audit.yes' : 'audit.no') : undefined;
-const cup: Formatter = v => typeof v === 'number' && Number.isSafeInteger(v) ? formatCUP(v) : undefined;
-const trc: Formatter = v => typeof v === 'number' && Number.isSafeInteger(v) ? formatTRC(v) : undefined;
-const date: Formatter = v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(v)
+// A formatter may show an allowed part of a snapshot and report that it left internal fields out.
+interface PartialValue { text: string; withheld: true }
+type Simple = (value: unknown, t: Translate) => string | undefined;
+type Formatter = (value: unknown, t: Translate) => string | PartialValue | undefined;
+const count: Simple = value => typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('es-CU') : undefined;
+const flag: Simple = (v, t) => typeof v === 'boolean' ? t(v ? 'audit.yes' : 'audit.no') : undefined;
+const cup: Simple = v => typeof v === 'number' && Number.isSafeInteger(v) ? formatCUP(v) : undefined;
+const trc: Simple = v => typeof v === 'number' && Number.isSafeInteger(v) ? formatTRC(v) : undefined;
+const date: Simple = v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(v)
   && Number.isFinite(Date.parse(v)) ? formatAdminDate(v) : undefined;
 
-function label(map: Record<string, LabelEntry>): Formatter {
+function label(map: Record<string, LabelEntry>): Simple {
   return (v, t) => typeof v === 'string' && Object.hasOwn(map, v) ? labelFor(t, map, v) : undefined;
 }
 
-function status(domain: StatusDomain): Formatter {
+function status(domain: StatusDomain): Simple {
   return (v, t) => typeof v === 'string' && !Object.hasOwn(Object.prototype, v) ? getStatusLabel(domain, v, t) : undefined;
 }
 
-function choice(prefix: string, values: string[]): Formatter {
+function choice(prefix: string, values: string[]): Simple {
   return (v, t) => typeof v === 'string' && values.includes(v) ? t(prefix + v) : undefined;
 }
 
@@ -78,9 +81,11 @@ const bonus: Formatter = (v, t) => {
   if (!snapshot(v) || v.redacted) return;
   const result = bonusStatus(v.status, t);
   if (!result) return;
-  if (v.status !== 'paid') return result;
-  const amount = cup(v.amount_cup, t);
-  return amount ? result + ' · ' + amount : undefined;
+  const amount = v.status === 'paid' ? cup(v.amount_cup, t) : undefined;
+  if (v.status === 'paid' && !amount) return;
+  const text = amount ? result + ' · ' + amount : result;
+  // 00691 also stores transaction_id. Only say that something was left out, never what.
+  return Object.keys(v).some(key => key !== 'status' && key !== 'amount_cup') ? { text, withheld: true } : text;
 };
 
 const driver = status('driver');
@@ -181,8 +186,10 @@ function safeSide(row: AdminAction, side: unknown, t: Translate) {
       withheld = true;
       continue;
     }
-    const display = !config && value === null ? t('audit.no_value')
+    const shown = !config && value === null ? t('audit.no_value')
       : !config && value === '' ? t('audit.empty_string') : allowed[key]!(value, t);
+    if (typeof shown === 'object') withheld = true;
+    const display = typeof shown === 'object' ? shown.text : shown;
     values.set(key, display ?? t('audit.protected'));
   }
   return { values, withheld };

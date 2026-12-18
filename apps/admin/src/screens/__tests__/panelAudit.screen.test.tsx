@@ -360,7 +360,7 @@ function ledger() {
   const entry = (n: number, amount: number) => ({ account_id: uuid(n), amount, balance_after: 100 + amount });
   const tx = (n: number, key: string, reference_type: string, reference: number, ...entries: ReturnType<typeof entry>[]) => ({
     id: uuid(n + 10), status: 'posted', type: n === 3 ? 'recharge' : 'adjustment', idempotency_key: key + ':' + uuid(n),
-    reference_type, reference_id: uuid(reference), ledger_entries: entries,
+    reference_type, reference_id: uuid(reference), created_by: actor.id, ledger_entries: entries,
   });
   const dispute = tx(1, 'dispute_refund', 'ride', 4, entry(31, 30), entry(32, -30));
   const reversal = tx(2, 'gift_reversal', 'wallet_transfer', 2, entry(33, -40), entry(34, 40));
@@ -385,6 +385,17 @@ function ledger() {
   }
   return { tables, dispute, reversal, topup };
 }
+
+describe('approval bonus snapshot', () => {
+  it('shows the paid amount and marks the internal transaction id as protected', async () => {
+    const secret = 'bonus-transaction-fixture';
+    feed([event('approve_driver', 'driver_profile', 0, { status: 'approved', bonus: { status: 'paid', amount_cup: 80, transaction_id: secret } })]);
+    await renderScreen(Audit);
+    expect(row().textContent).toMatch(/Pagado · 80 CUP/);
+    expect(row().querySelector('details')?.textContent).toContain('Valor protegido');
+    expect(document.body.innerHTML).not.toContain(secret);
+  });
+});
 
 describe('audit movement validation', () => {
   it('never infers an adjustment from an identical account, time, admin and reason', async () => {
@@ -415,7 +426,8 @@ describe('audit movement validation', () => {
         }
       }
     }
-    expect(calls('ledger_transactions')).toHaveLength(2);
+    // One read per kind: a hung kind never holds back another one.
+    expect(calls('ledger_transactions')).toHaveLength(3);
     const requests = calls('ledger_transactions').map(params);
     expect(requests.some(q => q.get('id') === 'in.(' + uuid(11) + ')')).toBe(true);
     expect(requests.some(q => q.get('idempotency_key')?.includes('gift_reversal:' + uuid(2)))).toBe(true);
@@ -459,6 +471,49 @@ describe('audit movement validation', () => {
     expect(row().textContent).not.toMatch(/Movimiento vinculado|CUP/);
     expect(row().querySelector('button')?.textContent).toContain('Reintentar');
     expect(calls('ledger_transactions')).toHaveLength(1);
+  });
+
+  it('links a movement only to the event whose admin wrote the transaction', async () => {
+    const other = { ...actor, id: uuid(98), full_name: 'Otra Persona' };
+    const by = (item: typeof refund) => ({ ...item, id: uuid(Number.parseInt(item.id.slice(0, 8), 16) + 100), actor: other, admin_id: other.id });
+    ledger();
+    feed([refund, by(refund), gift, by(gift), recharge, by(recharge)]);
+    await renderScreen(Audit);
+    await flush();
+    for (const i of [0, 2, 4]) expect(row(i).textContent).toContain('Movimiento vinculado');
+    for (const i of [1, 3, 5]) {
+      expect(row(i).textContent).toContain('Monto y sentido no disponibles');
+      expect(row(i).textContent).not.toMatch(/Movimiento vinculado|CUP/);
+    }
+  });
+
+  it('withholds the movement from an event by another admin on a later page', async () => {
+    const other = { ...actor, id: uuid(98), full_name: 'Otra Persona' };
+    ledger();
+    feed([{ ...recharge, actor: other, admin_id: other.id }, ...Array.from({ length: 19 }, (_, i) => event(undefined, undefined, i + 40)),
+      { ...recharge, id: uuid(500) }]);
+    await renderScreen(Audit);
+    await flush();
+    expect(row().textContent).toContain('Monto y sentido no disponibles');
+    expect(row().textContent).not.toContain('CUP');
+    await click('Página siguiente');
+    await flush();
+    expect(row().textContent).toContain('Movimiento vinculado');
+    expect(row().textContent).toContain('+50 CUP');
+  });
+
+  it('keeps a valid recharge when the dispute lookup on the same page never answers', async () => {
+    vi.useFakeTimers();
+    ledger();
+    feed([refund, recharge]);
+    backend.onPath('/rest/v1/ride_disputes', () => deferred().promise);
+    await renderScreen(Audit);
+    await advance(8100);
+    expect(row().textContent).toContain('Monto y sentido no disponibles');
+    expect(row().querySelector('button')?.textContent).toContain('Reintentar');
+    expect(row(1).textContent).toContain('Movimiento vinculado');
+    expect(row(1).textContent).toContain('+50 CUP');
+    expect(row(1).querySelector('button')).toBeNull();
   });
 
   it('expires a hung movement, retries independently and ignores late results on navigation', async () => {

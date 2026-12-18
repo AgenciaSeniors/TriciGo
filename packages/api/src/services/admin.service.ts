@@ -276,7 +276,8 @@ function auditQuery(filters: AuditFilters = {}, head = false) {
   return query;
 }
 
-type AuditEvent = Pick<AdminAction, 'id' | 'action' | 'target_type' | 'target_id' | 'new_values'>;
+type AuditEvent = Pick<AdminAction, 'id' | 'action' | 'target_type' | 'target_id' | 'new_values'>
+  & Partial<Pick<AdminAction, 'admin_id'>>;
 
 export interface AuditMovementEntry {
   amount: number;
@@ -288,6 +289,8 @@ type AuditLink = {
   eventId: string;
   target: string;
   key: string;
+  // Compared with ledger_transactions.created_by after the explicit lookup, never used to search.
+  actor: string | null;
 } & (
   | { kind: 'refund'; transaction: string; amount: number }
   | { kind: 'gift' }
@@ -299,6 +302,7 @@ interface AuditTransaction {
   status: string;
   type: string;
   idempotency_key: string;
+  created_by: string | null;
   reference_type: string;
   reference_id: string;
   ledger_entries: { account_id: string; amount: number; balance_after: number }[];
@@ -322,25 +326,26 @@ interface AuditRecharge { id: string; user_id: string; amount: number; status: s
 interface AuditAccount { id: string; user_id: string; account_type: string }
 
 const PLATFORM_OWNER = '00000000-0000-0000-0000-000000000001';
-const transactionFields = 'id,status,type,idempotency_key,reference_type,reference_id,' +
+const transactionFields = 'id,status,type,idempotency_key,created_by,reference_type,reference_id,' +
   'ledger_entries!ledger_entries_transaction_id_fkey(account_id,amount,balance_after)';
 
 function auditLink(row: AuditEvent): AuditLink | null {
   if (!isAuditUuid(row.target_id)) return null;
   const target = row.target_id.toLowerCase();
   const eventId = row.id;
+  const actor = isAuditUuid(row.admin_id) ? row.admin_id.toLowerCase() : null;
   if (row.action === 'dispute_escalation_refunded' && row.target_type === 'ride_dispute') {
     if (row.new_values?.redacted) return null;
     const transaction = row.new_values?.refund_transaction_id;
     const amount = row.new_values?.refund_amount_trc;
     if (!isAuditUuid(transaction) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) return null;
-    return { kind: 'refund', target, eventId, transaction: transaction.toLowerCase(), amount, key: 'dispute_refund:' + target };
+    return { kind: 'refund', target, eventId, actor, transaction: transaction.toLowerCase(), amount, key: 'dispute_refund:' + target };
   }
   if (row.action === 'reverse_gift' && row.target_type === 'wallet_transfer') {
-    return { kind: 'gift', target, eventId, key: 'gift_reversal:' + target };
+    return { kind: 'gift', target, eventId, actor, key: 'gift_reversal:' + target };
   }
   if (row.action === 'approve_recharge' && row.target_type === 'wallet_recharge_request') {
-    return { kind: 'recharge', target, eventId, key: 'recharge:' + target };
+    return { kind: 'recharge', target, eventId, actor, key: 'recharge:' + target };
   }
   return null;
 }
@@ -380,6 +385,9 @@ function verifiedEntries(link: AuditLink, sources: AuditSources): AuditMovementE
     ? item.id === link.transaction : item.idempotency_key === link.key);
   if (!tx || !isAuditUuid(tx.id) || tx.status !== 'posted' || tx.idempotency_key !== link.key
     || tx.type !== (link.kind === 'recharge' ? 'recharge' : 'adjustment') || !Array.isArray(tx.ledger_entries)) return null;
+  // All three writers stamp created_by with the acting admin. A second event about the same object
+  // (another admin, or an idempotent re-approval) keeps its row but never borrows this movement.
+  if (!link.actor || !isAuditUuid(tx.created_by) || tx.created_by.toLowerCase() !== link.actor) return null;
 
   function account(owner: string, type: string) {
     if (!isAuditUuid(owner)) return;

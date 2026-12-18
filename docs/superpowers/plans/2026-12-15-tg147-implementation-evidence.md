@@ -79,3 +79,49 @@ The fallback was an ad hoc `node -e` in-memory check with TypeScript transpileMo
 | `git status --short --branch` | Only the twelve files listed above on claude/tg147-impl |
 
 The coordinator runs `node scripts/check-i18n-parity.mjs` and broader checks outside the sandbox. The DOM checks covered both render paths and native disclosure activation. Actual browser layout and keyboard navigation at narrow and desktop widths still need visual confirmation. These tests do not measure deployed latency, grants, RLS or data completeness. No migration, permission change, write or production verification was performed.
+
+## Production confirmation (2026-12-17)
+
+Claude read `pg_proc.prosrc` of the three writers on production on 2026-12-17 (read-only query, reported to this round; this session did not contact production). The live bodies match the repository contracts in the table above, so the three links stay enabled. This resolves review finding P1-02.
+
+| Function | md5 of live `prosrc` | Confirmed contract |
+| --- | --- | --- |
+| `process_dispute_refund` | `b0663f88ef8b7867010e3ec1c6b796dd` | For a refund > 0 inserts `ledger_transactions` with key `dispute_refund:<dispute_id>`, type `adjustment`, status `posted`, reference_type `ride`, reference_id the ride ID, **created_by `p_admin_id`**. Entries: `+amount` to the ride customer's `customer_cash`, `-amount` to `platform_revenue` of user `00000000-0000-0000-0000-000000000001`. Sets `ride_disputes.refund_transaction_id`. It checks that `auth.uid()` is an admin but not that `p_admin_id = auth.uid()`. Its only production caller, `admin_refund_escalated_dispute` (md5 `8cc92ccd8cfca929768415f5c5f311b1`), passes `auth.uid()`. |
+| `admin_reverse_gift` | `87c784a97d0f98d6f08844fba76cb323` | Requires `auth.uid() = p_admin_user_id` and an admin role. Key `gift_reversal:<transfer_id>`, type `adjustment`, status `posted`, reference_type `wallet_transfer`, reference_id the original transfer, **created_by `p_admin_user_id`**. Entries: `-amount` to the original receiver, `+amount` to the original sender, account types from `_gift_wallet_type` at reversal time. Inserts the `gift_reversal` transfer and sets the original's `reversed_at`, `reversed_by`. |
+| `approve_wallet_recharge` | `754d9bf4837c140f93553b214a6c79cc` | Requires `auth.uid() = p_admin_id` and `is_admin()`, refuses self-approval. Key `recharge:<request_id>`. If that key already exists it only re-marks the request approved with `processed_by` = the new admin and returns the existing transaction. Otherwise inserts type `recharge`, status `posted`, reference_type `recharge_request`, reference_id the request, **created_by `p_admin_id`**, one `+amount` entry to the request user's `customer_cash`. |
+
+Attribution source of truth: `ledger_transactions.created_by`, set by all three writers. `processed_by` and `reversed_by` can disagree with it (idempotent re-approval), so they are not used.
+
+## Review round 1 fixes
+
+Base `c51fe92ce`. Linux sandbox, `pnpm install --frozen-lockfile`, synthetic rows, fake Supabase. No production or external service was contacted, no SQL or migration changed.
+
+| Finding | Fix |
+| --- | --- |
+| P1-01 | `admin.service.ts` reads `created_by` with the transaction found through the explicit link (refund transaction ID or exact key) and shows the movement only when it equals the event's `admin_id`. A missing or different actor keeps the event and shows "Monto y sentido no disponibles". The admin ID is never a lookup filter. |
+| P1-02 | Section "Production confirmation (2026-12-17)" above. |
+| P2-01 | `AuditChanges.tsx` runs one lookup per kind (dispute, gift reversal, recharge), each with its own 8 s deadline, abort and retry. A hung dispute read leaves the dispute with retry and does not hold back the recharge's account lookup. Consequence: a page with all three kinds sends three `ledger_transactions` reads instead of two (existing test updated). |
+| P2-02 | `auditPresentation.ts`: a formatter may return `{ text, withheld }`. The bonus formatter flags any key other than `status` and `amount_cup` (00691 stores `transaction_id`), so the comparison shows "Pagado · 80 CUP" and "Valor protegido" without the ID. |
+
+New tests:
+
+- `packages/api/.../admin.test.ts`: "links a recharge movement only to the event of the admin who created the transaction" (two events, same request, different admins; checks `created_by` is selected and no `eq` filter uses an admin ID).
+- `apps/admin/.../panelAudit.screen.test.tsx`: "links a movement only to the event whose admin wrote the transaction" (dispute, gift reversal and recharge, each with a second event by another admin), "withholds the movement from an event by another admin on a later page" (inconsistent event on page 1, consistent one on page 2), "keeps a valid recharge when the dispute lookup on the same page never answers" (after 8.1 s the dispute offers retry, the recharge shows +50 CUP without a retry button), "shows the paid amount and marks the internal transaction id as protected". The ledger fixture now carries `created_by: actor.id`, as the writers do.
+
+Red on `c51fe92ce` code with the new tests:
+
+| Command | Result |
+| --- | --- |
+| `cd packages/api && pnpm exec vitest run src/services/__tests__/admin.test.ts` | 1 failed, 143 passed (the new recharge authorship test returned both events) |
+| `cd apps/admin && pnpm exec vitest run src/screens/__tests__/panelAudit.screen.test.tsx` | 4 failed, 40 passed (the four new tests) |
+
+Green after the fix:
+
+| Command | Result |
+| --- | --- |
+| `cd packages/api && pnpm exec vitest run src/services/__tests__/admin.test.ts` | 144 passed |
+| `cd apps/admin && pnpm exec vitest run` | 34 files, 577 passed |
+| `pnpm exec tsc --noEmit -p apps/admin` | Exit 0 |
+| `pnpm exec tsc --noEmit -p packages/api` | Exit 0 |
+| `node scripts/check-i18n-parity.mjs` | Exit 0 (no new keys) |
+| `pnpm --filter @tricigo/admin lint` | 0 errors, no warnings in the audit files |
