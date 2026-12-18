@@ -977,6 +977,8 @@
     "load_error": "Could not load tickets.",
     "messages_error": "Could not load messages.",
     "toast_sent": "Reply sent",
+    "toast_sent_to": "Reply sent to “{{subject}}”",
+    "toast_send_failed_to": "The reply to “{{subject}}” was not sent: {{reason}}",
     "send_error": "Could not send the reply.",
     "toast_status_updated": "Status updated",
     "status_error": "Could not change status.",

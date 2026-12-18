@@ -38,14 +38,17 @@ export default function SupportPage() {
   const [statusFilter, setStatusFilter] = useState<Filter>('open');
   const [selected, setSelected] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
-  // TG-155: each ticket keeps its own draft, and every async answer checks that its ticket is
-  // still the open one before it touches the conversation (selectedIdRef is set synchronously).
+  // TG-155: each ticket keeps its own draft and its own pending send. Every selection (open,
+  // back, reopening the same ticket, a tab change, a ticket link) bumps selectionGenRef, and a
+  // read or link lookup applies its answer only if its generation is still the current one.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const sendingRef = useRef<Set<string>>(new Set());
   const selectedIdRef = useRef<string | null>(null);
+  const selectionGenRef = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const reply = selected ? drafts[selected.id] ?? '' : '';
-  const sending = !!selected && sendingId === selected.id;
+  const sending = !!selected && sendingIds.has(selected.id);
   const setDraft = useCallback((ticketId: string, text: string) => {
     setDrafts((prev) => {
       if (text) return { ...prev, [ticketId]: text };
@@ -53,10 +56,17 @@ export default function SupportPage() {
       return rest;
     });
   }, []);
-  const selectTicket = useCallback((ticket: SupportTicket | null) => {
+  const selectTicket = useCallback((ticket: SupportTicket | null): number => {
+    selectionGenRef.current += 1;
     selectedIdRef.current = ticket?.id ?? null;
     setSelected(ticket);
     setMessages([]);
+    return selectionGenRef.current;
+  }, []);
+  const markSending = useCallback((ticketId: string, on: boolean) => {
+    if (on) sendingRef.current.add(ticketId);
+    else sendingRef.current.delete(ticketId);
+    setSendingIds(new Set(sendingRef.current));
   }, []);
 
   const TABS: StatusTab<Filter>[] = useMemo(() => [
@@ -108,13 +118,13 @@ export default function SupportPage() {
   }, [messages]);
 
   const openTicketDetail = useCallback(async (ticket: SupportTicket) => {
-    selectTicket(ticket);
+    const gen = selectTicket(ticket);
     try {
       const msgs = await supportService.getMessages(ticket.id);
-      if (selectedIdRef.current !== ticket.id) return;
+      if (selectionGenRef.current !== gen) return;
       setMessages(msgs);
     } catch (err) {
-      if (selectedIdRef.current === ticket.id) showToast('error', getErrorMessage(err));
+      if (selectionGenRef.current === gen) showToast('error', getErrorMessage(err));
     }
   }, [selectTicket, showToast]);
 
@@ -124,14 +134,17 @@ export default function SupportPage() {
     const id = new URLSearchParams(window.location.search).get('ticket');
     if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
     let cancelled = false;
+    // A ticket picked by hand (or a tab change) while the link is looked up wins over the link.
+    const gen = selectionGenRef.current;
+    const stale = () => cancelled || selectionGenRef.current !== gen;
     void (async () => {
       try {
         const ticket = await supportService.getTicket(id, { includeRequester: true });
-        if (cancelled) return;
+        if (stale()) return;
         if (ticket) void openTicketDetail(ticket);
         else showToast('error', t('support.ticket_not_found', { defaultValue: 'Ese ticket ya no existe.' }));
       } catch (err) {
-        if (!cancelled) showToast('error', getErrorMessage(err));
+        if (!stale()) showToast('error', getErrorMessage(err));
       }
     })();
     return () => {
@@ -140,10 +153,14 @@ export default function SupportPage() {
   }, [openTicketDetail, showToast, t]);
 
   const handleReply = async () => {
-    if (!selected || !reply.trim() || sendingId) return;
+    // One send per ticket at a time; another ticket can be answered meanwhile.
+    if (!selected || !reply.trim() || sendingRef.current.has(selected.id)) return;
     const ticketId = selected.id;
+    const subject = selected.subject;
     const text = reply;
-    setSendingId(ticketId);
+    markSending(ticketId, true);
+    // A confirmation or error for a ticket that is no longer on screen names it.
+    const elsewhere = () => selectedIdRef.current !== ticketId;
     try {
       // The server answers as support and moves an open ticket to in_progress in the same call.
       const { message: msg, status } = await caseOpsService.replyTicket(ticketId, text);
@@ -154,15 +171,20 @@ export default function SupportPage() {
         return rest;
       });
       setTickets((prev) => prev.map((x) => (x.id === ticketId ? { ...x, status } : x)));
-      if (selectedIdRef.current === ticketId) {
-        setMessages((prev) => [...prev, msg]);
+      if (!elsewhere()) {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
         setSelected((prev) => (prev?.id === ticketId ? { ...prev, status } : prev));
       }
-      showToast('success', t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
+      showToast('success', elsewhere()
+        ? t('support.toast_sent_to', { subject, defaultValue: 'Respuesta enviada a «{{subject}}»' })
+        : t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
     } catch (err) {
-      showToast('error', opsErrorMessage(err, t));
+      const reason = opsErrorMessage(err, t);
+      showToast('error', elsewhere()
+        ? t('support.toast_send_failed_to', { subject, reason, defaultValue: 'No se envió la respuesta a «{{subject}}»: {{reason}}' })
+        : reason);
     } finally {
-      setSendingId((prev) => (prev === ticketId ? null : prev));
+      markSending(ticketId, false);
     }
   };
 

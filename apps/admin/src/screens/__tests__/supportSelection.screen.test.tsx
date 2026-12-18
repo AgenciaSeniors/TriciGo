@@ -2,7 +2,7 @@
 // for ticket A (its messages, its sent reply, its status change) never changes ticket B.
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { caseOpsService, supportService } from '@tricigo/api';
@@ -111,6 +111,92 @@ describe('support: one ticket at a time', () => {
     expect(replyField().value).toBe('Draft B');
     expect(getButton(/Resolver/)).toBeTruthy();
   });
+});
+
+const detailText = () => document.querySelector('[data-testid="support-detail"]')!.textContent ?? '';
+const detailTitle = () => document.querySelector('[data-testid="support-detail"] h2')?.textContent ?? '';
+const toastText = () => [...document.querySelectorAll('[role="alert"]')].map((n) => n.textContent).join(' | ');
+const pressEnter = async (field: HTMLInputElement) => {
+  await act(async () => {
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+};
+
+describe('support: late reads and sends (round 2, B2)', () => {
+  it('keeps the newest read when the same ticket is opened twice and the first read ends last', async () => {
+    const first = deferred<TicketMessage[]>();
+    const second = deferred<TicketMessage[]>();
+    let call = 0;
+    vi.spyOn(supportService, 'getMessages').mockImplementation(() => (++call === 1 ? first.promise : second.promise));
+    await renderScreen(Support);
+    await waitFor(() => expect(screenText()).toContain('Ticket dos'));
+    await open('Ticket uno');
+    await back();
+    await open('Ticket uno');
+    await act(async () => { second.resolve([msg(A.id, 'new snapshot')]); await second.promise; });
+    await act(async () => { first.resolve([msg(A.id, 'obsolete snapshot')]); await first.promise; });
+    expect(detailText()).toContain('new snapshot');
+    expect(detailText()).not.toContain('obsolete snapshot');
+  });
+
+  it("keeps B open when A's link lookup ends after B was picked by hand", async () => {
+    window.history.replaceState(null, '', `/support?ticket=${A.id}`);
+    try {
+      const lookup = deferred<SupportTicket | null>();
+      vi.spyOn(supportService, 'getTicket').mockImplementation(() => lookup.promise);
+      vi.spyOn(supportService, 'getMessages').mockImplementation(async (id: string) =>
+        [msg(id, id === A.id ? 'message A' : 'message B')]);
+      await renderScreen(Support);
+      await waitFor(() => expect(screenText()).toContain('Ticket dos'));
+      await open('Ticket dos');
+      await waitFor(() => expect(detailText()).toContain('message B'));
+      await act(async () => { lookup.resolve(A); await lookup.promise; });
+      await act(async () => { await Promise.resolve(); });
+      expect(detailTitle()).toBe('Ticket dos');
+      expect(detailText()).toContain('message B');
+      expect(detailText()).not.toContain('message A');
+      expect(supportService.getMessages).not.toHaveBeenCalledWith(A.id);
+    } finally {
+      window.history.replaceState(null, '', '/support');
+    }
+  });
+
+  for (const how of ['click', 'Enter'] as const) {
+    it(`answers B by ${how} while A's send is pending, and never sends A twice`, async () => {
+      vi.spyOn(supportService, 'getMessages').mockResolvedValue([]);
+      const sendA = deferred<{ message: TicketMessage; status: TicketStatus }>();
+      const reply = vi.spyOn(caseOpsService, 'replyTicket').mockImplementation(async (id: string, text: string) =>
+        id === A.id ? sendA.promise : { message: msg(B.id, text, true), status: 'in_progress' as TicketStatus });
+      await renderScreen(Support);
+      await waitFor(() => expect(screenText()).toContain('Ticket dos'));
+      await open('Ticket uno');
+      await typeInto(replyField(), 'reply A');
+      if (how === 'click') await press(getButton('Enviar')); else await pressEnter(replyField());
+      // A again, by click and by Enter: still pending, so nothing new goes out.
+      expect(isDisabled(getButton(/Enviando/))).toBe(true);
+      await pressEnter(replyField());
+      await back();
+      await open('Ticket dos');
+      await typeInto(replyField(), 'reply B');
+      expect(isDisabled(getButton('Enviar'))).toBe(false);
+      if (how === 'click') await press(getButton('Enviar')); else await pressEnter(replyField());
+      await waitFor(() => expect(detailText()).toContain('reply B'));
+      expect(reply.mock.calls).toEqual([[A.id, 'reply A'], [B.id, 'reply B']]);
+      expect(replyField().value).toBe('');
+      await act(async () => {
+        sendA.resolve({ message: msg(A.id, 'reply A', true), status: 'in_progress' });
+        await sendA.promise;
+      });
+      expect(detailTitle()).toBe('Ticket dos');
+      expect(detailText()).not.toContain('reply A');
+      // The confirmation for A names A, since B is the one on screen.
+      expect(toastText()).toContain('Ticket uno');
+      expect(reply.mock.calls).toHaveLength(2);
+      await back();
+      await open('Ticket uno');
+      expect(replyField().value).toBe('');
+    });
+  }
 });
 
 describe('support: empty tray (R4)', () => {
