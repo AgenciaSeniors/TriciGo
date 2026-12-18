@@ -36,3 +36,12 @@ the dashboard note becomes docs/features/panel-dashboard.md. Remove
 only panel-dashboard, panel-competitors and panel-metrics from pending.json.
 Repeat the check with the current inventory. Other guides may also
 have arrived. The articles are internal drafts pending editorial review.
+
+## Related panel guides · reservation 12494
+
+Complete the four pending guides for team membership, gifts, partners
+and notifications. Check the page, role guards, actual action labels and
+permissions before drafting each article. Do not change business logic,
+send notifications, change roles or perform financial operations. Verify
+the four topics separately against the inventory and alongside the other
+guide branches. The same note handoff procedure applies to these topics.
