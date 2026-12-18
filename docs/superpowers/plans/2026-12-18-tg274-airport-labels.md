@@ -74,3 +74,18 @@ Device testing and production routing remain outside this check.
 | Hub, dark | [Before](../../qa/tg129/airport/287-hub-dark-before.png) | [After](../../qa/tg129/airport/287-hub-dark-after.png) |
 | El Vedado, light | [Before](../../qa/tg129/airport/287-vedado-light-before.png) | [After](../../qa/tg129/airport/287-vedado-light-after.png) |
 | El Vedado, dark | [Before](../../qa/tg129/airport/287-vedado-dark-before.png) | [After](../../qa/tg129/airport/287-vedado-dark-after.png) |
+
+## TG-129 · D10 and I18 follow-up
+
+The search result and both social titles still advertise a price list.
+Until the measured route examples are available, name the distances and
+routes the hub actually shows. Use a single title for all three surfaces.
+Give travelers specific steps to check the terminal and pickup point and
+identify the vehicle before boarding. Keep the acceptance and waiting
+notice in place. Use the existing Spanish public page convention. Do not
+invent airport prices, meeting locations, service schedules or distances.
+
+First exercise metadata, structured heading order and the pre-booking
+instructions against the previous head. Check search, links, layout with
+enlarged text, public copy, types and i18n. Preserve the canonical URL.
+This does not implement the route price table or the public quote flow.
