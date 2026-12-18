@@ -1202,6 +1202,7 @@
 
   "lost_found": {
     "title": "Objetos perdidos",
+    "read_failed": "Não foi possível verificar se você já relatou um objeto perdido nesta viagem.",
     "report_item": "Reportar objeto perdido",
     "description_label": "Descrição do objeto",
     "description_placeholder": "Descreva o objeto que você perdeu...",
