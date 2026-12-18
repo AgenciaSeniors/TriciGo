@@ -24,6 +24,7 @@ import { useAuthDeepLink } from '@/hooks/useAuthDeepLink';
 // index.ts, not here: with no screen, expo-router never loads this file.
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { useReportAppOpen } from '@/hooks/useReportAppOpen';
+import { takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
 import { Platform } from 'react-native';
 import '../global.css';
 
@@ -195,8 +196,10 @@ function RootNavigator() {
         }
 
         // Fresh fix: low accuracy is fast (wifi/cell, no satellite wait)
+        if (cancelled) return;
         const pos = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Low,
+          mayShowUserSettingsDialog: takeSettingsDialogTurn(),
         });
         if (cancelled) return;
         if (__DEV__) console.log('[DriverLocation] current fix:', pos.coords.latitude, pos.coords.longitude);

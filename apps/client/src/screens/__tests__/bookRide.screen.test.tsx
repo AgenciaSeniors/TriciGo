@@ -230,6 +230,56 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     expect(getButton('Solicitar viaje Triciclo · 1,250 CUP')).toBeTruthy();
   }, 30000);
 
+  // TG-247: a city that exists but is not active (00238) is refused with
+  // P0001 "city_not_active". The rider reads it plainly, in their language,
+  // and keeps the draft.
+  describe.each([
+    { lng: 'es', text: 'Todavía no hay viajes en esta ciudad.' },
+    { lng: 'en', text: 'There are no rides in this city yet.' },
+    { lng: 'pt', text: 'Ainda não há viagens nesta cidade.' },
+  ])('a city that is not active ($lng)', ({ lng, text }) => {
+    it('says so plainly and keeps the draft', async () => {
+      backend.onPath('/rest/v1/rides', (req) => {
+        if (req.method !== 'POST') return emptyRestResponse(req);
+        return json(
+          { code: 'P0001', message: 'city_not_active', details: null, hint: 'The requested ride city is currently disabled by the operator.' },
+          { status: 400 },
+        );
+      });
+      await reviewTripToHotelNacional();
+      const request = getButton('Solicitar viaje Triciclo · 1,250 CUP');
+      await act(async () => { await i18n.changeLanguage(lng); });
+
+      await press(request);
+      await waitFor(() =>
+        expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: text })),
+      );
+
+      expect(JSON.stringify(vi.mocked(Toast.show).mock.calls)).not.toContain('city_not_active');
+      expect(rideInserts()).toHaveLength(1);
+      const state = useRideStore.getState();
+      expect(state.flowStep).toBe('selecting');
+      expect(state.draft.dropoff?.address).toContain('Hotel Nacional');
+      expect(state.draft.pickup).toBeTruthy();
+      expect(state.draft.serviceType).toBe('triciclo_basico');
+      expect(screenText()).not.toContain('Buscando conductor cercano…');
+    }, 30000);
+  });
+
+  it('a request that never reaches the server still reads as no connection', async () => {
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      throw new TypeError('Network request failed');
+    });
+    await reviewTripToHotelNacional();
+
+    await press(getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: expect.stringContaining('Sin conexión') })),
+    );
+    expect(JSON.stringify(vi.mocked(Toast.show).mock.calls)).not.toContain('Todavía no hay viajes');
+  }, 30000);
+
   it('a zone minimum (00725) sets the price, is named under it and goes to the server', async () => {
     // The rider stands at the airport's Terminal 3. The fake backend has no
     // geography: it answers this route with a zone minimum for the triciclo, as
