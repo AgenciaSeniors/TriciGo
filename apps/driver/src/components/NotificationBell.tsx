@@ -5,11 +5,12 @@ import { useTranslation } from '@tricigo/i18n';
 import { useNotificationStore } from '@/stores/notification.store';
 
 /** The bell and inbox read the same account unread total. */
-export function NotificationBell() {
+export function NotificationBell({ testID }: { testID?: string } = {}) {
   const { t } = useTranslation('driver');
   const unreadCount = useNotificationStore((s) => s.unreadCount);
   return (
     <Pressable
+      testID={testID}
       style={styles.headerActionBtn}
       onPress={() => router.push('/notifications')}
       accessibilityRole="button"

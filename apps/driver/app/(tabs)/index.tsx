@@ -3,7 +3,6 @@ import {
   View,
   Pressable,
   FlatList,
-  Image,
   Animated,
   Dimensions,
   StyleSheet,
@@ -37,7 +36,7 @@ import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
-import { NotificationBell } from '@/components/NotificationBell';
+import { HomeHeader } from '@/components/HomeHeader';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
@@ -70,7 +69,6 @@ import { useSelfieCheck } from '@/hooks/useSelfieCheck';
 import { useNotificationsBlocked } from '@/hooks/useNotificationsBlocked';
 import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewRef } from '@/components/RideMapView';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
@@ -1270,7 +1268,7 @@ function NativeDriverHomeScreen() {
 
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-          <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
+          <HomeHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} />
         </View>
 
         {/* Layer 3: Trip DraggableSheet from bottom. Keyed by ride: a ride
@@ -1330,7 +1328,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 2: Floating header + badges ── */}
       <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-        <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
+        <HomeHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} />
       </View>
 
       {/* N5 — popular pickup/dropoff clusters toggle. Floats on the
@@ -1603,48 +1601,6 @@ function NativeDriverHomeScreen() {
   );
 }
 
-// ─── Floating Header ───────────────────────────────────────────────────────────
-interface FloatingHeaderProps {
-  isOnline: boolean;
-  notifEnabled: boolean;
-  t: (key: string, opts?: any) => string;
-}
-
-function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
-  return (
-    <View style={styles.floatingHeader} pointerEvents="box-none">
-      {/* Logo */}
-      <View style={[styles.logoCard, Platform.OS === 'web' && { backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' } as any]}>
-        <Image
-          source={require('../../assets/logo-wordmark-white.png')}
-          style={{ width: 76, height: 24 }}
-          resizeMode="contain"
-        />
-        <View style={styles.logoDivider} />
-        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
-      </View>
-
-      {/* Right actions */}
-      <View style={styles.headerActions}>
-        {/* Language Switcher */}
-        <LanguageSwitcher variant="pill" />
-
-        {notifEnabled && (
-          <NotificationBell />
-        )}
-
-        {/* Online status pill */}
-        <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-          <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-          <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
-            {isOnline ? t('home.online') : t('home.offline')}
-          </RNText>
-        </View>
-      </View>
-    </View>
-  );
-}
-
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   // ════════════════════════════════════════════════════════════════════════════
@@ -1677,94 +1633,6 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: 16,
     zIndex: 10,
-  },
-  floatingHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  logoCard: {
-    flexDirection: 'row',
-    flexShrink: 1,
-    minWidth: 0,
-    alignItems: 'center',
-    backgroundColor: 'rgba(17,23,42,0.92)',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    gap: 0,
-    borderWidth: 1,
-    borderColor: 'rgba(244,240,234,0.08)',
-  },
-  logoTrici: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#fff',
-    fontFamily: 'Inter',
-    letterSpacing: -0.5,
-  },
-  logoGo: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.brand.orange,
-    fontFamily: 'Inter',
-    letterSpacing: -0.5,
-    marginRight: 6,
-  },
-  logoDivider: {
-    width: 1,
-    height: 14,
-    backgroundColor: 'rgba(244,240,234,0.12)',
-    marginHorizontal: 6,
-    alignSelf: 'center',
-  },
-  logoSub: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: 'rgba(244,240,234,0.5)',
-    fontFamily: 'Inter',
-    alignSelf: 'flex-end',
-    marginBottom: 1,
-    flexShrink: 1,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    flexShrink: 0,
-    alignItems: 'center',
-    gap: 10,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-  },
-  statusPillOnline: {
-    backgroundColor: 'rgba(34,197,94,0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(34,197,94,0.35)',
-    ...Platform.select({
-      web: { boxShadow: '0 0 8px rgba(34,197,94,0.4)' } as any,
-      default: { shadowColor: '#22c55e', shadowOpacity: 0.4, shadowRadius: 8, elevation: 4 },
-    }),
-  },
-  statusPillOffline: {
-    backgroundColor: 'rgba(14,14,26,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-  },
-  statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  statusPillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    fontFamily: 'Inter',
   },
 
   // ── Heatmap badge ──
