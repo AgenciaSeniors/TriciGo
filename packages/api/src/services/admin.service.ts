@@ -75,7 +75,7 @@ import type {
 } from '@tricigo/types';
 import type { DriverStatus } from '@tricigo/types';
 import type { UserLevel } from '@tricigo/types';
-import { havanaDayRangeUtc, logger } from '@tricigo/utils';
+import { havanaDayRangeUtc, havanaLocalToUtcIso, logger } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { optionalRead } from './_optional-read';
 import { parsePostgisPoint } from './_postgis-point';
@@ -225,6 +225,247 @@ export function parseDashboardMetrics(row: unknown): DashboardMetrics {
     pending_poi_submissions: n('pending_poi_submissions'),
     vehicles_to_review: n('vehicles_to_review'),
   };
+}
+
+export interface AuditFilters {
+  dateFrom?: string;
+  dateTo?: string;
+  adminId?: string;
+  action?: string;
+  targetType?: string;
+  targetId?: string;
+}
+
+export type AuditPerson = Pick<User, 'id' | 'full_name' | 'role'>;
+
+export function isAuditUuid(id: unknown): id is string {
+  return typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+}
+
+function auditBounds({ dateFrom, dateTo }: AuditFilters) {
+  if (dateFrom && dateTo && dateFrom > dateTo) throw new RangeError('Invalid audit date range');
+  const start = dateFrom && havanaLocalToUtcIso(dateFrom + 'T00:00');
+  if (!dateTo) return { start };
+  // Validate before calendar arithmetic, which would normalize an impossible day.
+  havanaLocalToUtcIso(dateTo + 'T00:00');
+  const next = new Date(dateTo + 'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate() + 1);
+  const end = havanaLocalToUtcIso(next.toISOString().slice(0, 10) + 'T00:00');
+  return { start, end };
+}
+
+export function validAuditDates(filters: AuditFilters): boolean {
+  try {
+    auditBounds(filters);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function auditQuery(filters: AuditFilters = {}, head = false) {
+  const { start, end } = auditBounds(filters);
+  const table = getSupabaseClient().from('admin_actions');
+  let query = head ? table.select('id', exactHead)
+    : table.select('*, actor:users!admin_actions_admin_id_fkey(full_name, phone, email, role)');
+  if (start) query = query.gte('created_at', start);
+  if (end) query = query.lt('created_at', end);
+  if (filters.adminId) query = query.eq('admin_id', filters.adminId);
+  if (filters.action) query = query.eq('action', filters.action);
+  if (filters.targetType) query = query.eq('target_type', filters.targetType);
+  const target = filters.targetId?.trim();
+  if (target) query = query.eq('target_id', isAuditUuid(target) ? target.toLowerCase() : target);
+  return query;
+}
+
+type AuditEvent = Pick<AdminAction, 'id' | 'action' | 'target_type' | 'target_id' | 'new_values'>
+  & Partial<Pick<AdminAction, 'admin_id'>>;
+
+export interface AuditMovementEntry {
+  amount: number;
+  before: number;
+  after: number;
+}
+
+type AuditLink = {
+  eventId: string;
+  target: string;
+  key: string;
+  // Compared with ledger_transactions.created_by after the explicit lookup, never used to search.
+  actor: string | null;
+} & (
+  | { kind: 'refund'; transaction: string; amount: number }
+  | { kind: 'gift' }
+  | { kind: 'recharge' }
+);
+
+interface AuditTransaction {
+  id: string;
+  status: string;
+  type: string;
+  idempotency_key: string;
+  created_by: string | null;
+  reference_type: string;
+  reference_id: string;
+  ledger_entries: { account_id: string; amount: number; balance_after: number }[];
+}
+interface AuditDispute {
+  id: string;
+  ride_id: string;
+  ride: { customer_id: string } | null;
+  refund_transaction_id: string;
+  refund_amount_trc: number;
+}
+interface AuditTransfer {
+  id: string;
+  amount: number;
+  from_user_id: string;
+  to_user_id: string;
+  from_user: { role: string } | null;
+  to_user: { role: string } | null;
+}
+interface AuditRecharge { id: string; user_id: string; amount: number; status: string }
+interface AuditAccount { id: string; user_id: string; account_type: string }
+
+const PLATFORM_OWNER = '00000000-0000-0000-0000-000000000001';
+const transactionFields = 'id,status,type,idempotency_key,created_by,reference_type,reference_id,' +
+  'ledger_entries!ledger_entries_transaction_id_fkey(account_id,amount,balance_after)';
+
+function auditLink(row: AuditEvent): AuditLink | null {
+  if (!isAuditUuid(row.target_id)) return null;
+  const target = row.target_id.toLowerCase();
+  const eventId = row.id;
+  const actor = isAuditUuid(row.admin_id) ? row.admin_id.toLowerCase() : null;
+  if (row.action === 'dispute_escalation_refunded' && row.target_type === 'ride_dispute') {
+    if (row.new_values?.redacted) return null;
+    const transaction = row.new_values?.refund_transaction_id;
+    const amount = row.new_values?.refund_amount_trc;
+    if (!isAuditUuid(transaction) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) return null;
+    return { kind: 'refund', target, eventId, actor, transaction: transaction.toLowerCase(), amount, key: 'dispute_refund:' + target };
+  }
+  if (row.action === 'reverse_gift' && row.target_type === 'wallet_transfer') {
+    return { kind: 'gift', target, eventId, actor, key: 'gift_reversal:' + target };
+  }
+  if (row.action === 'approve_recharge' && row.target_type === 'wallet_recharge_request') {
+    return { kind: 'recharge', target, eventId, actor, key: 'recharge:' + target };
+  }
+  return null;
+}
+
+// A failed chunk leaves its events unavailable without affecting another chunk.
+async function auditBatch<T>(table: string, select: string, field: string, ids: string[], signal?: AbortSignal): Promise<T[]> {
+  const keys = [...new Set(ids)];
+  const chunks: Promise<T[]>[] = [];
+  async function read(values: string[]): Promise<T[]> {
+    if (signal?.aborted) return [];
+    const query = getSupabaseClient().from(table).select(select).in(field, values);
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
+    return !signal?.aborted && !error && Array.isArray(data) ? data as unknown as T[] : [];
+  }
+  for (let i = 0; i < keys.length; i += 20) {
+    chunks.push(read(keys.slice(i, i + 20)).catch(() => []));
+  }
+  return (await Promise.all(chunks)).flat();
+}
+
+function unique<T>(rows: T[], matches: (row: T) => boolean) {
+  const found = rows.filter(matches);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+interface AuditSources {
+  transactions: AuditTransaction[];
+  disputes: AuditDispute[];
+  gifts: AuditTransfer[];
+  recharges: AuditRecharge[];
+  accounts: AuditAccount[];
+}
+
+function verifiedEntries(link: AuditLink, sources: AuditSources): AuditMovementEntry[] | null {
+  const { transactions, disputes, gifts, recharges, accounts } = sources;
+  const tx = unique(transactions, item => link.kind === 'refund'
+    ? item.id === link.transaction : item.idempotency_key === link.key);
+  if (!tx || !isAuditUuid(tx.id) || tx.status !== 'posted' || tx.idempotency_key !== link.key
+    || tx.type !== (link.kind === 'recharge' ? 'recharge' : 'adjustment') || !Array.isArray(tx.ledger_entries)) return null;
+  // All three writers stamp created_by with the acting admin. A second event about the same object
+  // (another admin, or an idempotent re-approval) keeps its row but never borrows this movement.
+  if (!link.actor || !isAuditUuid(tx.created_by) || tx.created_by.toLowerCase() !== link.actor) return null;
+
+  function account(owner: string, type: string) {
+    if (!isAuditUuid(owner)) return;
+    return unique(accounts, a => a.user_id === owner && a.account_type === type)?.id;
+  }
+
+  let credit: string | undefined;
+  let debit: string | undefined;
+  let amount: number;
+  if (link.kind === 'refund') {
+    // 00187 references the ride. The key and the stored refund identify the dispute.
+    const d = unique(disputes, item => item.id === link.target);
+    if (!d?.ride || !isAuditUuid(d.ride_id) || d.refund_transaction_id !== tx.id || d.refund_amount_trc !== link.amount
+      || tx.reference_type !== 'ride' || tx.reference_id !== d.ride_id) return null;
+    credit = account(d.ride.customer_id, 'customer_cash');
+    debit = account(PLATFORM_OWNER, 'platform_revenue');
+    amount = link.amount;
+  } else if (link.kind === 'gift') {
+    const gift = unique(gifts, item => item.id === link.target);
+    if (!gift?.from_user?.role || !gift.to_user?.role || gift.from_user_id === gift.to_user_id
+      || tx.reference_type !== 'wallet_transfer' || tx.reference_id !== gift.id) return null;
+    // Match _gift_wallet_type (00343). A changed role may make an old reversal unverifiable.
+    credit = account(gift.from_user_id, gift.from_user.role === 'driver' ? 'tricicoin' : 'customer_cash');
+    debit = account(gift.to_user_id, gift.to_user.role === 'driver' ? 'tricicoin' : 'customer_cash');
+    amount = gift.amount;
+  } else {
+    const request = unique(recharges, item => item.id === link.target);
+    if (!request || request.status !== 'approved' || tx.reference_type !== 'recharge_request'
+      || tx.reference_id !== request.id) return null;
+    credit = account(request.user_id, 'customer_cash');
+    amount = request.amount;
+  }
+
+  const entries = tx.ledger_entries;
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !isAuditUuid(credit)
+    || entries.length !== (link.kind === 'recharge' ? 1 : 2)
+    || !unique(entries, e => e.account_id === credit && e.amount === amount)) return null;
+  if (link.kind !== 'recharge' && (!isAuditUuid(debit) || debit === credit
+    || !unique(entries, e => e.account_id === debit && e.amount === -amount))) return null;
+  if (entries.some(e => !Number.isSafeInteger(e.balance_after) || !Number.isSafeInteger(e.balance_after - e.amount))) return null;
+  return entries.map(e => ({ amount: e.amount, before: e.balance_after - e.amount, after: e.balance_after }));
+}
+
+async function getAuditMovements(rows: AuditEvent[], signal?: AbortSignal): Promise<Map<string, AuditMovementEntry[]>> {
+  const result = new Map<string, AuditMovementEntry[]>();
+  const links = rows.map(auditLink).filter((link): link is AuditLink => !!link);
+  if (!links.length || signal?.aborted) return result;
+  const targets = (kind: AuditLink['kind']) => links.filter(link => link.kind === kind).map(link => link.target);
+  const [byId, byKey, disputes, gifts, recharges] = await Promise.all([
+    auditBatch<AuditTransaction>('ledger_transactions', transactionFields, 'id',
+      links.flatMap(link => link.kind === 'refund' ? [link.transaction] : []), signal),
+    auditBatch<AuditTransaction>('ledger_transactions', transactionFields, 'idempotency_key',
+      links.filter(link => link.kind !== 'refund').map(link => link.key), signal),
+    auditBatch<AuditDispute>('ride_disputes',
+      'id,ride_id,refund_transaction_id,refund_amount_trc,ride:rides!ride_disputes_ride_id_fkey(customer_id)',
+      'id', targets('refund'), signal),
+    auditBatch<AuditTransfer>('wallet_transfers', 'id,amount,from_user_id,to_user_id,' +
+      'from_user:users!wallet_transfers_from_user_id_fkey(role),to_user:users!wallet_transfers_to_user_id_fkey(role)',
+      'id', targets('gift'), signal),
+    auditBatch<AuditRecharge>('wallet_recharge_requests', 'id,user_id,amount,status', 'id', targets('recharge'), signal),
+  ]);
+  if (signal?.aborted) return result;
+  const owners = [
+    ...disputes.flatMap(d => [d.ride?.customer_id, PLATFORM_OWNER]),
+    ...gifts.flatMap(g => [g.from_user_id, g.to_user_id]),
+    ...recharges.map(r => r.user_id),
+  ].filter(isAuditUuid);
+  const accounts = await auditBatch<AuditAccount>('wallet_accounts', 'id,user_id,account_type', 'user_id', owners, signal);
+  if (signal?.aborted) return result;
+  for (const link of links) {
+    const entries = verifiedEntries(link, {
+      transactions: link.kind === 'refund' ? byId : byKey, disputes, gifts, recharges, accounts,
+    });
+    if (entries) result.set(link.eventId, entries);
+  }
+  return result;
 }
 
 interface UserListFilters {
@@ -858,37 +1099,36 @@ export const adminService = {
     return data as AuditLog[];
   },
 
-  /**
-   * Get admin action history with optional date range filter.
-   */
-  async getAdminActions(
-    page = 0,
-    pageSize = 50,
-    filters: { dateFrom?: string; dateTo?: string } = {},
-  ): Promise<AdminAction[]> {
-    const supabase = getSupabaseClient();
+  async getAdminActions(page = 0, pageSize = 50, filters: AuditFilters = {}): Promise<AdminAction[]> {
     const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('admin_actions')
-      .select('*, actor:users!admin_actions_admin_id_fkey(full_name, phone, email, role)')
+    const { data, error } = await auditQuery(filters)
       .order('created_at', { ascending: false })
-      .limit(pageSize);
-
-    if (filters.dateFrom) {
-      query = query.gte('created_at', filters.dateFrom);
-    }
-    if (filters.dateTo) {
-      // Add one day so the "to" date is inclusive
-      const toDate = new Date(filters.dateTo);
-      toDate.setDate(toDate.getDate() + 1);
-      query = query.lt('created_at', toDate.toISOString().split('T')[0]);
-    }
-
-    const { data, error } = await query.range(from, to);
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
     if (error) throw error;
-    return data as AdminAction[];
+    return (data ?? []) as AdminAction[];
+  },
+
+  getAuditMovements,
+
+  getAdminActionsPage(options: PanelPageOptions<AuditFilters>) {
+    return readPage<AdminAction>(auditQuery(options.filters), options, ['created_at']);
+  },
+
+  getAdminActionsTotal(filters: AuditFilters, signal?: AbortSignal) {
+    return exactTotal(() => auditQuery(filters, true), signal);
+  },
+
+  async searchAuditPeople(input: string, signal?: AbortSignal): Promise<AuditPerson[]> {
+    const name = input.trim();
+    // PostgREST converts stars to LIKE wildcards even inside escaped patterns.
+    if (name.length < 2 || name.includes('*') || signal?.aborted) return [];
+    const query = getSupabaseClient().from('users').select('id,full_name,role')
+      .ilike('full_name', '%' + escapeLikePattern(name) + '%')
+      .order('full_name').order('id').limit(11);
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
+    if (error) throw error;
+    return (data ?? []) as AuditPerson[];
   },
 
   /**
@@ -934,11 +1174,18 @@ export const adminService = {
     const { data, error } = await supabase.rpc('get_platform_earnings');
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
+    const amount = (key: string): number => {
+      const value = row?.[key];
+      if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
+        throw new Error(`Platform earnings unavailable: ${key}`);
+      }
+      return Number(value);
+    };
     return {
-      platform_balance: Number(row?.platform_balance ?? 0),
-      earnings_today: Number(row?.earnings_today ?? 0),
-      earnings_this_week: Number(row?.earnings_this_week ?? 0),
-      earnings_this_month: Number(row?.earnings_this_month ?? 0),
+      platform_balance: amount('platform_balance'),
+      earnings_today: amount('earnings_today'),
+      earnings_this_week: amount('earnings_this_week'),
+      earnings_this_month: amount('earnings_this_month'),
       commission_rate: Number(row?.commission_rate ?? 0.15),
     };
   },
@@ -1072,27 +1319,42 @@ export const adminService = {
     multiplier: number;
     lastCheck: string | null;
     surgeActive: boolean;
+    /** When the rain declared by hand ends (00775); null when it is off or already over. */
+    manualUntil: string | null;
+    /** What the rain declared by hand charges (weather_manual_surge_multiplier, 1.7 by default). */
+    manualMultiplier: number;
+    /** False until 00775 is applied (its key is not there yet): the panel then hides the button. */
+    manualAvailable: boolean;
   }> {
     const supabase = getSupabaseClient();
 
     // Weather surge is global now: the current multiplier + the last check
-    // both live in platform_config (written by the sync-weather EF).
+    // both live in platform_config (written by the sync-weather EF). The rain
+    // declared by hand has its own two keys (00775, set_manual_rain_surge).
     const { data: rows } = await supabase
       .from('platform_config')
       .select('key, value')
-      .in('key', ['weather_last_check', 'weather_surge_multiplier']);
+      .in('key', ['weather_last_check', 'weather_surge_multiplier', 'weather_manual_surge_until', 'weather_manual_surge_multiplier']);
     const map = new Map((rows ?? []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
 
-    const rawMult = map.get('weather_surge_multiplier');
-    const parsedMult = typeof rawMult === 'number'
-      ? rawMult
-      : parseFloat(String(rawMult ?? '').replace(/"/g, ''));
-    const multiplier = Number.isFinite(parsedMult) && parsedMult > 0 ? parsedMult : 1.0;
+    const readNumber = (raw: unknown, fallback: number) => {
+      const parsed = typeof raw === 'number' ? raw : parseFloat(String(raw ?? '').replace(/"/g, ''));
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+    };
+    const multiplier = readNumber(map.get('weather_surge_multiplier'), 1.0);
     const surgeActive = multiplier > 1.0;
+    const manualMultiplier = readNumber(map.get('weather_manual_surge_multiplier'), 1.7);
+    const rawUntil = map.get('weather_manual_surge_until');
+    // Postgres writes microseconds; JavaScript dates are only sure to parse milliseconds.
+    const untilMs = typeof rawUntil === 'string' ? Date.parse(rawUntil.replace(/(\.\d{3})\d+/, '$1')) : NaN;
+    const manualUntil = Number.isFinite(untilMs) && untilMs > Date.now() ? new Date(untilMs).toISOString() : null;
+    // 00775 inserts weather_manual_surge_until (as JSON null) together with set_manual_rain_surge.
+    const manualAvailable = map.has('weather_manual_surge_until');
+    const manual = { manualUntil, manualMultiplier, manualAvailable };
 
     const rawCheck = map.get('weather_last_check');
     if (rawCheck == null || rawCheck === 'null') {
-      return { condition: 'unknown', description: 'No data', temp: 0, multiplier, lastCheck: null, surgeActive };
+      return { condition: 'unknown', description: 'No data', temp: 0, multiplier, lastCheck: null, surgeActive, ...manual };
     }
 
     try {
@@ -1104,10 +1366,26 @@ export const adminService = {
         multiplier,
         lastCheck: parsed.checked_at ?? null,
         surgeActive,
+        ...manual,
       };
     } catch {
-      return { condition: 'unknown', description: 'Parse error', temp: 0, multiplier, lastCheck: null, surgeActive };
+      return { condition: 'unknown', description: 'Parse error', temp: 0, multiplier, lastCheck: null, surgeActive, ...manual };
     }
+  },
+
+  /**
+   * TG-168 (00775): the panel's "Está lloviendo" button. Declares rain for `hours` (1 to 6), or
+   * turns it off with 0. The server lets only admins, super admins and operators do it, and
+   * records who did in admin_actions. Returns when it ends (null when off).
+   */
+  async setManualRainSurge(hours: number): Promise<{ until: string | null; multiplier: number }> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('set_manual_rain_surge', { p_hours: hours });
+    // RPC_MISSING (PGRST202) tells the panel that 00775 is not applied yet.
+    if (error) throw adminRpcError(error, 'set_manual_rain_surge');
+    const result = (data ?? {}) as { until?: string | null; multiplier?: number | string };
+    const multiplier = Number(result.multiplier);
+    return { until: result.until ?? null, multiplier: Number.isFinite(multiplier) ? multiplier : 1.7 };
   },
 
   // ==================== AUTO-ADMIN ====================
@@ -2290,12 +2568,21 @@ export const adminService = {
   /**
    * Get driver utilization snapshot.
    */
-  async getDriverUtilization() {
+  async getDriverUtilization(signal?: AbortSignal) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_driver_utilization');
+    let query = supabase.rpc('get_driver_utilization');
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query;
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
-    return (row ?? { online: 0, busy: 0, idle: 0, offline: 0 }) as { online: number; busy: number; idle: number; offline: number };
+    const count = (key: string): number => {
+      const value: unknown = row?.[key];
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+        throw new Error(`Driver utilization unavailable: ${key}`);
+      }
+      return value;
+    };
+    return { online: count('online'), busy: count('busy'), idle: count('idle'), offline: count('offline') };
   },
 
   // ==================== WALLET OPS (admin adjustments) ====================
