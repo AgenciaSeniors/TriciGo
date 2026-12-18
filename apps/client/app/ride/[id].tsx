@@ -78,17 +78,29 @@ export default function RideDetailScreen() {
   const [lostRead, setLostRead] = useState<LostItemRead>({ state: 'idle' });
   const lostItem = lostRead.state === 'loaded' ? lostRead.item : null;
   // Every read takes a number; only the newest one may change the screen, so a
-  // late answer of an older read never replaces a newer one.
+  // late answer of an older read never replaces a newer one. A read started by
+  // a load that is no longer current (the screen moved to another ride while it
+  // waited) never takes a number at all, and is checked again after the await.
   const lostReadSeq = useRef(0);
-  const readLostItem = useCallback(async (rideId: string, mode: 'first' | 'retry' | 'refresh') => {
+  // The ride the route shows now: a read for any other ride id never lands.
+  const shownRideId = useRef(id);
+  shownRideId.current = id;
+  const readLostItem = useCallback(async (
+    rideId: string,
+    mode: 'first' | 'retry' | 'refresh',
+    isCurrent: () => boolean = () => true,
+  ) => {
+    const forShownRide = () => rideId === shownRideId.current && isCurrent();
+    if (!forShownRide()) return;
     const seq = ++lostReadSeq.current;
+    const stillMine = () => seq === lostReadSeq.current && forShownRide();
     if (mode === 'first') setLostRead({ state: 'loading' });
     if (mode === 'retry') setLostRead({ state: 'retrying' });
     try {
       const item = await lostItemService.getLostItemByRide(rideId);
-      if (seq === lostReadSeq.current) setLostRead({ state: 'loaded', item });
+      if (stillMine()) setLostRead({ state: 'loaded', item });
     } catch (err) {
-      if (seq !== lostReadSeq.current) return;
+      if (!stillMine()) return;
       logger.warn('Lost item read failed', { rideId, error: String(err) });
       // A refresh that fails keeps what the screen already knew.
       setLostRead((held) => (mode === 'refresh' && held.state === 'loaded' ? held : { state: 'failed' }));
@@ -125,10 +137,14 @@ export default function RideDetailScreen() {
               if (!cancelled) setDispute(d);
             } catch { /* no dispute */ }
           }
+          // R1: the screen may have moved to another ride while the dispute
+          // read waited; nothing below may write the state of that ride.
+          if (cancelled) return;
 
           // Fetch lost item if ride is completed
           if (rideData && rideData.status === 'completed') {
-            await readLostItem(id, 'first');
+            await readLostItem(id, 'first', () => !cancelled);
+            if (cancelled) return;
           }
 
           // Fetch delivery details when this is a cargo ride. We need
