@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import NetInfo from '@react-native-community/netinfo';
 import { getSupabaseClient, walletService } from '@tricigo/api';
+import { orderPricingRules } from '@tricigo/utils';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { freeMinutesFrom, maxBillableFrom, type WaitRateBand, type WaitRules } from '@/utils/waitReading';
 
@@ -22,6 +23,8 @@ interface ServiceRow {
 }
 
 interface BandRow {
+  id: string;
+  derived_from: string | null;
   per_wait_minute_rate_cup: unknown;
   time_window_start: string | null;
   time_window_end: string | null;
@@ -53,7 +56,7 @@ async function readRules(serviceType: string): Promise<WaitRules> {
       .maybeSingle(),
     supabase
       .from('pricing_rules')
-      .select('per_wait_minute_rate_cup, time_window_start, time_window_end, day_of_week')
+      .select('id, derived_from, per_wait_minute_rate_cup, time_window_start, time_window_end, day_of_week')
       .eq('service_type', serviceType)
       .eq('is_active', true)
       .not('per_wait_minute_rate_cup', 'is', null),
@@ -67,7 +70,8 @@ async function readRules(serviceType: string): Promise<WaitRules> {
     read.serviceRate = rateOf(row?.per_wait_minute_rate_cup);
   }
   if (bands.status === 'fulfilled' && !bands.value.error && Array.isArray(bands.value.data)) {
-    read.bands = (bands.value.data as BandRow[]).flatMap((b): WaitRateBand[] => {
+    // The order _wait_charge_for tries them in (00780): days first, then windows, ties by band.
+    read.bands = orderPricingRules(bands.value.data as BandRow[]).flatMap((b): WaitRateBand[] => {
       const rate = rateOf(b.per_wait_minute_rate_cup);
       return rate === null ? [] : [{ rate, start: b.time_window_start, end: b.time_window_end, days: b.day_of_week }];
     });

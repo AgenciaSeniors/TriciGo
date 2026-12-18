@@ -1853,7 +1853,7 @@
     "bicicleta_public": "Envíos en bicicleta para todos",
     "bicicleta_public_help": "Con true, cualquier persona puede pedir un envío en bicicleta. Con false, solo las cuentas de prueba.",
     "bicicleta_discount_pct": "Descuento de la bicicleta (%)",
-    "bicicleta_discount_pct_help": "Cuánto más barata es la bicicleta que la moto. Sus tarifas se recalculan solas cuando cambian las de la moto o la tasa de cambio.",
+    "bicicleta_discount_pct_help": "Cuánto más barata es la bicicleta que la moto. De 0 a 90, con hasta 4 decimales; otro valor cuenta como 20. Sus tarifas se recalculan solas cuando cambian las de la moto o la tasa de cambio.",
     "database_only": "Se edita desde la base de datos",
     "replace_secret": "Reemplazar",
     "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",

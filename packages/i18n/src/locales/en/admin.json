@@ -1853,7 +1853,7 @@
     "bicicleta_public": "Bicycle deliveries for everyone",
     "bicicleta_public_help": "With true, anyone can order a bicycle delivery. With false, only test accounts.",
     "bicicleta_discount_pct": "Bicycle discount (%)",
-    "bicicleta_discount_pct_help": "How much cheaper the bicycle is than the moto. Its fares are recalculated when the moto fares or the exchange rate change.",
+    "bicicleta_discount_pct_help": "How much cheaper the bicycle is than the moto. From 0 to 90, up to 4 decimals; any other value counts as 20. Its fares are recalculated when the moto fares or the exchange rate change.",
     "database_only": "Edit this value in the database",
     "replace_secret": "Replace",
     "netopia_close_enabled": "Close a declined payment at NETOPIA",

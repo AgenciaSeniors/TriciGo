@@ -1853,7 +1853,7 @@
     "bicicleta_public": "Entregas de bicicleta para todos",
     "bicicleta_public_help": "Com true, qualquer pessoa pode pedir uma entrega de bicicleta. Com false, só as contas de teste.",
     "bicicleta_discount_pct": "Desconto da bicicleta (%)",
-    "bicicleta_discount_pct_help": "Quanto a bicicleta é mais barata que a moto. As tarifas são recalculadas quando mudam as da moto ou a taxa de câmbio.",
+    "bicicleta_discount_pct_help": "Quanto a bicicleta é mais barata que a moto. De 0 a 90, com até 4 decimais; outro valor conta como 20. As tarifas são recalculadas quando mudam as da moto ou a taxa de câmbio.",
     "database_only": "Edita este valor na base de dados",
     "replace_secret": "Substituir",
     "netopia_close_enabled": "Encerrar na NETOPIA um pagamento recusado",

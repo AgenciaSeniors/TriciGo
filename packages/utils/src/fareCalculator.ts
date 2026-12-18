@@ -187,7 +187,9 @@ export function calculateDiscount(fare: number, discount: DiscountParams): numbe
  * bands copy the moto's) have the same days, window and key, so both services
  * always use the same pair.
  */
-export function orderPricingRules<T extends PricingRuleMatch>(rules: readonly T[]): T[] {
+export function orderPricingRules<
+  T extends Pick<PricingRuleMatch, 'id' | 'derived_from' | 'time_window_start' | 'time_window_end' | 'day_of_week'>,
+>(rules: readonly T[]): T[] {
   const rank = (rule: T) =>
     (rule.day_of_week && rule.day_of_week.length > 0 ? 0 : 2) + (rule.time_window_start && rule.time_window_end ? 0 : 1);
   const key = (rule: T) => rule.derived_from ?? rule.id;
