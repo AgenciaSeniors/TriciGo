@@ -154,3 +154,81 @@ it('still permits acceptance one millisecond before a fractional deadline', asyn
   expect(onAccept.mock.calls).toEqual([[id]]);
   expect(onExpire).not.toHaveBeenCalled();
 });
+
+// TG-185: the card recalculates once a second, so a deadline 1250 ms from mount
+// fell between two updates and the card kept offering one second.
+it('expires exactly at a fractional deadline, between two updates', async () => {
+  await show(1250);
+  await advance(1249);
+  expect(screenText()).toContain(countdown(1));
+  expect(onExpire).not.toHaveBeenCalled();
+  await advance(1);
+  expect(screenText()).not.toContain(countdown(1));
+  expectSilentExpiry();
+});
+
+it('does not still advertise a second after the deadline', async () => {
+  await show(1250);
+  await advance(1500);
+  expect(screenText()).not.toContain(countdown(1));
+  expectSilentExpiry();
+});
+
+it('does not start an acceptance after the server deadline', async () => {
+  await show(1250);
+  await advance(1500);
+  if (!onExpire.mock.calls.length) {
+    await press(getButton(tr('home.accept', { ns: 'driver' })));
+  }
+  expect(onAccept).not.toHaveBeenCalled();
+});
+
+it('ignores a stale press when no timer ran past the deadline', async () => {
+  await show(1250);
+  // Wall time moves without any timer callback, as when JS is busy.
+  vi.setSystemTime(Date.now() + 1500);
+  await press(getButton(tr('home.accept', { ns: 'driver' })));
+  expect(onAccept).not.toHaveBeenCalled();
+  expect(onReject).not.toHaveBeenCalled();
+});
+
+it('expires once when a same-ride reissue moves the deadline', async () => {
+  let replace!: (ride: Ride) => void;
+  function Card() {
+    const [ride, setRide] = useState(() => offer(1250));
+    replace = setRide;
+    return <IncomingRideCard {...handlers} ride={ride} />;
+  }
+  await renderScreen(Card);
+  await advance(500);
+  await act(async () => { replace(offer(2750)); });
+  // The old wake-up at 1250 ms must not retire the reissued offer.
+  await advance(1000);
+  expect(onExpire).not.toHaveBeenCalled();
+  expect(screenText()).toContain(countdown(2));
+  await advance(1750);
+  expectSilentExpiry();
+  await advance(3000);
+  expectSilentExpiry();
+});
+
+it('re-arms the deadline wake-up on resume while time is left', async () => {
+  await show(3250);
+  await change('background');
+  vi.setSystemTime(Date.now() + 1000);
+  await change('active');
+  await advance(2249);
+  expect(onExpire).not.toHaveBeenCalled();
+  await advance(1);
+  expectSilentExpiry();
+});
+
+it('rechecks time before allowing a retry after a failed acceptance', async () => {
+  onAccept.mockRejectedValueOnce(new Error('network'));
+  await show(1250);
+  await press(getButton(tr('home.accept', { ns: 'driver' })));
+  expect(onAccept).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(Date.now() + 1500);
+  await press(getButton(tr('home.accept', { ns: 'driver' })));
+  expect(onAccept).toHaveBeenCalledTimes(1);
+});

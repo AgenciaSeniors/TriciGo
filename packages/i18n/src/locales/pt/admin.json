@@ -389,6 +389,7 @@
     "suspension_reason": "Motivo da suspensão",
     "all": "Todos",
     "under_review": "Em revisão",
+    "load_error": "Não foi possível carregar os motoristas.",
     "no_drivers": "Nenhum motorista registrado ainda",
     "driver_detail": "Detalhe do motorista",
     "personal_info": "Informações pessoais",
