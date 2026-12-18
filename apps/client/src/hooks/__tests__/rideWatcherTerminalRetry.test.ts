@@ -284,3 +284,66 @@ describe('final read of a ride that left the active list, single watcher (TG-170
     expect(completions).toHaveLength(1);
   });
 });
+
+// Review v6, B1: the first card of a finished ride comes back without the driver identity
+// (driver_user_id null, 'driver' unresolved after a transient failure). Rating needs that id, so the
+// card is read again on the backoff until it arrives, without selecting the ride again.
+describe.each<Kind>(['single', 'guest'])('finished ride card with the driver identity pending, %s watcher (TG-170 B1 v6)', (kind) => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(AT));
+    useRideStore.setState(INITIAL, true);
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
+    getActiveRide.mockReset();
+    getActiveRides.mockReset();
+    getRideWithDriver.mockReset();
+    fireRideStatusEffects.mockReset();
+    appStateListener = null;
+  });
+  afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
+
+  /** The answer after a transient failure of the driver lookup: no identity, 'driver' unresolved. */
+  function pending(ride: Ride) {
+    return { ...card(ride), driver_user_id: null, driver_name: null, detail_unresolved: ['driver', 'profile'] };
+  }
+  /**
+   * The single watcher reads the in-progress card at startup, also without the identity (an id read
+   * there would be kept by the same-key merge); every later read is the finished ride's.
+   */
+  function answers(ride: Ride, finished: () => unknown) {
+    getRideWithDriver.mockImplementation(async () =>
+      (kind === 'single' && getRideWithDriver.mock.calls.length === 1 ? pending(inProgress(ride)) : finished()));
+  }
+
+  it('the identity is read again until it comes back, then never again', async () => {
+    const ride = done('ride-p');
+    let full = false;
+    answers(ride, () => (full ? card(ride) : pending(ride)));
+    begin(kind, ride);
+    await vi.advanceTimersByTimeAsync(kind === 'single' ? 3_000 : 0);
+    expect(useRideStore.getState().activeRide?.status).toBe('completed');
+    expect(shown()?.id).toBe(ride.id);
+    expect(canRate()).toBe(false);
+
+    full = true; // the network is back; no foreground, no new selection
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown()?.driver_user_id).toBe('user-driver-ride-p');
+    expect(canRate()).toBe(true);
+    expect(appStateListener).not.toBeNull();
+
+    const reads = getRideWithDriver.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(getRideWithDriver.mock.calls.length).toBe(reads);
+  });
+
+  it('a definitive answer without the identity stops the reads', async () => {
+    const ride = done('ride-q');
+    answers(ride, () => ({ ...card(ride), driver_user_id: null, driver_name: null })); // no detail_unresolved
+    begin(kind, ride);
+    await vi.advanceTimersByTimeAsync(kind === 'single' ? 3_000 : 0);
+    expect(useRideStore.getState().activeRide?.status).toBe('completed');
+    const reads = getRideWithDriver.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(getRideWithDriver.mock.calls.length).toBe(reads);
+  });
+});

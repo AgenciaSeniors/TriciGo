@@ -57,7 +57,9 @@ const DETAIL_TERMINAL = new Set(['completed', 'canceled', 'disputed']);
  * - A finished ride (a review picked from the rating queue) still gets the read it always had when
  *   no matching card is shown: once per selection, again on a foreground check (selecting it,
  *   coming back to the app). A read that failed or brought no card is retried by the poll after
- *   3, 6, 12, then every 30 s (B1); once a card landed (a partial one too) it is never read on a timer.
+ *   3, 6, 12, then every 30 s (B1); once a card landed it is never read on a timer, unless its driver
+ *   identity is still pending after a transient failure (B1 v6): that card is read on the same backoff
+ *   until driver_user_id arrives or a definitive answer does.
  */
 export function createDriverDetailRetry(userId: string, isStopped: () => boolean) {
   // Rides with a read in flight: one at a time per ride, so a slow read of one review cannot
@@ -71,6 +73,14 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
   // `done` only says the last read landed: without a matching card on screen it is never trusted.
   const terminalRead = new Map<string, { done: boolean; failures: number; nextAt: number }>();
 
+  /**
+   * A finished ride's card whose driver identity a transient failure left unread (B1 v6): rating
+   * needs driver_user_id, so it is not a usable card yet. A definitive null (no 'driver' group) is.
+   */
+  function identityPending(card: RideWithDriver): boolean {
+    return !card.driver_user_id && unresolvedDetailGroups(card).includes('driver');
+  }
+
   function cardMatches(ride: Ride, shown: RideWithDriver | null): shown is RideWithDriver {
     return !!shown && shown.id === ride.id && shown.driver_id === ride.driver_id
       && (!Object.prototype.hasOwnProperty.call(ride, 'vehicle_id') || rideVehicleKey(shown) === rideVehicleKey(ride));
@@ -81,7 +91,7 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
     if (!ride.driver_id || inFlight.has(ride.id)) return false;
     const shown = useRideStore.getState().rideWithDriver;
     if (DETAIL_TERMINAL.has(ride.status)) {
-      if (cardMatches(ride, shown)) return false;
+      if (cardMatches(ride, shown) && !identityPending(shown)) return false;
       const read = terminalRead.get(rideDetailKey(ride));
       // A `done` read whose card is no longer on screen (another review was selected, then this
       // one again) is lost: read it now, even if the list read before it failed (review v5, B1).
@@ -129,7 +139,8 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
     const current = stillCurrent(ride);
     if (current && loaded) useRideStore.getState().setRideWithDriver(loaded);
     if (DETAIL_TERMINAL.has(ride.status)) {
-      noteTerminal(ride, current && cardMatches(ride, useRideStore.getState().rideWithDriver));
+      const landedCard = useRideStore.getState().rideWithDriver;
+      noteTerminal(ride, current && cardMatches(ride, landedCard) && !identityPending(landedCard));
     } else if (current) {
       noteLoaded(ride);
     }
