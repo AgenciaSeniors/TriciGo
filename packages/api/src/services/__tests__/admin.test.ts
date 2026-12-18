@@ -58,6 +58,46 @@ describe('adminService', () => {
   });
 
   // ==================== Dashboard ====================
+  describe('getDriverUtilization', () => {
+    it.each([null, [], { online: 1, busy: null, idle: 1, offline: 0 }, { online: 1, busy: 0, idle: 1, offline: NaN }])(
+      'rejects unavailable utilization rather than showing a measured zero: %j', async (data) => {
+        mockRpc.mockResolvedValue({ data, error: null });
+        await expect(adminService.getDriverUtilization()).rejects.toThrow();
+      },
+    );
+
+    it('retains a measured all-zero snapshot', async () => {
+      const row = { online: 0, busy: 0, idle: 0, offline: 0 };
+      mockRpc.mockResolvedValue({ data: [row], error: null });
+      await expect(adminService.getDriverUtilization()).resolves.toEqual(row);
+    });
+
+    it('passes the caller abort signal to the snapshot query', async () => {
+      const signal = new AbortController().signal;
+      const abortSignal = vi.fn().mockResolvedValue({ data: { online: 2, busy: 1, idle: 1, offline: 3 }, error: null });
+      mockRpc.mockReturnValue({ abortSignal });
+      await adminService.getDriverUtilization(signal);
+      expect(abortSignal).toHaveBeenCalledWith(signal);
+    });
+  });
+
+  describe('getPlatformEarnings', () => {
+    const row = { platform_balance: 981, earnings_today: 888, earnings_this_week: 834, earnings_this_month: 1456, commission_rate: 0.15 };
+
+    it('preserves the legacy eight-date commission and all other raw CUP amounts', async () => {
+      mockRpc.mockResolvedValue({ data: [row], error: null });
+      await expect(adminService.getPlatformEarnings()).resolves.toEqual(row);
+      expect(mockRpc).toHaveBeenCalledWith('get_platform_earnings');
+    });
+
+    it.each([null, [], { ...row, earnings_this_week: null }, { ...row, earnings_this_month: 'invalid' }])(
+      'rejects missing or invalid earnings instead of manufacturing amounts: %j', async (data) => {
+        mockRpc.mockResolvedValue({ data, error: null });
+        await expect(adminService.getPlatformEarnings()).rejects.toThrow();
+      },
+    );
+  });
+
   describe('getDashboardMetrics', () => {
     // Two reads at once: the home's metrics (00737) and the vehicle queue's number (00745).
     function rpcAnswers(answers: Record<string, { data: unknown; error: unknown }>) {
@@ -1032,9 +1072,140 @@ describe('adminService', () => {
         dateTo: '2026-03-10',
       });
 
-      expect(chain.gte).toHaveBeenCalledWith('created_at', '2026-03-01');
-      expect(chain.lt).toHaveBeenCalledWith('created_at', '2026-03-11');
+      expect(chain.gte).toHaveBeenCalledWith('created_at', '2026-03-01T05:00:00.000Z');
+      expect(chain.lt).toHaveBeenCalledWith('created_at', '2026-03-11T04:00:00.000Z');
       expect(result).toEqual(actions);
+    });
+
+    it.each([
+      ['2026-12-08', '2026-12-08T04:00:00.000Z', '2026-12-09T04:00:00.000Z'],
+      ['2026-01-08', '2026-01-08T05:00:00.000Z', '2026-01-09T05:00:00.000Z'],
+      ['2026-12-31', '2026-12-31T04:00:00.000Z', '2027-01-01T04:00:00.000Z'],
+      ['2027-11-07', '2027-11-07T04:00:00.000Z', '2027-11-08T05:00:00.000Z'],
+    ])('shares Havana bounds and all predicates on %s', async (day, start, end) => {
+      const filters = { dateFrom: day, dateTo: day, action: 'update_platform_config', adminId: 'person',
+        targetType: 'platform_config', targetId: '  Mixed_Case  ' };
+      const chains = Array.from({ length: 3 }, () => {
+        const chain = createMockQueryChain({ data: Array(21).fill({ id: 'test' }), error: null });
+        chain.abortSignal = vi.fn(() => chain);
+        mockFrom.mockReturnValueOnce(chain);
+        return chain;
+      });
+      const [legacy, page, count] = chains;
+      await adminService.getAdminActions(1, 20, filters);
+      expect(legacy!.gte).toHaveBeenCalledWith('created_at', start);
+      expect(legacy!.limit).not.toHaveBeenCalled();
+      const result = await adminService.getAdminActionsPage({ filters, page: 1, pageSize: 20,
+        sort: { columnId: 'action', direction: 'asc' } });
+      expect(result.rows).toHaveLength(20);
+      expect(result.hasMore).toBe(true);
+      expect(page!.order.mock.calls).toEqual([['created_at', { ascending: false, nullsFirst: false }], ['id', { ascending: true }]]);
+      expect(page!.range).toHaveBeenCalledWith(20, 40);
+      const { signal } = new AbortController();
+      await adminService.getAdminActionsTotal(filters, signal);
+      expect(count!.abortSignal).toHaveBeenCalledWith(signal);
+      expect(count!.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+      for (const chain of chains) {
+        expect(chain.gte).toHaveBeenCalledWith('created_at', start);
+        expect(chain.lt).toHaveBeenCalledWith('created_at', end);
+        expect(chain.eq.mock.calls).toEqual([
+          ['admin_id', 'person'], ['action', filters.action], ['target_type', filters.targetType], ['target_id', 'Mixed_Case'],
+        ]);
+      }
+    });
+
+    it.each([{ dateTo: '2026-02-30' }, { dateFrom: 'invalid' }, { dateFrom: '2026-04-03', dateTo: '2026-04-02' }])(
+      'rejects invalid audit filters %j before reading', async filters => {
+        await expect(adminService.getAdminActions(0, 20, filters)).rejects.toThrow();
+        expect(mockFrom).not.toHaveBeenCalled();
+      });
+
+    it('bounds audit suggestions without interpreting pattern characters or OR expressions', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+      await adminService.searchAuditPeople('A%_\\,(x)');
+      expect(chain.select).toHaveBeenCalledWith('id,full_name,role');
+      expect(chain.ilike).toHaveBeenCalledWith('full_name', '%A\\%\\_\\\\,(x)%');
+      expect(chain.or).not.toHaveBeenCalled();
+      expect(chain.limit).toHaveBeenCalledWith(11);
+      expect(chain.order.mock.calls.map(([key]: string[]) => key)).toEqual(['full_name', 'id']);
+      await adminService.searchAuditPeople('**');
+      await adminService.searchAuditPeople(' a ');
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+
+    it('never reads ledger data for an adjustment, a proposal or a malformed audit link', async () => {
+      const target_id = '00000000-0000-4000-8000-000000000099';
+      const payload = { refund_transaction_id: target_id, refund_amount_trc: 10 };
+      const paid = { id: 'd', action: 'dispute_escalation_refunded', target_type: 'ride_dispute', target_id, new_values: payload };
+      const invalid = [
+        { ...paid, action: 'adjust_wallet', target_type: 'wallet_account' },
+        { ...paid, action: 'dispute_escalated' },
+        { ...paid, action: 'reverse_gift', target_type: 'wallet_transfer', target_id: 'bad' },
+        { ...paid, action: 'approve_recharge', target_type: 'user' },
+        { ...paid, new_values: { ...payload, redacted: true } },
+        { ...paid, new_values: { ...payload, refund_transaction_id: 'bad' } },
+        { ...paid, new_values: { refund_amount_trc: 10 } },
+        { ...paid, new_values: { ...payload, refund_amount_trc: 0 } },
+      ];
+      expect((await adminService.getAuditMovements(invalid)).size).toBe(0);
+      expect(mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('preserves a valid recharge when another target in the audit batch is unreadable', async () => {
+      const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+      const events = [1, 2].map(n => ({
+        id: id(n + 10), action: 'approve_recharge', target_type: 'wallet_recharge_request', target_id: id(n), new_values: null,
+        admin_id: id(9),
+      }));
+      const transactions = [1, 2].map(n => ({
+        id: id(n + 20), idempotency_key: 'recharge:' + id(n), type: 'recharge', status: 'posted',
+        reference_type: 'recharge_request', reference_id: id(n), created_by: id(9),
+        ledger_entries: [{ account_id: id(4), amount: 50, balance_after: 70 }],
+      }));
+      const accounts = createMockQueryChain({ data: [{ id: id(4), user_id: id(3), account_type: 'customer_cash' }], error: null });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: transactions, error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(1), user_id: id(3), amount: 50, status: 'approved' }], error: null }))
+        .mockReturnValueOnce(accounts);
+      const result = await adminService.getAuditMovements(events);
+      expect(accounts.in).toHaveBeenCalledWith('user_id', [id(3)]);
+      expect([...result]).toEqual([[id(11), [{ amount: 50, before: 20, after: 70 }]]]);
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('links a recharge movement only to the event of the admin who created the transaction', async () => {
+      const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+      const events = [7, 8].map(admin => ({
+        id: id(admin + 10), action: 'approve_recharge', target_type: 'wallet_recharge_request', target_id: id(1),
+        new_values: null, admin_id: id(admin),
+      }));
+      const transaction = {
+        id: id(21), idempotency_key: 'recharge:' + id(1), type: 'recharge', status: 'posted',
+        reference_type: 'recharge_request', reference_id: id(1), created_by: id(7),
+        ledger_entries: [{ account_id: id(4), amount: 50, balance_after: 70 }],
+      };
+      const transactions = createMockQueryChain({ data: [transaction], error: null });
+      mockFrom.mockReturnValueOnce(transactions)
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(1), user_id: id(3), amount: 50, status: 'approved' }], error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(4), user_id: id(3), account_type: 'customer_cash' }], error: null }));
+      const result = await adminService.getAuditMovements(events);
+      expect([...result.keys()]).toEqual([id(17)]);
+      expect(transactions.in).toHaveBeenCalledWith('idempotency_key', ['recharge:' + id(1)]);
+      expect(transactions.select.mock.calls[0][0]).toContain('created_by');
+      expect(JSON.stringify(mockFrom.mock.results.map(r => r.value.eq?.mock?.calls ?? []))).not.toContain(id(7));
+    });
+
+    it('chunks visible audit targets and exact keys into groups of at most twenty', async () => {
+      const rows = Array.from({ length: 41 }, (_, i) => ({
+        id: String(i), action: 'approve_recharge', target_type: 'wallet_recharge_request',
+        target_id: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'), new_values: null,
+      }));
+      mockFrom.mockImplementation(() => createMockQueryChain({ data: [], error: null }));
+      await adminService.getAuditMovements(rows);
+      const calls = mockFrom.mock.results.map(r => r.value.in.mock.calls[0]);
+      for (const key of ['id', 'idempotency_key']) {
+        expect(calls.filter(c => c[0] === key).map(c => c[1].length)).toEqual([20, 20, 1]);
+      }
     });
   });
 

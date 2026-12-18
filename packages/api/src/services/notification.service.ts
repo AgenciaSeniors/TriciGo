@@ -1,11 +1,30 @@
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
-import type { AppNotification, NotificationLog, NotificationType } from '@tricigo/types';
+import type { AppNotification, NotificationLog, NotificationType, PanelPerson } from '@tricigo/types';
+import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { realtimeStatusLogger } from './_realtime-status';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 
 export type AdminPushGroup = 'all' | 'customers' | 'drivers';
+
+/** Saved inbox rows deliberately omit data payloads and private device information. */
+export type PanelInboxNotification = Pick<AppNotification, 'id' | 'user_id' | 'type' | 'title' | 'body' | 'read' | 'created_at'> & {
+  recipient?: PanelPerson | null;
+};
+
+export interface PanelInboxStats {
+  totalToday: number;
+  totalUnread: number;
+  byType: Record<string, number>;
+}
+
+const INBOX_COLUMNS = 'id,user_id,type,title,body,read,created_at';
+
+function requiredCount(count: number | null): number {
+  if (count == null || !Number.isSafeInteger(count) || count < 0) throw new Error('Inbox count unavailable');
+  return count;
+}
 
 /** Who "Notificar ahora" writes to: a push token and a sign-in in the last 30 days (admin or marketing). */
 async function activePushUserIds(): Promise<string[]> {
@@ -115,6 +134,66 @@ export interface UnreadSnapshot {
 }
 
 export const notificationService = {
+  /** Server paging shared with the other panel lists; a saved row is one recipient's item. */
+  async getInboxPage(options: PanelPageOptions<Record<string, never>>): Promise<PanelPageResult<PanelInboxNotification>> {
+    const supabase = getSupabaseClient();
+    const result = await readPage<PanelInboxNotification>(
+      supabase.from('notifications').select(INBOX_COLUMNS), options, ['created_at'],
+    );
+    const ids = [...new Set(result.rows.map(row => row.user_id))];
+    if (!ids.length) return result;
+    // notifications.user_id references auth.users. A public users embed is not a valid FK join.
+    // A missing or unreadable public profile keeps PersonCell's id fallback.
+    try {
+      const { data, error } = await supabase.from('users').select('id,full_name,phone,email').in('id', ids);
+      if (!error) {
+        const people = new Map((data ?? []).map((row: { id: string } & PanelPerson) => [row.id, row]));
+        result.rows = result.rows.map(row => ({ ...row, recipient: people.get(row.user_id) ?? null }));
+      }
+    } catch {
+      // Names are optional metadata, independent of the saved inbox rows.
+    }
+    return result;
+  },
+
+  getInboxCount(_filters: Record<string, never>, signal?: AbortSignal): Promise<number | null> {
+    return exactTotal(() => getSupabaseClient().from('notifications').select('id', exactHead), signal);
+  },
+
+  /** Exact type distribution over the same day as the total; reject truncated or drifting pages. */
+  async getInboxStats(bounds: { start: string; end: string }, signal?: AbortSignal): Promise<PanelInboxStats> {
+    const supabase = getSupabaseClient();
+    const inboxSignal = signal ?? new AbortController().signal;
+    if (inboxSignal.aborted) throw new Error('Inbox read canceled');
+    const [today, unread] = await Promise.all([
+      supabase.from('notifications').select('id', exactHead).gte('created_at', bounds.start).lt('created_at', bounds.end).abortSignal(inboxSignal),
+      supabase.from('notifications').select('id', exactHead).eq('read', false).abortSignal(inboxSignal),
+    ]);
+    if (today.error) throw today.error;
+    if (unread.error) throw unread.error;
+    const totalToday = requiredCount(today.count);
+    const totalUnread = requiredCount(unread.count);
+    const byType: Record<string, number> = {};
+    const seen = new Set<string>();
+    for (let offset = 0; offset < totalToday; offset += 1000) {
+      if (inboxSignal.aborted) throw new Error('Inbox read canceled');
+      const expected = Math.min(1000, totalToday - offset);
+      const { data, error, count } = await supabase.from('notifications')
+        .select('id,type,created_at', { count: 'exact' })
+        .gte('created_at', bounds.start).lt('created_at', bounds.end)
+        .order('created_at', { ascending: false }).order('id', { ascending: true })
+        .range(offset, offset + expected - 1).abortSignal(inboxSignal);
+      if (error) throw error;
+      if (requiredCount(count) !== totalToday || !data || data.length !== expected) throw new Error('Incomplete inbox type distribution');
+      for (const row of data as { id: string; type: string }[]) {
+        if (seen.has(row.id)) throw new Error('Incomplete inbox type distribution');
+        seen.add(row.id);
+        byType[row.type] = (byType[row.type] ?? 0) + 1;
+      }
+    }
+    return { totalToday, totalUnread, byType };
+  },
+
   /** Capture before resolving Expo's token, then check again before writing. */
   pushRegistrationGeneration(userId: string): number | null {
     const session = pushSession(userId);
