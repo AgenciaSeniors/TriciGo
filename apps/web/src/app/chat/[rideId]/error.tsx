@@ -1,31 +1,35 @@
 'use client';
 
 import { useTranslation } from '@tricigo/i18n/web';
+import { Wordmark } from '@/components/ui/Wordmark';
 
-export default function ChatError({ error, reset }: { error: Error; reset: () => void }) {
+export default function ChatError({ reset }: { error: Error; reset: () => void }) {
   const { t } = useTranslation('web');
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem' }}>
-      <div style={{ fontSize: '1.5rem', fontWeight: 800 }}>
-        Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
+    <main
+      style={{
+        minHeight: '60vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 'var(--space-md)',
+        padding: 'var(--space-lg)',
+        textAlign: 'center',
+      }}
+    >
+      <Wordmark />
+      <div role="alert">
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+          {t('chat.error_title')}
+        </h1>
+        <p style={{ marginTop: 'var(--space-sm)', color: 'var(--text-secondary)' }}>
+          {t('common:errors.generic')}
+        </p>
       </div>
-      <h2 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>{t('chat.error_title', { defaultValue: 'Error en el chat' })}</h2>
-      <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: 0 }}>{error.message}</p>
-      <button
-        onClick={reset}
-        style={{
-          padding: '0.5rem 1.5rem',
-          background: 'var(--primary)',
-          color: 'var(--on-primary)',
-          border: 'none',
-          borderRadius: 'var(--radius-md, 8px)',
-          fontSize: '0.9rem',
-          fontWeight: 600,
-          cursor: 'pointer',
-        }}
-      >
-        {t('common:retry', { defaultValue: 'Reintentar' })}
+      <button type="button" className="btn-base btn-primary-solid" onClick={reset}>
+        {t('common:retry')}
       </button>
-    </div>
+    </main>
   );
 }

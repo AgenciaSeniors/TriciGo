@@ -10,6 +10,7 @@ const TYPE_LABELS: Record<VehicleType, string> = {
   moto: 'Moto',
   auto: 'Auto',
   confort: 'Confort',
+  bicicleta: 'Bicicleta',
 };
 
 /** "Moto", "Triciclo"… in the driver's language (driver namespace). */
@@ -17,7 +18,7 @@ export function vehicleTypeLabel(type: VehicleType, t: Translate): string {
   return t(`vehicles.type_${type}`, { ns: 'driver', defaultValue: TYPE_LABELS[type] ?? type });
 }
 
-/** The plate, or "Sin chapa" for a moto or triciclo without one (00745). */
+/** The plate, or "Sin chapa" for a moto or triciclo without one (00745) and every bicycle (TG-4). */
 export function vehiclePlateLabel(vehicle: Pick<Vehicle, 'plate_number' | 'has_plate'>, t: Translate): string {
   return vehicle.has_plate === false
     ? t('vehicles.no_plate', { ns: 'driver', defaultValue: NO_PLATE_TEXT })

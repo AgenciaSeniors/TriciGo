@@ -69,6 +69,7 @@ describe('serviceMarkerType (TG-66)', () => {
     expect(serviceMarkerType('moto_standard')).toBe('moto');
     expect(serviceMarkerType('auto_standard')).toBe('auto');
     expect(serviceMarkerType('auto_confort')).toBe('confort');
+    expect(serviceMarkerType('bicicleta_envio')).toBe('bicicleta');
     expect(serviceMarkerType('triciclo_basico')).toBe('triciclo');
     expect(serviceMarkerType('triciclo_cargo')).toBe('triciclo');
     expect(serviceMarkerType('mensajeria')).toBe('auto');

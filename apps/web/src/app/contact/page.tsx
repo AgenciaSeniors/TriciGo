@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Section } from '@/components/ui/Section';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
 
@@ -22,19 +23,6 @@ const contactLinkStyle = {
   textDecoration: 'underline',
   textUnderlineOffset: '0.15em',
 };
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section style={{ marginBottom: '2rem' }}>
-      <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
-        {title}
-      </h2>
-      <div style={{ color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}>
-        {children}
-      </div>
-    </section>
-  );
-}
 
 export default function ContactPage() {
   const domainStart = SUPPORT_EMAIL.lastIndexOf('@') + 1;

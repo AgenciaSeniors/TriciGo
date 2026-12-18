@@ -15,6 +15,7 @@ import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
+import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
 import { muteCancelAnnouncementFor, takeMutedCancelAnnouncement } from '@/hooks/rideStatusEffects';
 import { ACTIVE_RIDE_LOOKUP_MS, hasSavedRideReviews, startGuestRideWatcher, startRideWatcher } from '@/hooks/rideWatcher';
@@ -276,6 +277,7 @@ export function useRideActions() {
     const allSlugs: ServiceTypeSlug[] = ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort', 'mensajeria'];
     // Moto Deportiva is priced only while it can be requested (the server rejects it otherwise).
     if (isMotoDeportivaRequestable()) allSlugs.push('moto_deportiva');
+    if (isBicycleDeliveryAvailable()) allSlugs.push('bicicleta_envio');
     const otherSlugs = allSlugs.filter((s) => s !== primarySlug);
 
     // Any price still in the store is this trip's: another trip drops them
@@ -822,7 +824,8 @@ export function useRideActions() {
               package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
               package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
               package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
-              client_accompanies: d.delivery.clientAccompanies,
+              // A bicycle has no seat (TG-4): never sent with it, whatever the draft held.
+              client_accompanies: d.delivery.deliveryVehicleType === 'bicicleta' ? false : d.delivery.clientAccompanies,
               delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
             }
           : undefined,
@@ -982,6 +985,16 @@ export function useRideActions() {
             : code === 'DELIVERY_DETAILS_FAILED'
               ? i18next.t('rider:ride.delivery_details_failed_msg', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' })
               : i18next.t('rider:ride.delivery_orphan_check_rides', { defaultValue: 'No se pudo guardar el envío ni cancelar el viaje. Revisa "Mis viajes" y cancela el viaje si sigue activo.' }),
+        });
+      } else if ((err as { code?: string } | null)?.code === 'CITY_NOT_ACTIVE') {
+        // TG-247: the city exists but has no rides yet (00238). Keep the draft.
+        const message = i18next.t('common:errors.city_not_active', { defaultValue: 'Todavía no hay viajes en esta ciudad.' });
+        setError(message);
+        setFlowStep('selecting');
+        Toast.show({
+          type: 'error',
+          text1: i18next.t('rider:ride.request_failed_title', { defaultValue: 'No se pudo solicitar el viaje' }),
+          text2: message,
         });
       } else if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         // The pilot went offline / busy between the last poll and the request.
