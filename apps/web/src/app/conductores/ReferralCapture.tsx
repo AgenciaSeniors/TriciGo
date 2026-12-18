@@ -51,11 +51,11 @@ export function ReferralCapture() {
       style={{
         display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem',
         background: 'var(--bg-card)', border: '1px solid var(--primary)',
-        borderRadius: '0.85rem', padding: '0.9rem 1.1rem', marginBottom: '1.5rem',
+        borderRadius: '0.85rem', padding: '0.9rem min(4vw, 1.1rem)', marginBottom: '1.5rem',
       }}
     >
       <span style={{ fontSize: '1.2rem' }}>🎁</span>
-      <div style={{ flex: 1, minWidth: 220 }}>
+      <div style={{ flex: 1, minWidth: 'min(220px, 100%)' }}>
         <p style={{ margin: 0, fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
           {t('refer.driver_invited_with_code', { defaultValue: 'Te invitaron con el código' })}{' '}
           <span style={{ fontFamily: 'monospace', letterSpacing: '0.06em' }}>{code}</span>

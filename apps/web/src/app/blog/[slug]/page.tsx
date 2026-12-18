@@ -18,6 +18,7 @@ import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
 // does not get here, and a post that could not be read is an error (TG-16).
 
 const SITE = 'https://tricigo.com';
+const sidePadding = 'min(1.5rem, 5vw)';
 
 // DOMPurify runs on jsdom here, takes several ms and gets slower with each call,
 // and this page renders on every visit: each version of a post is cleaned once.
@@ -96,7 +97,9 @@ export default async function BlogPostPage() {
   };
 
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '2rem 1.5rem' }}>
+    <main
+      style={{ maxWidth: 800, margin: '0 auto', paddingBlock: '2rem', paddingInline: sidePadding, overflowWrap: 'anywhere' }}
+    >
       <JsonLd data={articleJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
@@ -106,7 +109,7 @@ export default async function BlogPostPage() {
         <span style={{ margin: '0 0.4rem' }}>/</span>
         <Link href="/blog" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Blog</Link>
         <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>{post.title_es}</span>
+        <span style={{ display: 'inline-block', maxWidth: '100%', color: 'var(--text-secondary)' }}>{post.title_es}</span>
       </nav>
 
       {post.cover_image_url && (
@@ -122,7 +125,7 @@ export default async function BlogPostPage() {
         </div>
       )}
 
-      <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem' }}>{post.title_es}</h1>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, marginBottom: '0.5rem' }}>{post.title_es}</h1>
 
       {post.published_at && (
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem', marginBottom: '2rem' }}>
@@ -148,7 +151,8 @@ export default async function BlogPostPage() {
         aria-label="Pide tu viaje"
         style={{
           marginTop: '2.5rem',
-          padding: '1.5rem',
+          paddingBlock: '1.5rem',
+          paddingInline: sidePadding,
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
           background: 'var(--bg-card)',
@@ -203,12 +207,20 @@ export default async function BlogPostPage() {
           <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '1rem', color: 'var(--text-primary)' }}>
             Sigue leyendo
           </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr))', gap: '1rem' }}>
             {related.map((r) => (
               <Link
                 key={r.id}
                 href={`/blog/${r.slug}`}
-                style={{ textDecoration: 'none', color: 'inherit', display: 'block', border: '1px solid var(--border-light)', borderRadius: '0.75rem', padding: '1.1rem' }}
+                style={{
+                  textDecoration: 'none',
+                  color: 'inherit',
+                  display: 'block',
+                  border: '1px solid var(--border-light)',
+                  borderRadius: '0.75rem',
+                  paddingBlock: '1.1rem',
+                  paddingInline: 'min(1.1rem, 5vw)',
+                }}
               >
                 <h3 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)', lineHeight: 1.35 }}>
                   {r.title_es}
