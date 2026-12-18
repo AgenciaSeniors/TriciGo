@@ -94,6 +94,73 @@ GRANT EXECUTE ON FUNCTION public._ride_search_open(public.rides) TO service_role
 GRANT EXECUTE ON FUNCTION public._ride_search_started_at(public.rides) TO service_role;
 GRANT EXECUTE ON FUNCTION public._ride_support_from(public.rides) TO service_role;
 
+-- 2b. A ride for later that a driver took holds the rider's slot. -------------
+-- Support may assign or offer a scheduled ride before its search opens. Until now the accepted row
+-- kept scheduled_notified = false and the one-active-ride index left it out, so the rider could have
+-- it and a ride in progress at once, and the app showed the booking. From here a scheduled ride is
+-- left out of the index only while it waits for its search ('searching' with the search closed).
+-- The index is the atomic rule (two acceptances or an acceptance and a new request at the same time:
+-- the second waits and fails); the trigger and the check of the two support functions give the
+-- sentence. Guest rides (requester_rides_along false) keep their own slot. Needs 00769.
+DO $idx$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.rides'::regclass
+                  AND attname = 'requester_rides_along' AND NOT attisdropped) THEN
+    RAISE EXCEPTION '00739: rides.requester_rides_along is missing; apply 00769 first';
+  END IF;
+  DROP INDEX IF EXISTS public.rides_one_active_per_customer_slot;
+  CREATE UNIQUE INDEX rides_one_active_per_customer_slot
+    ON public.rides (customer_id, requester_rides_along)
+    WHERE status = ANY (ARRAY[
+      'searching'::public.ride_status, 'accepted'::public.ride_status, 'driver_en_route'::public.ride_status,
+      'arrived_at_pickup'::public.ride_status, 'in_progress'::public.ride_status,
+      'arrived_at_destination'::public.ride_status])
+      AND NOT (status = 'searching'::public.ride_status
+               AND COALESCE(is_scheduled, false) AND NOT COALESCE(scheduled_notified, false));
+END
+$idx$;
+
+-- Does the rider of this ride have another ride of their own (not one booked for a guest) that holds
+-- the slot? The same rule as the index.
+CREATE OR REPLACE FUNCTION public._rider_has_other_active_ride(p_ride public.rides)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$ SELECT EXISTS (SELECT 1 FROM public.rides o
+   WHERE o.customer_id = p_ride.customer_id AND o.id <> p_ride.id
+     AND o.requester_rides_along = p_ride.requester_rides_along
+     AND o.status IN ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
+     AND NOT (o.status = 'searching' AND COALESCE(o.is_scheduled, false) AND NOT COALESCE(o.scheduled_notified, false))) $fn$;
+REVOKE ALL ON FUNCTION public._rider_has_other_active_ride(public.rides) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._rider_has_other_active_ride(public.rides) TO service_role;
+
+-- The sentence when a driver takes a ride for later while its rider is on another ride
+-- (accept_ride_v2 of an early offer, the support assignment, any later path).
+CREATE OR REPLACE FUNCTION public.tg_rides_scheduled_take_slot()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+BEGIN
+  IF public._rider_has_other_active_ride(NEW) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'El pasajero tiene otro viaje en curso. Este viaje programado se puede tomar cuando ese termine.',
+      DETAIL = 'rider_has_active_ride';
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.tg_rides_scheduled_take_slot() FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER rides_scheduled_take_slot
+  BEFORE UPDATE OF status ON public.rides
+  FOR EACH ROW
+  WHEN (OLD.status = 'searching' AND NEW.status <> 'searching' AND NEW.status <> 'canceled'
+        AND NEW.status <> 'completed' AND COALESCE(NEW.is_scheduled, false)
+        AND NOT COALESCE(NEW.scheduled_notified, false))
+  EXECUTE FUNCTION public.tg_rides_scheduled_take_slot();
+
 -- 3. The live functions, patched in place. -----------------------------------
 -- Every text in p_olds must be there p_times[i] times; the result must have p_new_md5.
 CREATE OR REPLACE FUNCTION pg_temp.m00739_patch(p_fn text, p_old_md5 text, p_new_md5 text,
@@ -212,17 +279,29 @@ SELECT pg_temp.m00739_patch('public.admin_ride_assist_context(uuid)',
 -- Before: from the ride's time. Now from scheduled_support_early_min minutes before its search opens
 -- (on the bodies 00753 leaves). The assignment's push says the hour of a ride for later.
 SELECT pg_temp.m00739_patch('public.admin_offer_ride_to_driver(uuid,uuid)',
-  '1ad34cdaf337de25bcaab755cf3b1b7d', '4af2e3d3ef7d87735a20f58dcdaa017c', ARRAY[1, 1],
-  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at);'],
-  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) AND now() < public._ride_support_from(v_ride) THEN  -- 00739', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at,\n                              ''support_from'', public._ride_support_from(v_ride));  -- 00739']);
+  '1ad34cdaf337de25bcaab755cf3b1b7d', '36a04b119c44fcdaffa316d20f90b84a', ARRAY[1, 1],
+  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at);\n  END IF;\n'],
+  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride)\n     AND (now() < public._ride_support_from(v_ride)  -- 00739: with no margin, only once the search opened\n          OR public.get_platform_config_numeric(''scheduled_support_early_min'', 120) <= 0) THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at,\n                              ''support_from'', public._ride_support_from(v_ride));  -- 00739\n  END IF;\n'
+        || E'  -- 00739: taken before its search opens, the ride holds the rider''s slot; not while they are on another ride.\n'
+        || E'  IF NOT public._ride_search_open(v_ride) AND public._rider_has_other_active_ride(v_ride) THEN\n'
+        || E'    RETURN jsonb_build_object(''error'', ''rider_busy'');\n'
+        || E'  END IF;\n']);
 SELECT pg_temp.m00739_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
-  'f5e0a0a60d22890ed01e7559e8d51da0', '7aabe768999ad85ccd41d190550dd219', ARRAY[1, 1, 1],
-  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at);', E'''body'', ''Recogida: '''],
-  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) AND now() < public._ride_support_from(v_ride) THEN  -- 00739', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at,\n                              ''support_from'', public._ride_support_from(v_ride));  -- 00739', E'''body'', CASE WHEN v_ride.scheduled_at > now() THEN ''Para las ''  -- 00739: a ride for later says its hour\n'
+  'f5e0a0a60d22890ed01e7559e8d51da0', 'd4f1fabc8cf76bf1be10009fa509953b', ARRAY[1, 1, 1, 1],
+  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at);\n  END IF;\n', E'''body'', ''Recogida: ''', E'  EXCEPTION WHEN unique_violation THEN\n'],
+  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride)\n     AND (now() < public._ride_support_from(v_ride)  -- 00739: with no margin, only once the search opened\n          OR public.get_platform_config_numeric(''scheduled_support_early_min'', 120) <= 0) THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at,\n                              ''support_from'', public._ride_support_from(v_ride));  -- 00739\n  END IF;\n'
+        || E'  -- 00739: taken before its search opens, the ride holds the rider''s slot; not while they are on another ride.\n'
+        || E'  IF NOT public._ride_search_open(v_ride) AND public._rider_has_other_active_ride(v_ride) THEN\n'
+        || E'    RETURN jsonb_build_object(''error'', ''rider_busy'');\n'
+        || E'  END IF;\n', E'''body'', CASE WHEN v_ride.scheduled_at > now() THEN ''Para las ''  -- 00739: a ride for later says its hour\n'
         || E'                    || to_char(v_ride.scheduled_at AT TIME ZONE public.cuba_tz(v_ride.scheduled_at), ''FMHH12:MI'')\n'
         || E'                    || CASE WHEN extract(hour FROM v_ride.scheduled_at AT TIME ZONE public.cuba_tz(v_ride.scheduled_at)) < 12\n'
         || E'                            THEN '' a. m.'' ELSE '' p. m.'' END || '' (hora de Cuba). '' ELSE '''' END\n'
-        || E'                  || ''Recogida: ''']);
+        || E'                  || ''Recogida: ''',
+        E'  EXCEPTION WHEN unique_violation THEN\n'
+        || E'    IF SQLERRM LIKE ''%rides_one_active_per_customer%'' THEN  -- 00739: the rider''s slot, not the driver\n'
+        || E'      RETURN jsonb_build_object(''error'', ''rider_busy'');\n'
+        || E'    END IF;\n']);
 
 -- 3d. "Sin chofer" and the automatic apology.
 SELECT pg_temp.m00739_patch('public._missed_rider_summary(uuid)',
@@ -516,7 +595,8 @@ BEGIN
     'public.retry_dispatch_expired_rides()', 'public.dispatch_searching_rides_for_driver(uuid)',
     'public.notify_scheduled_ride_riders()', 'public.prune_scheduled_ride_notices(integer)',
     'public._ride_search_open(public.rides)', 'public._ride_search_started_at(public.rides)',
-    'public._ride_support_from(public.rides)']
+    'public._ride_support_from(public.rides)', 'public._rider_has_other_active_ride(public.rides)',
+    'public.tg_rides_scheduled_take_slot()']
   LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00739: a client can execute %', v_fn;

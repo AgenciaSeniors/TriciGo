@@ -274,6 +274,108 @@ CALL rehearsal.t('C4b support assigns an hour before the hour: the search stays 
   ASSERT public.activate_scheduled_rides() = 0 AND rehearsal.offers(v) = 0, 'opened or offered';
   ASSERT (SELECT status FROM public.rides WHERE id = v) = 'accepted', 'not accepted any more';
 $c$);
+-- B1: a ride for later that a driver took before its search opened holds the rider's slot.
+CREATE FUNCTION rehearsal.second_driver() RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO public.users (id, role, full_name) VALUES ('a7390000-0000-4000-8000-0000000000d2', 'driver', 'Otro')
+  ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.driver_profiles (id, user_id, status, is_online, current_location)
+  VALUES ('d7390000-0000-4000-8000-000000000002', 'a7390000-0000-4000-8000-0000000000d2', 'approved', true, 'POINT(-82.36 23.13)')
+  ON CONFLICT (id) DO NOTHING;
+  SELECT 'd7390000-0000-4000-8000-000000000002'::uuid $$;
+-- A ride for now of Ana, in progress with the other driver.
+CREATE FUNCTION rehearsal.riding() RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v uuid;
+BEGIN
+  v := rehearsal.ask(NULL);
+  UPDATE public.rides SET status = 'in_progress', driver_id = rehearsal.second_driver(), accepted_at = now() WHERE id = v;
+  RETURN v;
+END $$;
+CREATE FUNCTION rehearsal.own_active() RETURNS integer LANGUAGE sql AS $$
+  SELECT count(*)::int FROM public.rides WHERE customer_id = 'a7390000-0000-4000-8000-000000000001'
+     AND status IN ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
+     AND NOT (status = 'searching' AND COALESCE(is_scheduled, false) AND NOT COALESCE(scheduled_notified, false)) $$;
+CALL rehearsal.t('B1a support does not assign a ride for later early while its rider is on another ride', $c$
+  PERFORM rehearsal.riding();
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.driver_profiles SET is_online = true;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'rider_busy', 'assign: ' || j::text;
+  ASSERT (SELECT status FROM public.rides WHERE id = v) = 'searching' AND rehearsal.own_active() = 1, 'two active';
+$c$);
+CALL rehearsal.t('B1b support does not offer it early either', $c$
+  PERFORM rehearsal.riding();
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.driver_profiles SET is_online = true;
+  DELETE FROM public.ride_offers;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_offer_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001');
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'rider_busy' AND rehearsal.offers(v) = 0, 'offer: ' || j::text;
+$c$);
+CALL rehearsal.t('B1c accepting an early offer while the rider is on another ride is refused with a sentence', $c$
+  PERFORM rehearsal.riding();
+  v := rehearsal.ask(now() + interval '1 hour');
+  BEGIN
+    -- What accept_ride_v2 writes.
+    UPDATE public.rides SET driver_id = 'd7390000-0000-4000-8000-000000000001', status = 'accepted', accepted_at = now()
+     WHERE id = v AND status = 'searching';
+    RAISE EXCEPTION 'accepted';
+  EXCEPTION WHEN OTHERS THEN
+    ASSERT SQLERRM LIKE 'El pasajero tiene otro viaje en curso.%', 'error: ' || SQLSTATE || ' ' || SQLERRM;
+  END;
+  ASSERT rehearsal.own_active() = 1, 'two active';
+$c$);
+CALL rehearsal.t('B1d the index alone refuses it (a race the trigger cannot see)', $c$
+  PERFORM rehearsal.riding();
+  v := rehearsal.ask(now() + interval '1 hour');
+  ALTER TABLE public.rides DISABLE TRIGGER rides_scheduled_take_slot;
+  BEGIN
+    UPDATE public.rides SET driver_id = 'd7390000-0000-4000-8000-000000000001', status = 'accepted', accepted_at = now()
+     WHERE id = v AND status = 'searching';
+    RAISE EXCEPTION 'accepted';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+  ASSERT rehearsal.own_active() = 1, 'two active';
+$c$);
+CALL rehearsal.t('B1e two bookings: support assigns one early, the other is refused', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.driver_profiles SET is_online = true;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
+  ASSERT (j->>'error') IS NULL, 'first: ' || j::text;
+  v := rehearsal.ask(now() + interval '90 minutes');
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_assign_ride_to_driver(v, rehearsal.second_driver(), 'prueba');
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'rider_busy', 'second: ' || j::text;
+  ASSERT rehearsal.own_active() = 1, 'two active';
+$c$);
+CALL rehearsal.t('B1f after an early assignment a new ride for now is refused', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.driver_profiles SET is_online = true;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
+  ASSERT (j->>'error') IS NULL, j::text;
+  BEGIN
+    PERFORM rehearsal.ask(NULL);
+    RAISE EXCEPTION 'created';
+  EXCEPTION WHEN unique_violation THEN
+    ASSERT SQLERRM LIKE '%rides_one_active_per_customer_slot%', SQLERRM;
+  END;
+  ASSERT rehearsal.own_active() = 1, 'two active';
+$c$);
+CALL rehearsal.t('R3 with scheduled_support_early_min 0 support waits for the search to open, not for its theoretical hour', $c$
+  INSERT INTO public.platform_config (key, value) VALUES ('scheduled_support_early_min', '0')
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+  v := rehearsal.ask(now() + interval '1 hour');
+  PERFORM rehearsal.at(v, now() + interval '10 minutes');  -- inside the 20-minute lead, the opening has not run
+  UPDATE public.driver_profiles SET is_online = true;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_offer_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001');
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'scheduled_not_due', 'offer: ' || j::text;
+  j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'scheduled_not_due', 'assign: ' || j::text;
+$c$);
 CALL rehearsal.t('C4c a ride for now keeps the push without an hour', $c$
   v := rehearsal.ask(NULL);
   UPDATE public.driver_profiles SET is_online = true;

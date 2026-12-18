@@ -97,7 +97,9 @@ END;
 $$;
 CREATE TRIGGER rides_normalize_scheduling BEFORE INSERT ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_normalize_scheduling();
-CREATE UNIQUE INDEX rides_one_active_per_customer ON public.rides (customer_id)
+-- As prod after 00769: a slot per rider and kind (own ride, ride for a guest).
+ALTER TABLE public.rides ADD COLUMN requester_rides_along boolean NOT NULL DEFAULT true;
+CREATE UNIQUE INDEX rides_one_active_per_customer_slot ON public.rides (customer_id, requester_rides_along)
   WHERE status IN ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
     AND NOT (COALESCE(is_scheduled, false) AND NOT COALESCE(scheduled_notified, false));
 RESET ROLE;
