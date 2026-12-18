@@ -73,3 +73,20 @@ To repeat on the [integrated loopback site](../../qa/web-desktop.md), run
 `pnpm exec playwright test scripts/qa/web-passenger-downloads.test.mjs --browser=chromium --workers=1`.
 Repeat in Firefox and on Android and iOS. Local coverage excludes the
 shared shell, production, a Next.js build and device testing.
+
+## Follow-up plan · The four feature cards
+
+The download probe also exposed a separate 415 px feature grid at 360 px
+with 32 px root text. The existing 768 px breakpoint changes column count
+without reducing card padding. The grid minimum still follows its longest
+word. Check this separately against `02e8698d`.
+
+1. Record actual heading, description and icon bounds in all four cards.
+   Exercise the single column, both sides of the tablet breakpoint and
+   the desktop grid. Check that normal desktop text still uses two columns.
+2. If reproduced, confine the change to the feature CSS. Allow fewer columns
+   when enlarged text makes cards too narrow and preserve the order, icons
+   and wording. Do not change HomeClient or the FAQ.
+3. Rerun the download and card tests together. Compare the result with the
+   pending coverage copy patch independently. Record remaining page overflow
+   separately from the measured cards.
