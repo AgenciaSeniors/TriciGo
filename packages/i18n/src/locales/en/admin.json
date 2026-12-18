@@ -976,6 +976,7 @@
     "priority_high": "High",
     "priority_urgent": "Urgent",
     "load_error": "Could not load tickets.",
+    "messages_loading": "Loading messages…",
     "messages_error": "Could not load messages.",
     "toast_sent": "Reply sent",
     "send_error": "Could not send the reply.",
