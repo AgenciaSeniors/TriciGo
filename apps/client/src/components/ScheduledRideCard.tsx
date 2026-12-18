@@ -29,7 +29,16 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
   const takenAt = useRef<Ride | null>(null);
   // The server cannot cancel it for free (no cancel_scheduled_ride yet): the button goes away.
   const [unavailable, setUnavailable] = useState(false);
+  // TG-90 B2: whether the server can keep "it is free", asked before the button is shown. Until it
+  // answers (undefined) or when the answer could not be read (null) there is no button and no promise.
+  const [freeCancel, setFreeCancel] = useState<boolean | null | undefined>(undefined);
   const waiting = isWaitingForItsTime(ride);
+  useEffect(() => {
+    if (!waiting || freeCancel === true || freeCancel === false) return;
+    let current = true;
+    void rideService.canCancelScheduledForFree().then((can) => { if (current) setFreeCancel(can); });
+    return () => { current = false; };
+  }, [waiting, ride, freeCancel]);
   const live = isScheduledRideLive(ride);
   useEffect(() => {
     if (taken && waiting && takenAt.current && ride !== takenAt.current) {
@@ -123,13 +132,13 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </Text>
-      {unavailable ? (
+      {unavailable || freeCancel === false ? (
         <Text variant="bodySmall" color="secondary" accessibilityRole="alert">
           {t('schedule.cancel_unavailable', {
             defaultValue: 'Todavía no puedes cancelar este viaje desde aquí. Escríbenos desde Soporte y lo cancelamos.',
           })}
         </Text>
-      ) : (
+      ) : freeCancel === true ? (
         <Button
           title={t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
           variant="outline"
@@ -137,7 +146,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           loading={canceling}
           onPress={askToCancel}
         />
-      )}
+      ) : null}
     </Card>
   );
 }

@@ -583,6 +583,13 @@ interface CancelRideResult {
   redispatched?: boolean;
 }
 
+// TG-90 B2: whether cancel_scheduled_ride exists, per client (a new client is a new session).
+const NIL_RIDE_ID = '00000000-0000-0000-0000-000000000000';
+const scheduledCancelProbes = new WeakMap<object, Promise<boolean | null>>();
+function isMissingScheduledCancel(error: { code?: string; message?: string } | null): boolean {
+  return !!error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_scheduled_ride/.test(error.message ?? '');
+}
+
 function parseCancelRideResult(data: unknown): CancelRideResult {
   const result = data as {
     success?: boolean;
@@ -2116,14 +2123,41 @@ export const rideService = {
     rideId: string,
     reason = 'rider_canceled',
   ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
-    const { data, error } = await getSupabaseClient().rpc('cancel_scheduled_ride', { p_ride_id: rideId, p_reason: reason });
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('cancel_scheduled_ride', { p_ride_id: rideId, p_reason: reason });
     // A server without 00739: nothing was canceled and nothing can be here. Not a connection problem,
     // and never cancel_ride instead (it does not promise the cancellation is free).
-    if (error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_scheduled_ride/.test(error.message ?? '')) {
+    if (isMissingScheduledCancel(error)) {
+      scheduledCancelProbes.set(client, Promise.resolve(false));
       throw new AppError('cancel_scheduled_ride is not deployed', 'SCHEDULED_CANCEL_UNAVAILABLE', 503);
     }
     if (error) throw error;
     return parseCancelRideResult(data);
+  },
+
+  /**
+   * Whether this server can cancel a ride booked for later for free (cancel_scheduled_ride, 00739),
+   * so the detail never offers a free cancel it cannot keep (TG-90 B2). Asked once per client with a
+   * ride that cannot exist (the nil UUID, which gen_random_uuid never gives): the function answers
+   * ride_not_found and changes nothing; a server without it answers PGRST202. null when no answer
+   * could be read: nothing is kept, and the next call asks again.
+   */
+  canCancelScheduledForFree(): Promise<boolean | null> {
+    const client = getSupabaseClient();
+    const known = scheduledCancelProbes.get(client);
+    if (known) return known;
+    const asked = (async () => {
+      try {
+        const { error } = await client.rpc('cancel_scheduled_ride', { p_ride_id: NIL_RIDE_ID, p_reason: 'probe' });
+        if (isMissingScheduledCancel(error)) return false;
+        return error ? null : true;
+      } catch {
+        return null;
+      }
+    })();
+    scheduledCancelProbes.set(client, asked);
+    void asked.then((v) => { if (v === null && scheduledCancelProbes.get(client) === asked) scheduledCancelProbes.delete(client); });
+    return asked;
   },
 
   /**

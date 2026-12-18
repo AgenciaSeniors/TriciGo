@@ -242,7 +242,11 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
   let ride: Record<string, unknown>;
   let readFails: boolean;
   const rpc = (name: string) => backend.requests.filter((r) => r.path.startsWith(`/rest/v1/rpc/${name}`));
-  const cancels = () => [...rpc('cancel_scheduled_ride'), ...rpc('cancel_ride')].map((r) => r.path.split('/').pop());
+  // The capability probe (TG-90 B2) asks with the nil UUID: it is not a cancel.
+  const NIL = '00000000-0000-0000-0000-000000000000';
+  const isProbe = (r: { body?: unknown }) => (r.body as { p_ride_id?: string } | undefined)?.p_ride_id === NIL;
+  const cancels = () => [...rpc('cancel_scheduled_ride'), ...rpc('cancel_ride')].filter((r) => !isProbe(r)).map((r) => r.path.split('/').pop());
+  const probes = () => rpc('cancel_scheduled_ride').filter(isProbe);
   const confirm = vi.spyOn(window, 'confirm');
   const accept = () => {
     ride = { ...ride, status: 'accepted', scheduled_notified: true, driver_id: '6c1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c60', accepted_at: new Date().toISOString() };
@@ -258,7 +262,8 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
     };
     backend.onPath('/rest/v1/rides', (req) => (readFails ? json({ message: 'down' }, { status: 500 }) : restRowsResponse(req, [ride])));
     // What 00739 does: nothing once a driver has the ride.
-    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => {
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', (req) => {
+      if (isProbe(req)) return json({ error: 'ride_not_found' });
       if (ride.status !== 'searching') return json({ error: 'ride_changed', status: ride.status });
       ride = { ...ride, status: 'canceled' };
       return json({ success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
@@ -271,11 +276,16 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
     await renderScreen(RideDetailPage);
     await waitFor(() => expect(screenText()).toContain('Viaje programado'), WAIT_MS);
   }
+  /** Opens the detail and waits for the free cancel the server can keep. */
+  async function openCancelable() {
+    await open();
+    await waitFor(() => expect(buttons()).toHaveLength(1), WAIT_MS);
+  }
   const buttons = () => Array.from(document.querySelectorAll('button')).filter((b) => b.textContent === 'Cancelar viaje');
   const liveLink = () => document.querySelector(`a[href="/track/${RIDE_ID}"]`);
 
   it("says its hour in Cuba's time and cancels it", async () => {
-    await open();
+    await openCancelable();
     expect(screenText()).toMatch(/9:30\sp\.\sm\., hora de Cuba/);
     confirm.mockReturnValue(false);
     await press(getButton('Cancelar viaje'));
@@ -314,7 +324,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
 
   it.each([['', false], [', even if the page cannot be read again', true]])(
     'a driver takes it while the question is open: nothing is canceled, and it says so%s', async (_also, down) => {
-      await open();
+      await openCancelable();
       confirm.mockImplementation(() => { accept(); readFails = down; return true; });
       await press(getButton('Cancelar viaje'));
       await waitFor(() => expect(screenText()).toContain('No cancelamos nada: un conductor ya tomó tu viaje.'), WAIT_MS);
@@ -324,21 +334,43 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
       expect(liveLink()).not.toBeNull();
     });
 
-  it('a server without cancel_scheduled_ride: no free cancel that cannot work, no blame on the connection', async () => {
+  it('a server without cancel_scheduled_ride: no free cancel offered from the first render, no blame on the connection', async () => {
     backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => json({
       code: 'PGRST202', details: null, hint: null,
       message: 'Could not find the function public.cancel_scheduled_ride(p_reason, p_ride_id) in the schema cache',
     }, { status: 404 }));
-    await open();
-    await press(getButton('Cancelar viaje'));
-    await waitFor(() => expect(screenText()).toContain('Todavía no puedes cancelar este viaje desde aquí.'), WAIT_MS);
-    expect(screenText()).not.toContain('Revisa tu conexión');
-    expect(cancels()).toEqual(['cancel_scheduled_ride']);
+    await renderScreen(RideDetailPage);
+    let seenButton = false;
+    await waitFor(() => {
+      seenButton ||= buttons().length > 0;
+      expect(screenText()).toContain('Todavía no puedes cancelar este viaje desde aquí.');
+    }, WAIT_MS);
+    expect(seenButton).toBe(false);
     expect(buttons()).toHaveLength(0);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screenText()).not.toContain('Revisa tu conexión');
+    expect(cancels()).toEqual([]);
+    expect(probes().length).toBeGreaterThan(0);
+  });
+
+  it('until the server says it can cancel for free there is no button and no promise', async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((r) => { answer = r; });
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', async (req) => {
+      if (isProbe(req)) { await held; return json({ error: 'ride_not_found' }); }
+      return json({ error: 'unexpected' });
+    });
+    await open();
+    await waitFor(() => expect(probes().length).toBeGreaterThan(0), WAIT_MS);
+    expect(buttons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Todavía no puedes cancelar');
+    await act(async () => { answer(); });
+    await waitFor(() => expect(buttons()).toHaveLength(1), WAIT_MS);
+    expect(cancels()).toEqual([]);
   });
 
   it('refused because a driver took it, then released: a later read shows the free cancel again', async () => {
-    await open();
+    await openCancelable();
     confirm.mockImplementation(() => { accept(); return true; });
     await press(getButton('Cancelar viaje'));
     await waitFor(() => expect(screenText()).toContain('No cancelamos nada'), WAIT_MS);
