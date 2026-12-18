@@ -40,6 +40,8 @@ import { formatCUP, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
+import { DeliveryModeSwitch } from '@/components/DeliveryModeSwitch';
+import type { DeliveryMode } from '@/hooks/useDeliveryMode';
 import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
@@ -113,6 +115,11 @@ export interface HomeBottomSheetProps {
   /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
   offerPauseTime?: string | null;
 
+  // ── Rides or deliveries (TG-4) ──
+  /** null: not known yet, or the server does not have the mode. Nothing is shown. */
+  deliveryMode?: DeliveryMode | null;
+  deliveryModeSaving?: boolean;
+  onSetDeliveriesOnly?: (on: boolean) => void;
   // ── The vehicle he works with (00745) ──
   /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
   workVehicleLabel?: string | null;
@@ -287,6 +294,9 @@ function SheetContent({
   workVehicleType,
   onChangeVehicle,
   offerPauseTime,
+  deliveryMode,
+  deliveryModeSaving,
+  onSetDeliveriesOnly,
   onToggleOnline,
   onToggleBreak,
   onSubmitSelfie,
@@ -561,6 +571,17 @@ function SheetContent({
     </>
   );
 
+  const deliverySwitch = deliveryMode ? (
+    <DeliveryModeSwitch
+      mode={deliveryMode}
+      saving={!!deliveryModeSaving}
+      palette={palette}
+      onChange={(on) => onSetDeliveriesOnly?.(on)}
+      onOpenCargoSettings={() => router.push('/profile/cargo-settings')}
+    />
+  ) : null;
+  const onlyDeliveries = deliveryMode === 'deliveries' || deliveryMode === 'bicycle';
+
   // ── State 1: OFFLINE ──────────────────────────────────────────
   if (!isOnline) {
     const tod = getTimeOfDayKey();
@@ -640,6 +661,8 @@ function SheetContent({
         )}
 
         {!reachable && <RNText accessibilityRole="alert">{t('common.connection_required')}</RNText>}
+        {deliverySwitch}
+
         <View style={{ marginTop: 16 }}>{banners}</View>
 
         {/* Yesterday recap */}
@@ -679,12 +702,18 @@ function SheetContent({
         label={
           isOnBreak
             ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
-            : !reachable ? t('home.reconnecting') : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+            : !reachable
+              ? t('home.reconnecting')
+              : onlyDeliveries
+                ? t('home.idle_status_deliveries')
+                : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
         }
         palette={palette}
       />
       {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
       {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
+
+      {deliverySwitch}
 
       {/* Hero earnings card — Cuban gradient + orange glow corner */}
       <View
