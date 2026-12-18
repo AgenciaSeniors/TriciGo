@@ -78,6 +78,14 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
     await renderScreen(Sheet, { ...props, isIneligible: true });
     expect(notices()[0]!.textContent).toContain(tr('home.ineligible_banner', D));
   });
+
+  // TG-120: the rider app's "Comprar TriciCoin" credits the rider balance, not the driver's,
+  // so it does not lift the suspension. The banner says where to recharge.
+  it('the balance notice says to recharge from the driver app', async () => {
+    await renderScreen(Sheet, { ...props, isIneligible: true });
+    expect(notices()[0]!.textContent).toMatch(/desde esta app de conductor/);
+    expect(notices()[0]!.textContent).toMatch(/app de pasajero no cuenta/);
+  });
 });
 
 describe('home off shift: "Te desconectamos a las…" leaves when its time is up', () => {
