@@ -450,7 +450,6 @@ function WebWalletScreen() {
           {/* Wallet v2 phase 2: one-time migration announcement on web. */}
           {!migrationBannerDismissed && balance.availableUsdCents != null && (
             <WalletMigrationBanner
-              balanceUsdCents={balance.availableUsdCents}
               bonusPct={balance.migrationBonusPct ?? 0}
               card="tricicoin"
               onDismiss={dismissWebMigrationBanner}
@@ -1524,7 +1523,6 @@ function NativeWalletScreen() {
               {/* Wallet v2 phase 2: one-time migration announcement (dismissible). */}
               {!migrationBannerDismissed && balance.availableUsdCents != null && (
                 <WalletMigrationBanner
-                  balanceUsdCents={balance.availableUsdCents}
                   bonusPct={balance.migrationBonusPct ?? 0}
                   card="tricicoin"
                   onDismiss={dismissMigrationBanner}
