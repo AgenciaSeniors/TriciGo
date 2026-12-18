@@ -15,3 +15,14 @@ into CI once its rules have been reviewed against current branches.
    Require technical notes and Spanish help per audience. List missing translations.
 4. Run the checker on this checkout, run its tests and existing copy tests, verify the
    review map and report remaining work in Jira. No production data or publication.
+
+## Trip history and support articles
+
+- Check ride-history, messages, lost-items and disputes against current rider,
+  driver and web screens, locale labels, services and relevant migrations.
+  Treat the two gated features as conditional. Make no claim about live flags.
+- Remove these four pending entries and verify that the checker reports the
+  missing guides. Add separate rider and driver instructions in es/en/pt and
+  English technical notes, then repeat the coverage, fixture and language checks.
+- Preserve publication as a separate step. Do not promise a refund or returned
+  property and do not use real customer data.
