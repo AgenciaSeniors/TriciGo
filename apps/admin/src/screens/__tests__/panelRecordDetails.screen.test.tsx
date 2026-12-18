@@ -1,12 +1,16 @@
-import type { ReactNode } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { act, type ReactNode } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
+import { formatAdminDate } from '@/lib/formatDate';
+import { getButton, getSelect, press, renderScreen, screenText, selectOption, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import Fraud from '@/app/fraud/page';
 import Pois from '@/app/pois/page';
 import Submissions from '@/app/pois/submissions/page';
 import { FraudAlertDetails } from '@/components/panel/FraudAlertDetails';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
+import { deferred } from './pagingFixture';
+
 const panel = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
@@ -55,10 +59,69 @@ it.each([false, true])('shows submission people to marketing with attribution fa
   expect(backend.requests.some(req => /approve_poi_submission|reject_poi_submission/.test(req.path))).toBe(false);
   expect(backend.requests.filter(req => req.path.includes('/users?'))).toHaveLength(1);
 });
-it('keeps navigation and a retry when the submissions RPC fails', async () => {
-  backend.onPath('/rest/v1/rpc/list_poi_submissions', () => json({ message: 'Missing', code: 'PGRST202' }, { status: 404 }));
+afterEach(async () => {
+  if (i18n.language !== 'es') await act(async () => { await i18n.changeLanguage('es'); });
+});
+
+it('keeps a slow read out of the empty state and formats the submission in Cuba time', async () => {
+  const slow = deferred();
+  const created = '2026-06-15T02:10:00Z';
+  backend.onPath('/rest/v1/rpc/list_poi_submissions', () => slow.promise);
   await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
-  await waitFor(() => expect(screenText()).toContain('No disponible')); expect(screenText()).toContain('Volver a intentar');
+  expect.soft(document.querySelector('[role="status"]')?.textContent).toContain('Cargando');
+  expect(screenText()).not.toContain('No hay sugerencias');
+  slow.release(json([{ id: 's', submitted_by: 'u', name: 'Test Park', tricigo_category: 'park',
+    lat: 23, lng: -82, status: 'pending', submitter_role: 'driver', created_at: created }]));
+  await waitFor(() => expect(screenText()).toContain('Test Park'));
+  expect(screenText()).not.toContain('Cargando');
+  expect(document.querySelector<HTMLTableRowElement>('tbody tr')?.cells[4]?.textContent).toBe(formatAdminDate(created));
+});
+
+it('reports a failed read without claiming an empty queue until retry succeeds', async () => {
+  let calls = 0;
+  backend.onPath('/rest/v1/rpc/list_poi_submissions', () => ++calls === 1
+    ? json({ message: 'Missing', code: 'PGRST202' }, { status: 404 })
+    : json([]));
+  await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain('No disponible'));
+  expect(screenText()).not.toContain('No hay sugerencias');
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('No disponible');
+  await press(getButton('Volver a intentar'));
+  await waitFor(() => expect(screenText()).toContain('No hay sugerencias pendientes'));
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(calls).toBe(2);
+});
+
+it('explains each empty filter and can show all suggestions without changing any of them', async () => {
+  const reads: unknown[] = [];
+  backend.onPath('/rest/v1/rpc/list_poi_submissions', req => {
+    reads.push(req.body);
+    return json([]);
+  });
+  await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain('No hay sugerencias pendientes'));
+  const filter = getSelect('Estado de la sugerencia');
+  await selectOption(filter, 'approved');
+  await waitFor(() => expect(screenText()).toContain('No hay sugerencias aprobadas'));
+  await selectOption(filter, 'rejected');
+  await waitFor(() => expect(screenText()).toContain('No hay sugerencias rechazadas'));
+  await press(getButton('Ver todas las sugerencias'));
+  await waitFor(() => expect(screenText()).toContain('Todavía no hay sugerencias'));
+  expect(filter.value).toBe('all');
+  expect(screenText()).not.toContain('Ver todas las sugerencias');
+  expect(reads).toEqual(['pending', 'approved', 'rejected', 'all'].map(p_status => expect.objectContaining({ p_status })));
+  expect(backend.requests.some(req => /approve_poi_submission|reject_poi_submission/.test(req.path))).toBe(false);
+});
+
+it.each([
+  ['en', 'Suggestion status', 'No pending suggestions', 'View all suggestions'],
+  ['pt', 'Status da sugestão', 'Não há sugestões pendentes', 'Ver todas as sugestões'],
+])('localizes the empty queue in %s', async (lang, label, title, action) => {
+  await i18n.changeLanguage(lang);
+  await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain(title));
+  expect(getSelect(label).value).toBe('pending');
+  expect(getButton(action)).toBeTruthy();
 });
 it('offers no new POI navigation to an operator', async () => {
   panel.role = 'operator'; await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
