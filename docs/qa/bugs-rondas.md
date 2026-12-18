@@ -1147,3 +1147,12 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Start adding Home with Work already saved. Enter a note and focus the address field. Pressing “Agregar Trabajo” requests the same editor with `kind=work`.
 - **Expected** The address picker inside the editor offers address choices without links back to the editor. The trip search still offers Home and Work.
 - **Retest** Follow the [picker reproduction](../superpowers/plans/2026-12-18-tg13-saved-locations.md#reproduction-for-tg-176--the-address-picker-links-to-its-own-editor) and repeat on a device with each slot already filled in turn.
+
+### TG-179 · A late language update overwrites the latest choice in the rider profile
+
+- **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Local screen test with synthetic HTTP responses, pending Android and iOS.
+- **Severity** Medium. The rider profile in memory disagrees with the language shown and saved locally.
+- **Jira** TG-179, related to TG-13.
+- **Observed** Pick English, then Portuguese. Return the Portuguese profile first and the English profile last. Settings and local storage stay in Portuguese, while the in-memory profile reverts to English. The stored server value is unknown.
+- **Expected** The profile and local language should agree on the last choice after both requests settle.
+- **Retest** Follow the [response ordering reproduction](../superpowers/plans/2026-12-18-tg13-settings-language.md#reproduction-for-tg-179--stale-profile-after-rapid-language-changes). On a test device, repeat both response orders and verify the profile and language after a restart.
