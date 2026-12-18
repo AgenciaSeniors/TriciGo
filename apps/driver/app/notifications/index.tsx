@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { View, FlatList, Pressable, RefreshControl } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
@@ -75,11 +75,10 @@ function inboxView(userId: string, filter: InboxFilter): string {
   return `${userId}:${filter}`;
 }
 
-/** A read of this screen that failed: the first page or the next one, for a view and store session. */
-interface ListFailure {
+/** A read of this screen that failed, for a view and store session: it shows only while both hold. */
+interface ReadFailure {
   view: string;
   session: number;
-  page: 'first' | 'next';
 }
 
 /** A failed refresh or next page, under rows that stay: what failed and a retry. */
@@ -128,7 +127,9 @@ export default function NotificationsScreen() {
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  const [failure, setFailure] = useState<ListFailure | null>(null);
+  // The first page and the next one fail apart: a failed next page keeps the refresh notice.
+  const [firstFailure, setFirstFailure] = useState<ReadFailure | null>(null);
+  const [nextFailure, setNextFailure] = useState<ReadFailure | null>(null);
 
   // TG-223: every first-page read (mount, focus, filter, session, pull to refresh, Reintentar)
   // takes a new generation, and only a read of the current generation writes the rows, the
@@ -137,8 +138,13 @@ export default function NotificationsScreen() {
   const generationRef = useRef(0);
   const firstPagePendingRef = useRef(false);
   const appendingRef = useRef(false);
+  // Only the inbox the driver is looking at reads and writes the shared list. Another inbox can stay
+  // mounted under this one (a notification that opens home pushes a new route), and its reads would
+  // land under this one's filter. A new screen mounts focused.
+  const focusedRef = useRef(true);
 
   const fetchNotifications = useCallback(async (reset = false) => {
+    if (!focusedRef.current) return;
     if (reset) {
       generationRef.current += 1;
       firstPagePendingRef.current = false;
@@ -159,7 +165,8 @@ export default function NotificationsScreen() {
     if (reset) firstPagePendingRef.current = true;
     else appendingRef.current = true;
     // Reading a page again hides its earlier failure until the new answer.
-    setFailure((f) => (reset || f?.page === 'next' ? null : f));
+    if (reset) setFirstFailure(null);
+    setNextFailure(null);
     setLoading(true, inbox);
     // The badge is optional: a failed or slow count must not hide a received page.
     const request = startUnreadCountRequest(user.id);
@@ -180,7 +187,7 @@ export default function NotificationsScreen() {
       console.error('Error fetching notifications:', err);
       // Shown only while this read is the newest one and its account's session holds.
       if (isCurrent() && inboxRequestCurrent(inbox)) {
-        setFailure({ view, session: inbox.session, page: reset ? 'first' : 'next' });
+        (reset ? setFirstFailure : setNextFailure)({ view, session: inbox.session });
       }
     } finally {
       if (isCurrent()) {
@@ -195,9 +202,17 @@ export default function NotificationsScreen() {
     fetchNotifications(true);
   }, [user?.id, filter, sessionGeneration]);
 
-  // Nothing that answers after the screen is gone writes to the inbox: a page of this visit's
-  // filter would land under the next visit's.
-  useEffect(() => () => { generationRef.current += 1; }, []);
+  // Before useRefreshOnFocus: its read on focus needs the screen already marked focused. The
+  // cleanup runs when another screen covers this one and when this one closes.
+  useFocusEffect(useCallback(() => {
+    focusedRef.current = true;
+    return () => {
+      focusedRef.current = false;
+      // What this inbox asked for no longer writes: the screen on top, or the next visit, owns the
+      // list, and a page of this filter would land under theirs.
+      generationRef.current += 1;
+    };
+  }, []));
 
   // Stale-on-mount: reload the inbox on focus / app foreground (loop-safe — the
   // hook holds the unstable fetchNotifications in a ref).
@@ -279,13 +294,13 @@ export default function NotificationsScreen() {
   // another account's stay hidden until this view's own page loads (TG-223).
   const confirmed = view !== null && listView === view;
   const rows = useMemo(() => (confirmed ? notifications : []), [confirmed, notifications]);
-  const failedPage = failure && failure.view === view && failure.session === ownerSession ? failure.page : null;
+  const failedHere = (f: ReadFailure | null) => f !== null && f.view === view && f.session === ownerSession;
   // Nothing of this view loaded and its first page failed: an error, never «Sin notificaciones».
   // The unread count says nothing here: zero unread can still mean read notifications.
-  const firstPageFailed = !confirmed && failedPage === 'first';
+  const firstPageFailed = !confirmed && failedHere(firstFailure);
   // A refresh of rows already shown failed: they stay, with a notice.
-  const refreshFailed = confirmed && failedPage === 'first';
-  const nextPageFailed = confirmed && failedPage === 'next';
+  const refreshFailed = confirmed && failedHere(firstFailure);
+  const nextPageFailed = confirmed && failedHere(nextFailure);
   const retryFirstPage = () => { void fetchNotifications(true); };
 
   const handleLoadMore = () => {
@@ -384,24 +399,6 @@ export default function NotificationsScreen() {
     );
   };
 
-  // Skeleton: nothing of this view to show yet and no failure, so its first page is on its way.
-  // A pull to refresh keeps the list, whose own spinner shows.
-  if (!confirmed && !firstPageFailed && !refreshing) {
-    return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false}>
-        <ScreenHeader
-          title={t('notifications.title')}
-          onBack={() => router.back()}
-        />
-        <View className="px-4 pt-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <SkeletonNotification key={i} />
-          ))}
-        </View>
-      </Screen>
-    );
-  }
-
   return (
     <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
@@ -489,7 +486,15 @@ export default function NotificationsScreen() {
             title={t('notifications.empty')}
             description={t('notifications.empty_desc')}
           />
-        ) : null}
+        ) : (
+          // Nothing of this view yet and no failure: its first page is on its way. The skeleton is
+          // inside the list, so the filter tabs and pull to refresh stay while it loads.
+          <View className="px-4 pt-2">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <SkeletonNotification key={i} />
+            ))}
+          </View>
+        )}
         ListFooterComponent={nextPageFailed ? (
           <ListNotice
             message={t('notifications.load_more_error', { defaultValue: 'No se pudieron cargar más notificaciones.' })}
