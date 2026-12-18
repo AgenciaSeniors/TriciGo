@@ -36,3 +36,15 @@ into CI once its rules have been reviewed against current branches.
    without promising switch values, response times or document approval.
 3. Validate the inventory, article metadata and highlighted labels. Keep
    all publication and live account actions outside this change.
+
+## Deliveries, vehicles, ratings and notifications
+
+1. Remove only these four topics from pending. Capture the missing notes and
+   audience articles with the local checker before writing them.
+2. Follow the current entry points and labels in the three locales. Distinguish
+   the notification list from device delivery, driver feedback from rider
+   ratings, and individual vehicle reviews from driver approval. Reflect the
+   saved-proof and document correction limitations from TG-172 and TG-173.
+3. Verify each role and route against the source. Check highlighted labels,
+   run the fixture suite and inventory checks and report any remaining device
+   or feature availability questions. Do not publish or send notifications.
