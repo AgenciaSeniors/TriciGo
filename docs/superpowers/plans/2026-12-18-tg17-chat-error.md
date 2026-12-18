@@ -15,3 +15,16 @@ are implementation-specific and need not be in the rider's language.
    overflow and contrast in Chromium with the rendered component.
 4. Check the web suite, type checking, lint, translation parity, build and
    browser smoke. Document the limits of an isolated boundary test.
+
+## Results
+
+Three locale tests exposed the diagnostic and the brand test failed before
+the change. Three existing retry behaviors served as passing controls. All
+seven new cases then passed, including a single call to the boundary reset.
+The [visual evidence](../../qa/tg17/chat-error/README.md) covers the
+component in isolation. The live chat route still needs a device round.
+
+All 1,341 web tests in 120 files passed. Type checking and locale checks
+passed. Lint reported no errors and 19 existing warnings. Next built 105
+pages. Chromium passed all nine local smoke routes using synthetic responses
+for the browser, server and middleware. The synthetic article is local only.
