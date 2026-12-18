@@ -166,6 +166,8 @@ describe('TG-259 coupon read states', () => {
     await open(role);
     expect(screenText()).toContain(unavailable);
     expect(screenText()).not.toContain(label('coupon_none'));
+    expect(screenText()).toContain(label('coupon_unavailable'));
+    expect(screenText()).not.toContain(label('coupon_link'));
   });
 
   it.each(roles)('%s does not advertise the previous coupon after a failed refresh', async role => {
@@ -175,6 +177,29 @@ describe('TG-259 coupon read states', () => {
     await days('90');
     expect(screenText()).toContain(unavailable);
     expect(screenText()).not.toContain(coupon.code);
+    expect(screenText()).not.toContain(label('coupon_discount', { discount: 'un 12 %' }));
+    expect(screenText()).toContain(label('coupon_unavailable'));
+  });
+
+  it.each(roles)('%s reloads a different coupon from the card after a failed read', async role => {
+    backend.onPath(current, missing);
+    await open(role);
+    backend.onPath(current, () => json({ ...coupon, code: 'QA-NEXT', discount_percent: '15' }));
+    const before = backend.requests.length;
+    await press(getButton(label('coupon_retry')));
+    expect(backend.requests.slice(before).map(req => req.path).sort()).toEqual([list, current].sort());
+    expect(screenText()).not.toContain(unavailable);
+    expect(screenText()).not.toContain(label('coupon_unavailable'));
+    expect(screenText()).toContain('QA-NEXT');
+    expect(screenText()).toContain(label('coupon_discount', { discount: 'un 15 %' }));
+  });
+
+  it('keeps showing a coupon that loaded when only the list fails', async () => {
+    backend.onPath(list, missing);
+    await open();
+    expect(screenText()).toContain(unavailable);
+    expect(screenText()).toContain(coupon.code);
+    expect(screenText()).not.toContain(label('coupon_unavailable'));
   });
 
   it.each(roles)('%s sees an actual empty coupon after a successful refresh', async role => {
