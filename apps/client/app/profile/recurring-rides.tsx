@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Pressable, Alert, ActivityIndicator, ScrollView, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -11,7 +12,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { recurringRideService, useFeatureFlag } from '@tricigo/api';
-import { getErrorMessage, logger } from '@tricigo/utils';
+import { cubaTimeZone, getErrorMessage, logger } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { RecurringRide } from '@tricigo/types';
@@ -23,13 +24,18 @@ import { EditRecurringRideSheet } from '@/components/EditRecurringRideSheet';
 
 const DAY_KEYS = ['day_mon', 'day_tue', 'day_wed', 'day_thu', 'day_fri', 'day_sat', 'day_sun'] as const;
 
+// Cuba's clock, not the phone's: the ride leaves in Cuba (TG-102).
 function formatNextOccurrence(dateStr: string | null): string {
   if (!dateStr) return '—';
   const d = new Date(dateStr);
-  return d.toLocaleDateString('es-CU', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString('es-CU', {
+    weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    timeZone: cubaTimeZone(d),
+  });
 }
 
 export default function RecurringRidesScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
@@ -144,7 +150,7 @@ export default function RecurringRidesScreen() {
   }
 
   return (
-    <Screen>
+    <Screen edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('recurring.title')}
         onBack={() => router.back()}
@@ -174,7 +180,7 @@ export default function RecurringRidesScreen() {
       ) : (
         <ScrollView
           className="flex-1"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, gap: 12 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: insets.bottom, gap: 12 }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF4D00" />
           }

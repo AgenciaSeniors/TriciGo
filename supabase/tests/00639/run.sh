@@ -19,12 +19,19 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr639
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # blocked NAME SQL -> the write is refused: a privilege/RLS error, or 0 rows touched
-blocked(){ local r; r=$(run "${3:-$DB}" "$2")
+blocked(){ local r; local CHECK_NAME="$1"; r=$(run "${3:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   if [ "$r" = 0 ] || echo "$r" | grep -Eq "permission denied|row-level security|42501"; then ok "$1"; else ko "$1" "not blocked: [$r]"; fi; }
 
 RIDER1=a0000000-0000-4000-8000-000000000001   # spent part of two recharges
@@ -65,11 +72,11 @@ refund(){ printf "PERFORM public.process_recharge_refund('%s', '{\"netopia_statu
 do_svc(){ printf "BEGIN; SET LOCAL ROLE service_role; DO \$t\$ BEGIN %s END \$t\$; %s ROLLBACK;" "$1" "$2"; }
 wa(){ printf "(SELECT balance || '/' || coalesce(anchor_usd_cents::int::text,'null') || '/' || unbacked_cup FROM public.wallet_accounts WHERE user_id = '%s')" "$1"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 fresh $DB || { echo "scaffold or seed failed"; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
@@ -79,24 +86,25 @@ val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
 
 if [ "$MIG" != none ]; then
   # A fresh environment (local stack, branch) has no rows: the migration must apply there too.
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
   $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
-  r=$(apply_err ${DB}e "$MIG"); [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
+  r=$(apply_err ${DB}e "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" >/dev/null 2>&1
   for i in 1 2; do
-    r=$(apply_err $DB "$MIG"); [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
+    r=$(apply_err $DB "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
   done
   ok "M1 migration applies twice (idempotent)"
   # Pasted from Windows into the SQL Editor: the same text with CRLF line endings.
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh ${DB}w || { echo "scaffold failed"; exit 2; }
-  r=$(apply_err ${DB}w "$CRLF"); rm -f "$CRLF"
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}w "$CRLF") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; rm -f "$CRLF"
   if [ "$r" = applied ]; then
+    checked_bodies=$(run $DB "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+       AND proname IN ('_alert_recharge_refund_shortfall', 'process_recharge_refund')") || exit 2
     val "M2 a CRLF copy applies and leaves the bodies of git" \
       "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
        AND proname IN ('_alert_recharge_refund_shortfall', 'process_recharge_refund')" \
-      "$(run $DB "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-       AND proname IN ('_alert_recharge_refund_shortfall', 'process_recharge_refund')")" ${DB}w
+      "$checked_bodies" ${DB}w
   else ko "M2 a CRLF copy applies" "$r"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}w" >/dev/null 2>&1
 fi
@@ -186,18 +194,18 @@ val "G1 clients cannot run the refund or the alert" \
 if [ "$MIG" != none ]; then
   # --- Negative proofs: the migration refuses what it cannot handle ----------------------
   N=${DB}n
-  fresh $N || { echo "scaffold failed"; exit 2; }
-  run $N "$AS_OWNER; CREATE OR REPLACE FUNCTION public.process_recharge_refund(p_payment_intent_id uuid, p_webhook_payload jsonb DEFAULT NULL::jsonb) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER AS \$f\$ BEGIN RETURN NULL; END \$f\$;" >/dev/null
-  r=$(apply_err $N "$MIG"); echo "$r" | grep -q "unexpected body of process_recharge_refund" && ok "N1 refuses a refund body it does not know" || ko "N1 refuses a refund body it does not know" "$r"
+  fresh $N || { echo "scaffold failed" >&2; exit 2; }
+  run $N "$AS_OWNER; CREATE OR REPLACE FUNCTION public.process_recharge_refund(p_payment_intent_id uuid, p_webhook_payload jsonb DEFAULT NULL::jsonb) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER AS \$f\$ BEGIN RETURN NULL; END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $N "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "unexpected body of process_recharge_refund" && ok "N1 refuses a refund body it does not know" || ko "N1 refuses a refund body it does not know" "$r"
   fresh $N
-  run $N "INSERT INTO public.payment_intents (user_id, amount_cup, stripe_payment_intent_id) VALUES ('$RIDER2', 1, '111');" >/dev/null
-  r=$(apply_err $N "$MIG"); echo "$r" | grep -q "stored on more than one intent" && ok "N2 refuses repeated NETOPIA ids" || ko "N2 refuses repeated NETOPIA ids" "$r"
+  run $N "INSERT INTO public.payment_intents (user_id, amount_cup, stripe_payment_intent_id) VALUES ('$RIDER2', 1, '111');" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $N "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "stored on more than one intent" && ok "N2 refuses repeated NETOPIA ids" || ko "N2 refuses repeated NETOPIA ids" "$r"
   fresh $N
-  run $N "$AS_OWNER; CREATE POLICY pi_extra ON public.payment_intents FOR UPDATE USING (user_id = auth.uid());" >/dev/null
-  r=$(apply_err $N "$MIG"); echo "$r" | grep -q "still has a policy that lets clients write" && ok "N3 refuses a client write policy left behind" || ko "N3 refuses a client write policy left behind" "$r"
+  run $N "$AS_OWNER; CREATE POLICY pi_extra ON public.payment_intents FOR UPDATE USING (user_id = auth.uid());" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $N "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "still has a policy that lets clients write" && ok "N3 refuses a client write policy left behind" || ko "N3 refuses a client write policy left behind" "$r"
   fresh $N
-  run $N "$AS_OWNER; DROP INDEX public.idx_payment_intents_stripe_pi_id; CREATE INDEX payment_intents_provider_txn_key ON public.payment_intents (stripe_payment_intent_id);" >/dev/null
-  r=$(apply_err $N "$MIG"); echo "$r" | grep -q "unique index on the provider transaction id is missing" && ok "N4 refuses a non-unique index under the expected name" || ko "N4 refuses a non-unique index under the expected name" "$r"
+  run $N "$AS_OWNER; DROP INDEX public.idx_payment_intents_stripe_pi_id; CREATE INDEX payment_intents_provider_txn_key ON public.payment_intents (stripe_payment_intent_id);" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $N "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "unique index on the provider transaction id is missing" && ok "N4 refuses a non-unique index under the expected name" || ko "N4 refuses a non-unique index under the expected name" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $N" >/dev/null 2>&1
 fi
 

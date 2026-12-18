@@ -2,11 +2,13 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { View, FlatList, Pressable, RefreshControl, Alert, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
+import { useGuestRidesEnabled } from '@tricigo/api';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -37,6 +39,15 @@ import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { Platform, useColorScheme } from 'react-native';
 
 const PAGE_SIZE = 20;
+
+// The status pill of a history row. A disputed ride was completed and is under
+// review: amber, not the red of a cancelled ride. Its text on the dark card
+// is a lighter amber (#B45309 there is 2.9:1; #FBBF24 is 8.6:1).
+const HISTORY_STATUS_COLORS: Record<RideHistoryStatus, { tint: string; text: string; textDark: string }> = {
+  completed: { tint: '#22C55E', text: '#16A34A', textDark: '#16A34A' },
+  canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626' },
+  disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24' },
+};
 
 // Tabular-nums for monetary alignment (mirrors driver trips.tsx).
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
@@ -92,6 +103,7 @@ function webGroupRidesByDate(
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
 
 function WebRidesScreen() {
+  const guestRidesEnabled = useGuestRidesEnabled();
   const { shownAddress } = useShownAddress();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
@@ -332,6 +344,7 @@ function WebRidesScreen() {
                         ? formatTRC(rTrc)
                         : formatCUP(rCup ?? 0);
                     const serviceType = ride.service_type ?? '';
+                    const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
 
                     return (
@@ -350,6 +363,7 @@ function WebRidesScreen() {
                         onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'translateY(0)'; }}
                       >
                         {/* Header */}
+                        {guestLabel && <div style={{ color: c.textMuted, marginBottom: 8 }}>{guestLabel}</div>}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                           <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                             <div style={{
@@ -475,6 +489,8 @@ function WebRidesScreen() {
 }
 
 function NativeRidesScreen() {
+  const guestRidesEnabled = useGuestRidesEnabled();
+  const screenEdges = useTabScreenEdges('rides');
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
@@ -483,13 +499,14 @@ function NativeRidesScreen() {
   const userId = useAuthStore((s) => s.user?.id);
 
   // Dynamic card shadow (mirrors driver trips.tsx): stronger in dark, soft in light.
-  const CARD_SHADOW = {
+  // One object per theme, so renderItem below is not rebuilt on every render.
+  const CARD_SHADOW = useMemo(() => ({
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: isDark ? 0.4 : 0.06,
     shadowRadius: 8,
     elevation: 2,
-  };
+  }), [isDark]);
 
   const [rides, setRides] = useState<Ride[]>([]);
   const [scheduledRides, setScheduledRides] = useState<Ride[]>([]);
@@ -497,7 +514,16 @@ function NativeRidesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(0);
+  // Whether the last read came back full, so another page may follow. Counted
+  // on the rows the query returned: the list on screen can be shorter, since
+  // a page that overlaps the one before it is deduped (below).
+  const [hasMore, setHasMore] = useState(false);
   const [filters, setFilters] = useState<HistoryFilterState>({});
+  // The page on screen, with the query it belongs to. `page` is the one asked for, and it only
+  // moves on once that one is here. A reload on focus that fails meanwhile does not change that:
+  // with the next page still pending, another "load more" skipped it whole.
+  const [shown, setShown] = useState<{ userId?: string; filters: HistoryFilterState; page: number } | null>(null);
+  const pageShown = shown?.userId === userId && shown?.filters === filters && shown?.page === page;
 
   // Invalidate reads on query changes/unmount, not on another refresh. Within
   // the same query, only a newer successful response supersedes an older one.
@@ -584,6 +610,7 @@ function NativeRidesScreen() {
     if (quiet) void fetchScheduledRides();
 
     async function fetchRides() {
+      let covered = false;
       try {
         const data = await rideService.getRideHistoryFiltered({
           userId: userId!,
@@ -597,16 +624,24 @@ function NativeRidesScreen() {
         });
         if (isCurrentQuery() && seq > appliedSeqRef.current.history) {
           appliedSeqRef.current.history = seq;
-          // Only completed and canceled rides: `getRideHistoryFiltered` asks for
-          // no other status. A pending scheduled ride is 'searching' and comes
-          // from `getScheduledRides` (below), as on the web
+          // Completed, canceled and disputed rides only: `getRideHistoryFiltered`
+          // asks for no other status. A pending scheduled ride is 'searching' and
+          // comes from `getScheduledRides` (below), as on the web
           // (apps/web/src/app/rides/page.tsx), where the database's clock says
           // which ones are still due (R9-04).
           if (quiet || page === 0) {
             setRides(data);
           } else {
-            setRides((prev) => [...prev, ...data]);
+            // Offset pages shift when a ride lands on top between two "load
+            // more" taps (a ride that just ended): the next page then starts
+            // with a ride already on screen. Keep the first copy.
+            setRides((prev) => appendNewById(prev, data));
           }
+          // Counted on the rows the query returned: the list on screen can be
+          // shorter, since a page that overlaps the one before it is deduped.
+          setHasMore(data.length >= (quiet ? (page + 1) * PAGE_SIZE : PAGE_SIZE));
+          setShown({ userId, filters, page });
+          covered = true;
           setError(null);
         }
       } catch (err) {
@@ -615,7 +650,8 @@ function NativeRidesScreen() {
         if (isCurrentQuery() && seq > appliedSeqRef.current.history && !quiet) setError(getErrorMessage(err));
       } finally {
         if (isCurrentQuery()) {
-          setLoading(false);
+          // A quiet reload that failed leaves the page still being read as it was.
+          if (!quiet || covered) setLoading(false);
           setRefreshing(false);
         }
       }
@@ -656,10 +692,9 @@ function NativeRidesScreen() {
   }, [rides, shownAddress, t]);
 
   const loadMore = useCallback(() => {
-    if (rides.length >= (page + 1) * PAGE_SIZE) {
-      setPage((p) => p + 1);
-    }
-  }, [rides.length, page]);
+    // page + 1, not p + 1: two taps in the same frame ask for the same page.
+    if (hasMore && pageShown) setPage(page + 1);
+  }, [hasMore, pageShown, page]);
 
   // Pull-to-refresh is the same quiet reload as a focus, so successful
   // responses share their ordering, and it refreshes the scheduled rides
@@ -680,8 +715,11 @@ function NativeRidesScreen() {
     // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
     // suma tip al final_fare_cup pero el wallet sí debita final + tip.
     const iTrc = riderChargedTotalTrc(item);
-    const iCup = riderChargedTotal(item);
-    const fareLabel =
+    const charge = rideCharge(item);
+    const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
+    const isCanceled = item.status === 'canceled';
+    const noCharge = charge.kind === 'not_charged';
+    const fareLabel = isCanceled ? formatCUP(charge.cup) :
       showTrc && iTrc != null
         ? formatTRC(iTrc)
         : formatCUP(iCup ?? 0);
@@ -689,23 +727,30 @@ function NativeRidesScreen() {
     // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
     // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico. La
     // helper `riderChargedTotal(item)` ya retorna CUP (incluye tip).
-    const rate = item.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE;
-    const fareUsd = cupToUsd(iCup ?? 0, rate);
-    const isCompleted = item.status === 'completed';
+    const rate = item.exchange_rate_usd_cup;
+    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup ?? 0, rate) : null;
+    const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
     const isDelivery = isDeliveryRide(item);
-    const statusLabel = isCompleted
-      ? (isDelivery ? t('delivery_trip.list_delivered') : t('rides_history.completed'))
-      : t('rides_history.canceled');
-    const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
-    const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
-    const statusColor = isCompleted ? '#22C55E' : '#EF4444';
-    const statusDarker = isCompleted ? '#16A34A' : '#DC2626';
+    const statusLabel =
+      rowStatus === 'completed'
+        ? (isDelivery ? t('delivery_trip.list_delivered') : t('rides_history.completed'))
+        : rowStatus === 'disputed'
+          ? t('rides_history.disputed', { defaultValue: 'En disputa' })
+          : t(noCharge ? 'rides_history.canceled_without_charge' : 'rides_history.canceled');
+    const dayLabel = `${getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))} · ${formatTime(item.created_at)}`;
+    const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}`
+      : guestRidesEnabled && item.requester_rides_along === false ? `${dayLabel} · ${t('guest_ride.guest_ride')}` : dayLabel;
+    // TG-112: a cancellation is not an alarm, so it is grey; completed and disputed keep their colours.
+    const statusColor = rowStatus === 'canceled' ? tokens.ink.subtle : HISTORY_STATUS_COLORS[rowStatus].tint;
+    const statusDarker = rowStatus === 'canceled'
+      ? tokens.ink.secondary
+      : HISTORY_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const pickupShown = shownAddress(item.pickup_address);
     const dropoffShown = shownAddress(item.dropoff_address);
 
     return (
-      <AnimatedCard delay={Math.min(index * 60, 300)}>
+      <AnimatedCard delay={Math.min(index * 60, 300)} style={{ marginBottom: 16 }}>
         <Pressable
           onPress={() => router.push(`/ride/${item.id}`)}
           accessibilityRole="button"
@@ -714,7 +759,6 @@ function NativeRidesScreen() {
             {
               backgroundColor: tokens.bg.elev1,
               borderRadius: 16,
-              marginBottom: 12,
               ...CARD_SHADOW,
             },
             pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
@@ -744,7 +788,7 @@ function NativeRidesScreen() {
             </View>
             <View
               style={{
-                backgroundColor: `${statusColor}22`,
+                backgroundColor: rowStatus !== 'canceled' ? `${statusColor}22` : tokens.bg.elev2,
                 borderRadius: 9999,
                 paddingHorizontal: 10,
                 paddingVertical: 3,
@@ -755,7 +799,7 @@ function NativeRidesScreen() {
                   color: statusDarker,
                   fontSize: 10,
                   fontWeight: '800',
-                  textTransform: 'uppercase',
+                  textTransform: isCanceled ? 'none' : 'uppercase',
                   letterSpacing: 0.6,
                 }}
               >
@@ -784,8 +828,8 @@ function NativeRidesScreen() {
             </View>
           </View>
 
-          {/* Fare + payment */}
-          <View
+          {/* Historical cancellation fees are real charges too. */}
+          {!noCharge && <View
             style={{
               flexDirection: 'row',
               alignItems: 'flex-end',
@@ -809,10 +853,10 @@ function NativeRidesScreen() {
               >
                 {fareLabel}
               </Text>
-              <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
+              {fareUsd !== null && <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                 {'\u2248'} {formatUSD(fareUsd)}
-              </Text>
-              {(item.tip_amount ?? 0) > 0 && (
+              </Text>}
+              {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
                   {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc && iTrc != null ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
                 </Text>
@@ -838,14 +882,14 @@ function NativeRidesScreen() {
                 {item.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin')}
               </Text>
             </View>
-          </View>
+          </View>}
         </Pressable>
       </AnimatedCard>
     );
-  }, [t, tokens, isDark, CARD_SHADOW]);
+  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled]);
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={screenEdges}>
       <View
         className="pt-4 flex-1"
         style={{ backgroundColor: tokens.bg.paper }}
@@ -960,6 +1004,16 @@ function NativeRidesScreen() {
             onRetry={() => {
               setError(null);
               setPage(0);
+              // With the page already 0 the line above changes nothing, and the
+              // history effect would not run again: the rider got "Aún no has
+              // hecho viajes". The tick re-runs it; the skeleton goes up in the
+              // same render, so that empty state never shows in between.
+              setLoading(true);
+              quietReloadRef.current = false;
+              setReloadTick((n) => n + 1);
+              // The scheduled rides are read with page 0: a page change brings
+              // them back, but at page 0 nothing would re-read them.
+              if (page === 0) void fetchScheduledRides();
             }}
             retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
           />
@@ -1011,7 +1065,7 @@ function NativeRidesScreen() {
               )
             }
             ListFooterComponent={
-              rides.length >= (page + 1) * PAGE_SIZE ? (
+              hasMore ? (
                 <Button
                   title={t('rides_history.load_more')}
                   variant="outline"

@@ -29,7 +29,7 @@ const APPS = {
 } as const;
 
 const ICONS = {
-  none: { color: 'var(--primary)', paths: ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M10 18h4'] },
+  none: { color: 'var(--primary-text)', paths: ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M10 18h4'] },
   processing: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'] },
   credited: { color: '#16a34a', paths: ['M20 6 9 17l-5-5'] },
   confirming: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'] },
@@ -87,10 +87,10 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
       >
         <div style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '-0.01em', color: 'var(--text-primary)', display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
           <span>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </span>
           {app === 'driver' && (
-            <span style={{ fontSize: '0.6875rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: 999, background: 'var(--primary-alpha-10)', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            <span style={{ fontSize: '0.6875rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: 999, background: 'var(--primary-alpha-10)', color: 'var(--primary-text)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
               {t('recharge_return.driver_badge')}
             </span>
           )}
@@ -98,7 +98,7 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
 
         <div
           aria-hidden
-          style={{ width: 88, height: 88, borderRadius: 24, border: `2px solid ${icon.color}`, color: icon.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          style={{ width: 88, height: 88, borderRadius: 24, border: `2px solid ${state === 'none' ? 'var(--primary)' : icon.color}`, color: icon.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         >
           <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             {icon.paths.map((d) => <path key={d} d={d} />)}

@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Plus, Send, X } from 'lucide-react';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
-import { notificationService } from '@tricigo/api';
+import { notificationService, PushBatchError, panelMetricPeriod, serverNowMs } from '@tricigo/api';
 import { adminService } from '@tricigo/api';
-import { getSupabaseClient } from '@tricigo/api';
-import type { User, AppNotification } from '@tricigo/types';
-import { getErrorMessage, havanaMidnightUtc } from '@tricigo/utils';
+import type { User, NotificationLog } from '@tricigo/types';
+import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
@@ -16,17 +16,11 @@ import { SectionCard } from '@/components/dashboard/SectionCard';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PUSH_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { usePanelCan } from '@/lib/usePanelCan';
+import { usePanelRole } from '@/lib/panelRole';
+import { PANEL_PAGE_SIZES, usePanelList } from '@/hooks/usePanelList';
 
-type NotificationLog = {
-  id: string;
-  title: string;
-  body: string;
-  target_type: string;
-  target_user_id: string | null;
-  sent_by: string;
-  sent_count: number;
-  created_at: string;
-};
+type InboxRow = Awaited<ReturnType<typeof notificationService.getInboxPage>>['rows'][number];
+type InboxStats = Awaited<ReturnType<typeof notificationService.getInboxStats>>;
 
 export default function NotificationsPage() {
   const { t } = useTranslation('admin');
@@ -40,7 +34,10 @@ export default function NotificationsPage() {
   // The operator pushes one person and reads the history (00673): no group audiences and no inbox
   // statistics, which read every user's inbox.
   const { can, ready } = usePanelCan();
-  const canBroadcast = can('push.broadcast');
+  const { role } = usePanelRole();
+  const canBroadcast = ready && can('push.broadcast');
+  const canReadLog = ready && can('push.one');
+  const inbox = usePanelList({}, notificationService.getInboxPage, notificationService.getInboxCount, { enabled: canBroadcast });
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -61,77 +58,56 @@ export default function NotificationsPage() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
 
-  const [inboxStats, setInboxStats] = useState<{
-    totalToday: number;
-    totalUnread: number;
-    byType: Record<string, number>;
-    recent: AppNotification[];
-  } | null>(null);
-  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsRevision, setStatsRevision] = useState(0);
+  const statsKey = useMemo(() => ({ role, revision: statsRevision, enabled: canBroadcast }), [role, statsRevision, canBroadcast]);
+  const [statsResult, setStatsResult] = useState<{ key: typeof statsKey; value: InboxStats | null }>();
+  const inboxStats = statsKey.enabled && statsResult?.key === statsKey ? statsResult.value : null;
+  const statsLoading = statsKey.enabled && statsResult?.key !== statsKey;
+  const historyGeneration = useRef(0);
 
   const loadHistory = useCallback(async () => {
-    setHistoryLoading(true);
+    const generation = ++historyGeneration.current;
+    setHistory([]);
     setHistoryError(null);
+    if (!canReadLog) { setHistoryLoading(false); return; }
+    setHistoryLoading(true);
     try {
       const data = await notificationService.getNotificationHistory(0, 50);
-      setHistory(data);
+      if (historyGeneration.current === generation) setHistory(data);
     } catch (err) {
-      setHistory([]);
-      setHistoryError(getErrorMessage(err));
+      if (historyGeneration.current === generation) setHistoryError(getErrorMessage(err));
     } finally {
-      setHistoryLoading(false);
+      if (historyGeneration.current === generation) setHistoryLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const loadInboxStats = useCallback(async () => {
-    setStatsLoading(true);
-    try {
-      const supabase = getSupabaseClient();
-      // "Hoy" anchored to Cuba's day, not the admin's browser timezone.
-      const todayStart = havanaMidnightUtc();
-
-      const [todayRes, unreadRes, typeRes, recentRes] = await Promise.all([
-        supabase
-          .from('notifications')
-          .select('*', { count: 'exact', head: true })
-          .gte('created_at', todayStart.toISOString()),
-        supabase
-          .from('notifications')
-          .select('*', { count: 'exact', head: true })
-          .eq('read', false),
-        supabase
-          .from('notifications')
-          .select('type')
-          .gte('created_at', todayStart.toISOString()),
-        supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(10),
-      ]);
-
-      const byType: Record<string, number> = {};
-      for (const row of typeRes.data ?? []) {
-        byType[row.type] = (byType[row.type] || 0) + 1;
-      }
-
-      setInboxStats({
-        totalToday: todayRes.count ?? 0,
-        totalUnread: unreadRes.count ?? 0,
-        byType,
-        recent: (recentRes.data ?? []) as AppNotification[],
-      });
-    } catch {
-      setInboxStats(null);
-    } finally {
-      setStatsLoading(false);
-    }
-  }, []);
+  }, [canReadLog, role]);
 
   useEffect(() => {
     void loadHistory();
+    return () => { historyGeneration.current++; };
   }, [loadHistory]);
 
   useEffect(() => {
-    if (ready && canBroadcast) void loadInboxStats();
-  }, [ready, canBroadcast, loadInboxStats]);
+    if (!statsKey.enabled) return;
+    let canceled = false;
+    const controller = new AbortController();
+    const period = panelMetricPeriod(1);
+    void notificationService.getInboxStats(period, controller.signal).then(
+      value => {
+        if (canceled) return;
+        if (panelMetricPeriod(1).start !== period.start) setStatsRevision(revision => revision + 1);
+        else setStatsResult({ key: statsKey, value });
+      },
+      () => { if (!canceled) setStatsResult({ key: statsKey, value: null }); },
+    );
+    const midnight = setTimeout(() => setStatsRevision(value => value + 1), Math.max(1, Date.parse(period.end) - serverNowMs()));
+    return () => { canceled = true; controller.abort(); clearTimeout(midnight); };
+  }, [statsKey]);
+
+  const refreshInbox = () => {
+    if (!canBroadcast) return;
+    inbox.refresh();
+    setStatsRevision(value => value + 1);
+  };
 
   const handleUserSearch = async (query: string) => {
     setUserSearch(query);
@@ -192,6 +168,7 @@ export default function NotificationsPage() {
       setConfirmOpen(false);
       closeCompose();
       await loadHistory();
+      refreshInbox();
       const sentLabel = t('notifications.sent_result', { defaultValue: 'Enviadas' });
       const failedSuffix = t('notifications.failed_suffix', { defaultValue: 'fallidas' });
       showToast(
@@ -199,7 +176,10 @@ export default function NotificationsPage() {
         `${sentLabel} ${result.successCount}${result.errorCount > 0 ? ` · ${result.errorCount} ${failedSuffix}` : ''}`,
       );
     } catch (err) {
-      showToast('error', getErrorMessage(err));
+      showToast('error', err instanceof PushBatchError
+        ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+        : getErrorMessage(err));
+      if (err instanceof PushBatchError) { await loadHistory(); refreshInbox(); }
     } finally {
       setSending(false);
     }
@@ -221,12 +201,14 @@ export default function NotificationsPage() {
       {
         id: 'target_type',
         header: t('notifications.col_audience', { defaultValue: 'Audiencia' }),
-        cell: (n) => (
+        cell: (n) => n.target_user_id ? (
+          <PersonCell id={n.target_user_id} person={n.recipient} />
+        ) : (
           <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-400">
             {audienceLabel(n.target_type)}
           </span>
         ),
-        width: '150px',
+        width: '200px',
       },
       {
         id: 'sent_count',
@@ -250,7 +232,7 @@ export default function NotificationsPage() {
     [t],
   );
 
-  const inboxColumns: DataColumn<AppNotification>[] = [
+  const inboxColumns: DataColumn<InboxRow>[] = [
     {
       id: 'title',
       header: t('notifications.col_notification', { defaultValue: 'Notificación' }),
@@ -275,7 +257,7 @@ export default function NotificationsPage() {
     {
       id: 'user_id',
       header: t('notifications.col_user', { defaultValue: 'Usuario' }),
-      cell: (n) => `${n.user_id.slice(0, 8)}…`,
+      cell: (n) => <PersonCell id={n.user_id} person={n.recipient} />,
       mono: true,
       hideBelow: 'md',
       width: '120px',
@@ -345,6 +327,7 @@ export default function NotificationsPage() {
                 {t('notifications.field_audience', { defaultValue: 'Audiencia' })} <span className="text-red-500">*</span>
               </span>
               <select
+                aria-label={t('notifications.field_audience', { defaultValue: 'Audiencia' })}
                 value={targetType}
                 onChange={(e) => {
                   setTargetType(e.target.value as typeof targetType);
@@ -393,7 +376,7 @@ export default function NotificationsPage() {
                         }}
                         className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-[12.5px] last:border-b-0 hover:bg-surface-sunken"
                       >
-                        <span className="truncate">{u.full_name || '—'}</span>
+                        <span className="truncate">{u.full_name || t('notifications.unavailable')}</span>
                         <span className="flex-shrink-0 font-mono text-[10px] text-ink-subtle">{u.phone}</span>
                       </button>
                     ))}
@@ -482,20 +465,20 @@ export default function NotificationsPage() {
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <KpiCard
-              label={t('notifications.kpi_sent_today', { defaultValue: 'Enviadas hoy' })}
-              value={statsLoading ? '—' : String(inboxStats?.totalToday ?? 0)}
+              label={t('notifications.saved_today')}
+              value={inboxStats ? String(inboxStats.totalToday) : t('notifications.unavailable')}
               tone="info"
               loading={statsLoading}
             />
             <KpiCard
               label={t('notifications.kpi_unread', { defaultValue: 'Sin leer' })}
-              value={statsLoading ? '—' : String(inboxStats?.totalUnread ?? 0)}
+              value={inboxStats ? String(inboxStats.totalUnread) : t('notifications.unavailable')}
               tone={inboxStats && inboxStats.totalUnread > 0 ? 'warning' : 'default'}
               loading={statsLoading}
             />
             <KpiCard
               label={t('notifications.kpi_types_today', { defaultValue: 'Tipos únicos hoy' })}
-              value={statsLoading ? '—' : String(Object.keys(inboxStats?.byType ?? {}).length)}
+              value={inboxStats ? String(Object.keys(inboxStats.byType).length) : t('notifications.unavailable')}
               loading={statsLoading}
             />
           </div>
@@ -521,31 +504,43 @@ export default function NotificationsPage() {
             </SectionCard>
           )}
 
-          {inboxStats?.recent && (
+          {!statsLoading && !inboxStats && (
+            <div role="alert" className="text-sm text-ink-muted">
+              {t('notifications.stats_unavailable')}
+              <button type="button" onClick={refreshInbox} className="ml-2 underline">{t('common.retry')}</button>
+            </div>
+          )}
+          <div data-testid="notification-inbox">
             <SectionCard
               eyebrow={t('notifications.inbox_eyebrow', { defaultValue: 'Bandeja' })}
-              title={t('notifications.inbox_title', { defaultValue: 'Últimas notificaciones entregadas' })}
+              title={t('notifications.saved_history_title')}
             >
-              <DataTable<AppNotification>
+              <p className="mb-3 text-sm text-ink-muted">{t('notifications.saved_history_scope')}</p>
+              <DataTable<InboxRow>
                 columns={inboxColumns}
-                rows={inboxStats.recent}
+                rows={inbox.rows}
                 keyField="id"
-                loading={statsLoading}
+                loading={inbox.loading}
+                error={inbox.error}
+                onRetry={refreshInbox}
+                pagination={inbox.pagination}
+                onPaginationChange={inbox.paginate}
+                pageSizes={PANEL_PAGE_SIZES}
                 empty={{
                   icon: Bell,
-                  title: t('notifications.empty_inbox_title', { defaultValue: 'Sin notificaciones recientes' }),
-                  body: t('notifications.empty_inbox_body', { defaultValue: 'Todavía no llegó ninguna a los usuarios.' }),
+                  title: t('notifications.saved_empty_title'),
+                  body: t('notifications.saved_empty_body'),
                 }}
               />
             </SectionCard>
-          )}
+          </div>
         </>
       )}
 
       {/* History */}
-      <SectionCard
+      {canReadLog && <SectionCard
         eyebrow={t('notifications.history_eyebrow', { defaultValue: 'Historial' })}
-        title={t('notifications.history_title', { defaultValue: 'Pushes enviados' })}
+        title={t('notifications.manual_send_log')}
       >
         <DataTable<NotificationLog>
           columns={historyColumns}
@@ -562,7 +557,7 @@ export default function NotificationsPage() {
           sort={sort}
           onSortChange={setSort}
         />
-      </SectionCard>
+      </SectionCard>}
     </div>
   );
 }

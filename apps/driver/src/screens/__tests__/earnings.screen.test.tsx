@@ -17,7 +17,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dimensions } from 'react-native';
-import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -100,6 +100,29 @@ beforeEach(async () => {
 });
 
 describe('driver Earnings tab', () => {
+  it('shows the month fares, commission, tips and net once each, with no hourly earnings', async () => {
+    const base = todaysTrip();
+    answerRides([
+      { ...base, final_fare_cup: 1000, tip_amount: 50, ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 150 }] },
+      { ...base, id: 'ride-tg111-2', final_fare_cup: 820, ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 123 }] },
+    ]);
+    await renderScreen(EarningsScreen);
+    await waitFor(() => getButton('Más métricas'));
+    await press(periodTab(tr('earnings.month', { ns: 'driver' })));
+    await waitForChart();
+
+    for (const [label, amount] of [
+      ['Cobraste', '1,820 CUP'], ['Comisión', '−273 CUP'], ['Propinas', '+50 CUP'], ['Te quedan', '1,597 CUP'],
+    ] as const) {
+      expect(getByText(label).parentElement!.textContent).toContain(amount);
+      expect(queryAllByText(amount)).toHaveLength(1);
+    }
+    await press(getButton('Más métricas'));
+    expect(screenText()).not.toMatch(/CUP\/h|Te llevas/i);
+    expect(queryAllByText('Por hora')).toHaveLength(0);
+    expect(queryAllByText('−273 CUP')).toHaveLength(1);
+  });
+
   it('8: the rating row is laid out without NativeWind and its cards size from their content', async () => {
     await renderScreen(EarningsScreen);
     await waitFor(() => expect(screenText()).toContain(tr('earnings.rating', { ns: 'driver' })));
@@ -131,6 +154,7 @@ describe('driver Earnings tab', () => {
 
     const svg = await waitForChart();
     const labels = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent);
+    expect(labels).toContain('CUP');
     for (const day of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
       expect(labels).toContain(tr(`earnings.weekday_${day}`, { ns: 'driver' }));
     }
@@ -158,7 +182,7 @@ describe('driver Earnings tab', () => {
 
     await press(periodTab(tr('earnings.week', { ns: 'driver' })));
     await waitForChart();
-    expect(screenText()).toContain(tr('earnings.hero_week', { ns: 'driver' }));
+    expect(screenText()).toContain('Te quedan');
     expect(queryAllButtons(goal)).toHaveLength(0);
     expect(screenText()).not.toContain(goal);
 

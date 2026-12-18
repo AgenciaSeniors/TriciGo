@@ -21,7 +21,8 @@ import {
   type FleetMemberFormErrors,
   type FleetMemberFormValues,
 } from '@tricigo/utils/fleet/fleetMemberForm';
-import { Screen, type ScreenProps } from '../Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM, type ScreenProps } from '../Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { Text } from '../Text';
@@ -59,6 +60,7 @@ export function AddFleetDriverForm({
   screenBg,
 }: AddFleetDriverFormProps) {
   const { t } = useTranslation('driver');
+  const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
@@ -138,18 +140,27 @@ export function AddFleetDriverForm({
   };
 
   const errorTexts = fleetMemberErrorTexts(errors, t);
+  const addDisabledReason = [
+    !form.name.trim() && t('fleet.add_driver_name_required'),
+    !form.phone.trim() && t('fleet.add_driver_phone_required'),
+  ].filter(Boolean).join(' ');
 
   return (
     <Screen
       bg={screenBg ?? (isDark ? 'dark' : 'white')}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       padded={false}
+      edges={SCREEN_EDGES_NO_BOTTOM}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1, backgroundColor: palette.bg.paper }}
       >
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           <View className="px-4 pt-4 pb-8">
             <ProfileScreenHeader
               title={t('fleet.add_driver', { defaultValue: 'Agregar conductor' })}
@@ -229,7 +240,8 @@ export function AddFleetDriverForm({
               size="lg"
               fullWidth
               loading={submitting}
-              disabled={submitting}
+              disabled={!!addDisabledReason}
+              disabledReason={addDisabledReason}
               onPress={handleAdd}
             />
           </View>

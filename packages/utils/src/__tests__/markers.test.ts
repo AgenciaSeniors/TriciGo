@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { vehicleMarkerRotationOffset, VEHICLE_MARKER_ROTATION_OFFSET_DEG } from '../markers';
+import {
+  vehicleMarkerRotationOffset,
+  VEHICLE_MARKER_ROTATION_OFFSET_DEG,
+  MOTO_DEPORTIVA_MARKER,
+  serviceMarkerType,
+  rideDriverMarkerType,
+  driverMarkerLook,
+} from '../markers';
 
 describe('VEHICLE_MARKER_ROTATION_OFFSET_DEG', () => {
   it('is empty by default — all stock fleet PNGs follow the "point UP" convention', () => {
@@ -49,5 +56,54 @@ describe('vehicleMarkerRotationOffset', () => {
         (VEHICLE_MARKER_ROTATION_OFFSET_DEG as Record<string, number>)['weird_asset'] = original;
       }
     }
+  });
+});
+
+describe('serviceMarkerType (TG-66)', () => {
+  it('gives the Moto Deportiva its own marker, not the plain moto', () => {
+    expect(serviceMarkerType('moto_deportiva')).toBe(MOTO_DEPORTIVA_MARKER);
+    expect(serviceMarkerType('moto_deportiva')).not.toBe(serviceMarkerType('moto_standard'));
+  });
+
+  it('keeps the marker every other service already had', () => {
+    expect(serviceMarkerType('moto_standard')).toBe('moto');
+    expect(serviceMarkerType('auto_standard')).toBe('auto');
+    expect(serviceMarkerType('auto_confort')).toBe('confort');
+    expect(serviceMarkerType('triciclo_basico')).toBe('triciclo');
+    expect(serviceMarkerType('triciclo_cargo')).toBe('triciclo');
+    expect(serviceMarkerType('mensajeria')).toBe('auto');
+    expect(serviceMarkerType(null)).toBe('auto');
+    expect(serviceMarkerType(undefined)).toBe('auto');
+  });
+});
+
+describe('rideDriverMarkerType (TG-66)', () => {
+  it('uses the Moto Deportiva marker whatever vehicle the pilot rides', () => {
+    expect(rideDriverMarkerType('moto_deportiva', 'moto')).toBe(MOTO_DEPORTIVA_MARKER);
+    expect(rideDriverMarkerType('moto_deportiva', null)).toBe(MOTO_DEPORTIVA_MARKER);
+  });
+
+  it('uses the vehicle type on every other ride', () => {
+    expect(rideDriverMarkerType('moto_standard', 'moto')).toBe('moto');
+    expect(rideDriverMarkerType('auto_confort', 'confort')).toBe('confort');
+    expect(rideDriverMarkerType('triciclo_basico', null)).toBeUndefined();
+    expect(rideDriverMarkerType(undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe('driverMarkerLook (TG-66)', () => {
+  it('draws the Moto Deportiva as a larger moto over the glow, with no pulse ring', () => {
+    expect(driverMarkerLook(MOTO_DEPORTIVA_MARKER)).toEqual({ vehicle: 'moto', glow: true, scale: 1.1, pulse: false });
+  });
+
+  it('leaves the plain moto and the rest of the fleet as they were', () => {
+    for (const type of ['moto', 'auto', 'confort', 'triciclo', 'mensajeria']) {
+      expect(driverMarkerLook(type)).toEqual({ vehicle: type, glow: false, scale: 1, pulse: true });
+    }
+  });
+
+  it('falls back to the caller default for a missing type', () => {
+    expect(driverMarkerLook(undefined).vehicle).toBe('auto');
+    expect(driverMarkerLook('', 'moto').vehicle).toBe('moto');
   });
 });

@@ -3,7 +3,8 @@
 // Authenticated edge function que dispara una alerta SOS:
 //   1. Verifica que el caller está autenticado (Supabase JWT en
 //      Authorization: Bearer).
-//   2. Lee `trusted_contacts` con `auto_share=true` del usuario.
+//   2. Lee los `trusted_contacts` del usuario con `auto_share` o `is_emergency`:
+//      la misma regla que el trigger del SOS en la base (TG-93).
 //   3. Por cada contacto, llama internamente a `send-sms` (que es
 //      service-role only) con un mensaje preformateado que incluye:
 //        · Nombre e inicial del que pidió ayuda (de users, no del request)
@@ -60,6 +61,15 @@ interface BroadcastBody {
   locale?: 'es' | 'en' | 'pt';
 }
 
+interface RideContext {
+  id: string;
+  customer_id: string;
+  driver_id: string | null;
+  requester_rides_along?: boolean;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: getCorsHeaders(req) });
@@ -101,13 +111,32 @@ Deno.serve(async (req) => {
     const hasPosition = validCoordinates(body.latitude, body.longitude);
     const locale = (body.locale === 'en' || body.locale === 'pt') ? body.locale : 'es';
 
-    // ─── Get trusted contacts (auto_share = true) ───
+    // ─── Get trusted contacts (auto_share or is_emergency) ───
     const admin = createClient(supabaseUrl, serviceRoleKey);
+    let ride: RideContext | null = null;
+    if (typeof body.ride_id === 'string' && UUID_RE.test(body.ride_id)) {
+      let lookup = await admin.from('rides').select('id, customer_id, driver_id, requester_rides_along')
+        .eq('id', body.ride_id).maybeSingle<RideContext>();
+      if (lookup.error?.code === '42703') {
+        // Deploying the Edge Function first still supports the older ride schema.
+        lookup = await admin.from('rides').select('id, customer_id, driver_id')
+          .eq('id', body.ride_id).maybeSingle<RideContext>();
+      }
+      if (lookup.error) {
+        return new Response(JSON.stringify({ error: 'Ride lookup failed' }),
+          { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+      }
+      ride = lookup.data;
+      if (ride?.customer_id === user.id && ride.requester_rides_along === false) {
+        return new Response(JSON.stringify({ success: true, contacts_notified: 0 }),
+          { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+      }
+    }
     const { data: contacts, error: contactsErr } = await admin
       .from('trusted_contacts')
-      .select('id, name, phone, auto_share')
+      .select('id, name, phone')
       .eq('user_id', user.id)
-      .eq('auto_share', true);
+      .or('auto_share.eq.true,is_emergency.eq.true');
     if (contactsErr) {
       return new Response(JSON.stringify({ error: contactsErr.message }),
         { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
@@ -116,7 +145,7 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({
         success: true,
         contacts_notified: 0,
-        message: 'No trusted contacts configured for auto-share',
+        message: 'No trusted contacts to alert',
       }), { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
     }
 
@@ -133,19 +162,16 @@ Deno.serve(async (req) => {
     let vehiclePlate: string | null = null;
     let rideRef: string | null = null;
     let rideId: string | undefined;
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (typeof body.ride_id === 'string' && UUID_RE.test(body.ride_id)) {
-      const { data: ride } = await admin
-        .from('rides').select('id, customer_id, driver_id').eq('id', body.ride_id).maybeSingle();
+    if (ride) {
       let driverUserId: string | null = null;
-      if (ride?.driver_id) {
+      if (ride.driver_id) {
         const { data: dp } = await admin
           .from('driver_profiles').select('user_id').eq('id', ride.driver_id).maybeSingle();
         driverUserId = dp?.user_id ?? null;
       }
-      const isPassenger = !!ride && ride.customer_id === user.id;
+      const isPassenger = ride.customer_id === user.id;
       const isDriver = !!driverUserId && driverUserId === user.id;
-      if (ride && (isPassenger || isDriver)) {
+      if (isPassenger || isDriver) {
         rideId = ride.id;
         rideRef = ride.id.slice(0, 8);
         // The passenger's contacts need to know who is driving. The driver's

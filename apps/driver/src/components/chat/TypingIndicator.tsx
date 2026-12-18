@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
+import { midnightEmberScreen } from '@tricigo/theme';
 
 interface TypingIndicatorProps {
   theme?: 'light' | 'dark';
@@ -46,7 +47,7 @@ export function TypingIndicator({ theme = 'dark' }: TypingIndicatorProps) {
             key={index}
             style={[
               styles.dot,
-              { backgroundColor: isDark ? 'rgba(255,255,255,0.4)' : '#9CA3AF' },
+              { backgroundColor: isDark ? 'rgba(255,255,255,0.4)' : midnightEmberScreen.text.tertiary },
               {
                 transform: [{
                   translateY: anim.interpolate({

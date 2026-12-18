@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, trustedContactService } from '@tricigo/api';
-import { isValidContactPhone, normalizeContactPhone } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone, formatPhoneForDisplay } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { TrustedContact } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -94,8 +94,8 @@ export default function TrustedContactsPage() {
   const handleAdd = async () => {
     if (!userId || !newName.trim() || !newPhone.trim()) return;
     // A trusted contact must be SMS-reachable for SOS; validate the phone
-    // before insert (the emergency-contact sibling already does this — without it
-    // the web let you save an unreachable contact the SOS broadcast can't text).
+    // before insert (without it the web let you save an unreachable contact the
+    // SOS broadcast can't text).
     if (!isValidContactPhone(newPhone)) {
       setError(t('errors.contact_phone_invalid'));
       return;
@@ -172,7 +172,7 @@ export default function TrustedContactsPage() {
       {error && (
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
           <p style={{ color: '#c53030', margin: 0, fontSize: '0.9rem' }}>{error}</p>
-          <button onClick={() => { setError(null); loadContacts(); }} style={{ marginTop: '0.5rem', color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
+          <button onClick={() => { setError(null); loadContacts(); }} style={{ marginTop: '0.5rem', color: 'var(--primary-text)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
             {t('retry', { defaultValue: 'Reintentar' })}
           </button>
         </div>
@@ -206,7 +206,7 @@ export default function TrustedContactsPage() {
                       </span>
                     )}
                   </div>
-                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{contact.phone}</p>
+                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{formatPhoneForDisplay(contact.phone)}</p>
                   {contact.relationship && (
                     <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{contact.relationship}</p>
                   )}
@@ -253,7 +253,7 @@ export default function TrustedContactsPage() {
           onClick={() => setShowForm(true)}
           style={{
             display: 'block', width: '100%', marginTop: '1.5rem', padding: '0.875rem',
-            background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)',
+            background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)',
             borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer',
           }}
         >
@@ -353,7 +353,7 @@ export default function TrustedContactsPage() {
             <button
               onClick={handleAdd} disabled={adding || !newName.trim() || !newPhone.trim()}
               style={{
-                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
+                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
                 border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
                 cursor: adding ? 'not-allowed' : 'pointer', opacity: adding || !newName.trim() || !newPhone.trim() ? 0.6 : 1,
               }}

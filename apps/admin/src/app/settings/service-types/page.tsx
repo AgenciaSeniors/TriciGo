@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { ServiceTypeConfig } from '@tricigo/types';
@@ -10,7 +11,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
-/** The server writes the bicycle's prices from the moto's (00747). */
+/** The server writes the bicycle's prices from the moto's (00780). */
 const followsMoto = (config: ServiceTypeConfig) => config.slug === 'bicicleta_envio';
 
 export default function ServiceTypesPage() {
@@ -80,7 +81,12 @@ export default function ServiceTypesPage() {
     }
     setSaving(true);
     try {
-      await adminService.updateServiceTypeConfig(editingId, editForm);
+      const updates = { ...editForm };
+      const original = configs.find((row) => row.id === editingId);
+      for (const field of fareFields) {
+        if (original && updates[field] === original[field]) delete updates[field];
+      }
+      await adminService.updateServiceTypeConfig(editingId, updates);
       // Refetch through the shared loader so the 'mensajeria' filter is
       // applied. This used to call the service directly and assign the raw
       // list, so the deliberately-hidden row reappeared after any save —
@@ -88,8 +94,8 @@ export default function ServiceTypesPage() {
       await fetchConfigs();
       setEditingId(null);
     } catch (err) {
-      // Error handled by UI
-      showToast('error', 'Error al guardar');
+      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
+        ? t('pricing.rate_unavailable') : getErrorMessage(err));
     } finally {
       setSaving(false);
     }

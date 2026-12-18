@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';
+import { rideDriverMarkerType } from '@tricigo/utils';
 import { shareOrCopy } from '@/lib/rideShare';
 import { TrackPanel } from '../../TrackPanel';
 import '../../[id]/track.css';
@@ -311,7 +312,7 @@ export default function SharedTrackingPage() {
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
             driverHeading={driverLocation?.heading ?? undefined}
-            vehicleType={ride.vehicle_type ?? undefined}
+            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
             waypoints={ride.waypoints}
             rideStatus={ride.status}
             style={{ width: '100%', height: '100%', borderRadius: 0 }}
@@ -323,7 +324,7 @@ export default function SharedTrackingPage() {
           {/* Shared branding */}
           <div style={{ textAlign: 'center', paddingBottom: 4 }}>
             <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 800, margin: 0 }}>
-              Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+              Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
             </h2>
             <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
               {t('track.shared_tracking', { defaultValue: 'Seguimiento compartido' })}
@@ -392,7 +393,7 @@ export default function SharedTrackingPage() {
                 </div>
               )}
               {delivery.package_category && (
-                <div style={{ display: 'inline-block', padding: '2px 8px', background: 'rgba(255,77,0,0.08)', color: 'var(--primary)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize', marginBottom: 8 }}>
+                <div style={{ display: 'inline-block', padding: '2px 8px', background: 'rgba(255,77,0,0.08)', color: 'var(--primary-text)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize', marginBottom: 8 }}>
                   {t(`book.category_${delivery.package_category}`, { defaultValue: delivery.package_category.replace(/_/g, ' ') })}
                 </div>
               )}

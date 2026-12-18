@@ -23,7 +23,7 @@
  * Microcopy unification + redundancy trim land in PR-C.
  */
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Animated, Platform, Modal, useWindowDimensions } from 'react-native';
+import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -61,7 +61,7 @@ import Toast from 'react-native-toast-message';
 import type { DeliveryDetails } from '@tricigo/api';
 import type { CancellationReasonCode, DriverCancellationExpectation } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
-import { useDriverRideActions } from '@/hooks/useDriverRide';
+import { requestTripSync, useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
@@ -102,15 +102,9 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { tripSheetSnapPoints } from '@/utils/tripSheet';
+import { tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
+import { TripSheetViewport } from './trip/TripSheetViewport';
 import type { RideStatus } from '@tricigo/types';
-
-/**
- * The home screen's floating header over the map, below the status bar: 8 px of top padding,
- * the 44 px buttons and 8 px under them (apps/driver/app/(tabs)/index.tsx). The trip sheet
- * stops under it when pulled up (TG-96 point 12).
- */
-const FLOATING_HEADER_H = 60;
 
 // ─── Local helpers (kept here because they're tightly coupled to the
 // orchestrator's internal model of trip status) ─────────────────────
@@ -158,7 +152,7 @@ export function useActiveTripMapData() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const isPickupPhase = activeTrip?.status === 'accepted' || activeTrip?.status === 'driver_en_route';
   const isOnTripPhase = activeTrip?.status === 'in_progress' || activeTrip?.status === 'arrived_at_destination';
-  const riderLocation = useRiderLocation(activeTrip?.id, isPickupPhase);
+  const riderLocation = useRiderLocation(activeTrip?.id, isPickupPhase && activeTrip?.requester_rides_along !== false);
   const driverLatMap = useLocationStore((s) => s.latitude);
   const driverLngMap = useLocationStore((s) => s.longitude);
   // A position without numbers (or 0,0) is no position: haversineDistance answers 0 to it.
@@ -340,7 +334,7 @@ export function DriverTripView() {
   // the trip view is mounted; the returned location is also fetched
   // independently by `useActiveTripMapData` for the parent's map.
   const isPickupPhase = activeTrip?.status === 'accepted' || activeTrip?.status === 'driver_en_route';
-  useRiderLocation(activeTrip?.id, isPickupPhase);
+  useRiderLocation(activeTrip?.id, isPickupPhase && activeTrip?.requester_rides_along !== false);
 
   // ── Local waypoint state (subscribe + initial fetch) ──
   type LocalWaypoint = {
@@ -565,7 +559,7 @@ export function DriverTripView() {
   });
 
   // ── Near-dropoff proximity + pulse — extracted to hook ──
-  const { nearDropoff, pulseAnim } = useNearDropoffPulse({
+  useNearDropoffPulse({
     rideId: activeTrip?.id,
     status: activeTrip?.status,
     dropoffLocation: activeTrip?.dropoff_location,
@@ -641,6 +635,33 @@ export function DriverTripView() {
   // it is still the current one.
   const activeTripId = activeTrip?.id;
   const activeTripStatus = activeTrip?.status;
+  const isGuestTrip = activeTrip?.requester_rides_along === false;
+  const guestContactKey = isGuestTrip && activeTripId && driverProfile?.id
+    && activeTrip?.driver_id === driverProfile.id && activeTripStatus
+    && ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'].includes(activeTripStatus)
+    ? [activeTripId, driverProfile.id, activeTripStatus].join('/') : null;
+  const [guestPickup, setGuestPickup] = useState<{
+    key: string;
+    contact: NonNullable<Awaited<ReturnType<typeof rideService.getGuestPickupContact>>>;
+  } | null>(null);
+  const guestRequest = useRef(0);
+  const liveGuestKey = useRef(guestContactKey);
+  liveGuestKey.current = guestContactKey;
+  const loadGuestPickup = useCallback(async () => {
+    const request = ++guestRequest.current;
+    setGuestPickup(null);
+    if (!guestContactKey || !activeTripId) return;
+    const contact = await rideService.getGuestPickupContact(activeTripId).catch(() => null);
+    if (contact && request === guestRequest.current && liveGuestKey.current === guestContactKey) {
+      setGuestPickup({ key: guestContactKey, contact });
+    }
+  }, [activeTripId, guestContactKey]);
+  useEffect(() => {
+    void loadGuestPickup();
+    return () => { guestRequest.current++; };
+  }, [loadGuestPickup]);
+  useRefreshOnFocus(loadGuestPickup);
+  const guestContact = guestPickup?.key === guestContactKey ? guestPickup?.contact : null;
   const riderInfoTripIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -651,7 +672,7 @@ export function DriverTripView() {
   }, [activeTripId]);
 
   const loadRiderInfo = useCallback(async () => {
-    if (!activeTripId) return;
+    if (!activeTripId || isGuestTrip) return;
     try {
       const data = await rideService.getRideWithRider(activeTripId);
       if (!data) return;
@@ -670,7 +691,7 @@ export function DriverTripView() {
     } catch {
       /* keep whatever we already have; focus or the next status change retries */
     }
-  }, [activeTripId]);
+  }, [activeTripId, isGuestTrip]);
 
   useEffect(() => { void loadRiderInfo(); }, [loadRiderInfo, activeTripStatus]);
   useRefreshOnFocus(loadRiderInfo);
@@ -741,7 +762,8 @@ export function DriverTripView() {
   // holds the handle and the pinned step action (tripSheetSnapPoints).
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
-  const sheetTopInset = insets.top + FLOATING_HEADER_H;
+  const sheetTopInset = tripSheetTopInset(insets.top);
+  const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
   const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
@@ -750,7 +772,14 @@ export function DriverTripView() {
 
   // Completed state
   if (activeTrip.status === 'completed') {
-    return <TripCompleteView />;
+    // The summary sheet replaces the trip sheet: it is the one the map measures now (R3).
+    return (
+      <TripCompleteView
+        sheetMeasure={Platform.OS !== 'web'
+          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} />
+          : undefined}
+      />
+    );
   }
 
   const canCancel =
@@ -800,7 +829,7 @@ export function DriverTripView() {
       }).catch((err) => {
         logger.error('SOS report failed (driver, in-trip)', { error: String(err) });
         Toast.show({
-          type: 'error',
+          type: 'emergency',
           text1: t('trip.sos_report_failed', {
             defaultValue: 'No pudimos registrar el reporte. Llama al 106.',
           }),
@@ -822,7 +851,7 @@ export function DriverTripView() {
       // Nothing to attribute the report to. Say so instead of implying it was filed.
       logger.error('SOS with no driver user_id — report skipped', { ride_id: activeTrip.id });
       Toast.show({
-        type: 'error',
+        type: 'emergency',
         text1: t('trip.sos_report_failed', {
           defaultValue: 'No pudimos registrar el reporte. Llama al 106.',
         }),
@@ -911,7 +940,11 @@ export function DriverTripView() {
     finishAnswered: finishHasAnswer(finishRide.phase),
     pendingStop: !!nextWaypoint,
   });
-  const emphasis = stepEmphasis({ finishBannerShown });
+  const emphasis = stepEmphasis({
+    finishBannerShown,
+    status: nextWaypoint ? undefined : activeTrip.status,
+    withinArrivalRadius,
+  });
 
   // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
   // snap point, and nothing that appears above it (the wait timer, a banner) can
@@ -921,18 +954,16 @@ export function DriverTripView() {
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
   const stepAction =
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
-      <Animated.View style={{ transform: [{ scale: nearDropoff && emphasis === 'primary' ? pulseAnim : 1 }] }}>
-        <Button
-          testID={`trip-step-action-${emphasis}`}
-          title={actionLabel}
-          size="lg"
-          fullWidth
-          {...stepButtonLook(emphasis, actionButtonColor)}
-          onPress={debouncedAdvanceStatus}
-          loading={isAdvancing}
-          disabled={isAdvancing || finishRide.busy}
-        />
-      </Animated.View>
+      <Button
+        testID={`trip-step-action-${emphasis}`}
+        title={actionLabel}
+        size="lg"
+        fullWidth
+        {...stepButtonLook(emphasis, actionButtonColor)}
+        onPress={debouncedAdvanceStatus}
+        loading={isAdvancing}
+        disabled={isAdvancing || finishRide.busy}
+      />
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
         key={`arrive-${nextWaypoint.id}`}
@@ -966,7 +997,7 @@ export function DriverTripView() {
       // mid-range Pixels. New: ['20%', '38%', '90%'] @ index 1 (38%)
       // recovers ~135px of map. The 90% snap is preserved for chat /
       // detailed actions when the driver pulls up. The percentages are of
-      // the height under the header (topInset), and the lowest one never
+      // the height below the header and visible map reserve (topInset), and the lowest one never
       // less than the handle and the pinned action (tripSheetSnapPoints).
       snapPoints={sheetSnapPoints}
       initialIndex={1}
@@ -976,12 +1007,12 @@ export function DriverTripView() {
       // reaches the physical bottom edge — pad the toolbar clear of the
       // home indicator / gesture bar.
       bottomSafeArea
-      topInset={sheetTopInset}
+      topInset={mapSheetTopInset}
       footer={stepAction}
-      onChange={(_index: number) => {
-        // Could track sheet position for analytics
-      }}
     >
+      {Platform.OS !== 'web' && (
+        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
+      )}
       {/* UX: on web, the NavigationOverlay is absolutely positioned at top:0 z:50
           and overlaps the DraggableSheet (which on web is a fixed bottom panel
           with maxHeight 85%). Shift the sheet content down when nav is active
@@ -1143,7 +1174,26 @@ export function DriverTripView() {
 
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
-      {riderInfo ? (
+      {guestContact && (
+        <View style={{ gap: 8, padding: 12, marginBottom: 12 }}>
+          <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>
+            {t('guest_ride.pickup', { name: guestContact.name })}
+          </Text>
+          {guestContact.passengerPhone && <Button
+            title={t('guest_ride.call_passenger')}
+            variant="outline"
+            forceDark
+            onPress={() => Linking.openURL('tel:' + guestContact.passengerPhone).catch(() => {})}
+          />}
+          {guestContact.requesterPhone && <Button
+            title={t('guest_ride.call_requester')}
+            variant="outline"
+            forceDark
+            onPress={() => Linking.openURL('tel:' + guestContact.requesterPhone).catch(() => {})}
+          />}
+        </View>
+      )}
+      {!isGuestTrip && riderInfo ? (
         <RiderInfoCard
           riderName={riderInfo.name}
           riderAvatarUrl={riderInfo.avatarUrl}
@@ -1180,6 +1230,7 @@ export function DriverTripView() {
           recipientName={deliveryDetails?.recipient_name}
           recipientPhone={deliveryDetails?.recipient_phone}
           specialInstructions={deliveryDetails?.special_instructions}
+          onRideChanged={requestTripSync}
         />
       )}
 
@@ -1197,6 +1248,7 @@ export function DriverTripView() {
           recipientPhone={deliveryDetails?.recipient_phone}
           specialInstructions={deliveryDetails?.special_instructions}
           otpValidatedAt={deliveryDetails?.delivery_otp_validated_at}
+          onRideChanged={requestTripSync}
         />
       )}
 
@@ -1222,7 +1274,7 @@ export function DriverTripView() {
         }
         onSOS={handleSOS}
         rideId={activeTrip.id}
-        riderPhone={riderInfo?.phone ?? null}
+        riderPhone={isGuestTrip ? null : riderInfo?.phone ?? null}
         onCallPassenger={handleCallPassenger}
       />
 

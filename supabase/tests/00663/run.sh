@@ -32,10 +32,17 @@ trap 'exit 130' INT TERM
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
-nomatch(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ko "$1" "did not expect [$3], got [$r]"; else ok "$1"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+nomatch(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ko "$1" "did not expect [$3], got [$r]"; else ok "$1"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001
 CARLA=c0000000-0000-4000-8000-000000000001
@@ -99,20 +106,20 @@ SNAP="SELECT md5(string_agg(x, '|' ORDER BY x COLLATE \"C\")) FROM (
 psqlf(){ $BIN/psql $CONN -d "$1" -q -v ON_ERROR_STOP=1 "${@:2}"; }
 load(){ local db=$1 i
   $BIN/dropdb $CONN --if-exists "$db" >/dev/null 2>&1
-  $BIN/createdb $CONN "$db" || { echo "createdb $db failed"; exit 1; }
-  psqlf "$db" -f "$ROOT/supabase/tests/00642/scaffold.sql" >"$TMP/s642.out" 2>&1 || { echo "00642 scaffold failed:"; cat "$TMP/s642.out"; exit 1; }
-  for i in 1 2; do psqlf "$db" -c "$AS_OWNER" -f "$ENUM" >"$TMP/enum.out" 2>&1 || { echo "00641 failed:"; cat "$TMP/enum.out"; exit 1; }; done
-  psqlf "$db" -c "UPDATE public.users SET role = 'marketing' WHERE id = '$MARA'" >/dev/null 2>&1 || { echo "could not make Mara marketing"; exit 1; }
-  psqlf "$db" -1 -c "$AS_OWNER" -f "$M642" >"$TMP/m642.out" 2>&1 || { echo "00642 failed:"; cat "$TMP/m642.out"; exit 1; }
-  psqlf "$db" -f "$DIR/scaffold.sql" >"$TMP/s663.out" 2>&1 || { echo "00663 scaffold failed:"; cat "$TMP/s663.out"; exit 1; }
-  psqlf "$db" -f "$DIR/seed.sql" >"$TMP/seed.out" 2>&1 || { echo "seed failed:"; cat "$TMP/seed.out"; exit 1; }
+  $BIN/createdb $CONN "$db" || { echo "createdb $db failed" >&2; exit 2; }
+  psqlf "$db" -f "$ROOT/supabase/tests/00642/scaffold.sql" >"$TMP/s642.out" 2>&1 || { echo "00642 scaffold failed:" >&2; cat "$TMP/s642.out" >&2; exit 2; }
+  for i in 1 2; do psqlf "$db" -c "$AS_OWNER" -f "$ENUM" >"$TMP/enum.out" 2>&1 || { echo "00641 failed:" >&2; cat "$TMP/enum.out"; exit 2; }; done
+  psqlf "$db" -c "UPDATE public.users SET role = 'marketing' WHERE id = '$MARA'" >/dev/null 2>&1 || { echo "could not make Mara marketing" >&2; exit 2; }
+  psqlf "$db" -1 -c "$AS_OWNER" -f "$M642" >"$TMP/m642.out" 2>&1 || { echo "00642 failed:" >&2; cat "$TMP/m642.out"; exit 2; }
+  psqlf "$db" -f "$DIR/scaffold.sql" >"$TMP/s663.out" 2>&1 || { echo "00663 scaffold failed:" >&2; cat "$TMP/s663.out" >&2; exit 2; }
+  psqlf "$db" -f "$DIR/seed.sql" >"$TMP/seed.out" 2>&1 || { echo "seed failed:" >&2; cat "$TMP/seed.out"; exit 2; }
 }
 apply(){ psqlf "$1" -1 -c "$AS_OWNER" -f "$2" >"$TMP/mig.out" 2>&1; }
 
 load $DB
 # L1: the live bodies are prod's (before the migration).
 val L1 "$BODIES" "$LIVE_OLD"
-BEFORE=$(run $DB "$SNAP")
+BEFORE=$(run $DB "$SNAP"); check_rc "$?" "${CHECK_NAME:-query}"
 
 if [ "$MIG" != none ]; then
   apply $DB "$MIG" || { echo "migration failed on apply 1:"; cat "$TMP/mig.out"; exit 1; }
@@ -121,7 +128,7 @@ fi
 
 # G0: nothing outside what 00663 creates or patches changed. A snapshot that failed would print an
 # error, and two errors compare equal: each side must be an md5 first.
-AFTER=$(run $DB "$SNAP")
+AFTER=$(run $DB "$SNAP"); check_rc "$?" "${CHECK_NAME:-query}"
 if ! echo "$BEFORE" | grep -qE '^[0-9a-f]{32}$'; then ko G0 "the snapshot before the migration failed: [$BEFORE]"
 elif ! echo "$AFTER" | grep -qE '^[0-9a-f]{32}$'; then ko G0 "the snapshot after the migration failed: [$AFTER]"
 elif [ "$BEFORE" != "$AFTER" ]; then ko G0 "the migration changed something it does not own ($BEFORE -> $AFTER)"
@@ -437,8 +444,9 @@ if [ "$MIG" != none ]; then
   load ${DB}crlf
   apply ${DB}crlf "$TMP/crlf.sql" && ok CR1a || ko CR1a "CRLF copy failed: $(cat "$TMP/mig.out")"
   val CR1b "$BODIES" "$LIVE_NEW" ${DB}crlf
-  val CR1c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0;
-    $CREATED_BODIES" "0;$(run $DB "$CREATED_BODIES")" ${DB}crlf
+CHECK_RESULT_6=$(run $DB "$CREATED_BODIES"); check_rc "$?" "${CHECK_NAME:-query}"
+    val CR1c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0;
+    $CREATED_BODIES" "0;${CHECK_RESULT_6}" ${DB}crlf
   $BIN/dropdb $CONN --if-exists ${DB}crlf >/dev/null 2>&1
 
   # Negative proofs: each sabotage, of the database or of the file, makes the file abort with its
@@ -447,10 +455,13 @@ if [ "$MIG" != none ]; then
   neg(){ # id, migration file, expected message, [SQL run as the owner before applying]
     local id=$1 file=$2 want=$3 setup=${4:-}
     load $NEG
-    if [ -n "$setup" ] && ! psqlf $NEG -c "$AS_OWNER" -c "$setup" >"$TMP/setup.out" 2>&1; then
-      ko "$id" "the sabotage could not be set up: $(cat "$TMP/setup.out")"; return
+    local rc
+    if [ -n "$setup" ]; then
+      psqlf $NEG -c "$AS_OWNER" -c "$setup" >"$TMP/setup.out" 2>&1; rc=$?; check_rc "$rc" "$id setup"
+      if [ "$rc" -ne 0 ]; then ko "$id" "the sabotage could not be set up: $(cat "$TMP/setup.out")"; return; fi
     fi
-    if apply $NEG "$file"; then ko "$id" "the file applied"; return; fi
+    apply $NEG "$file"; rc=$?; check_rc "$rc" "$id"
+    if [ "$rc" -eq 0 ]; then ko "$id" "the file applied"; return; fi
     if grep -qF -- "$want" "$TMP/mig.out"; then ok "$id"; else ko "$id" "$(cat "$TMP/mig.out")"; fi
   }
   sabotage(){ python3 - "$MIG" "$TMP/$1.sql" "$2" "$3" <<'PY'

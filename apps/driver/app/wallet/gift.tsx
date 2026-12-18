@@ -3,7 +3,8 @@ import { View, ActivityIndicator, Pressable, ScrollView, Share, useColorScheme, 
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -17,6 +18,7 @@ import { walletService } from '@tricigo/api/services/wallet';
 import { formatCUP, getErrorMessage, triggerHaptic, newGiftIdempotencyKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { GiftQrScanner } from '@/components/GiftQrScanner';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 // QR generation is native-only (uses react-native-svg). On web we fall
 // back to the text code + copy/share.
@@ -35,6 +37,7 @@ type Recipient = { id: string; full_name: string };
  * shared UI components (same as the driver referral screen).
  */
 export default function DriverGiftScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = useColorScheme() === 'dark';
@@ -47,6 +50,14 @@ export default function DriverGiftScreen() {
     code: { value: myCode, failed: codeFailed },
     reload,
   } = useGiftWallet(userId, 'tricicoin');
+  const firstFocus = useRef(true);
+  useRefreshOnFocus(useCallback(() => {
+    // useGiftWallet owns the initial read and account changes. Later returns
+    // must read again after a recharge, including one paid outside the app.
+    if (firstFocus.current) firstFocus.current = false;
+    else void reload();
+  }, [reload]));
+  const noBalance = balance !== null && balance <= 0;
 
   const [mode, setMode] = useState<LookupMode>('code');
   const [query, setQuery] = useState('');
@@ -196,11 +207,16 @@ export default function DriverGiftScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           {/* Balance */}
           <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
             <View className="flex-row items-center justify-between">
@@ -223,8 +239,32 @@ export default function DriverGiftScreen() {
             ) : null}
           </Card>
 
+          {noBalance ? (
+            <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
+              <View className="flex-row items-center mb-2">
+                <Ionicons name="wallet-outline" size={20} color={colors.primary[500]} />
+                <Text variant="body" color="primary" className="ml-2 font-semibold flex-1">
+                  {t('gift.no_balance_title', { defaultValue: 'No tienes saldo para regalar' })}
+                </Text>
+              </View>
+              <Text variant="bodySmall" color="primary" className="opacity-60">
+                {t('gift.no_balance_desc', {
+                  defaultValue: 'Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.',
+                })}
+              </Text>
+              <Button
+                title={t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' })}
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => router.push('/wallet/recharge')}
+                className="mt-3"
+              />
+            </Card>
+          ) : null}
+
           {/* Recipient lookup */}
-          {!recipient ? (
+          {noBalance ? null : !recipient ? (
             <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
               <Text variant="body" color="primary" className="font-semibold mb-3">
                 {t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}
@@ -292,7 +332,7 @@ export default function DriverGiftScreen() {
           )}
 
           {/* Amount + message */}
-          {recipient ? (
+          {!noBalance && recipient ? (
             <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
               <Text variant="body" color="primary" className="font-semibold mb-3">{t('gift.amount', { defaultValue: 'Monto del regalo' })}</Text>
               <Input

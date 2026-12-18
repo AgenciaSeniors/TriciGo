@@ -4,45 +4,33 @@
 // fare-split management for an active tricicoin ride. Lists participants,
 // invites by phone (findUserByPhone → createSplitInvite), and removes invites.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { rideService, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, getErrorMessage, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
 import type { RideSplit } from '@tricigo/types';
-
-const SPLITS_POLL_MS = 20_000;
 
 interface Props {
   rideId: string;
+  rideStatus: string;
   userId: string;
   estimatedFareTrc: number;
+  canInvite: boolean;
+  splits: readonly RideSplit[];
+  reload: () => void;
 }
 
-export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
+export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, canInvite, splits, reload }: Props) {
   const { t } = useTranslation('rider');
-  const [splits, setSplits] = useState<RideSplit[]>([]);
   const [phone, setPhone] = useState('');
   const [inviting, setInviting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const loadSplits = useCallback(() => {
-    // On a failed read keep the last list: blanking it would show the whole fare as yours.
-    rideService.getSplitsForRide(rideId).then(setSplits).catch(() => {});
-  }, [rideId]);
-
-  // Poll like SplitInviteBanner: an invitee who accepts or declines changes the
-  // list (a decline deletes their row) and this page has no realtime channel.
-  useEffect(() => {
-    loadSplits();
-    const id = setInterval(loadSplits, SPLITS_POLL_MS);
-    return () => clearInterval(id);
-  }, [loadSplits]);
 
   // The fare minus every invitee's part, with the shares the server set (00613).
   const yourShare = requesterShareTrc(estimatedFareTrc, splits);
 
   const handleInvite = async () => {
-    if (!phone.trim()) return;
+    if (!canInvite || !phone.trim()) return;
     setInviting(true);
     setError(null);
     try {
@@ -55,7 +43,7 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
       const newPct = equalSplitSharePct(splits.length + 2);
       await rideService.createSplitInvite(rideId, found.id, userId, newPct);
       setPhone('');
-      loadSplits();
+      reload();
     } catch (err) {
       const msg = getErrorMessage(err);
       setError(msg === 'SPLIT_ONLY_TRICICOIN'
@@ -69,7 +57,7 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
   const handleRemove = async (split: RideSplit) => {
     try {
       await rideService.removeSplitInvite(rideId, split.id);
-      loadSplits();
+      reload();
     } catch (err) {
       setError((err as { code?: string } | null)?.code === 'SPLIT_WITHDRAW_TOO_LATE'
         ? t('ride.split_withdraw_too_late', { defaultValue: 'El viaje ya empezó: ya no puedes quitar a nadie de la división.' })
@@ -86,9 +74,9 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
     <div className="track-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}</span>
-        <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-          {t('web:split.your_share_approx', { defaultValue: 'Tu parte ~{{amount}}', amount: formatTRC(yourShare) })}
-        </span>
+        {splits.length > 0 && <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+          {t('ride.split_estimated_share')} {formatCUP(yourShare)}
+        </span>}
       </div>
 
       {/* Participants */}
@@ -96,24 +84,28 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
         <div key={split.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.4rem 0', borderTop: '1px solid var(--border-light)' }}>
           <div style={{ minWidth: 0 }}>
             <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-              {split.user_name || split.user_phone || '…'}
+              {split.user_name || formatPhoneForDisplay(split.user_phone) || '…'}
             </p>
             <p style={{ margin: '0.1rem 0 0', fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
               {split.accepted_at
                 ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
-                : t('ride.split_pending', { defaultValue: 'Pendiente' })} — {split.share_pct}%
+                : t('ride.split_pending', { defaultValue: 'Pendiente' })}
             </p>
           </div>
-          <button
+          <span>~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}</span>
+          {canWithdrawSplit(rideStatus, split) && <button
             onClick={() => handleRemove(split)}
             style={{ background: 'none', border: '1px solid var(--border-light)', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}
           >
             {t('ride.split_remove', { defaultValue: 'Quitar' })}
-          </button>
+          </button>}
         </div>
       ))}
 
-      {/* Invite by phone */}
+      {canInvite && <>
+      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+        {t('ride.split_explanation')}
+      </p>
       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.3rem' }}>
         <input
           type="tel"
@@ -126,7 +118,7 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
           onClick={handleInvite}
           disabled={inviting || !phone.trim()}
           style={{
-            padding: '0.6rem 1rem', background: 'var(--primary)', color: '#fff', border: 'none',
+            padding: '0.6rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)', border: 'none',
             borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600,
             cursor: inviting || !phone.trim() ? 'not-allowed' : 'pointer', opacity: inviting || !phone.trim() ? 0.6 : 1, whiteSpace: 'nowrap',
           }}
@@ -136,6 +128,7 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc }: Props) {
             : t('ride.split_invite', { defaultValue: 'Invitar' })}
         </button>
       </div>
+      </>}
       {error && <p style={{ margin: 0, fontSize: '0.78rem', color: '#dc2626' }}>{error}</p>}
     </div>
   );

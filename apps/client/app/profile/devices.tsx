@@ -10,11 +10,13 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
+import { colors, cubanDark } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
 import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { getOrCreateDeviceId } from '@/lib/device';
@@ -131,10 +133,12 @@ export default function DevicesScreen() {
               // Global scope: this is the one action where the user
               // explicitly asked to end sessions everywhere. The plain
               // `signOut()` is local-only by design.
+              await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
               await authService.signOutAllDevices();
               // Auth guard handles redirect once the session is cleared.
               reset();
             } catch (err) {
+              restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
               setSigningOutAll(false);
               Alert.alert(
                 t('errors.generic_title', { defaultValue: 'Error' }),
@@ -225,7 +229,7 @@ export default function DevicesScreen() {
                       </Text>
                       {isCurrent && (
                         <StatusBadge
-                          label={t('devices.this_device', { defaultValue: 'Este dispositivo' })}
+                          label={t('devices.this_device_active', { defaultValue: 'Este dispositivo · Activo ahora' })}
                           variant="success"
                         />
                       )}
@@ -236,22 +240,22 @@ export default function DevicesScreen() {
                       </Text>
                     ) : null}
                     <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                      {t('devices.last_seen', {
+                      {!isCurrent && t('devices.last_seen', {
                         defaultValue: 'Visto por última vez {{when}}',
                         when: formatLastSeen(device.last_seen_at),
                       })}
                     </Text>
                   </View>
-                  <Pressable
+                  {currentDeviceId !== null && !isCurrent && <Pressable
                     onPress={() => handleRevoke(device)}
                     hitSlop={8}
                     accessibilityRole="button"
                     accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                   >
-                    <Text style={{ color: '#EF4444', fontSize: 14, fontWeight: '600' }}>
+                    <Text style={{ color: tokens === cubanDark ? colors.neutral[400] : colors.neutral[600], fontSize: 14, fontWeight: '600' }}>
                       {t('devices.revoke', { defaultValue: 'Quitar' })}
                     </Text>
-                  </Pressable>
+                  </Pressable>}
                 </View>
               );
             })}

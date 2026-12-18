@@ -1,3 +1,4 @@
+import type { GuestRideContact } from '@tricigo/utils';
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -17,8 +18,10 @@ import type {
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
+import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { clearDriverPositionCache } from '@/services/driverPositionCache';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
 export type RideFlowStep =
@@ -75,9 +78,14 @@ const defaultDelivery: DeliveryDraft = {
 };
 
 interface RideRequestDraft {
+  guest: GuestRideContact | null;
   pickup: LocationDraft | null;
   dropoff: LocationDraft | null;
   serviceType: ServiceTypeSlug;
+  /** TG-106: the rider (or an entry point that names a vehicle) picked
+   *  `serviceType` for this trip, so the default (last used, else cheapest)
+   *  must not replace it. */
+  serviceTypeChosen: boolean;
   paymentMethod: PaymentMethod;
   /** The rider picked `paymentMethod` for this trip, so the Settings default
    *  (which can load after the draft exists) must not replace it. */
@@ -95,9 +103,11 @@ interface RideRequestDraft {
 }
 
 const defaultDraft: RideRequestDraft = {
+  guest: null,
   pickup: null,
   dropoff: null,
   serviceType: 'triciclo_basico',
+  serviceTypeChosen: false,
   paymentMethod: 'cash',
   paymentMethodChosen: false,
   scheduledAt: null,
@@ -154,6 +164,14 @@ export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' |
 }
 
 /** No price, neither shown nor on its way. */
+/**
+ * Where a paused booking resumes. A confirmation with no price left would render empty, so the trip
+ * form, which prices it again, takes its place (TG-10 review v5, B1).
+ */
+function pausedBookingStep(s: { bookingStep: 'selecting' | 'reviewing' | null; fareEstimate: unknown }) {
+  return s.bookingStep === 'reviewing' && !s.fareEstimate ? 'selecting' : s.bookingStep;
+}
+
 const NO_FARES = {
   fareEstimate: null,
   fareEstimatedAt: null,
@@ -194,12 +212,42 @@ interface PromoResult {
   error?: string;
 }
 
+function rideTimestampMicros(at: string | null | undefined): number {
+  if (!at) return NaN;
+  const fraction = /\.(\d+)/.exec(at)?.[1] ?? '';
+  return Date.parse(at) * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
+}
+
+/** Both server clocks matter: neither a lower row version nor an older timestamp can land. */
+function isOlderRide(incoming: Ride, held: Ride): boolean {
+  return (incoming.version != null && held.version != null && incoming.version < held.version)
+    || rideTimestampMicros(incoming.updated_at) < rideTimestampMicros(held.updated_at);
+}
+
 interface RideState {
   flowStep: RideFlowStep;
   draft: RideRequestDraft;
   fareEstimate: FareEstimate | null;
   fareEstimatedAt: number | null;
-  activeRide: Ride | null;
+  activeRide: RideWithRedispatch | null;
+  guestRidesEnabled: boolean;
+  trackingRideSlots: boolean;
+  activeRidesById: Record<string, Ride>;
+  pendingReviewsById: Record<string, Ride>;
+  /** Rides whose rating the rider gave or closed in this session: a late read never queues them again. */
+  closedReviewIds: Record<string, true>;
+  selectedRideId: string | null;
+  bookingStep: 'selecting' | 'reviewing' | null;
+  motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
+  /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
+  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
+  finishMotoReplacement: () => void;
+  setGuestContact: (guest: GuestRideContact | null) => void;
+  replaceActiveRides: (rides: Record<string, Ride>) => void;
+  queueRideReview: (ride: Ride) => void;
+  selectRide: (rideId: string) => void;
+  dismissRide: (rideId: string) => void;
+  resumeBooking: () => void;
   rideWithDriver: RideWithDriver | null;
   isLoading: boolean;
   /** Vehicles whose price for the current route is still on its way (TG-79).
@@ -225,6 +273,12 @@ interface RideState {
    * it each time it opens.
    */
   signupPromo: SignupPromotion | null;
+  /**
+   * TG-106: a code that was applied to a ride the rider then canceled. The
+   * server returns the code's use on a cancel (00658/00665), so it stays in the
+   * field and the next booking validates it without a tap, like the signup code.
+   */
+  carriedPromoCode: string | null;
 
   // Partner-place discount for the current destination (00559). Display only —
   // the charged amount is recomputed server-side from the ride's dropoff, so
@@ -257,6 +311,8 @@ interface RideState {
    *  the coordinate was already committed through setPickup/setDropoff. */
   setEndpointAddress: (target: 'pickup' | 'dropoff', address: string) => void;
   setServiceType: (type: ServiceTypeSlug) => void;
+  /** TG-106: the vehicle the booking selects on its own; never replaces a chosen one. */
+  applyDefaultServiceType: (type: ServiceTypeSlug) => void;
   /** The rider picks how to pay THIS trip. */
   setPaymentMethod: (method: PaymentMethod) => void;
   /** The Settings default, as loaded from the profile. Applies to the current
@@ -265,7 +321,7 @@ interface RideState {
   setScheduledAt: (date: Date | null) => void;
   setActiveRide: (ride: Ride | null) => void;
   setRideWithDriver: (ride: RideWithDriver | null) => void;
-  updateRideFromRealtime: (ride: Ride) => void;
+  updateRideFromRealtime: (ride: Ride) => boolean;
   setLoading: (loading: boolean) => void;
   setPendingFares: (slugs: ServiceTypeSlug[]) => void;
   /** A vehicle's new price for the current trip. */
@@ -277,6 +333,8 @@ interface RideState {
   setPromoCode: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
   setSignupPromo: (promo: SignupPromotion | null) => void;
+  /** TG-106: keep an applied code for the next booking after the rider cancels. */
+  carryPromoCode: (code: string) => void;
   setPartnerDiscount: (discount: PartnerDiscount | null) => void;
   setCorporateAccount: (id: string | null) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
@@ -302,11 +360,16 @@ interface RideState {
   setAcceptAnimating: (val: boolean) => void;
   clearSearchState: () => void;
   setWalletRatio: (ratio: number) => void;
+  guestRatingReminders: Record<string, string>;
+  clearRideReview: (rideId: string) => void;
   setRatingReminderId: (id: string | null) => void;
   resetServiceSelection: () => void;
   resetDraft: () => void;
   resetAll: () => void;
 }
+
+type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
+  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult' | 'partnerDiscount'>;
 
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits) => set({ splits }));
@@ -316,6 +379,14 @@ export const useRideStore = create<RideState>((set, get) => {
   fareEstimate: null,
   fareEstimatedAt: null,
   activeRide: null,
+  guestRidesEnabled: false,
+  trackingRideSlots: false,
+  activeRidesById: {},
+  pendingReviewsById: {},
+  closedReviewIds: {},
+  selectedRideId: null,
+  bookingStep: null,
+  motoReplacement: null,
   rideWithDriver: null,
   isLoading: false,
   pendingFares: [],
@@ -326,6 +397,7 @@ export const useRideStore = create<RideState>((set, get) => {
   promoCode: '',
   promoResult: null,
   signupPromo: null,
+  carriedPromoCode: null,
 
   partnerDiscount: null,
   allFareEstimates: null,
@@ -334,8 +406,142 @@ export const useRideStore = create<RideState>((set, get) => {
   acceptedDriverBroadcast: null,
   isAcceptAnimating: false,
   ratingReminderId: null,
+  guestRatingReminders: {},
 
-  setFlowStep: (flowStep) => set({ flowStep }),
+  setFlowStep: (flowStep) => set((s) => ({
+    flowStep,
+    bookingStep: !s.guestRidesEnabled && !s.trackingRideSlots ? null
+      : flowStep === 'selecting' || flowStep === 'reviewing' ? flowStep
+      : flowStep === 'idle' ? null : s.bookingStep,
+  })),
+
+  setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
+
+  startMotoReplacement: (ride, stops = []) => {
+    const s = get();
+    const guestRequired = ride.requester_rides_along === false;
+    // A second fallback while this form is paused still owes the rider their original booking.
+    const pausedBooking = s.motoReplacement ? s.motoReplacement.pausedBooking : s.bookingStep && {
+      draft: s.draft,
+      bookingStep: s.bookingStep,
+      fareEstimate: s.fareEstimate,
+      fareEstimatedAt: s.fareEstimatedAt,
+      allFareEstimates: s.allFareEstimates,
+      farePricedAt: s.farePricedAt,
+      promoCode: s.promoCode,
+      carriedPromoCode: s.carriedPromoCode,
+      promoResult: s.promoResult,
+      partnerDiscount: s.partnerDiscount,
+    };
+    s.setActiveRide(null);
+    set({
+      motoReplacement: { guestRequired, pausedBooking },
+      flowStep: 'selecting',
+      bookingStep: s.guestRidesEnabled || s.trackingRideSlots ? 'selecting' : null,
+      draft: {
+        ...freshDraft(ride.payment_method),
+        ridePreferences: s.draft.ridePreferences,
+        pickup: ride.pickup_location ? {
+          address: ride.pickup_address ?? '', location: ride.pickup_location, notes: ride.pickup_notes ?? undefined,
+        } : null,
+        dropoff: ride.dropoff_location ? {
+          address: ride.dropoff_address ?? '', location: ride.dropoff_location, notes: ride.dropoff_notes ?? undefined,
+        } : null,
+        waypoints: stops,
+        serviceType: 'moto_standard',
+        serviceTypeChosen: true,
+        paymentMethodChosen: true,
+        ...(ride.payment_method === 'mixed' && ride.wallet_ratio != null && { walletRatio: ride.wallet_ratio }),
+        guest: guestRequired ? { name: '', phone: '' } : null,
+      },
+      ...NO_FARES,
+      error: null,
+      partnerDiscount: null,
+      ...(pausedBooking && { promoCode: '', carriedPromoCode: null, promoResult: null }),
+    });
+  },
+
+  finishMotoReplacement: () => set((s) => {
+    if (!s.motoReplacement) return s;
+    return {
+      motoReplacement: null,
+      bookingStep: null,
+      draft: { ...s.draft, guest: null },
+      ...s.motoReplacement.pausedBooking,
+      pendingFares: [],
+      error: null,
+    };
+  }),
+
+  replaceActiveRides: (activeRidesById) => set({ activeRidesById }),
+
+  // A rating already given or closed stays closed: a read that started before it closed (the restart
+  // restore, a late exact read) must not bring it back (TG-10 review v8, R1).
+  queueRideReview: (ride) => set((s) => (s.closedReviewIds[ride.id]
+    || (s.pendingReviewsById[ride.id] && isOlderRide(ride, s.pendingReviewsById[ride.id]!))
+    || (s.activeRide?.id === ride.id && isOlderRide(ride, s.activeRide)) ? {} : {
+    pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
+    ...(s.activeRide?.id === ride.id && s.activeRide.status === 'completed'
+      && ride.status === 'completed' && s.activeRide.driver_id === ride.driver_id && { activeRide: ride }),
+  })),
+
+  selectRide: (rideId) => {
+    const s = get();
+    const ride = s.activeRidesById[rideId] ?? s.pendingReviewsById[rideId];
+    if (!ride) return;
+    s.setActiveRide(ride);
+    set({ flowStep: ride.status === 'completed' ? 'completed'
+      : ride.status === 'searching' && !ride.driver_id ? 'searching' : 'active' });
+  },
+
+  clearRideReview: (rideId) => {
+    const { pendingReviewsById, guestRatingReminders } = get();
+    const reviews = { ...pendingReviewsById };
+    const reminders = { ...guestRatingReminders };
+    const reminderId = reminders[rideId];
+    if (reminderId) void Notifications.cancelScheduledNotificationAsync(reminderId).catch(() => {});
+    delete reviews[rideId];
+    delete reminders[rideId];
+    set((s) => ({
+      pendingReviewsById: reviews, guestRatingReminders: reminders,
+      closedReviewIds: { ...s.closedReviewIds, [rideId]: true },
+    }));
+    // The one-ride restore reads this key: a closed rating must not come back on the next start,
+    // and another ride's saved rating stays (TG-10 review v7, R1).
+    void AsyncStorage.getItem('@tricigo/pending_review_ride_id').then((saved) => {
+      if (saved === rideId) return AsyncStorage.removeItem('@tricigo/pending_review_ride_id');
+    }).catch(() => {});
+  },
+
+  dismissRide: (rideId) => {
+    const s = get();
+    const activeRidesById = { ...s.activeRidesById };
+    delete activeRidesById[rideId];
+    s.clearRideReview(rideId);
+    set({ activeRidesById });
+    if (s.selectedRideId !== rideId) return;
+    const remaining = Object.values(activeRidesById);
+    const next = remaining.find((ride) => ride.requester_rides_along !== false) ?? remaining[0];
+    if (next) s.selectRide(next.id);
+    else {
+      s.setActiveRide(null);
+      s.setFlowStep(pausedBookingStep(get()) ?? 'idle');
+    }
+  },
+
+  resumeBooking: () => {
+    const s = get();
+    if (!s.bookingStep) {
+      s.resetDraft();
+      const rides = Object.values(s.activeRidesById);
+      if (rides.some((ride) => ride.requester_rides_along !== false)) {
+        get().setGuestContact({ name: '', phone: '' });
+        if (get().draft.paymentMethod === 'mixed') get().setPaymentMethod('cash');
+      }
+    }
+    s.setActiveRide(null);
+    s.setFlowStep(pausedBookingStep(get()) ?? 'selecting');
+  },
 
   // BUG-253 (Capa 3.4): refuse to mutate pickup/dropoff while a ride is
   // pinned. The user must explicitly cancel the active ride first via
@@ -406,7 +612,14 @@ export const useRideStore = create<RideState>((set, get) => {
       // Mensajería se cobra al precio del VEHÍCULO elegido: el fareEstimate
       // singular (label del botón "Solicitar", ETA, prechecks mixed/corporate)
       // debe ser el del vehículo, no el config plano de 'mensajeria'.
-      return withVehicle(s, { ...s.draft, serviceType });
+      return withVehicle(s, { ...s.draft, serviceType, serviceTypeChosen: true });
+    }),
+
+  applyDefaultServiceType: (serviceType) =>
+    set((s) => {
+      if (s.draft.serviceTypeChosen || s.draft.serviceType === serviceType || s.activeRide) return s;
+      // The error on screen was the previous vehicle's price failing; the new one has a price.
+      return { ...withVehicle(s, { ...s.draft, serviceType }), error: null };
     }),
 
   setPaymentMethod: (paymentMethod) =>
@@ -427,18 +640,89 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => ({ draft: { ...s.draft, scheduledAt } })),
 
   setActiveRide: (activeRide) => {
+    // The selected review and its queue entry share the latest row (TG-10 review v9, B1).
+    const queued = activeRide && get().pendingReviewsById[activeRide.id];
+    if (queued && activeRide && isOlderRide(activeRide, queued)) activeRide = queued;
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
-    set({ activeRide });
+    if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
+    set((s) => ({
+      activeRide,
+      ...(activeRide && s.pendingReviewsById[activeRide.id] && {
+        pendingReviewsById: { ...s.pendingReviewsById, [activeRide.id]: activeRide },
+      }),
+      ...(s.guestRidesEnabled || s.trackingRideSlots ? {
+        selectedRideId: activeRide?.id ?? null,
+        rideWithDriver: s.rideWithDriver?.id === activeRide?.id ? s.rideWithDriver : null,
+        ...(s.activeRide?.id !== activeRide?.id && {
+          splits: [], searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
+        }),
+        activeRidesById: activeRide && activeRide.status !== 'completed'
+          && activeRide.status !== 'canceled' && activeRide.status !== 'disputed'
+          ? { ...s.activeRidesById, [activeRide.id]: activeRide } : s.activeRidesById,
+      } : {}),
+    }));
   },
 
   addConfirmedTip: (rideId, amount) =>
-    set((s) => ({ activeRide: withConfirmedTip(s.activeRide, rideId, amount) })),
+    set((s) => ({
+      activeRide: withConfirmedTip(s.activeRide, rideId, amount),
+      ...(s.pendingReviewsById[rideId] && {
+        pendingReviewsById: { ...s.pendingReviewsById,
+          [rideId]: withConfirmedTip(s.pendingReviewsById[rideId]!, rideId, amount)!,
+        },
+      }),
+    })),
 
-  setRideWithDriver: (rideWithDriver) => set({ rideWithDriver }),
+  setRideWithDriver: (rideWithDriver) => {
+    const state = get();
+    const held = state.activeRide;
+    const queued = rideWithDriver && state.pendingReviewsById[rideWithDriver.id];
+    if (rideWithDriver && (!held || held.id !== rideWithDriver.id
+      || held.driver_id !== rideWithDriver.driver_id
+      || held.status !== rideWithDriver.status
+      || isOlderRide(rideWithDriver, held)
+      || (queued && isOlderRide(rideWithDriver, queued))
+      || (held.updated_at && rideWithDriver.updated_at && held.updated_at !== rideWithDriver.updated_at
+        && (held.status !== 'completed'
+          || !(rideTimestampMicros(rideWithDriver.updated_at) >= rideTimestampMicros(held.updated_at)))))) return;
+    // A tip changes the finished row before its detail is read. Reconcile both copies before the
+    // rating gets the driver, retaining the identity and stale-response guards (TG-10 review v9, B1).
+    set((s) => ({ rideWithDriver,
+      ...(rideWithDriver?.status === 'completed' && {
+        activeRide: rideWithDriver,
+        ...(s.pendingReviewsById[rideWithDriver.id] && {
+          pendingReviewsById: { ...s.pendingReviewsById, [rideWithDriver.id]: rideWithDriver },
+        }),
+      }),
+    }));
+  },
 
   updateRideFromRealtime: (ride) => {
     const { activeRide } = get();
-    if (!activeRide || activeRide.id !== ride.id) return;
+    if (!activeRide || activeRide.id !== ride.id) return false;
+    if (ride.version != null && activeRide.version != null && ride.version < activeRide.version) return false;
+    const previousVersion = rideTimestampMicros(activeRide.updated_at);
+    const nextVersion = rideTimestampMicros(ride.updated_at);
+    const assignmentChanged = activeRide.driver_id !== ride.driver_id;
+    const tupleChanged = assignmentChanged || activeRide.status !== ride.status
+      || (activeRide.driver_redispatch_at ?? null) !== ((ride as RideWithRedispatch).driver_redispatch_at ?? null);
+    if (tupleChanged && Number.isFinite(previousVersion) && nextVersion === previousVersion) return false;
+    const returningToSearch = ride.status === 'searching' && activeRide.status !== 'searching';
+    const terminal = ['completed', 'canceled', 'disputed'].includes(activeRide.status);
+    if (terminal && ride.status !== activeRide.status && !(activeRide.status === 'completed' && ride.status === 'disputed')) return false;
+    if (Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion < previousVersion) return false;
+    // A release/replacement needs a strictly newer server version. Missing/equal versions are
+    // ambiguous; leave the assignment on screen and let the next poll refetch it.
+    if (((assignmentChanged && !!activeRide.driver_id) || returningToSearch)
+      && !(Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion > previousVersion)) return false;
+    if (ride.status === 'searching' && ride.driver_id) return false;
+    const released = returningToSearch && !ride.driver_id
+      && ['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status);
+    // Polling can miss searching when another driver accepts immediately.
+    const beforePickup = ['accepted', 'driver_en_route', 'arrived_at_pickup'];
+    const reassigned = assignmentChanged && !!activeRide.driver_id && !!ride.driver_id
+      && Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion > previousVersion
+      && beforePickup.includes(activeRide.status) && beforePickup.includes(ride.status);
 
     // X2.2: Validate forward-only status transitions
     if (ride.status !== activeRide.status) {
@@ -456,17 +740,38 @@ export const useRideStore = create<RideState>((set, get) => {
         return nextIdx > currentIdx;
       };
 
-      if (!isValidTransition(activeRide.status, ride.status)) {
+      if (!released && !reassigned && !isValidTransition(activeRide.status, ride.status)) {
         logger.warn('Ignoring invalid ride status transition', {
           rideId: ride.id,
           from: activeRide.status,
           to: ride.status,
         });
-        return;
+        return false;
       }
     }
 
-    set({ activeRide: ride });
+    if (released || assignmentChanged) void clearDriverPositionCache();
+    set((s) => ({ activeRide: ride,
+      ...(ride.status === 'completed' && s.pendingReviewsById[ride.id] && {
+        pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
+      }),
+      ...((released || assignmentChanged) ? { rideWithDriver: null, searchingDrivers: [],
+        acceptedDriverBroadcast: null, isAcceptAnimating: false } : {}),
+    }));
+    if (get().guestRidesEnabled || get().trackingRideSlots) {
+      if (ride.status === 'canceled' || ride.status === 'disputed') {
+        get().dismissRide(ride.id);
+        return true;
+      }
+      if (ride.status === 'completed') {
+        const activeRidesById = { ...get().activeRidesById };
+        delete activeRidesById[ride.id];
+        set({ activeRidesById });
+        get().queueRideReview(ride);
+      } else {
+        set((s) => ({ activeRidesById: { ...s.activeRidesById, [ride.id]: ride } }));
+      }
+    }
 
     // Advance flowStep based on status
     if (ride.status === 'searching') {
@@ -487,10 +792,13 @@ export const useRideStore = create<RideState>((set, get) => {
       // activeRide/rideWithDriver, NOT the draft — verified). Only the draft's
       // mode is reset; pickup/dropoff are left untouched.
       // The prices go with the trip they were for.
-      set((s) => ({
+      // With several rides, a booking paused on its form or confirmation (bookingStep) owns the
+      // draft and the prices, not the ride that completed: they stay for when the rider resumes it
+      // (TG-10 review v5, B1).
+      set((s) => (s.bookingStep ? { flowStep: 'completed' } : {
         flowStep: 'completed',
         ...NO_FARES,
-        draft: { ...s.draft, serviceType: 'triciclo_basico', delivery: { ...defaultDelivery } },
+        draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       }));
       // F009: Persist ride ID so review screen survives app restart
       AsyncStorage.setItem('@tricigo/pending_review_ride_id', ride.id).catch(() => {});
@@ -504,6 +812,7 @@ export const useRideStore = create<RideState>((set, get) => {
         draft: freshDraft(s.defaultPaymentMethod),
         ...NO_FARES,
         promoCode: '',
+        carriedPromoCode: null,
         promoResult: null,
 
         partnerDiscount: null,
@@ -513,6 +822,7 @@ export const useRideStore = create<RideState>((set, get) => {
         error: null,
       }));
     }
+    return true;
   },
 
   setLoading: (isLoading) => set({ isLoading }),
@@ -546,6 +856,11 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => (s.promoCode === promoCode ? s : { promoCode, promoResult: null })),
   setPromoResult: (promoResult) => set({ promoResult }),
   setSignupPromo: (signupPromo) => set({ signupPromo }),
+  carryPromoCode: (code) =>
+    set(() => {
+      const c = code.trim();
+      return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
+    }),
   setPartnerDiscount: (partnerDiscount) => set({ partnerDiscount }),
   setCorporateAccount: (corporateAccountId) =>
     set((s) => {
@@ -640,7 +955,7 @@ export const useRideStore = create<RideState>((set, get) => {
   // blank (product decision: limpiar datos del envío cada vez).
   resetServiceSelection: () =>
     set((s) => ({
-      draft: { ...s.draft, serviceType: 'triciclo_basico', delivery: { ...defaultDelivery } },
+      draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       ...NO_FARES,
     })),
 
@@ -659,6 +974,7 @@ export const useRideStore = create<RideState>((set, get) => {
       ...NO_FARES,
       error: null,
       promoCode: '',
+      carriedPromoCode: null,
       promoResult: null,
 
       partnerDiscount: null,
@@ -669,7 +985,10 @@ export const useRideStore = create<RideState>((set, get) => {
 
   resetAll: () => {
     splitReader.invalidate();
-    const { ratingReminderId } = get();
+    const { ratingReminderId, guestRatingReminders } = get();
+    for (const id of Object.values(guestRatingReminders)) {
+      void Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+    }
     if (ratingReminderId) {
       Notifications.cancelScheduledNotificationAsync(ratingReminderId).catch(() => {});
     }
@@ -680,10 +999,17 @@ export const useRideStore = create<RideState>((set, get) => {
       draft: freshDraft(s.defaultPaymentMethod),
       ...NO_FARES,
       activeRide: null,
+      activeRidesById: {},
+      pendingReviewsById: {},
+      closedReviewIds: {},
+      selectedRideId: null,
+      bookingStep: null,
+      motoReplacement: null,
       rideWithDriver: null,
       isLoading: false,
       error: null,
       promoCode: '',
+      carriedPromoCode: null,
       promoResult: null,
       signupPromo: null,
 
@@ -694,6 +1020,7 @@ export const useRideStore = create<RideState>((set, get) => {
       acceptedDriverBroadcast: null,
       isAcceptAnimating: false,
       ratingReminderId: null,
+      guestRatingReminders: {},
     }));
   },
   };

@@ -19,16 +19,23 @@ PY="${PYTHON:-$(command -v python3 || command -v python)}"   # Windows has no py
 export PGOPTIONS="-c client_min_messages=warning" PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$($P -c "$2" </dev/null 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" </dev/null 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # SQL files reach psql with their CRs stripped: a Windows checkout with core.autocrlf=true may have
 # them in CRLF, and every CR would end up inside the function bodies and break the md5 checks.
 # fresh NAME -> a database with the scaffold and the people, nothing else
 fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 \
   && tr -d '\r' < "$DIR/scaffold.sql" | $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f - >/dev/null 2>&1 \
-  && $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$PEOPLE" >/dev/null 2>&1; }
+  && $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$PEOPLE" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply FILE [DB] [MODE] -> run a migration as role postgres (prod's owner: no superuser, BYPASSRLS)
 # with an empty search_path, in one transaction unless MODE is "autocommit"; prints psql's output,
 # notices included
@@ -129,14 +136,14 @@ bodies(){ while IFS='|' read -r sig md5 len; do
 done <<< "$LIVE"; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold or seed failed (is the cluster up on port ${PGPORT:-5433}?)"; exit 1; }
+fresh $DB || { echo "scaffold or seed failed (is the cluster up on port ${PGPORT:-5433}?)" >&2; exit 2; }
 bodies S
-POL_BEFORE=$($P -c "$POLICIES" | tr -d '\r')
+POL_BEFORE=$($P -c "$POLICIES" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
 
 if [ "$MIG" != "none" ]; then
   # State before the migration: fleets and invitations the self-test must leave exactly as they are.
   $P -c "$RESET" >/dev/null || exit 1
-  BEFORE=$($P -c "$FINGERPRINT" | tr -d '\r')
+  BEFORE=$($P -c "$FINGERPRINT" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, as postgres, search_path = '') =="
   if ! OUT=$(apply "$MIG"); then echo "migration failed:"; echo "$OUT" | grep -m3 ERROR; exit 1; fi
@@ -283,9 +290,13 @@ PYEOF
   # expect_abort NAME ERROR FILE [PREP_SQL] -> FILE, applied to a fresh scaffold (after PREP_SQL), must fail with ERROR
   expect_abort(){ local out
     fresh ${DB}n
-    if [ -n "${4:-}" ] && ! out=$($BIN/psql $CONN -d ${DB}n -qAt -v ON_ERROR_STOP=1 -c "$4" 2>&1); then
-      ko "$1" "setup failed: $(echo "$out" | tr -d '\r' | grep -m1 ERROR)"; return; fi
-    if out=$(apply "$3" ${DB}n); then
+    if [ -n "${4:-}" ]; then
+      local rc=0; out=$($BIN/psql $CONN -d ${DB}n -qAt -v ON_ERROR_STOP=1 -c "$4" 2>&1) || rc=$?
+      check_psql_status "$rc" "$1 setup" || exit 2
+      if [ "$rc" -ne 0 ]; then ko "$1" "setup failed: $(echo "$out" | tr -d '\r' | grep -m1 ERROR)"; return; fi
+    fi
+    local rc=0; out=$(apply "$3" ${DB}n) || rc=$?; check_psql_status "$rc" "$1" || exit 2
+    if [ "$rc" -eq 0 ]; then
       ko "$1" "the migration applied with the defect in place"
     elif echo "$out" | grep -q "$2"; then
       ok "$1"

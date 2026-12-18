@@ -1,9 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import Link from 'next/link';
-import { panelReadService, type PanelRideDetail } from '@tricigo/api';
-import { formatCUP, getErrorMessage, rideCharge } from '@tricigo/utils';
+import { RideRecordTimeline } from '@/components/panel/RideRecordTimeline';
+import { RideRecordOffers } from '@/components/panel/RideRecordOffers';
+import { RideRecordMap } from '@/components/panel/RideRecordMap';
+import { panelReadService } from '@tricigo/api';
+import { formatCUP, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -15,27 +18,16 @@ import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
 import { Field } from './Field';
+import { useRecordSection } from '@/hooks/useRecordSection';
 
 /** A ride as marketing sees it (00663): no chat, delivery code or photos, map or actions. */
 export function RideDetailReadOnly({ rideId }: { rideId: string }) {
   const { t } = useTranslation('admin');
-  // undefined while loading, null when there is no such ride.
-  const [data, setData] = useState<PanelRideDetail | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setError(null);
-    setData(undefined);
-    try {
-      setData(await panelReadService.getRideDetail(rideId));
-    } catch (e) {
-      setError(getErrorMessage(e));
-    }
-  }, [rideId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const read = useCallback(() => panelReadService.getRideDetail(rideId), [rideId]);
+  const section = useRecordSection(rideId, read);
+  const data = section.data;
+  const error = section.unavailable;
+  const load = section.retry;
 
   const breadcrumb = (
     <AdminBreadcrumb
@@ -47,7 +39,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
   );
   const notAvailable = t('panel_view.not_available', { defaultValue: 'No disponible' });
 
-  if (error) return <>{breadcrumb}<AdminErrorBanner message={error} onRetry={() => void load()} /></>;
+  if (error) return <>{breadcrumb}<AdminErrorBanner message={t('panel_view.not_available')} onRetry={() => void load()} /></>;
   if (data === undefined) return <>{breadcrumb}<AdminTableSkeleton rows={6} columns={2} /></>;
   if (data === null) {
     return (
@@ -129,21 +121,9 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
           </dl>
         </SectionCard>
 
-        <SectionCard title={t('panel_view.ride_timeline', { defaultValue: 'Cronología' })}>
-          {transitions.length === 0 ? (
-            <p className="text-[13px] text-ink-muted">{t('panel_view.ride_no_timeline', { defaultValue: 'Sin cambios de estado registrados.' })}</p>
-          ) : (
-            <ol className="flex flex-col gap-2">
-              {transitions.map((tr) => (
-                <li key={tr.id} className="flex flex-wrap items-center gap-2 text-[13px]">
-                  <span className="w-40 shrink-0 text-ink-muted">{formatAdminDate(tr.created_at)}</span>
-                  <StatusBadge domain="ride" status={tr.to_status} />
-                  {tr.reason ? <span className="text-ink-muted">{tr.reason}</span> : null}
-                </li>
-              ))}
-            </ol>
-          )}
-        </SectionCard>
+        <RideRecordTimeline ride={ride} transitions={transitions} unavailable={data.transitionsUnavailable} retry={load} />
+        <RideRecordMap rideId={ride.id} driverId={ride.driver_id} />
+        <RideRecordOffers rideId={ride.id} />
 
         {/* TG-123: no breakdown for a canceled ride, no commission before the ride is charged. */}
         {ride.status === 'canceled' ? null : pricingUnavailable ? (

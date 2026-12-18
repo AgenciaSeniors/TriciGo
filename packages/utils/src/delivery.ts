@@ -106,7 +106,7 @@ export function isPackageCompatible(
 }
 
 // ── The delivery vehicle picker (rider app and web) ──
-/** The most a bicycle may carry (TG-4). The server refuses more (00747). */
+/** The most a bicycle may carry (TG-4). The server refuses more (00780). */
 export const BICYCLE_MAX_WEIGHT_KG = 15;
 
 /**
@@ -161,7 +161,7 @@ export function deliveryVehicleOptions(
 ): DeliveryVehicleOption[] {
   const types: readonly VehicleType[] = includeBicycle ? ['bicicleta', ...DELIVERY_VEHICLE_TYPES] : DELIVERY_VEHICLE_TYPES;
   return types.map((type) => {
-    // The server refuses a bicycle delivery without a weight (00747): the limit needs one.
+    // The server refuses a bicycle delivery without a weight (00780): the limit needs one.
     if (type === 'bicicleta' && !pkg.weightKg) {
       return { type, compatibility: { compatible: false, reason: 'weight_required' } };
     }

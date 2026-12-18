@@ -21,7 +21,7 @@ const CAPABILITY_SET = {
   'fleets.review': true, 'corporate.clients': true, 'users.block': true, 'accounts.delete_pending': true,
   'moderation.act': true, 'pois.act': true, 'money.act': true, 'push.one': true, 'push.broadcast': true,
   'reviews.feature': true, 'promotions.write': true, 'promotions.approve': true, 'referrals.amounts': true,
-  'referrals.rewards': true, 'riders.outreach': true, 'audit.read': true,
+  'referrals.rewards': true, 'riders.outreach': true, 'audit.read': true, 'weather.rain': true,
 } satisfies Record<PanelCapability, true>;
 const ALL_CAPABILITIES = Object.keys(CAPABILITY_SET) as PanelCapability[];
 
@@ -88,10 +88,35 @@ describe('canOpenPanelPath', () => {
     expect(OPERATOR_ROUTES).toEqual([
       '/', '/reports', '/launch-pulse', '/live-map', '/rides', '/support', '/incidents', '/disputes',
       '/lost-found', '/drivers', '/incomplete-drivers', '/businesses', '/users', '/reviews', '/fraud',
-      '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides',
-      '/driver-cancellations',
+      '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides', '/vehicle-review',
+      '/driver-cancellations', '/settings/weather',
     ]);
-    expect(OPERATOR_ROUTES).toHaveLength(22);
+    expect(OPERATOR_ROUTES).toHaveLength(24);
+  });
+
+  it('opens the vehicle review queue to admins and the operator, not to marketing (00745)', () => {
+    for (const path of ['/vehicle-review', '/vehicle-review/x']) {
+      expect(canOpenPanelPath('admin', path)).toBe(true);
+      expect(canOpenPanelPath('super_admin', path)).toBe(true);
+      expect(canOpenPanelPath('operator', path)).toBe(true);
+      expect(canOpenPanelPath('marketing', path)).toBe(false);
+    }
+    // Its actions are driver onboarding's: the operator has them, marketing does not.
+    expect(panelCan('operator', 'drivers.review')).toBe(true);
+    expect(panelCan('marketing', 'drivers.review')).toBe(false);
+  });
+
+  it('opens the weather page and its rain button to the operator, not to marketing (00775)', () => {
+    for (const role of ['admin', 'super_admin', 'operator'] as const) {
+      expect(canOpenPanelPath(role, '/settings/weather')).toBe(true);
+      expect(panelCan(role, 'weather.rain')).toBe(true);
+    }
+    expect(canOpenPanelPath('marketing', '/settings/weather')).toBe(false);
+    expect(panelCan('marketing', 'weather.rain')).toBe(false);
+    // Only that page: the rest of the settings stays with admins.
+    for (const path of ['/settings', '/settings/pricing', '/settings/platform-config', '/settings/weatherx']) {
+      expect(canOpenPanelPath('operator', path)).toBe(false);
+    }
   });
 
   it('keeps marketing out of the missed-ride page (it lists phones)', () => {
@@ -251,10 +276,11 @@ describe('panelCan', () => {
     expect(granted).toEqual(['tickets.act', 'promotions.write', 'referrals.amounts']);
   });
 
-  it('gives the operator the detail pages, live rides, onboarding, support, cases, blocks, moderation, one-person pushes and missed-ride outreach (deliveries 1 to 4, 00674)', () => {
+  it('gives the operator the detail pages, live rides, onboarding, support, cases, blocks, moderation, one-person pushes, missed-ride outreach (deliveries 1 to 4, 00674) and the rain button (00775)', () => {
     const granted = ALL_CAPABILITIES.filter((cap) => panelCan('operator', cap));
     expect(granted).toEqual(['detail.full', 'rides.act', 'tickets.act', 'cases.act', 'drivers.review',
-      'fleets.review', 'users.block', 'accounts.delete_pending', 'moderation.act', 'push.one', 'riders.outreach']);
+      'fleets.review', 'users.block', 'accounts.delete_pending', 'moderation.act', 'push.one', 'riders.outreach',
+      'weather.rain']);
   });
 
   it('never gives the operator money, broadcasts, featured reviews, promotions, referral rewards or the audit log', () => {

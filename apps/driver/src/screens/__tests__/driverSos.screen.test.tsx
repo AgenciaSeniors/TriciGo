@@ -30,6 +30,9 @@ vi.mock('@/services/locationBackgroundTask', () => ({
 }));
 vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
 vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
+// Native sheet measurement is covered by driverTripDistances.screen.test.tsx. SOS exercises
+// the real trip view and toolbar without loading Reanimated's native bridge in jsdom.
+vi.mock('@/components/trip/TripSheetViewport', () => ({ TripSheetViewport: () => null }));
 vi.mock('@/hooks/useDriverRide', async () => {
   const { useDriverRideStore: store } = await import('@/stores/ride.store');
   return {
@@ -109,10 +112,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Whether an error toast with this text was shown. */
-function errorToastShown(text1: string): boolean {
+/** Whether an emergency toast with this text was shown. */
+function emergencyToastShown(text1: string): boolean {
   const calls = (Toast.show as unknown as { mock: { calls: Array<[{ type?: string; text1?: string }?]> } }).mock.calls;
-  return calls.some(([arg]) => arg?.type === 'error' && arg?.text1 === text1);
+  return calls.some(([arg]) => arg?.type === 'emergency' && arg?.text1 === text1);
 }
 
 async function pressSosAndConfirm() {
@@ -168,7 +171,7 @@ describe('driver in-trip SOS after TG-78', () => {
     expect(openURL).toHaveBeenCalledWith('tel:106');
   });
 
-  it('no driver user_id: no report, an honest error toast, and 106 still dialed', async () => {
+  it('no driver user_id: no report, an emergency toast, and 106 still dialed', async () => {
     useDriverStore.setState({ profile: { id: 'drv-1' } as never });
     useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
     await renderScreen(DriverTripView);
@@ -176,7 +179,7 @@ describe('driver in-trip SOS after TG-78', () => {
     await pressSosAndConfirm();
     expect(createSOS).not.toHaveBeenCalled();
     expect(broadcast).not.toHaveBeenCalled();
-    expect(errorToastShown(tr('trip.sos_report_failed', D))).toBe(true);
+    expect(emergencyToastShown(tr('trip.sos_report_failed', D))).toBe(true);
     expect(openURL).toHaveBeenCalledWith('tel:106');
   });
 
@@ -194,7 +197,7 @@ describe('driver in-trip SOS after TG-78', () => {
     expect(openURL).toHaveBeenCalledWith('tel:106');
   });
 
-  it('report insert rejected (offline): error toast and 106 still dialed', async () => {
+  it('report insert rejected (offline): emergency toast and 106 still dialed', async () => {
     createSOS.mockRejectedValue(new Error('Network request failed'));
     useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
     await renderScreen(DriverTripView);
@@ -202,6 +205,6 @@ describe('driver in-trip SOS after TG-78', () => {
     await pressSosAndConfirm();
     expect(openURL).toHaveBeenCalledWith('tel:106');
     await flush();
-    expect(errorToastShown(tr('trip.sos_report_failed', D))).toBe(true);
+    expect(emergencyToastShown(tr('trip.sos_report_failed', D))).toBe(true);
   });
 });

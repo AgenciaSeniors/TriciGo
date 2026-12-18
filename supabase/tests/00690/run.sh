@@ -24,21 +24,26 @@ DB=pr690
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r rc=0 CHECK_NAME="$1"; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back; besides the rows, only errors are printed
 txn(){ printf "BEGIN; SET LOCAL client_min_messages = error; %s ROLLBACK;" "$1"; }
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
 # expect_err NAME DBNAME FILE PATTERN -> applying FILE must fail with an ERROR matching PATTERN
-expect_err(){ local r; r=$(apply_err "$2" "$3"); if echo "$r" | grep -q -- "$4"; then ok "$1"; else ko "$1" "expected an error like [$4], got [$r]"; fi; }
+expect_err(){ local r CHECK_NAME="$1"; r=$(apply_err "$2" "$3") || exit 2; if echo "$r" | grep -q -- "$4"; then ok "$1"; else ko "$1" "expected an error like [$4], got [$r]"; fi; }
 
 FNS="'_db_health_counts_connection','sample_database_health','check_database_health'"
 BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc
@@ -64,7 +69,7 @@ RUN="SELECT public.check_database_health() ->> 'emails_sent';
 SUBJ="SELECT COALESCE(string_agg(DISTINCT body ->> 'subject', '|'), '-') FROM net.zz_requests;"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold carries the 8 live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname <> 'get_service_role_key'" \
@@ -110,18 +115,29 @@ val "C1 a client backend counts; a pg_cron job younger than 60 s and background 
      (9, public._db_health_counts_connection(NULL, 'zz-hidden', NULL, now()))) t(i, r)" \
   "true,false,true,true,true,false,false,false,true"
 
+# A session that was disconnected or killed cannot provide a valid concurrency result.
+SESSIONS=()
+check_sessions(){ local pid rc
+  for pid in "${SESSIONS[@]}"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rc=0; wait "$pid" || rc=$?; check_rc "$rc" "connection counting session"
+    fi
+  done
+}
 # Real sessions: 3 that look like pg_cron jobs and 2 like an API pool.
 for a in pg_cron pg_cron pg_cron zz-api zz-api; do
   PGAPPNAME=$a $BIN/psql $CONN -d $DB -qAt -c "SELECT pg_sleep(180)" >/dev/null 2>&1 &
+  SESSIONS+=("$!")
 done
 for i in $(seq 1 40); do
-  n=$($P -c "SELECT count(*) FROM pg_stat_activity WHERE application_name IN ('pg_cron', 'zz-api') AND state = 'active'" 2>/dev/null | tr -d '\r')
-  [ "$n" = "5" ] && break; $P -c "SELECT pg_sleep(0.25)" >/dev/null
+  n=$($P -c "SELECT count(*) FROM pg_stat_activity WHERE application_name IN ('pg_cron', 'zz-api') AND state = 'active'" 2>/dev/null | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "n"
+  [ "$n" = "5" ] && break; $P -c "SELECT pg_sleep(0.25)" >/dev/null; check_rc "$?" "session poll"
 done
 SAMPLE="SELECT public.sample_database_health() IS NOT NULL;
         SELECT (s.conn_used - c.n) || '/' || s.conn_max FROM public.db_health_samples s,
                (SELECT count(*) AS n FROM pg_stat_activity WHERE backend_type = 'client backend') c
          WHERE s.sampled_at = date_trunc('hour', now());"
+check_sessions
 val "C2 a sample leaves out the 3 fresh pg_cron sessions and counts the rest out of 57 slots" "$(txn "$SAMPLE")" "t;-3/57"
 
 echo "== when the team is told =="
@@ -160,9 +176,10 @@ val "D14 the pending change shows in db_health_detail" \
 
 echo "== a pg_cron session alive over a minute is stuck, and holds its slot =="
 for i in $(seq 1 300); do
-  n=$($P -c "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pg_cron' AND backend_start < clock_timestamp() - interval '61 seconds'" 2>/dev/null | tr -d '\r')
-  [ "$n" = "3" ] && break; $P -c "SELECT pg_sleep(0.5)" >/dev/null
+  n=$($P -c "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pg_cron' AND backend_start < clock_timestamp() - interval '61 seconds'" 2>/dev/null | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "n"
+  [ "$n" = "3" ] && break; $P -c "SELECT pg_sleep(0.5)" >/dev/null; check_rc "$?" "session poll"
 done
+check_sessions
 val "C3 61 s later the same 3 pg_cron sessions count" "$(txn "$SAMPLE")" "t;0/57"
 $P -c "SELECT count(pg_terminate_backend(pid)) >= 0 FROM pg_stat_activity WHERE application_name IN ('pg_cron', 'zz-api')" >/dev/null 2>&1
 
@@ -170,24 +187,24 @@ if [ "$MIG" != "none" ]; then
   echo "== negative proofs of the migration's guards and checks =="
   T=pr690n
   fresh $T
-  $BIN/psql $CONN -d $T -qAt -c "$AS_OWNER" -c "CREATE OR REPLACE FUNCTION public.sample_database_health() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN RETURN '{}'::jsonb; END; \$f\$" >/dev/null
+  $BIN/psql $CONN -d $T -qAt -c "$AS_OWNER" -c "CREATE OR REPLACE FUNCTION public.sample_database_health() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN RETURN '{}'::jsonb; END; \$f\$" >/dev/null; check_rc "$?" "negative proof setup"
   expect_err "N1 an unknown sample_database_health body stops it" $T "$MIG" "00690: public.sample_database_health() has an unknown body"
   fresh $T
-  $BIN/psql $CONN -d $T -qAt -c "$AS_OWNER" -c "CREATE OR REPLACE FUNCTION public.check_database_health() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN RETURN '{}'::jsonb; END; \$f\$" >/dev/null
+  $BIN/psql $CONN -d $T -qAt -c "$AS_OWNER" -c "CREATE OR REPLACE FUNCTION public.check_database_health() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN RETURN '{}'::jsonb; END; \$f\$" >/dev/null; check_rc "$?" "negative proof setup"
   expect_err "N2 an unknown check_database_health body stops it" $T "$MIG" "00690: public.check_database_health() has an unknown body"
   fresh $T
-  $BIN/psql $CONN -d $T -qAt -c "GRANT EXECUTE ON FUNCTION public.sample_database_health() TO anon" >/dev/null
+  $BIN/psql $CONN -d $T -qAt -c "GRANT EXECUTE ON FUNCTION public.sample_database_health() TO anon" >/dev/null; check_rc "$?" "negative proof setup"
   expect_err "N3 a sampler a client can run stops it" $T "$MIG" "00690 check: public.sample_database_health() has the wrong grants"
   fresh $T
-  $BIN/psql $CONN -d postgres -qAt -c "REVOKE pg_read_all_stats FROM postgres" >/dev/null
+  $BIN/psql $CONN -d postgres -qAt -c "REVOKE pg_read_all_stats FROM postgres" >/dev/null; check_rc "$?" "negative proof setup"
   expect_err "N4 an owner that cannot see every session's backend_type stops it" $T "$MIG" "sessions hide their backend_type from postgres"
-  $BIN/psql $CONN -d postgres -qAt -c "GRANT pg_read_all_stats TO postgres" >/dev/null
+  $BIN/psql $CONN -d postgres -qAt -c "GRANT pg_read_all_stats TO postgres" >/dev/null; check_rc "$?" "negative proof setup"
   fresh $T
   CR="$(dirname "$MIG")/../../.00690-crlf.sql"
   "$PY" -c "import sys; d=open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n').replace(b'\n',b'\r\n'); open(sys.argv[2],'wb').write(d)" "$MIG" "$CR"
-  r=$(apply_err $T "$CR"); rm -f "$CR"
+  r=$(apply_err $T "$CR") || exit 2; rm -f "$CR"
   if [ "$r" = "applied" ]; then
-    r=$($BIN/psql $CONN -d $T -qAt -c "$BODIES" | tr -d '\r')
+    r=$($BIN/psql $CONN -d $T -qAt -c "$BODIES" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     [ "$r" = "$NEW" ] && ok "N5 a copy with CRLF line ends gives the same bodies" || ko "N5" "bodies [$r]"
   else ko "N5 a copy with CRLF line ends gives the same bodies" "$r"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $T WITH (FORCE)" >/dev/null 2>&1

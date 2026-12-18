@@ -45,10 +45,10 @@
  *     `midnightEmber.text.*` styles explícitamente.
  */
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator, AppState } from 'react-native';
+import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -59,6 +59,7 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
+import { offerVehicle } from '@/utils/offerVehicle';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 
 interface ServiceConfig {
@@ -90,6 +91,9 @@ interface IncomingRideCardProps {
 // events. It no longer drives any auto-accept timing — inaction on an
 // offer now DECLINES it (the driver must tap "Aceptar" to take the ride).
 type ProfitTier = 'great' | 'good' | 'short';
+
+// The same offer can move between the main card and the list of other offers.
+const pickupRouteRequests = new WeakMap<Ride, ReturnType<typeof fetchRoute>>();
 
 function IncomingRideCardInner({
   ride,
@@ -147,7 +151,7 @@ function IncomingRideCardInner({
       .catch(() => { /* best-effort: queda en 0.15 */ });
   }, []);
 
-  const pickupDistanceKm = useMemo(() => {
+  const straightLinePickupKm = useMemo(() => {
     if (!driverLat || !driverLng || !ride.pickup_location?.latitude || !ride.pickup_location?.longitude) return null;
     const meters = haversineDistance(
       { latitude: driverLat, longitude: driverLng },
@@ -155,6 +159,37 @@ function IncomingRideCardInner({
     );
     return Math.round(meters / 100) / 10;
   }, [driverLat, driverLng, ride.pickup_location]);
+
+  const pickupLat = ride.pickup_location?.latitude;
+  const pickupLng = ride.pickup_location?.longitude;
+  const hasDriverPosition = Boolean(driverLat && driverLng);
+  const pickupRouteRequest = useRef<{ rideId: string; promise: ReturnType<typeof fetchRoute> } | null>(null);
+  const [roadPickup, setRoadPickup] = useState<{ rideId: string; km: number } | null>(null);
+
+  useEffect(() => {
+    if (pickupRouteRequest.current?.rideId !== ride.id) pickupRouteRequest.current = null;
+    if (!hasDriverPosition || !pickupLat || !pickupLng) return;
+    const { latitude, longitude } = useLocationStore.getState();
+    if (!latitude || !longitude) return;
+
+    // Keep the first request across updates to this offer's snapshot.
+    const promise = pickupRouteRequest.current?.promise ?? pickupRouteRequests.get(ride)
+      ?? fetchRoute({ lat: latitude, lng: longitude }, { lat: pickupLat, lng: pickupLng });
+    pickupRouteRequests.set(ride, promise);
+    pickupRouteRequest.current = { rideId: ride.id, promise };
+
+    let active = true;
+    void promise.then((route) => {
+      if (active && route && Number.isFinite(route.distance_m) && route.distance_m > 0) {
+        setRoadPickup({ rideId: ride.id, km: Math.round(route.distance_m / 100) / 10 });
+      }
+    }).catch(() => { /* Keep showing the straight-line distance. */ });
+    return () => { active = false; };
+  }, [ride, hasDriverPosition, pickupLat, pickupLng]);
+
+  const displayedPickupKm = straightLinePickupKm != null && roadPickup?.rideId === ride.id
+    ? roadPickup.km
+    : straightLinePickupKm;
 
   // ── Net earnings (fare − platform commission live) ────
   // BUG-225: la tarifa source-of-truth es el campo del servidor.
@@ -196,15 +231,14 @@ function IncomingRideCardInner({
     return Math.round(fare * (1 - commissionRate));
   }, [driverFare.cup, commissionRate]);
 
-  // ── Profit tier solo decide el tiempo de auto-accept,
-  //    NO un color visual (eso era el rainbow legacy). ──
+  // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
-    if (!pickupDistanceKm || pickupDistanceKm <= 0) return 'good';
-    const perKm = netEarnings / pickupDistanceKm;
+    if (!straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
+    const perKm = netEarnings / straightLinePickupKm;
     if (perKm >= 80) return 'great';
     if (perKm >= 40) return 'good';
     return 'short';
-  }, [netEarnings, pickupDistanceKm]);
+  }, [netEarnings, straightLinePickupKm]);
 
   // Inaction DECLINES the offer: when the window runs out the card calls
   // onExpire and the ride stays `searching` for other drivers.
@@ -306,7 +340,7 @@ function IncomingRideCardInner({
     triggerHaptic('warning');
     trackValidationEvent('driver_ride_offer_expired', {
       profit_level: profitTier,
-      distance_km: pickupDistanceKm,
+      distance_km: straightLinePickupKm,
       net_earnings: netEarnings,
       expired_while_away: expiredWhileAwayRef.current,
     }, ride.id);
@@ -330,7 +364,7 @@ function IncomingRideCardInner({
       const left = offerSecondsLeft(deadlineMs, serverNowMs());
       if (left === 0) return;
       shownKeyRef.current = key;
-      reportOfferShown(ride.id, { seconds_left: left, distance_km: pickupDistanceKm, net_earnings: netEarnings });
+      reportOfferShown(ride.id, { seconds_left: left, distance_km: straightLinePickupKm, net_earnings: netEarnings });
     };
     if (AppState.currentState === 'active') report();
     const sub = AppState.addEventListener('change', (state) => {
@@ -346,11 +380,11 @@ function IncomingRideCardInner({
     trackValidationEvent('driver_ride_rejected', {
       profit_level: profitTier,
       seconds_remaining: secondsLeft,
-      distance_km: pickupDistanceKm,
+      distance_km: straightLinePickupKm,
       net_earnings: netEarnings,
     }, ride.id);
     onReject?.(ride.id, ride.offer_expires_at ?? null);
-  }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, pickupDistanceKm, netEarnings]);
+  }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, straightLinePickupKm, netEarnings]);
 
   const handleAccept = useCallback(async () => {
     if (acceptingRef.current) return;   // double-tap
@@ -386,15 +420,8 @@ function IncomingRideCardInner({
 
   const fare = driverFare.cup || 0;
 
-  // Service type → icono.
-  const vehicleIcon =
-    ride.service_type === 'triciclo_basico' || ride.service_type === 'triciclo_cargo'
-      ? ('bicycle-outline' as const)
-      : ride.service_type === 'moto_standard' || ride.service_type === 'moto_deportiva'
-        ? ('flash-outline' as const)
-        : ride.service_type === 'bicicleta_envio'
-        ? ('bicycle' as const)
-        : ('car-outline' as const);
+  // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
+  const vehicle = offerVehicle(ride.service_type);
 
   const paymentLabel =
     ride.payment_method === 'cash'
@@ -475,7 +502,7 @@ function IncomingRideCardInner({
             ...midnightEmber.text.hero,
             color: midnightEmber.accent.warm,
           }}>
-            ${fare.toLocaleString()}
+            {formatCUP(fare)}
           </RNText>
           {surgePercent > 0 && (
             <View style={{
@@ -522,9 +549,9 @@ function IncomingRideCardInner({
           marginBottom: 16,
         }}>
           {[
-            pickupDistanceKm != null
+            displayedPickupKm != null
               ? t('home.meta_pickup_distance', {
-                  km: pickupDistanceKm,
+                  km: displayedPickupKm,
                   defaultValue: 'AL RECOGER {{km}} KM',
                 })
               : null,
@@ -643,7 +670,7 @@ function IncomingRideCardInner({
           gap: 6,
           marginBottom: 16,
         }}>
-          <Chip icon={vehicleIcon} />
+          {vehicle && <Chip image={vehicle.image} imageLabel={t(vehicle.labelKey)} />}
           {ride.service_type === 'moto_deportiva' && (
             <Chip
               icon="flash"
@@ -833,11 +860,14 @@ function IncomingRideCardInner({
 
 interface ChipProps {
   icon?: keyof typeof Ionicons.glyphMap;
+  image?: ImageSourcePropType;
+  /** What the picture shows, for screen readers. */
+  imageLabel?: string;
   label?: string;
   variant?: 'default' | 'accent';
 }
 
-function Chip({ icon, label, variant = 'default' }: ChipProps) {
+function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps) {
   const isAccent = variant === 'accent';
   return (
     <View
@@ -862,6 +892,14 @@ function Chip({ icon, label, variant = 'default' }: ChipProps) {
           name={icon}
           size={13}
           color={isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary}
+        />
+      )}
+      {image && (
+        <Image
+          source={image}
+          style={{ width: 30, height: 30, marginVertical: -6 }}
+          resizeMode="contain"
+          accessibilityLabel={imageLabel}
         />
       )}
       {label && (

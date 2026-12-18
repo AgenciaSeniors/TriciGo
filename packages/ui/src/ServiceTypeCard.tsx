@@ -4,6 +4,8 @@ import type { ImageSourcePropType } from 'react-native';
 import { Text } from './Text';
 import { Card } from './Card';
 import { Ionicons } from '@expo/vector-icons';
+import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 
 export interface ServiceTypeCardProps {
   /** Service type slug identifier */
@@ -34,6 +36,7 @@ export function ServiceTypeCard({
   maxPassengers,
   compact = false,
 }: ServiceTypeCardProps) {
+  const { colorScheme } = useColorScheme();
   const iconSize = compact ? 48 : 64;
 
   return (
@@ -48,11 +51,12 @@ export function ServiceTypeCard({
         variant="outlined"
         padding="md"
         // `!` keeps the selected border orange in dark mode too: NativeWind breaks
-        // ties by stylesheet order, and Card's dark:border-white/[0.12] comes later.
+        // ties by stylesheet order, and Card's dark:border-cuban-dark-border comes later.
+        // Not selected, the dark surface and border are Card's own (TG-101).
         className={`items-center ${
           selected
             ? '!border-primary-500 bg-primary-50 dark:bg-primary-500/15'
-            : 'border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-800'
+            : 'border-neutral-200 bg-white'
         }`}
       >
         <Image
@@ -70,15 +74,15 @@ export function ServiceTypeCard({
         </Text>
 
         {priceHint && (
-          <Text variant="caption" color="secondary" className="text-center mt-0.5 opacity-70">
+          <Text variant="caption" color="secondary" className="text-center mt-0.5 opacity-70 dark:opacity-100">
             {priceHint}
           </Text>
         )}
 
         {maxPassengers != null && !compact && (
           <View className="flex-row items-center mt-1 gap-0.5">
-            <Ionicons name="person-outline" size={10} color="#9ca3af" />
-            <Text variant="caption" color="secondary" className="opacity-60">
+            <Ionicons name="person-outline" size={10} color={colorScheme === 'dark' ? '#9ca3af' : colors.text.tertiary} />
+            <Text variant="caption" color="secondary" className="opacity-60 dark:opacity-100">
               {maxPassengers}
             </Text>
           </View>

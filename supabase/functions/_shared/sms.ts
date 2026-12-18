@@ -323,7 +323,11 @@ export async function sendSms(
   message: SmsMessage,
   opts: SmsChainOptions & { chain?: SmsProvider[]; sendTimeoutMs?: number } = {},
 ): Promise<SmsSendResult> {
-  const chain = opts.chain ?? (await smsChainFor(message.phone, opts));
+  const guestAcceptance = message.eventType === 'guest_ride_accepted';
+  const routed = opts.chain ?? (await smsChainFor(message.phone, opts));
+  // An ambiguous answer can still deliver. For guest rides the database claim
+  // is spent before this call and there is never a second provider attempt.
+  const chain = guestAcceptance ? routed.filter((provider) => provider.configured()).slice(0, 1) : routed;
   const attempts: SmsAttempt[] = [];
   if (chain.length === 0) {
     console.error('[sms] no SMS provider for this number');
@@ -352,7 +356,10 @@ export async function sendSms(
       }, timeoutMs);
     });
     try {
-      last = await Promise.race([provider.send(message, opts.db, controller.signal, onAccepted), late]);
+      last = await Promise.race([
+        provider.send(message, guestAcceptance ? undefined : opts.db, controller.signal, onAccepted),
+        late,
+      ]);
     } catch (e) {
       last = accepted ?? { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
     } finally {

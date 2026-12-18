@@ -241,7 +241,7 @@ export default function RideLostItemPage() {
         <Link
           href={backHref}
           style={{
-            display: 'inline-block', padding: '0.875rem 2.5rem', background: 'var(--primary)', color: '#fff',
+            display: 'inline-block', padding: '0.875rem 2.5rem', background: 'var(--primary)', color: 'var(--on-primary)',
             borderRadius: '0.75rem', textDecoration: 'none', fontWeight: 600, fontSize: '0.95rem',
           }}
         >
@@ -273,7 +273,7 @@ export default function RideLostItemPage() {
             }}
           >
             <span style={{ fontSize: '1.4rem' }} aria-hidden="true">{c.emoji}</span>
-            <span style={{ fontSize: '0.7rem', fontWeight: category === c.key ? 600 : 400, color: category === c.key ? 'var(--primary)' : 'var(--text-secondary)', textAlign: 'center' }}>
+            <span style={{ fontSize: '0.7rem', fontWeight: category === c.key ? 600 : 400, color: category === c.key ? 'var(--primary-text)' : 'var(--text-secondary)', textAlign: 'center' }}>
               {t(c.labelKey, { defaultValue: c.defaultLabel })}
             </span>
           </button>
@@ -311,7 +311,7 @@ export default function RideLostItemPage() {
         disabled={!category || !description.trim() || submitting}
         style={{
           display: 'block', width: '100%', padding: '0.875rem',
-          background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: '0.75rem',
+          background: 'var(--primary)', color: 'var(--on-primary)', border: 'none', borderRadius: '0.75rem',
           fontSize: '0.95rem', fontWeight: 600,
           cursor: submitting ? 'not-allowed' : 'pointer',
           opacity: !category || !description.trim() || submitting ? 0.6 : 1,

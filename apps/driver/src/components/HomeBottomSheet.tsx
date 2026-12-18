@@ -25,6 +25,7 @@ import {
   View,
   Pressable,
   Animated,
+  Image,
   StyleSheet,
   Text as RNText,
   useColorScheme,
@@ -33,12 +34,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { triggerHaptic } from '@tricigo/utils';
+import { formatCUP, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
 import { DeliveryModeSwitch } from '@/components/DeliveryModeSwitch';
 import type { DeliveryMode } from '@/hooks/useDeliveryMode';
+import type { VehicleType } from '@tricigo/types';
+import { workVehicle } from '@/utils/offerVehicle';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -113,6 +116,10 @@ export interface HomeBottomSheetProps {
   deliveryMode?: DeliveryMode | null;
   deliveryModeSaving?: boolean;
   onSetDeliveriesOnly?: (on: boolean) => void;
+  // ── The vehicle he works with (00745) ──
+  /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
+  workVehicleLabel?: string | null;
+  workVehicleType?: VehicleType;
 
   // ── Callbacks ──
   onToggleOnline: () => void;
@@ -134,6 +141,8 @@ export interface HomeBottomSheetProps {
   onResendEmailLink?: () => void;
   /** "Ahora no": hide the e-mail banner for a while (persisted by the parent). */
   onDismissEmailNotice?: () => void;
+  /** Open "Mis vehículos" to choose another vehicle (offered only while offline). */
+  onChangeVehicle?: () => void;
 
   // ── Animations ──
   ctaScaleAnim: Animated.Value;
@@ -277,6 +286,9 @@ function SheetContent({
   whatsappGroupUrl,
   emailNotice,
   systemDropTime,
+  workVehicleLabel,
+  workVehicleType,
+  onChangeVehicle,
   offerPauseTime,
   deliveryMode,
   deliveryModeSaving,
@@ -342,7 +354,26 @@ function SheetContent({
   // ── Banners ──────────────────────────────────────────────────
   const banners = (
     <>
-      {/* First on purpose: with notifications off, no ride offer can reach
+      {/* First: while offline this is the reason "Conectarme", right above, is off. */}
+      {isIneligible && (
+        <Banner
+          variant="danger"
+          icon="warning-outline"
+          message={t('home.ineligible_banner')}
+          // The message tells the driver to recharge; until now it gave them
+          // no way to get there, on the one screen where they are blocked
+          // from working. The eligibility check refetches on focus, so
+          // returning from the Wallet clears the banner on its own.
+          //
+          // `home.ineligible_recharge` already existed — written and
+          // translated into es/en/pt, and referenced by nothing. The label
+          // for this button was authored; the button was never built.
+          actionLabel={t('home.ineligible_recharge')}
+          onActionPress={() => router.push('/(tabs)/wallet')}
+          palette={palette}
+        />
+      )}
+      {/* Next on purpose: with notifications off, no ride offer can reach
           this driver at all, so every other banner is secondary. Shown while
           offline too — it is the thing to fix BEFORE starting a shift. */}
       {notificationsBlocked && (
@@ -387,7 +418,7 @@ function SheetContent({
       )}
       {/* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
-          "Conectarme" button right below is the way back, so no action here. */}
+          "Conectarme" button at the top is the way back, so no action here. */}
       {!isOnline && !!systemDropTime && (
         <Banner
           variant="warning"
@@ -417,24 +448,6 @@ function SheetContent({
           subtitle={t('home.offer_pause_subtitle', {
             defaultValue: 'Cancelaste un viaje. Puedes seguir conectado, pero no te llegarán viajes hasta esa hora.',
           })}
-          palette={palette}
-        />
-      )}
-      {isIneligible && (
-        <Banner
-          variant="danger"
-          icon="warning-outline"
-          message={t('home.ineligible_banner')}
-          // The message tells the driver to recharge; until now it gave them
-          // no way to get there, on the one screen where they are blocked
-          // from working. The eligibility check refetches on focus, so
-          // returning from the Wallet clears the banner on its own.
-          //
-          // `home.ineligible_recharge` already existed — written and
-          // translated into es/en/pt, and referenced by nothing. The label
-          // for this button was authored; the button was never built.
-          actionLabel={t('home.ineligible_recharge')}
-          onActionPress={() => router.push('/(tabs)/wallet')}
           palette={palette}
         />
       )}
@@ -584,11 +597,10 @@ function SheetContent({
           {greetingFull}
         </RNText>
 
-        {banners}
-
-        {deliverySwitch}
-
-        {/* Primary CTA — Cuban gradient + glow */}
+        {/* Primary CTA — Cuban gradient + glow. Above the banners, never under them: the sheet
+            opens at 45 % and three notices (notifications off, "Te desconectamos a las…", the
+            WhatsApp group) pushed it out of sight (TG-96). However many notices there are, the
+            button stays where the sheet opens, and the notices follow it. */}
         <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
           <Pressable
             onPressIn={onCtaPressIn}
@@ -634,6 +646,14 @@ function SheetContent({
           </Pressable>
         </Animated.View>
 
+        {!!workVehicleLabel && (
+          <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
+        )}
+
+        {deliverySwitch}
+
+        <View style={{ marginTop: 16 }}>{banners}</View>
+
         {/* Yesterday recap */}
         {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
           <RNText
@@ -646,9 +666,9 @@ function SheetContent({
             }}
           >
             {t('home.yesterday_recap', {
-              amount: yesterdayEarnings.amount.toLocaleString(),
+              amount: formatCUP(yesterdayEarnings.amount),
               trips: yesterdayEarnings.trips,
-              defaultValue: 'Ayer ganaste ${{amount}} · {{trips}} viajes',
+              defaultValue: 'Ayer ganaste {{amount}} · {{trips}} viajes',
             })}
           </RNText>
         )}
@@ -676,6 +696,8 @@ function SheetContent({
         }
         palette={palette}
       />
+      {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
+      {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
 
       {deliverySwitch}
 
@@ -724,7 +746,7 @@ function SheetContent({
             numberOfLines={1}
             adjustsFontSizeToFit
           >
-            ${todayEarnings.amount.toLocaleString()}
+            {formatCUP(todayEarnings.amount)}
           </RNText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 8, gap: 6 }}>
             {cmp.symbol && cmp.delta !== null && (
@@ -962,6 +984,55 @@ function SheetContent({
 }
 
 // ─── Subcomponents ─────────────────────────────────────────────────────────────
+
+/** 00745: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
+function WorkVehicleLine({
+  label,
+  type,
+  onChange,
+  t,
+  palette,
+}: {
+  label: string;
+  type?: VehicleType;
+  onChange?: () => void;
+  t: SheetContentProps['t'];
+  palette: Palette;
+}) {
+  const vehicle = workVehicle(type);
+  return (
+    <View
+      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 12, marginBottom: 4 }}
+    >
+      {vehicle ? (
+        <Image
+          source={vehicle.image}
+          accessibilityLabel={t(vehicle.labelKey)}
+          style={{ width: 32, height: 24 }}
+          resizeMode="contain"
+        />
+      ) : null}
+      <RNText
+        numberOfLines={1}
+        style={{ flexShrink: 1, fontSize: 13, color: palette.ink.secondary, marginLeft: 6 }}
+      >
+        {t('home.working_with', { defaultValue: 'Trabajas con: {{vehicle}}', vehicle: label })}
+      </RNText>
+      {onChange ? (
+        <Pressable
+          onPress={() => { triggerHaptic('light'); onChange(); }}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.change_vehicle_a11y', { defaultValue: 'Cambiar el vehículo con el que trabajas' })}
+        >
+          <RNText style={{ fontSize: 13, fontWeight: '700', color: colors.brand.orange, marginLeft: 10 }}>
+            {t('home.change_vehicle', { defaultValue: 'Cambiar' })}
+          </RNText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
 interface BannerProps {
   variant: 'danger' | 'warning' | 'info';

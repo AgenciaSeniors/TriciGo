@@ -1,5 +1,14 @@
-import type { DriverStatus, VehicleType } from '@tricigo/types';
+import type { DocumentType, DriverStatus, VehicleType } from '@tricigo/types';
 import { requiredDocumentTypes, vehicleNeedsPlate } from '@tricigo/utils';
+
+export const DOC_LABELS: Record<DocumentType, string> = {
+  national_id: 'onboarding.national_id',
+  drivers_license: 'onboarding.drivers_license',
+  vehicle_registration: 'onboarding.vehicle_registration',
+  selfie: 'onboarding.selfie',
+  vehicle_photo: 'onboarding.vehicle_photo',
+  operating_license: 'onboarding.operating_license',
+};
 
 export type OnboardingStepRoute =
   | '/onboarding/personal-info'

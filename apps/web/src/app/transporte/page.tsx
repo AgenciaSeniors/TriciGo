@@ -94,7 +94,7 @@ export default function TransporteHubPage() {
       </h2>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6 }}>
         ¿Llegas a La Habana? Mira cómo llegar desde el{' '}
-        <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)', fontWeight: 600 }}>
+        <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
           aeropuerto José Martí al Vedado, La Habana Vieja, Miramar o las Playas del Este
         </Link>{' '}
         con el precio claro antes de subir.

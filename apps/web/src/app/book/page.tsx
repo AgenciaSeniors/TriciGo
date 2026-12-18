@@ -1,5 +1,7 @@
 'use client';
 
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { GuestRideForm } from '@/components/GuestRideForm';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -8,9 +10,9 @@ import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
+import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
@@ -143,6 +145,8 @@ export default function BookPage() {
   const [dropoffNotes, setDropoffNotes] = useState('');
   const [selectionStep, setSelectionStep] = useState<SelectionStep>('pickup');
   const [mapCenter, setMapCenter] = useState({ latitude: 23.1136, longitude: -82.3666 });
+  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const handleMapUnavailable = useCallback(() => setMapUnavailable(true), []);
 
   /* ─── Ride state ─── */
   const [serviceType, setServiceType] = useState<ServiceTypeSlug>('triciclo_basico');
@@ -481,7 +485,7 @@ export default function BookPage() {
 
   /* ─── Reverse geocode map center for center pin ─── */
   useEffect(() => {
-    if (selectionStep === 'done') {
+    if (selectionStep === 'done' || mapUnavailable) {
       setCenterAddress(null);
       return;
     }
@@ -503,7 +507,7 @@ export default function BookPage() {
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [mapCenter.latitude, mapCenter.longitude, selectionStep]);
+  }, [mapCenter.latitude, mapCenter.longitude, selectionStep, mapUnavailable]);
 
   /* ─── Geolocation ─── */
   const {
@@ -628,7 +632,9 @@ export default function BookPage() {
       .then((result) => {
         if (!current || !result) return;
         setRouteCoords(result.coordinates);
-        setRouteInfo({ distance_m: result.distance_m, duration_s: result.duration_s });
+        // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
+        const shown = plausibleRoute(result, [pickup, ...waypoints, dropoff]);
+        setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
       })
       .catch(() => { /* the map draws straight lines */ })
       .finally(() => { if (current) setRouteLoading(false); });
@@ -897,7 +903,25 @@ export default function BookPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
 
+  const guestRidesEnabled = useGuestRidesEnabled();
+  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const showGuestRideForm = guestRidesEnabled && allowsGuestRide({
+    cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
+    scheduled: isScheduled,
+    shared: serviceType === 'triciclo_basico' && shareRide,
+    corporate: !!selectedCorporateId,
+    paymentMethod,
+  });
+  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm, user?.id]);
+  useEffect(() => setGuest(null), [user?.id]);
+
   async function handleRequest() {
+    const contact = showGuestRideForm ? guest : null;
+    const problem = contact && guestRideContactError(contact);
+    if (problem) {
+      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+      return;
+    }
     if (!pickup || !dropoff || !selectedEstimate) return;
 
     // Double-submit guard — sync refs (state updates are async). Mirrors client useRide.
@@ -1056,6 +1080,7 @@ export default function BookPage() {
       }
 
       const ride = await rideService.createRide({
+        ...guestRideFields(contact),
         service_type: activeSlug,
         ride_mode: isDelivery ? 'cargo' : 'passenger',
         payment_method: paymentMethod,
@@ -1128,7 +1153,7 @@ export default function BookPage() {
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
           },
         }),
-      });
+      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
 
       // Like the app (useRide.ts): counted once the ride is booked, its delivery
       // details included, and a delivery as 'mensajeria', not its vehicle.
@@ -1147,7 +1172,13 @@ export default function BookPage() {
       const msg = err instanceof Error ? err.message : String(err);
 
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'DELIVERY_DETAILS_INVALID') {
+      if (code === 'GUEST_RIDES_DISABLED') {
+        setError(t('guest_ride.unavailable'));
+      } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
+        const occupied = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
+        if (occupied) router.push('/track/' + occupied.id);
+        else setError(t('guest_ride.slot_busy'));
+      } else if (code === 'DELIVERY_DETAILS_INVALID') {
         // The package details were refused (TG-117): nothing was created, and
         // the rider reads what to fix in the page's language.
         setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
@@ -1217,7 +1248,7 @@ export default function BookPage() {
         <Link
           href="/"
           aria-label={t('rides.back_home', { defaultValue: 'Volver al inicio' })}
-          style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}
+          style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}
         >
           {t('book.back')}
         </Link>
@@ -1292,7 +1323,7 @@ export default function BookPage() {
                   transition: 'all 0.15s',
                   zIndex: 1,
                 }}
-                onMouseOver={(e) => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.color = '#fff'; e.currentTarget.style.borderColor = 'var(--primary)'; }}
+                onMouseOver={(e) => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.color = 'var(--on-primary)'; e.currentTarget.style.borderColor = 'var(--primary)'; }}
                 onMouseOut={(e) => { e.currentTarget.style.background = 'var(--card-bg)'; e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
               >
                 ↕
@@ -1350,11 +1381,12 @@ export default function BookPage() {
           centerAddress={centerAddress}
           centerAddressLoading={centerAddressLoading}
           onConfirmLocation={handleConfirmLocation}
+          onMapUnavailable={handleMapUnavailable}
           flyToTarget={flyToTarget}
         />
 
         {/* ═══ Reset button ═══ */}
-          <button
+          {!mapUnavailable && <button
             type="button"
             onClick={handleResetMap}
             disabled={!pickup && !dropoff}
@@ -1373,7 +1405,7 @@ export default function BookPage() {
             }}
           >
             {t('book.map_reset')}
-          </button>
+          </button>}
 
         </div>
 
@@ -1582,7 +1614,7 @@ export default function BookPage() {
                   background: 'var(--bg-accent, rgba(255,77,0,0.05))',
                   border: '1px solid var(--primary)',
                   fontSize: '0.8rem',
-                  color: 'var(--primary)',
+                  color: 'var(--primary-text)',
                   fontWeight: 600,
                   textAlign: 'center',
                 }}
@@ -1669,7 +1701,7 @@ export default function BookPage() {
                               <span
                                 role="button"
                                 onClick={(e) => { e.stopPropagation(); void (motoCard.waitlist === 'join' ? onNotifyMotoDeportiva() : setMotoWaitlist(false)); }}
-                                style={{ display: 'inline-block', marginTop: 4, fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)', cursor: 'pointer' }}
+                                style={{ display: 'inline-block', marginTop: 4, fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary-text)', cursor: 'pointer' }}
                               >
                                 {motoCard.waitlist === 'join'
                                   ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
@@ -1681,7 +1713,7 @@ export default function BookPage() {
                           <div style={{ width: 60, height: 14, borderRadius: 4, background: 'var(--border-light)', animation: 'pulse 1.5s ease-in-out infinite' }} />
                         ) : est ? (
                           <>
-                            <div style={{ fontWeight: 700, fontSize: '1rem', color: isSelected ? 'var(--primary)' : 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.25rem' }}>
+                            <div style={{ fontWeight: 700, fontSize: '1rem', color: isSelected ? 'var(--primary-text)' : 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.25rem' }}>
                               {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 32, height: 32 }} />}
                               {formatPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
                             </div>
@@ -1792,7 +1824,7 @@ export default function BookPage() {
                           padding: '0.4rem 0.7rem', borderRadius: '2rem', fontSize: '0.75rem', fontWeight: 600,
                           border: deliveryDetails.package_category === c.value ? '2px solid var(--primary)' : '1px solid var(--border)',
                           background: deliveryDetails.package_category === c.value ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                          color: deliveryDetails.package_category === c.value ? 'var(--primary)' : 'var(--text-secondary)',
+                          color: deliveryDetails.package_category === c.value ? 'var(--primary-text)' : 'var(--text-secondary)',
                           cursor: 'pointer', transition: 'all 0.15s',
                         }}
                       >{c.icon} {c.label}</button>
@@ -1920,7 +1952,7 @@ export default function BookPage() {
                 <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                   {t('book.estimated_fare')}
                 </span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-text)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                   {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 36, height: 36 }} />}
                   {/* The price of the Solicitar button: discounts already off. */}
                   {formatPrice(displayFareCup, displayFareTrc)}
@@ -1953,13 +1985,13 @@ export default function BookPage() {
               >
                 <span>{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</span>
                 <span>{t('book.trip_duration', { min: Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60) })}</span>
-                {(selectedEstimate.exchange_rate_usd_cup ?? 0) > 0 && (
+                {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) && (
                   <span>~{formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)} USD</span>
                 )}
                 {(selectedEstimate.surge_multiplier ?? 0) > 1 && (
                   <span
                     style={{
-                      color: 'white',
+                      color: 'var(--on-primary)',
                       background: 'var(--primary)',
                       fontWeight: 700,
                       padding: '0.125rem 0.5rem',
@@ -2011,7 +2043,7 @@ export default function BookPage() {
                         >
                           <span style={{ display: 'block' }}>{acc.name}</span>
                           {remaining !== null && (
-                            <span style={{ display: 'block', fontSize: '0.65rem', color: isSelected ? 'var(--primary)' : 'var(--text-tertiary)', marginTop: 2 }}>
+                            <span style={{ display: 'block', fontSize: '0.65rem', color: isSelected ? 'var(--primary-text)' : 'var(--text-tertiary)', marginTop: 2 }}>
                               {formatTRC(remaining)} {t('book.remaining', { defaultValue: 'disp.' })}
                             </span>
                           )}
@@ -2021,7 +2053,7 @@ export default function BookPage() {
                   </div>
                   {selectedCorporateId && (
                     <div style={{ marginTop: '0.5rem', background: 'var(--primary-alpha-10)', borderRadius: '0.5rem', padding: '0.5rem 0.75rem' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 500 }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--primary-text)', fontWeight: 500 }}>
                         {t('book.riding_as_corporate', {
                           defaultValue: 'Viaje a cargo de {{company}}',
                           company: corporateAccounts.find((a) => a.id === selectedCorporateId)?.name ?? '',
@@ -2213,7 +2245,7 @@ export default function BookPage() {
                     borderRadius: '0.5rem',
                     border: 'none',
                     background: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'var(--border)' : 'var(--primary)',
-                    color: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'var(--text-tertiary)' : 'white',
+                    color: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'var(--text-tertiary)' : 'var(--on-primary)',
                     fontSize: '0.8rem',
                     fontWeight: 600,
                     cursor: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'not-allowed' : 'pointer',
@@ -2314,7 +2346,7 @@ export default function BookPage() {
                 {ridePreferencesEnabled && (() => {
                   const hasActive = Object.values(ridePrefs).some(Boolean);
                   const pillStyle = {
-                    fontSize: '0.68rem', fontWeight: 600 as const, color: 'var(--primary)',
+                    fontSize: '0.68rem', fontWeight: 600 as const, color: 'var(--primary-text)',
                     background: 'rgba(255,77,0,0.12)', padding: '0.15rem 0.5rem', borderRadius: '999px',
                   };
                   return (
@@ -2404,6 +2436,10 @@ export default function BookPage() {
             </div>
           )}
 
+          {showGuestRideForm && (
+            <GuestRideForm value={guest} onChange={setGuest} disabled={isRequesting} />
+          )}
+
           {/* A phone shows the bar fixed at the bottom instead (I24). */}
           <div className="booking-cta-inline">
           {requestNotices}
@@ -2419,7 +2455,7 @@ export default function BookPage() {
                 borderRadius: '0.75rem',
                 border: 'none',
                 background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
-                color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'white',
+                color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'var(--on-primary)',
                 fontSize: '1rem',
                 fontWeight: 700,
                 cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',
@@ -2481,7 +2517,7 @@ export default function BookPage() {
               borderRadius: '0.75rem',
               border: 'none',
               background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
-              color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'white',
+              color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'var(--on-primary)',
               fontSize: '1rem',
               fontWeight: 700,
               cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',

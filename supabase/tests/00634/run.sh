@@ -17,11 +17,18 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr634
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001     # customer of every ride
 RIDER2=a0000000-0000-4000-8000-000000000002    # another customer
@@ -52,22 +59,22 @@ STATE="SELECT status || '|' || coalesce(final_fare_cup::text, '-') FROM public.r
 UPD(){ echo "UPDATE public.rides SET $1 WHERE id = '$RIDE' RETURNING status;"; }
 V2(){ echo "SELECT public.update_ride_status_v2('$RIDE', '$1', ${2:-NULL}, ${3:-NULL}, false, false)->>'success';"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name) VALUES
     ('$RIDER', 'customer', 'Rider'), ('$RIDER2', 'customer', 'Rider Two'),
     ('$DIEGO', 'driver', 'Diego'), ('$OTTO', 'driver', 'Otto'), ('$EVA', 'admin', 'Eva');
-  INSERT INTO public.driver_profiles (id, user_id) VALUES ('$DP_DIEGO', '$DIEGO'), ('$DP_OTTO', '$OTTO');" >/dev/null 2>&1; }
+  INSERT INTO public.driver_profiles (id, user_id) VALUES ('$DP_DIEGO', '$DIEGO'), ('$DP_OTTO', '$OTTO');" >/dev/null 2>&1 || { check_psql_status "$?" "query setup" || exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 bodies(){ echo "SELECT string_agg(proname || '=' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc
                 WHERE proname IN ('update_ride_status_v2', 'tg_rides_client_write_guard')"; }
 OLD_MD5="update_ride_status_v2=0127dfedde6c8f7bbb8185a6086a6ae5"
 NEW_MD5="tg_rides_client_write_guard=dadf42ea83ba7ee425208128543162b0,update_ride_status_v2=182eeb5721e458b9976c12d7318f09ac"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 if [ "$MIG" = "none" ]; then
   val "S0 the scaffold carries prod's update_ride_status_v2" "$(bodies)" "$OLD_MD5"
 fi
@@ -160,27 +167,29 @@ if [ "$MIG" != "none" ]; then
   NEG=pr634n
   fresh $NEG
   run $NEG "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.update_ride_status_v2(uuid,text,double precision,double precision,boolean,boolean)'::regprocedure),
-            E'END;\n', E'END; -- local edit\n'); END \$x\$;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "unexpected body of update_ride_status_v2" \
+            E'END;\n', E'END; -- local edit\n'); END \$x\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "unexpected body of update_ride_status_v2" \
     && ok "N1 a body it does not know is not replaced" || ko "N1" "got [$r]"
   fresh $NEG
   run $NEG "SET ROLE tricigo_owner; CREATE TRIGGER rides_a_first BEFORE UPDATE ON public.rides
-            FOR EACH ROW EXECUTE FUNCTION public.scaffold_touch_coords();" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "must fire first" \
+            FOR EACH ROW EXECUTE FUNCTION public.scaffold_touch_coords();" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "must fire first" \
     && ok "N2 a BEFORE UPDATE trigger that fires before the guard aborts it" || ko "N2" "got [$r]"
   fresh $NEG
   run $NEG "CREATE ROLE pr634_exec NOLOGIN; GRANT pr634_exec TO anon; SET ROLE tricigo_owner;
-            GRANT EXECUTE ON FUNCTION public.update_ride_status_v2(uuid,text,double precision,double precision,boolean,boolean) TO pr634_exec;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "anon can still execute" \
+            GRANT EXECUTE ON FUNCTION public.update_ride_status_v2(uuid,text,double precision,double precision,boolean,boolean) TO pr634_exec;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "anon can still execute" \
     && ok "N3 anon reaching it through another role aborts it" || ko "N3" "got [$r]"
-  run postgres "DROP DATABASE IF EXISTS $NEG" >/dev/null; run postgres "DROP ROLE IF EXISTS pr634_exec" >/dev/null
+  run postgres "DROP DATABASE IF EXISTS $NEG" >/dev/null || { check_psql_status "$?" "query" || exit 2; }; run postgres "DROP ROLE IF EXISTS pr634_exec" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
   fresh $NEG
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  if [ "$r" = applied ] && [ "$(run $NEG "$(bodies)")" = "$NEW_MD5" ] \
-     && [ "$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0")" = "0" ]; then
+  r=$(apply_err $NEG "$CRLF") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; rm -f "$CRLF"
+  checked_bodies=$(run $NEG "$(bodies)") || exit 2
+  checked_crs=""; if [ "$r" = applied ]; then checked_crs=$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0") || exit 2; fi
+  if [ "$r" = applied ] && [ "$checked_bodies" = "$NEW_MD5" ] \
+     && [ "$checked_crs" = "0" ]; then
     ok "N4 pasted with CRLF line ends, the bodies still match git"
-  else ko "N4" "apply [$r], bodies [$(run $NEG "$(bodies)")]"; fi
+  else ko "N4" "apply [$r], bodies [$checked_bodies]"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEG" >/dev/null 2>&1
 fi
 

@@ -22,7 +22,7 @@ export interface DriverProfile {
   auto_offline_at?: string | null;
   is_on_break: boolean;
   /**
-   * "Solo mensajería" (00748): the driver only gets deliveries. Written by
+   * "Solo mensajería" (00781): the driver only gets deliveries. Written by
    * set_my_cargo_only, never directly. Optional: absent until the migration runs.
    */
   cargo_only?: boolean;
@@ -134,6 +134,8 @@ export interface DriverDocument {
   face_match_score: number | null;
   liveness_passed: boolean | null;
   mime_type?: string;
+  /** 00745: the vehicle of a registration, a vehicle photo or an operating license. */
+  vehicle_id?: string | null;
 }
 
 /**

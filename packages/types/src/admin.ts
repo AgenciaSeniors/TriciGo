@@ -2,6 +2,7 @@
 // TriciGo — Admin & Audit Types
 // ============================================================
 
+import type { PanelPerson } from './user';
 import type { DriverProfile } from './driver';
 import type { VehicleType, RideStatus, DriverStatus } from './enums';
 
@@ -38,13 +39,14 @@ export interface OnlineFleetDriver {
       the live map falls back to a plain dot marker in that case. */
   vehicle_type?: VehicleType | null;
   vehicle_plate?: string | null;
-  /** "Solo mensajería" (00748), also enriched. Undefined when it could not be read. */
+  /** "Solo mensajería" (00781), also enriched. Undefined when it could not be read. */
   cargo_only?: boolean;
 }
 
 export interface AdminAction {
   id: string;
   admin_id: string;
+  actor?: PanelPerson | null;
   action: string;
   target_type: string;
   target_id: string;

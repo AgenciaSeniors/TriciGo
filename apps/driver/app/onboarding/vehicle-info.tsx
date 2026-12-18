@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -19,9 +20,11 @@ import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
-import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
+import { Switch } from '@tricigo/ui/Switch';
 import { driverService } from '@tricigo/api';
-import { BICYCLE_MAX_WEIGHT_KG, isValidPlateNumber, isValidVehicleYear, sanitizeText, vehicleNeedsPlate, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
+import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import { useBicycleSupported } from '@/hooks/useBicycleSupported';
@@ -103,6 +106,7 @@ const VEHICLE_CONFIGS = [
 ];
 
 export default function VehicleInfoScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const STEPS = useSteps();
   const { isPhone } = useResponsive();
@@ -137,7 +141,7 @@ export default function VehicleInfoScreen() {
       }
     })(),
   );
-  // TG-4: the bicycle only once the server takes it (00748). A draft that chose it before goes back
+  // TG-4: the bicycle only once the server takes it (00781). A draft that chose it before goes back
   // to choosing, so the driver does not upload documents for a vehicle the server refuses.
   const bicycleSupported = useBicycleSupported();
   const vehicleChoices = VEHICLE_CONFIGS.filter((c) => c.vehicleType !== 'bicicleta' || bicycleSupported === true);
@@ -154,8 +158,10 @@ export default function VehicleInfoScreen() {
   const [model, setModel] = useState(vehicle.model);
   const [year, setYear] = useState(vehicle.year);
   const [color, setColor] = useState(vehicle.color);
-  const [plateNumber, setPlateNumber] = useState(vehicle.plate_number);
-  const [capacity, setCapacity] = useState(vehicle.capacity);
+  // 00745: "Sin chapa" comes back as an empty field with the box ticked.
+  const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
+  const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
+  const [capacity, setCapacity] = useState(vehicleType === 'moto' ? '1' : vehicle.capacity);
   const isBicycle = vehicleType === 'bicicleta';
   const [cargoSwitch, setAcceptsCargo] = useState(vehicle.accepts_cargo);
   // A bicycle always takes deliveries: there is no switch for it.
@@ -168,6 +174,23 @@ export default function VehicleInfoScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
 
+  const missingFields = [
+    !selectedSlug && t('onboarding.vehicle_type'),
+    // TG-4: a bicycle has no make, model, year, plate or seats to ask for.
+    !isBicycle && !sanitizeText(make) && t('onboarding.vehicle_make'),
+    !isBicycle && !sanitizeText(model) && t('onboarding.vehicle_model'),
+    !isBicycle && !year.trim() && t('onboarding.vehicle_year'),
+    !sanitizeText(color) && t('onboarding.vehicle_color'),
+    // "Sin chapa" (00745) leaves the field empty on purpose: only a plate the vehicle must have is missing.
+    !isBicycle && (hasPlate || !canHaveNoPlate(vehicleType)) && !plateNumber.trim() && t('onboarding.plate_number'),
+    !isBicycle && !capacity.trim() && t('onboarding.max_passengers'),
+    acceptsCargo && !maxCargoWeight.trim() && t('onboarding.max_cargo_weight'),
+    acceptsCargo && !acceptedCategories.length && t('onboarding.cargo_categories'),
+  ].filter(Boolean);
+  const nextDisabledReason = missingFields.length
+    ? t('onboarding.vehicle_missing_fields', { fields: missingFields.join(', ') })
+    : '';
+
   const handleTypeSelect = (config: typeof VEHICLE_CONFIGS[number]) => {
     setSelectedSlug(config.serviceSlug);
     if (config.vehicleType === 'bicicleta') return;
@@ -178,6 +201,8 @@ export default function VehicleInfoScreen() {
     if (config.vehicleType === 'moto') {
       setCapacity('1');
     }
+    // An auto needs a plate: only a moto or a triciclo can go without one.
+    if (!canHaveNoPlate(config.vehicleType)) setHasPlate(true);
   };
 
   const validate = (): Record<string, string> => {
@@ -188,7 +213,8 @@ export default function VehicleInfoScreen() {
     if (!isBicycle && !sanitizeText(model)) e.model = t('onboarding.error_model_required');
     if (!isBicycle && !isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid');
     if (!sanitizeText(color)) e.color = t('onboarding.error_color_required');
-    if (vehicleNeedsPlate(vehicleType) && !isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid');
+    // A bicycle has no plate (TG-4): it is always "Sin chapa".
+    if (!isBicycle && !isPlateAcceptable(plateNumber, hasPlate, vehicleType)) e.plate = plateErrorText(vehicleType, t);
     const c = parseInt(capacity, 10);
     const maxCap = selectedConfig?.maxCapacity || 4;
     if (!isBicycle && (!c || c < 1 || c > maxCap)) e.capacity = t('onboarding.error_capacity_invalid', { max: maxCap });
@@ -228,7 +254,7 @@ export default function VehicleInfoScreen() {
       model: sanitizeText(model),
       year: isBicycle ? '' : year,
       color: sanitizeText(color),
-      plate_number: isBicycle ? '' : plateNumber.toUpperCase(),
+      ...platePayload(plateNumber, isBicycle ? false : hasPlate, vehicleType),
       capacity: isBicycle ? '' : capacity,
       accepts_cargo: acceptsCargo,
       max_cargo_weight_kg: acceptsCargo ? maxCargoWeight : '',
@@ -243,14 +269,18 @@ export default function VehicleInfoScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
+      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
+          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
+          measures from its parent and misses the stack header, which left fields under the keyboard. */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
         className="flex-1"
       >
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
+          automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -412,7 +442,16 @@ export default function VehicleInfoScreen() {
                     {!isBicycle && (
                     <>
                     <View ref={fieldRef('plate')} collapsable={false}>
-                      <Input ref={inputRef('plate')} label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
+                      <PlateField
+                        inputRef={inputRef('plate')}
+                        type={vehicleType}
+                        plate={plateNumber}
+                        hasPlate={hasPlate}
+                        onChangePlate={setPlateNumber}
+                        onChangeHasPlate={setHasPlate}
+                        error={errors.plate}
+                        variant="dark"
+                      />
                     </View>
 
                     {/* Capacity + Passengers */}
@@ -466,7 +505,7 @@ export default function VehicleInfoScreen() {
                         </View>
                       </View>
                       {!isBicycle && (
-                      <OnboardingSwitch
+                      <Switch
                         value={acceptsCargo}
                         onValueChange={setAcceptsCargo}
                         accessibilityLabel={t('onboarding.accepts_deliveries')}
@@ -549,13 +588,17 @@ export default function VehicleInfoScreen() {
 
             {/* ─── Next Button ─── */}
             <AnimatedCard delay={500} duration={400}>
-              <Button
-                title={t('common:next', { defaultValue: 'Siguiente' })}
-                size="lg"
-                fullWidth
-                onPress={handleNext}
-                className="mt-2 mb-8"
-              />
+              <View className="mt-2 mb-8">
+                <Button
+                  title={t('common:next', { defaultValue: 'Siguiente' })}
+                  size="lg"
+                  fullWidth
+                  onPress={handleNext}
+                  forceDark
+                  disabled={!!nextDisabledReason}
+                  disabledReason={nextDisabledReason}
+                />
+              </View>
             </AnimatedCard>
 
             {/* BUG-299: escape hatch — driver can switch accounts at any

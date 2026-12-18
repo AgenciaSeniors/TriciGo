@@ -18,9 +18,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001     # customer of ACTIVE, PRE, DONE, CARGO, CARGO_LIVE
 EMP=a0000000-0000-4000-8000-000000000002       # employee (and creator) of CORP
@@ -53,7 +60,8 @@ SCHED(){ echo "INSERT INTO public.rides (customer_id, service_type, pickup_locat
 RECUR(){ echo "INSERT INTO public.recurring_rides (customer_id, pickup_address, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, days_of_week, time_of_day, next_occurrence_at, last_triggered_at)
               SELECT '$1', 'A', 23.1357, -82.3666, 'B', 23.1418, -82.3816, ${3:-ARRAY[1,2,3,4,5,6,7]}, '08:00', now() + interval '1 minute', now() FROM generate_series(1, $2);"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          # Seeds skip the triggers: the rider holds several rides in flight on purpose.
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
@@ -81,7 +89,7 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
   INSERT INTO public.delivery_details (ride_id, recipient_phone, recipient_name) VALUES ('$CARGO_LIVE', '+5355551234', 'Ana');" >/dev/null 2>&1; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 
 if [ "$MIG" != "none" ]; then
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="
@@ -205,7 +213,7 @@ PY
   # N2: the patch refuses a live body it does not know.
   fresh pr655n >/dev/null
   $BIN/psql $CONN -d pr655n -qAt -c "SET ROLE tricigo_owner; CREATE OR REPLACE FUNCTION public.create_rides_for_recurring() RETURNS integer LANGUAGE plpgsql AS \$\$ BEGIN RETURN 0; END \$\$;" >/dev/null 2>&1
-  r=$($BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "create_rides_for_recurring is not the body read from prod"; then ok "N2 the patch refuses an unknown live body"; else ko "N2" "got [$r]"; fi
   # N3: the verification block refuses a missing trigger.
   python3 - "$MIG" "$TMP/n3.sql" <<'PY'
@@ -216,18 +224,18 @@ assert s.count(block) == 1
 open(sys.argv[2], 'w').write(s.replace(block, ''))
 PY
   fresh pr655n >/dev/null
-  r=$($BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n3.sql" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n3.sql" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "triggers missing or disabled: trg_reviews_client_guard"; then ok "N3 the verification block refuses a missing trigger"; else ko "N3" "got [$r]"; fi
   # N4: the verification block refuses a patched body that is not the rehearsed one.
   sed 's/the apps hide recurring rides unless this flag is on/the apps hide recurring rides unless that flag is on/' "$MIG" > "$TMP/n4.sql"
   if cmp -s "$MIG" "$TMP/n4.sql"; then ko "N4 mutation" "sed changed nothing"; else
     fresh pr655n >/dev/null
-    r=$($BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n4.sql" 2>&1 | tr -d '\r')
+    r=$($BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n4.sql" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$r" | grep -q "patched bodies differ from the rehearsal: create_rides_for_recurring"; then ok "N4 the verification block refuses an unrehearsed body"; else ko "N4" "got [$r]"; fi; fi
   # N5: a CRLF copy (SQL Editor pasted from Windows) applies, passes its own checks and behaves.
   sed 's/$/\r/' "$MIG" > "$TMP/n5.sql"
   fresh pr655n >/dev/null
-  if $BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n5.sql" >/dev/null 2>&1; then
+  if $BIN/psql $CONN -d pr655n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n5.sql" >/dev/null 2>&1; check_rc "$?" CRLF; then
     err "N5 a CRLF copy applies and still refuses the 1-TRC company ride" \
       "$(as $EMP "$(RIDE $EMP 3000 1 'payment_method, corporate_account_id' "'corporate', '$CORP'");")" "corporate_over_ride_cap" pr655n
   else ko "N5" "CRLF copy did not apply"; fi

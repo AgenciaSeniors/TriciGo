@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -16,7 +17,7 @@ import { Skeleton } from '@tricigo/ui/Skeleton';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { referralService, walletService } from '@tricigo/api';
-import { formatTriciCoinName, getErrorMessage, triggerHaptic } from '@tricigo/utils';
+import { cubaTimeZone, formatTriciCoinName, getErrorMessage, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -31,6 +32,7 @@ const STATUS_DISPLAY: Record<string, { bg: string; text: string; key: string }> 
 };
 
 export default function ReferralScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -148,6 +150,8 @@ export default function ReferralScreen() {
                 day: 'numeric',
                 month: 'short',
                 year: 'numeric',
+                // The Cuba day, not the phone's (TG-102).
+                timeZone: cubaTimeZone(item.created_at),
               })}
               {' · '}
               {t('profile.referral_bonus', { amount: formatTriciCoinName(item.bonus_amount) })}
@@ -165,11 +169,12 @@ export default function ReferralScreen() {
   if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />;
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
 
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={referrals}
           keyExtractor={(item) => item.id}
           renderItem={renderReferral}
@@ -233,6 +238,7 @@ export default function ReferralScreen() {
                     onPress={handleApplyCode}
                     loading={submitting}
                     disabled={!inputCode.trim() || submitting}
+                    disabledReason={inputCode.trim() ? '' : t('profile.referral_code_missing')}
                     className="mt-2"
                   />
                 </Card>

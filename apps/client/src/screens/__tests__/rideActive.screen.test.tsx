@@ -15,11 +15,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { asScreenText, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { rideService } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService } from '@tricigo/api';
+import { Alert, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { tr } from '@tricigo/screen-test/i18n';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { formatArrivalTime, haversineDistance, polylineLengthM, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { formatArrivalTime, haversineDistance, polylineLengthM, vehicleTripMinutes, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -112,16 +115,19 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
   useDriverToPickupRoute: () => null,
 }));
 
-// Mapbox Directions: minutes to whichever end the screen asked for, through the stops.
+// Mapbox supplies minutes here; dropoff distance is deliberately absent.
+// The progress tests below control the polyline and the driver's movement.
+// A fixed 4.6/9 km placeholder would now override their measured distances.
+// TG-87 covers Directions distance with a complete response in rideActiveStops.
 vi.mock('@/services/mapbox.service', () => ({
   getRouteETA: async (_origin: unknown, target: { lat: number; lng: number }, stops: unknown[] = []) => {
     const toPickup = Math.abs(target.lng - PICKUP.longitude) < 1e-9;
     if (stops.length > 0) {
       const minutes = await mapbox.viaStop();
-      return minutes === null ? null : { durationMinutes: minutes, distanceKm: 9 };
+      return minutes === null ? null : { durationMinutes: minutes };
     }
     if (toPickup) return { durationMinutes: mapbox.toPickupMin, distanceKm: 0.4 };
-    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin, distanceKm: 4.6 };
+    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin };
   },
 }));
 
@@ -246,6 +252,43 @@ async function startAt(status: string, position: GeoPoint | null) {
   return renderScreen(RideActiveView);
 }
 
+describe('rider SOS emergency failures (TG-103)', { timeout: 30_000 }, () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['report rejected', 'broadcast rejected', 'no contacts reached'] as const)(
+    '%s: shows an emergency toast and still dials 106',
+    async (failure) => {
+      vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(
+        () => backend.client.channel('sos-waypoints') as never,
+      );
+      const report = vi.spyOn(incidentService, 'createSOSReport').mockResolvedValue({} as never);
+      const broadcast = vi.spyOn(trustedContactService, 'broadcastEmergency').mockResolvedValue({ contacts_notified: 1 } as never);
+      const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
+      if (failure === 'report rejected') report.mockRejectedValue(new Error('Report unavailable'));
+      if (failure === 'broadcast rejected') broadcast.mockRejectedValue(new Error('Broadcast unavailable'));
+      if (failure === 'no contacts reached') broadcast.mockResolvedValue({ contacts_notified: 0 } as never);
+
+      await startAt('in_progress', point(1));
+      await press(getButton(tr('ride.sos_activate', { ns: 'rider' })));
+      const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2];
+      const confirm = buttons?.find((button) => button.style === 'destructive');
+      expect(confirm?.onPress).toBeTypeOf('function');
+      await act(async () => { confirm!.onPress!(); });
+      await flush();
+
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'emergency',
+        text1: failure === 'report rejected'
+          ? tr('errors.sos_report_failed', { ns: 'common' })
+          : tr('ride.sos_contacts_not_reached', { ns: 'rider' }),
+      }));
+      expect(openURL).toHaveBeenCalledWith('tel:106');
+    },
+  );
+});
+
 describe('driver arriving and arrived at the pickup', () => {
   it('shows the nearby banner with the moto and one minute figure', async () => {
     // Two minutes away: the banner comes up with the driver's vehicle.
@@ -368,18 +411,19 @@ describe('a stop added during the trip', () => {
     let answer!: (minutes: number) => void;
     mapbox.viaStop = () => new Promise((resolve) => { answer = resolve; });
     await startAt('in_progress', point(3));
-    await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Quedan ~10 min'), 3000);
 
     await setStops();
     // Asked, not answered yet: no figure is better than the one without the stop.
-    await waitFor(() => expect(screenText()).not.toContain('~10 min'), 3000);
+    // ("Quedan": the next-stop line can say "~10 min" for the stop itself.)
+    await waitFor(() => expect(screenText()).not.toContain('Quedan ~10 min'), 3000);
     await act(async () => { answer(25); });
-    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Quedan ~25 min'), 3000);
 
     // The driver leaves the stop: straight to the dropoff again.
     mapbox.toDropoffMin = 6;
     await setStops(new Date().toISOString());
-    await waitFor(() => expect(screenText()).toContain('~6 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Quedan ~6 min'), 3000);
   }, 20_000);
 
   it('when Mapbox does not answer, the other source counts the stop', async () => {
@@ -388,16 +432,16 @@ describe('a stop added during the trip', () => {
     await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
 
     await setStops();
-    // No service answers in this test: the guess through the stop, at 20 km/h.
-    const km = ((haversineDistance(point(3), STOP) + haversineDistance(STOP, DROPOFF)) * 1.3) / 1000;
-    await waitFor(() => expect(screenText()).toContain(`~${Math.round((km / 20) * 60)} min`), 8000);
+    // No service answers in this test: the guess through the stop, at the moto's speed (TG-107).
+    const m = (haversineDistance(point(3), STOP) + haversineDistance(STOP, DROPOFF)) * 1.3;
+    await waitFor(() => expect(screenText()).toContain(`Quedan ~${vehicleTripMinutes(m, 'moto_standard')} min`), 8000);
   }, 20_000);
 
-  /** What the other source says with no service: the straight line as a road, at 20 km/h. */
+  /** What the other source says with no service: the straight line as a road, at the moto's speed (TG-107). */
   const guess = (...points: GeoPoint[]) => {
     let m = 0;
     for (let i = 1; i < points.length; i++) m += haversineDistance(points[i - 1]!, points[i]!);
-    return `~${Math.round(((m * 1.3) / 20_000) * 60)} min`;
+    return `Quedan ~${vehicleTripMinutes(m * 1.3, 'moto_standard')} min`;
   };
 
   it('left, and Mapbox does not answer: the minutes through the stop do not stay', async () => {
@@ -478,7 +522,7 @@ describe('a stop added during the trip', () => {
     await setStops(null, STOP, new Date().toISOString());
     const km = (haversineDistance(point(3), DROPOFF) * 1.3) / 1000;
     await waitFor(() => expect(screenText()).toContain(`${km.toFixed(1)} km restantes`), 3000);
-    await waitFor(() => expect(screenText()).toContain(mapboxMin ? `~${mapboxMin} min` : `~${Math.round((km / 20) * 60)} min`), 8000);
+    await waitFor(() => expect(screenText()).toContain(mapboxMin ? `Quedan ~${mapboxMin} min` : `Quedan ~${vehicleTripMinutes(km * 1000, 'moto_standard')} min`), 8000);
     expect(screenText()).toContain('YA LLEGÓ');
     expect(screenText()).not.toContain('incluida');
   }, 20_000);

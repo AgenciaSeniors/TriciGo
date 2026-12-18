@@ -2,14 +2,15 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { View, FlatList, Pressable, RefreshControl, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -17,6 +18,7 @@ import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { useNotificationStore } from '@/stores/notification.store';
+import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 
@@ -24,10 +26,15 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 // notifications.type (ride, ride_offer, announcement, blog, promo…), NOT
 // the legacy NotificationType enum — otherwise every real notification fell
 // back to the generic 'system' icon. Unknown types still fall back below.
+// Ride notifications use a neutral ride icon, not a car (TG-84): most rides
+// are a triciclo or a moto, and a status notification's data carries no
+// vehicle type (notify_ride_status_change writes type, ride_id and status
+// only). When the data names the service (an offer: notify_driver_new_offer,
+// 00356), rideVehicleIcon draws that vehicle instead, from the payload alone.
 function buildIconMap(isDark: boolean): Record<string, { name: keyof typeof Ionicons.glyphMap; color: string }> {
   return {
-    ride: { name: 'car', color: colors.brand.orange },
-    ride_offer: { name: 'car', color: colors.brand.orange },
+    ride: { name: 'map', color: colors.brand.orange },
+    ride_offer: { name: 'map', color: colors.brand.orange },
     ride_matching: { name: 'search', color: colors.brand.orange },
     proximity: { name: 'navigate', color: isDark ? '#60A5FA' : '#2563eb' },
     chat: { name: 'chatbubble', color: isDark ? '#60A5FA' : '#2563eb' },
@@ -50,6 +57,29 @@ function buildIconMap(isDark: boolean): Record<string, { name: keyof typeof Ioni
   };
 }
 
+type RowIcon =
+  | { family: 'ionicons'; name: keyof typeof Ionicons.glyphMap; color: string }
+  | { family: 'mci'; name: keyof typeof MaterialCommunityIcons.glyphMap; color: string };
+
+/** Categories whose icon can name the vehicle, when their data says which one. */
+const VEHICLE_ICON_CATEGORIES = new Set(['ride', 'ride_offer']);
+
+/**
+ * The vehicle a notification's own data names, or null to keep the neutral
+ * icon. Reads only `data.service_type`: no request per row. `mensajeria`
+ * goes to every vehicle type, so it names none.
+ */
+function rideVehicleIcon(item: AppNotification): RowIcon | null {
+  if (!VEHICLE_ICON_CATEGORIES.has(item.type)) return null;
+  const service = item.data?.service_type;
+  if (typeof service !== 'string') return null;
+  const color = colors.brand.orange;
+  if (service.startsWith('triciclo_')) return { family: 'mci', name: 'rickshaw', color };
+  if (service.startsWith('moto_')) return { family: 'mci', name: 'motorbike', color };
+  if (service === 'auto_standard' || service === 'auto_confort') return { family: 'ionicons', name: 'car', color };
+  return null;
+}
+
 // Defensive fallback for any category not in the map above (tsconfig has
 // noUncheckedIndexedAccess, so the lookup is T | undefined).
 const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
@@ -62,6 +92,7 @@ function timeAgo(dateStr: string): string {
 }
 
 export default function NotificationsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('rider');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -69,7 +100,7 @@ export default function NotificationsScreen() {
   const user = useAuthStore((s) => s.user);
   const {
     notifications, isLoading, setNotifications, appendNotifications,
-    markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
+    markRead, markAllRead, setLoading, setUnreadCount,
   } = useNotificationStore();
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
@@ -114,7 +145,7 @@ export default function NotificationsScreen() {
     setRefreshing(true);
     await fetchNotifications(true);
     if (user?.id) {
-      const count = await notificationService.getUnreadCount(user.id);
+      const count = await getHomeBadgeCount(user.id);
       setUnreadCount(count);
     }
     setRefreshing(false);
@@ -148,7 +179,6 @@ export default function NotificationsScreen() {
       try {
         await notificationService.markAsRead(notif.id);
         markRead(notif.id);
-        decrementUnread();
       } catch { /* best effort */ }
     }
 
@@ -211,7 +241,8 @@ export default function NotificationsScreen() {
   // date separators ship, wire them through a SectionList instead.
 
   const renderItem = ({ item }: { item: AppNotification }) => {
-    const icon = ICON_MAP[item.type] ?? FALLBACK_ICON;
+    const icon: RowIcon = rideVehicleIcon(item)
+      ?? { family: 'ionicons', ...(ICON_MAP[item.type] ?? FALLBACK_ICON) };
     return (
       <Pressable
         onPress={() => handleTap(item)}
@@ -220,7 +251,9 @@ export default function NotificationsScreen() {
         accessibilityLabel={`${item.title}: ${item.body}`}
       >
         <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: icon.color ? `${icon.color}20` : 'transparent' }}>
-          <Ionicons name={icon.name} size={20} color={icon.color} />
+          {icon.family === 'mci'
+            ? <MaterialCommunityIcons name={icon.name} size={20} color={icon.color} />
+            : <Ionicons name={icon.name} size={20} color={icon.color} />}
         </View>
         <View className="flex-1 mr-2">
           <Text variant="bodySmall" className={`font-semibold ${!item.read ? 'text-neutral-900 dark:text-neutral-100' : 'text-neutral-600 dark:text-neutral-400'}`}>
@@ -241,7 +274,7 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <Screen bg="cuban" padded={false}>
+    <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('notifications.title')}
         onBack={() => router.back()}
@@ -323,7 +356,7 @@ export default function NotificationsScreen() {
           }
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.3}
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
         />
       )}
     </Screen>

@@ -16,7 +16,20 @@ import { getSupabaseClient } from '../client';
 // overwriting cachedRate).
 let cachedRate: number | null = null;
 let cacheTimestamp = 0;
+// Whether cachedRate was read (exchange_rates or the admin's fallback setting)
+// rather than taken from the built-in DEFAULT_EXCHANGE_RATE (TG-111).
+let cachedRateConfirmed = false;
 const CACHE_TTL_MS = 60 * 1000; // 60 seconds
+// Reads can answer out of order: a slow answer can arrive after a newer one
+// (TG-111). Each read that goes to the server takes a number when it starts,
+// and the cache keeps a server answer only from a read newer than the one it
+// holds. setManualRate and invalidateCache count as writes, so a read that
+// started before them cannot put an older rate back. A read that got nothing
+// from the server answers with a local stand-in (the last confirmed rate or
+// DEFAULT_EXCHANGE_RATE): that fills the cache but never blocks an older read
+// that did get the rate from the server.
+let readSeq = 0;
+let writtenSeq = 0;
 
 // AUD-002 (pre-launch audit): sanity bound on the USD/CUP rate, mirrored by the DB CHECK
 // (migration 00445) and the sync-exchange-rate edge function. A value outside this range
@@ -42,35 +55,34 @@ export const exchangeRateService = {
 
   /**
    * Get just the numeric USD/CUP rate, with in-memory cache.
-   * Returns e.g. 520 (meaning 1 USD = 520 CUP).
+   * Returns e.g. 520 (meaning 1 USD = 520 CUP). When nothing can be read it
+   * still answers, with the last rate read or DEFAULT_EXCHANGE_RATE.
    */
   async getUsdCupRate(): Promise<number> {
-    const now = Date.now();
-    if (cachedRate !== null && now - cacheTimestamp < CACHE_TTL_MS) {
-      return cachedRate;
-    }
+    return (await readUsdCupRate(false)).rate;
+  },
 
+  /**
+   * The USD/CUP rate only when one was read: from exchange_rates, or the
+   * admin's exchange_rate_fallback_cup setting, now or earlier in this app.
+   * Null when neither answered, so a screen does not show dollars computed
+   * from the built-in constant as if it were the rate (TG-111).
+   */
+  async getConfirmedUsdCupRate(): Promise<number | null> {
+    const { rate, confirmed } = await readUsdCupRate(true);
+    return confirmed ? rate : null;
+  },
+
+  /** Uncached server freshness check for lasting price writes. Never uses the display cache. */
+  async getFreshUsdCupRate(): Promise<number | null> {
     try {
-      const rate = await this.getCurrentRate();
-      cachedRate = rate.usd_cup_rate;
-      cacheTimestamp = now;
-      return cachedRate;
+      const { data, error } = await getSupabaseClient().rpc('get_fresh_exchange_rate');
+      if (error || (typeof data !== 'number' && typeof data !== 'string') || data === '') return null;
+      const rate = Number(data);
+      return Number.isFinite(rate) && rate >= MIN_USD_CUP_RATE && rate <= MAX_USD_CUP_RATE
+        ? rate : null;
     } catch {
-      // Fallback: try platform_config
-      try {
-        const supabase = getSupabaseClient();
-        const { data } = await supabase
-          .from('platform_config')
-          .select('value')
-          .eq('key', 'exchange_rate_fallback_cup')
-          .single();
-        const fallback = Number(data?.value ?? DEFAULT_EXCHANGE_RATE);
-        cachedRate = fallback;
-        cacheTimestamp = now;
-        return fallback;
-      } catch {
-        return cachedRate ?? DEFAULT_EXCHANGE_RATE; // Ultimate fallback
-      }
+      return null;
     }
   },
 
@@ -117,9 +129,11 @@ export const exchangeRateService = {
     });
     if (error) throw error;
 
-    // Invalidate cache
+    // Invalidate cache: no read that started before this can overwrite it.
     cachedRate = usdCupRate;
     cacheTimestamp = Date.now();
+    cachedRateConfirmed = true;
+    writtenSeq = ++readSeq;
   },
 
   /**
@@ -129,9 +143,9 @@ export const exchangeRateService = {
    * @param trcAmount - amount in TRC whole units (= CUP)
    * @returns USD amount (e.g. 500 TRC / 520 = 0.96)
    */
-  async trcToUsd(trcAmount: number): Promise<number> {
-    const rate = await this.getUsdCupRate();
-    if (rate <= 0) return 0;
+  async trcToUsd(trcAmount: number): Promise<number | null> {
+    const rate = await this.getConfirmedUsdCupRate().catch(() => null);
+    if (rate === null || !Number.isFinite(rate) || rate <= 0) return null;
     return Math.round((trcAmount / rate) * 100) / 100;
   },
 
@@ -141,8 +155,9 @@ export const exchangeRateService = {
    * @param usdAmount - amount in USD (e.g. 9.62)
    * @returns TRC whole units (e.g. 9.62 * 520 = 5002)
    */
-  async usdToTrc(usdAmount: number): Promise<number> {
-    const rate = await this.getUsdCupRate();
+  async usdToTrc(usdAmount: number): Promise<number | null> {
+    const rate = await this.getConfirmedUsdCupRate().catch(() => null);
+    if (rate === null || !Number.isFinite(rate) || rate <= 0) return null;
     return Math.round(usdAmount * rate);
   },
 
@@ -152,5 +167,73 @@ export const exchangeRateService = {
   invalidateCache(): void {
     cachedRate = null;
     cacheTimestamp = 0;
+    cachedRateConfirmed = false;
+    writtenSeq = ++readSeq;
   },
 };
+
+const isRate = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/**
+ * The rate and whether it was read. A cached constant is not reused when the
+ * caller needs a read rate: it tries the server again.
+ */
+async function readUsdCupRate(requireConfirmed: boolean): Promise<{ rate: number; confirmed: boolean }> {
+  const now = Date.now();
+  if (
+    cachedRate !== null
+    && now - cacheTimestamp < CACHE_TTL_MS
+    && (cachedRateConfirmed || !requireConfirmed)
+  ) {
+    return { rate: cachedRate, confirmed: cachedRateConfirmed };
+  }
+
+  const seq = ++readSeq;
+  try {
+    const current = await exchangeRateService.getCurrentRate();
+    const rate = Number(current?.usd_cup_rate);
+    if (isRate(rate)) return remember(rate, true, now, seq);
+  } catch {
+    // Fall through to the admin's fallback setting.
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('platform_config')
+      .select('value')
+      .eq('key', 'exchange_rate_fallback_cup')
+      .single();
+    const fallback = Number(data?.value);
+    if (!error && isRate(fallback)) return remember(fallback, true, now, seq);
+  } catch {
+    // Nothing read.
+  }
+
+  // Nothing read now: a rate read earlier stays the best known one.
+  if (cachedRate !== null && cachedRateConfirmed) return remember(cachedRate, true, now, seq, false);
+  return remember(DEFAULT_EXCHANGE_RATE, false, now, seq, false);
+}
+
+/**
+ * Answers the caller with what its read got, and keeps it in the cache only
+ * when no newer server answer, setManualRate or invalidateCache has written
+ * since this read started. Only a server answer moves writtenSeq: a local
+ * stand-in leaves it, so an older read that reaches the server still writes.
+ */
+function remember(
+  rate: number,
+  confirmed: boolean,
+  at: number,
+  seq: number,
+  fromServer = true,
+): { rate: number; confirmed: boolean } {
+  if (seq > writtenSeq) {
+    if (fromServer) writtenSeq = seq;
+    cachedRate = rate;
+    cacheTimestamp = at;
+    cachedRateConfirmed = confirmed;
+  }
+  return { rate, confirmed };
+}

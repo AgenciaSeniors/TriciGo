@@ -7,8 +7,8 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { rideService, walletService } from '@tricigo/api';
-import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
+import { rideService, walletService, contactPhoneSchema } from '@tricigo/api';
+import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
@@ -29,6 +29,8 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   const isDark = resolvedScheme === 'dark';
   const userId = useAuthStore((s) => s.user?.id);
   const splits = useRideStore((s) => s.splits);
+  // "Quitar" follows withdraw_split_invite (00620), which reads this ride's status.
+  const rideStatus = useRideStore((s) => (s.activeRide?.id === rideId ? s.activeRide.status : null));
   const { addSplitForRide, removeSplit, refreshSplits } = useRideStore();
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
@@ -50,6 +52,15 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
 
   const handleInvite = async () => {
     if (!phone.trim() || !userId) return;
+    // The number findUserByPhone accepts (contactPhoneSchema: a Cuban mobile, or
+    // E.164 from abroad): a typo gets that said instead of a search that answers
+    // "not found".
+    if (!contactPhoneSchema.safeParse(phone.trim()).success) {
+      Alert.alert('', t('ride.split_phone_invalid', {
+        defaultValue: 'Ese número no es válido. Escribe un móvil cubano o, si es de otro país, + y el código del país.',
+      }));
+      return;
+    }
     setLoading(true);
     try {
       // Search user by phone via the find_user_by_phone RPC. A direct
@@ -62,7 +73,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
       try {
         invitedUser = await walletService.findUserByPhone(phone.trim());
       } catch {
-        // Invalid phone format (cubanPhoneSchema) → treat as not found.
+        // The lookup failed → treat as not found.
         invitedUser = null;
       }
 
@@ -143,6 +154,9 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
       <Text variant="h4" className="mb-4">
         {t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
       </Text>
+      <Text variant="bodySmall" color="secondary" className="mb-4">
+        {t('ride.split_explanation')}
+      </Text>
 
       {/* Fare summary */}
       <Card variant="filled" padding="sm" className="mb-4">
@@ -151,15 +165,15 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             {t('ride.estimated_fare')}
           </Text>
           <Text variant="body" color="accent" className="font-bold">
-            {formatTRC(estimatedFareTrc)}
+            {formatCUP(estimatedFareTrc)}
           </Text>
         </View>
         <View className="flex-row justify-between items-center mt-1">
           <Text variant="bodySmall" color="secondary">
-            {t('ride.split_your_share', { defaultValue: 'Tu parte' })}
+            {t('ride.split_estimated_share')}
           </Text>
           <Text variant="body" className="font-bold">
-            ~{formatTRC(myShare)}
+            {formatCUP(myShare)}
           </Text>
         </View>
       </Card>
@@ -170,21 +184,26 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
           <View className="flex-row items-center gap-2 flex-1">
             <Ionicons name="person-circle-outline" size={28} color={isDark ? darkColors.text.secondary : '#888'} />
             <View>
-              <Text variant="body">{split.user_name || split.user_phone || '...'}</Text>
+              <Text variant="body">{split.user_name || formatPhoneForDisplay(split.user_phone) || '...'}</Text>
               <Text variant="caption" color="secondary">
                 {split.accepted_at
                   ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
                   : t('ride.split_pending', { defaultValue: 'Pendiente' })
-                } — {split.share_pct}%
+                }
+              </Text>
+              <Text variant="bodySmall">
+                ~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}
               </Text>
             </View>
           </View>
-          <Button
-            title={t('ride.split_remove', { defaultValue: 'Quitar' })}
-            variant="outline"
-            size="sm"
-            onPress={() => handleRemove(split)}
-          />
+          {canWithdrawSplit(rideStatus, split) && (
+            <Button
+              title={t('ride.split_remove', { defaultValue: 'Quitar' })}
+              variant="outline"
+              size="sm"
+              onPress={() => handleRemove(split)}
+            />
+          )}
         </View>
       ))}
 
@@ -202,13 +221,16 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
               keyboardType="phone-pad"
             />
           </View>
-          <Button
-            title={t('ride.split_invite', { defaultValue: 'Invitar' })}
-            size="md"
-            onPress={handleInvite}
-            loading={loading}
-            disabled={!phone.trim()}
-          />
+          <View className="max-w-[45%]">
+            <Button
+              title={t('ride.split_invite', { defaultValue: 'Invitar' })}
+              size="md"
+              onPress={handleInvite}
+              loading={loading}
+              disabled={!phone.trim()}
+              disabledReason={phone.trim() ? '' : t('ride.split_phone_missing')}
+            />
+          </View>
         </View>
       </View>
 

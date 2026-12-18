@@ -3,8 +3,8 @@
 //
 // Pattern: cubanLight/cubanDark palette, hero LinearGradient orange-glow,
 // 3-stat row Inter_800ExtraBold tabular-nums, custom Cuban menu rows
-// (no shared MenuRow for full visual control), red gradient logout
-// with GLOW_DANGER + spring scale, stagger entrance.
+// (no shared MenuRow for full visual control), text logout with spring scale,
+// stagger entrance.
 //
 // Lógica intacta: doLogout (signOut + driver setOffline + zustand resets),
 // menuSections (4 sections, 13 items), navigation routes a 21 subscreens.
@@ -26,31 +26,44 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
 import type { UserLevel } from '@tricigo/types';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { authService, driverService, walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import Toast from 'react-native-toast-message';
-import { triggerHaptic } from '@tricigo/utils';
+import { triggerHaptic, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import { EmailConfirmRow } from '@/components/EmailConfirmRow';
 
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
-// Loyalty tier pill colors (bronce -> diamante). Mirrors the existing status-pill
-// pattern (color + icon, `${color}22` bg) so it fits the bespoke Cuban header
-// without pulling in the shared StatusBadge. Drivers now earn tiers too.
-const TIER_PILL: Record<UserLevel, { color: string; icon: React.ComponentProps<typeof Ionicons>['name'] }> = {
-  bronce: { color: '#B07B4F', icon: 'medal-outline' },
-  plata: { color: '#9AA3AD', icon: 'medal-outline' },
-  oro: { color: '#E0A100', icon: 'medal' },
-  platino: { color: '#3FB6B6', icon: 'trophy' },
-  diamante: { color: '#7C5CFF', icon: 'diamond' },
+// Opaque tier backgrounds keep every label above WCAG AA in either theme (TG-88).
+const TIER_PILL = {
+  light: {
+    bronce: { bg: colors.primary[50], color: colors.primary[800] },
+    plata: { bg: colors.neutral[100], color: colors.neutral[600] },
+    oro: { bg: colors.warning.light, color: colors.warning.dark },
+    platino: { bg: colors.info.light, color: colors.info.dark },
+    diamante: { bg: colors.success.light, color: colors.success.dark },
+  },
+  dark: {
+    bronce: { bg: '#3A2216', color: colors.primary[300] },
+    plata: { bg: '#262D40', color: '#B7C4CF' },
+    oro: { bg: '#3A2E12', color: '#FCD34D' },
+    platino: { bg: '#1C2A4A', color: '#93C5FD' },
+    diamante: { bg: '#0F3B2E', color: '#6EE7B7' },
+  },
+};
+const TIER_ICON: Record<UserLevel, React.ComponentProps<typeof Ionicons>['name']> = {
+  bronce: 'medal-outline', plata: 'medal-outline', oro: 'medal', platino: 'trophy', diamante: 'diamond',
 };
 
 type MenuItem = {
@@ -70,6 +83,7 @@ type MenuSection = {
 };
 
 function NativeDriverProfileScreen() {
+  const screenEdges = useTabScreenEdges();
   const { t } = useTranslation('common');
   const { t: td } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
@@ -129,6 +143,8 @@ function NativeDriverProfileScreen() {
   // Cuban palette
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const tierPalette = TIER_PILL[isDark ? 'dark' : 'light'];
+  const tier = tierPalette[user?.level ?? 'bronce'] ?? tierPalette.bronce;
   const palette = isDark ? cubanDark : cubanLight;
 
   const HERO_SHADOW = {
@@ -145,13 +161,7 @@ function NativeDriverProfileScreen() {
     shadowRadius: 8,
     elevation: 2,
   };
-  const GLOW_DANGER = {
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 10,
-  };
+  const logoutColor = isDark ? colors.error.DEFAULT : colors.error.dark;
 
   // ── Stagger entrance — 4 sections ──
   const fadeAnim = useRef([
@@ -197,7 +207,7 @@ function NativeDriverProfileScreen() {
 
   if (isLoading) {
     return (
-      <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+      <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
             {t('profile.title')}
@@ -216,14 +226,13 @@ function NativeDriverProfileScreen() {
       if (driverProfile?.id) {
         await driverService.setOnlineStatus(driverProfile.id, false).catch(() => {});
       }
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       reset();
       resetDriver();
       resetNotifications();
     } catch {
-      reset();
-      resetDriver();
-      resetNotifications();
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
     } finally {
       setLoggingOut(false);
     }
@@ -269,7 +278,7 @@ function NativeDriverProfileScreen() {
       items: [
         { icon: 'person-outline', label: t('profile.edit_profile'), onPress: () => router.push('/profile/edit'), tint: colors.brand.orange },
         { icon: 'document-text-outline', label: t('profile.documents'), onPress: () => router.push('/profile/documents'), tint: '#F59E0B' },
-        { icon: vehicleMenuIcon.ionicon, mciIcon: vehicleMenuIcon.mci, label: t('profile.vehicle', { defaultValue: 'Vehículo' }), onPress: () => router.push('/profile/vehicle'), tint: palette.ink.secondary },
+        { icon: vehicleMenuIcon.ionicon, mciIcon: vehicleMenuIcon.mci, label: td('vehicles.title', { defaultValue: 'Mis vehículos' }), onPress: () => router.push('/profile/vehicles'), tint: palette.ink.secondary },
       ],
     },
     {
@@ -373,7 +382,7 @@ function NativeDriverProfileScreen() {
   const totalRides = String(driverProfile?.total_rides_completed ?? driverProfile?.total_rides ?? 0);
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 }}>
           {/* Page title */}
@@ -411,27 +420,14 @@ function NativeDriverProfileScreen() {
                   width: 76,
                   height: 76,
                   borderRadius: 38,
-                  backgroundColor: colors.brand.orange,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderWidth: 3,
                   borderColor: palette.accent.warm,
                   marginRight: 16,
                 }}
-                accessible
-                accessibilityLabel={t('ui.avatar.label_named', {
-                  defaultValue: 'Avatar de {{name}}',
-                  name: user?.full_name ?? td('common.driver_label'),
-                })}
               >
-                {/* Decorative initial in a fixed-size circle — lock font
-                    scaling so max accessibility text size can't clip it. */}
-                <Text
-                  style={{ color: '#FFFFFF', fontFamily: 'Inter_800ExtraBold', fontSize: 32 }}
-                  allowFontScaling={false}
-                >
-                  {user?.full_name?.charAt(0)?.toUpperCase() ?? 'C'}
-                </Text>
+                <Avatar uri={user?.avatar_url} name={user?.full_name} size={70} decorative />
               </View>
               {/* Name + phone + status */}
               <View style={{ flex: 1 }}>
@@ -447,7 +443,7 @@ function NativeDriverProfileScreen() {
                   {user?.full_name ?? td('common.driver_label')}
                 </Text>
                 <Text style={{ color: palette.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                  {user?.phone ?? ''}
+                  {formatAccountPhoneForDisplay(user?.phone)}
                 </Text>
                 {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                   <EmailConfirmRow
@@ -492,7 +488,7 @@ function NativeDriverProfileScreen() {
                       alignSelf: 'flex-start',
                       flexDirection: 'row',
                       alignItems: 'center',
-                      backgroundColor: `${(TIER_PILL[user.level] ?? TIER_PILL.bronce).color}22`,
+                      backgroundColor: tier.bg,
                       borderRadius: 9999,
                       paddingHorizontal: 10,
                       paddingVertical: 4,
@@ -502,14 +498,14 @@ function NativeDriverProfileScreen() {
                     accessibilityLabel={t(`profile.level_${user.level}`)}
                   >
                     <Ionicons
-                      name={(TIER_PILL[user.level] ?? TIER_PILL.bronce).icon}
+                      name={TIER_ICON[user.level] ?? TIER_ICON.bronce}
                       size={12}
-                      color={(TIER_PILL[user.level] ?? TIER_PILL.bronce).color}
+                      color={tier.color}
                       style={{ marginRight: 4 }}
                     />
                     <Text
                       style={{
-                        color: (TIER_PILL[user.level] ?? TIER_PILL.bronce).color,
+                        color: tier.color,
                         fontSize: 11,
                         fontWeight: '700',
                         textTransform: 'uppercase',
@@ -631,7 +627,7 @@ function NativeDriverProfileScreen() {
             ))}
           </Animated.View>
 
-          {/* ── Logout — destructive CTA with red glow ── */}
+          {/* Logout */}
           <Animated.View
             style={{
               opacity: fadeAnim[3]!,
@@ -640,7 +636,6 @@ function NativeDriverProfileScreen() {
                 { scale: logoutScale },
               ],
               marginTop: 8,
-              ...GLOW_DANGER,
             }}
           >
             <Pressable
@@ -648,36 +643,28 @@ function NativeDriverProfileScreen() {
               onPressIn={handleLogoutPressIn}
               onPressOut={handleLogoutPressOut}
               disabled={loggingOut}
-              style={{ borderRadius: 20, overflow: 'hidden', opacity: loggingOut ? 0.7 : 1 }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingVertical: 16,
+                paddingHorizontal: 24,
+                minHeight: 56,
+                opacity: loggingOut ? 0.7 : 1,
+              }}
               accessibilityRole="button"
               accessibilityLabel={t('auth.logout')}
             >
-              <LinearGradient
-                colors={['#EF4444', '#F87171']}
-                start={{ x: 0, y: 0.5 }}
-                end={{ x: 1, y: 0.5 }}
+              <Text
                 style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingVertical: 16,
-                  paddingHorizontal: 24,
-                  minHeight: 56,
+                  color: logoutColor,
+                  fontFamily: 'Inter_700Bold',
+                  fontSize: 16,
+                  letterSpacing: 0.3,
                 }}
               >
-                <Ionicons name="log-out-outline" size={22} color="#FFFFFF" />
-                <Text
-                  style={{
-                    color: '#FFFFFF',
-                    fontFamily: 'Inter_700Bold',
-                    fontSize: 16,
-                    marginLeft: 10,
-                    letterSpacing: 0.3,
-                  }}
-                >
-                  {loggingOut ? t('auth.logging_out') : t('auth.logout')}
-                </Text>
-              </LinearGradient>
+                {loggingOut ? t('auth.logging_out') : t('auth.logout')}
+              </Text>
             </Pressable>
           </Animated.View>
         </ScrollView>

@@ -85,6 +85,20 @@ function lastAlertButtons() {
 }
 
 describe('driver settings: switching notifications off', () => {
+  it('uses the same shared switch for notifications and their categories', async () => {
+    await renderScreen(SettingsScreen);
+    await flush();
+    for (const key of ['profile.notifications_toggle', 'profile.notif_trip_requests', 'profile.notif_chat']) {
+      const box = getSwitch(tr(key)).parentElement!;
+      expect(box.style.width).toBe('40px');
+      expect(box.style.transform).toBe('');
+      expect((box.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(255, 77, 0)');
+    }
+    const sms = getSwitch(tr('profile.notif_sms'));
+    expect(sms.checked).toBe(false);
+    expect((sms.previousElementSibling as HTMLElement).style.backgroundColor).toBe('rgb(82, 82, 82)');
+  });
+
   it('asks first and does not touch the token yet', async () => {
     await renderScreen(SettingsScreen);
     const sw = getSwitch(tr('profile.notifications_toggle'));
@@ -166,6 +180,22 @@ describe('driver settings: what each row says', () => {
     expect(screenText()).toContain(tr('profile.notif_sms_desc_driver'));
     expect(screenText()).not.toContain(tr('profile.notif_sms_desc'));
     expect(tr('profile.notif_sms_desc_driver')).toMatch(/cancele/);
+  });
+
+  // TG-93: nothing on the server reads the language; the categories are one row per account.
+  it('says what the language and the categories are', async () => {
+    await renderScreen(SettingsScreen);
+    expect(screenText()).toContain('Idioma de la app');
+    expect(screenText()).toContain('Las notificaciones, los SMS y los correos que te enviamos llegan en español.');
+    expect(screenText()).toContain('valen igual en la app de pasajero y en la de conductor');
+    expect(screenText()).not.toContain('Idioma preferido');
+  });
+
+  it('the marketing consent is only for email', async () => {
+    useAuthStore.setState({ user: { id: '11111111-1111-4111-8111-111111111111', role: 'driver', marketing_opt_in: true } as never });
+    await renderScreen(SettingsScreen);
+    expect(screenText()).toContain('Novedades por correo');
+    expect(screenText()).not.toMatch(/WhatsApp/);
   });
 
   it('says from how many km a trip is long', async () => {

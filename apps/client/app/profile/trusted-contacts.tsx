@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Switch, Alert, ScrollView, RefreshControl } from 'react-native';
+import { View, Pressable, Alert, ScrollView, RefreshControl } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -13,7 +15,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -24,6 +26,7 @@ import type { TrustedContact } from '@tricigo/types';
 const MAX_CONTACTS = 5;
 
 export default function TrustedContactsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -97,9 +100,9 @@ export default function TrustedContactsScreen() {
   if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />;
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScrollView
-        contentContainerStyle={{ flexGrow: 1 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF4D00" />
@@ -141,7 +144,7 @@ export default function TrustedContactsScreen() {
                     </View>
                   )}
                 </View>
-                <Text variant="caption" color="secondary">{contact.phone}</Text>
+                <Text variant="caption" color="secondary">{formatPhoneForDisplay(contact.phone)}</Text>
                 {contact.relationship ? (
                   <Text variant="caption" color="secondary">{contact.relationship}</Text>
                 ) : null}
@@ -153,14 +156,13 @@ export default function TrustedContactsScreen() {
                       {t('trusted_contacts.auto_share')}
                     </Text>
                     <Text variant="caption" color="secondary" style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
-                      {t('trusted_contacts.auto_share_description', { defaultValue: 'Recibe enlace de seguimiento automáticamente al iniciar un viaje' })}
+                      {t('trusted_contacts.auto_share_desc')}
                     </Text>
                   </View>
                   <Switch
                     value={contact.auto_share}
                     accessibilityLabel={`${t('trusted_contacts.auto_share')}, ${contact.name}`}
                     onValueChange={() => handleToggleAutoShare(contact)}
-                    trackColor={{ true: colors.primary[500], false: isDark ? darkColors.border.default : colors.neutral[300] }}
                   />
                 </View>
               </View>

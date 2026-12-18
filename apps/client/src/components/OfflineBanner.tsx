@@ -1,8 +1,9 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Pressable, Animated } from 'react-native';
 import { Text } from '@tricigo/ui';
 import {
-  getOnlineStatus,
+  getPendingMutations,
+  getProcessingStatus,
   onQueueChange,
   type QueuedMutation,
   type ProcessingStatus,
@@ -13,6 +14,7 @@ import { useThemeStore } from '@/stores/theme.store';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 /**
  * Enhanced offline banner with expandable pending actions queue.
@@ -36,34 +38,18 @@ export function OfflineBanner() {
   };
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
-  const [isOnline, setIsOnline] = useState(true);
-  const [mutations, setMutations] = useState<QueuedMutation[]>([]);
-  const [processing, setProcessing] = useState<ProcessingStatus>({
-    isProcessing: false,
-    currentAction: null,
-    currentIndex: 0,
-    total: 0,
-  });
+  const isOnline = useOnlineStatus();
+  const [mutations, setMutations] = useState<QueuedMutation[]>(getPendingMutations);
+  const [processing, setProcessing] = useState<ProcessingStatus>(getProcessingStatus);
   const [expanded, setExpanded] = useState(false);
   // TG-91: drawn at the very top, the banner covered the phone's clock.
   const insets = useSafeAreaInsets();
 
   useEffect(() => {
-    // Poll online status (NetInfo is set externally)
-    const interval = setInterval(() => {
-      setIsOnline(getOnlineStatus());
-    }, 2000);
-
-    // Subscribe to queue changes
-    const unsubscribe = onQueueChange((queue, status) => {
+    return onQueueChange((queue, status) => {
       setMutations(queue);
       setProcessing(status);
     });
-
-    return () => {
-      clearInterval(interval);
-      unsubscribe();
-    };
   }, []);
 
   const pending = mutations.length;
@@ -90,21 +76,18 @@ export function OfflineBanner() {
             color={isDark ? '#fbbf24' : '#1a1a1a'}
           />
           <Text variant="caption" className="font-semibold text-neutral-900 dark:text-yellow-100 flex-1" numberOfLines={1}>
-            {processing.isProcessing && processing.currentAction
+            {!isOnline
+              ? pending > 0
+                ? t('offline_banner.reconnecting_pending', { count: pending })
+                : t('offline_banner.reconnecting')
+              : processing.isProcessing && processing.currentAction
               ? t('offline_banner.syncing_action', {
                   defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
                   current: processing.currentIndex,
                   total: processing.total,
                   action: actionLabel(processing.currentAction),
                 })
-              : !isOnline
-                ? pending > 0
-                  ? t('offline_banner.offline_pending', {
-                      defaultValue: 'Sin conexión · {{count}} pendientes',
-                      count: pending,
-                    })
-                  : t('network.offline', { defaultValue: 'Sin conexión' })
-                : t('offline_banner.syncing_changes', {
+              : t('offline_banner.syncing_changes', {
                     defaultValue: 'Sincronizando {{count}} cambios...',
                     count: pending,
                   })}

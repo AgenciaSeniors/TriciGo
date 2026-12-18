@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { notificationService } from '@tricigo/api';
+import { getGuestRidesEnabled, notificationService, rideService } from '@tricigo/api';
+import type { Ride } from '@tricigo/types';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
 import {
   classifyPushPermission,
   describePushError,
@@ -10,6 +13,7 @@ import {
   pushTokenRetryDelayMs,
   PUSH_TOKEN_MAX_ATTEMPTS,
   isSilentPush,
+  isLiveActiveRide,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -174,6 +178,81 @@ Notifications.setNotificationHandler({
   },
 });
 
+let rideNavigationRequest = 0;
+
+// Keep the tap separate from the ride restored by the single-ride watcher.
+let pendingOwnRideNotification: Ride | null = null;
+
+export function getOwnRideNotificationTarget(userId: string): Ride | null {
+  return pendingOwnRideNotification?.customer_id === userId ? pendingOwnRideNotification : null;
+}
+
+export function clearOwnRideNotificationTarget(ride: Ride) {
+  if (pendingOwnRideNotification === ride) pendingOwnRideNotification = null;
+}
+
+/** The rating of a completed ride with one ride followed, as `checkActive` restores it after a restart. */
+async function openSingleRideReview(rideId: string, userId: string, request: number) {
+  const detail = await rideService.getRideWithDriver(rideId).catch(() => null);
+  if (!detail || detail.status !== 'completed' || detail.customer_id !== userId
+    || useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+  const state = useRideStore.getState();
+  if (state.closedReviewIds[detail.id]) return;
+  if (state.guestRidesEnabled || state.trackingRideSlots) {
+    // The rides were read meanwhile and now several are followed: the rating waits with the others.
+    state.queueRideReview(detail);
+    state.selectRide(detail.id);
+    return;
+  }
+  state.setActiveRide(detail);
+  state.setRideWithDriver(detail);
+  state.setFlowStep('completed');
+  // Kept across a restart, and read by the restore if a guest ride turns up (rideWatcher).
+  await AsyncStorage.setItem('@tricigo/pending_review_ride_id', detail.id).catch(() => {});
+}
+
+async function selectNotificationRide(rideId: string) {
+  const request = ++rideNavigationRequest;
+  pendingOwnRideNotification = null;
+  const userId = useAuthStore.getState().user?.id;
+  if (!userId) return;
+  // The ride first, whatever the switch says: off only stops new guest bookings, and a cold start from the
+  // notification arrives before the store knows the switch or the guest ride (TG-10 review v2, B2).
+  const ride = await rideService.getRideById(rideId, userId).catch(() => null);
+  if (!ride || ride.customer_id !== userId || useAuthStore.getState().user?.id !== userId
+    || request !== rideNavigationRequest) return;
+  const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+  if (!guestRidesEnabled && !trackingRideSlots && ride.requester_rides_along !== false) {
+    // The switch may be on before the store has read it. A guest ride skips
+    // this check because selecting it starts the plural watcher (useRideInit).
+    const switchOn = await getGuestRidesEnabled();
+    if (useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+    if (!switchOn) {
+      if (ride.status === 'completed') {
+        await openSingleRideReview(ride.id, userId, request);
+        return;
+      }
+      if (ride.status === 'canceled' || ride.status === 'disputed' || !isLiveActiveRide(ride, Date.now())) return;
+      if (!useRideStore.getState().trackingRideSlots) {
+        pendingOwnRideNotification = ride;
+        return;
+      }
+    } else useRideStore.setState({ guestRidesEnabled: true });
+  }
+  const state = useRideStore.getState();
+  if (ride.status === 'completed') {
+    state.queueRideReview(ride);
+  } else if (ride.status === 'canceled' || ride.status === 'disputed') {
+    state.dismissRide(ride.id);
+    return;
+  } else if (ride.is_scheduled && ride.scheduled_notified === false) {
+    return;
+  } else {
+    state.replaceActiveRides({ ...state.activeRidesById, [ride.id]: ride });
+  }
+  state.selectRide(ride.id);
+}
+
 /** Navigate to the appropriate screen based on notification data */
 function handleNotificationNavigation(data: Record<string, unknown> | undefined) {
   // A support alert sent to an operator: open the ride in the panel, not this app's home.
@@ -201,8 +280,8 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     case 'ride':
     case 'ride_matching':
     case 'proximity':
-      // Home tab shows active ride automatically
       router.push('/(tabs)');
+      if (typeof data.ride_id === 'string') void selectNotificationRide(data.ride_id);
       break;
     case 'chat':
       if (data.ride_id) {
@@ -337,8 +416,10 @@ export async function switchNotificationsOn(): Promise<void> {
  * After a registration lands: if the switch was turned off meanwhile, its delete
  * may have run before this write, so take the token back out. Never throws.
  */
-async function settleRegistration(userId: string, token: string): Promise<void> {
-  if (!(await notificationsSwitchedOff())) {
+async function settleRegistration(userId: string, token: string, generation: number): Promise<void> {
+  const switchedOff = await notificationsSwitchedOff();
+  if (notificationService.pushRegistrationGeneration(userId) !== generation) return;
+  if (!switchedOff) {
     registeredFor = userId;
     return;
   }
@@ -357,14 +438,38 @@ async function settleRegistration(userId: string, token: string): Promise<void> 
  * delete lands, its registration may have landed first: this puts the token back.
  */
 export async function unregisterPushTokenForUser(userId: string): Promise<void> {
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  if (generation === null) return;
   registeredFor = null;
   // Through the proxy when Expo will not answer this phone: otherwise the
   // token cannot be resolved, the row is never deleted, and the person
   // keeps receiving pushes after switching them off.
   const token = await resolveExpoPushToken();
-  if (!token) return;
+  if (!token || notificationService.pushRegistrationGeneration(userId) !== generation) return;
   await notificationService.removePushToken(userId, token);
-  if (!(await notificationsSwitchedOff())) await registerPushTokenForUser(userId);
+  if (!(await notificationsSwitchedOff()) && notificationService.pushRegistrationGeneration(userId) === generation) {
+    await registerPushTokenForUser(userId);
+  }
+}
+
+/** Logout never changes the switch and never re-registers after deleting. */
+export async function removePushTokenBeforeLogout(userId: string | null | undefined): Promise<void> {
+  registeredFor = null;
+  if (!userId) return;
+  await notificationService.removeDevicePushTokenForLogout(userId, resolveExpoPushToken);
+}
+
+/** A failed sign-out may retain the live session: allow push recovery for it. */
+export function restorePushRegistrationAfterLogoutFailure(userId: string | null | undefined): void {
+  if (!userId) return;
+  registeredFor = null;
+  notificationService.resumePushRegistration(userId);
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  void notificationsSwitchedOff().then((switchedOff) => {
+    if (!switchedOff && notificationService.pushRegistrationGeneration(userId) === generation) {
+      return registerPushTokenForUser(userId);
+    }
+  }).catch(() => {});
 }
 
 /** Outcome of a push-token registration attempt. */
@@ -393,6 +498,9 @@ export async function registerPushTokenForUser(
   userId: string,
   opts?: { promptIfNeeded?: boolean },
 ): Promise<PushRegistrationResult> {
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  if (generation === null) return 'error';
+
   // Telemetry ONLY. Deliberately fire-and-forget and deliberately unable to
   // throw (see notificationService.recordPushRegistration): this function's
   // return value and timing must stay exactly what they were, or measuring the
@@ -486,15 +594,17 @@ export async function registerPushTokenForUser(
     }
     if (!tokenData) throw new Error('Expo push token unavailable after retries');
 
+    if (notificationService.pushRegistrationGeneration(userId) !== generation) return 'error';
     await notificationService.registerPushToken(
       userId,
       tokenData.data,
       Platform.OS,
     );
+    if (notificationService.pushRegistrationGeneration(userId) !== generation) return 'error';
     // 'via=' rides in detail rather than becoming a new `outcome` value: the
     // column has a CHECK and the driver_push_reachability view reads it.
     report('registered', via);
-    await settleRegistration(userId, tokenData.data);
+    await settleRegistration(userId, tokenData.data, generation);
     return 'registered';
   } catch (err) {
     registeredFor = null;
@@ -508,6 +618,7 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
   useEffect(() => {
     if (!userId) return;
+    notificationService.resumePushRegistration(userId);
 
     let cancelled = false;
 

@@ -22,6 +22,8 @@ export default defineConfig({
       // add-email-with-verification's handler: same, plus its own esm.sh import of
       // supabase-js, which the test also replaces with vi.mock.
       '../../supabase/functions/add-email-with-verification/*.test.ts',
+      // send-ride-receipt: the receipt button's relay (TG-3).
+      '../../supabase/functions/send-ride-receipt/*.test.ts',
       // behavioral-emails, send-bulk-email and notify-document-rejection: same,
       // supabase-js replaced with vi.mock.
       '../../supabase/functions/behavioral-emails/*.test.ts',
@@ -71,6 +73,9 @@ export default defineConfig({
       '../../supabase/functions/send-sms-otp/*.test.ts',
       '../../supabase/functions/verify-otp/*.test.ts',
       '../../supabase/functions/link-phone/*.test.ts',
+      // sync-weather (TG-168): the points of Havana and the multipliers; supabase-js replaced with
+      // vi.mock, OpenWeather and wttr.in (fetch) stubbed, Deno stubbed.
+      '../../supabase/functions/sync-weather/*.test.ts',
       // send-sms (00676): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/send-sms/*.test.ts',
       // send-bulk-sms (TG-37): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.

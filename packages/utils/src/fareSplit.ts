@@ -1,3 +1,5 @@
+import type { Ride, RideSplit } from '@tricigo/types';
+
 /**
  * Fare split shares, as the server computes them.
  *
@@ -10,6 +12,8 @@
  * ROUND(fare × share / 100); the requester pays the rest, including the part
  * of any invite left unanswered.
  */
+
+import { riderExpectedFareTrc } from './farePresentation';
 
 /** The share (%) each invitee gets when `participants` people split, requester included. */
 export function equalSplitSharePct(participants: number): number {
@@ -24,6 +28,34 @@ export function splitAmountTrc(fareTrc: number, sharePct: number | string): numb
   const hundredths = Math.round(Number(sharePct) * 100);
   if (!Number.isFinite(hundredths) || hundredths <= 0) return 0;
   return Math.floor((fare * hundredths + 5000) / 10000);
+}
+
+/** The invite-card fields that can tell what the guest pays. */
+export interface InviteeFareInput {
+  estimated_fare_trc: number | null;
+  estimated_fare_cup?: number | null;
+  /** Absent when the server sent only the gross estimate. */
+  discount_amount_cup?: number | null;
+}
+
+/**
+ * What the guest of an invite pays, or null when the card cannot know it.
+ *
+ * complete_ride_and_pay takes the discount off the fare before it splits it
+ * (00537), so the amount comes only from a net estimate:
+ * ROUND((estimate − discount) × share / 100). get_my_split_invites (00616)
+ * returns just the gross estimate; from it alone this gives null, because
+ * the gross amount is more than the guest pays on any ride with a promo.
+ */
+export function inviteeShareTrc(
+  ride: InviteeFareInput | null | undefined,
+  sharePct: number | string,
+): number | null {
+  if (!ride || ride.discount_amount_cup == null) return null;
+  // No estimate yet is unknown; a discount that takes a known estimate to 0 is a known 0.
+  if (ride.estimated_fare_trc == null || ride.estimated_fare_trc <= 0) return null;
+  const fareTrc = riderExpectedFareTrc(ride);
+  return fareTrc == null ? null : splitAmountTrc(fareTrc, sharePct);
 }
 
 /** What the requester pays: the fare minus every invitee's part, counting pending invites as accepted. */
@@ -54,10 +86,35 @@ const SPLIT_INVITE_STATUSES: ReadonlySet<string> = new Set([
  * mixed or corporate ride, and only a TriciCoin ride charges invitees.
  */
 export function canInviteToSplit(
-  ride: { payment_method?: string | null; status?: string | null } | null | undefined,
+  ride: { payment_method?: string | null; status?: string | null; requester_rides_along?: boolean } | null | undefined,
 ): boolean {
   if (!ride) return false;
-  return ride.payment_method === 'tricicoin' && SPLIT_INVITE_STATUSES.has(ride.status ?? '');
+  return ride.requester_rides_along !== false && ride.payment_method === 'tricicoin' && SPLIT_INVITE_STATUSES.has(ride.status ?? '');
+}
+
+/**
+ * Ride statuses in which withdraw_split_invite (00620) lets the requester
+ * withdraw an invite: before pickup. Afterwards it answers `too_late`.
+ */
+const SPLIT_WITHDRAW_STATUSES: ReadonlySet<string> = new Set([
+  'searching',
+  'accepted',
+  'driver_en_route',
+  'arrived_at_pickup',
+]);
+
+/**
+ * Whether the requester's screen offers "Quitar" for a split, by the rule of
+ * withdraw_split_invite (00620): the ride has not started (otherwise
+ * `too_late`) and the split is neither paid nor being charged (otherwise
+ * `kept`). An accepted invite can still be withdrawn before pickup.
+ */
+export function canWithdrawSplit(
+  rideStatus: string | null | undefined,
+  split: { paid_at?: string | null; payment_status?: string | null },
+): boolean {
+  if (!SPLIT_WITHDRAW_STATUSES.has(rideStatus ?? '')) return false;
+  return !split.paid_at && split.payment_status === 'pending';
 }
 
 /**
@@ -119,7 +176,7 @@ export function completedSplitBreakdown(
   ride?: { payment_method?: string | null; cash_amount_cup?: number | null } | null,
 ): CompletedSplitBreakdown {
   const fare = Math.max(0, Math.round(fareTrc));
-  const accepted = splits.filter((s) => s.accepted_at != null || s.payment_status === 'paid');
+  const accepted = splits.filter(isSplitInvitee);
   const participants = accepted.map((s): CompletedSplitParticipant => {
     const expectedTrc = splitAmountTrc(fare, s.share_pct);
     if (s.payment_status !== 'paid' || s.amount_trc == null) {
@@ -142,4 +199,42 @@ export function completedSplitBreakdown(
   const walletTrc = share - cashTrc + tip;
   const status = cashTrc === 0 ? 'paid' : walletTrc === 0 ? 'cash' : 'partly_cash';
   return { requesterTrc: share + tip, requester: { walletTrc, cashTrc, status }, participants };
+}
+
+/** An invitation counts once the person accepted it or the server charged it. */
+function isSplitInvitee(split: { accepted_at?: string | null; payment_status?: string | null }): boolean {
+  return split.accepted_at != null || split.payment_status === 'paid';
+}
+
+/**
+ * What the requester paid from the wallet and in cash, never an invitee's cash (TG-111).
+ * With no invitee left the ride's own figures are all the requester's. Null while it is not
+ * known: the splits have not loaded, or an invitee has not settled yet.
+ */
+export function requesterOwnPayment(
+  ride: Ride,
+  splits: readonly RideSplit[] | null,
+): { walletCup: number; cashCup: number } | null {
+  const own = {
+    walletCup: Math.max(0, Math.round(ride.wallet_amount_cup ?? 0)),
+    cashCup: Math.max(0, Math.round(ride.cash_amount_cup ?? 0)),
+  };
+  if (!ride.is_split) return own;
+  if (splits == null) return null;
+  if (!splits.some(isSplitInvitee)) return own;
+  const settled = settledSplitFare(ride, splits);
+  return settled ? { walletCup: settled.requester.walletTrc, cashCup: settled.requester.cashTrc } : null;
+}
+
+/** A settled split can replace the ride total with the requester's own share. */
+export function settledSplitFare(ride: Ride, splits: readonly RideSplit[]) {
+  if (!ride.is_split || (ride.status !== 'completed' && ride.status !== 'disputed')) return null;
+  if (ride.payment_method !== 'tricicoin' && ride.payment_method !== 'mixed') return null;
+  if (ride.final_fare_cup == null) return null;
+  const fare = ride.final_fare_trc ?? ride.final_fare_cup;
+
+  const breakdown = completedSplitBreakdown(fare, ride.tip_amount ?? 0, splits, ride);
+  return breakdown.participants.length > 0 && breakdown.participants.every((p) => p.status !== 'accepted')
+    ? breakdown
+    : null;
 }

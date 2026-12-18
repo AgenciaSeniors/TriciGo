@@ -243,6 +243,20 @@ export function formatUSD(usd: number): string {
 }
 
 /**
+ * Format a dollar amount with an explicit USD suffix and the same es-CU separators
+ * formatCUP uses, so a peso amount and its dollar equivalent on one line read alike.
+ */
+export function formatUSDWithCode(usd: number, { omitWholeDecimals = false } = {}): string {
+  const amount = safeNum(usd);
+  const formatted = amount.toLocaleString('es-CU', {
+    useGrouping: true,
+    minimumFractionDigits: omitWholeDecimals && Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} USD`;
+}
+
+/**
  * Format TRC amount as its USD equivalent.
  *
  * @param trc - amount in TRC whole units
@@ -441,28 +455,6 @@ export function checkRechargeAmount(
 }
 
 // ──────────────────────────────────────────────
-// Driver Rate Validation
-// ──────────────────────────────────────────────
-
-/**
- * Validate a driver's custom per-km rate (CUP/TRC whole units) against the default and max multiplier.
- */
-export function validateDriverRate(
-  customRate: number,
-  defaultRate: number,
-  maxMultiplier: number,
-): { valid: boolean; clampedRate: number; error?: string } {
-  if (customRate < defaultRate) {
-    return { valid: false, clampedRate: defaultRate, error: 'below_minimum' };
-  }
-  const maxRate = Math.round(defaultRate * maxMultiplier);
-  if (customRate > maxRate) {
-    return { valid: false, clampedRate: maxRate, error: 'above_maximum' };
-  }
-  return { valid: true, clampedRate: customRate };
-}
-
-// ──────────────────────────────────────────────
 // Service Type → Vehicle Type Mapping
 // ──────────────────────────────────────────────
 
@@ -482,4 +474,9 @@ export function serviceTypeToVehicleType(
   if (slug.startsWith('auto')) return 'auto';
   if (slug === 'bicicleta_envio') return 'bicicleta';
   return null;
+}
+
+/** Optional USD captions require a real, positive finite rate before formatting. */
+export function isUsableUsdCupRate(rate: unknown): rate is number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
 }

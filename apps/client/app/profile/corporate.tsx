@@ -8,7 +8,7 @@ import { Input } from '@tricigo/ui/Input';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
-import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -251,7 +251,7 @@ export default function CorporateProfileScreen() {
 
       doc.setFontSize(11);
       doc.text(data.account_name, 14, 40);
-      if (data.tax_id) doc.text(`RUC/NIT: ${data.tax_id}`, 14, 46);
+      if (data.tax_id) doc.text(`NIT: ${data.tax_id}`, 14, 46);
 
       doc.setFontSize(12);
       doc.text(`Período: ${data.period}`, 130, 40);
@@ -580,7 +580,7 @@ export default function CorporateProfileScreen() {
                 <Text variant="caption" color="secondary">
                   {t('corporate.request_contact_label', { defaultValue: 'Contacto registrado' })}
                 </Text>
-                <Text variant="body">{requestStatus.contact_phone}</Text>
+                <Text variant="body">{formatPhoneForDisplay(requestStatus.contact_phone)}</Text>
                 {requestStatus.contact_email && (
                   <Text variant="bodySmall" color="secondary">{requestStatus.contact_email}</Text>
                 )}
@@ -654,7 +654,7 @@ export default function CorporateProfileScreen() {
             <Text variant="caption" color="secondary">
               {t('corporate.contact', { defaultValue: 'Contacto' })}
             </Text>
-            <Text variant="body">{acc.contact_phone}</Text>
+            <Text variant="body">{formatPhoneForDisplay(acc.contact_phone)}</Text>
             {acc.contact_email && (
               <Text variant="bodySmall" color="secondary">{acc.contact_email}</Text>
             )}
@@ -745,11 +745,11 @@ export default function CorporateProfileScreen() {
                   <View key={emp.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
                     <View className="flex-1 mr-2">
                       <Text variant="bodySmall" className="font-medium">
-                        {emp.users?.full_name || emp.users?.phone || '—'}
+                        {emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone) || '—'}
                       </Text>
                       <View className="flex-row items-center gap-2">
                         <Text variant="caption" color="secondary">
-                          {emp.users?.phone}
+                          {formatPhoneForDisplay(emp.users?.phone)}
                         </Text>
                         <StatusBadge
                           label={emp.role}
@@ -762,7 +762,7 @@ export default function CorporateProfileScreen() {
                     </View>
                     {isAdmin && emp.user_id !== userId && emp.user_id !== acc.created_by && emp.is_active && (
                       <Pressable
-                        onPress={() => handleRemoveEmployee(emp.user_id, emp.users?.full_name || emp.users?.phone)}
+                        onPress={() => handleRemoveEmployee(emp.user_id, emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone))}
                         hitSlop={8}
                         accessibilityRole="button"
                         accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' })}
@@ -1147,7 +1147,7 @@ export default function CorporateProfileScreen() {
                       <Card key={r.user_id} variant="filled" padding="sm" className="mb-2 bg-neutral-50 dark:bg-neutral-800">
                         <View className="flex-row justify-between items-center mb-1">
                           <Text variant="bodySmall" className="font-semibold">{r.name}</Text>
-                          <Text variant="caption" color="secondary">{r.phone}</Text>
+                          <Text variant="caption" color="secondary">{formatPhoneForDisplay(r.phone)}</Text>
                         </View>
                         <View className="flex-row justify-between">
                           <View>

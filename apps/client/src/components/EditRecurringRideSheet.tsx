@@ -220,6 +220,7 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
         onPress={handleSave}
         loading={saving}
         disabled={!canSave || saving}
+        disabledReason={ride && selectedDays.length === 0 ? t('recurring.days_missing') : ''}
         className="mb-2"
       />
       <Button

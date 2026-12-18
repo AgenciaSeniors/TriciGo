@@ -17,6 +17,7 @@ import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resour
 const KEY_MODULES: Record<string, string> = {
   'src/hooks/finishRidePhase.ts': 'driver', // key, shown by useFinishRide's screens with the driver t
   'src/hooks/useEmailConfirmation.ts': 'common', // errorKey, shown by the home and profile screens
+  'src/utils/offerVehicle.ts': 'driver', // labelKey, read by the offer card's picture
   'src/utils/waitReading.ts': 'driver', // key, shown by WaitTimer with the driver t
 };
 
@@ -38,7 +39,7 @@ describe('driver app translation keys (TG-92)', () => {
     expect(uses.length).toBeGreaterThan(1000);
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/(tabs)/wallet.tsx', ns: 'driver', key: 'wallet.recharge' }));
     // A key picked with ?:, calls outside a component, a t received as tc and a @tricigo/ui screen.
-    expect(uses).toContainEqual(expect.objectContaining({ file: 'app/(auth)/login.tsx', key: 'auth.otp_rate_limited_wait_hours' }));
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/otpWaitText.ts', ns: 'common', key: 'auth.otp_rate_limited_wait_hours' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/authLink.ts', ns: 'common', key: 'auth.link_signin_body' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/overlayPrompt.ts', ns: 'driver', key: 'overlay.prompt_title' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/documentUploadError.ts', ns: 'common', key: 'errors.document_locked' }));

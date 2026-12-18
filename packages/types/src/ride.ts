@@ -72,6 +72,14 @@ export interface SplitInvite extends RideSplit {
     pickup_address: string;
     dropoff_address: string;
     estimated_fare_trc: number | null;
+    /**
+     * The net estimate, if the server sends it: what complete_ride_and_pay
+     * splits is the fare minus the discount (00537). get_my_split_invites
+     * (00616) returns neither field today, so both are absent and the card
+     * shows only the share.
+     */
+    estimated_fare_cup?: number | null;
+    discount_amount_cup?: number | null;
   };
 }
 
@@ -119,6 +127,9 @@ export interface Ride {
   // Scheduling
   scheduled_at: string | null;
   is_scheduled: boolean;
+  scheduled_notified?: boolean;
+  /** Absent on a server from before 00769. Only explicit false identifies a guest ride. */
+  requester_rides_along?: boolean;
 
   // Timestamps
   accepted_at: string | null;
@@ -222,6 +233,8 @@ export interface Ride {
   // but their GPS puts them too far from the pickup. The rider gets a modal
   // ("¿Tu conductor está acá?") and confirms via rider_confirm_driver_arrival.
   gps_override_requested_at?: string | null;
+  /** 00537: the driver marked the arrival more than 500 m from the destination pin. */
+  completed_far_from_pin?: boolean | null;
   gps_override_confirmed_at?: string | null;
   /** Distance (m) between the driver's reported GPS and the pickup point. */
   gps_check_distance_m?: number | null;

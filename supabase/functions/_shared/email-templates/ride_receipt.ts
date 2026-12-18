@@ -37,6 +37,7 @@ export interface RideReceiptData {
   surge_multiplier: number;
   discount_amount: number;
   final_fare: number;
+  tip_amount?: number | null;
   estimated_fare: number | null;
 }
 
@@ -48,6 +49,8 @@ export function rideReceiptHtml(data: RideReceiptData): string {
   const paymentLabel = humanizePayment(data.payment_method);
   const surgeApplied = data.surge_multiplier > 1.001;
   const discountApplied = data.discount_amount > 0;
+  const tip = data.tip_amount ?? 0;
+  const total = data.final_fare + tip;
 
   // Fare breakdown — only show non-zero rows so short rides don't
   // get a wall of "0 CUP" lines.
@@ -72,6 +75,10 @@ export function rideReceiptHtml(data: RideReceiptData): string {
     );
   }
 
+  if (tip > 0) {
+    breakdownRows.push(detailRow('Propina', fmtCup(tip)));
+  }
+
   const body = `
     <p style="margin: 0 0 8px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
       Gracias por viajar con <strong>TriciGo</strong>.
@@ -85,7 +92,7 @@ export function rideReceiptHtml(data: RideReceiptData): string {
 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin: 24px 0 8px;">
       ${breakdownRows.join('\n')}
-      ${totalRow('Total', fmtCup(data.final_fare))}
+      ${totalRow('Total', fmtCup(total))}
     </table>
 
     <p style="margin: 16px 0 0; font-family: ${FONT_STACK}; font-size: 13px; color: ${COLORS.muted};">
@@ -94,10 +101,10 @@ export function rideReceiptHtml(data: RideReceiptData): string {
   `;
 
   return wrapHtml({
-    preheader: `Viaje completado · ${fmtCup(data.final_fare)}`,
+    preheader: `Viaje completado · ${fmtCup(total)}`,
     hero: {
       title: '¡Viaje completado!',
-      subtitle: `Total cobrado: ${fmtCup(data.final_fare)}`,
+      subtitle: `Total cobrado: ${fmtCup(total)}`,
     },
     body,
     footerNote:

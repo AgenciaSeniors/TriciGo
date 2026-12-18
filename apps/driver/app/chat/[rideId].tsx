@@ -3,7 +3,6 @@ import {
   View,
   FlatList,
   Pressable,
-  Image,
   Platform,
   Alert,
   ActionSheetIOS,
@@ -11,10 +10,12 @@ import {
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@tricigo/ui/Screen';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
+import { midnightEmberScreen } from '@tricigo/theme';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
-import { getQuickRepliesForRole, cubaTimeZone } from '@tricigo/utils';
+import { getQuickRepliesForRole, cubaTimeZone, havanaMidnightUtc } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
@@ -22,31 +23,22 @@ import { useDriverRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
 import type { ChatMessage, RideWithRider } from '@tricigo/types';
 import { ChatBubble } from '@/components/chat/ChatBubble';
+import { chatDelivery } from '@/lib/chatDelivery';
 import { ChatInput } from '@/components/chat/ChatInput';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 
-/** Group messages by calendar date for date separator rendering. */
-function getDateLabel(dateStr: string): { key: string; isToday: boolean; isYesterday: boolean; dateString: string } {
-  const date = new Date(dateStr);
-  const now = new Date();
+interface RiderInfo { name: string; avatarUrl: string | null; userId: string | null }
 
-  const stripTime = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const dayMs = 86_400_000;
-
-  const today = stripTime(now);
-  const target = stripTime(date);
-
-  const isToday = target === today;
-  const isYesterday = target === today - dayMs;
-  const dateString = date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
-
-  return { key: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`, isToday, isYesterday, dateString };
+/** The rider this signed-in account already loaded for the ride; never another account's. */
+function knownRider(rideId: string | undefined, viewerId: string | undefined): RiderInfo | null {
+  const rider = rideId && viewerId ? rideService.getKnownRider(rideId, viewerId) : null;
+  return rider && { name: rider.rider_name, avatarUrl: rider.rider_avatar_url, userId: rider.customer_id };
 }
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
-  const { t } = useTranslation('driver');
+  const { t, i18n } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
   const messages = useChatStore((s) => s.messages);
   const remoteTyping = useChatStore((s) => s.remoteTyping);
@@ -81,24 +73,33 @@ export default function ChatScreen() {
 
   /** Build a flat list of items that includes date separators interleaved with messages. */
   type ListItem =
-    | { type: 'date'; key: string; isToday: boolean; isYesterday: boolean; dateString: string }
+    | { type: 'date'; key: number; label: string }
     | { type: 'message'; data: ChatMessage };
 
+  const todayInCuba = havanaMidnightUtc().getTime();
   const listItems: ListItem[] = useMemo(() => {
     const items: ListItem[] = [];
-    let lastDateKey = '';
+    let lastDay: number | undefined;
+    const today = t('notifications.today', { defaultValue: 'Hoy' });
+    const yesterday = t('notifications.yesterday', { defaultValue: 'Ayer' });
+    // Twelve hours before Cuban midnight is inside the previous Cuban day,
+    // even when the phone or Cuba changes its UTC offset overnight.
+    const yesterdayInCuba = havanaMidnightUtc(new Date(todayInCuba - 12 * 60 * 60 * 1000)).getTime();
 
     for (const msg of messages) {
-      const label = getDateLabel(msg.created_at);
-      if (label.key !== lastDateKey) {
-        items.push({ type: 'date', ...label });
-        lastDateKey = label.key;
+      const sentAt = new Date(msg.created_at);
+      const day = havanaMidnightUtc(sentAt).getTime();
+      if (day !== lastDay) {
+        const label = day === todayInCuba ? today : day === yesterdayInCuba ? yesterday
+          : sentAt.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', timeZone: cubaTimeZone(sentAt) });
+        items.push({ type: 'date', key: day, label });
+        lastDay = day;
       }
       items.push({ type: 'message', data: msg });
     }
 
     return items;
-  }, [messages]);
+  }, [messages, t, i18n.language, todayInCuba]);
 
   const handleSend = async (text: string) => {
     if (!text.trim()) return;
@@ -112,7 +113,7 @@ export default function ChatScreen() {
           <Text
             style={{
               fontSize: 12,
-              color: '#9CA3AF',
+              color: midnightEmberScreen.text.tertiary,
               fontFamily: 'Inter',
               backgroundColor: '#F1F5F9',
               paddingHorizontal: 12,
@@ -121,26 +122,30 @@ export default function ChatScreen() {
               overflow: 'hidden',
             }}
           >
-            {item.isToday
-              ? t('common:today', { defaultValue: 'Hoy' })
-              : item.isYesterday
-                ? t('common:yesterday', { defaultValue: 'Ayer' })
-                : item.dateString}
+            {item.label}
           </Text>
         </View>
       );
     }
 
     const msg = item.data;
+    // Clock while the message is still on the phone (useChat's `_pending`),
+    // then a check, then a double check once the rider opened the chat
+    // (read_at, 00516).
+    const delivery = chatDelivery(msg);
     return (
       <ChatBubble
         message={msg.body}
         timestamp={new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(msg.created_at) })}
         isOwn={msg.sender_id === userId}
-        // Was hardcoded false, which made ChatBubble's double check
-        // unreachable and the single check meaningless. read_at (00516) is the
-        // fact behind it now.
-        isRead={!!msg.read_at}
+        delivery={delivery}
+        deliveryLabel={
+          delivery === 'queued'
+            ? t('chat.message_queued', { defaultValue: 'En cola' })
+            : delivery === 'read'
+              ? t('chat.message_read', { defaultValue: 'Leído' })
+              : t('chat.message_sent', { defaultValue: 'Enviado' })
+        }
         theme="light"
       />
     );
@@ -148,25 +153,33 @@ export default function ChatScreen() {
 
   // BUG-241: fetch rider name + avatar so the header shows the actual
   // passenger instead of the generic "Pasajero" placeholder.
-  const [riderInfo, setRiderInfo] = useState<{ name: string; avatarUrl: string | null; userId: string | null } | null>(null);
+  // TG-96: it starts from the rider the trip screen already loaded, so without a connection the
+  // header keeps the name instead of "Pasajero" and a "?".
+  const [riderInfo, setRiderInfo] = useState<RiderInfo | null>(() => knownRider(rideId, userId));
   useEffect(() => {
     if (!rideId) return;
     let cancelled = false;
+    setRiderInfo(knownRider(rideId, userId));
     rideService.getRideWithRider(rideId)
       .then((data: RideWithRider | null) => {
-        if (cancelled || !data) return;
+        if (cancelled) return;
+        // The server answered that this account does not see the ride: nothing of its
+        // passenger stays on screen.
+        if (!data) {
+          setRiderInfo(null);
+          return;
+        }
         setRiderInfo({
           name: data.rider_name ?? 'Pasajero',
           avatarUrl: data.rider_avatar_url ?? null,
           userId: data.customer_id ?? null,
         });
       })
-      .catch(() => { /* fallback to placeholder */ });
+      .catch(() => { /* keep the rider we already had, or the placeholder */ });
     return () => { cancelled = true; };
-  }, [rideId]);
+  }, [rideId, userId]);
   const riderName = riderInfo?.name;
   const riderAvatarUrl = riderInfo?.avatarUrl;
-  const riderInitial = (riderName ?? '?').trim().charAt(0).toUpperCase();
   const riderUserId = riderInfo?.userId ?? null;
 
   // ── Safety: block / report the rider from the chat (Apple Guideline 1.2) ──
@@ -256,15 +269,8 @@ export default function ChatScreen() {
           <Pressable onPress={() => router.back()} style={{ marginRight: 12, minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
             <Ionicons name="chevron-back" size={24} color="#0F172A" />
           </Pressable>
-          {/* BUG-241: Avatar — show photo if available, fallback to initial in branded circle */}
-          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#FFE5D9', alignItems: 'center', justifyContent: 'center', marginRight: 10, overflow: 'hidden' }}>
-            {riderAvatarUrl ? (
-              <Image source={{ uri: riderAvatarUrl }} style={{ width: 40, height: 40 }} resizeMode="cover" />
-            ) : (
-              <Text style={{ fontSize: 16, fontWeight: '700', color: '#FF4D00', fontFamily: 'Inter' }}>
-                {riderInitial}
-              </Text>
-            )}
+          <View style={{ marginRight: 10 }}>
+            <Avatar uri={riderAvatarUrl} name={riderName} size={40} decorative />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 16, fontWeight: '600', color: '#0F172A', fontFamily: 'Inter' }}>

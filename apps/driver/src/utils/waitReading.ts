@@ -1,4 +1,4 @@
-import { cubaTimeZone } from '@tricigo/utils';
+import { cubaTimeZone, formatCUP } from '@tricigo/utils';
 
 /**
  * What the wait box at the pickup says (TG-96 point 13; from Lucía's TG-108 branch). Pure: the
@@ -180,6 +180,7 @@ export function waitBoxText(reading: WaitReading, rules: WaitRules, rate: number
   const max = rules.maxBillableMinutes;
   const capKnown = max !== undefined;
   const notCharged = max === 0 || rate === 0;
+  const rateText = rate === null ? null : formatCUP(rate);
   if (reading.kind === 'pending') {
     return {
       time: '--:--',
@@ -206,8 +207,8 @@ export function waitBoxText(reading: WaitReading, rules: WaitRules, rate: number
           ? { key: 'trip.wait_then_may_charge', params: { max } }
           : { key: 'trip.wait_then_may_charge_limited' }
         : capKnown
-          ? { key: 'trip.wait_then_charged', params: { max } }
-          : { key: 'trip.wait_then_charged_limited' };
+          ? { key: 'trip.wait_then_charged', params: { max, rate: rateText } }
+          : { key: 'trip.wait_then_charged_limited', params: { rate: rateText } };
     return {
       time: reading.elapsed,
       status: { key: 'trip.wait_free_left', params: { time: reading.freeLeft } },
@@ -223,13 +224,13 @@ export function waitBoxText(reading: WaitReading, rules: WaitRules, rate: number
   const rule = !capKnown
     ? rate === null
       ? { key: 'trip.wait_may_charge_limited' }
-      : { key: 'trip.wait_charged_limited' }
+      : { key: 'trip.wait_charged_limited', params: { rate: rateText } }
     : reading.capReached
       ? rate === null
         ? { key: 'trip.wait_cap_reached_unknown', params: { max } }
         : { key: 'trip.wait_cap_reached', params: { max } }
       : rate === null
         ? { key: 'trip.wait_may_charge', params: { max } }
-        : { key: 'trip.wait_charged_each', params: { max } };
+        : { key: 'trip.wait_charged_each', params: { max, rate: rateText } };
   return { time: reading.elapsed, status, rule, tone: 'charging' };
 }

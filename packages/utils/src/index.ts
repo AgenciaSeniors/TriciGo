@@ -1,4 +1,5 @@
 export * from './currency';
+export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
 export * from './vehicleRequirements';
@@ -79,7 +80,8 @@ export type {
   RouteEvent,
   TripLifecycleEvent,
 } from './mapLogger';
-export { generateHistoryCSV, generateWalletCSV } from './historyExport';
+export { generateHistoryCSV, generateWalletCSV, rideHistoryStatus, type RideHistoryStatus } from './historyExport';
+export { appendNewById } from './listPaging';
 export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
@@ -147,7 +149,9 @@ export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcemen
 export { translateNetopiaError } from './netopia-errors';
 export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, BICYCLE_MAX_WEIGHT_KG, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
-export { isValidContactPhone, normalizeContactPhone } from './contactPhone';
+export { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from './contactPhone';
+export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuestRideName } from './guestRide';
+export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
 export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
@@ -164,13 +168,14 @@ export type { OverlayStepInput, OverlayStep } from './overlayPermission';
 export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
-export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
+export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
 export { estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance } from './mapCallout';
 export { stepVehicles } from './animateVehicles';
 export type { VehicleTarget, AnimatedVehicle, VehicleAnimState, StepOptions } from './animateVehicles';
 export { POI_SOURCE_ID, POI_SOURCE_LAYER, POI_LAYER_ID, POI_MAKI_HIDDEN, POI_FALLBACK_ICON, poiFilter, poiIconImage, poiNameFromFeature } from './mapPoiLayer';
 // BUG-295: per-vehicle-type rotation offset for misaligned marker assets.
-export { VEHICLE_MARKER_ROTATION_OFFSET_DEG, vehicleMarkerRotationOffset } from './markers';
+export { VEHICLE_MARKER_ROTATION_OFFSET_DEG, vehicleMarkerRotationOffset, MOTO_DEPORTIVA_MARKER, serviceMarkerType, rideDriverMarkerType, driverMarkerLook } from './markers';
+export type { DriverMarkerLook } from './markers';
 // BUG-296: POI category → visual group mapping (9 restrained groups).
 export { POI_VISUAL_GROUPS, POI_OTHER_GROUP, poiVisualGroup } from './poiCategories';
 export type { PoiVisualGroup } from './poiCategories';
@@ -215,7 +220,7 @@ export { jitterLocation } from './geo';
 export { searchAddressSearchBox, searchOverpassPOI, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
 export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, computeDisplayRect } from './imageCrop';
 export type { CropInput, CropRect } from './imageCrop';
-export { classifyPushPermission, shouldSpendPushPrompt, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';
+export { classifyPushPermission, shouldSpendPushPrompt, isPushSheetDue, PUSH_SHEET_RESHOW_MS, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';
 export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutcome } from './pushRegistration';
 export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
@@ -245,12 +250,17 @@ export {
   splitAmountTrc,
   requesterShareTrc,
   canInviteToSplit,
+  canWithdrawSplit,
   completedSplitBreakdown,
+  inviteeShareTrc,
+  settledSplitFare,
+  requesterOwnPayment,
 } from './fareSplit';
 export type {
   CompletedSplitStatus,
   CompletedSplitParticipant,
   CompletedSplitBreakdown,
+  InviteeFareInput,
 } from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';
@@ -292,6 +302,7 @@ export {
   ACTIVE_RIDE_RETRY_MS,
   isLiveActiveRide,
   startActiveRidePoller,
+  startActiveRidesPoller,
 } from './activeRidePoller';
 export type { ActiveRideLike, ActiveRidePollerOptions, PollerWakeSignals } from './activeRidePoller';
 export { assistOwnership, sortWaitingForViewer } from './supportOwnership';
@@ -300,13 +311,14 @@ export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './a
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
 export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress } from './rideProgress';
-export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM } from './rideProgress';
+export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM, LEG_MATCH_M } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
 export { cancelPenaltyNotice } from './cancelPenaltyNotice';
 export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 
 export { localizeMapboxAddress } from './mapboxAddress';
+export { mapLabelLocale } from './mapLabelLocale';
 export { shouldSheetCloseOnBack } from './sheetBack';
 export * from './otpWait';
 
@@ -314,3 +326,8 @@ export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
+export * from './rideDetailRoute';
+
+export { SEARCH_CATEGORIES } from './searchCategories';
+
+export { mapOsmCategoryToTricigo } from './osmCategory';

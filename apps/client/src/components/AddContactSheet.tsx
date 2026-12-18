@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { View, Switch, Alert } from 'react-native';
+import { View, Alert } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
 import { isValidContactPhone, normalizeContactPhone, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -100,7 +100,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         hint={t('trusted_contacts.phone_abroad_hint')}
       />
       <Input
-        label={t('trusted_contacts.email_optional', { defaultValue: 'Email (opcional)' })}
+        label={t('trusted_contacts.email_optional', { defaultValue: 'Correo (opcional)' })}
         value={email}
         onChangeText={setEmail}
         keyboardType="email-address"
@@ -125,7 +125,6 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
           value={autoShare}
           accessibilityLabel={t('trusted_contacts.auto_share')}
           onValueChange={setAutoShare}
-          trackColor={{ true: colors.primary[500], false: colors.neutral[300] }}
         />
       </View>
 
@@ -140,7 +139,6 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
           value={isEmergency}
           accessibilityLabel={t('trusted_contacts.is_emergency')}
           onValueChange={setIsEmergency}
-          trackColor={{ true: colors.primary[500], false: colors.neutral[300] }}
         />
       </View>
 

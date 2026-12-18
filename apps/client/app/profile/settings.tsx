@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Switch, Alert, Pressable, Linking } from 'react-native';
+import { View, Alert, Pressable, Linking } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -318,6 +319,7 @@ export default function SettingsScreen() {
             icon="language-outline"
             tint="#3B82F6"
             label={t('profile.preferred_language')}
+            subtitle={t('profile.preferred_language_desc')}
             value={languageLabel}
             onPress={() => setLanguageSheetVisible(true)}
           />
@@ -344,9 +346,6 @@ export default function SettingsScreen() {
                 value={notificationsOn}
                 onValueChange={handleNotificationToggle}
                 accessibilityLabel={t('profile.notifications_toggle')}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
               />
             }
           />
@@ -364,6 +363,11 @@ export default function SettingsScreen() {
               />
             </View>
           )}
+          {notificationsOn && (
+            <Text variant="caption" style={{ color: tokens.ink.secondary, paddingHorizontal: 16, paddingVertical: 8 }}>
+              {t('profile.notif_account_hint')}
+            </Text>
+          )}
           {notificationsOn &&
             NOTIF_CATEGORIES.map((cat, idx) => (
               <ProfileRow
@@ -377,10 +381,6 @@ export default function SettingsScreen() {
                     value={categoryPrefs[cat.key] !== false}
                     onValueChange={(v) => handleCategoryToggle(cat.key, v)}
                     accessibilityLabel={t(cat.labelKey)}
-                    trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                    thumbColor="#FFFFFF"
-                    ios_backgroundColor={tokens.line}
-                    style={{ transform: [{ scale: 0.85 }] }}
                   />
                 }
               />
@@ -424,31 +424,25 @@ export default function SettingsScreen() {
                     setSmsLoading(false);
                   }
                 }}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
               />
             }
           />
-          {/* Marketing consent (WhatsApp, SMS, email) */}
+          {/* Marketing consent: only the campaign emails read it (TG-93) */}
           {showMarketingRow && (
             <ProfileRow
               icon="megaphone-outline"
               tint="#FF4D00"
-              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
               subtitle={t('profile.marketing_settings_subtitle', {
-                defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
+                defaultValue: 'Las campañas de TriciGo con promociones y novedades',
               })}
               isLast
               right={
                 <Switch
                   value={marketingEnabled}
                   disabled={marketingPending !== null}
-                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
                   onValueChange={handleMarketingToggle}
-                  trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                  thumbColor="#FFFFFF"
-                  ios_backgroundColor={tokens.line}
                 />
               }
             />

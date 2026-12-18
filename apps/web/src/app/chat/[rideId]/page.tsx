@@ -14,6 +14,7 @@
  *
  * Mirrors mobile `apps/client/app/chat/[rideId].tsx`.
  */
+import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -23,17 +24,25 @@ import { getQuickRepliesForRole, cubaTimeZone, isRideChatOpen, shouldRefreshRide
 import { useChat } from '@/hooks/useChat';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { messageMetaOpacity } from './messageMeta';
 
 const MAX_CHARS = 500;
 const CHAR_WARN = 400;
 
 export default function ChatPage() {
   const { rideId } = useParams<{ rideId: string }>();
+  const session = useRidePageSession();
+  return <RideChat key={rideId + '/' + (session.userId ?? '')} rideId={rideId} {...session} />;
+}
+
+function RideChat({ rideId, userId, authLoading }: {
+  rideId: string;
+  userId: string | null;
+  authLoading: boolean;
+}) {
   const router = useRouter();
   const { t } = useTranslation();
 
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
   // The driver's first name; until it loads, the header says "Conductor".
   const [driverName, setDriverName] = useState<string | null>(null);
   const [driverSubtitle, setDriverSubtitle] = useState<string | null>(null);
@@ -66,13 +75,6 @@ export default function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Auth guard
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
-
   useEffect(() => {
     if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
@@ -191,7 +193,7 @@ export default function ChatPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
         </div>
@@ -275,17 +277,16 @@ export default function ChatPage() {
                     maxWidth: '70%',
                     padding: '0.75rem 1rem',
                     borderRadius: isMine ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
-                    background: isMine ? 'var(--primary)' : 'var(--bg-card)',
-                    color: isMine ? 'white' : 'var(--text-primary)',
+                    background: isMine ? (isPending ? 'var(--chat-pending-bg)' : 'var(--primary)') : 'var(--bg-card)',
+                    color: isMine ? 'var(--on-primary)' : 'var(--text-primary)',
                     border: isMine ? 'none' : '1px solid var(--border-light)',
-                    opacity: isPending ? 0.6 : 1,
                   }}
                 >
                   <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.4 }}>{msg.body}</p>
                   <p style={{
                     margin: '0.25rem 0 0',
                     fontSize: '0.7rem',
-                    opacity: 0.7,
+                    opacity: messageMetaOpacity(isMine),
                     textAlign: 'right',
                   }}>
                     {isPending
@@ -300,7 +301,7 @@ export default function ChatPage() {
                         aria-label={msg.read_at
                           ? t('chat.message_read', { defaultValue: 'Leído' })
                           : t('chat.message_sent', { defaultValue: 'Enviado' })}
-                        style={{ marginLeft: '0.35rem', opacity: msg.read_at ? 1 : 0.75 }}
+                        style={{ marginLeft: '0.35rem' }}
                       >
                         {msg.read_at ? '✓✓' : '✓'}
                       </span>
@@ -425,7 +426,7 @@ export default function ChatPage() {
             borderRadius: '50%',
             border: 'none',
             background: text.trim() ? 'var(--primary)' : 'var(--border)',
-            color: 'white',
+            color: text.trim() ? 'var(--on-primary)' : 'white',
             cursor: text.trim() ? 'pointer' : 'not-allowed',
             display: 'flex',
             alignItems: 'center',

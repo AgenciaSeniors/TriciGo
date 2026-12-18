@@ -24,17 +24,19 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api/services/driver';
 import {
+  isUsableUsdCupRate,
   formatTRC,
-  formatUSD,
+  formatUSDWithCode,
   formatCUP,
-  DEFAULT_EXCHANGE_RATE,
   generateHistoryCSV,
   getRelativeDay,
+  formatTime,
   riderChargedTotal,
   getErrorMessage,
 } from '@tricigo/utils';
@@ -68,6 +70,7 @@ const TRIP_STATUS_COLORS: Record<TripHistoryStatus, { tint: string; text: string
 };
 
 function NativeTripsScreen() {
+  const screenEdges = useTabScreenEdges();
   const { t } = useTranslation('driver');
   const driverProfileId = useDriverStore((s) => s.profile?.id);
 
@@ -83,6 +86,13 @@ function NativeTripsScreen() {
     shadowRadius: 8,
     elevation: 2,
   };
+
+  // TG-111: a card had no visible edge (white on cream, navy on navy; Android
+  // draws only a faint elevation shadow), so the strongest line on the list was
+  // the one between a trip's route and its earnings, and "Ganaste … · Efectivo"
+  // read as the header of the next trip. The card's own edge is now the
+  // strongest line in both modes, and the line inside the card is inset.
+  const CARD_EDGE = `${palette.ink.subtle}8C`;
 
   const [trips, setTrips] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
@@ -267,12 +277,14 @@ function NativeTripsScreen() {
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
-    const rate = item.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE;
-    const primaryUsd = ((isCompleted ? netEarningsCup : chargedCup)) / rate;
+    const rate = item.exchange_rate_usd_cup;
+    const primaryUsd = isUsableUsdCupRate(rate) ? (isCompleted ? netEarningsCup : chargedCup) / rate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const statusLabel = tripStatusLabel(rowStatus);
+    const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
+    const timeLabel = formatTime(item.created_at).replace(/^0(?=\d:)/, '');
 
     return (
       <Pressable
@@ -282,13 +294,15 @@ function NativeTripsScreen() {
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
             : formatCUP(chargedCup)
-        }`}
+        }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
             marginHorizontal: 16,
-            marginBottom: 12,
+            marginBottom: 16,
             backgroundColor: palette.bg.elev1,
             borderRadius: 16,
+            borderWidth: 1,
+            borderColor: CARD_EDGE,
             ...CARD_SHADOW,
           },
           pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
@@ -305,7 +319,7 @@ function NativeTripsScreen() {
           }}
         >
           <Text style={{ color: palette.ink.secondary, fontSize: 12, fontWeight: '600', flex: 1 }}>
-            {getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))}
+            {dayLabel} · {timeLabel}
           </Text>
           <View
             style={{
@@ -351,13 +365,13 @@ function NativeTripsScreen() {
           </View>
         </View>
 
-        {/* Earnings row */}
+        {/* Earnings row — its top line is inset, so it stays inside the card */}
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'flex-end',
             justifyContent: 'space-between',
-            paddingHorizontal: 14,
+            marginHorizontal: 14,
             paddingTop: 12,
             paddingBottom: 14,
             borderTopWidth: StyleSheet.hairlineWidth,
@@ -418,9 +432,9 @@ function NativeTripsScreen() {
                 >
                   {formatCUP(chargedCup)}
                 </Text>
-                <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
-                  ≈ {formatUSD(primaryUsd)}
-                </Text>
+                {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
+                  ≈ {formatUSDWithCode(primaryUsd)}
+                </Text>}
               </>
             )}
           </View>
@@ -454,7 +468,7 @@ function NativeTripsScreen() {
         </View>
       </Pressable>
     );
-  }, [t, commissionRate, palette, CARD_SHADOW, isDark, tripStatusLabel]);
+  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel]);
 
   // ── Stagger entrance — header (0) + filters (1) + list area (2) ────
   const fadeAnim = useRef([
@@ -493,7 +507,7 @@ function NativeTripsScreen() {
   });
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingTop: 16 }}>
         {/* Header — title + CSV export */}
         <Animated.View

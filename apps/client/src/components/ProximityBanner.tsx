@@ -13,8 +13,8 @@ interface ProximityBannerProps {
   driverName?: string | null;
   /** A delivery: the dropoff banner talks about the package (QA R9-05). */
   isDelivery?: boolean;
-  /** Current ETA in minutes, from the same source as the rest of the screen */
-  etaMinutes: number;
+  /** Current ETA in minutes, from the same source as the rest of the screen. Null: no chip (TG-107). */
+  etaMinutes: number | null;
   /** The ride's service type: the pickup banner shows that vehicle, not always a car (TG-71). */
   serviceType?: string | null;
   /** Called when banner is dismissed (tap or auto) */
@@ -125,7 +125,10 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.body} numberOfLines={1}>{body}</Text>
         </Animated.View>
-        <Text style={styles.etaBadge}>{etaMinutes === 0 ? '< 1 min' : `~${etaMinutes} min`}</Text>
+        {/* TG-107: no made-up "~2 min" when the screen has no figure (stale position, no route). */}
+        {etaMinutes != null && (
+          <Text style={styles.etaBadge}>{etaMinutes === 0 ? '< 1 min' : `~${etaMinutes} min`}</Text>
+        )}
       </Animated.View>
     </Pressable>
   );

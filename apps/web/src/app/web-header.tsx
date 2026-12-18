@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
-import { realEmail } from '@tricigo/utils';
+import { realEmail, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';
 import { subscribeToTheme, toggleTheme } from '@/lib/webTheme';
 
@@ -22,7 +22,7 @@ interface NavLink {
  */
 function menuRowStyle(active: boolean): CSSProperties {
   return {
-    color: active ? 'var(--primary)' : 'var(--text-primary)',
+    color: active ? 'var(--primary-text)' : 'var(--text-primary)',
     textDecoration: 'none',
     fontWeight: active ? 600 : 500,
     fontSize: 'var(--text-md)',
@@ -166,7 +166,7 @@ export function WebHeader() {
           height: isSm ? 16 : 18,
           borderRadius: 'var(--radius-full)',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           fontSize: '0.6rem',
           fontWeight: 700,
           display: 'inline-flex',
@@ -251,14 +251,14 @@ export function WebHeader() {
               >
                 <span style={{
                   width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
-                  background: 'var(--gradient-primary)', color: 'white',
+                  background: 'var(--gradient-primary)', color: 'var(--on-primary)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden',
                 }}>
                   {avatarUrl ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initial}
                 </span>
                 <span style={{ fontSize: 'var(--text-sm)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {user?.user_metadata?.full_name || realEmail(user?.email) || user?.phone}
+                  {user?.user_metadata?.full_name || realEmail(user?.email) || formatAccountPhoneForDisplay(user?.phone)}
                 </span>
               </a>
               <button
@@ -293,7 +293,7 @@ export function WebHeader() {
               href={l.href}
               className="nav-link-animated"
               style={{
-                color: isActive(l) ? 'var(--primary)' : undefined,
+                color: isActive(l) ? 'var(--primary-text)' : undefined,
                 position: 'relative',
                 fontWeight: isActive(l) ? 600 : undefined,
                 fontSize: 'var(--text-base)',
@@ -311,7 +311,7 @@ export function WebHeader() {
             title={t('nav.profile')}
             style={{
               width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
-              background: 'var(--gradient-primary)', color: 'white',
+              background: 'var(--gradient-primary)', color: 'var(--on-primary)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: '0.8rem', fontWeight: 700, overflow: 'hidden',
               boxShadow: 'var(--shadow-sm)',

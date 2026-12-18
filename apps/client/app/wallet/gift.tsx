@@ -3,7 +3,8 @@ import { View, ActivityIndicator, Pressable, ScrollView, Share, Platform } from 
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -35,6 +36,7 @@ type Recipient = { id: string; full_name: string };
  * or by phone. Mirrors the wallet/referral screen style.
  */
 export default function GiftScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const { code: codeParam } = useLocalSearchParams<{ code?: string }>();
@@ -55,6 +57,10 @@ export default function GiftScreen() {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Nothing to give only when the balance was read (TG-111): unknown is not 0.
+  const canGive = balance !== null && balance > 0;
+  const noBalance = balance !== null && balance <= 0;
 
   const applyFound = useCallback((found: Recipient | null) => {
     if (!found) {
@@ -194,11 +200,16 @@ export default function GiftScreen() {
   };
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           {/* Balance */}
           <Card variant="filled" padding="md" className="mb-4 bg-primary-50">
             <View className="flex-row items-center justify-between">
@@ -221,8 +232,33 @@ export default function GiftScreen() {
             ) : null}
           </Card>
 
+          {/* Nothing to give: say it before the lookup, offer the wallet's recharge. */}
+          {noBalance ? (
+            <Card variant="outlined" padding="md" className="mb-4">
+              <View className="flex-row items-center mb-2">
+                <Ionicons name="wallet-outline" size={20} color={colors.primary[500]} />
+                <Text variant="body" className="ml-2 font-semibold flex-1">
+                  {t('gift.no_balance_title', { defaultValue: 'No tienes saldo para regalar' })}
+                </Text>
+              </View>
+              <Text variant="bodySmall" color="secondary">
+                {t('gift.no_balance_desc', {
+                  defaultValue: 'Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.',
+                })}
+              </Text>
+              <Button
+                title={t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' })}
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => router.push('/(tabs)/wallet')}
+                className="mt-3"
+              />
+            </Card>
+          ) : null}
+
           {/* Recipient lookup */}
-          {!recipient ? (
+          {!canGive ? null : !recipient ? (
             <Card variant="outlined" padding="md" className="mb-4">
               <Text variant="body" className="font-semibold mb-3">
                 {t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}
@@ -287,7 +323,7 @@ export default function GiftScreen() {
           )}
 
           {/* Amount + message */}
-          {recipient ? (
+          {canGive && recipient ? (
             <Card variant="outlined" padding="md" className="mb-4">
               <Text variant="body" className="font-semibold mb-3">{t('gift.amount', { defaultValue: 'Monto del regalo' })}</Text>
               <Input

@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import Link from 'next/link';
+import { RecordRides } from '@/components/panel/RecordRides';
+import { RecordWalletEntries } from '@/components/panel/RecordWalletEntries';
+
 import { ArrowLeft } from 'lucide-react';
-import { CHURN_NEVER_RODE_DAYS, panelReadService, type PanelDriverDetail } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { panelReadService } from '@tricigo/api';
+import type { ReviewSummary } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -15,28 +18,22 @@ import {
   DOC_TYPE_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, VEHICLE_TYPE_LABEL, labelFor, municipalityLabel, provinceLabel,
 } from '@/lib/labels';
 import { Field } from './Field';
+import { RecordLastRide, RecordDocumentSummary } from './RecordPersonSummary';
+import { useRecordSection } from '@/hooks/useRecordSection';
+import { personLabel } from '@/components/data/PersonCell';
+import { RecordSectionState } from './RecordSectionState';
 import { ReviewsReadOnly } from './ReviewsReadOnly';
 
 /** A driver as marketing sees it (00663): no wallet, files, selfies, contract, identity or actions. */
 export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
   const { t } = useTranslation('admin');
-  // undefined while loading, null when there is no such driver.
-  const [data, setData] = useState<PanelDriverDetail | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setError(null);
-    setData(undefined);
-    try {
-      setData(await panelReadService.getDriverDetail(driverId));
-    } catch (e) {
-      setError(getErrorMessage(e));
-    }
-  }, [driverId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const [review, setReview] = useState<{ userId: string; summary: ReviewSummary | null } | null>(null);
+  const receiveSummary = useCallback((userId: string, summary: ReviewSummary | null) => setReview({ userId, summary }), []);
+  const read = useCallback(() => panelReadService.getDriverDetail(driverId), [driverId]);
+  const section = useRecordSection(driverId, read);
+  const data = section.data;
+  const error = section.unavailable;
+  const load = section.retry;
 
   // The same back link as the admin driver page.
   const backLink = (
@@ -48,9 +45,8 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
       {t('drivers.back_to_list', { defaultValue: 'Conductores' })}
     </Link>
   );
-  const notAvailable = t('panel_view.not_available', { defaultValue: 'No disponible' });
 
-  if (error) return <>{backLink}<AdminErrorBanner message={error} onRetry={() => void load()} /></>;
+  if (error) return <>{backLink}<AdminErrorBanner message={t('panel_view.not_available')} onRetry={() => void load()} /></>;
   if (data === undefined) return <>{backLink}<AdminTableSkeleton rows={6} columns={2} /></>;
   if (data === null) {
     return (
@@ -68,16 +64,19 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
     p.vehicle_type ? labelFor(t, VEHICLE_TYPE_LABEL, p.vehicle_type) : null,
     p.vehicle_make, p.vehicle_model, p.vehicle_color, p.vehicle_year,
   ].filter(Boolean).join(' · ');
-  const churnDays = churn?.days_since_last_ride;
+
 
   return (
     <div>
       {backLink}
       <div className="flex flex-col gap-5">
         <header className="flex flex-wrap items-center gap-3">
-          <h1 className="text-lg font-semibold text-ink">{p.full_name || '—'}</h1>
+          <h1 className="text-lg font-semibold text-ink">{personLabel(p.user_id, p)}</h1>
           <StatusBadge domain="driver" status={p.status} size="md" />
           {p.phone ? <span className="text-[12.5px] text-ink-muted">{p.phone}</span> : null}
+          <Link href={`/users/${p.user_id}`} className="text-sm text-primary-700 hover:underline dark:text-primary-400">
+            {t('people.user_record')}
+          </Link>
         </header>
 
         <SectionCard title={t('panel_view.driver_profile', { defaultValue: 'Perfil' })}>
@@ -85,8 +84,8 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
             <Field label={t('panel_view.driver_signed_up', { defaultValue: 'Alta' })}>{formatAdminDate(p.created_at)}</Field>
             <Field label={t('panel_view.driver_approved', { defaultValue: 'Aprobado' })}>{formatAdminDate(p.approved_at)}</Field>
             <Field label={t('panel_view.driver_last_seen', { defaultValue: 'Última vez en línea' })}>{formatAdminDate(p.last_heartbeat_at)}</Field>
-            {/* As the drivers list: one decimal, '—' while there is no rating. */}
-            <Field label={t('panel_view.driver_rating', { defaultValue: 'Calificación' })}>{Number(p.rating_avg) > 0 ? Number(p.rating_avg).toFixed(1) : '—'}</Field>
+            {/* Only the authoritative review count distinguishes an unrated default. */}
+            <Field label={t('panel_view.driver_rating', { defaultValue: 'Calificación' })}>{review?.userId !== p.user_id ? <RecordSectionState loading /> : !review.summary ? <RecordSectionState retry={load} /> : review.summary.total_reviews === 0 ? t('records.no_ratings') : Number(review.summary.average_rating).toFixed(1)}</Field>
             <Field label={t('panel_view.driver_rides', { defaultValue: 'Viajes completados' })}>{p.total_rides_completed}</Field>
             <Field label={t('panel_view.driver_acceptance', { defaultValue: 'Tasa de aceptación' })}>{pct(p.acceptance_rate)}</Field>
             <Field label={t('panel_view.driver_area', { defaultValue: 'Municipio' })}>{[p.municipality && municipalityLabel(t, p.municipality), p.province && provinceLabel(t, p.province)].filter(Boolean).join(', ') || '—'}</Field>
@@ -99,25 +98,24 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
               </Field>
             )}
             {churnUnavailable ? (
-              <Field label={t('panel_view.driver_churn', { defaultValue: 'Riesgo de abandono' })}>{notAvailable}</Field>
+              <Field label={t('panel_view.driver_churn', { defaultValue: 'Riesgo de abandono' })}><RecordSectionState retry={load} /></Field>
             ) : churn ? (
               <Field label={t('panel_view.driver_churn', { defaultValue: 'Riesgo de abandono' })}>
                 {churn.risk_level ? labelFor(t, RISK_LEVEL_LABEL, churn.risk_level) : '—'}
-                {churnDays == null
-                  ? ''
-                  : churnDays >= CHURN_NEVER_RODE_DAYS
-                    ? ` · ${t('panel_view.driver_never_rode', { defaultValue: 'Nunca completó un viaje' })}`
-                    : ` · ${t('panel_view.driver_days_since', { defaultValue: '{{days}} días sin viajes', days: churnDays })}`}
+
               </Field>
             ) : null}
           </dl>
         </SectionCard>
 
+        <Field label={t('records.last_ride')}><RecordLastRide driverId={p.id} /></Field>
+        <Field label={t('records.duplicate_plate')}><RecordSectionState /></Field>
         <SectionCard
           title={t('panel_view.driver_documents', { defaultValue: 'Documentos' })}
           description={t('panel_view.driver_documents_hint', { defaultValue: 'Qué subió y si está aprobado. Los archivos solo los abre un administrador.' })}
         >
-          {documents.length === 0 ? (
+          <RecordDocumentSummary documents={documents} unavailable={data.documentsUnavailable || data.documentsIncomplete} retry={load} />
+          {data.documentsUnavailable ? <RecordSectionState retry={load} /> : documents.length === 0 ? (
             <p className="text-[13px] text-ink-muted">{t('panel_view.driver_no_documents', { defaultValue: 'No subió documentos.' })}</p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -138,6 +136,7 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
           )}
         </SectionCard>
 
+        {data.scoreEventsUnavailable && <SectionCard title={t('panel_view.driver_score_events')}><RecordSectionState retry={load} /></SectionCard>}
         {scoreEvents.length > 0 && (
           <SectionCard title={t('panel_view.driver_score_events', { defaultValue: 'Eventos de puntaje' })}>
             <ul className="flex flex-col gap-1.5">
@@ -152,7 +151,9 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
           </SectionCard>
         )}
 
-        <ReviewsReadOnly userId={p.user_id} />
+        <RecordRides id={p.id} driver />
+        <RecordWalletEntries userId={p.user_id} driver driverRecord />
+        <ReviewsReadOnly userId={p.user_id} onSummary={receiveSummary} />
       </div>
     </div>
   );

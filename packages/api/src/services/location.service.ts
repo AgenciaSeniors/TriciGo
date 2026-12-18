@@ -1,8 +1,32 @@
 import type { RideLocationEvent } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
-import { parsePostgisPoint } from './_postgis-point';
+import { parsePostgisPoint, type PostgisPoint } from './_postgis-point';
 
 export const locationService = {
+  /** Admin record reader. Permission is gated by the caller and by RLS. */
+  async getRideTrack(rideId: string, currentDriverId: string | null): Promise<{ segments: PostgisPoint[][]; partial: boolean }> {
+    const segments: PostgisPoint[][] = [];
+    let segment: PostgisPoint[] = [];
+    for (let offset = 0; offset < 5000; offset += 500) {
+      let query = getSupabaseClient().from('ride_location_events').select('id,driver_id,location,recorded_at').eq('ride_id', rideId);
+      if (currentDriverId) query = query.eq('driver_id', currentDriverId);
+      const { data, error } = await query.order('recorded_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + 499);
+      if (error) throw error;
+      const rows = data ?? [];
+      for (const row of rows) {
+        const point = parsePostgisPoint(row.location);
+        if (point) segment.push(point);
+        else if (segment.length) { segments.push(segment); segment = []; }
+      }
+      if (rows.length < 500) {
+        if (segment.length) segments.push(segment);
+        return { segments, partial: false };
+      }
+    }
+    if (segment.length) segments.push(segment);
+    return { segments, partial: true };
+  },
+
   async recordRideLocation(params: {
     ride_id: string;
     driver_id: string;

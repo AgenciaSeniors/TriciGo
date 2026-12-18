@@ -55,6 +55,34 @@ export interface LaunchPulseNow {
   drivers_online_now: number;
 }
 
+export interface PushReachFraction {
+  numerator: number;
+  denominator: number;
+  /** Percentage of people with any registered device, null for an empty population. */
+  percentage: number | null;
+}
+
+export interface PushReachSnapshot {
+  users: PushReachFraction;
+  drivers: PushReachFraction;
+}
+
+/** Current non-test device registrations, independent of the selected reporting period. */
+export function selectPushReach(now: LaunchPulseNow): PushReachSnapshot | null {
+  const counts = [now.users, now.users_with_push, now.drivers_approved, now.drivers_approved_with_push];
+  if (counts.some(value => !Number.isInteger(value) || value < 0)
+    || now.users_with_push > now.users || now.drivers_approved_with_push > now.drivers_approved) return null;
+  const fraction = (numerator: number, denominator: number): PushReachFraction => ({
+    numerator,
+    denominator,
+    percentage: denominator > 0 ? Math.round((numerator / denominator) * 1000) / 10 : null,
+  });
+  return {
+    users: fraction(now.users_with_push, now.users),
+    drivers: fraction(now.drivers_approved_with_push, now.drivers_approved),
+  };
+}
+
 export interface LaunchPulse {
   generated_at: string;
   timezone: string;

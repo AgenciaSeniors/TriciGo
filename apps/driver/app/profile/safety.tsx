@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { View, Pressable, Linking, Alert, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -20,6 +21,7 @@ import type { IncidentReport } from '@tricigo/types';
 const DRIVER_TIPS = ['tip_driver_1', 'tip_driver_2', 'tip_driver_3', 'tip_driver_4', 'tip_driver_5'] as const;
 
 export default function DriverSafetyCenterScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -55,14 +57,14 @@ export default function DriverSafetyCenterScreen() {
     if (!user || sosInFlight) return;
     triggerHaptic('heavy');
     Alert.alert(
-      t('safety.sos_title', { defaultValue: 'SOS — Llamar a emergencias' }),
+      t('safety.sos_title', { defaultValue: 'SOS · Policía (106)' }),
       t('safety.sos_body', {
-        defaultValue: 'Vas a llamar al 106 y avisar a tus contactos de confianza por SMS. ¿Confirmas?',
+        defaultValue: 'Vas a llamar a la Policía (106) y avisar a tus contactos de confianza por SMS. ¿Confirmas?',
       }),
       [
         { text: t('safety.sos_cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
-          text: t('safety.sos_call_emergency', { defaultValue: 'Llamar a emergencias' }),
+          text: t('safety.sos_call_emergency', { defaultValue: 'Policía (106)' }),
           style: 'destructive',
           onPress: async () => {
             setSosInFlight(true);
@@ -146,8 +148,8 @@ export default function DriverSafetyCenterScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('safety.title')}
@@ -173,16 +175,20 @@ export default function DriverSafetyCenterScreen() {
               </Text>
             </View>
           </View>
-          <Button
-            title={sosInFlight
-              ? t('safety.sos_processing', { defaultValue: 'Procesando…' })
-              : t('safety.emergency_call_button')}
-            variant="danger"
-            size="md"
-            fullWidth
-            disabled={sosInFlight}
-            onPress={handleSOS}
-          />
+          <View style={{ gap: 8 }}>
+            <Button title={t('safety.police_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:106')} />
+            <Button title={t('safety.ambulance_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:104')} />
+            <Button title={t('safety.fire_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:105')} />
+            <Button
+              title={sosInFlight
+                ? t('safety.sos_processing', { defaultValue: 'Procesando…' })
+                : t('safety.sos_title', { defaultValue: 'SOS · Policía (106)' })}
+              variant="danger"
+              fullWidth
+              disabled={sosInFlight}
+              onPress={handleSOS}
+            />
+          </View>
         </Card>
 
         {/* Report Safety Issue */}

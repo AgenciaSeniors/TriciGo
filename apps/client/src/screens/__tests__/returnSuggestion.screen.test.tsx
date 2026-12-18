@@ -121,6 +121,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rides', (req) => (isLastRideQuery(req) ? restRowsResponse(req, [LAST_RIDE]) : emptyRestResponse(req)));
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -224,7 +226,7 @@ describe('a trip too short to price says so (TG-83)', () => {
     store.setFlowStep('selecting');
     await renderScreen(HomeScreen);
     const priced = await waitFor(() => getButton(/^Solicitar viaje Triciclo · [\d,]+ CUP$/));
-    const price = /· ([\d,]+ CUP)$/.exec(priced.textContent ?? '')![1]!;
+    const price = /· ([\d,]+ CUP)$/.exec(priced.getAttribute('aria-label') ?? '')![1]!;
     const previousPrices = useRideStore.getState().allFareEstimates;
     expect(previousPrices).not.toBeNull();
 

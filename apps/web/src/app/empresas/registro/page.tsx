@@ -87,7 +87,7 @@ function Chip({
         fontWeight: 600,
         cursor: 'pointer',
         background: selected ? 'var(--primary)' : 'transparent',
-        color: selected ? '#fff' : 'var(--text-primary)',
+        color: selected ? 'var(--on-primary)' : 'var(--text-primary)',
         border: `1px solid ${selected ? 'var(--primary)' : 'var(--border-light)'}`,
       }}
     >
@@ -232,7 +232,7 @@ export default function EmpresasRegistroPage() {
             display: 'inline-block',
             padding: '0.75rem 1.5rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.6rem',
             fontWeight: 700,
             fontSize: '0.9rem',
@@ -266,7 +266,7 @@ export default function EmpresasRegistroPage() {
         }}
       >
         {t('company_signup.intro', { defaultValue: 'Llena este formulario para solicitar tu cuenta corporativa TriciGo. Un admin revisa cada solicitud en menos de 24 horas hábiles. Si tienes dudas antes,' })}{' '}
-        <Link href="/contact" style={{ color: 'var(--primary)' }}>
+        <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
           {t('company_signup.contact_us', { defaultValue: 'contáctanos' })}
         </Link>
         .
@@ -292,7 +292,7 @@ export default function EmpresasRegistroPage() {
         {/* Tax ID */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="taxId">
-            {t('company_signup.tax_id_label', { defaultValue: 'ID fiscal / CUIT (opcional)' })}
+            {t('company_signup.tax_id_label', { defaultValue: 'NIT (opcional)' })}
           </label>
           <input
             id="taxId"
@@ -502,7 +502,7 @@ export default function EmpresasRegistroPage() {
             width: '100%',
             padding: '0.95rem',
             background: canSubmit ? 'var(--primary)' : 'var(--border-light)',
-            color: '#fff',
+            color: canSubmit ? 'var(--on-primary)' : '#fff',
             border: 'none',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
@@ -525,11 +525,11 @@ export default function EmpresasRegistroPage() {
           }}
         >
           {t('company_signup.consent_before', { defaultValue: 'Al enviar aceptas los' })}{' '}
-          <Link href="/terms" style={{ color: 'var(--primary)' }}>
+          <Link href="/terms" style={{ color: 'var(--primary-text)' }}>
             {t('company_signup.consent_terms', { defaultValue: 'términos' })}
           </Link>{' '}
           {t('company_signup.consent_and', { defaultValue: 'y la' })}{' '}
-          <Link href="/privacy" style={{ color: 'var(--primary)' }}>
+          <Link href="/privacy" style={{ color: 'var(--primary-text)' }}>
             {t('company_signup.consent_privacy', { defaultValue: 'política de privacidad' })}
           </Link>
           .

@@ -8,7 +8,7 @@ import { driverOutreachService, type IncompleteDriverSignup, type OutreachChanne
 import { driverDocLabel, getErrorMessage, incompleteSignupMessage, waMeLink } from '@tricigo/utils';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
-import type { PaginationState } from '@/components/data/DataTablePagination';
+import { ADMIN_PAGE_SIZES, type PaginationState } from '@/components/data/DataTablePagination';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
@@ -485,6 +485,7 @@ export default function IncompleteDriversPage() {
     () => [
       {
         id: 'full_name',
+        truncate: { maxWidth: '13rem', text: (r) => r.full_name },
         header: t('incomplete_drivers.col_name', { defaultValue: 'Nombre' }),
         cell: (r) => (
           <span className="flex min-w-0 flex-col">
@@ -626,6 +627,7 @@ export default function IncompleteDriversPage() {
       },
       {
         id: 'actions',
+        stickyRight: true,
         header: t('incomplete_drivers.col_actions', { defaultValue: 'Acciones' }),
         cell: (r) => {
           const href = waMeLink(r.phone, messageFor(r));
@@ -764,7 +766,6 @@ export default function IncompleteDriversPage() {
       </div>
 
       <FilterBar<Filter>
-        sticky
         tabs={tabs}
         activeTab={filter}
         onTabChange={setFilter}
@@ -833,6 +834,7 @@ export default function IncompleteDriversPage() {
         sort={sort}
         onSortChange={setSort}
         pagination={{ ...pagination, page, total: filtered.length }}
+        pageSizes={ADMIN_PAGE_SIZES}
         onPaginationChange={setPagination}
       />
 

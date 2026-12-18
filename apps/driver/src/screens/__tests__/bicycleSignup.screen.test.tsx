@@ -60,7 +60,7 @@ describe('sign-up with a bicycle', () => {
   });
 });
 
-// Before 00748 the server refuses the vehicle type: the column the app asks about does not exist yet.
+// Before 00781 the server refuses the vehicle type: the column the app asks about does not exist yet.
 function serverWithoutBicycles() {
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', () => json([]));
