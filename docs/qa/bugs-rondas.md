@@ -1370,6 +1370,14 @@ No son bugs todavía. Quedan anotadas para decidir.
 
 ## Automated findings awaiting a device round
 
+### TG-303 · Rider offline notice offers an empty button
+
+- **Status** Automated fix verified in `8f561268`. TG-13 item 15, client 1.8.1 on master `08c1c3e0`, 2026-12-18 at 23:03 UTC. Device round pending.
+- **Severity** Low. The offline message remains readable, but keyboard and screen reader users encounter an unusable control.
+- **Observed** The empty notice rendered a focusable button. With synthetic rows, React Native Web omitted the expanded state and a new batch inherited the open list.
+- **Expected** Announce the offline text without offering an empty action. Only pending rows get a disclosure button. Reset it when the last row leaves.
+- **Retest** See [five queue states and native checks](../superpowers/plans/2026-12-18-tg13-offline-disclosure.md#tg-303-reproduction-and-evidence). Four failures before the fix, five passes after it. TalkBack and VoiceOver remain unverified.
+
 ### TG-170 · Driver or plate missing after an interrupted secondary read
 
 - **Status** Open. TG-13 item 15, rider 1.8.1 on master `97b084b7`, 2026-12-18 at 05:28 UTC. Local screen harness only. No device round number assigned.
@@ -1378,14 +1386,6 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** With an in-progress ride and only the first vehicle read failing, the driver name reappeared without the plate. When only the party profile read failed, the entire card was missing. Each failed read was attempted once during 11 active-ride lookups.
 - **Expected** When connectivity returns and the same driver and vehicle are still assigned, recover the missing details.
 - **Retest** Use the [local reproduction](../superpowers/plans/2026-12-18-tg13-ride-recovery-qa.md#tg-170--reproducing-partial-driver-data-loss) first. On a test device, reopen an assigned test ride under intermittent connectivity, restore connectivity, and verify the driver and plate without restarting. Add the device round ID and capture when confirmed.
-
-### TG-303 · Rider offline notice offers an empty button
-
-- **Status** Automated fix verified in `8f561268`. TG-13 item 15, client 1.8.1 on master `08c1c3e0`, 2026-12-18 at 23:03 UTC. Device round pending.
-- **Severity** Low. The offline message remains readable, but keyboard and screen reader users encounter an unusable control.
-- **Observed** The empty notice rendered a focusable button. With synthetic rows, React Native Web omitted the expanded state and a new batch inherited the open list.
-- **Expected** Announce the offline text without offering an empty action. Only pending rows get a disclosure button. Reset it when the last row leaves.
-- **Retest** See [five queue states and native checks](../superpowers/plans/2026-12-18-tg13-offline-disclosure.md#tg-303-reproduction-and-evidence). Four failures before the fix, five passes after it. TalkBack and VoiceOver remain unverified.
 
 ### TG-171 · Trusted contacts still show an error after a successful focus refresh
 
