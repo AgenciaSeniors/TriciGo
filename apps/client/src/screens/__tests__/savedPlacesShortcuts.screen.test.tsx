@@ -12,11 +12,13 @@
 // @tricigo/utils run against a fake backend over HTTP.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { router, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import Toast from 'react-native-toast-message';
 import type { SavedLocation } from '@tricigo/types';
@@ -120,5 +122,26 @@ describe('TG-175: editing only the details keeps the Casa / Trabajo shortcut', (
     expect(body.saved_locations[0]).toEqual(first);
     expect(body.saved_locations[1]?.kind).not.toBe('home');
     expect(body.saved_locations[1]?.details).toBe('Segundo piso');
+  }, 30000);
+});
+
+describe('TG-176: the editor\'s address search offers no Casa / Trabajo shortcut', () => {
+  it('does not offer "Agregar Trabajo" inside the Casa editor', async () => {
+    serve([WORK]);
+    setSearchParams({ kind: 'home' });
+    await renderScreen(SavedLocationsScreen);
+    await waitFor(() => getByText(WORK.address), 8000);
+    await typeInto(getField(tr('profile.location_details_placeholder')), 'Portón azul');
+    await act(async () => getField(tr('profile.location_address_placeholder')).focus());
+
+    expect(queryAllButtons(addLabel('work'))).toHaveLength(0);
+    expect(queryAllButtons(addLabel('home'))).toHaveLength(0);
+    expect(router.push).not.toHaveBeenCalled();
+  }, 30000);
+
+  it('the ride search still offers the shortcuts', async () => {
+    await rideSearch([]);
+    expect(queryAllButtons(addLabel('home'))).toHaveLength(1);
+    expect(queryAllButtons(addLabel('work'))).toHaveLength(1);
   }, 30000);
 });

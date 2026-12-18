@@ -365,6 +365,9 @@ export default function SavedLocationsScreen() {
           onSelect={(address, location) => setSelectedAddress({ address, location })}
           recentAddresses={recentAddresses}
           showUseMyLocation
+          // TG-176: here the rider picks this place's address only; the
+          // Casa / Trabajo shortcuts would open another editor from this one.
+          showFixedPlaces={false}
         />
 
         {/* Pick from map button */}
