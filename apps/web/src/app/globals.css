@@ -683,6 +683,7 @@ body {
 
 /* Section typography */
 .section-title {
+  overflow-wrap: anywhere;
   font-size: clamp(1.75rem, 3vw, 2.5rem);
   font-weight: 800;
   line-height: 1.2;
@@ -775,14 +776,15 @@ body {
 /* Steps grid (How it works) */
 .steps-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 3rem;
   margin-top: 3.5rem;
 }
 
 .step-card {
   text-align: center;
-  padding: 2rem 1.5rem;
+  padding: 2rem min(1.5rem, 4vw);
 }
 
 .step-number {
@@ -814,14 +816,15 @@ body {
 /* Services grid */
 .services-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 2rem;
   margin-top: 3.5rem;
 }
 
 .service-card {
   text-align: center;
-  padding: 2rem 1.5rem;
+  padding: 2rem min(1.5rem, 4vw);
   border-radius: 1rem;
   border: 1px solid var(--border-light);
   background: var(--bg-card);
@@ -1021,7 +1024,12 @@ body {
 
 @media (max-width: 768px) {
   .section {
-    padding: 3.5rem 1.25rem;
+    padding: 3.5rem min(1.25rem, 5vw);
+  }
+
+  /* Keep full heading words together when the text outgrows a phone. */
+  .section-title {
+    font-size: clamp(1.5rem, 14vw, 1.75rem);
   }
 
   .features-grid {
@@ -1301,6 +1309,14 @@ a.bento-tile:hover {
   font-weight: 600;
   font-size: var(--text-lg);
   color: var(--text-primary);
+}
+/* Home has a padded section around its FAQ. Support has its own layout. */
+.section > .container > .faq-list .faq-item {
+  padding-inline: min(1.25rem, 4vw);
+  overflow-wrap: anywhere;
+}
+.section > .container > .faq-list summary {
+  gap: min(1rem, 3vw);
 }
 .faq-item summary::-webkit-details-marker { display: none; }
 .faq-item summary::after {

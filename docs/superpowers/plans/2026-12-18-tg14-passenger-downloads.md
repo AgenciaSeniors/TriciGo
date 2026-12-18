@@ -137,3 +137,42 @@ tablet breakpoints. Check those causes without changing any copy or HTML.
 3. Repeat 162 local views with each version of the home content, including
    the isolated #1650 patch. Record closed and expanded dimensions. Check
    desktop control cases and document unrelated remaining limitations.
+
+## [TG-288](https://edua56621636.atlassian.net/browse/TG-288) · 2026-12-18, 21:21 UTC
+
+The baseline is `c4a97534`, with both previous fixes. This check found
+34 views with horizontal page scroll. A stricter check also found text,
+columns or indicators wider than their containers in 50 of the 162 views,
+including some where the outer page width still matched the viewport.
+
+The step and service grids now fit columns according to available space
+and text size. The home FAQ keeps its toggle inside the summary and wraps
+long words. Support uses the same disclosure classes and is excluded
+by the home section selector. There is no overflow clipping rule.
+
+A first pass with word wrapping alone left the final “s” in “Preguntas”
+on its own line at 360 px. The mobile section headings therefore use a
+responsive 1.5–1.75 rem range instead of a fixed 1.75 rem minimum.
+This revises the original plan to preserve every font size. At 360 px
+with 32 px root text, the heading measures 50.4 px and both words fit.
+The body size and normal mobile heading size are unchanged.
+
+| Spanish text at 32 px root | Original document width | Corrected width |
+|---|---:|---:|
+| [FAQ at 360 px](../../qa/tg14/passenger-downloads/flowBefore-title.png) | 361 | [360](../../qa/tg14/passenger-downloads/flowAfter-title.png) |
+| [Steps at 768 px](../../qa/tg14/passenger-downloads/flowBefore-light-steps.png) | 1000 | [768](../../qa/tg14/passenger-downloads/flowAfter-light-steps.png) |
+| [Services at 1025 px](../../qa/tg14/passenger-downloads/flowBefore-dark-services.png) | 1290 | [1025](../../qa/tg14/passenger-downloads/flowAfter-dark-services.png) |
+
+Both the current home and the isolated #1650 version (`317fb60d`) passed
+the 162-view matrix after the CSS change. In each run the document matched
+the viewport with all FAQ answers closed and again with all answers open.
+The checks for steps, service cards, headings, disclosures, feature cards
+and passenger downloads also passed. Real vehicle icons from the repository
+were used in a second capture of the service grid. The original matrix
+used inert images with the same dimensions. This does not test the real
+Next Image loader or the site shell.
+
+For the integrated retest, add `scripts/qa/web-home-reflow.test.mjs` to
+the two test files above. The six new widths cover keyboard disclosure
+controls and clipping within the home page. Scroll width alone cannot prove
+that text is readable in every nested card.
