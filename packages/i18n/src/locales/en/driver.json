@@ -59,6 +59,8 @@
     "location_unavailable_title": "You won't receive rides",
     "location_unavailable_subtitle": "We don't have your location yet. Check that GPS is on and that TriciGo has location permission.",
     "location_unavailable_action": "Try again",
+    "location_accuracy_action": "Turn on accuracy",
+    "location_accuracy_hint": "Opens the dialog to turn on location accuracy.",
     "location_retrying": "Finding your location…",
     "ineligible_recharge": "Top up TriciCoin",
     "demand_heatmap": "Demand zones",

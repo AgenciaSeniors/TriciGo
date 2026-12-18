@@ -59,6 +59,8 @@
     "location_unavailable_title": "No vas a recibir viajes",
     "location_unavailable_subtitle": "Todavía no tenemos tu ubicación. Revisa que el GPS esté activado y que TriciGo tenga permiso de ubicación.",
     "location_unavailable_action": "Reintentar",
+    "location_accuracy_action": "Activar precisión",
+    "location_accuracy_hint": "Abre el diálogo para activar la precisión de la ubicación.",
     "location_retrying": "Buscando tu ubicación…",
     "ineligible_recharge": "Recargar TriciCoin",
     "demand_heatmap": "Zonas de demanda",
