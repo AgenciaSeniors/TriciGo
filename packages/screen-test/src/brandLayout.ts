@@ -78,24 +78,67 @@ export function recordClassNames<T extends Record<string, unknown>>(RN: T): T {
   return { ...RN, ...recorded, default: { ...base, ...recorded } } as T;
 }
 
-/** Left spacing (pt) a Tailwind class adds: px-, pl-, p-, mx-, ml- (4 pt per step). */
-function classLeft(cls: string): number {
-  const m = cls.match(/^(px|pl|p|mx|ml)-(\[(\d+(?:\.\d+)?)px\]|(\d+(?:\.\d+)?))$/);
-  if (!m) return 0;
-  return m[3] !== undefined ? Number(m[3]) : Number(m[4]) * 4;
+// NativeWind turns a rem into 14 pt (inlineRem; nativewind/dist/metro withNativeWind
+// defaults it to 14, and both apps' metro.config.js keep the default), so `px-4` is
+// 14 pt on the phone and `px-5` 17.5. Tailwind's spacing scale: step n is n/4 rem,
+// `px` is 1 px, `[Npx]` is N. src/__tests__/brandLayout.test.tsx checks this against
+// NativeWind's own compiler with the app's Tailwind config.
+const INLINE_REM = 14;
+
+function spacingValue(raw: string): number | null {
+  if (raw === 'px') return 1;
+  const arbitrary = raw.match(/^\[(\d+(?:\.\d+)?)px\]$/);
+  if (arbitrary) return Number(arbitrary[1]);
+  if (/^\d+(?:\.\d+)?$/.test(raw)) return (Number(raw) / 4) * INLINE_REM;
+  return null;
+}
+
+// Within one property Tailwind writes p- before px- before pl- (and m- before mx-
+// before ml-), so the later one wins when a view has several.
+const PADDING_ORDER = ['p', 'px', 'pl'] as const;
+const MARGIN_ORDER = ['m', 'mx', 'ml'] as const;
+
+/** The left padding and margin (pt) NativeWind gives a single class; 0 for any other class. */
+export function classSpacingLeft(cls: string): { padding: number; margin: number } {
+  const m = cls.match(/^(px|pl|p|mx|ml|m)-(.+)$/);
+  const value = m ? spacingValue(m[2]!) : null;
+  if (!m || value === null) return { padding: 0, margin: 0 };
+  return m[1]!.startsWith('p') ? { padding: value, margin: 0 } : { padding: 0, margin: value };
+}
+
+/** The value the winning class of `order` gives, or null when the view has none. */
+function winningClass(classes: string[], order: readonly string[], key: 'padding' | 'margin'): number | null {
+  let best: { rank: number; value: number } | null = null;
+  for (const cls of classes) {
+    const m = cls.match(/^(px|pl|p|mx|ml|m)-(.+)$/);
+    if (!m || spacingValue(m[2]!) === null) continue;
+    const rank = order.indexOf(m[1]!);
+    if (rank < 0) continue;
+    if (!best || rank >= best.rank) best = { rank, value: classSpacingLeft(cls)[key] };
+  }
+  return best ? best.value : null;
+}
+
+/**
+ * One side property of a view: its style (inline, or StyleSheet.create, which
+ * react-native-web draws as a class of its own) wins over a NativeWind class, as
+ * on the phone, where the class's style comes first in the style array.
+ */
+function sideValue(node: HTMLElement, prop: 'paddingLeft' | 'marginLeft', classValue: number | null): number {
+  if (node.style[prop] !== '') return pt(node.style[prop]);
+  const computed = pt(window.getComputedStyle(node)[prop]);
+  if (computed !== 0) return computed;
+  return classValue ?? 0;
 }
 
 /** The distance (pt) from the page's left edge to `el`'s content. */
 export function sideMargin(el: Element): number {
   let total = 0;
   for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
-    const style = (node as HTMLElement).style;
-    if (node !== el) total += pt(style?.paddingLeft ?? '');
-    total += pt(style?.marginLeft ?? '');
-    for (const cls of (node.getAttribute(CLASS_ATTR) ?? '').split(/\s+/)) {
-      if (node === el && /^(px|pl|p)-/.test(cls)) continue;
-      total += classLeft(cls);
-    }
+    const html = node as HTMLElement;
+    const classes = (node.getAttribute(CLASS_ATTR) ?? '').split(/\s+/).filter(Boolean);
+    if (node !== el) total += sideValue(html, 'paddingLeft', winningClass(classes, PADDING_ORDER, 'padding'));
+    total += sideValue(html, 'marginLeft', winningClass(classes, MARGIN_ORDER, 'margin'));
   }
   return total;
 }
