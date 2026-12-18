@@ -34,7 +34,7 @@ call to action and share button) is in the same branch.
 | 7 | Location "solo durante el uso activo" | /privacy (CMS? + i18n) | |
 | 8 | Receipts "por correo" | /delivery-policy (repo) | |
 | 9 | "Si no hay conductores, la solicitud se cancela sin costo" | /delivery-policy (repo) | |
-| 10 | Governing law: Cuba or Romania | /terms (CMS 00275 vs i18n) | |
+| 10 | Governing law: Cuba or Romania | /terms (CMS 00275 then 00279; production to confirm) | |
 | 11 | TriciCoin "no transferibles" vs «Regalo» | /terms (CMS 00275) vs /refunds, /aml (repo) | |
 | 12 | TriciCoin "no reembolsables" vs card refunds | /refunds (repo) | |
 | 13 | Coverage: "La Habana" vs national | /terms (CMS 00275) | |
@@ -188,14 +188,24 @@ uso activo de la app para conectarte con conductores cercanos)".
 
 - Drivers online keep sending their position with the app in the background (foreground service,
   `useDriverLocation`, background task, the silent keepalive of `00694`).
-- During a ride the trail is stored (`ride_location_events`) and shown to trusted contacts through the
-  share link for up to 48 h after the ride (`get_shared_trip_state`).
+- During a ride the trail is stored (`ride_location_events`). Whoever has the share link sees the ride
+  live (route, driver, position) only **while the ride is active**.
+- The link token stays valid until 48 h after the ride ends (CLAUDE.md, "Contactos de confianza"), but once the ride is
+  `completed`, `canceled` or `disputed` the page `/track/share/[token]` shows only "the ride ended": no
+  map, no route, no addresses, no driver (`apps/web/src/app/track/share/[token]/page.tsx`, the
+  `ENDED_STATUSES` branch, TG-131; `trackShareEnded.screen.test.tsx`).
+- The one exception: in a completed **delivery**, whoever has the link still sees the delivery photo while
+  the token is valid (CLAUDE.md, "Viajes en la web", decision of 2026-12-10).
+- The token's validity and what the page shows are two different things: the proposal must not promise
+  the route after the ride.
 
 **Proposal**
 
 > Ubicación: como pasajero, mientras usas la app y durante tus viajes. Como conductor, mientras estés en
-> línea, también con la app en segundo plano. El recorrido de cada viaje se guarda y, si lo compartes, lo
-> ven tus contactos de confianza hasta 48 horas después de que termine.
+> línea, también con la app en segundo plano. El recorrido de cada viaje se guarda. Si compartes el
+> viaje, tus contactos de confianza lo siguen en vivo solo mientras dura; cuando termina, el enlace ya no
+> muestra el mapa ni el recorrido. En un envío entregado, quien tiene el enlace puede ver la foto de la
+> entrega hasta 48 horas después.
 
 ## 8. Receipts "por correo"
 
@@ -213,28 +223,56 @@ correo."
 
 **Current text**: `delivery-policy/page.tsx`, section "Viajes (servicio bajo demanda)".
 
-**Facts in the code**: the search has no deadline on the server while the app is open
-(`retry_dispatch_expired_rides`, no cap). It ends when you cancel, or when the app stops checking for 10
-minutes (`searching_abandon_seconds = 600`, `cleanup_orphan_searching_rides`). If it ends without a driver
-you get an apology coupon (`00681`).
+**Facts in the code**
+
+- The search has no deadline on the server while the app is open (`retry_dispatch_expired_rides`, no
+  cap). It ends when you cancel, or when the app stops checking for 10 minutes
+  (`searching_abandon_seconds = 600`, `cleanup_orphan_searching_rides`).
+- The 10 minutes do **not** apply while support is helping. `cleanup_orphan_searching_rides` skips a
+  search when, within `support_help_keepalive_s` (1800 s):
+  - the rider asked for help (00628);
+  - the support person who owns the ride opened it (00738, `ride_assist.owner_opened_at`);
+  - or support sent an offer that is still pending and valid (00738, `support_offer_ride` within
+    `support_offer_ttl_s`).
+- A search that ends without a driver **may** bring an apology coupon (00681,
+  `grant_missed_ride_apologies`), but it is not guaranteed. The function only grants it when all of this
+  holds; otherwise it records `not_eligible`, `no_phone`, `already_given` or `no_coupon`:
+  - the ride waited at least `support_alert_after_s` and the rider is in the "Sin chofer" segment
+    (`_missed_rider_summary`: a real, active account, not staff, that did not ride again);
+  - the rider has a confirmed phone;
+  - that phone, on this or another account, never got the coupon before (one per phone, forever);
+  - there is an active apology coupon (`grant_only`), and `missed_ride_auto_apology_enabled` is on.
 
 **Proposal**: "Mientras la app busca conductor, puedes cancelar sin costo. Si cierras la búsqueda o
-pasan 10 minutos sin que la app la mire, se cancela sola, sin costo."
+pasan 10 minutos sin que la app la mire, se cancela sola, sin costo, salvo que nuestro equipo de soporte
+esté ayudándote con ese viaje: entonces sigue abierta mientras te atendemos." No mention of the coupon
+in the policy; if Eduardo wants one, it must say it depends: "Si la búsqueda termina sin conductor,
+podemos darte un cupón de disculpa en tu próximo viaje, una sola vez por teléfono confirmado."
 
 ## 10. Governing law: Cuba or Romania
 
-**Current text**
+**Current text, by source**
 
-- CMS (00275, line 83): "Estos términos se rigen por las leyes de la República de Cuba. Cualquier
-  disputa será resuelta en los tribunales c…"
-- i18n fallback `terms.governing_law_text`: Romanian law, courts of Brașov, consumer rights kept.
+- `00275` seeded the CMS `terms` body with: "Estos términos se rigen por las leyes de la República de
+  Cuba. Cualquier disputa será resuelta en los tribunales competentes de La Habana, Cuba." (and the
+  English equivalent).
+- `00279_terms_governing_law.sql` then replaces exactly those two sentences, in `body_es` and `body_en`,
+  with Romanian law: courts of Brașov, the consumer's right to sue at home, and mandatory rights of the
+  country of residence kept. Applying 00279's `replace()` to the 00275 texts in memory: the old sentences
+  match exactly in both languages (confirmed by the round-1 review), so **the result of the migrations is
+  Romanian law in Spanish and English**.
+- i18n fallback `terms.governing_law_text`: also Romanian law, courts of Brașov, consumer rights kept.
+- `body_pt`: 00279 does not touch it. Whatever Portuguese text the CMS has keeps its own sentence.
 
-**Facts**: the operator is MACH DIGITAL TECH S.R.L. (Romania) per /privacy, /aml and /cookies. The two
-texts cannot both be the rule. **Check which one is live in `cms_content`.** If the CMS still says Cuba,
-it contradicts every other legal page.
+**Facts**: the operator is MACH DIGITAL TECH S.R.L. (Romania) per /privacy, /aml and /cookies. The
+migrations and the fallback agree. **What production `cms_content` holds today is not confirmed here**:
+the CMS is edited from the panel, and an edit after 00279 (or a 00279 that ran when the sentence had
+already changed, which makes `replace()` a silent no-op) could have left something else. This must be
+checked against production (read-only) by someone with access, in Spanish, English and Portuguese.
 
-**Proposal**: keep the i18n wording (Romanian law, consumer rights) as the single rule, decided by
-Eduardo and his lawyer. No new text proposed: this is a legal decision.
+**Proposal**: Romanian law (the 00279 wording) as the single rule in every language, decided by Eduardo
+and his lawyer. If the production check finds Cuba anywhere, that row is the one to fix. No new text
+proposed: this is a legal decision.
 
 ## 11. TriciCoin "no transferibles" vs «Regalo»
 
