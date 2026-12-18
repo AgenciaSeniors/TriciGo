@@ -20,11 +20,16 @@ COMMENT ON COLUMN public.rides.completed_far_from_pin IS
 -- The existing client guard runs first and rejects raw updates to these fields.
 CREATE OR REPLACE FUNCTION public.tg_arrival_request_guard()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+DECLARE
+  -- Installed 1.8.x rider apps show MESSAGE as is (ride.service.ts throws
+  -- error.message). The machine code stays in DETAIL.
+  c_legacy_msg CONSTANT text :=
+    'Tu app no puede responder esta solicitud. Actualiza la app o recarga la página e inténtalo de nuevo.';
 BEGIN
   IF TG_OP='UPDATE' AND NEW.gps_override_confirmed_at IS NOT NULL
      AND NEW.gps_override_confirmed_at IS DISTINCT FROM OLD.gps_override_confirmed_at
      AND (OLD.gps_override_requested_at IS NULL OR OLD.gps_override_target IS NULL) THEN
-    RAISE EXCEPTION USING MESSAGE='arrival_request_changed', DETAIL='refresh_request';
+    RAISE EXCEPTION USING MESSAGE=c_legacy_msg, DETAIL='refresh_request';
   END IF;
   IF TG_OP = 'INSERT' OR NEW.driver_id IS DISTINCT FROM OLD.driver_id
      OR NEW.status IS DISTINCT FROM OLD.status
@@ -51,7 +56,7 @@ BEGIN
                 AND NOT EXISTS (SELECT FROM public.ride_offers WHERE ride_id=OLD.id
                   AND status='accepted' AND driver_profile_id IS DISTINCT FROM OLD.driver_id))
            AND current_setting('app.arrival_answer',true) IS DISTINCT FROM OLD.gps_override_request_id::text) THEN
-      RAISE EXCEPTION USING MESSAGE='arrival_request_changed', DETAIL='refresh_request';
+      RAISE EXCEPTION USING MESSAGE=c_legacy_msg, DETAIL='refresh_request';
     END IF;
     NEW.gps_override_confirmed_at := clock_timestamp();
   END IF;
@@ -242,7 +247,7 @@ DO $patch$
 DECLARE
   fn constant regprocedure :=
     'public.update_ride_status_v2(uuid,text,double precision,double precision,boolean,boolean)'::regprocedure;
-  expected constant text := 'e759a9e5ef21a70921bafeae4c0ebcb6';
+  expected constant text := 'ca4155d921146020ff5812ba8f779428';
   prior text;
   src text;
 BEGIN
@@ -264,7 +269,9 @@ BEGIN
   src := replace(src, E'IF p_new_status = ''arrived_at_pickup'' THEN\n    v_target :=', $leg$IF (p_new_status = 'arrived_at_pickup' AND v_ride.status <> 'driver_en_route'
         AND NOT (v_ride.status = 'accepted' AND is_admin() IS TRUE))
      OR (p_new_status = 'arrived_at_destination' AND v_ride.status <> 'in_progress') THEN
-    RAISE EXCEPTION USING MESSAGE='ride_changed', DETAIL='ride_changed';
+    RAISE EXCEPTION USING
+      MESSAGE='El viaje cambió mientras enviabas la llegada. Revisa el estado del viaje e inténtalo de nuevo.',
+      DETAIL='ride_changed';
   END IF;
 
   IF p_new_status = 'arrived_at_pickup' THEN
@@ -307,7 +314,9 @@ BEGIN
     $far$IF p_new_status = 'arrived_at_destination' AND p_confirm_far THEN
       IF v_ride.gps_override_target='destination' AND v_ride.gps_override_rejection_id IS NOT NULL
          AND v_ride.gps_override_confirmed_at IS NULL THEN
-        RAISE EXCEPTION USING MESSAGE='rider_rejected', DETAIL='rider_rejected';
+        RAISE EXCEPTION USING
+          MESSAGE='El pasajero respondió que todavía no llegaste. Acércate al destino para marcar la llegada.',
+          DETAIL='rider_rejected';
       END IF;$far$);
   src := replace(src,chr(13),'');
   IF md5(src) IS DISTINCT FROM expected THEN

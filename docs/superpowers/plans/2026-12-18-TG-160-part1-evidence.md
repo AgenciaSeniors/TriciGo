@@ -97,7 +97,7 @@ only after checking `prosrc` and verifies the resulting body again. Unexpected b
 | Body | MD5 of prosrc |
 | --- | --- |
 | After 00692 | `e856be9516009c86bb038c0cbb90f4c9` |
-| After 00783 | `e759a9e5ef21a70921bafeae4c0ebcb6` |
+| After 00783 | `ca4155d921146020ff5812ba8f779428` |
 
 The diff adds local variables, rejects missing identities and stale arrival steps, binds B.2 to
 the active leg and distance, deduplicates B.3 and checks refusal in B.4. It retains terminal
@@ -126,7 +126,9 @@ the existing far event and the trail fallback. The versioned wrapper is unchange
 +  IF (p_new_status = 'arrived_at_pickup' AND v_ride.status <> 'driver_en_route'
 +        AND NOT (v_ride.status = 'accepted' AND is_admin() IS TRUE))
 +     OR (p_new_status = 'arrived_at_destination' AND v_ride.status <> 'in_progress') THEN
-+    RAISE EXCEPTION USING MESSAGE='ride_changed', DETAIL='ride_changed';
++    RAISE EXCEPTION USING
++      MESSAGE='El viaje cambió mientras enviabas la llegada. Revisa el estado del viaje e inténtalo de nuevo.',
++      DETAIL='ride_changed';
    END IF;
 @@ -92,4 +101,8 @@
      -- Path B.2: rider already confirmed bypass (GPS jitter case)
@@ -169,17 +171,21 @@ the existing far event and the trail fallback. The versioned wrapper is unchange
      IF p_new_status = 'arrived_at_destination' AND p_confirm_far THEN
 +      IF v_ride.gps_override_target='destination' AND v_ride.gps_override_rejection_id IS NOT NULL
 +         AND v_ride.gps_override_confirmed_at IS NULL THEN
-+        RAISE EXCEPTION USING MESSAGE='rider_rejected', DETAIL='rider_rejected';
++        RAISE EXCEPTION USING
++          MESSAGE='El pasajero respondió que todavía no llegaste. Acércate al destino para marcar la llegada.',
++          DETAIL='rider_rejected';
 +      END IF;
        UPDATE rides SET
 ```
 
 </details>
 
-The legacy `rider_confirm_driver_arrival` body is absent from the repository. No replacement
-was invented. The trigger checks its write to the ride, tested with simulated legacy writes.
-Before deployment, separately verify the installed legacy body, permissions, trigger order
-and installed driver hash. The schema review identified and corrected a missing test grant,
+The legacy `rider_confirm_driver_arrival` body is absent from the repository's migrations.
+Its live production body was read on 2026-12-18 (read only): `prosrc` md5
+`ee77a5feeaa7c8c1978832144967b6dc`, 562 characters, SECURITY DEFINER, `search_path`
+`public, pg_catalog`. The rehearsal scaffold installs that exact body and checks the md5,
+so the legacy cases call the real function instead of a bare UPDATE. Before deployment,
+separately verify permissions, trigger order and the installed driver hash. The schema review identified and corrected a missing test grant,
 legacy pickup ambiguity after redispatch, arrival timestamp and cross-account replay coverage.
 `node scripts/cross-review-tricigo.mjs runner` exited 2 because the personal runner was
 unavailable. Code cross-review remains required. Round 2 FIX_CONFIRMADO applies to the plan.
@@ -187,11 +193,67 @@ unavailable. Code cross-review remains required. Round 2 FIX_CONFIRMADO applies 
 ## Activation remains pending
 
 Eduardo has yet to confirm B1, R3, R4 and R2. The seed is JSON `false` and preserves an existing
-operator choice. Only JSON `true` enables the new manual route. Applying 00783 would also
-change request deduplication, consent limits and legacy answer handling independently of the
-switch. Coordinate the rider rollout before applying it. No client is changed here.
+operator choice. Only JSON `true` enables the new manual route.
+
+**Do not apply 00783 until the rider app and the web call `rider_respond_driver_arrival`, with
+a fallback to the legacy RPC when the new one is missing (`PGRST202`).** Applying it changes the
+handling of the legacy answer regardless of the switch: from then on a legacy yes to a destination
+request, or to a pickup request after a redispatch, is refused. Installed 1.8.x rider apps show
+the server MESSAGE as is (`ride.service.ts` throws `new Error(error.message)`), so the refusal
+carries a Spanish text that asks the rider to update the app or reload the page; the machine code
+stays in DETAIL (`refresh_request`). It also changes request deduplication and consent limits for
+the driver. No client is changed here.
+
+**Open question for Eduardo.** The 1.8.0 rider binaries receive no OTA. After 00783 they can still
+confirm a pickup, but never a destination request: the rider sees "Actualiza la app" and the driver
+keeps waiting until the ordinary proximity arrival or, once enabled, the audited 60 s path. Accept
+that, force an update for 1.8.0, or keep a server path for them?
 
 Keep the switch off pending verified yes/no support on both rider platforms and web.
 Record the tested releases, window and counts. Require 100% of a nonempty set of reporting
 installations active in the previous 14 days, zero unknown versions and zero unresolved
 active booking customers. Reassess returning old installations. Never enable on deploy.
+
+## Review reservations (cross-review, 2026-12-18)
+
+* **R1.** The trigger's two refusals of a legacy answer now raise
+  MESSAGE `Tu app no puede responder esta solicitud. Actualiza la app o recarga la página e inténtalo de nuevo.`
+  with DETAIL `refresh_request`, following the 00537 `too_far_for_bypass` pattern. No client reads
+  this code from MESSAGE (`git grep arrival_request_changed -- apps packages` is empty), so no client
+  change was needed. The rollout note above was corrected.
+* **R2.** Scaffold installs the production legacy body (md5 above). New cases: L1 pickup legacy yes
+  right after the request, then arrival; L2 pickup legacy yes 130 s after the request, after a driver
+  retry that kept the same request, then arrival; L3 destination legacy yes refused with the Spanish
+  MESSAGE and DETAIL `refresh_request`, leaving no confirmation. The redispatch case also calls the
+  real RPC and checks the message.
+* **R3.** `ride_changed` and `rider_rejected` in the patched `update_ride_status_v2` now have Spanish
+  MESSAGEs, codes kept in DETAIL (`driver.service.ts` shows MESSAGE for unknown DETAILs). The guarded
+  md5 changed from `e759a9e5ef21a70921bafeae4c0ebcb6` to `ca4155d921146020ff5812ba8f779428`. Both
+  messages are asserted in the rehearsal.
+
+Rehearsal in a local PostgreSQL 16.14 + PostGIS 3 cluster (Linux sandbox):
+
+```text
+$ bash supabase/tests/00783/run.sh none
+FAIL B1 stable destination request
+FAIL B1 stable pickup request
+FAIL R2 default disabled
+FAIL R3 request-specific replies
+FAIL manual arrival RPC missing
+(exit 1)
+$ bash supabase/tests/00783/run.sh supabase/migrations/00783_destination_confirmation.sql
+PASS
+(exit 0, migration applied twice)
+```
+
+A mutation that restores the old trigger MESSAGE makes the GREEN run fail with
+`FAIL L3 legacy destination message` and `FAIL legacy pickup after redispatch message`.
+
+JavaScript checks after these changes:
+
+* `pnpm --filter @tricigo/api exec vitest run ride.service driver.service` matches no test file
+  (the suites are named `ride*.test.ts` and `driver*.test.ts`) and exits 1 with "No test files found".
+  Ran `pnpm --filter @tricigo/api exec vitest run src/services/__tests__/ride src/services/__tests__/driver`
+  instead: 10 files, 496 tests passed.
+* `pnpm --filter @tricigo/utils exec vitest run copyTuteo copyAccents` (the tuteo guard reads
+  migrations from 00639 on, so it scans 00783): 2 files, 21 tests passed.

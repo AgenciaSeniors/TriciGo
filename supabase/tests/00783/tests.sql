@@ -80,6 +80,9 @@ CREATE TRIGGER fail_audit BEFORE INSERT ON validation_events FOR EACH ROW EXECUT
 DO $checks$
 DECLARE r uuid; q uuid; refusal uuid; old_q uuid; result jsonb; original jsonb; before_money jsonb;
   leg text; setting jsonb; m double precision; fn regprocedure; snapshot jsonb; reply jsonb;
+  legacy_detail text;
+  legacy_msg constant text :=
+    'Tu app no puede responder esta solicitud. Actualiza la app o recarga la página e inténtalo de nuevo.';
 BEGIN
   PERFORM rehearsal.actor(1);
   r := rehearsal.seed();
@@ -180,6 +183,14 @@ BEGIN
   PERFORM rehearsal.check_result('R3 wrong reversal',rider_respond_driver_arrival(r,q,true,gen_random_uuid())->>'error'='refusal_changed');
   PERFORM rehearsal.check_result('R3 stale request',rider_respond_driver_arrival(r,gen_random_uuid(),true,refusal)->>'error'='request_changed');
   PERFORM rehearsal.actor(1);
+  BEGIN
+    PERFORM update_ride_status_v2(r,'arrived_at_destination',rehearsal.lat(700),-82,false,true);
+    PERFORM rehearsal.check_result('R3 rider_rejected raised',false);
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS legacy_detail = PG_EXCEPTION_DETAIL;
+    PERFORM rehearsal.check_result('R3 rider_rejected message', legacy_detail='rider_rejected'
+      AND SQLERRM='El pasajero respondió que todavía no llegaste. Acércate al destino para marcar la llegada.', SQLERRM);
+  END;
   PERFORM rehearsal.check_result('R3 both overrides blocked',rehearsal.manual(r,q)->>'error'='rider_rejected'
     AND rehearsal.tap(r,700,true)->>'error'='rider_rejected'
     AND rehearsal.tap(r,260)->>'request_id'=q::text AND rehearsal.tap(r,260)->>'answer'='rejected');
@@ -260,23 +271,46 @@ BEGIN
       AND properties ?& ARRAY['driver_lat','driver_lng','requested_at','arrived_at'])
      FROM validation_events WHERE ride_id=r));
 
-  -- A ride-only legacy write cannot answer a destination request.
+  -- The production legacy RPC (rider_confirm_driver_arrival, scaffold) still
+  -- answers a pickup request and cannot answer a destination request.
   r := rehearsal.seed();
   q := (rehearsal.tap(r,260)->>'request_id')::uuid;
   PERFORM rehearsal.actor(3);
   BEGIN
-    UPDATE rides SET gps_override_confirmed_at=clock_timestamp() WHERE id=r;
-    PERFORM rehearsal.check_result('legacy destination write refused',false);
+    PERFORM rider_confirm_driver_arrival(r);
+    PERFORM rehearsal.check_result('L3 legacy destination answer refused',false);
   EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM <> 'arrival_request_changed' THEN RAISE; END IF;
+    GET STACKED DIAGNOSTICS legacy_detail = PG_EXCEPTION_DETAIL;
+    PERFORM rehearsal.check_result('L3 legacy destination message',
+      SQLERRM = legacy_msg AND legacy_detail = 'refresh_request', SQLERRM || ' / ' || coalesce(legacy_detail,'-'));
   END;
+  PERFORM rehearsal.check_result('L3 refused answer left no trace',
+    (SELECT gps_override_confirmed_at IS NULL AND gps_override_request_id=q FROM rides WHERE id=r));
   PERFORM rehearsal.actor(1);
+
+  -- L1: pickup, legacy answer right after the request.
   r := rehearsal.seed('pickup');
   q := (rehearsal.tap(r,260)->>'request_id')::uuid;
   PERFORM rehearsal.actor(3);
-  UPDATE rides SET gps_override_confirmed_at=clock_timestamp() WHERE id=r;
+  reply := rider_confirm_driver_arrival(r);
+  PERFORM rehearsal.check_result('L1 legacy pickup answer',reply->>'success'='true'
+    AND (SELECT gps_override_confirmed_at IS NOT NULL FROM rides WHERE id=r));
   PERFORM rehearsal.actor(1);
-  PERFORM rehearsal.check_result('legacy pickup',rehearsal.tap(r,260)->>'rider_bypass_used'='true');
+  PERFORM rehearsal.check_result('L1 legacy pickup arrival',rehearsal.tap(r,260)->>'rider_bypass_used'='true');
+
+  -- L2: pickup, legacy answer more than 2 minutes after the first request.
+  -- The driver's retries in between keep the same request.
+  r := rehearsal.seed('pickup');
+  q := (rehearsal.tap(r,260)->>'request_id')::uuid;
+  PERFORM rehearsal.age_request(r,130);
+  PERFORM rehearsal.check_result('L2 retry keeps request',rehearsal.tap(r,260)->>'request_id'=q::text);
+  PERFORM rehearsal.actor(3);
+  reply := rider_confirm_driver_arrival(r);
+  PERFORM rehearsal.check_result('L2 late legacy pickup answer',reply->>'success'='true');
+  PERFORM rehearsal.actor(1);
+  result := rehearsal.tap(r,260);
+  PERFORM rehearsal.check_result('L2 late legacy pickup arrival',result->>'rider_bypass_used'='true'
+    AND (SELECT status='arrived_at_pickup' FROM rides WHERE id=r), result::text);
 
   -- 00753 clears the temporary redispatch notice on acceptance. The exclusion
   -- survives and prevents a delayed ride-only yes from reaching the next driver.
@@ -285,10 +319,12 @@ BEGIN
   q := (rehearsal.tap(r,260)->>'request_id')::uuid;
   PERFORM rehearsal.actor(3);
   BEGIN
-    UPDATE rides SET gps_override_confirmed_at=clock_timestamp() WHERE id=r;
+    PERFORM rider_confirm_driver_arrival(r);
     PERFORM rehearsal.check_result('legacy pickup after redispatch refused',false);
   EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM <> 'arrival_request_changed' THEN RAISE; END IF;
+    GET STACKED DIAGNOSTICS legacy_detail = PG_EXCEPTION_DETAIL;
+    PERFORM rehearsal.check_result('legacy pickup after redispatch message',
+      SQLERRM = legacy_msg AND legacy_detail = 'refresh_request', SQLERRM);
   END;
   PERFORM rehearsal.check_result('current pickup after redispatch',
     rider_respond_driver_arrival(r,q,true)->>'answer'='confirmed');
@@ -323,6 +359,17 @@ BEGIN
     PERFORM rehearsal.check_result('manual in band '||m, result->>'ride_status'='arrived_at_destination'
       AND rehearsal.money(r)=before_money AND (SELECT count(*)=1 FROM validation_events WHERE ride_id=r));
   END LOOP;
+
+  -- R3: an old pickup tap on a ride already in progress reaches the driver in Spanish.
+  r := rehearsal.seed();
+  BEGIN
+    PERFORM update_ride_status_v2(r,'arrived_at_pickup',rehearsal.lat(10),-82);
+    PERFORM rehearsal.check_result('R3 ride_changed raised',false);
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS legacy_detail = PG_EXCEPTION_DETAIL;
+    PERFORM rehearsal.check_result('R3 ride_changed message', legacy_detail='ride_changed'
+      AND SQLERRM='El viaje cambió mientras enviabas la llegada. Revisa el estado del viaje e inténtalo de nuevo.', SQLERRM);
+  END;
 
   -- Regression checks for the other branches of the original function.
   r := rehearsal.seed();

@@ -395,4 +395,41 @@ REVOKE ALL ON FUNCTION public.update_ride_status_versioned(uuid, text, double pr
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_ride_status_versioned(uuid, text, double precision, double precision, boolean, boolean)
   TO authenticated, service_role;
+
+-- Legacy rider answer, byte for byte as installed in production (read 2026-12-18,
+-- prosrc md5 ee77a5feeaa7c8c1978832144967b6dc, 562 chars). Installed 1.8.x rider
+-- apps and the current web call it. Owner postgres, as in production.
+CREATE OR REPLACE FUNCTION public.rider_confirm_driver_arrival(p_ride_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_ride rides%ROWTYPE;
+BEGIN
+  SELECT * INTO v_ride FROM rides WHERE id = p_ride_id FOR UPDATE;
+  IF v_ride IS NULL THEN
+    RAISE EXCEPTION 'Ride not found';
+  END IF;
+  IF NOT is_admin() AND auth.uid() <> v_ride.customer_id THEN
+    RAISE EXCEPTION 'Forbidden: only the rider can confirm arrival';
+  END IF;
+  IF v_ride.gps_override_requested_at IS NULL THEN
+    RAISE EXCEPTION 'No pending GPS override request';
+  END IF;
+  UPDATE rides SET gps_override_confirmed_at = now() WHERE id = p_ride_id;
+  RETURN jsonb_build_object('success', true);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.rider_confirm_driver_arrival(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rider_confirm_driver_arrival(uuid) TO authenticated, service_role;
+DO $legacy_md5$
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.rider_confirm_driver_arrival(uuid)'::regprocedure)
+     IS DISTINCT FROM 'ee77a5feeaa7c8c1978832144967b6dc' THEN
+    RAISE EXCEPTION 'scaffold: rider_confirm_driver_arrival is not the production body';
+  END IF;
+END
+$legacy_md5$;
 RESET ROLE;
