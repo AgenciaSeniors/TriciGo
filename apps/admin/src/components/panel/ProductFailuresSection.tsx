@@ -67,7 +67,7 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
   return (
     <section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-ink">{t('product_failures.title', { defaultValue: 'Fallas del producto' })}</h2>
+        <h2 className="font-display text-xl font-semibold text-ink">{t('product_failures.title', { defaultValue: 'Fallas del producto' })}</h2>
       </div>
 
       <p className="mb-4 text-sm text-ink-muted">{t('product_failures.rolling_window', { days })}</p>

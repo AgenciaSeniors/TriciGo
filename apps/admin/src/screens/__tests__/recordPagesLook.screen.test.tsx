@@ -43,3 +43,12 @@ describe('settings pages', () => {
     expect(src).not.toMatch(/(bg|text|border)-(neutral|gray)-\d/);
   });
 });
+
+// /reports: the sections it draws share the redesign's display heading.
+describe('reports sections', () => {
+  it.each(['app/reports/page.tsx', 'components/panel/ProductFailuresSection.tsx', 'components/panel/PushReach.tsx'])(
+    '%s uses the display heading', (file) => {
+      const src = readFileSync(join(APP, '..', file), 'utf8');
+      expect(src).not.toMatch(/<h[12] className="text-(lg|xl|2xl) font-bold/);
+    });
+});
