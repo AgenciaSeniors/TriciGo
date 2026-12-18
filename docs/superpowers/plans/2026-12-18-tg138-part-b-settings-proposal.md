@@ -268,3 +268,33 @@ holding its last definition. All to confirm in production.
 - `team_digest_preview_to`: `team_digest_recipients@00656`
 - `tier_*_min_trips`: `recompute_user_level@00411`
 - `velocity_max_*`: `check_topup_velocity@00464`
+
+## Appendix C — production results (read-only, 2026-12-18)
+
+Appendix A was run against production on 2026-12-18. What changes in the proposal:
+
+- **Dead `platform_config` rows that exist (12 of 24):** `auto_approve_drivers_face_threshold`,
+  `auto_approve_redemptions_enabled`, `auto_approve_redemptions_max_trc`, `cash_enabled`,
+  `default_per_km_rate_cup`, `max_driver_rate_multiplier`, `netopia_fee_type`, `netopia_fee_usd`,
+  `netopia_max_recharge_cup`, `netopia_min_recharge_cup`, `search_timeout_seconds`, `wallet_enabled`.
+  None of the Stripe, TropiPay, `euplatesc_enabled` or `default_per_km_rate_trc` rows exist: PR 1 deletes
+  only the `KNOWN_KEYS` entries and `admin.json` strings for those, and there is no stored Stripe or
+  TropiPay secret to rotate.
+- **`rides_enforce_active_city` exists** on `public.rides`: turning a city off does stop its rides (§3 stands).
+- **No cron job** calls `auto_cancel_stale_searching_rides()`.
+- **Zones:** 3 `operational`, 1 `surge` (the migration in PR 1 moves that one row).
+- **`wallet_recharge_requests` is empty:** the "Recargas pendientes" tab can go.
+- **`cms_content` slugs:** `faq`, `terms`, `privacy` (the `faq` row exists).
+- **The competitor observatory was never deployed:** no table with "competitor" in its name exists, though
+  the key `competitor_tracking_enabled` does. Question 4 has its answer: hide the menu entry and delete
+  the key; the route shows nothing useful.
+- **`pricing_experiments` has 0 rows.**
+- **`team_digest_enabled` and `team_digest_preview_to` exist** (00656 is applied).
+- **`feature_flags` has a `value` column, not `is_enabled`** (the query of appendix A must read `value`).
+- **239 keys in total.** No translation-looking keys exist (question 6 is closed: nothing to do). The keys
+  that look like "counters" are two alert stamps with unusual names, written by the ops workflow watchdog:
+  `ops_workflow_alert_at:sync-osm-delta.yml (delta OSM diario)` and
+  `ops_workflow_alert_at:sync-pois.yml (POI sync semanal)`; they belong in the health page (§9).
+- **Two secrets are stored as `platform_config` rows:** `eltoque_api_token` and `openweather_api_key`. They
+  are not settings and should not be in the editable list; moving them to Edge Function secrets is part
+  of the open rotation task (migration 00516), not of this PR.
