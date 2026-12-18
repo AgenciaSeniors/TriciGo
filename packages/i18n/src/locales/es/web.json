@@ -409,8 +409,8 @@
     "service_auto_desc": "Cómodo",
     "service_confort": "Confort",
     "service_confort_desc": "Premium",
-    "service_mensajeria": "Envío",
-    "service_mensajeria_desc": "Delivery",
+    "service_mensajeria": "Mensajería",
+    "service_mensajeria_desc": "Paquetes",
     "consult": "Consultar",
     "estimating": "Calculando...",
     "get_estimate": "Obtener estimación",
@@ -913,7 +913,7 @@
     "crop_title": "Ajustar foto",
     "crop_zoom": "Zoom",
     "crop_hint": "Arrastra la imagen y usa el zoom para centrar tu cara en el círculo.",
-    "about_description": "Pide viajes y envíos en triciclo, moto o auto en toda Cuba, con conductores revisados por TriciGo.",
+    "about_description": "Pide viajes y envíos en triciclo, moto o auto con conductores revisados por TriciGo. Hoy funcionamos sobre todo en La Habana.",
     "about_privacy": "Política de privacidad",
     "about_terms": "Términos y condiciones",
     "about_contact": "Contacto",
@@ -1115,7 +1115,7 @@
     "service_moto_deportiva": "Moto Deportiva",
     "service_auto_standard": "Auto",
     "service_auto_confort": "Confort",
-    "service_mensajeria": "Envío",
+    "service_mensajeria": "Mensajería",
     "payment_cash": "Efectivo",
     "payment_tricicoin": "TriciCoin",
     "payment_mixed": "Mixto",
@@ -1335,7 +1335,9 @@
     "image_tagline": "Triciclos · Motos · Autos"
   },
   "corporate_request": {
-    "phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6."
+    "phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6.",
+    "session_changed": "Tu sesión cambió mientras llenabas la solicitud. No enviamos nada. Recarga la página para empezar de nuevo con tu cuenta actual.",
+    "comment_too_long": "El comentario puede tener hasta {{max}} caracteres."
   },
   "driver_landing": {
     "store_play": "TriciGo Conductor en Google Play",
@@ -1426,7 +1428,7 @@
     "email_placeholder": "tu@email.com"
   },
   "corporate": {
-    "service_triciclo_basico": "Triciclo Básico",
+    "service_triciclo_basico": "Triciclo",
     "service_triciclo_premium": "Triciclo Premium",
     "service_moto_standard": "Moto",
     "service_auto_standard": "Auto",

@@ -1,4 +1,4 @@
-// Coverage hub — lists the 16 Cuban provinces and links to each local landing
+// Coverage hub: lists the Cuban provinces and explains where the service runs (TG-124) and links to each local landing
 // page. Internal-linking hub for the /transporte/[provincia] pages; linked from
 // the footer and the home "Cobertura" section. Server-rendered + in the sitemap.
 
@@ -9,6 +9,7 @@ import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
 import { getAllProvinces } from '@/lib/coverage';
+import { COVERAGE_ANCHOR, COVERAGE_LINE, CUBA_DIVISION } from '@/lib/coverageClaim';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
@@ -19,12 +20,12 @@ export const revalidate = 600;
 export const metadata: Metadata = {
   title: { absolute: 'Transporte en Cuba con TriciGo: cobertura por provincia' },
   description:
-    'Pide triciclos, motos y autos con TriciGo en las 16 provincias de Cuba. Elige tu provincia y conoce el servicio de movilidad bajo demanda en tu zona.',
+    `Triciclos, motos y autos bajo demanda con TriciGo. ${COVERAGE_LINE} Elige tu provincia y mira cómo funciona el servicio en tu zona.`,
   alternates: { canonical: `${SITE}/transporte` },
   ...pageShareMetadata({
     title: 'Transporte en Cuba con TriciGo: cobertura por provincia',
     description:
-      'Triciclos, motos y autos bajo demanda en las 16 provincias de Cuba. Elige tu provincia.',
+      `Triciclos, motos y autos bajo demanda. ${COVERAGE_LINE} Elige tu provincia.`,
     url: `${SITE}/transporte`,
   }),
 };
@@ -60,6 +61,20 @@ export default async function TransporteHubPage() {
         servicio de mensajería, ves el estimado antes de confirmar y sigues tu viaje en tiempo real.
         Elige tu provincia para ver cómo funciona el servicio bajo demanda en tu zona.
       </p>
+
+      {/* Where the service runs today, linked from the home FAQ (TG-124). */}
+      <section id={COVERAGE_ANCHOR} style={{ marginBottom: '2.5rem', scrollMarginTop: '5rem' }}>
+        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+          Dónde funcionamos
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', lineHeight: 1.6, marginBottom: '0.75rem' }}>
+          {COVERAGE_LINE} Ahí están casi todos los conductores y ahí se hacen casi todos los viajes.
+        </p>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', lineHeight: 1.6 }}>
+          Cuba tiene {CUBA_DIVISION}. Fuera de La Habana el servicio está empezando y depende de que
+          haya conductores cerca. Antes de pedir, abre la app: te muestra si hay conductores en tu zona.
+        </p>
+      </section>
 
       <TransportFares fares={fares} />
 

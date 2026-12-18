@@ -74,6 +74,77 @@ describe('passenger segments', () => {
     expect(queries().map(q => q.p_city_id)).toEqual(['a', 'b']);
   });
 
+  const provinceTotal = () => card('by_city').group.querySelector('[data-tabular]')?.textContent;
+
+  it('keeps the latest total after selecting A, B and then A again', async () => {
+    const first = deferred();
+    let preview = 0;
+    backend.onPath(users, () => ++preview === 1 ? first.promise : json([passenger(2, preview * 10)]));
+    await open();
+    await selectOption(citySelect(), 'a');
+    await selectOption(citySelect(), 'b');
+    expect(provinceTotal()).toBe('20');
+    await selectOption(citySelect(), 'a');
+    expect(provinceTotal()).toBe('30');
+    first.release(json([passenger(1, 41)]));
+    await flush();
+    expect(provinceTotal()).toBe('30');
+  });
+
+  it('keeps the opened province list and its total when an earlier preview arrives late', async () => {
+    const preview = deferred();
+    backend.onPath(users, req => (req.body as Query).p_limit === 1
+      ? preview.promise : json([passenger(2, 2), passenger(3, 2)]));
+    await open();
+    await selectOption(citySelect(), 'a');
+    await press(card('by_city').button);
+    expect(provinceTotal()).toBe('2');
+    preview.release(json([passenger(1, 41)]));
+    await flush();
+    expect(getByText('Viajero 2')).toBeDefined();
+    expect(isDisabled(exportButton(2))).toBe(false);
+    expect(provinceTotal()).toBe('2');
+  });
+
+  it('recovers after a failed preview without cancelling an unrelated list', async () => {
+    const list = deferred();
+    backend.onPath(users, req => {
+      const { p_segment, p_city_id } = req.body as Query;
+      if (p_segment === 'never_rode') return list.promise;
+      return p_city_id === 'a' ? json({}, { status: 400 }) : json([passenger(1, 19)]);
+    });
+    await open();
+    await press(card('never_rode').button);
+    await selectOption(citySelect(), 'a');
+    expect(provinceTotal()).toBe('—');
+    await selectOption(citySelect(), 'b');
+    expect(provinceTotal()).toBe('19');
+    list.release(json([passenger(8)]));
+    await flush();
+    expect(getByText('Viajero 8')).toBeDefined();
+    expect(isDisabled(exportButton(1))).toBe(false);
+    expect(provinceTotal()).toBe('19');
+  });
+
+  it('keeps a province preview if the opened list was abandoned before it returned', async () => {
+    const preview = deferred();
+    const abandoned = deferred();
+    backend.onPath(users, req => {
+      const { p_segment, p_limit } = req.body as Query;
+      if (p_segment !== 'by_city') return json([passenger(6)]);
+      return p_limit === 1 ? preview.promise : abandoned.promise;
+    });
+    await open();
+    await selectOption(citySelect(), 'a');
+    await press(card('by_city').button);
+    await press(card('never_rode').button);
+    preview.release(json([passenger(1, 24)]));
+    abandoned.release(json([passenger(2, 31)]));
+    await flush();
+    expect(getByText('Viajero 6')).toBeDefined();
+    expect(provinceTotal()).toBe('24');
+  });
+
   it('ignores an older province list after switching to another group', async () => {
     const first = deferred();
     backend.onPath(users, req => {

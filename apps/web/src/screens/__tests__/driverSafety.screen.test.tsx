@@ -444,6 +444,84 @@ describe('web blocked users page', () => {
       else document.dispatchEvent(new Event('visibilitychange'));
     });
 
+  describe('blocked list recovery on tab return', () => {
+    const path = '/rest/v1/rpc/get_blocked_users';
+    const failure = () => json({ message: 'Read unavailable' }, { status: 503 });
+    const retry = tr('blocked_users.retry', { ns: 'web' });
+    const error = tr('blocked_users.load_error', { ns: 'web' });
+
+    it('ignores hidden tab events and recovers from an initial error when visible', async () => {
+      backend.onPath(path, failure);
+      await renderScreen(BlockedUsersPage);
+      await waitFor(() => getButton(retry));
+      backend.onPath(path, () => json([LUIS]));
+
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      try {
+        await comeBack('visibilitychange');
+        await comeBack('focus');
+        await flush();
+        expect(posts(path)).toHaveLength(1);
+        expect(screenText()).toContain(error);
+
+        visibility.mockReturnValue('visible');
+        await comeBack('visibilitychange');
+        await flush();
+        expect(posts(path)).toHaveLength(2);
+        expect(getButton(`${UNBLOCK}: ${LUIS.full_name}`)).toBeTruthy();
+        expect(screenText()).not.toContain(error);
+        expect(queryAllButtons(retry)).toHaveLength(0);
+      } finally {
+        visibility.mockRestore();
+      }
+    });
+
+    it.each(['obsolete list', 'error'])('ignores a late retry returning an %s after focus recovered', async (reply) => {
+      backend.onPath(path, failure);
+      await renderScreen(BlockedUsersPage);
+      await waitFor(() => getButton(retry));
+
+      let finish!: (response: Response) => void;
+      backend.onPath(path, () => new Promise<Response>((resolve) => { finish = resolve; }));
+      await press(getButton(retry));
+      await waitFor(() => expect(finish).toBeDefined());
+      backend.onPath(path, () => json([LUIS]));
+      await comeBack('focus');
+      await flush();
+      expect(getButton(`${UNBLOCK}: ${LUIS.full_name}`)).toBeTruthy();
+
+      await act(async () => { finish(reply === 'error' ? failure() : json([ANA])); });
+      await flush();
+      expect(getButton(`${UNBLOCK}: ${LUIS.full_name}`)).toBeTruthy();
+      expect(screenText()).not.toContain(ANA.full_name);
+      expect(screenText()).not.toContain(error);
+      expect(queryAllButtons(retry)).toHaveLength(0);
+    });
+
+    it('keeps the current empty list when an older visibility read arrives after focus', async () => {
+      backend.onPath(path, () => json([ANA]));
+      await renderScreen(BlockedUsersPage);
+      await waitFor(() => getButton(`${UNBLOCK}: ${ANA.full_name}`));
+
+      let finish!: (response: Response) => void;
+      backend.onPath(path, () => new Promise<Response>((resolve) => { finish = resolve; }));
+      await comeBack('visibilitychange');
+      await flush();
+      expect(finish).toBeDefined();
+      expect(screenText()).toContain(ANA.full_name);
+      backend.onPath(path, () => json([]));
+      await comeBack('focus');
+      await flush();
+      expect(screenText()).toContain(tr('block.no_blocked'));
+
+      await act(async () => { finish(json([ANA])); });
+      await flush();
+      expect(screenText()).toContain(tr('block.no_blocked'));
+      expect(screenText()).not.toContain(ANA.full_name);
+      expect(posts('/rest/v1/rpc/unblock_user')).toHaveLength(0);
+    });
+  });
+
   it.each(['focus', 'visibilitychange'] as const)('reads the list again on %s', async (event) => {
     let list: unknown[] = [];
     backend.onPath('/rest/v1/rpc/get_blocked_users', () => json(list));

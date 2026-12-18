@@ -142,6 +142,52 @@ describe('blogPageHref', () => {
 });
 
 describe('/blog', () => {
+  // jsdom checks the layout rules. See docs/qa/tg17/blog for Chromium measurements.
+  it('lets the search field and submit button wrap without losing the query', async () => {
+    const q = 'transportealaeropuertodelahabana';
+    posts.list.mockResolvedValue([]);
+    const root = document.createElement('div');
+    root.innerHTML = await render({ q });
+    const form = root.querySelector('form')!;
+    const input = form.querySelector('input')!;
+    expect(form.method).toBe('get');
+    expect(form.getAttribute('action')).toBe('/blog');
+    expect(input.value).toBe(q);
+    expect(root.querySelector('main')!.textContent).toContain(q);
+    expect(form.style.flexWrap).toBe('wrap');
+    expect(input.getAttribute('style')).toContain('flex:1 1 10rem');
+    expect(input.getAttribute('style')).toContain('min-width:0');
+    expect(root.querySelector('main')!.style.overflowWrap).toBe('anywhere');
+  });
+
+  it('uses the themed placeholder with a keyboard focus indicator for an empty search', async () => {
+    posts.list.mockResolvedValue([]);
+    const root = document.createElement('div');
+    root.innerHTML = await render({});
+    const input = root.querySelector('input')!;
+    expect(input.value).toBe('');
+    expect(input.classList.contains('input-base')).toBe(true);
+    expect(input.getAttribute('style')).toContain('outline:revert');
+  });
+
+  it('keeps both page links and bounds the space around post text', async () => {
+    posts.view.mockResolvedValue(blogPageSlice(fakePosts(BLOG_PAGE_SIZE * 2 + 1), 2));
+    const root = document.createElement('div');
+    root.innerHTML = await render({ page: '2', q: 'Post' });
+    const nav = root.querySelector('nav')!;
+    expect(Array.from(nav.querySelectorAll('a'), a => a.getAttribute('href'))).toEqual([
+      '/blog?q=Post',
+      '/blog?q=Post&page=3',
+    ]);
+    expect(nav.style.flexWrap).toBe('wrap');
+    expect(root.querySelector('main')!.style.paddingInline).toBe('min(1.5rem, 5vw)');
+    const titles = root.querySelectorAll('article h2');
+    expect(titles).toHaveLength(BLOG_PAGE_SIZE);
+    for (const title of titles) {
+      expect(title.parentElement!.style.paddingInline).toBe('min(1.5rem, 5vw)');
+    }
+  });
+
   it('shows the first page with a link to the next one', async () => {
     posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE + 5));
     const html = await render({});
