@@ -32,6 +32,9 @@ import { useRideStore } from '@/stores/ride.store';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { Ride } from '@tricigo/types';
 import HomeScreen from '../../../app/(tabs)/index';
+import { themeStore } from '@/stores/theme.store';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { painted } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -576,6 +579,32 @@ describe('a promo code', () => {
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
     expect(screenText()).toContain('Código AMIGO10: −125 CUP');
     expect(screenText()).not.toMatch(/¡Descuento de/);
+  }, 30000);
+
+  // TG-100 round 2 (R1): the original fare, struck through, on the summary
+  // box's translucent orange over the sheet.
+  it.each([
+    ['light', cubanLight],
+    ['dark', cubanDark],
+  ] as const)('the struck-through original fare reads at 4.5:1 or more (%s)', async (mode, tokens) => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    try {
+      await chooseHotelNacional();
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      await applyCode('AMIGO10');
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      // The vehicle card also says 1,250 CUP: the original fare is the struck-through one.
+      const struck = Array.from(document.querySelectorAll<HTMLElement>('*')).filter(
+        (el) => el.textContent === '1,250 CUP' && !el.children.length
+          && /line-through/.test(getComputedStyle(el).textDecorationLine + getComputedStyle(el).textDecoration),
+      );
+      expect(struck).toHaveLength(1);
+      const original = struck[0]!;
+      const p = painted(original, tokens.bg.paper);
+      expect(p.ratio, `${mode}: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+    } finally {
+      themeStore.setState({ resolvedScheme: 'light' } as never);
+    }
   }, 30000);
 
   it('comes back after the rider cancels the ride, and is checked again without a tap', async () => {
