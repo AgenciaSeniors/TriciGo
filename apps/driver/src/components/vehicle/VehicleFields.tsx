@@ -193,6 +193,7 @@ export function VehicleFields({
         <Input
           label={t('onboarding.vehicle_make', { defaultValue: 'Marca' })}
           value={value.make}
+          accessibilityHint={errors.make}
           onChangeText={(make) => onChange({ make })}
           placeholder={t('onboarding.vehicle_make_placeholder')}
           variant="light"
@@ -202,6 +203,7 @@ export function VehicleFields({
         <Input
           label={t('onboarding.vehicle_model', { defaultValue: 'Modelo' })}
           value={value.model}
+          accessibilityHint={errors.model}
           onChangeText={(model) => onChange({ model })}
           placeholder={t('profile.vehicle_model_placeholder', { defaultValue: 'Triciclo Eléctrico' })}
           variant="light"
@@ -214,6 +216,7 @@ export function VehicleFields({
             <Input
               label={t('onboarding.vehicle_year', { defaultValue: 'Año' })}
               value={value.year}
+              accessibilityHint={errors.year}
               onChangeText={(year) => onChange({ year })}
               keyboardType="number-pad"
               placeholder="2024"
@@ -226,6 +229,7 @@ export function VehicleFields({
             <Input
               label={t('onboarding.vehicle_color', { defaultValue: 'Color' })}
               value={value.color}
+              accessibilityHint={errors.color}
               onChangeText={(color) => onChange({ color })}
               placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })}
               variant="light"
@@ -249,6 +253,7 @@ export function VehicleFields({
         <Input
           label={t('onboarding.max_passengers', { defaultValue: 'Máx. pasajeros' })}
           value={value.capacity}
+          accessibilityHint={errors.capacity}
           onChangeText={(capacity) => onChange({ capacity })}
           keyboardType="number-pad"
           placeholder="4"
