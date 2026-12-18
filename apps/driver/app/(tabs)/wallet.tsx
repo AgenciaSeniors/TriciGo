@@ -28,7 +28,6 @@ import {
   Easing,
   StyleSheet,
   useColorScheme,
-  useWindowDimensions,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -41,7 +40,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
-import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
@@ -69,12 +68,12 @@ function WalletView({ userId }: { userId?: string }) {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
-  // Quick-actions bar: each half gets an explicit px width (window - the 16px
-  // horizontal inset on each side, split in two). The Pressables use a PLAIN
-  // object style for width — a function-style array (`({pressed}) => [...]`)
-  // silently drops layout props (width/flex) in this RN. See CLAUDE.md.
-  const { width: windowWidth } = useWindowDimensions();
-  const quickActionHalf = (windowWidth - 32) / 2;
+  // Quick-actions bar (TG-104 R1-01): each half is `flex: 1` of the bar it sits
+  // in, so it follows the bar's real width. The old (window − 32) / 2 cut
+  // «Regalar» by 40 pt at 360 pt once Screen's margin became 20 pt. The
+  // Pressables keep a PLAIN object style: a function-style array
+  // (`({pressed}) => [...]`) silently drops layout props in this RN (CLAUDE.md).
+  const quickActionHalf = { flex: 1 } as const;
 
   // RN-style shadows (cuban*.shadow.hero is CSS string syntax — not portable)
   const HERO_SHADOW = {
@@ -358,7 +357,7 @@ function WalletView({ userId }: { userId?: string }) {
         onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
         accessibilityRole={ride ? 'button' : undefined}
         style={{
-          marginHorizontal: 16,
+          marginHorizontal: SCREEN_GUTTER,
           marginBottom: 8,
           backgroundColor: palette.bg.elev1,
           borderRadius: 14,
@@ -477,8 +476,9 @@ function WalletView({ userId }: { userId?: string }) {
       <Screen
         bg={isDark ? 'dark' : 'white'}
         statusBarStyle={isDark ? 'light-content' : 'dark-content'}
+        padded={false}
       >
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
             {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
           </Text>
@@ -518,7 +518,9 @@ function WalletView({ userId }: { userId?: string }) {
     <Screen
       bg={isDark ? 'dark' : 'white'}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
+      padded={false}
     >
+      {/* TG-104 R1-01: the cream page runs to the edges; the list carries the 20 pt gutter. */}
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <FlatList
           data={transactions}
@@ -535,7 +537,7 @@ function WalletView({ userId }: { userId?: string }) {
           }
           contentContainerStyle={{ paddingBottom: 32 }}
           ListHeaderComponent={
-            <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+            <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: 16 }}>
               {/* Header — title + export CSV */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
                 <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
@@ -679,7 +681,7 @@ function WalletView({ userId }: { userId?: string }) {
                       onPress={() => router.push('/wallet/recharge')}
                       accessibilityRole="button"
                       accessibilityLabel={t('wallet.recharge_a11y', { defaultValue: 'Recargar saldo' })}
-                      style={{ width: quickActionHalf }}
+                      style={quickActionHalf}
                       android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                     >
                       {({ pressed }) => (
@@ -718,7 +720,7 @@ function WalletView({ userId }: { userId?: string }) {
                       onPress={() => router.push('/wallet/gift')}
                       accessibilityRole="button"
                       accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                      style={{ width: quickActionHalf }}
+                      style={quickActionHalf}
                       android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                     >
                       {({ pressed }) => (
@@ -806,7 +808,7 @@ function WalletView({ userId }: { userId?: string }) {
             </View>
           }
           ListEmptyComponent={
-            <View style={{ paddingHorizontal: 16 }}>
+            <View style={{ paddingHorizontal: SCREEN_GUTTER }}>
               <EmptyState
                 icon="wallet-outline"
                 title={t('wallet.no_transactions_title', { defaultValue: 'Sin transacciones' })}

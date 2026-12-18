@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet} from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
@@ -676,20 +676,20 @@ function WebWalletScreen() {
   );
 }
 
+// Quick-actions bar (TG-104 R1-01): each half is `flex: 1` of the bar it sits in,
+// so it follows the bar's real width whatever the screen's side margin. The old
+// (window − 32) / 2 cut «Regalar» by 8 pt once the margin became 20 pt. The
+// Pressables keep a PLAIN object style, not the function form
+// `({ pressed }) => [...]`: in this RN a size inside a function-returned style was
+// silently dropped (PR #701).
+const QUICK_ACTION_HALF = { flex: 1 } as const;
+
 function NativeWalletScreen() {
   const screenEdges = useTabScreenEdges('wallet');
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
-  // Quick-actions bar: each half gets an explicit px width (window − Screen's
-  // px-4 of 16 each side, split in two). The Pressables use a PLAIN object
-  // style, NOT the function form `({ pressed }) => [...]` — in this RN the
-  // width/flex inside a function-returned style array was silently dropped, so
-  // flex:1 / width:'50%' collapsed the buttons to content width. Px + object
-  // style fills the bar reliably and keeps it aligned with the balance card.
-  const { width: windowWidth } = useWindowDimensions();
-  const quickActionHalf = (windowWidth - 32) / 2;
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
@@ -1640,7 +1640,7 @@ function NativeWalletScreen() {
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
-                    style={{ width: quickActionHalf }}
+                    style={QUICK_ACTION_HALF}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
                     {({ pressed }) => (
@@ -1672,7 +1672,7 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{ width: quickActionHalf, opacity: noGiftBalance ? 0.45 : 1 }}
+                    style={{ ...QUICK_ACTION_HALF, opacity: noGiftBalance ? 0.45 : 1 }}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
                     {({ pressed }) => (

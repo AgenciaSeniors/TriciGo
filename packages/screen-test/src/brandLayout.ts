@@ -142,3 +142,29 @@ export function sideMargin(el: Element): number {
   }
   return total;
 }
+
+// ── A row of equal actions ───────────────────────────────────────
+// jsdom lays nothing out, so the width each child of a row gets is worked out
+// from its style, the way flexbox would: a fixed `width` takes that, and the
+// rest of the row is shared by `flexGrow`. The row's width is the window less
+// its side margin on both sides (the screens are symmetric).
+
+export interface RowFit {
+  /** Width (pt) the row has: the window less its side margins. */
+  available: number;
+  /** Width (pt) each child takes; NaN for a child with neither width nor flex. */
+  widths: number[];
+}
+
+export function rowFit(row: HTMLElement, windowWidth: number): RowFit {
+  const available = windowWidth - 2 * sideMargin(row) - pt(row.style.paddingLeft) - pt(row.style.paddingRight);
+  const children = Array.from(row.children) as HTMLElement[];
+  const fixed = children.map((c) => (c.style.width.endsWith('px') ? pt(c.style.width) : null));
+  const grow = children.map((c, i) => (fixed[i] === null ? pt(c.style.flexGrow) : 0));
+  const left = available - fixed.reduce<number>((s, w) => s + (w ?? 0), 0);
+  const totalGrow = grow.reduce((s, g) => s + g, 0);
+  return {
+    available,
+    widths: children.map((_, i) => fixed[i] ?? (grow[i]! > 0 ? (left * grow[i]!) / totalGrow : Number.NaN)),
+  };
+}
