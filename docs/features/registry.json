@@ -172,10 +172,14 @@
     },
     "driver-profile": {
       "state": "on",
-      "flags": [],
+      "flags": [
+        "formal_disputes_enabled"
+      ],
       "screens": [
         "apps/client/app/driver-profile/[userId].tsx",
-        "apps/web/src/app/driver-profile/[userId]/page.tsx"
+        "apps/web/src/app/driver-profile/[userId]/page.tsx",
+        "apps/client/app/ride/[id].tsx",
+        "apps/web/src/app/track/[id]/page.tsx"
       ],
       "articles": {
         "pasajero": "viajes/perfil-del-conductor"
@@ -323,11 +327,17 @@
       "screens": [
         "apps/client/app/(tabs)/profile.tsx",
         "apps/driver/app/(tabs)/profile.tsx",
-        "apps/web/src/app/profile/page.tsx"
+        "apps/web/src/app/profile/page.tsx",
+        "apps/admin/src/app/users/page.tsx",
+        "apps/admin/src/app/users/[id]/page.tsx",
+        "apps/admin/src/app/settings/platform-config/page.tsx"
       ],
       "articles": {
         "pasajero": "cuenta/niveles",
-        "conductor": "cuenta/niveles"
+        "conductor": "cuenta/niveles",
+        "panel/admin": "cuenta/niveles",
+        "panel/operador": "cuenta/niveles",
+        "panel/marketing": "cuenta/niveles"
       }
     },
     "lost-items": {
