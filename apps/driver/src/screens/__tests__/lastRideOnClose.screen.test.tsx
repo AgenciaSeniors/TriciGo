@@ -135,6 +135,26 @@ describe('the real close keeps the commission the server confirmed (TG-110 B1)',
     await waitFor(() => expect(useLastRideStore.getState().last?.netCup).toBe(2210));
   });
 
+  it('m2 B3: a tip recorded after payment, read back with the row, counts in the last earning', async () => {
+    let charges = 0;
+    backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () => {
+      charges += 1;
+      return json({ message: 'Ride cannot be completed (current: completed)', code: 'P0001' }, { status: 400 });
+    });
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
+      restRowsResponse(req, [{ snapshot_type: 'final', commission_amount: 390 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ROW, tip_amount: 100 }]));
+    await renderScreen(Flow);
+    await press(getButton('Finalizar viaje'));
+    await waitFor(() => expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed'));
+    expect(useDriverRideStore.getState().activeTrip?.tip_amount).toBe(100);
+    const chargesBeforeClose = charges;
+    await act(async () => flow.close());
+    await waitFor(() => expect(useLastRideStore.getState().last?.netCup).toBe(2310));
+    // Closing the summary charges nothing again.
+    expect(charges).toBe(chargesBeforeClose);
+  });
+
   it('no final snapshot either: the home shows nothing rather than an estimate', async () => {
     backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () =>
       json({ message: 'Ride cannot be completed (current: completed)', code: 'P0001' }, { status: 400 }));
