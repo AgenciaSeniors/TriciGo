@@ -317,16 +317,42 @@ function IncomingRideCardInner({
     syncProgress(windowStartRef.current);
     tick(false);
     const interval = setInterval(() => tick(false), 1000);
+    // TG-185: the interval only updates once a second, so a deadline that falls
+    // between two updates kept showing "1s" past it. One more timer wakes at the
+    // deadline itself. If a clock correction makes it fire early, it re-arms for
+    // what is left; tick() and the expiry effect still decide, once.
+    let wake: ReturnType<typeof setTimeout> | null = null;
+    const disarm = () => {
+      if (wake !== null) clearTimeout(wake);
+      wake = null;
+    };
+    const arm = () => {
+      disarm();
+      const leftMs = deadlineMs - serverNowMs();
+      if (leftMs <= 0) return;
+      wake = setTimeout(() => {
+        wake = null;
+        tick(false);
+        if (AppState.currentState === 'active') arm();
+      }, leftMs);
+    };
+    if (AppState.currentState === 'active') arm();
     let previousState = AppState.currentState;
     const sub = AppState.addEventListener('change', (state) => {
       const resumed = previousState !== 'active' && state === 'active';
       previousState = state;
+      if (state !== 'active') {
+        disarm();
+        return;
+      }
       if (!resumed) return;
       syncProgress(serverNowMs());
       tick(true);
+      arm();
     });
     return () => {
       clearInterval(interval);
+      disarm();
       sub.remove();
       progressAnim.stopAnimation();
     };
