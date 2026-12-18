@@ -1156,3 +1156,12 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Pick English, then Portuguese. Return the Portuguese profile first and the English profile last. Settings and local storage stay in Portuguese, while the in-memory profile reverts to English. The stored server value is unknown.
 - **Expected** The profile and local language should agree on the last choice after both requests settle.
 - **Retest** Follow the [response ordering reproduction](../superpowers/plans/2026-12-18-tg13-settings-language.md#reproduction-for-tg-179--stale-profile-after-rapid-language-changes). On a test device, repeat both response orders and verify the profile and language after a restart.
+
+### TG-181 · A late failed request reverses a newer push category choice
+
+- **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18 at 08:05 UTC. Simulated HTTP and device storage. Android and iOS pending.
+- **Severity** Medium. The wrong local preference controls whether a promotion is displayed on the phone.
+- **Jira** TG-181, related to TG-13.
+- **Observed** Toggle promotions three times. Settle the last two requests successfully, then reject the first. The switch and storage both flip back to the initial value. Both starting states reproduce the issue.
+- **Expected** An earlier failure must leave the last confirmed choice in effect. A single failed write must still restore the previous state.
+- **Retest** Use the [delayed failure probe](../superpowers/plans/2026-12-18-tg13-notification-categories.md). Check stored state after reopening the screen and compare with the account in an authorized device round.
