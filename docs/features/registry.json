@@ -4,9 +4,12 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/profile.tsx",
         "apps/client/app/profile/about.tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
         "apps/driver/app/profile/about.tsx",
-        "apps/web/src/app/profile/about/page.tsx"
+        "apps/web/src/app/profile/about/page.tsx",
+        "apps/web/src/app/profile/page.tsx"
       ],
       "articles": {
         "pasajero": "cuenta/acerca-de",
@@ -130,10 +133,14 @@
         "team_digest_enabled"
       ],
       "screens": [
+        "apps/admin/src/app/equipo/page.tsx",
+        "apps/admin/src/app/settings/page.tsx",
+        "apps/admin/src/app/settings/platform-config/page.tsx",
         "apps/web/src/app/resumen-diario/baja/page.tsx"
       ],
       "articles": {
         "panel/admin": "cuenta/resumen",
+        "panel/operador": "cuenta/resumen",
         "panel/marketing": "cuenta/resumen"
       }
     },
@@ -1013,8 +1020,11 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/profile.tsx",
         "apps/client/app/profile/settings.tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
         "apps/driver/app/profile/settings.tsx",
+        "apps/web/src/app/profile/page.tsx",
         "apps/web/src/app/profile/settings/page.tsx"
       ],
       "articles": {
