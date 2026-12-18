@@ -125,6 +125,10 @@ export default function DriverDevicesScreen() {
           onPress: async () => {
             try {
               await deviceService.revokeDevice(device.id);
+              // A failed reload keeps the rows on screen, so the removed device
+              // leaves the list here. load() bumps lastRead before its first
+              // await, so a read that started earlier cannot bring it back.
+              setDevices((prev) => prev.filter((d) => d.id !== device.id));
               await load();
             } catch {
               Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
