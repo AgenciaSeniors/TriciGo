@@ -76,6 +76,8 @@ export function usePanelList<Filters, Row>(
 
     function publish() {
       if (signal.aborted || !page) return;
+      // A limited search (rides list without 00776) never shows a count: it is not for these rows.
+      if (page.limitedSearch) total = null;
       const end = offset + page.rows.length;
       if (total !== null && (page.hasMore ? end >= total : end < total || (page.rows.length > 0 && end > total))) {
         total = null;
@@ -131,6 +133,7 @@ export function usePanelList<Filters, Row>(
     filters: state.filters, filter, sort: state.sort ?? null, setSort, refresh, dismissError, revision: state.revision,
     now: query.now, rows: current?.rows ?? [], error: current?.error ?? null, loading: enabled && !current,
     total: current?.total ?? null,
+    limitedSearch: current?.limitedSearch ?? false,
     pagination: {
       page: state.page, pageSize: state.pageSize, total: current?.total ?? undefined,
       hasMore: current?.hasMore ?? false, rowCount: current?.rows.length ?? 0,
