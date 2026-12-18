@@ -1,8 +1,10 @@
 import { act, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import type { User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import BlockedUsersScreen from '../../../app/profile/blocked-users';
@@ -99,4 +101,43 @@ it('keeps the empty state hidden while the initial response is pending', async (
   expect(queryAllButtons(tr('retry'))).toHaveLength(0);
   await act(async () => { resolve(json([])); });
   await waitFor(() => getByText(tr('block.no_blocked')));
+});
+
+// TG-243: the list follows the rider back to the screen and back to the app.
+it.each(['focus', 'foreground'])('reloads after returning via %s', async mode => {
+  const events = vi.spyOn(AppState, 'addEventListener');
+  await open(() => json([row]));
+  expect(getByText(row.full_name)).toBeTruthy();
+  backend.onPath(path, () => json([]));
+  await act(async () => {
+    if (mode === 'focus') refocusScreens();
+    else for (const [event, fn] of events.mock.calls) if (event === 'change') fn('active');
+  });
+  await flush();
+  expect(backend.requests).toHaveLength(2);
+  expect(screenText()).toContain(tr('block.no_blocked'));
+  expect(screenText()).not.toContain(row.full_name);
+});
+
+// TG-244: only the newest read may change what the rider sees.
+it.each(['row', '503'])('ignores a delayed initial %s after a newer pull', async result => {
+  let resolve!: (response: Response) => void;
+  const pending = new Promise<Response>(done => { resolve = done; });
+  await open(() => pending);
+  await pull(() => json([]));
+  expect(screenText()).toContain(tr('block.no_blocked'));
+  await act(async () => { resolve(result === 'row' ? json([row]) : failure()); });
+  await flush();
+  expect(screenText()).toContain(tr('block.no_blocked'));
+  expect(screenText()).not.toContain(row.full_name);
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
+// A failed refresh never erases what the server already confirmed.
+it.each(['row', 'empty'])('keeps the confirmed %s after a failed refresh', async kind => {
+  await open(() => json(kind === 'row' ? [row] : []));
+  await pull(failure);
+  expect(screenText()).toContain(tr('errors.generic'));
+  if (kind === 'row') expect(getByText(row.full_name)).toBeTruthy();
+  else expect(screenText()).toContain(tr('block.no_blocked'));
 });

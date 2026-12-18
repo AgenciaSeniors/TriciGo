@@ -25,6 +25,14 @@ produced the same four failures. The server's block list was never changed.
 
 ![Selected output of the screen tests, including the failing probes](2026-12-18-tg13-blocked-reads.png)
 
+## Fixed
+
+The screen now reads on opening, on focus and on return to the app
+(`useRefreshOnFocus`), only the newest read changes the screen, and a failed
+read after a confirmed answer keeps the list or the empty state with an
+inline Retry. The four probes below are now regular tests in
+`blockedListRefresh.screen.test.tsx`, together with two for a failed refresh.
+
 ## Reproduce the four failures
 
 In a disposable checkout containing this test, append the following block
