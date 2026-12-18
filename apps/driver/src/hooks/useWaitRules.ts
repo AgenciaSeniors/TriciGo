@@ -86,7 +86,7 @@ async function readRules(serviceType: string): Promise<WaitRules> {
   }
   if (bands.status === 'fulfilled' && !bands.value.error && Array.isArray(bands.value.data)) {
     // The order _wait_charge_for tries them in (00780): days first, then windows, ties by band.
-    read.bands = orderPricingRules(bands.value.data as BandRow[]).flatMap((b): WaitRateBand[] => {
+    read.bands = orderPricingRules(bands.value.data as unknown as BandRow[]).flatMap((b): WaitRateBand[] => {
       const rate = rateOf(b.per_wait_minute_rate_cup);
       return rate === null ? [] : [{ rate, start: b.time_window_start, end: b.time_window_end, days: b.day_of_week }];
     });
