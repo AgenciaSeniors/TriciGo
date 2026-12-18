@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import { advance, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { adminService } from '@tricigo/api/services/admin';
@@ -45,6 +45,12 @@ beforeEach(() => {
 });
 
 describe('platform config safety', () => {
+  beforeEach(() => {
+    // Every successful save schedules feedback expiry. Keep it inside this
+    // test's clock so the callback cannot run after jsdom is torn down.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
   it('renders objects, nested lists and null as readable JSON without an editor or save button', async () => {
     const rows = [
       { key: 'sms_routes', value: { '+5363': 'digits', default: 'd7' } },
@@ -99,6 +105,12 @@ describe('platform config safety', () => {
     expect(writes.map((w) => w.body)).toEqual([{ key: 'fare_raise_steps_pct', value: [15, 25, 35] }]);
     expect(row.querySelector('input')!.value).toBe('15, 25, 35');
     expect(isDisabled(buttonIn(row, at('platform_config.save')))).toBe(true);
+    const saved = at('platform_config.saved');
+    expect(row.textContent).toContain(saved);
+    await advance(2999);
+    expect(row.textContent).toContain(saved);
+    await advance(1);
+    expect(row.textContent).not.toContain(saved);
   });
 
   it.each([
