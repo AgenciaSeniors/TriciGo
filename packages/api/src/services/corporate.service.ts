@@ -661,15 +661,17 @@ export const corporateService = {
   /**
    * Public-facing request submission for a regular (non-fleet) corporate
    * client. Creates a corporate_account in status='pending' so admins can
-   * review it from /admin/businesses. Reuses registerAccount for the core
-   * insert + employee link + wallet bootstrap, then layers the operational
-   * metadata captured by the form.
+   * review it from /admin/businesses, with the operating hours and the form
+   * data (sector, employees_count, estimated rides, preferred payment,
+   * invoice, comments) as a JSON blob in suspended_reason.
    *
-   * The form fields (sector, employees_count, estimated_rides_per_month,
-   * preferred_payment, comments) are not first-class columns; they are
-   * stored in the per_ride / hours / notes-equivalent fields where they
-   * map naturally, plus a JSON blob in `notes` for free-form data so we
-   * don't need yet another migration just to capture the form payload.
+   * 00791: one server call, submit_corporate_client_request, registers the
+   * account (00601) and stores those details in the same transaction. Done as
+   * two calls, a failed details write left the account behind and a retry
+   * registered a second company (TG-234). Only when PostgREST reports the
+   * function missing (PGRST202) does this fall back to the two calls; any
+   * other failure, a lost response included, is surfaced, because the server
+   * may already have committed.
    */
   async submitClientRequest(params: {
     name: string;
@@ -686,19 +688,7 @@ export const corporateService = {
     requires_invoice?: boolean;
     comments?: string;
   }): Promise<CorporateAccount> {
-    const account = await this.registerAccount({
-      name: params.name,
-      contact_phone: params.contact_phone,
-      contact_email: params.contact_email,
-      tax_id: params.tax_id,
-      created_by: params.created_by,
-    });
-
     const supabase = getSupabaseClient();
-    const updates: Record<string, unknown> = {};
-    if (params.operating_hours_start) updates.allowed_hours_start = params.operating_hours_start;
-    if (params.operating_hours_end) updates.allowed_hours_end = params.operating_hours_end;
-
     const requestNotes = {
       sector: params.sector ?? null,
       employees_count_range: params.employees_count_range ?? null,
@@ -707,15 +697,40 @@ export const corporateService = {
       requires_invoice: params.requires_invoice ?? false,
       comments: params.comments ?? null,
     };
+
+    const { data, error } = await supabase.rpc('submit_corporate_client_request', {
+      p_name: params.name,
+      p_contact_phone: params.contact_phone,
+      p_contact_email: params.contact_email ?? null,
+      p_tax_id: params.tax_id ?? null,
+      p_hours_start: params.operating_hours_start || null,
+      p_hours_end: params.operating_hours_end || null,
+      p_request: requestNotes,
+    });
+    if (!error) return data as CorporateAccount;
+    if (!isMissingFunctionError(error)) throw error;
+
+    logger.warn('submit_corporate_client_request_missing', { hint: 'apply migration 00791' });
+
+    // Until 00791 is applied: the account first, then its details.
+    const account = await this.registerAccount({
+      name: params.name,
+      contact_phone: params.contact_phone,
+      contact_email: params.contact_email,
+      tax_id: params.tax_id,
+      created_by: params.created_by,
+    });
+
+    const updates: Record<string, unknown> = {};
+    if (params.operating_hours_start) updates.allowed_hours_start = params.operating_hours_start;
+    if (params.operating_hours_end) updates.allowed_hours_end = params.operating_hours_end;
     updates.suspended_reason = JSON.stringify({ request: requestNotes });
 
-    if (Object.keys(updates).length > 0) {
-      const { error } = await supabase
-        .from('corporate_accounts')
-        .update(updates)
-        .eq('id', account.id);
-      if (error) throw error;
-    }
+    const { error: updateError } = await supabase
+      .from('corporate_accounts')
+      .update(updates)
+      .eq('id', account.id);
+    if (updateError) throw updateError;
 
     return account;
   },

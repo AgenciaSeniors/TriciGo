@@ -8,6 +8,10 @@
 //   request use (isValidCubanPhone): a wrong one keeps "Enviar solicitud"
 //   off and says why under the field, and a good one is sent in E.164
 //   (normalizeCubanPhone), the form users.phone and the server lookups use.
+// - TG-234: when storing the request details failed after the company was
+//   registered, both forms re-enabled "Enviar solicitud" and a retry
+//   registered a second company. The request is now one server call
+//   (submit_corporate_client_request, 00791) that rolls back as a whole.
 // - D19: both offered to pay with "Tarjeta". No ride is paid by card: a
 //   company ride is charged to the company's prepaid wallet
 //   (payment_method = 'corporate', 00625), and a card only recharges that
@@ -74,6 +78,9 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/register_corporate_account', () =>
     json({ id: ACCOUNT_ID, name: 'Hotel Prueba', status: 'pending', created_by: USER.id }),
   );
+  backend.onPath('/rest/v1/rpc/submit_corporate_client_request', () =>
+    json({ id: ACCOUNT_ID, name: 'Hotel Prueba', status: 'pending', created_by: USER.id }),
+  );
   await backend.signIn(USER);
 });
 
@@ -87,8 +94,50 @@ async function openFilledForm(form: FormUnderTest) {
   return getField(PHONE_FIELD);
 }
 
+const CREATE_PATHS = ['/rest/v1/rpc/submit_corporate_client_request', '/rest/v1/rpc/register_corporate_account'];
+
+/** Calls that create a company: the 00791 request RPC, or 00601 on its own. */
 function registerCalls() {
-  return backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/register_corporate_account'));
+  return backend.requests.filter((r) => CREATE_PATHS.some((p) => r.path.startsWith(p)));
+}
+
+function detailWrites() {
+  return backend.requests.filter((r) => r.path.startsWith('/rest/v1/corporate_accounts') && r.method === 'PATCH');
+}
+
+/**
+ * A server that commits a company only when the create call answers 2xx, as
+ * Postgres does with a function that raises (the whole call rolls back). The
+ * first details write fails: as a separate PATCH (the old protocol) or as
+ * the details step inside submit_corporate_client_request.
+ */
+function serveDetailsFailureOnce() {
+  const state = { committed: 0, failures: 0 };
+  const detailsFailed = () =>
+    json({ code: 'P0001', message: 'No pudimos guardar tu solicitud. Vuelve a intentarlo.', details: 'corporate_request_details_not_saved', hint: null }, { status: 400 });
+  const account = (n: number) =>
+    json({ id: `${ACCOUNT_ID.slice(0, -1)}${n}`, name: 'Hotel Prueba', status: 'pending', created_by: USER.id });
+  backend.onPath('/rest/v1/rpc/register_corporate_account', () => {
+    state.committed += 1;
+    return account(state.committed);
+  });
+  backend.onPath('/rest/v1/corporate_accounts', (req) => {
+    if (req.method !== 'PATCH') return emptyRestResponse(req);
+    if (state.failures === 0) {
+      state.failures += 1;
+      return detailsFailed();
+    }
+    return new Response(null, { status: 204 });
+  });
+  backend.onPath('/rest/v1/rpc/submit_corporate_client_request', () => {
+    if (state.failures === 0) {
+      state.failures += 1;
+      return detailsFailed();
+    }
+    state.committed += 1;
+    return account(state.committed);
+  });
+  return state;
 }
 
 describe.each(FORMS)('company request form at $title', (form) => {
@@ -144,6 +193,40 @@ describe.each(FORMS)('company request form at $title', (form) => {
     await openFilledForm(form);
     expect(screenText()).not.toContain(PHONE_INVALID);
     expect(isDisabled(getButton(SEND))).toBe(true);
+  });
+
+  it('a retry after the details failed registers the company once (TG-234)', async () => {
+    const server = serveDetailsFailureOnce();
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(server.failures).toBe(1));
+    await waitFor(() => expect(isDisabled(getButton(SEND))).toBe(false));
+    // Nothing of the failed request was committed.
+    expect(server.committed).toBe(0);
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(registerCalls()).toHaveLength(2));
+    await waitFor(() => expect(server.committed).toBeGreaterThan(0));
+
+    expect(server.committed).toBe(1);
+    expect(detailWrites()).toHaveLength(0);
+    // Both attempts sent the same request.
+    expect(registerCalls()[1]!.body).toEqual(registerCalls()[0]!.body);
+  });
+
+  it('a normal request is one server call that registers the company and its details', async () => {
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(registerCalls()).toHaveLength(1));
+
+    expect(registerCalls()[0]!.path).toMatch(/^\/rest\/v1\/rpc\/submit_corporate_client_request/);
+    expect(registerCalls()[0]!.body).toMatchObject({ p_name: 'Hotel Prueba', p_contact_phone: '+5351234567' });
+    expect((registerCalls()[0]!.body as { p_request: Record<string, unknown> }).p_request).toMatchObject({ sector: expect.any(String) });
+    expect(detailWrites()).toHaveLength(0);
   });
 
   it('does not offer to pay with "Tarjeta"', async () => {

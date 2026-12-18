@@ -22,7 +22,12 @@ import { fileURLToPath } from 'node:url';
 type Row = Record<string, unknown>;
 type QueryError = { code: string; message: string; details: string | null; hint: string | null };
 type Result = { data: unknown; error: QueryError | null };
-type Failure = 'corporate_accounts' | 'corporate_employees' | 'ensure_wallet_account' | 'register_corporate_account';
+type Failure =
+  | 'corporate_accounts'
+  | 'corporate_employees'
+  | 'ensure_wallet_account'
+  | 'register_corporate_account'
+  | 'submit_corporate_client_request';
 
 const OWNER = '00000000-0000-4000-8000-000000000011';
 const ACCOUNT = '00000000-0000-4000-8000-0000000000a1';
@@ -40,6 +45,7 @@ let users: Set<string>;
 let db: { corporate_accounts: Row[]; corporate_employees: Row[]; wallet_accounts: Row[] };
 let failures: Partial<Record<Failure, QueryError>>;
 let registerRpcApplied: boolean;
+let submitRpcApplied: boolean;
 let rpcCalls: Array<{ fn: string; args: Row }>;
 let tablesWritten: string[];
 
@@ -87,6 +93,12 @@ function rpc(fn: string, args: Row): Promise<Result> {
   if (fn === 'register_corporate_account' && registerRpcApplied) {
     return Promise.resolve({ data: { ...serverAccount }, error: null });
   }
+  if (fn === 'submit_corporate_client_request' && submitRpcApplied) {
+    return Promise.resolve({
+      data: { ...serverAccount, allowed_hours_start: args.p_hours_start, allowed_hours_end: args.p_hours_end },
+      error: null,
+    });
+  }
   const names = Object.keys(args).sort().join(', ');
   return Promise.resolve({
     data: null,
@@ -123,10 +135,11 @@ function insertRow(table: string, row: Row): Result {
 function from(table: string) {
   let write: (() => Result) | null = null;
   let returning = false;
+  let updateId: unknown = null;
   const run = (): Result => {
     const failure = failures[table as Failure];
     if (failure) return { data: null, error: failure };
-    if (!write) throw new Error(`registerAccount does not read ${table}`);
+    if (!write) throw new Error(`the service does not read ${table}`);
     const result = write();
     // Without .select() PostgREST answers a write with no body.
     return returning || result.error ? result : { data: null, error: null };
@@ -135,6 +148,19 @@ function from(table: string) {
     insert: (row: Row) => {
       tablesWritten.push(table);
       write = () => insertRow(table, row);
+      return builder;
+    },
+    update: (changes: Row) => {
+      tablesWritten.push(table);
+      write = () => {
+        const target = db.corporate_accounts.find((a) => a.id === updateId);
+        if (target) Object.assign(target, changes);
+        return { data: target ? [target] : [], error: null };
+      };
+      return builder;
+    },
+    eq: (_column: string, value: unknown) => {
+      updateId = value;
       return builder;
     },
     select: () => {
@@ -188,6 +214,7 @@ beforeEach(() => {
   db = { corporate_accounts: [], corporate_employees: [], wallet_accounts: [] };
   failures = {};
   registerRpcApplied = true;
+  submitRpcApplied = true;
   rpcCalls = [];
   tablesWritten = [];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -264,5 +291,97 @@ describe('corporateService.registerAccount before 00601 is applied', () => {
     await expect(corporateService.registerAccount(request)).rejects.toBe(CONNECTION_LOST);
 
     expect(db.corporate_accounts).toEqual([]);
+  });
+});
+
+const clientRequest = {
+  ...request,
+  sector: 'salud',
+  employees_count_range: '1-10',
+  operating_hours_start: '08:00',
+  operating_hours_end: '18:00',
+  preferred_payment: 'cash' as const,
+  requires_invoice: true,
+  comments: 'Hola',
+};
+const requestNotes = {
+  sector: 'salud',
+  employees_count_range: '1-10',
+  estimated_rides_per_month: null,
+  preferred_payment: 'cash',
+  requires_invoice: true,
+  comments: 'Hola',
+};
+
+describe('corporateService.submitClientRequest with submit_corporate_client_request (00791, TG-234)', () => {
+  it('registers the account and stores its details in one server call', async () => {
+    const account = await corporateService.submitClientRequest(clientRequest);
+
+    expect(account).toMatchObject({ id: ACCOUNT, created_by: OWNER, allowed_hours_start: '08:00' });
+    expect(rpcCalls).toEqual([
+      {
+        fn: 'submit_corporate_client_request',
+        args: {
+          p_name: 'Clínica Sol',
+          p_contact_phone: '+5351234567',
+          p_contact_email: null,
+          p_tax_id: null,
+          p_hours_start: '08:00',
+          p_hours_end: '18:00',
+          p_request: requestNotes,
+        },
+      },
+    ]);
+    expect(tablesWritten).toEqual([]);
+  });
+
+  it('sends the argument names the migration declares, and no creator id', async () => {
+    const declared = declaredParams('submit_corporate_client_request');
+    expect(declared).not.toHaveLength(0);
+
+    await corporateService.submitClientRequest(clientRequest);
+
+    const call = rpcCalls.find((c) => c.fn === 'submit_corporate_client_request');
+    expect(Object.keys(call?.args ?? {}).sort()).toEqual(declared);
+    expect(call?.args).not.toHaveProperty('p_created_by');
+  });
+
+  it('sends no hours when the form has none', async () => {
+    await corporateService.submitClientRequest({ ...request });
+
+    expect(rpcCalls[0]?.args).toMatchObject({ p_hours_start: null, p_hours_end: null });
+  });
+
+  it.each([
+    ['a lost response', CONNECTION_LOST],
+    ['a rolled-back details step', queryError('P0001', 'No pudimos guardar tu solicitud. Vuelve a intentarlo.', 'corporate_request_details_not_saved')],
+    ['a function error that is not PostgREST missing it', queryError('42883', 'function public.something(uuid) does not exist')],
+  ])('surfaces %s without registering from the client', async (_label, failure) => {
+    failures.submit_corporate_client_request = failure;
+
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toBe(failure);
+
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request']);
+    expect(tablesWritten).toEqual([]);
+  });
+});
+
+describe('corporateService.submitClientRequest before 00791 is applied', () => {
+  beforeEach(() => {
+    submitRpcApplied = false;
+  });
+
+  it('falls back to registering the account and then writing its details', async () => {
+    const account = await corporateService.submitClientRequest(clientRequest);
+
+    expect(account).toMatchObject({ id: ACCOUNT });
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request', 'register_corporate_account']);
+    expect(tablesWritten).toEqual(['corporate_accounts']);
+  });
+
+  it('surfaces a failed details write in the fallback', async () => {
+    failures.corporate_accounts = CONNECTION_LOST;
+
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toBe(CONNECTION_LOST);
   });
 });
