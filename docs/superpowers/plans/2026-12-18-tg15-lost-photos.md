@@ -37,11 +37,10 @@ uses panel_lost_items. Other roles read lost_items. Do not use real cases.
 1. Extend `apps/admin/src/screens/__tests__/supportRoles.screen.test.tsx`.
    Let openItem accept a nullable list with an empty array default.
    Pass null for each role. Select the report, verify the driver response
-   section appears without photo links and assert zero writes. With two
-   local paths, compare the link destinations in order.
-2. In `packages/types/src/lost-item.ts`, reflect that the read field can
-   be null. In `apps/admin/src/app/lost-found/page.tsx`, use one local
-   empty-array fallback for both the length check and mapping. Leave
+   section appears without photo links and assert zero writes. Cover empty entries, mixed lists, absent configuration and
+   two synthetic Storage objects in order. Check both link destinations
+   and the non-clickable labels for unsupported destinations.
+2. In `packages/types/src/lost-item.ts`, allow null on the list and its entries. In `apps/admin/src/app/lost-found/page.tsx`, filter the list before counting and rendering photos. Leave
    the stored value, services, columns, notes, return fee and actions alone.
 3. Run the full admin suite, type checks, lint and review checks. Verify
    that the detail remains readable without granting new capabilities,
@@ -51,10 +50,19 @@ uses panel_lost_items. Other roles read lost_items. Do not use real cases.
 
 ## Plan review
 
-Pending independent money and access review, work ID
-`tg-201-lost-photo-plan`. The page calls caseOpsService. Area detection
-on a local prototype found this requirement after the initial test run.
-That prototype remains separate from this documentation branch. Its nine
-focused checks and 837 panel tests passed. Those results do not constitute
-approval. Obtain the plan verdict before continuing implementation, then
-review the final code separately.
+Round 1, `pr1584-tg201-plan`, money and access, **APROVADO_COM_RESSALVAS**
+([TG-201 comment 11610](https://edua56621636.atlassian.net/browse/TG-201?focusedCommentId=11610)).
+Both reservations are accepted.
+
+- R1. The list is user input. Restrict links to HTTP(S) Storage object
+  URLs on the configured project origin. Use `rel="noopener noreferrer"`.
+  For other values or missing configuration, display the numbered photo
+  label as plain text. Keep raw URLs out of the visible copy.
+- R2. Remove null and whitespace-only entries before numbering the
+  remaining photos. Verify that mixed lists preserve order, without an
+  empty link or a gap in numbering.
+
+The initial local experiment predates this verdict. The implementation
+requires a separate independent code review of both areas because the
+page calls caseOpsService. These changes concern display only and must
+leave the case operations and return amounts unchanged.
