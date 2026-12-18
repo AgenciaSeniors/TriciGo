@@ -12,6 +12,8 @@
 // ============================================================
 
 import { act, createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
+import Toast from 'react-native-toast-message';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -194,5 +196,56 @@ describe('a page request superseded by a refresh (R2)', () => {
     fresh.release(json(page(20)));
     await waitFor(() => getButton('Aviso 20: Detalle'));
     expect(rowCount()).toBe(40);
+  });
+});
+
+// TG-264: cover the order in which the end callback happens first. The
+// converse, before React commits the reload, is reproduced in the QA plan.
+describe('a reload after rapid end-of-list events', () => {
+  it.each(['page', 'error'])('keeps the short new list after a late %s', async result => {
+    await openWithFirstPage();
+    const oldPage = deferred();
+    const start = inboxReads().length;
+    answer = req => offsetOf(req) ? oldPage.promise : restRowsResponse(req, page(100, 2));
+    await act(async () => {
+      list.onEndReached?.();
+      list.onEndReached?.();
+      list.onRefresh?.();
+    });
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf).sort((a, b) => a - b)).toEqual([0, 20]);
+    expect(getButton('Aviso 100: Detalle')).toBeTruthy();
+    await act(async () => {
+      oldPage.release(result === 'page' ? json(page(20)) : json({}, { status: 503 }));
+    });
+    await flush();
+    expect(rowCount()).toBe(2);
+    expect(getButton('Aviso 101: Detalle')).toBeTruthy();
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(screenText()).not.toContain(ERROR_TITLE);
+    await act(async () => { list.onEndReached?.(); });
+    await flush();
+    expect(inboxReads()).toHaveLength(start + 2);
+  });
+
+  it('recovers on focus after a failed pull and ignores a pending old page', async () => {
+    await openWithFirstPage();
+    const oldPage = deferred();
+    answer = req => offsetOf(req) ? oldPage.promise : json({}, { status: 503 });
+    await act(async () => { list.onEndReached?.(); });
+    await flush();
+    await act(async () => { list.onRefresh?.(); });
+    await flush();
+    expect(screenText()).toContain(ERROR_TITLE);
+    expect(rowCount()).toBe(20);
+    answer = req => restRowsResponse(req, page(200, 1));
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(getButton('Aviso 200: Detalle')).toBeTruthy();
+    await act(async () => { oldPage.release(json(page(20))); });
+    await flush();
+    expect(rowCount()).toBe(1);
+    expect(screenText()).not.toContain(ERROR_TITLE);
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
   });
 });

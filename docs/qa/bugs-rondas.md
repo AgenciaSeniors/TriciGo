@@ -1450,6 +1450,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** The profile and local language should agree on the last choice after both requests settle.
 - **Retest** Follow the [response ordering reproduction](../superpowers/plans/2026-12-18-tg13-settings-language.md#reproduction-for-tg-179--stale-profile-after-rapid-language-changes). On a test device, repeat both response orders and verify the profile and language after a restart.
 
+### TG-264 · A trailing page request can supersede the inbox reload
+
+- **Status** Open. TG-13, rider 1.8.1, base `fa0d993e`, 2026-12-18 20:24 UTC. Vitest, jsdom and synthetic notices. Physical Android and iOS checks pending.
+- **Severity** Medium. A rider can refresh again after scrolling stops.
+- **Jira** [TG-264](https://edua56621636.atlassian.net/browse/TG-264).
+- **Observed** With 20 notices, start refreshing or return to the screen and trigger the end of the list before another render. The previous page appends 20 more notices and the two new notices never appear.
+- **Expected** The first page replaces the previous list. No old page may take precedence during that read.
+- **Retest** [Both event orders](../superpowers/plans/2026-12-18-tg264-notification-pagination.md) · [Diagnostic capture](../superpowers/plans/2026-12-18-tg264-notification-pagination.png).
+
 ### TG-181 · A late failed request reverses a newer push category choice
 
 - **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18 at 08:05 UTC. Simulated HTTP and device storage. Android and iOS pending.
