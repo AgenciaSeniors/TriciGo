@@ -1378,6 +1378,24 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** The most recent refresh determines the displayed list or error. A failure of the most recent read should still offer Retry.
 - **Retest** Run the [response ordering probe](../superpowers/plans/2026-12-18-tg13-rider-devices.md#tg-198--overlapping-device-reads-can-hide-a-newer-list). Compare all four sequences with simulated data. No device management action is needed.
 
+### TG-226 · Blog shows an empty feed when the first read fails
+
+- **Status** Fix proposed in `codex/tg-13-rider-blog-read`. TG-13 item 12, rider 1.8.1 on master `87c81bfd`, 2026-12-18. Local screen tests, pending Android and iOS.
+- **Severity** Medium. Riders cannot tell whether the feed loaded and cannot retry a failed page directly.
+- **Jira** [TG-226](https://edua56621636.atlassian.net/browse/TG-226), related to TG-13.
+- **Observed** A 503 on opening Profile → Blog shows “No hay publicaciones aún”. A failed next page or refresh offers no retry action.
+- **Expected** Show an error and retry the failed page while retaining loaded articles. A successful empty first page should still show the empty feed.
+- **Retest** Run the [failed read checks](../superpowers/plans/2026-12-18-tg13-rider-blog.md#tg-226--a-failed-read-looks-empty) and repeat on a device under intermittent connectivity.
+
+### TG-227 · An old Blog page can appear after a newer refresh
+
+- **Status** Fix proposed in `codex/tg-13-rider-blog-read`. TG-13 item 12, rider 1.8.1 on master `87c81bfd`, 2026-12-18. Local screen tests, pending Android and iOS.
+- **Severity** Medium. Riders see repeated or stale articles even after refreshing.
+- **Jira** [TG-227](https://edua56621636.atlassian.net/browse/TG-227), related to TG-13.
+- **Observed** Two end events requested offset 10 twice. A delayed page appended old rows after a newer refresh. A shifted page boundary also repeated an article.
+- **Expected** Request the next page once, keep only new IDs and ignore responses superseded by a refresh.
+- **Retest** Run the [page ordering checks](../superpowers/plans/2026-12-18-tg13-rider-blog.md#tg-227--an-obsolete-or-repeated-page-changes-the-list) and verify focus with two pages loaded on a device.
+
 ### TG-200 · An older startup read overrides the theme selected in Profile
 
 - **Status** Fix proposed in [#1582](https://github.com/AgenciaSeniors/TriciGo/pull/1582). TG-13 item 12, rider 1.8.1 on master `e98aee66`, 2026-12-18 at 10:57 UTC. Simulated storage timing, pending Android and iOS.
