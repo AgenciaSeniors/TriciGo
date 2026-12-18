@@ -149,6 +149,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 | Jira | Screen | Reproduction and expected behavior | Severity | Status |
 | --- | --- | --- | --- | --- |
+| TG-300 | Users | [Sort by name with any panel role](../superpowers/plans/2026-12-18-tg15-table-sort.md#tg-300) on `1f02fec4`. The arrow changed without a programmatic sort direction. Only the sorted header should expose its direction. | Medium | Code review pending |
 | TG-201 | Lost items | [Select a report with a null photo list](../superpowers/plans/2026-12-18-tg15-lost-photos.md) on `7a138576`. All four roles hit a rendering error. Show the detail without photo links. | Medium | Plan reviewed, code review pending |
 | TG-275 | CSV downloads | [Intercept the download name at 23:59:59 in Cuba](../superpowers/plans/2026-12-18-tg15-csv-filename.md#tg-275) in jsdom on `435897fa`. It showed the next UTC day. The name should change at midnight in Cuba. | Low | Code review pending |
 | TG-174 | Announcements | [Change only a title](../superpowers/plans/2026-12-18-tg15-content-editor-qa.md). The update clears the city, making a city-specific card global on activation. Editing text should leave the audience untouched. | Medium | Open |

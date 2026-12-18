@@ -16,3 +16,27 @@ caller. Leave role checks, services, request order and mobile cards alone.
 3. Capture the failing markup and passing markup locally. Run the panel
    regressions, types, lint, locale checks, area detection and PR gate.
    Record device and screen reader checks separately from DOM evidence.
+
+## TG-300
+
+On 2026-12-18 at 23:01 UTC, `/users` on `1f02fec4` sorted two synthetic
+records by name. The request contained `full_name.asc`, the up arrow
+was visible and the column header had no `aria-sort`. The same check
+failed under super admin, admin, operator and marketing. This was a
+local jsdom run with intercepted requests, without a live account.
+
+To reproduce offline, run
+`pnpm --filter @tricigo/admin exec vitest run panelDataComponents.screen`
+with the regression test and the old DataTable. The first click returns
+three null attributes instead of one ascending header. With the fix, the
+second click announces descending order in the markup and selecting
+Registered moves the attribute to that column. Static headers remain
+unmarked. The four local role checks also passed with the new component.
+
+![Before and after sort attributes on the same synthetic Users table](../../qa/tg15/tg300-sort.png)
+
+Chromium 156 rendered the captured operator table with test styles. The
+line below each table shows the inspected attribute. This verifies DOM
+semantics only. For the next device round, use a desktop screen reader
+with a test account. Focus the Name button, activate it twice and switch
+to Registered. Check that only the new sorted header exposes a direction.
