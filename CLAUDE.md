@@ -5095,15 +5095,14 @@ Hasta la 00650, `vehicles` no tenía ningún trigger. Medido en prod con la cuen
 
 Ensayo: `supabase/tests/00650/run.sh` (RED: 18 fallos; GREEN 42/42, con copia CRLF y 6 pruebas negativas). Ensayo en prod, en un bloque revertido, con la cuenta demo: los mismos resultados.
 
-### TG-65 después de TG-6: se aplica la 00784, nunca la 00753 (2026-12-18)
+### TG-65 y TG-6 en cualquier orden: la 00745 y la 00753 se editaron (2026-12-18)
 
-La 00753 (TG-65, otro conductor cuando el conductor cancela antes de recoger) se armó contra el cuerpo de `_reclaim_released_ride` anterior a la 00745 (TG-6), que corre antes y también lo parchea (`638c9028…` → `9d51a1b2…`). Con la 00745 aplicada, la 00753 aborta entera. Lo encontró la revisión cruzada de #1551 (TG-4), cuya 00781 parte de los cuerpos de TG-65.
+La 00753 (TG-65, otro conductor cuando el conductor cancela antes de recoger) se armó contra el cuerpo de `_reclaim_released_ride` anterior a la 00745 (TG-6), que corre antes y también lo parchea (`638c9028…` → `9d51a1b2…`). Con la 00745 aplicada, la 00753 abortaba entera, y la 00781 (TG-4), que parte de los cuerpos de TG-65, también. Lo encontró la revisión cruzada de #1551.
 
-- **Estado de prod el 2026-12-18 (solo lectura):** la 00745 aplicada; ni la 00726 ni la 00753. Los otros nueve cuerpos que parchea TG-65 coinciden con los de su ensayo.
-- **La 00784 hace lo mismo que la 00753** y acepta los dos cuerpos de `_reclaim_released_ride`: `9d51a1b2…` → `046c5e1c…` (después de la 00745) o `638c9028…` → `d831dbdf…`. Los demás cuerpos quedan idénticos a los de la 00753, así que lo que parte de ellos (la 00781) no cambia. En una base que ya tiene la 00753 no cambia nada.
-- **Orden en prod:** 00726, después 00784. La 00753 no se aplica: la migración de master no se edita (AGENTS.md).
-- **Una base que recibió la 00753 antes que la 00745** no puede aplicar la 00745 (aborta en `d831dbdf…`). Prod no está en ese caso; si apareciera, hace falta otra migración que aplique lo de TG-6 sobre lo que deja la 00753.
-- Ensayo: `supabase/tests/00784/run.sh`, la copia del de la 00753 que parte de `_reclaim_released_ride` como lo deja la 00745.
+- **Las dos migraciones se editaron en master, con el OK de Eduardo** (la excepción a la regla de AGENTS.md): cada una acepta también el cuerpo que deja la otra. Los dos bloques van en líneas distintas, así que en cualquier orden la función queda en `046c5e1c…`. Antes de la edición la revisión cruzada descartó una migración nueva: la 00753 tiene número menor y aborta antes.
+- **Estado de prod el 2026-12-18 (solo lectura):** la 00745 aplicada; ni la 00726 ni la 00753, y no hay otras ramas de Supabase. Los otros nueve cuerpos que parchea TG-65 coinciden con los de su ensayo.
+- **Orden en prod:** 00726, después 00753 (la editada).
+- Ensayos: `supabase/tests/00753/run.sh` tiene una fase que parte del cuerpo de la 00745 (`reclaim-after-00745.sql`), y `supabase/tests/00745/run.sh` una que parte del de la 00753 (`after-00753.sql`).
 
 ### Conductores con varios vehículos (00745, TG-6)
 
