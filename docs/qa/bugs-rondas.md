@@ -17,7 +17,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 
 | Jira | App | Reproduction | Severity | Status |
 | --- | --- | --- | --- | --- |
-| TG-211 | Rider and driver | [Open the contact form at 360 × 720](../superpowers/plans/2026-12-18-tg211-contact-sheet.md). Save falls below the viewport in React Native Web on f2cdfe01 and with the new text. The form needs a scroll path. | Medium | Open, Android and iOS pending |
+| TG-211 | Rider and driver | [Open the contact form at 360 × 720](../superpowers/plans/2026-12-18-tg116-contact-layout-qa.md). Save falls below the viewport in React Native Web on f2cdfe01 and with the new text. The scroll change in #1607 keeps it visible in 48 simulated checks with the new text. | Medium | Open, Android and iOS pending |
 
 ## Resumen
 
