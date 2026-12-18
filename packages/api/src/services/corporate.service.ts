@@ -13,7 +13,13 @@ import type {
   EmployeeReport,
   ServiceTypeSlug,
 } from '@tricigo/types';
-import { corporateAllowsRide, corporateRideKind, logger } from '@tricigo/utils';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateAllowsRide,
+  corporateRequestCommentTooLong,
+  corporateRideKind,
+  logger,
+} from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
@@ -23,6 +29,20 @@ import { AppError, ValidationError } from '../errors';
 // PostgREST's signal that the database does not have the RPC. A generic
 // Postgres "function ... does not exist" (42883) is deliberately not matched:
 // it can come from inside the RPC body, and must surface.
+/**
+ * The draft of a company request belongs to the user who started it: the
+ * session changed (another account, or none) before it was sent.
+ */
+export const CORPORATE_REQUEST_SESSION_CHANGED = 'CORPORATE_REQUEST_SESSION_CHANGED';
+
+function sessionChangedError(): AppError {
+  return new AppError(
+    'Tu sesión cambió mientras llenabas la solicitud. No enviamos nada.',
+    CORPORATE_REQUEST_SESSION_CHANGED,
+    409,
+  );
+}
+
 function isMissingFunctionError(error: { code?: string; message?: string }): boolean {
   return error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
 }
@@ -668,10 +688,15 @@ export const corporateService = {
    * 00791: one server call, submit_corporate_client_request, registers the
    * account (00601) and stores those details in the same transaction. Done as
    * two calls, a failed details write left the account behind and a retry
-   * registered a second company (TG-234). Only when PostgREST reports the
-   * function missing (PGRST202) does this fall back to the two calls; any
-   * other failure, a lost response included, is surfaced, because the server
-   * may already have committed.
+   * registered a second company (TG-234). There is no second path: whatever
+   * the error (PostgREST missing the function included, and whatever its
+   * message says), it is thrown as is and nothing else is written. 00791 is
+   * applied before any client ships this.
+   *
+   * created_by is the user who started filling the form. The request is sent
+   * only while the signed-in user is still that person; otherwise it throws
+   * CORPORATE_REQUEST_SESSION_CHANGED without a server call. The server makes
+   * the same check (p_expected_user_id), and auth.uid() alone is the author.
    */
   async submitClientRequest(params: {
     name: string;
@@ -689,6 +714,19 @@ export const corporateService = {
     comments?: string;
   }): Promise<CorporateAccount> {
     const supabase = getSupabaseClient();
+    if (params.comments && corporateRequestCommentTooLong(params.comments)) {
+      throw new ValidationError(
+        `El comentario puede tener hasta ${CORPORATE_REQUEST_COMMENT_MAX} caracteres.`,
+        { field: 'comments', max: CORPORATE_REQUEST_COMMENT_MAX },
+      );
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const sessionUser = sessionData.session?.user?.id ?? null;
+    if (!params.created_by || sessionUser !== params.created_by) {
+      throw sessionChangedError();
+    }
+
     const requestNotes = {
       sector: params.sector ?? null,
       employees_count_range: params.employees_count_range ?? null,
@@ -699,6 +737,7 @@ export const corporateService = {
     };
 
     const { data, error } = await supabase.rpc('submit_corporate_client_request', {
+      p_expected_user_id: params.created_by,
       p_name: params.name,
       p_contact_phone: params.contact_phone,
       p_contact_email: params.contact_email ?? null,
@@ -707,32 +746,13 @@ export const corporateService = {
       p_hours_end: params.operating_hours_end || null,
       p_request: requestNotes,
     });
-    if (!error) return data as CorporateAccount;
-    if (!isMissingFunctionError(error)) throw error;
-
-    logger.warn('submit_corporate_client_request_missing', { hint: 'apply migration 00791' });
-
-    // Until 00791 is applied: the account first, then its details.
-    const account = await this.registerAccount({
-      name: params.name,
-      contact_phone: params.contact_phone,
-      contact_email: params.contact_email,
-      tax_id: params.tax_id,
-      created_by: params.created_by,
-    });
-
-    const updates: Record<string, unknown> = {};
-    if (params.operating_hours_start) updates.allowed_hours_start = params.operating_hours_start;
-    if (params.operating_hours_end) updates.allowed_hours_end = params.operating_hours_end;
-    updates.suspended_reason = JSON.stringify({ request: requestNotes });
-
-    const { error: updateError } = await supabase
-      .from('corporate_accounts')
-      .update(updates)
-      .eq('id', account.id);
-    if (updateError) throw updateError;
-
-    return account;
+    if (error) {
+      if ((error as { details?: string | null }).details === 'corporate_request_session_changed') {
+        throw sessionChangedError();
+      }
+      throw error;
+    }
+    return data as CorporateAccount;
   },
 
   /**

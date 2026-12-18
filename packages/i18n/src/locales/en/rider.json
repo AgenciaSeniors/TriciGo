@@ -1199,6 +1199,8 @@
     "form_requires_invoice": "I need a monthly invoice",
     "form_comments_section": "Comments",
     "form_comments_placeholder": "Any additional details…",
+    "form_comment_too_long": "The comment can have up to {{max}} characters.",
+    "form_session_changed": "Your session changed while you were filling in the request. Nothing was sent. Open this screen again to start over with your current account.",
     "form_submitting": "Sending…",
     "form_submit": "Send request"
   },

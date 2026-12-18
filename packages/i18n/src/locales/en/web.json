@@ -1335,7 +1335,9 @@
     "image_tagline": "Tricycles · Motorbikes · Cars"
   },
   "corporate_request": {
-    "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6."
+    "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
+    "session_changed": "Your session changed while you were filling in the request. Nothing was sent. Reload the page to start again with your current account.",
+    "comment_too_long": "The comment can have up to {{max}} characters."
   },
   "driver_landing": {
     "store_play": "TriciGo Conductor on Google Play",

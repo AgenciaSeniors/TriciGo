@@ -18,7 +18,11 @@
 -- creator's admin row and the wallet bootstrap of this call (a wallet that
 -- already existed is untouched: ensure_wallet_account only inserts).
 --   - The requester is auth.uid(). There is no parameter for the creator, the
---     account id, the status, a role or a balance.
+--     account id, the status, a role or a balance. p_expected_user_id is the
+--     user the client bound its draft to: when it is not auth.uid() (the
+--     session changed while the form was open) the call raises 42501 with
+--     DETAIL corporate_request_session_changed and writes nothing. It is a
+--     check only, never the author.
 --   - register_corporate_account (00601) is called unchanged, so its
 --     INSERT still fires tg_corporate_accounts_protect_insert.
 --   - The UPDATE still fires tg_corporate_accounts_protect_admin_fields with
@@ -30,17 +34,19 @@
 --   - p_request must be a JSON object (or NULL) of at most 8000 characters.
 --     The stored text has the shape the client wrote: {"request": {...}}.
 --
--- Clients: corporateService.submitClientRequest calls this function and,
--- only when PostgREST reports it missing (PGRST202), keeps the old two-step
--- path. Any other error, including a lost response, is surfaced.
+-- Clients: corporateService.submitClientRequest calls only this function.
+-- It has no two-step fallback: this migration is applied before the client
+-- ships, and any error, a missing function included, is surfaced as is.
 --
 -- Rehearsal: supabase/tests/00791/run.sh (Postgres 16). Idempotent:
 -- CREATE OR REPLACE plus REVOKE/GRANT.
--- Rollback: DROP FUNCTION public.submit_corporate_client_request(text, text,
--- text, text, time, time, jsonb); the client then uses the two-step path.
+-- Rollback: DROP FUNCTION public.submit_corporate_client_request(uuid, text,
+-- text, text, text, time, time, jsonb); company requests then fail until it
+-- is back.
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION public.submit_corporate_client_request(
+  p_expected_user_id uuid,
   p_name text,
   p_contact_phone text,
   p_contact_email text DEFAULT NULL,
@@ -66,6 +72,15 @@ BEGIN
       ERRCODE = '42501',
       MESSAGE = 'Tu sesión no está disponible. Cierra la app por completo y vuelve a abrirla.',
       DETAIL  = 'session_mismatch';
+  END IF;
+
+  -- The form belongs to the user who started filling it. If the session is
+  -- now another account, nothing is written: auth.uid() stays the author.
+  IF p_expected_user_id IS DISTINCT FROM v_uid THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '42501',
+      MESSAGE = 'Tu sesión cambió mientras llenabas la solicitud. No enviamos nada.',
+      DETAIL  = 'corporate_request_session_changed';
   END IF;
 
   IF p_request IS NOT NULL
@@ -100,15 +115,15 @@ BEGIN
 END;
 $function$;
 
-COMMENT ON FUNCTION public.submit_corporate_client_request(text, text, text, text, time, time, jsonb) IS
-  '00791: registers a corporate client request for auth.uid() through register_corporate_account (00601) and stores its hours and request data on that new account in the same transaction. Returns the account row as jsonb.';
+COMMENT ON FUNCTION public.submit_corporate_client_request(uuid, text, text, text, text, time, time, jsonb) IS
+  '00791: registers a corporate client request for auth.uid() (refused when p_expected_user_id is another user) through register_corporate_account (00601) and stores its hours and request data on that new account in the same transaction. Returns the account row as jsonb.';
 
-REVOKE ALL ON FUNCTION public.submit_corporate_client_request(text, text, text, text, time, time, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.submit_corporate_client_request(text, text, text, text, time, time, jsonb) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.submit_corporate_client_request(uuid, text, text, text, text, time, time, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_corporate_client_request(uuid, text, text, text, text, time, time, jsonb) TO authenticated, service_role;
 
 DO $check$
 DECLARE
-  v_fn regprocedure := pg_catalog.to_regprocedure('public.submit_corporate_client_request(text,text,text,text,time without time zone,time without time zone,jsonb)');
+  v_fn regprocedure := pg_catalog.to_regprocedure('public.submit_corporate_client_request(uuid,text,text,text,text,time without time zone,time without time zone,jsonb)');
   v_reg regprocedure := pg_catalog.to_regprocedure('public.register_corporate_account(uuid,text,text,text,text)');
 BEGIN
   IF v_reg IS NULL THEN

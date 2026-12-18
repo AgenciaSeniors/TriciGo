@@ -12,6 +12,11 @@
 //   registered, both forms re-enabled "Enviar solicitud" and a retry
 //   registered a second company. The request is now one server call
 //   (submit_corporate_client_request, 00791) that rolls back as a whole.
+// - TG-234 review: a server without 00791 made the forms register the company
+//   and then PATCH its details (two writes again); any error now ends the
+//   attempt with what was typed kept. The draft belongs to the account that
+//   opened the form: after a switch of account or a logout nothing is sent.
+//   The comment has a limit that always fits the server's 8000-character cap.
 // - D19: both offered to pay with "Tarjeta". No ride is paid by card: a
 //   company ride is charged to the company's prepaid wallet
 //   (payment_method = 'corporate', 00625), and a card only recharges that
@@ -56,17 +61,23 @@ const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333';
 const PHONE_FIELD = '+53 5XXXXXXX o 6XXXXXXX';
 const SEND = 'Enviar solicitud';
 const PHONE_INVALID = tr('corporate_request.phone_invalid', { ns: 'web' });
+const SESSION_CHANGED = tr('corporate_request.session_changed', { ns: 'web' });
+const COMMENT_TOO_LONG = tr('corporate_request.comment_too_long', { ns: 'web', max: 1000 });
+const OTHER_USER = { id: '44444444-4444-4444-8444-444444444444' };
+const RPC_PATH = '/rest/v1/rpc/submit_corporate_client_request';
 
 interface FormUnderTest {
   title: string;
   render(): Promise<unknown>;
   /** Placeholder of the company name field. */
   nameField: string;
+  /** Placeholder of the comments field. */
+  commentsField: string;
 }
 
 const FORMS: FormUnderTest[] = [
-  { title: '/empresas/registro', render: () => renderScreen(EmpresasRegistroPage), nameField: 'Ej: Hotel Habana Libre' },
-  { title: '/profile/corporate', render: () => renderScreen(CorporatePage), nameField: 'Ej: Hotel Palmares S.A.' },
+  { title: '/empresas/registro', render: () => renderScreen(EmpresasRegistroPage), nameField: 'Ej: Hotel Habana Libre', commentsField: 'Cualquier info que nos ayude a entender tu caso' },
+  { title: '/profile/corporate', render: () => renderScreen(CorporatePage), nameField: 'Ej: Hotel Palmares S.A.', commentsField: 'Cualquier detalle adicional…' },
 ];
 
 let backend: FakeSupabase;
@@ -227,6 +238,101 @@ describe.each(FORMS)('company request form at $title', (form) => {
     expect(registerCalls()[0]!.body).toMatchObject({ p_name: 'Hotel Prueba', p_contact_phone: '+5351234567' });
     expect((registerCalls()[0]!.body as { p_request: Record<string, unknown> }).p_request).toMatchObject({ sector: expect.any(String) });
     expect(detailWrites()).toHaveLength(0);
+  });
+
+  it('a server without 00791 gets one call per press, no second write, and keeps what was typed', async () => {
+    backend.onPath(RPC_PATH, () =>
+      json({ code: 'PGRST202', message: 'Could not find the function public.submit_corporate_client_request in the schema cache', details: null, hint: null }, { status: 404 }),
+    );
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(isDisabled(getButton(SEND))).toBe(false));
+    await press(getButton(SEND));
+    await waitFor(() => expect(registerCalls()).toHaveLength(2));
+    await waitFor(() => expect(isDisabled(getButton(SEND))).toBe(false));
+
+    expect(registerCalls().every((r) => r.path.startsWith(RPC_PATH))).toBe(true);
+    expect(detailWrites()).toHaveLength(0);
+    expect((getField(form.nameField) as HTMLInputElement).value).toBe('Hotel Prueba');
+    expect((getField(PHONE_FIELD) as HTMLInputElement).value).toBe('5 123 4567');
+  });
+
+  it.each([
+    ['22007', { status: 400, code: '22007', message: 'invalid input syntax for type time: "could not find the function"' }],
+    ['P0001', { status: 400, code: 'P0001', message: 'Could not find the function public.x in the schema cache' }],
+  ])('a %s that mentions "could not find the function" is one call and nothing else', async (_label, err) => {
+    backend.onPath(RPC_PATH, () => json({ code: err.code, message: err.message, details: null, hint: null }, { status: err.status }));
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(isDisabled(getButton(SEND))).toBe(false));
+
+    expect(registerCalls()).toHaveLength(1);
+    expect(detailWrites()).toHaveLength(0);
+  });
+
+  it('a transport error that mentions "could not find the function" is one call and nothing else', async () => {
+    backend.onPath(RPC_PATH, () => {
+      throw new TypeError('could not find the function');
+    });
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(isDisabled(getButton(SEND))).toBe(false));
+
+    expect(registerCalls()).toHaveLength(1);
+    expect(detailWrites()).toHaveLength(0);
+  });
+
+  it('after the account changes, the draft is not sent for the new account', async () => {
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+    await backend.signIn(OTHER_USER);
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(screenText()).toContain(SESSION_CHANGED));
+
+    expect(registerCalls()).toHaveLength(0);
+    expect(detailWrites()).toHaveLength(0);
+  });
+
+  it('after a logout, the draft is not sent', async () => {
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+    await backend.client.auth.signOut();
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(screenText()).toContain(SESSION_CHANGED));
+
+    expect(registerCalls()).toHaveLength(0);
+  });
+
+  it('sends the draft owner as the expected user', async () => {
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+
+    await press(getButton(SEND));
+    await waitFor(() => expect(registerCalls()).toHaveLength(1));
+    expect(registerCalls()[0]!.body).toMatchObject({ p_expected_user_id: USER.id });
+  });
+
+  it('takes a comment at the limit and says why one over is refused, under the field', async () => {
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '5 123 4567');
+    const comments = getField(form.commentsField);
+
+    await typeInto(comments, 'a'.repeat(1001));
+    expect(isDisabled(getButton(SEND))).toBe(true);
+    expect(comments.nextElementSibling?.textContent).toBe(COMMENT_TOO_LONG);
+
+    await typeInto(comments, 'a'.repeat(1000));
+    expect(screenText()).not.toContain(COMMENT_TOO_LONG);
+    await press(getButton(SEND));
+    await waitFor(() => expect(registerCalls()).toHaveLength(1));
   });
 
   it('does not offer to pay with "Tarjeta"', async () => {

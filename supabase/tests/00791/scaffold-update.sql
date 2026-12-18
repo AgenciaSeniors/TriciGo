@@ -1,6 +1,6 @@
--- Added on top of supabase/tests/00601/scaffold.sql plus migration 00601.
--- What 00791 touches that the 00601 scaffold does not have: the UPDATE side
--- of corporate_accounts.
+-- Added on top of supabase/tests/00601/scaffold.sql plus migration 00601
+-- (see scaffold.sql). What 00791 touches that the 00601 scaffold does not have:
+-- the UPDATE side of corporate_accounts.
 --
 -- tg_corporate_accounts_protect_admin_fields is the 00625 body. Production
 -- has the 00672 patch on top, which only adds an ops-staff branch
