@@ -31,6 +31,14 @@ import { hasRecentSignal } from '@tricigo/utils';
 import { markerSizeForZoom } from './markerSize';
 import { MAP_TILE_ATTRIBUTION, MAP_TILE_CLASS, MAP_TILE_URL } from '@/components/maps/mapTiles';
 import { SERVICE_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
+import { StatusBadge } from '@/components/data/StatusBadge';
+
+// TG-155: filter chips in the panel's look. The state color is the dot (as
+// on the map); the label stays ink, and the chosen chip gets the primary
+// border and tint (the old colored label on its own tint fell under 2:1).
+const chipClass = 'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium text-ink transition-colors';
+const CHIP_OFF = 'border-line bg-surface hover:bg-surface-sunken';
+const CHIP_ON = 'border-primary-500 bg-primary-500/[0.08]';
 
 // Dynamically import Leaflet components (no SSR)
 const MapContainer = dynamic(
@@ -378,12 +386,9 @@ export default function LiveMapPage() {
                 onClick={() => setDriverFilter(driverFilter === s ? 'all' : s)}
                 aria-pressed={driverFilter === s}
                 aria-label={`${driverStateLabels[s]}: ${driverStateCounts[s]}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                  driverFilter === s ? 'ring-2 ring-offset-1 ring-neutral-400' : ''
-                }`}
-                style={{ backgroundColor: `${STATE_COLORS[s]}20`, color: STATE_COLORS[s] }}
+                className={`${chipClass} ${driverFilter === s ? CHIP_ON : CHIP_OFF}`}
               >
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATE_COLORS[s] }} />
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: STATE_COLORS[s] }} />
                 {driverStateLabels[s]}: {driverStateCounts[s]}
               </button>
             ))}
@@ -393,12 +398,9 @@ export default function LiveMapPage() {
                 onClick={() => setRideFilter(rideFilter === s ? 'all' : s)}
                 aria-pressed={rideFilter === s}
                 aria-label={`${statusLabels[s]}: ${rideStatusCounts[s] ?? 0}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                  rideFilter === s ? 'ring-2 ring-offset-1 ring-neutral-400' : ''
-                }`}
-                style={{ backgroundColor: `${STATUS_COLORS[s]}20`, color: STATUS_COLORS[s] }}
+                className={`${chipClass} ${rideFilter === s ? CHIP_ON : CHIP_OFF}`}
               >
-                <span className="w-2 h-2 rounded-full border" style={{ borderColor: STATUS_COLORS[s] }} />
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border-2" style={{ borderColor: STATUS_COLORS[s] }} />
                 {statusLabels[s]}: {rideStatusCounts[s] ?? 0}
               </button>
             ))}
@@ -513,12 +515,7 @@ export default function LiveMapPage() {
               {filteredRides.map((ride) => (
                 <li key={ride.id} className="space-y-1 px-4 py-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="inline-block shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
-                      style={{ backgroundColor: `${STATUS_COLORS[ride.status] ?? '#999'}20`, color: STATUS_COLORS[ride.status] ?? '#999' }}
-                    >
-                      {statusLabels[ride.status] ?? otherLabel(t)}
-                    </span>
+                    <StatusBadge domain="ride" status={ride.status} />
                     <span className="text-xs tabular-nums text-ink-muted">
                       {ride.estimated_fare_cup ? `${ride.estimated_fare_cup.toLocaleString('es-CU')} CUP` : '—'}
                     </span>
@@ -541,15 +538,7 @@ export default function LiveMapPage() {
                 {filteredRides.map((ride) => (
                   <tr key={ride.id} className="border-b border-line hover:bg-surface-sunken">
                     <td className="px-4 py-2">
-                      <span
-                        className="inline-block px-2 py-0.5 rounded-full text-xs font-medium"
-                        style={{
-                          backgroundColor: `${STATUS_COLORS[ride.status] ?? '#999'}20`,
-                          color: STATUS_COLORS[ride.status] ?? '#999',
-                        }}
-                      >
-                        {statusLabels[ride.status] ?? otherLabel(t)}
-                      </span>
+                      <StatusBadge domain="ride" status={ride.status} />
                     </td>
                     <td className="px-4 py-2 text-ink-muted max-w-xs truncate">
                       {ride.pickup_address ?? '?'} → {ride.dropoff_address ?? '?'}
