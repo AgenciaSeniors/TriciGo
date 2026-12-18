@@ -41,6 +41,28 @@ export default function SupportPage() {
   // TG-155: each ticket keeps its own draft and its own pending send. Every selection (open,
   // back, reopening the same ticket, a tab change, a ticket link) bumps selectionGenRef, and a
   // read or link lookup applies its answer only if its generation is still the current one.
+  //
+  // TG-155 cycle 2: every async result asks two questions before it touches state.
+  // 1. Is this still the selection it was started for? (selectionGenRef, for the detail)
+  // 2. Has anything newer happened to this ticket since it started? Each ticket has a version
+  //    (versionsRef), bumped by every confirmed write (reply, status change) and by every read that
+  //    sets its status (the tray, a re-read). A result that started at an older version never
+  //    overwrites the status a newer change set: it keeps the status already known
+  //    (knownStatusRef) and, for a reply, re-reads the ticket from the server instead of guessing.
+  //    A reply's own message is never lost: confirmedMessagesRef keeps it and every messages read
+  //    is merged with it, de-duplicated by id. The tray itself also keeps only its newest answer
+  //    (listGenRef), and a tray reload uses the tab that is active when it runs.
+  const versionsRef = useRef<Map<string, number>>(new Map());
+  const knownStatusRef = useRef<Map<string, TicketStatus>>(new Map());
+  const confirmedMessagesRef = useRef<Map<string, TicketMessage[]>>(new Map());
+  const listGenRef = useRef(0);
+  const statusFilterRef = useRef<Filter>('open');
+  const versionOf = (ticketId: string) => versionsRef.current.get(ticketId) ?? 0;
+  const bumpVersion = (ticketId: string) => versionsRef.current.set(ticketId, versionOf(ticketId) + 1);
+  const withConfirmed = (ticketId: string, read: TicketMessage[]): TicketMessage[] => {
+    const extra = (confirmedMessagesRef.current.get(ticketId) ?? []).filter((m) => !read.some((r) => r.id === m.id));
+    return extra.length ? [...read, ...extra] : read;
+  };
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const sendingRef = useRef<Set<string>>(new Set());
@@ -92,26 +114,41 @@ export default function SupportPage() {
     return t(`support.category_${c}`, { defaultValue: fallbacks[c] ?? otherLabel(t) });
   }, [t]);
 
+  statusFilterRef.current = statusFilter;
   const fetchTickets = useCallback(async () => {
+    const gen = ++listGenRef.current;
+    const filter = statusFilterRef.current;
+    const started = new Map(versionsRef.current);
     setLoading(true);
     setError(null);
     try {
       const data = await supportService.getAllTickets({
-        status: statusFilter === 'all' ? undefined : statusFilter,
+        status: filter === 'all' ? undefined : filter,
         limit: 100,
       });
-      setTickets(data);
+      if (listGenRef.current !== gen) return;
+      // A ticket changed since this read started keeps the status that change set.
+      const merged = data.map((ticket) => {
+        const known = knownStatusRef.current.get(ticket.id);
+        if (versionOf(ticket.id) !== (started.get(ticket.id) ?? 0) && known) return { ...ticket, status: known };
+        bumpVersion(ticket.id);
+        knownStatusRef.current.set(ticket.id, ticket.status);
+        return ticket;
+      });
+      setTickets(merged);
     } catch (err) {
+      if (listGenRef.current !== gen) return;
       setTickets([]);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (listGenRef.current === gen) setLoading(false);
     }
-  }, [statusFilter, t]);
+  }, []);
 
+  // Reload the tray whenever the tab changes; fetchTickets reads the tab from statusFilterRef.
   useEffect(() => {
     void fetchTickets();
-  }, [fetchTickets]);
+  }, [fetchTickets, statusFilter]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -122,7 +159,7 @@ export default function SupportPage() {
     try {
       const msgs = await supportService.getMessages(ticket.id);
       if (selectionGenRef.current !== gen) return;
-      setMessages(msgs);
+      setMessages(withConfirmed(ticket.id, msgs));
     } catch (err) {
       if (selectionGenRef.current === gen) showToast('error', getErrorMessage(err));
     }
@@ -152,12 +189,31 @@ export default function SupportPage() {
     };
   }, [openTicketDetail, showToast, t]);
 
+  const applyStatus = useCallback((ticketId: string, status: TicketStatus) => {
+    knownStatusRef.current.set(ticketId, status);
+    setTickets((prev) => prev.map((x) => (x.id === ticketId ? { ...x, status } : x)));
+    setSelected((prev) => (prev?.id === ticketId ? { ...prev, status } : prev));
+  }, []);
+
+  const rereadStatus = useCallback(async (ticketId: string) => {
+    const startedAt = versionOf(ticketId);
+    try {
+      const fresh = await supportService.getTicket(ticketId);
+      if (!fresh || versionOf(ticketId) !== startedAt) return;
+      bumpVersion(ticketId);
+      applyStatus(ticketId, fresh.status);
+    } catch {
+      // The status already on screen stays; the next tray read corrects it.
+    }
+  }, [applyStatus]);
+
   const handleReply = async () => {
     // One send per ticket at a time; another ticket can be answered meanwhile.
     if (!selected || !reply.trim() || sendingRef.current.has(selected.id)) return;
     const ticketId = selected.id;
     const subject = selected.subject;
     const text = reply;
+    const startedAt = versionOf(ticketId);
     markSending(ticketId, true);
     // A confirmation or error for a ticket that is no longer on screen names it.
     const elsewhere = () => selectedIdRef.current !== ticketId;
@@ -170,10 +226,17 @@ export default function SupportPage() {
         const { [ticketId]: _sent, ...rest } = prev;
         return rest;
       });
-      setTickets((prev) => prev.map((x) => (x.id === ticketId ? { ...x, status } : x)));
-      if (!elsewhere()) {
-        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        setSelected((prev) => (prev?.id === ticketId ? { ...prev, status } : prev));
+      const confirmed = confirmedMessagesRef.current.get(ticketId) ?? [];
+      if (!confirmed.some((m) => m.id === msg.id)) confirmedMessagesRef.current.set(ticketId, [...confirmed, msg]);
+      if (!elsewhere()) setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      if (versionOf(ticketId) === startedAt) {
+        bumpVersion(ticketId);
+        applyStatus(ticketId, status);
+      } else {
+        // Something newer happened to this ticket while the reply was on its way: its status may
+        // be older than what is on screen. Keep what is shown and ask the server.
+        bumpVersion(ticketId);
+        void rereadStatus(ticketId);
       }
       showToast('success', elsewhere()
         ? t('support.toast_sent_to', { subject, defaultValue: 'Respuesta enviada a «{{subject}}»' })
@@ -191,18 +254,20 @@ export default function SupportPage() {
   const handleStatusChange = async (ticketId: string, newStatus: TicketStatus) => {
     const shown = tickets.find((x) => x.id === ticketId)?.status ?? selected?.status;
     if (!shown) return;
+    const filterAtStart = statusFilterRef.current;
     try {
       await caseOpsService.updateTicket(ticketId, newStatus, shown);
-      setTickets((prev) =>
-        prev.map((x) => (x.id === ticketId ? { ...x, status: newStatus } : x)),
-      );
-      setSelected((prev) => (prev?.id === ticketId ? { ...prev, status: newStatus } : prev));
+      // The server applied it only if the ticket still had the status shown, so newStatus is the
+      // ticket's status at that commit; a reply can't move a ticket out of it afterwards.
+      bumpVersion(ticketId);
+      applyStatus(ticketId, newStatus);
       showToast('success', t('support.toast_status_updated', { defaultValue: 'Estado actualizado' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
       if (isOpsStaleError(err)) {
         if (selectedIdRef.current === ticketId) selectTicket(null);
-        void fetchTickets();
+        // A tab change since the click already loaded the new tab; reload only the tab still shown.
+        if (statusFilterRef.current === filterAtStart) void fetchTickets();
       }
     }
   };
