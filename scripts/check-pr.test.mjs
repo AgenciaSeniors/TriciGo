@@ -24,6 +24,7 @@ import {
   stripComments,
   workflowEdits,
 } from './lib/pr-gate.mjs';
+import { LISTING_PAGE, openPrFiles } from './lib/open-pr-files.mjs';
 
 describe('git-read', () => {
   const repo = mkdtempSync(join(tmpdir(), 'git-read-'));
@@ -262,6 +263,57 @@ describe('migrations', () => {
     ];
     assert.match(run([{ status: 'A', path: 'supabase/migrations/00652_c.sql' }], { openPrs })[0], /older open PR #40/);
     assert.deepEqual(run([{ status: 'A', path: 'supabase/migrations/00653_c.sql' }], { openPrs }), []);
+  });
+});
+
+describe('open PR files (scripts/lib/open-pr-files.mjs)', () => {
+  const paths = (n, prefix = 'f') => Array.from({ length: n }, (_, i) => ({ path: `${prefix}/${i}.ts` }));
+  const reader = (full) => {
+    const asked = [];
+    return { asked, readAll: (number) => { asked.push(number); return full[number] ?? []; } };
+  };
+
+  test('a PR with fewer than 100 files keeps the listing and is not read again', () => {
+    const { asked, readAll } = reader({});
+    const { prs, readInFull } = openPrFiles([{ number: 7, files: paths(99) }], readAll);
+    assert.equal(prs[0].files.length, 99);
+    assert.equal(prs[0].files[98], 'f/98.ts');
+    assert.deepEqual(asked, []);
+    assert.deepEqual(readInFull, []);
+  });
+
+  test('a PR with exactly 100 files, the size of the listing page, is read in full', () => {
+    const full = [...paths(100).map((f) => f.path), 'supabase/migrations/00700_late.sql'];
+    const { asked, readAll } = reader({ 8: full });
+    const { prs, readInFull } = openPrFiles([{ number: 8, files: paths(LISTING_PAGE) }], readAll);
+    assert.deepEqual(asked, [8]);
+    assert.deepEqual(readInFull, [8]);
+    assert.equal(prs[0].files.at(-1), 'supabase/migrations/00700_late.sql');
+  });
+
+  test('a null or missing file list is read in full, not taken as empty', () => {
+    const { asked, readAll } = reader({ 9: ['a.ts'], 10: ['b.ts'] });
+    const { prs } = openPrFiles([{ number: 9, files: null }, { number: 10 }, { number: 11, files: [] }], readAll);
+    assert.deepEqual(asked, [9, 10]);
+    assert.deepEqual(prs, [{ number: 9, files: ['a.ts'] }, { number: 10, files: ['b.ts'] }, { number: 11, files: [] }]);
+  });
+
+  test('an older PR whose listing came back null still blocks its migration number', () => {
+    const { readAll } = reader({ 40: ['supabase/migrations/00652_old.sql'] });
+    const { prs: openPrs } = openPrFiles([{ number: 40, files: null }], readAll);
+    const errors = checkMigrations({
+      changes: [{ status: 'A', path: 'supabase/migrations/00652_new.sql' }],
+      baseMigrations: ['supabase/migrations/00651_b.sql'],
+      body: filledBody(),
+      prNumber: 42,
+      openPrs,
+    }).errors;
+    assert.match(errors[0], /number 00652 is taken by the older open PR #40/);
+  });
+
+  test('a listing that is not an array is an error, not an empty list', () => {
+    assert.throws(() => openPrFiles(null, () => []), /not an array/);
+    assert.throws(() => openPrFiles({ data: [] }, () => []), /not an array/);
   });
 });
 
