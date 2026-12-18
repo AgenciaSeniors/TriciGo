@@ -16,3 +16,18 @@ that is not bundled under that name.
   Chromium at phone and desktop sizes with system and saved themes.
 - Keep the Tailwind migration independent. No service calls, permissions,
   routes, translations or mobile dependencies change here.
+
+## Browser evidence
+
+The [360 px comparison](../../qa/tg17/tg17-proof-360.png) and the
+[1366 px comparison](../../qa/tg17/tg17-proof-1366.png) show CSS samples
+from the two stylesheets in Chromium, including the existing fallback values.
+These are isolated surfaces, without account data. The page layout and the
+booking flow still need their own signed-in device checks.
+
+On the standalone build, test both widths with light and dark system settings,
+the opposite saved preference, then scripts disabled. A div with
+`background:var(--card-bg)` resolves to white or #1a1a2e. A border using
+`1px solid var(--border-subtle)` measures 1 px. The highlight channels match
+the corresponding primary orange. Check the support label over its blue tint
+in each mode. Run the web suite to repeat the color and font assertions.
