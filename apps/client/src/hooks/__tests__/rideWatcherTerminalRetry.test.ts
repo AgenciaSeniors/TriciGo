@@ -33,7 +33,10 @@ vi.mock('@tricigo/utils', () => ({
   deliveryVehicleToSlug: (v: string) => v,
   RIDE_CONFIG: { MAX_WAYPOINTS: 3 },
 }));
-vi.mock('@/hooks/rideStatusEffects', () => ({ fireRideStatusEffects: vi.fn() }));
+const fireRideStatusEffects = vi.fn();
+vi.mock('@/hooks/rideStatusEffects', () => ({
+  fireRideStatusEffects: (...a: unknown[]) => fireRideStatusEffects(...a),
+}));
 
 const getActiveRide = vi.fn();
 const getActiveRides = vi.fn();
@@ -65,6 +68,13 @@ function done(id: string): Ride {
     final_fare_cup: 1500, updated_at: AT, completed_at: AT, version: 9,
   } as unknown as Ride;
 }
+/** The same ride while the trip is still running, one version before it finished. */
+function inProgress(ride: Ride): Ride {
+  return {
+    ...ride, status: 'in_progress', completed_at: null, final_fare_cup: null, version: 8,
+    updated_at: '2026-12-18T09:50:00Z',
+  } as unknown as Ride;
+}
 function card(ride: Ride) {
   return { ...ride, driver_user_id: `user-${ride.driver_id}`, driver_name: 'Ana A.', driver_avatar_url: null,
     vehicle_plate: 'A111111', vehicle_make: 'Lada' };
@@ -78,7 +88,9 @@ let stop: (() => void) | null = null;
 
 function begin(kind: Kind, ride: Ride) {
   if (kind === 'single') {
-    getActiveRide.mockResolvedValue(ride);
+    // getActiveRide never returns a finished ride (it filters by active statuses, review v6 B4):
+    // the single watcher sees the trip in progress, then no active ride, then reads it by id.
+    getActiveRide.mockResolvedValueOnce(inProgress(ride)).mockResolvedValue(null);
     stop = startRideWatcher('rider-1');
   } else {
     useRideStore.setState({ guestRidesEnabled: true });
@@ -229,5 +241,46 @@ describe('finished ride card after A, B, then a failed read back on A, guest wat
     const reads = getRideWithDriver.mock.calls.length;
     await vi.advanceTimersByTimeAsync(180_000);
     expect(getRideWithDriver.mock.calls.length).toBe(reads);
+  });
+});
+
+// Review v6, B4: the final read of a ride that left the active list fails on the network. The ride
+// must stay pinned and the read be repeated, not cleared as if it were gone.
+describe('final read of a ride that left the active list, single watcher (TG-170 B4)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(AT));
+    useRideStore.setState(INITIAL, true);
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
+    getActiveRide.mockReset();
+    getActiveRides.mockReset();
+    getRideWithDriver.mockReset();
+    fireRideStatusEffects.mockReset();
+    appStateListener = null;
+  });
+  afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
+
+  it('a rejected final read keeps the ride and the next tick routes to the rating', async () => {
+    const ride = done('ride-f');
+    getActiveRide.mockResolvedValueOnce(inProgress(ride)).mockResolvedValue(null);
+    getRideWithDriver
+      .mockResolvedValueOnce(card(inProgress(ride))) // the driver card at startup
+      .mockRejectedValueOnce(NETWORK_ERROR) // the first final read: no network
+      .mockResolvedValue(card(ride)); // the network is back
+    stop = startRideWatcher('rider-1');
+    await settle();
+    expect(useRideStore.getState().activeRide?.status).toBe('in_progress');
+
+    await vi.advanceTimersByTimeAsync(3_000); // the final read fails
+    expect(useRideStore.getState().activeRide?.id).toBe(ride.id);
+    expect(useRideStore.getState().flowStep).not.toBe('idle');
+
+    await vi.advanceTimersByTimeAsync(60_000); // no foreground, no reopening
+    expect(useRideStore.getState().activeRide?.status).toBe('completed');
+    expect(useRideStore.getState().flowStep).toBe('completed');
+    expect(canRate()).toBe(true);
+    expect(appStateListener).not.toBeNull();
+    const completions = fireRideStatusEffects.mock.calls.filter(([, r]) => (r as Ride).status === 'completed');
+    expect(completions).toHaveLength(1);
   });
 });

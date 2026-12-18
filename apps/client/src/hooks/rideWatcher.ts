@@ -174,6 +174,8 @@ export function startRideWatcher(userId: string): () => void {
   let lastLookupAt = 0;
   let lastLookupFailed = false;
   const detail = createDriverDetailRetry(userId, () => !mounted);
+  /** Still running for this account: every answer that can change the screen checks it after its await (B3). */
+  const stillWatching = () => mounted && useAuthStore.getState().user?.id === userId;
 
   /**
    * Ask the server for the rider's active ride and show it. Runs at startup
@@ -203,9 +205,16 @@ export function startRideWatcher(userId: string): () => void {
       if (!active && mounted) {
         const existing = useRideStore.getState().activeRide;
         if (existing) {
-          const final = await rideService.getRideWithDriver(existing.id).catch(() => null);
+          // TG-170 B4: an inconclusive read keeps the ride; the next lookup asks again.
+          let final: RideWithDriver | null;
+          try {
+            final = await rideService.getRideWithDriver(existing.id);
+          } catch {
+            lastLookupFailed = true;
+            return;
+          }
           // Stopped, or the rider moved on while this read was out (a second booking opened, B1).
-          if (!mounted || useRideStore.getState().activeRide?.id !== existing.id) return;
+          if (!stillWatching() || useRideStore.getState().activeRide?.id !== existing.id) return;
           if (final?.status === 'completed') {
             // eslint-disable-next-line no-console
             console.log('[useRideInit] ride completed since last check — routing to rating', { ride_id: existing.id });
@@ -392,11 +401,20 @@ export function startRideWatcher(userId: string): () => void {
         // just completed — in which case we MUST route the user to the
         // completion + rating screen, not just clear to idle. Fetch the
         // ride directly by id (no status filter) to find out.
-        const final = await rideService.getRideWithDriver(pinned.id).catch(() => null);
+        // TG-170 B4: a failed read says nothing about the ride. Turning it into null cleared a ride
+        // that had just completed, so the next tick never found it again and the rating was lost.
+        // Keep the ride pinned and ask again on the next tick.
+        let final: RideWithDriver | null;
+        try {
+          final = await rideService.getRideWithDriver(pinned.id);
+        } catch (err) {
+          console.warn('[Watcher] final read failed, keeping the ride', { ride_id: pinned.id, error: String(err) });
+          return;
+        }
         // Same check after the second answer: the rider's own cancel may have
         // landed while it was on its way, and its reset (with the code it keeps
         // for the next booking, TG-106) is the one that counts.
-        if (useRideStore.getState().activeRide?.id !== pinned.id) return;
+        if (!stillWatching() || useRideStore.getState().activeRide?.id !== pinned.id) return;
         if (final?.status === 'completed') {
           // eslint-disable-next-line no-console
           console.log('[Watcher] ride completed — routing to rating', { ride_id: pinned.id });
