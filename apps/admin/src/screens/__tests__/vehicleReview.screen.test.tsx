@@ -399,6 +399,10 @@ describe('panel: vehicle review queue', () => {
     expect(card.textContent).not.toContain(a('vehicle_review.doc_vehicle_registration'));
     expect(card.textContent).not.toContain(a('vehicle_review.doc_vehicle_registration_no_plate'));
     expect(isDisabled(buttonIn(card, a('vehicle_review.approve'))!)).toBe(false);
+    // No year 0, no "0 passengers", no lone separator with an empty make and model (TG4-R07).
+    expect(card.textContent).not.toContain(a('vehicle_review.capacity', { n: 0 }));
+    expect(card.textContent).not.toMatch(/(^|[^0-9])0 ·/);
+    expect(card.textContent).not.toContain('·  ');
   });
 
   it('a role without drivers.review sees the vehicles and no action', async () => {

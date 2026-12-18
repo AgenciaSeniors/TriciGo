@@ -205,22 +205,33 @@ export function orderPricingRules<
  * @param currentDay - Day of week (0=Sunday, 6=Saturday)
  * @returns The first matching rule, or null if none match
  */
+/** "HH:MM" or "HH:MM:SS" as "HH:MM:SS", so the two forms compare as times and not as text. */
+function asClock(t: string): string {
+  return t.length === 5 ? `${t}:00` : t;
+}
+
 export function matchPricingRule(
   rules: PricingRuleMatch[],
   currentHour: string,
   currentDay: number,
 ): PricingRuleMatch | null {
+  // The database returns the windows as "HH:MM:SS" and the caller gives "HH:MM": as text "12:00" is
+  // before "12:00:00", and the band that starts at 12:00 was missed for its first minute (TG-4,
+  // Codex review of #1551).
+  const now = asClock(currentHour);
   for (const rule of rules) {
     // Check time window (supports overnight windows like "22:00"-"06:00")
     if (rule.time_window_start && rule.time_window_end) {
-      if (rule.time_window_start <= rule.time_window_end) {
+      const start = asClock(rule.time_window_start);
+      const end = asClock(rule.time_window_end);
+      if (start <= end) {
         // Normal window (e.g., "08:00"-"20:00")
-        if (currentHour < rule.time_window_start || currentHour >= rule.time_window_end) {
+        if (now < start || now >= end) {
           continue;
         }
       } else {
         // Overnight window (e.g., "22:00"-"06:00")
-        if (currentHour < rule.time_window_start && currentHour >= rule.time_window_end) {
+        if (now < start && now >= end) {
           continue;
         }
       }

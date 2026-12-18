@@ -290,8 +290,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.id = NEW.ride_id AND r.service_type = 'bicicleta_envio') THEN
     RETURN NEW;
   END IF;
-  -- Without a weight the 15 kg limit would mean nothing.
-  IF NEW.estimated_weight_kg IS NULL THEN
+  -- Without a weight the 15 kg limit would mean nothing. Nor with 0: the column keeps 2 decimals,
+  -- so 0.001 is stored as 0 (Codex review of #1551).
+  IF NEW.estimated_weight_kg IS NULL OR NEW.estimated_weight_kg <= 0 THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Para enviar en bicicleta, indica el peso del paquete.',
       DETAIL = 'bicycle_weight_required';
@@ -313,7 +314,8 @@ $function$;
 
 CREATE OR REPLACE TRIGGER delivery_details_bicycle_weight
   BEFORE INSERT OR UPDATE OF ride_id, estimated_weight_kg, client_accompanies ON public.delivery_details
-  FOR EACH ROW WHEN (NEW.estimated_weight_kg IS NULL OR NEW.estimated_weight_kg > 15 OR NEW.client_accompanies IS TRUE)
+  FOR EACH ROW WHEN (NEW.estimated_weight_kg IS NULL OR NEW.estimated_weight_kg <= 0 OR NEW.estimated_weight_kg > 15
+                     OR NEW.client_accompanies IS TRUE)
   EXECUTE FUNCTION public.tg_delivery_details_bicycle_weight();
 
 REVOKE ALL ON FUNCTION public.tg_rides_bicycle_guard(), public.tg_rides_bicycle_package(),

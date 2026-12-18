@@ -66,6 +66,7 @@ export default function AddVehicleScreen() {
   const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
   const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<DocSlot>(RECOVERY_FLOW, INITIAL_DOCS);
   // TG-4: the bicycle only once the server takes it; it brings only its own photo.
   const bicycleSupported = useBicycleSupported();
@@ -118,29 +119,32 @@ export default function AddVehicleScreen() {
   };
 
   const submit = async () => {
-    if (!driverId || saving) return;
-    const e = validateVehicleFields(fields, t);
-    // A motor vehicle: if the license could not be read, ask again now rather than guess.
-    const license = isBicycle || hasLicense !== null ? hasLicense : await loadLicense();
-    if (!isBicycle && license === null) {
-      setErrors({ ...e, photos: t('vehicles.license_unknown', {
-        defaultValue: 'No pudimos comprobar tu licencia de conducción. Revisa tu conexión y vuelve a intentarlo.',
-      }) });
-      return;
-    }
-    const shown = (doc: DocSlot) => docShown(doc, license);
-    if (photos.some((doc) => shown(doc) && !doc.optional && !doc.uri)) {
-      e.photos = isBicycle
-        ? t('profile.bicycle_photo_required')
-        : photos.some((doc) => doc.type === 'drivers_license' && shown(doc) && !doc.uri)
-          ? t('vehicles.license_required', { defaultValue: 'Sube también tu licencia de conducción.' })
-          : t('vehicles.docs_required', { defaultValue: 'Sube la foto del vehículo y la circulación.' });
-    }
-    setErrors(e);
-    if (Object.keys(e).length > 0) return;
-
+    if (!driverId || submitting.current) return;
+    // Locked from the first instant, before any wait (the license may be read again): the type
+    // cannot change and a second tap does nothing until this ends (TG-4, Codex review of #1551).
+    submitting.current = true;
     setSaving(true);
     try {
+      const e = validateVehicleFields(fields, t);
+      // A motor vehicle: if the license could not be read, ask again now rather than guess.
+      const license = isBicycle || hasLicense !== null ? hasLicense : await loadLicense();
+      if (!isBicycle && license === null) {
+        setErrors({ ...e, photos: t('vehicles.license_unknown', {
+          defaultValue: 'No pudimos comprobar tu licencia de conducción. Revisa tu conexión y vuelve a intentarlo.',
+        }) });
+        return;
+      }
+      const shown = (doc: DocSlot) => docShown(doc, license);
+      if (photos.some((doc) => shown(doc) && !doc.optional && !doc.uri)) {
+        e.photos = isBicycle
+          ? t('profile.bicycle_photo_required')
+          : photos.some((doc) => doc.type === 'drivers_license' && shown(doc) && !doc.uri)
+            ? t('vehicles.license_required', { defaultValue: 'Sube también tu licencia de conducción.' })
+            : t('vehicles.docs_required', { defaultValue: 'Sube la foto del vehículo y la circulación.' });
+      }
+      setErrors(e);
+      if (Object.keys(e).length > 0) return;
+
       const details = {
         type: fields.type!,
         make: fields.make.trim(),
@@ -197,6 +201,7 @@ export default function AddVehicleScreen() {
     } catch (err) {
       Alert.alert('', vehicleErrorText(err, t));
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   };

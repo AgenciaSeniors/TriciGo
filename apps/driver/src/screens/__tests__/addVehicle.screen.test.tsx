@@ -17,6 +17,7 @@ import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { driverService } from '@tricigo/api';
+import { i18n } from '@tricigo/i18n';
 import { getButton, press, renderScreen, screenText, typeInto, getField, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -413,6 +414,18 @@ describe('Agregar vehículo: bicicleta', () => {
     resetBicycleSupported();
   });
 
+  it("names the vehicles in the app's language (TG4-R08)", async () => {
+    await i18n.changeLanguage('en');
+    try {
+      await renderScreen(AddVehicleScreen);
+      await waitFor(() => byRole('radio', 'Bicycle'), 3000);
+      expect(screenText()).toContain('Bicycle');
+      expect(document.body.querySelector('[role="radio"][aria-label="Bicicleta"]')).toBeNull();
+    } finally {
+      await i18n.changeLanguage('es');
+    }
+  });
+
   it('is offered only once the server takes bicycles', async () => {
     // Between 00781 and 00782: cargo_only exists, but the plate rule does not take a bicycle yet.
     backend.onPath('/rest/v1/rpc/bicycles_supported', () =>
@@ -528,6 +541,34 @@ describe('Agregar vehículo: the license and the documents of the type chosen', 
     await waitFor(() => expect(screenText()).toContain(driver('vehicles.license_required')));
     expect(register).not.toHaveBeenCalled();
     expect(docs).toHaveBeenCalledTimes(3);
+  });
+
+  it('nothing changes and nothing is sent twice while the license is read again', async () => {
+    let answer: (v: unknown) => void = () => {};
+    const docs = vi.spyOn(driverService, 'getDocuments')
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }) as never);
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Bicicleta'), 3000);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(docs).toHaveBeenCalledTimes(2));
+    await press(byRole('radio', 'Bicicleta'));
+    expect(() => getField(driver('onboarding.plate_number'))).not.toThrow();
+    await press(getButton(driver('vehicles.submit')));
+    expect(docs).toHaveBeenCalledTimes(2);
+
+    vi.mocked(Alert.alert).mockClear();
+    answer([{ id: 'lic-1', driver_id: DRIVER_ID, document_type: 'drivers_license', uploaded_at: '2026-12-01T00:00:00Z', rejection_reason: null }]);
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[0]![0]).toMatchObject({ type: 'moto' });
+    expect(upload.mock.calls.map((c) => c[1]).sort()).toEqual(['vehicle_photo', 'vehicle_registration']);
   });
 
   it('the type cannot change while the documents are uploading', async () => {

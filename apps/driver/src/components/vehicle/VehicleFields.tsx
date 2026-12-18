@@ -136,6 +136,8 @@ export function VehicleFields({
         <View className="flex-row flex-wrap gap-3">
           {choices.map((config) => {
             const isSelected = value.type === config.vehicleType;
+            // The name in the app's language (TG-4: "Bicicleta" stayed in Spanish in English).
+            const name = config.labelKey ? t(config.labelKey, { defaultValue: config.label }) : config.label;
             return (
               <Pressable
                 key={config.vehicleType}
@@ -143,7 +145,7 @@ export function VehicleFields({
                 disabled={typeLocked}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: isSelected, disabled: typeLocked }}
-                accessibilityLabel={config.label}
+                accessibilityLabel={name}
                 style={{
                   width: '30%',
                   borderWidth: 2,
@@ -159,7 +161,7 @@ export function VehicleFields({
                   variant="caption"
                   style={{ color: isSelected ? config.accent : midnightEmber.screen.text.primary, fontWeight: '700' }}
                 >
-                  {config.label}
+                  {name}
                 </Text>
                 {isSelected && (
                   <View style={{ position: 'absolute', top: 4, right: 4 }}>

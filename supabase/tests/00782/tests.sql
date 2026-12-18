@@ -332,3 +332,29 @@ BEGIN
   IF v_res <> 'true' THEN PERFORM rehearsal.fail('T12 bicycles_supported() answers true', v_res); END IF;
 END
 $t$;
+
+-- T13 editing the chosen bicycle into a moto sends it back to review (00745), so it is not chosen any
+-- more: "Solo mensajería" goes off at commit, with only the columns the edit screen sends ----------
+DO $t$
+DECLARE v_res text;
+BEGIN
+  v_res := rehearsal.call_as('a0000000-0000-4000-8000-000000000030',
+             $q$ SELECT public.set_current_vehicle('c0000000-0000-4000-8000-000000000030') $q$);
+  IF v_res LIKE '%error%' THEN PERFORM rehearsal.fail('T13 he chooses his bicycle again', v_res); RETURN; END IF;
+  BEGIN SET CONSTRAINTS public.trg_vehicles_cargo_only_left IMMEDIATE; EXCEPTION WHEN undefined_object THEN NULL; END;
+  IF NOT (SELECT cargo_only FROM public.driver_profiles WHERE id = 'b0000000-0000-4000-8000-000000000030') THEN
+    PERFORM rehearsal.fail('T13 with the bicycle he is in "Solo mensajería"'); RETURN;
+  END IF;
+  v_res := rehearsal.run_as('a0000000-0000-4000-8000-000000000030', $q$
+    UPDATE public.vehicles SET type = 'moto', make = 'Suzuki', model = 'AX', year = 2012, color = 'Gris', capacity = 1
+     WHERE id = 'c0000000-0000-4000-8000-000000000030' $q$);
+  IF v_res <> 'ok' THEN PERFORM rehearsal.fail('T13 he edits it into a moto', v_res); RETURN; END IF;
+  BEGIN SET CONSTRAINTS public.trg_vehicles_cargo_only_left IMMEDIATE; EXCEPTION WHEN undefined_object THEN NULL; END;
+  IF (SELECT is_active FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000030') THEN
+    PERFORM rehearsal.fail('T13 the edit sends the vehicle back to review (setup)');
+  ELSIF (SELECT cargo_only FROM public.driver_profiles WHERE id = 'b0000000-0000-4000-8000-000000000030') THEN
+    PERFORM rehearsal.fail('T13 "Solo mensajería" goes off when the edit leaves no chosen vehicle');
+  END IF;
+  BEGIN SET CONSTRAINTS public.trg_vehicles_cargo_only_left DEFERRED; EXCEPTION WHEN undefined_object THEN NULL; END;
+END
+$t$;

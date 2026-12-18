@@ -503,12 +503,14 @@ $p$]);
 
 -- Support's candidate list: with the mensajeria filter it listed bicycles on a passenger ride. 00753 may
 -- or may not have patched it first (its own guard aborts after 00745), so both bodies are known.
-SELECT pg_temp.m00781_patch('public.admin_ride_assist_candidates(uuid,text)', ARRAY['a858e14c0195e64bceb8c77417c4e472', '354022e10fbd7fe8a3d2417c791e264b'], ARRAY['99f1c88b20e81b5db5f6e310df1014a2', '66c495c24b05844d7df34fa12479a19a'], ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_ride_assist_candidates(uuid,text)', ARRAY['a858e14c0195e64bceb8c77417c4e472', '354022e10fbd7fe8a3d2417c791e264b'], ARRAY['79940b57d1027195e76096d3ce8530e9', '69bb568907f4d677189358dfb000a92c'], ARRAY[
 $p$      AND (NOT v_cargo OR v2.accepts_cargo IS TRUE)
 $p$,
 $p$      AND (NOT v_cargo OR v2.accepts_cargo IS TRUE)
       -- 00781: a bicycle only on a bicycle delivery, whatever filter support picked.
       AND (v2.type <> 'bicicleta' OR (v_type = 'bicicleta_envio' AND v_ride.ride_mode = 'cargo'))
+      -- 00781: and only a vehicle that carries this package (category, weight, size).
+      AND public._chosen_vehicle_carries(v_ride, dp.id)
 $p$]);
 
 SELECT pg_temp.m00781_patch('public._md_driver_allowed(uuid,text)', ARRAY['f8e411514956d0ccaf0484363a4154f9'], ARRAY['05d838b86f232c27e1009a24400ee503'], ARRAY[
@@ -541,12 +543,16 @@ $p$  SELECT COUNT(*) INTO v_total
     AND withdrawn_at IS NULL;  -- 00781: taken back when he turned on "Solo mensajería"
 $p$]);
 
-SELECT pg_temp.m00781_patch('public.admin_offer_ride_to_driver(uuid,uuid)', ARRAY['1ad34cdaf337de25bcaab755cf3b1b7d'], ARRAY['2e0bbf44c8ddd10df6a784a22cac5080'], ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_offer_ride_to_driver(uuid,uuid)', ARRAY['1ad34cdaf337de25bcaab755cf3b1b7d'], ARRAY['849c0a485ed366f16f4462b962e38659'], ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
 $p$    -- 00781: say when the reason is "Solo mensajería".
     RETURN jsonb_build_object('error', CASE WHEN public._ride_refused_by_mode(v_ride, v_dp.id)
                                             THEN 'driver_cargo_only' ELSE 'wrong_vehicle_type' END);
+  END IF;
+  -- 00781: the vehicle he works with now carries this package, as dispatch checks an offer.
+  IF NOT public._chosen_vehicle_carries(v_ride, v_dp.id) THEN
+    RETURN jsonb_build_object('error', 'vehicle_cannot_carry');
 $p$,
 $p$  INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values)
 $p$,
@@ -559,12 +565,16 @@ $p$  -- 00781: the driver turned on "Solo mensajería" meanwhile and the offer w
   INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values)
 $p$]);
 
-SELECT pg_temp.m00781_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', ARRAY['f5e0a0a60d22890ed01e7559e8d51da0'], ARRAY['16c1399ea2fb4eaf5c1830fd9304161f'], ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', ARRAY['f5e0a0a60d22890ed01e7559e8d51da0'], ARRAY['33fc7f1c5ee2cc4d9962381872afaad2'], ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
 $p$    -- 00781: say when the reason is "Solo mensajería".
     RETURN jsonb_build_object('error', CASE WHEN public._ride_refused_by_mode(v_ride, v_dp.id)
                                             THEN 'driver_cargo_only' ELSE 'wrong_vehicle_type' END);
+  END IF;
+  -- 00781: the vehicle he works with now carries this package, as dispatch checks an offer.
+  IF NOT public._chosen_vehicle_carries(v_ride, v_dp.id) THEN
+    RETURN jsonb_build_object('error', 'vehicle_cannot_carry');
 $p$,
 $p$  SELECT * INTO v_dp FROM public.driver_profiles WHERE id = p_driver_profile_id;
 $p$,

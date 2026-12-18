@@ -213,6 +213,25 @@ SELECT pg_temp.ok('R5c both keep searching', count(*) = 2, count(*)::text)
 SELECT pg_temp.ok('R5d 2 kg of documents is', v = pg_temp.u(338)::text, v) FROM pg_temp.reclaim_one(338) v;
 UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
 DELETE FROM public.dead_driver_releases;
+-- Support checks the same fit before offering or assigning (Codex review of #1551, TG4-B09).
+SELECT pg_temp.ride(361, 'cargo', 'bicicleta_envio'), pg_temp.ride(362, 'cargo', 'bicicleta_envio'), pg_temp.ride(363, 'cargo', 'bicicleta_envio');
+INSERT INTO public.delivery_details (ride_id, estimated_weight_kg, package_category) VALUES
+  (pg_temp.u(361), 5, 'documentos'), (pg_temp.u(362), 2, 'comida'), (pg_temp.u(363), 2, 'documentos');
+SELECT pg_temp.login(91);
+SELECT pg_temp.ok('S9 support cannot offer 5 kg to a bicycle of 3 kg', v LIKE '%"vehicle_cannot_carry"%', v)
+  FROM pg_temp.try(format('SELECT public.admin_offer_ride_to_driver(%s, %s)', pg_temp.q(361), pg_temp.q(103))) v;
+SELECT pg_temp.ok('S10 nor assign food to a bicycle of documents', v LIKE '%"vehicle_cannot_carry"%', v)
+  FROM pg_temp.try(format('SELECT public.admin_assign_ride_to_driver(%s, %s, ''motivo'')', pg_temp.q(362), pg_temp.q(103))) v;
+SELECT pg_temp.ok('S11 no offer and no driver came of it', NOT EXISTS (SELECT 1 FROM public.ride_offers WHERE ride_id IN (pg_temp.u(361), pg_temp.u(362)))
+  AND NOT EXISTS (SELECT 1 FROM public.rides WHERE id IN (pg_temp.u(361), pg_temp.u(362)) AND driver_id IS NOT NULL));
+SELECT pg_temp.ok('S12 the candidate list leaves the bicycle out for 5 kg',
+  NOT EXISTS (SELECT 1 FROM public.admin_ride_assist_candidates(pg_temp.u(361), 'bicicleta_envio') c WHERE c.driver_profile_id = pg_temp.u(103)));
+SELECT pg_temp.ok('S13 and lists it for 2 kg of documents',
+  EXISTS (SELECT 1 FROM public.admin_ride_assist_candidates(pg_temp.u(363), 'bicicleta_envio') c WHERE c.driver_profile_id = pg_temp.u(103)));
+SELECT pg_temp.ok('S14 2 kg of documents is offered', v LIKE '%"success": true%', v)
+  FROM pg_temp.try(format('SELECT public.admin_offer_ride_to_driver(%s, %s)', pg_temp.q(363), pg_temp.q(103))) v;
+SELECT pg_temp.login(0);
+UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
 UPDATE public.vehicles SET max_cargo_weight_kg = 15, accepted_cargo_categories = '{documentos,comida,paquete_pequeno}' WHERE id = pg_temp.u(203);
 
 -- Support's candidate list: no bicycle on a passenger ride, whatever the filter; bicycles on a bicycle delivery.

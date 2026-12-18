@@ -219,6 +219,21 @@ describe('orderPricingRules', () => {
 // matchPricingRule
 // ============================================================
 describe('matchPricingRule', () => {
+  // The database returns "HH:MM:SS"; the caller gives "HH:MM" (Codex review of #1551, TG4-R06).
+  it('takes a band from its first minute when the database gives HH:MM:SS', () => {
+    const band = (id: string, start: string, end: string): PricingRuleMatch => ({
+      id, time_window_start: start, time_window_end: end, day_of_week: null,
+      base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1,
+    });
+    const day = [band('morning', '06:00:00', '12:00:00'), band('afternoon', '12:00:00', '18:00:00'), band('night', '18:00:00', '06:00:00')];
+    expect(matchPricingRule(day, '11:59', 1)!.id).toBe('morning');
+    expect(matchPricingRule(day, '12:00', 1)!.id).toBe('afternoon');
+    expect(matchPricingRule(day, '12:01', 1)!.id).toBe('afternoon');
+    expect(matchPricingRule(day, '18:00', 1)!.id).toBe('night');
+    expect(matchPricingRule(day, '00:00', 1)!.id).toBe('night');
+    expect(matchPricingRule(day, '06:00', 1)!.id).toBe('morning');
+  });
+
   const rules: PricingRuleMatch[] = [
     {
       id: 'rule-peak',

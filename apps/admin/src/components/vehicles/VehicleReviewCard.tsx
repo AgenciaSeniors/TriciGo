@@ -311,11 +311,15 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
           </span>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-ink">
-              {typeLabel} · {card.make} {card.model}
+              {[typeLabel, `${card.make} ${card.model}`.trim()].filter(Boolean).join(' · ')}
             </p>
             <p className="text-xs text-ink-muted">
-              {[String(card.year), card.color, t('vehicle_review.capacity', { n: card.capacity })]
+              {/* A bicycle has no year and no seats (00782 keeps both at 0): neither is shown. */}
+              {(isBicycle
+                ? [card.color]
+                : [String(card.year), card.color, t('vehicle_review.capacity', { n: card.capacity })])
                 .concat(card.accepts_cargo ? [t('vehicle_review.accepts_cargo')] : [])
+                .filter(Boolean)
                 .join(' · ')}
             </p>
           </div>

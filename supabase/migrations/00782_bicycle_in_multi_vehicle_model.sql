@@ -246,10 +246,12 @@ BEGIN
   -- A constraint trigger cannot be replaced: create it once.
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.vehicles'::regclass
                    AND tgname = 'trg_vehicles_cargo_only_left' AND NOT tgisinternal) THEN
+    -- No column list: an edit of the chosen vehicle leaves it not chosen through a BEFORE trigger
+    -- (00745 sends it back to review), which UPDATE OF would not see (Codex review of #1551).
     CREATE CONSTRAINT TRIGGER trg_vehicles_cargo_only_left
-      AFTER UPDATE OF is_active, accepts_cargo ON public.vehicles
+      AFTER UPDATE ON public.vehicles
       DEFERRABLE INITIALLY DEFERRED
-      FOR EACH ROW WHEN (OLD.is_active AND NOT (NEW.is_active AND NEW.accepts_cargo IS TRUE))
+      FOR EACH ROW WHEN (OLD.is_active AND OLD.accepts_cargo IS TRUE AND NOT (NEW.is_active AND NEW.accepts_cargo IS TRUE))
       EXECUTE FUNCTION public.tg_vehicles_cargo_only_left();
   END IF;
 END

@@ -92,6 +92,13 @@ SELECT pg_temp.is('T19 closed: a test account can order', pg_temp.ride(2, 'cargo
 SELECT pg_temp.is('T20 15 kg', pg_temp.ride(2, 'cargo', '15'), 'ok');
 SELECT pg_temp.is('T21 15.1 kg is refused', pg_temp.ride(2, 'cargo', '15.1'), 'bicycle_weight_limit');
 SELECT pg_temp.is('T22 a package without a weight is refused', pg_temp.ride(2, 'cargo', 'NULL'), 'bicycle_weight_required');
+-- Codex review of #1551 (TG4-R05): a weight of 0, below 0, or one the column rounds to 0.
+SELECT pg_temp.is('T22d 0 kg is refused', pg_temp.ride(2, 'cargo', '0'), 'bicycle_weight_required');
+SELECT pg_temp.is('T22e a negative weight is refused', pg_temp.ride(2, 'cargo', '-1'), 'bicycle_weight_required');
+SELECT pg_temp.is('T22f 0.001 kg (kept as 0) is refused', pg_temp.ride(2, 'cargo', '0.001'), 'bicycle_weight_required');
+SELECT pg_temp.is('T22g 0.01 kg is fine', pg_temp.ride(2, 'cargo', '0.01'), 'ok');
+SELECT pg_temp.is('T22h lowering it to 0 later is refused',
+  pg_temp.ride(2, 'cargo', '5') || '; UPDATE public.delivery_details SET estimated_weight_kg = 0', 'bicycle_weight_required');
 SELECT pg_temp.is('T22b the sender cannot ride along on a bicycle',
   pg_temp.ride(2, 'cargo', NULL) || $q$; INSERT INTO public.delivery_details VALUES ('00000000-0000-4000-8000-0000000000ff', 5, true)$q$, 'bicycle_no_rider');
 SELECT pg_temp.is('T22c nor be marked as riding along later',

@@ -3314,6 +3314,7 @@
   },
   "ride_assist": {
     "error_driver_cargo_only": "Este conductor está en «Solo mensajería» y no recibe viajes de pasajeros.",
+    "error_vehicle_cannot_carry": "El vehículo con el que trabaja este conductor no lleva este paquete (categoría, peso o medidas).",
     "ride_ended": "Este viaje ya terminó (estado: {{status}}).",
     "offer_sent_at": "Último envío: {{time}}",
     "chip_real": "Conductor real",

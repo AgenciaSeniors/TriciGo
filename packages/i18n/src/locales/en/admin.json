@@ -3314,6 +3314,7 @@
   },
   "ride_assist": {
     "error_driver_cargo_only": "This driver is on \"Deliveries only\" and does not get passenger rides.",
+    "error_vehicle_cannot_carry": "The vehicle this driver works with does not carry this package (category, weight or size).",
     "ride_ended": "This ride is over (status: {{status}}).",
     "offer_sent_at": "Last sent: {{time}}",
     "chip_real": "Real driver",

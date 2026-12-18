@@ -14,6 +14,7 @@ const CODES = new Set([
   'insufficient_balance',
   'wrong_vehicle_type',
   'driver_cargo_only', // 00781
+  'vehicle_cannot_carry', // 00781: the package does not fit his vehicle
   'blocked',
   'not_in_fleet',
   'driver_not_approved',

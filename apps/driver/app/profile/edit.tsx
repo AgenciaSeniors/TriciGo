@@ -36,12 +36,12 @@ import type { Vehicle } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'avatar-edit';
 
-const VEHICLE_TYPE_LABELS: Record<string, string> = {
-  triciclo: 'Triciclo',
-  moto: 'Moto',
-  auto: 'Auto',
-  confort: 'Confort',
-  bicicleta: 'Bicicleta',
+/** The vehicle names in the app's language; Confort is the same in every language. */
+const VEHICLE_TYPE_LABEL_KEYS: Record<string, { labelKey: string; label: string }> = {
+  triciclo: { labelKey: 'onboarding.triciclo', label: 'Triciclo' },
+  moto: { labelKey: 'onboarding.moto', label: 'Moto' },
+  auto: { labelKey: 'onboarding.auto', label: 'Auto' },
+  bicicleta: { labelKey: 'onboarding.bicicleta', label: 'Bicicleta' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -480,7 +480,9 @@ export default function EditProfileScreen() {
               )}
               <View className="flex-1">
                 <Text variant="body" color="primary" className="font-bold">
-                  {VEHICLE_TYPE_LABELS[vehicle.type] ?? vehicle.type}
+                  {VEHICLE_TYPE_LABEL_KEYS[vehicle.type]
+                    ? td(VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.labelKey, { defaultValue: VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.label })
+                    : vehicle.type === 'confort' ? 'Confort' : vehicle.type}
                 </Text>
                 <Text variant="bodySmall" color="primary" className="opacity-50">
                   {[vehicle.make, vehicle.model, vehicle.year > 0 && `(${vehicle.year})`].filter(Boolean).join(' ')}
