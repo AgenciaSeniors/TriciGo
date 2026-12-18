@@ -16,6 +16,7 @@ GRANT CREATE, USAGE ON SCHEMA public TO postgres;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
 CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION postgres;
+CREATE SCHEMA IF NOT EXISTS net AUTHORIZATION postgres;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 
 SET ROLE postgres;
@@ -96,7 +97,6 @@ CREATE TABLE public.test_http_calls (id bigserial PRIMARY KEY, label text, body 
 CREATE FUNCTION public.get_platform_config_numeric(p_key text, p_default numeric) RETURNS numeric LANGUAGE sql STABLE AS
 $$ SELECT COALESCE((SELECT (value #>> '{}')::numeric FROM public.platform_config WHERE key = p_key), p_default) $$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql AS $$ SELECT 'test-service-key'::text $$;
-CREATE SCHEMA IF NOT EXISTS net;
 CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', params jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 5000)
  RETURNS bigint LANGUAGE sql AS $$ INSERT INTO public.test_http_calls (label, body) VALUES ('net', body) RETURNING id $$;
 CREATE FUNCTION public.cron_http_post(label text, url text, headers jsonb DEFAULT '{}', body jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 30000)
