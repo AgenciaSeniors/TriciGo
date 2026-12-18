@@ -125,3 +125,54 @@ describe('wallet receipts', () => {
     expect([...url.searchParams.keys()].some((k) => k.includes('is_test'))).toBe(false);
   });
 });
+
+describe('funnel and reports (panelMetricsService)', () => {
+  const period = { selection: 1 as const, asOf: '2026-12-18T15:00:00.000Z', start: '2026-12-18T04:00:00.000Z',
+    end: '2026-12-19T04:00:00.000Z', startDay: '2026-12-18', endDay: '2026-12-18', days: 1 };
+
+  it('every funnel count sends customer_is_test=eq.false', async () => {
+    const { panelMetricsService } = await import('../panel-metrics.service');
+    await panelMetricsService.getFunnel(period);
+    const counts = requests.filter((u) => u.pathname.endsWith('/panel_rides'));
+    expect(counts).toHaveLength(8);
+    for (const u of counts) expect(u.searchParams.get('customer_is_test')).toBe('eq.false');
+  });
+
+  it('the funnel on the old schema rejects with TEST_ACCOUNTS_UNAVAILABLE, never zeros', async () => {
+    const { panelMetricsService } = await import('../panel-metrics.service');
+    answer = () => missingColumn('customer_is_test');
+    await expect(panelMetricsService.getFunnel(period)).rejects.toMatchObject({ code: 'TEST_ACCOUNTS_UNAVAILABLE' });
+  });
+
+  const base = { status: 'completed', service_type: 'triciclo_basico', payment_method: 'cash', estimated_fare_cup: 0,
+    pickup_address: 'a', dropoff_address: 'b', created_at: '2026-12-18T14:00:00.000Z' };
+  const reportRows = [
+    { ...base, id: 'r1-td', final_fare_cup: 2000, customer_is_test: false, driver_is_test: true },
+    { ...base, id: 't1-td', final_fare_cup: 5000, customer_is_test: true, driver_is_test: true },
+    { ...base, id: 'r1-rd', final_fare_cup: 1000, customer_is_test: false, driver_is_test: false },
+  ];
+
+  it('report charts leave out test customers; rows keep every ride with both marks', async () => {
+    const { panelMetricsService } = await import('../panel-metrics.service');
+    answer = () => ({ status: 200, body: reportRows, headers: { 'Content-Range': '0-2/3' } });
+    const r = await panelMetricsService.getReports(period);
+    if (r.state !== 'complete') throw new Error('limited');
+    expect(r.testAccountsExcluded).toBe(true);
+    expect(r.rows).toHaveLength(3);
+    expect(r.daily[0]).toMatchObject({ total: 2, completed: 2, revenue: 3000 });
+    const url = requests.find((u) => u.pathname.endsWith('/panel_rides'))!;
+    expect(url.searchParams.get('select')).toContain('customer_is_test');
+    expect(url.searchParams.get('select')).toContain('driver_is_test');
+  });
+
+  it('report on the old schema reads without the marks and says the charts include tests', async () => {
+    const { panelMetricsService } = await import('../panel-metrics.service');
+    answer = (url) => url.searchParams.get('select')?.includes('is_test')
+      ? missingColumn('customer_is_test')
+      : { status: 200, body: reportRows.map(({ customer_is_test: _c, driver_is_test: _d, ...r }) => r), headers: { 'Content-Range': '0-2/3' } };
+    const r = await panelMetricsService.getReports(period);
+    if (r.state !== 'complete') throw new Error('limited');
+    expect(r.testAccountsExcluded).toBe(false);
+    expect(r.daily[0]).toMatchObject({ total: 3, revenue: 8000 });
+  });
+});
