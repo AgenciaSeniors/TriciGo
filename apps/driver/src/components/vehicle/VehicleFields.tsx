@@ -107,12 +107,18 @@ export function VehicleFields({
   onChange,
   errors,
   choices = VEHICLE_CONFIGS,
+  typeLocked = false,
 }: {
   value: VehicleFieldsValue;
   onChange: (patch: Partial<VehicleFieldsValue>) => void;
   errors: Record<string, string>;
   /** The types to offer (vehicleChoices): the bicycle only once the server takes it. */
   choices?: VehicleConfig[];
+  /**
+   * The type cannot change (while saving): the documents being uploaded are the ones of the type
+   * chosen when the save started (TG-4, Codex review of #1551: a switch mid-upload sent hidden ones).
+   */
+  typeLocked?: boolean;
 }) {
   const { t } = useTranslation('driver');
   const isBicycle = isBicycleFields(value);
@@ -134,8 +140,9 @@ export function VehicleFields({
               <Pressable
                 key={config.vehicleType}
                 onPress={() => onChange(fieldsForType(value, config))}
+                disabled={typeLocked}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: isSelected }}
+                accessibilityState={{ checked: isSelected, disabled: typeLocked }}
                 accessibilityLabel={config.label}
                 style={{
                   width: '30%',

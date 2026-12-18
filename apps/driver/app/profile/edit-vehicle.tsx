@@ -306,6 +306,7 @@ export default function EditVehicleScreen() {
               onChange={(patch) => setFields((prev) => ({ ...prev, ...patch }))}
               errors={errors}
               choices={vehicleChoices(bicycleSupported, savedRef.current?.type)}
+              typeLocked={saving}
             />
 
             {/* ── Verification Photos ── */}

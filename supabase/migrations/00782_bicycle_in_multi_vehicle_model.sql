@@ -88,7 +88,7 @@ $p$  IF NOT NEW.has_plate AND NEW.type::text NOT IN ('moto', 'triciclo', 'bicicl
 $p$]);
 
 -- ── B. Reviewing a bicycle ───────────────────────────────────
-SELECT pg_temp.m00782_patch('public.ops_review_vehicle(uuid,text,text,text)', '3a8e4edafe53add5ed4846004ce1716b', '99c5719f344d1f6687b524f85af31acd', ARRAY[
+SELECT pg_temp.m00782_patch('public.ops_review_vehicle(uuid,text,text,text)', '3a8e4edafe53add5ed4846004ce1716b', '37a4e0abd51c71052c9f27d74190c348', ARRAY[
 $p$             AND d.document_type::text IN ('vehicle_photo', 'vehicle_registration')) < 2 THEN
 $p$,
 $p$             AND d.document_type::text IN ('vehicle_photo', 'vehicle_registration')
@@ -106,12 +106,13 @@ $p$
   IF p_decision = 'approve' THEN
     v_key := $p$,
 $p$
-  -- 00782: a cyclist was approved without a driver's license. A motor vehicle needs one on file that
-  -- was not rejected (the card shows it).
+  -- 00782: a cyclist was approved without a driver's license. A motor vehicle needs the driver's
+  -- newest license verified: the one the card shows (same order), so an older one does not stand in
+  -- for a newer one that was rejected or is not reviewed yet.
   IF p_decision = 'approve' AND NOT v_confirm AND v_vehicle.type::text <> 'bicicleta'
-     AND NOT EXISTS (SELECT 1 FROM driver_documents d
-                      WHERE d.driver_id = v_vehicle.driver_id AND d.document_type::text = 'drivers_license'
-                        AND d.rejection_reason IS NULL) THEN
+     AND NOT COALESCE((SELECT d.is_verified AND d.rejection_reason IS NULL FROM driver_documents d
+                        WHERE d.driver_id = v_vehicle.driver_id AND d.document_type::text = 'drivers_license'
+                        ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1), false) THEN
     RETURN jsonb_build_object('error', 'driver_license_missing');
   END IF;
 

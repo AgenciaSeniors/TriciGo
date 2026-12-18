@@ -3875,7 +3875,7 @@
     "doc_load_error": "Couldn't load",
     "docs_missing_hint": "Approving it needs the vehicle's photo and its registration.",
     "docs_missing_hint_no_plate": "Approving it needs the vehicle's photo and its registration or purchase invoice.",
-    "license_missing_hint": "This driver has no driver's license on file (they signed up with a bicycle). Ask them to upload it before approving this vehicle.",
+    "license_missing_hint": "This driver's newest driver's license is missing or not verified yet. Review it on their page before approving this vehicle.",
     "review_with_profile": "It is reviewed with the driver's profile.",
     "approve": "Approve",
     "confirm_plate": "Confirm plate",
@@ -3952,7 +3952,7 @@
     "vehicle_changed": "This vehicle changed while you were looking at it. We reloaded the list.",
     "driver_in_review": "This driver is in review: their vehicle is approved with their profile.",
     "vehicle_documents_missing": "The vehicle's photo or registration is missing.",
-    "driver_license_missing": "The driver's license is missing.",
+    "driver_license_missing": "The driver's newest driver's license is missing or not verified.",
     "plate_in_use_elsewhere": "Another account is online with that plate right now. Confirm it once they go offline.",
     "invalid_decision": "That decision doesn't exist.",
     "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team."

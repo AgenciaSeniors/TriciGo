@@ -376,6 +376,13 @@ export default function BookPage() {
   useEffect(() => {
     if (bicycleAvailable === false && deliveryVehicle === 'bicicleta_envio') setDeliveryVehicle('moto_standard');
   }, [bicycleAvailable, deliveryVehicle]);
+  // A bicycle carries no one: choosing it clears "Voy con el envío", so going back to the moto does
+  // not bring it back unasked (TG-4, Codex review of #1551). An effect, so a choice made by code too.
+  useEffect(() => {
+    if (deliveryVehicle === 'bicicleta_envio' && deliveryDetails.client_accompanies) {
+      setDeliveryDetails((d) => ({ ...d, client_accompanies: false }));
+    }
+  }, [deliveryVehicle, deliveryDetails.client_accompanies]);
   const deliveryLang = reasonLang(i18n.language);
 
   const [deliveryError, setDeliveryError] = useState<{ field: DeliveryErrorField; message: string } | null>(null);
@@ -1890,6 +1897,7 @@ export default function BookPage() {
                 {/* Client accompanies toggle. A bicycle has no seat (TG-4): no option. */}
                 {deliveryVehicle !== 'bicicleta_envio' && (
                 <button type="button"
+                  aria-pressed={deliveryDetails.client_accompanies}
                   onClick={() => setDeliveryDetails(d => ({ ...d, client_accompanies: !d.client_accompanies }))}
                   style={{
                     display: 'flex', alignItems: 'center', gap: '0.75rem',

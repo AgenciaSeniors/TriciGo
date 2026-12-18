@@ -497,6 +497,59 @@ describe('Agregar vehículo: the license and the documents of the type chosen', 
     expect(screenText()).toContain(driver('vehicles.add_docs_subtitle'));
   });
 
+  it('an older license does not stand in for the newest, rejected one', async () => {
+    vi.spyOn(driverService, 'getDocuments').mockResolvedValue([
+      { id: 'lic-old', driver_id: DRIVER_ID, document_type: 'drivers_license', uploaded_at: '2026-11-01T00:00:00Z', rejection_reason: null },
+      { id: 'lic-new', driver_id: DRIVER_ID, document_type: 'drivers_license', uploaded_at: '2026-12-01T00:00:00Z', rejection_reason: 'Ilegible' },
+    ] as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await press(byRole('radio', 'Moto'));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_drivers_license')), 3000);
+  });
+
+  it('asks again for the license when the first answer did not come, and never guesses', async () => {
+    const docs = vi.spyOn(driverService, 'getDocuments')
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce([]);
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.license_unknown')));
+    expect(register).not.toHaveBeenCalled();
+
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.license_required')));
+    expect(register).not.toHaveBeenCalled();
+    expect(docs).toHaveBeenCalledTimes(3);
+  });
+
+  it('the type cannot change while the documents are uploading', async () => {
+    vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    let release: (v: unknown) => void = () => {};
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockImplementation(
+      () => new Promise((resolve) => { release = resolve; }) as never,
+    );
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Bicicleta'), 3000);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+
+    expect(byRole('radio', 'Bicicleta').getAttribute('aria-disabled')).toBe('true');
+    await press(byRole('radio', 'Bicicleta'));
+    expect(byRole('radio', 'Moto').getAttribute('aria-checked')).toBe('true');
+    release({ id: 'doc-1' });
+  });
+
   it('a document picked for a moto is not uploaded once the bicycle is chosen', async () => {
     vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
     const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);

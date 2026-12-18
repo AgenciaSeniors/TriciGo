@@ -190,6 +190,31 @@ SELECT pg_temp.login(0);
 UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
 DELETE FROM public.dead_driver_releases;
 
+-- The chosen vehicle has to carry the package as dispatch checks it (Codex review of #1551, TG4-B02):
+-- a bicycle narrowed to 3 kg of documents gets back 2 kg of documents, not 5 kg, not food.
+UPDATE public.vehicles SET max_cargo_weight_kg = 3, accepted_cargo_categories = '{documentos}' WHERE id = pg_temp.u(203);
+SELECT pg_temp.ride(336, 'cargo', 'bicicleta_envio'), pg_temp.ride(337, 'cargo', 'bicicleta_envio'), pg_temp.ride(338, 'cargo', 'bicicleta_envio');
+INSERT INTO public.delivery_details (ride_id, estimated_weight_kg, package_category) VALUES
+  (pg_temp.u(336), 5, 'documentos'), (pg_temp.u(337), 2, 'comida'), (pg_temp.u(338), 2, 'documentos');
+CREATE FUNCTION pg_temp.reclaim_one(p_ride int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  DELETE FROM public.dead_driver_releases;
+  INSERT INTO public.dead_driver_releases (ride_id, driver_profile_id) VALUES (pg_temp.u(p_ride), pg_temp.u(103));
+  PERFORM pg_temp.login(3);
+  SELECT x INTO v FROM pg_temp.try(format('SELECT public._reclaim_released_ride(%s)', pg_temp.q(103))) x;
+  PERFORM pg_temp.login(0);
+  RETURN v;
+END $$;
+SELECT pg_temp.ok('R5 5 kg is not given back to a bicycle of 3 kg', v IS NULL, v) FROM pg_temp.reclaim_one(336) v;
+SELECT pg_temp.ok('R5b food is not given back to a bicycle of documents', v IS NULL, v) FROM pg_temp.reclaim_one(337) v;
+SELECT pg_temp.ok('R5c both keep searching', count(*) = 2, count(*)::text)
+  FROM public.rides WHERE id IN (pg_temp.u(336), pg_temp.u(337)) AND status = 'searching' AND driver_id IS NULL;
+SELECT pg_temp.ok('R5d 2 kg of documents is', v = pg_temp.u(338)::text, v) FROM pg_temp.reclaim_one(338) v;
+UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
+DELETE FROM public.dead_driver_releases;
+UPDATE public.vehicles SET max_cargo_weight_kg = 15, accepted_cargo_categories = '{documentos,comida,paquete_pequeno}' WHERE id = pg_temp.u(203);
+
 -- Support's candidate list: no bicycle on a passenger ride, whatever the filter; bicycles on a bicycle delivery.
 SELECT pg_temp.ride(334), pg_temp.ride(335, 'cargo', 'bicicleta_envio');
 CREATE FUNCTION pg_temp.candidate_types(p_ride int, p_filter text) RETURNS text LANGUAGE plpgsql AS $$

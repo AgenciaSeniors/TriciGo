@@ -72,6 +72,34 @@ AS $function$
                        WHERE v.driver_id = p_driver_id AND v.is_active AND v.type = 'bicicleta'))
 $function$;
 
+-- Whether the vehicle the driver works with now carries this delivery, checked as find_best_drivers
+-- checks an offer (category, weight, size). True for a ride that is not a delivery. The reclaim of a
+-- released delivery reads it: while it searched he could choose another vehicle, or narrow the one he
+-- has (Codex review of #1551, TG4-B02).
+CREATE OR REPLACE FUNCTION public._chosen_vehicle_carries(p_ride public.rides, p_driver_id uuid)
+ RETURNS boolean LANGUAGE sql STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT NOT (COALESCE(p_ride.ride_mode::text, '') = 'cargo' OR p_ride.service_type = 'mensajeria')
+      OR EXISTS (
+        SELECT 1 FROM public.vehicles v
+         LEFT JOIN public.delivery_details dd ON dd.ride_id = p_ride.id
+         WHERE v.driver_id = p_driver_id AND v.is_active AND v.accepts_cargo IS TRUE
+           AND (dd.package_category IS NULL OR (
+                 v.accepted_cargo_categories IS NOT NULL
+                 AND array_length(v.accepted_cargo_categories, 1) > 0
+                 AND dd.package_category = ANY(v.accepted_cargo_categories::text[])))
+           AND (dd.estimated_weight_kg IS NULL
+                OR (v.max_cargo_weight_kg IS NOT NULL AND v.max_cargo_weight_kg >= dd.estimated_weight_kg))
+           AND (dd.package_length_cm IS NULL
+                OR (v.max_cargo_length_cm IS NOT NULL AND v.max_cargo_length_cm >= dd.package_length_cm))
+           AND (dd.package_width_cm IS NULL
+                OR (v.max_cargo_width_cm IS NOT NULL AND v.max_cargo_width_cm >= dd.package_width_cm))
+           AND (dd.package_height_cm IS NULL
+                OR (v.max_cargo_height_cm IS NOT NULL AND v.max_cargo_height_cm >= dd.package_height_cm)))
+$function$;
+REVOKE ALL ON FUNCTION public._chosen_vehicle_carries(public.rides, uuid) FROM PUBLIC, anon, authenticated;
+
 -- SECURITY INVOKER: current_user tells a client's own write from a function's.
 CREATE OR REPLACE FUNCTION public.tg_driver_profiles_cargo_only_guard()
  RETURNS trigger LANGUAGE plpgsql
@@ -438,7 +466,7 @@ $p$,
 $p$      AND u.is_test = COALESCE((SELECT cu.is_test FROM users cu WHERE cu.id = auth.uid()), false)  -- 00781
 $p$]);
 
-SELECT pg_temp.m00781_patch('public._reclaim_released_ride(uuid)', ARRAY['046c5e1c2aff7bdded4cf73b244ed575', '9d51a1b2e70d44c87c19f21c3c3591c6'], ARRAY['4b06f3585d15e1a45b8d9c11faa40fd2', 'bf2bf394a68eb36001a4badb39b8b1db'], ARRAY[
+SELECT pg_temp.m00781_patch('public._reclaim_released_ride(uuid)', ARRAY['046c5e1c2aff7bdded4cf73b244ed575', '9d51a1b2e70d44c87c19f21c3c3591c6'], ARRAY['5c4bb71b291c097363c24e24442f9e06', 'a261f51992401f258a29d17a69d8b4dc'], ARRAY[
 $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
   END IF;
@@ -446,8 +474,10 @@ $p$,
 $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
   END IF;
-  -- 00781: he turned on "Solo mensajería" since. A passenger ride keeps searching.
-  IF public._ride_refused_by_mode(v_ride, p_driver_id) THEN
+  -- 00781: he turned on "Solo mensajería" since (a passenger ride keeps searching), or the vehicle
+  -- he works with now does not carry this delivery.
+  IF public._ride_refused_by_mode(v_ride, p_driver_id)
+     OR NOT public._chosen_vehicle_carries(v_ride, p_driver_id) THEN
     RETURN NULL;
   END IF;
 $p$]);
@@ -589,7 +619,7 @@ DECLARE
   v_def text;
 BEGIN
   FOREACH v_fn IN ARRAY ARRAY[
-    'public._ride_refused_by_mode(public.rides,uuid)', 'public.set_my_cargo_only(boolean)',
+    'public._ride_refused_by_mode(public.rides,uuid)', 'public._chosen_vehicle_carries(public.rides,uuid)', 'public.set_my_cargo_only(boolean)',
     'public.tg_driver_profiles_cargo_only_guard()', 'public.tg_ride_offers_clear_withdrawn()',
     'public.tg_ride_offers_withdraw_check()', 'public.tg_rides_driver_mode_check()', 'public.tg_vehicles_delivery_rules()',
     'public.tg_vehicles_sync_cargo_only()', 'public.tg_driver_profiles_vehicle_photo()']::regprocedure[]

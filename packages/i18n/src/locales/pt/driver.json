@@ -1501,6 +1501,7 @@
     "doc_photo": "Foto do veículo",
     "doc_drivers_license": "Carteira de motorista",
     "license_required": "Envie também sua carteira de motorista.",
+    "license_unknown": "Não conseguimos verificar sua carteira de motorista. Confira sua conexão e tente de novo.",
     "doc_registration": "Documento do veículo (circulación)",
     "doc_registration_no_plate": "Documento do veículo ou nota fiscal de compra",
     "doc_operating_license": "Licença operacional (se o seu veículo precisar)",

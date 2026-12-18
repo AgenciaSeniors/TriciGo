@@ -1501,6 +1501,7 @@
     "doc_photo": "Foto del vehículo",
     "doc_drivers_license": "Licencia de conducción",
     "license_required": "Sube también tu licencia de conducción.",
+    "license_unknown": "No pudimos comprobar tu licencia de conducción. Revisa tu conexión y vuelve a intentarlo.",
     "doc_registration": "Circulación",
     "doc_registration_no_plate": "Circulación o factura de compra",
     "doc_operating_license": "Licencia operativa (si tu vehículo la necesita)",

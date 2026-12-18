@@ -246,12 +246,29 @@ BEGIN
   IF v_res NOT LIKE '%driver_license_missing%' THEN
     PERFORM rehearsal.fail('T9 the moto of a driver without a license is not approved', v_res);
   END IF;
+  -- An older verified license does not stand in for the newest, rejected one (Codex, TG4-B03).
+  INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, mime_type, is_verified, verified_at, uploaded_at)
+  VALUES ('e0000000-0000-4000-8000-000000000034', 'b0000000-0000-4000-8000-000000000030', 'drivers_license',
+          'driver-docs/b0000000-0000-4000-8000-000000000030/drivers_license/0.jpg', 'image/jpeg', true, now(), now() - interval '2 days');
+  INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, mime_type, rejection_reason, uploaded_at)
+  VALUES ('e0000000-0000-4000-8000-000000000035', 'b0000000-0000-4000-8000-000000000030', 'drivers_license',
+          'driver-docs/b0000000-0000-4000-8000-000000000030/drivers_license/r.jpg', 'image/jpeg', 'Ilegible', now() - interval '1 day');
+  v_res := rehearsal.review('a0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000031', 'approve');
+  IF v_res NOT LIKE '%driver_license_missing%' THEN
+    PERFORM rehearsal.fail('T9 an older license does not stand in for the newest, rejected one', v_res);
+  END IF;
+  -- A new one, not reviewed yet: still refused.
   INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, mime_type)
   VALUES ('e0000000-0000-4000-8000-000000000033', 'b0000000-0000-4000-8000-000000000030', 'drivers_license',
           'driver-docs/b0000000-0000-4000-8000-000000000030/drivers_license/1.jpg', 'image/jpeg');
   v_res := rehearsal.review('a0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000031', 'approve');
+  IF v_res NOT LIKE '%driver_license_missing%' THEN
+    PERFORM rehearsal.fail('T9 a license not reviewed yet does not do', v_res);
+  END IF;
+  UPDATE public.driver_documents SET is_verified = true, verified_at = now() WHERE id = 'e0000000-0000-4000-8000-000000000033';
+  v_res := rehearsal.review('a0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000031', 'approve');
   IF v_res NOT LIKE '%"success": true%' THEN
-    PERFORM rehearsal.fail('T9 with his license it is approved', v_res);
+    PERFORM rehearsal.fail('T9 with his newest license verified it is approved', v_res);
   END IF;
 END
 $t$;

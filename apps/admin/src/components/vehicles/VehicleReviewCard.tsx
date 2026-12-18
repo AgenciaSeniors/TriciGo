@@ -226,9 +226,9 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   // a bicycle, only with its photo (TG-4, 00782).
   const isBicycle = card.type === 'bicicleta';
   const missingDocs = card.review_status === 'pending' && (!photo || (!isBicycle && !registration));
-  // A motor vehicle needs the driver's license too: a cyclist was approved without one (00782,
-  // driver_license_missing).
-  const missingLicense = card.review_status === 'pending' && !isBicycle && !card.license;
+  // A motor vehicle needs the driver's newest license, verified: a cyclist was approved without one,
+  // and an older license does not stand in for a newer one (00782, driver_license_missing).
+  const missingLicense = card.review_status === 'pending' && !isBicycle && !card.license?.is_verified;
 
   const typeLabel = labelFor(t, VEHICLE_TYPE_LABEL, card.type);
   const plateText = card.has_plate ? card.plate_number : t('vehicle_review.no_plate');

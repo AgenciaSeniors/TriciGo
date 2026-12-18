@@ -132,6 +132,22 @@ describe('web /book, the bicycle', () => {
     await waitFor(() => expect(screenText()).not.toContain(accompany), WAIT_MS);
   });
 
+  it('going back from the bicycle to the moto does not bring "Voy con el envío" back unasked', async () => {
+    bicycleOpenTo('true', false);
+    await renderScreen(BookPage);
+    const accompany = tr('book.delivery_accompany_title', { ns: 'web' });
+    const toggle = () => getButton(new RegExp(accompany));
+    await waitFor(() => toggle(), WAIT_MS);
+    await press(toggle());
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    await typeInto(getField('0.5'), '5');
+    await waitFor(() => expect(isDisabled(vehicleButton('Bicicleta'))).toBe(false), WAIT_MS);
+    await press(vehicleButton('Bicicleta'));
+    await waitFor(() => expect(screenText()).not.toContain(accompany), WAIT_MS);
+    await press(vehicleButton('Moto'));
+    await waitFor(() => expect(toggle().getAttribute('aria-pressed')).toBe('false'), WAIT_MS);
+  });
+
   it('asks the map for nearby bicycles once the bicycle is chosen', async () => {
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
       pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
