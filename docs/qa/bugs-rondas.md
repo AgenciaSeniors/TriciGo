@@ -1348,6 +1348,33 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** Preserve the confirmed result or reconcile it through a read without another submission.
 - **Retest** Run both [follow-up read probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-193--failed-reads-after-a-successful-application) separately. No duplicate award was tested or observed.
 
+### TG-219 · The rider inbox reports no notifications after a failed first read
+
+- **Status** Open. TG-13 item 12, rider 1.8.1 on master `f9456756`, 2026-12-18 at 15:09 UTC. Local HTTP simulation, pending Android and iOS.
+- **Severity** Medium. Returning to the screen after connectivity recovers reloads the list.
+- **Jira** [TG-219](https://edua56621636.atlassian.net/browse/TG-219), related to TG-13.
+- **Observed** Return 503 to initial inbox reads with no stored rows. The rider sees “Sin notificaciones”, just as after a successful empty lookup.
+- **Expected** Show the read failure and offer a retry for the selected filter.
+- **Retest** Run the [first-read probe](../superpowers/plans/2026-12-18-tg13-rider-inbox.md#reproducing-the-three-findings), then compare retry and focus recovery with a successful empty response.
+
+### TG-220 · A fully read inbox loses its caught-up state
+
+- **Status** Open. TG-13 item 12, rider 1.8.1 on master `f9456756`, 2026-12-18 at 15:09 UTC. Local HTTP simulation, pending Android and iOS.
+- **Severity** Low. The “Todas” tab still works.
+- **Jira** [TG-220](https://edua56621636.atlassian.net/browse/TG-220), related to TG-13.
+- **Observed** Show a read notice in “Todas”. Switch to “No leídas” and return zero rows. The screen shows “Sin notificaciones” and omits “Ver todas”.
+- **Expected** Show “Todo al día” and “Ver todas” when the rider has notices but none are unread.
+- **Retest** Run the [empty unread probe](../superpowers/plans/2026-12-18-tg13-rider-inbox.md#reproducing-the-three-findings) and confirm the action restores the read row.
+
+### TG-221 · A late unread response removes notices from the rider's full list
+
+- **Status** Open. TG-13 item 12, rider 1.8.1 on master `f9456756`, 2026-12-18 at 15:09 UTC. Local HTTP simulation, pending Android and iOS.
+- **Severity** Medium. Another refresh restores the complete list.
+- **Jira** [TG-221](https://edua56621636.atlassian.net/browse/TG-221), related to TG-13.
+- **Observed** Hold the “No leídas” response. Switch back to “Todas” and return three rows. Release the older one-row response. The new and already read rows disappear from “Todas”.
+- **Expected** The current filter and its latest response determine the displayed rows.
+- **Retest** Run the [delayed response probe](../superpowers/plans/2026-12-18-tg13-rider-inbox.md#reproducing-the-three-findings) and keep all three rows visible after the late response.
+
 ### TG-198 · An older device list response can hide a newer refresh
 
 - **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Read-only synthetic screen tests, pending Android and iOS.
