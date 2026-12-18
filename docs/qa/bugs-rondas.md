@@ -958,6 +958,24 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
 - **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
 
+## Before round A · Web Profile Help · TG-14, item 10 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-248 | Web | Profile → Help | The question button does not announce whether the answer is open | en arreglo |
+| TG-249 | Web | Profile → Help | Large text pushes the support address outside its card | en arreglo |
+
+Reproduced offline on web 0.0.1 at 16:32 UTC with synthetic session data.
+[Steps, captures and measurements](../superpowers/plans/2026-12-18-tg14-profile-help.md)
+compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
+
+- **Gravedad:** media. **Jira:** [TG-248](https://edua56621636.atlassian.net/browse/TG-248).
+  Open with Enter, close with Space and switch questions. The exposed
+  button state should follow the visible answer. Check with a screen reader.
+- **Gravedad:** menor. **Jira:** [TG-249](https://edua56621636.atlassian.net/browse/TG-249).
+  At 360 × 780 with 32 px root text, the original document reached 488 px
+  wide. Verify that the entire email fits and its link still works on a device.
+
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
