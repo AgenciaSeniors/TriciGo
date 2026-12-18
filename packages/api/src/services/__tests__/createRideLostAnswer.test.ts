@@ -542,3 +542,58 @@ describe('TG-167 recovered booking rate is immutable', () => {
     expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
   });
 });
+
+// Cross-review of PR #1434 (pr1434-tg90-v5), B3: a scheduled ride was never recoverable.
+// getActiveRide skips scheduled rides and the one-active-ride index (00739) lets a rider keep
+// several, so when the INSERT committed but its answer was lost, the next tap on "Confirmar"
+// booked a second ride for the same time.
+describe('a scheduled ride when the answer is lost (TG-90 B3)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const AT = '2027-01-10T15:00:00.000Z';
+  const SCHEDULED = { ...base, ride_mode: 'passenger' as const, scheduled_at: AT };
+
+  let svc: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ rideService: svc } = await import('../ride.service'));
+  });
+
+  const scheduledRides = () => [...server.rides.values()].filter((r) => r.scheduled_at);
+
+  it('the retry of one confirmation finds the committed ride: exactly one ride, same id', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED)).rejects.toThrow();
+    expect(scheduledRides()).toHaveLength(1);
+    const [committed] = scheduledRides();
+
+    server.loseAnswerOf.clear();
+    const retried = await svc.createRide(SCHEDULED);
+
+    expect(scheduledRides()).toHaveLength(1);
+    expect(retried.id).toBe(committed!.id);
+    expect(server.requests.filter((r) => r === 'insert:rides')).toHaveLength(1);
+  });
+
+  it('a lost answer alone is recovered inside the same call', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    const ride = await svc.createRide(SCHEDULED);
+    expect(scheduledRides()).toHaveLength(1);
+    expect(ride.id).toBe(scheduledRides()[0]!.id);
+  });
+
+  it('an intentional booking for another time is a new ride', async () => {
+    const first = await svc.createRide(SCHEDULED);
+    const second = await svc.createRide({ ...SCHEDULED, scheduled_at: '2027-01-10T18:00:00.000Z' });
+    expect(second.id).not.toBe(first.id);
+    expect(scheduledRides()).toHaveLength(2);
+  });
+
+  it('the same time again after the first one was booked and canceled is a new ride', async () => {
+    const first = await svc.createRide(SCHEDULED);
+    server.rides.get(first.id)!.status = 'canceled';
+    const again = await svc.createRide(SCHEDULED);
+    expect(again.id).not.toBe(first.id);
+    expect(scheduledRides()).toHaveLength(2);
+  });
+});

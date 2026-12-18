@@ -1156,8 +1156,19 @@ export const rideService = {
       throw new ForbiddenError('The rider changed while booking');
     }
     const guest = validParams.requester_rides_along === false;
-    const recoveryKey = guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
-      ? user.id + '/' + (guest ? 'guest' : 'standard') : null;
+    // A scheduled ride is always recoverable, under a key that includes its time
+    // (TG-90 B3). The one-active-ride index (00739) lets a rider keep several pending
+    // scheduled rides, and getActiveRide skips them, so a confirmation whose INSERT
+    // committed but whose answer was lost booked a second ride for the same time when
+    // the rider tapped again. The booking id chosen here is reused by that retry, which
+    // finds the committed ride instead of creating another. Booking another time is
+    // another key; the same time after the first one was booked (or canceled) gets a
+    // fresh id, because a booking that finishes clears its key.
+    // A delivery goes through create_ride_with_delivery and is left out, as before.
+    const scheduledKey = !guest && validParams.ride_mode !== 'cargo' && validParams.scheduled_at
+      ? user.id + '/scheduled/' + validParams.scheduled_at : null;
+    const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
+      ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
     const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
     // A retry of the same confirmation resumes the interrupted request with its quote and
