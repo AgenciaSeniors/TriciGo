@@ -57,6 +57,7 @@ describe('parseTextBlocks', () => {
         'Tratar a conductores y pasajeros con respeto y cortesía',
         'Cumplir con todas las leyes y regulaciones locales aplicables',
       ],
+      numbers: [],
     });
   });
 
@@ -90,6 +91,7 @@ describe('parseTextBlocks', () => {
         ordered: true,
         start: 1,
         items: ['Abre la app.', 'Escribe a dónde vas.', 'Elige el vehículo.', 'Confirma el viaje.'],
+        numbers: [1, 2, 3, 4],
       },
     ]);
   });
@@ -97,7 +99,7 @@ describe('parseTextBlocks', () => {
   it('joins numbered steps separated by blank lines into one list', () => {
     const blocks = parseTextBlocks('1. Abre la app.\n\n2. Escribe a dónde vas.\n\n3. Confirma.');
     expect(blocks).toEqual([
-      { type: 'list', ordered: true, start: 1, items: ['Abre la app.', 'Escribe a dónde vas.', 'Confirma.'] },
+      { type: 'list', ordered: true, start: 1, items: ['Abre la app.', 'Escribe a dónde vas.', 'Confirma.'], numbers: [1, 2, 3] },
     ]);
   });
 

@@ -1,6 +1,8 @@
 // Blog index pagination (TG-16, gap 10). Pure helpers, so they are tested
 // without Supabase or Next (src/__tests__/blogPagination.test.tsx).
 
+import { visibleText } from './textBlocks';
+
 /** Posts per index page. */
 export const BLOG_PAGE_SIZE = 12;
 
@@ -15,10 +17,9 @@ export function parseBlogPage(raw: string | string[] | undefined): number | null
   return Number(raw);
 }
 
-/** Lowercase, without accents and without HTML tags, so "como" finds "Cómo" (TG-128, F83). */
+/** Lowercase and without accents, so "como" finds "Cómo" (TG-128, F83). */
 export function normalizeSearchText(text: string): string {
   return text
-    .replace(/<[^>]*>/g, ' ')
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase();
@@ -38,9 +39,15 @@ export function searchBlogPosts<T extends SearchablePost>(posts: T[], query: str
   const words = normalizeSearchText(query).split(/\s+/).filter(Boolean);
   if (!words.length) return posts;
   return posts.filter((p) => {
-    const text = normalizeSearchText(`${p.title_es ?? ''} ${p.excerpt_es ?? ''} ${p.body_es ?? ''}`);
+    // The body as the reader sees it: without tags, hidden content or entities.
+    const text = normalizeSearchText(`${p.title_es ?? ''} ${p.excerpt_es ?? ''} ${visibleText(p.body_es ?? '')}`);
     return words.every((w) => text.includes(w));
   });
+}
+
+/** Whether the index has to read the bodies: only to search them (R3, TG-128 review). */
+export function blogSearchNeedsBody(query: string): boolean {
+  return normalizeSearchText(query).trim() !== '';
 }
 
 /** The posts of the index without their body: it is only read to search. */

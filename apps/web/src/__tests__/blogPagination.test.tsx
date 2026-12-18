@@ -190,6 +190,20 @@ describe('/blog', () => {
     expect(html).toMatch(/<a[^>]*href="\/blog"[^>]*>Ver todas las publicaciones<\/a>/);
   });
 
+  // R3 (TG-128 review round 1): reading 1000 bodies to show 12 titles.
+  it('reads the list without the bodies when there is no search', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    await render({});
+    await render({ q: '   ' });
+    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([false, false]);
+  });
+
+  it('reads the bodies for a search', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    await render({ q: 'moto' });
+    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([true]);
+  });
+
   it('does not hand the post bodies to the page', async () => {
     posts.list.mockResolvedValue(fakePosts(3).map((p) => ({ ...p, body_es: 'cuerpo secreto' })));
     const html = await render({ q: 'secreto' });

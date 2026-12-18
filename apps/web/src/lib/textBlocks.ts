@@ -16,7 +16,18 @@
 export type TextBlock =
   | { type: 'heading'; text: string }
   | { type: 'paragraph'; lines: string[] }
-  | { type: 'list'; ordered: boolean; start: number; items: string[] };
+  | {
+      type: 'list';
+      ordered: boolean;
+      start: number;
+      items: string[];
+      /**
+       * The number written before each item of an ordered list, as the CMS has
+       * it (1, 3, 5 or 1, 1, 2 stay so): a clause the text cites by number keeps
+       * that number on the page. Empty for a list with "- ".
+       */
+      numbers: number[];
+    };
 
 export type InlinePart =
   | { type: 'text'; text: string }
@@ -38,9 +49,87 @@ function isNumberedTitle(text: string): boolean {
   return text.length <= 80 && !/[.:;,?!…)]$/.test(text);
 }
 
-/** HTML with structure, as opposed to plain text that only has <br /> line breaks. */
+/**
+ * The tags lib/sanitize.ts keeps (its ALLOWED_TAGS), without <br>: plain text
+ * uses <br /> for its line breaks. A test keeps the two lists equal. This file
+ * does not import sanitize.ts because the middleware uses it, and DOMPurify
+ * needs a DOM.
+ */
+export const HTML_TAG_NAMES = [
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'p', 'hr',
+  'ul', 'ol', 'li',
+  'a', 'strong', 'em', 'b', 'i', 'u', 'span', 'div',
+  'img', 'figure', 'figcaption',
+  'blockquote', 'pre', 'code',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td',
+  'sub', 'sup', 'small',
+] as const;
+
+const HTML_TAG = new RegExp(`<\\/?(?:${HTML_TAG_NAMES.join('|')})(?=[\\s/>])[^>]*>`, 'i');
+
+/** Named entities a body may use, with what the reader sees. */
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+  iexcl: String.fromCharCode(0xa1), iquest: String.fromCharCode(0xbf), laquo: '«', raquo: '»', ndash: '–', mdash: '—',
+  hellip: '…', copy: '©', reg: '®', trade: '™', euro: '€', deg: '°',
+  middot: '·', bull: '•', ordf: 'ª', ordm: 'º',
+};
+const ACCENTED_ENTITY = /^([a-z])(acute|grave|circ|uml|tilde|cedil|ring)$/i;
+const ACCENT_MARK: Record<string, string> = {
+  acute: '\u0301', grave: '\u0300', circ: '\u0302', uml: '\u0308', tilde: '\u0303', cedil: '\u0327', ring: '\u030a',
+};
+const ENTITY = /&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});/gi;
+
+function entityText(name: string): string | null {
+  if (name[0] === '#') {
+    const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null;
+  }
+  const known = NAMED_ENTITIES[name];
+  if (known !== undefined) return known;
+  const accented = ACCENTED_ENTITY.exec(name);
+  return accented ? (accented[1] + ACCENT_MARK[accented[2].toLowerCase()]).normalize('NFC') : null;
+}
+
+/** Entities as the reader sees them; an entity the browser would not know stays as written. */
+export function decodeEntities(text: string): string {
+  return text.replace(ENTITY, (whole, name: string) => entityText(name) ?? whole);
+}
+
+/**
+ * HTML, as the pages used to show every body (sanitized): one of the tags the
+ * sanitizer keeps, or an entity ("C&oacute;mo", "&amp;"). Plain text with
+ * "<" and ">" ("Edad < 18"), <br /> breaks or a tag the sanitizer never kept
+ * stays plain text, shown as written.
+ */
 export function looksLikeHtml(text: string): boolean {
-  return /<\/?(p|h[1-6]|ul|ol|li|div|strong|em|b|i|a|span|table|blockquote|img|figure)\b[^>]*>/i.test(text);
+  if (HTML_TAG.test(text)) return true;
+  for (const m of text.matchAll(ENTITY)) if (entityText(m[1]) !== null) return true;
+  return false;
+}
+
+const INLINE_TAGS = /<\/?(?:a|strong|em|b|i|u|span|sub|sup|small|code)(?=[\s/>])[^>]*>/gi;
+// Elements whose content the sanitizer drops (DOMPurify's FORBID_CONTENTS).
+const HIDDEN_ELEMENTS =
+  /<(script|style|template|noscript|iframe|svg|math|title|textarea|xmp|noembed|noframes|video|audio|select|head|object|plaintext)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+
+/**
+ * The words the reader sees in a body, to search them (TG-128, F83). HTML
+ * loses its tags (an inline tag joins its word: "Trici<strong>Coin</strong>"
+ * is "TriciCoin"), what the page never shows (scripts, styles, comments) and
+ * its entities. Plain text keeps "<" and ">" as written and loses only what
+ * the page does not show: <br /> and the ** of bold.
+ */
+export function visibleText(text: string): string {
+  if (!looksLikeHtml(text)) return text.replace(/<br\s*\/?>/gi, ' ').replace(/\*\*/g, '');
+  return decodeEntities(
+    text
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+      .replace(HIDDEN_ELEMENTS, ' ')
+      .replace(INLINE_TAGS, '')
+      .replace(/<\/?[a-z][^>]*>/gi, ' '),
+  );
 }
 
 function toLines(text: string): string[] {
@@ -85,8 +174,9 @@ function blockOf(lines: string[]): TextBlock[] {
     if (bullet || numbered) {
       const ordered = !bullet;
       if (para.length || (list && list.ordered !== ordered)) flush();
-      if (!list) list = { type: 'list', ordered, start: ordered ? Number(numbered![1]) : 1, items: [] };
+      if (!list) list = { type: 'list', ordered, start: ordered ? Number(numbered![1]) : 1, items: [], numbers: [] };
       list.items.push(bullet ? bullet[1] : numbered![2]);
+      if (!bullet) list.numbers.push(Number(numbered![1]));
       return;
     }
     if (list) flush();
@@ -118,9 +208,10 @@ export function parseTextBlocks(text: string): TextBlock[] {
         prev?.type === 'list' &&
         block.ordered &&
         prev.ordered &&
-        block.start === prev.start + prev.items.length
+        block.start === prev.numbers[prev.numbers.length - 1] + 1
       ) {
         prev.items.push(...block.items);
+        prev.numbers.push(...block.numbers);
       } else blocks.push(block);
     }
   }

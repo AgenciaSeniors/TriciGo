@@ -67,8 +67,10 @@ export function TextBlocksView({
       );
     }
     if (block.type === 'list') {
+      // Each item carries its own number (B1, TG-128 review): the browser
+      // would count 1, 2, 3 where the CMS says 1, 3, 5.
       const items = block.items.map((item, j) => (
-        <li key={j} style={{ marginBottom: '0.35rem' }}>
+        <li key={j} value={block.ordered ? block.numbers[j] : undefined} style={{ marginBottom: '0.35rem' }}>
           <InlineText text={item} />
         </li>
       ));

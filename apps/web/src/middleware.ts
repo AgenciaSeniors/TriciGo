@@ -1,7 +1,7 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
 import type { BlogPost } from '@tricigo/api';
 import { getPostBySlugServer, getPublishedPostListServer, getPublishedPostsServer } from '@/lib/blog-server';
-import { blogPageSlice, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
+import { blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
 import { BLOG_VIEW_HEADER, encodeBlogView, type BlogIndexView, type BlogPostView } from '@/lib/blogView';
 
 // A blog address with nothing to show answers the whole 404 page (TG-16).
@@ -142,7 +142,7 @@ async function copyEveryPost(): Promise<void> {
 
 /** A page of the index after the first, or null when there is none. Throws when nobody knows. */
 async function findIndexPage(page: number, query: string): Promise<BlogIndexView | null> {
-  const all = await within(LONG_WAIT_MS, getPublishedPostListServer);
+  const all = await within(LONG_WAIT_MS, (signal) => getPublishedPostListServer(signal, blogSearchNeedsBody(query)));
   return blogPageSlice(withoutBody(searchBlogPosts(all, query)), page);
 }
 

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
+import { blogPageHref, blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
@@ -44,7 +44,7 @@ export async function generateMetadata({
 }
 
 async function firstPage(query: string): Promise<BlogIndexView> {
-  const all = await getPublishedPostListServer().catch(() => []);
+  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => []);
   return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
 }
 

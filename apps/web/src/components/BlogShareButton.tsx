@@ -12,6 +12,8 @@ export function BlogShareButton({ url, title }: { url: string; title: string }) 
   const [state, setState] = useState<ShareState>('idle');
 
   async function share() {
+    // A new attempt starts clean: an error of the one before is no longer true.
+    setState('idle');
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({ title, url });
