@@ -996,6 +996,18 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Expected:** wait for saved progress or offer a retry after a failed read. Never skip a required step.
 - **Retest:** use the [two synthetic network probes](../superpowers/plans/2026-12-18-tg12-delivery-recovery.md#tg-172-reproduction), then repeat on a QA phone after a cold start at each step. Device video and camera testing are pending.
 
+## Before round A · Driver penalty history · TG-12, item 13 (2026-12-18)
+
+| ID | Severity | Where | Reproduction | Status |
+|---|---|---|---|---|
+| [TG-255](https://edua56621636.atlassian.net/browse/TG-255) | Medium | Driver profile | After a 503, return with a working connection. The old error hides the latest rows. | Open |
+| [TG-256](https://edua56621636.atlassian.net/browse/TG-256) | Medium | Driver profile | Finish a delayed read after a newer empty result. Old amounts or an error replace the empty list. | Open |
+| [TG-257](https://edua56621636.atlassian.net/browse/TG-257) | Low | Driver profile | Press Retry after a 503. The empty message appears before the next response arrives. | Open |
+
+Driver 1.8.1, 20:23 UTC, baseline `fa0d993e`. Simulated HTTP, focus and foreground in jsdom.
+[Five probes and expected results](../superpowers/plans/2026-12-18-tg12-driver-penalty-reads.md) · [Vitest evidence](../superpowers/plans/2026-12-18-tg12-driver-penalty-reads.png).
+Device checks remain open. No actual penalties or balance changes.
+
 ## Before round A · Driver cancellation · TG-12, item 8 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
