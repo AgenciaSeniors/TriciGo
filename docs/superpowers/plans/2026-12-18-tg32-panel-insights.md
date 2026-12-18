@@ -13,3 +13,26 @@ of that registry. No changes to the application, roles, data or CMS.
    in plans while the inventory is pending.
 4. Check all languages, role-specific screens and the registry in a scratch
    copy, including an omitted-file control. Do not publish any content.
+
+## Validation and inventory handoff
+
+Use the registry from 3464d859 in a disposable copy. Removing the three
+feature IDs from docs/features/pending.json initially reported nine
+missing files. After adding the articles and technical notes the output
+of node scripts/check-docs.mjs --base HEAD was
+
+    228 screens, 87 features, 33 pending, 9 exceptions
+
+The baseline had 36 pending. A separate check matched the headers of
+18 articles to their audience, route list and feature, and detected a
+deliberately omitted Portuguese translation. A local synthetic screen
+probe passed seven cases, covering four panel roles and the price
+comparison filters in three languages. It did not access live data.
+
+Once the registry and this branch are integrated, move the three
+2026-12-18-tg32-panel-*-note.md files from docs/superpowers/plans to
+docs/features using their feature IDs as filenames. For instance,
+the dashboard note becomes docs/features/panel-dashboard.md. Remove
+only panel-dashboard, panel-competitors and panel-metrics from pending.json.
+Repeat the check with the current inventory. Other guides may also
+have arrived. The articles are internal drafts pending editorial review.
