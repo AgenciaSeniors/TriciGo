@@ -79,6 +79,33 @@ describe('legal pages render the CMS text on the server', () => {
     expect(screenText()).not.toContain(PRIVACY.body_es);
   });
 
+  it.each([
+    ['terms', TermsContent, TERMS],
+    ['privacy', PrivacyContent, PRIVACY],
+  ] as const)('%s identifies the document and exposes a status only while waiting', async (slug, Page, content) => {
+    const title = i18n.t(`web:${slug}.title`);
+    const loading = i18n.t('web:blog.loading');
+    const server = document.createElement('div');
+    server.innerHTML = renderToString(<Page initialContent={null} />);
+    expect(server.querySelector('main h1')?.textContent).toBe(title);
+    expect(server.querySelector('[role="status"]')?.textContent).toBe(loading);
+
+    let release!: () => void;
+    cms.getContent.mockReturnValue(new Promise(resolve => {
+      release = () => resolve(content);
+    }));
+    await renderScreen(Page, { initialContent: null });
+    expect(document.querySelector('main h1')?.textContent).toBe(title);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(loading);
+    expect(cms.getContent).toHaveBeenCalledWith(slug);
+
+    release();
+    await waitFor(() => expect(document.querySelector('[role="status"]')).toBeNull());
+    expect(document.querySelectorAll('main h1')).toHaveLength(1);
+    expect(document.querySelector('main h1')?.textContent).toBe(content.title_es);
+    expect(screenText()).toContain(content.body_es.split('\n').at(-1)!);
+  });
+
   it('when the server could not read the CMS, the browser asks for it', async () => {
     cms.getContent.mockResolvedValue({ id: 'x', slug: 'terms', updated_at: '', updated_by: null, ...TERMS });
     const html = renderToString(<TermsContent initialContent={null} />);

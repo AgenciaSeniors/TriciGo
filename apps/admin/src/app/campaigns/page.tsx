@@ -24,6 +24,7 @@ import { formatAdminDate } from '@/lib/formatDate';
 import { PROMOTION_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { useAdminUser } from '@/lib/useAdminUser';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 type Campaign = {
   id: string;
@@ -480,6 +481,8 @@ export default function CampaignsPage() {
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
             {t('campaigns.page_description', { defaultValue: 'Mensajes push y email a segmentos específicos de usuarios. Programa o envía al toque.' })}
           </p>
+          {/* TG-143: segments leave out test accounts (decision E8). */}
+          <TestAccountsNote />
         </div>
         <button
           onClick={() => setShowForm((v) => !v)}
