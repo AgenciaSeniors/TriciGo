@@ -208,6 +208,49 @@ it('does not keep the old conversation after a failed history read, and can retr
   expect(screenText()).not.toContain(label('messages_error'));
 });
 
+it('shows a sent reply when the history failed to load, keeps the error, and touches no other ticket', async () => {
+  await openFirst('operator');
+  backend.onPath('/rest/v1/ticket_messages', () => json({ message: 'Fallo local' }, { status: 503 }));
+  await press(getButton(/Consulta B/));
+  await waitFor(() => expect(screenText()).toContain('Fallo local'));
+  await typeInto(field(), 'Confirmacion enviada B');
+  await press(send());
+  await waitFor(() => expect(screenText()).toContain(label('toast_sent')));
+  await waitFor(() => expect(screenText()).toContain('Confirmacion enviada B'));
+  expect(count('Confirmacion enviada B')).toBe(1);
+  expect(field().value).toBe('');
+  expect(screenText()).toContain(label('messages_error'));
+  expect(screenText()).not.toContain(label('no_messages'));
+  expect(writes()).toEqual([
+    ['POST', '/rest/v1/rpc/ops_reply_ticket', { p_ticket_id: 'B', p_message: 'Confirmacion enviada B' }],
+  ]);
+  expect(heading()).toContain('Consulta B');
+
+  // A never shows B's reply, and a successful retry of B shows it once.
+  backend.onPath('/rest/v1/ticket_messages', req => json([message(params(req).get('ticket_id')!.slice(3))]));
+  await select('A');
+  expect(screenText()).not.toContain('Confirmacion enviada B');
+  await select('B');
+  await waitFor(() => expect(screenText()).toContain('Confirmacion enviada B'));
+  expect(count('Confirmacion enviada B')).toBe(1);
+  expect(screenText()).not.toContain(label('messages_error'));
+});
+
+it('shows a reply confirmed while the history was loading when that read then fails', async () => {
+  await openFirst('operator');
+  const late = deferred();
+  backend.onPath('/rest/v1/ticket_messages', () => late.promise);
+  await press(getButton(/Consulta B/));
+  expect(screenText()).toContain(label('messages_loading'));
+  await typeInto(field(), 'Enviada mientras carga');
+  await press(send());
+  await waitFor(() => expect(screenText()).toContain(label('toast_sent')));
+  await act(async () => late.release(json({ message: 'Fallo local' }, { status: 503 })));
+  await waitFor(() => expect(screenText()).toContain('Fallo local'));
+  expect(count('Enviada mientras carga')).toBe(1);
+  expect(screenText()).toContain(label('messages_error'));
+});
+
 it('shows the loading state, not an empty conversation, while the history loads', async () => {
   panel.role = 'operator';
   const late = deferred();

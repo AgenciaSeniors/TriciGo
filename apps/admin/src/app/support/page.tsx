@@ -20,11 +20,15 @@ import { otherLabel } from '@/lib/labels';
 type Filter = TicketStatus | 'all';
 
 // The conversation shown always belongs to the selected ticket (TG-205): it is reset on every
-// selection, so an unavailable history never looks like an empty one.
+// selection, so an unavailable history never looks like an empty one. An error still shows the
+// replies this page confirmed for that ticket, so a sent reply never disappears.
 type History =
   | { status: 'loading' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: string; sent: TicketMessage[] }
   | { status: 'ready'; messages: TicketMessage[] };
+
+const withMessage = (list: TicketMessage[], msg: TicketMessage) =>
+  list.some((m) => m.id === msg.id) ? list : [...list, msg];
 
 const PRIORITY_CLASS: Record<string, string> = {
   low: 'bg-surface-sunken text-ink-muted',
@@ -54,11 +58,14 @@ export default function SupportPage() {
   const selectionRef = useRef<{ id: string | null; rev: number }>({ id: null, rev: 0 });
   // Only the newest history read may write the conversation.
   const historyReadRef = useRef(0);
+  // Replies the server confirmed while this page is mounted, per ticket id.
+  const confirmedRef = useRef(new Map<string, TicketMessage[]>());
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const draft = selected ? drafts[selected.id] ?? '' : '';
   const sending = selected ? sendingIds.has(selected.id) : false;
-  const messages = history.status === 'ready' ? history.messages : null;
+  const messages = history.status === 'ready' ? history.messages
+    : history.status === 'error' ? history.sent : null;
 
   const TABS: StatusTab<Filter>[] = useMemo(() => [
     { id: 'all', label: t('support.filter_all', { defaultValue: 'Todos' }) },
@@ -118,11 +125,13 @@ export default function SupportPage() {
     const read = ++historyReadRef.current;
     setHistory({ status: 'loading' });
     const current = () => read === historyReadRef.current && selectionRef.current.id === ticketId;
+    // Read the confirmed replies when the answer arrives: a reply confirmed meanwhile is included.
+    const confirmed = () => confirmedRef.current.get(ticketId) ?? [];
     try {
       const msgs = await supportService.getMessages(ticketId);
-      if (current()) setHistory({ status: 'ready', messages: msgs });
+      if (current()) setHistory({ status: 'ready', messages: confirmed().reduce(withMessage, msgs) });
     } catch (err) {
-      if (current()) setHistory({ status: 'error', message: getErrorMessage(err) });
+      if (current()) setHistory({ status: 'error', message: getErrorMessage(err), sent: confirmed() });
     }
   }, []);
 
@@ -184,11 +193,15 @@ export default function SupportPage() {
         return next;
       });
       setTicketStatus(ticketId, status);
+      confirmedRef.current.set(ticketId, withMessage(confirmedRef.current.get(ticketId) ?? [], msg));
       if (selectionRef.current.id === ticketId) {
         if (selectionRef.current.rev === rev) {
-          setHistory((prev) => (prev.status === 'ready' && !prev.messages.some((m) => m.id === msg.id)
-            ? { status: 'ready', messages: [...prev.messages, msg] }
-            : prev));
+          // A read still loading picks the reply up from confirmedRef when it finishes.
+          setHistory((prev) => {
+            if (prev.status === 'ready') return { status: 'ready', messages: withMessage(prev.messages, msg) };
+            if (prev.status === 'error') return { ...prev, sent: withMessage(prev.sent, msg) };
+            return prev;
+          });
         } else {
           // The same ticket was reopened while sending: read it again instead of appending.
           void loadHistory(ticketId);
@@ -447,7 +460,7 @@ export default function SupportPage() {
                       </div>
                     </div>
                   ))}
-                  {messages?.length === 0 && (
+                  {history.status === 'ready' && history.messages.length === 0 && (
                     <p className="py-6 text-center text-[12.5px] italic text-ink-subtle">
                       {t('support.no_messages', { defaultValue: 'Sin mensajes todavía.' })}
                     </p>
