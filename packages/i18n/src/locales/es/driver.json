@@ -191,6 +191,8 @@
     "delivery_photo_desc": "Toma una foto del paquete entregado como comprobante",
     "delivery_photo_saved": "Foto de entrega guardada",
     "delivery_photo_title": "Foto de entrega",
+    "delivery_proof_loading": "Revisando las pruebas del envío ya guardadas…",
+    "delivery_proof_failed": "No pudimos revisar las pruebas del envío ya guardadas. Comprueba tu conexión y vuelve a intentarlo.",
     "delivery_photo_upload_failed": "Error al subir la foto. Intenta de nuevo.",
     "delivery_photo_step_changed": "El viaje cambió de paso y esta foto ya no hace falta.",
     "delivery_photo_not_yours": "Este viaje ya no está asignado a ti.",

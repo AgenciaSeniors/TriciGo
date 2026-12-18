@@ -191,6 +191,8 @@
     "delivery_photo_desc": "Take a photo of the delivered package as proof",
     "delivery_photo_saved": "Delivery photo saved",
     "delivery_photo_title": "Delivery photo",
+    "delivery_proof_loading": "Checking the delivery proof already saved…",
+    "delivery_proof_failed": "We couldn't check the delivery proof already saved. Check your connection and try again.",
     "delivery_photo_upload_failed": "Couldn't upload the photo. Try again.",
     "delivery_photo_step_changed": "The trip moved to another step and this photo is no longer needed.",
     "delivery_photo_not_yours": "This trip is no longer assigned to you.",
