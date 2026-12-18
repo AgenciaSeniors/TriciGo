@@ -23,7 +23,7 @@ const KEYS = [
   'receipts.col_tc',
 ] as const;
 
-async function instance(lng: string, admin: unknown) {
+async function instance(lng: string, admin: typeof es) {
   const i18n = i18next.createInstance();
   await i18n.init({ lng, resources: { [lng]: { admin } }, ns: ['admin'], defaultNS: 'admin', fallbackLng: false });
   return i18n;
