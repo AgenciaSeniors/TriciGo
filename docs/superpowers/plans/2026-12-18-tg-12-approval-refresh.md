@@ -32,7 +32,7 @@ the driver back into registration. Do not edit application code in this QA pass.
 
 ## Files and risks for implementation
 
-1. Review the RED cases below first. Add them to the driver screen suite.
+1. Reproduce the four failures below first. Add them to the driver screen suite.
 2. In `apps/driver/app/onboarding/pending.tsx`, pair a focused lifetime with
    AppState and the existing poll. Model the callbacks on `useRefreshOnFocus`;
    that helper alone also fires on foreground when a route is blurred. Remove
@@ -53,12 +53,84 @@ the driver back into registration. Do not edit application code in this QA pass.
 ## Verification commands for the reviewer
 
 ```sh
-pnpm --filter @tricigo/driver test onboardingForm
+pnpm --filter @tricigo/driver test onboardingForm pendingApproval
 pnpm --filter @tricigo/driver check-types
 printf '%s\n' apps/driver/app/onboarding/pending.tsx | node scripts/review-areas.mjs --stdin
 ```
 
+## Reproduction before implementation
+
+With the waiting screen from `97b084b7`, four baseline cases pass. Approval
+arrives by the next 15-second poll after a refocus or app return, a failed read
+can recover, and unmount stops future polls.
+
+Four stronger requirements fail. Both immediate returns still show
+`under_review`. A stale unsent response arriving after the approved screen
+unmounts requests `/onboarding/personal-info` after `/(tabs)`. An approval
+that arrives after unmount still requests `/(tabs)`. The spy records navigation
+requests. A phone test must determine which screen stays visible.
+
+Run the following in a disposable checkout from the repository root. This
+copies the four passing tests and appends the four regression cases to a
+temporary screen test. Before the fix expect **4 failed, 4 passed**. When
+implementing the change, move these cases into the suite and expect all eight
+to pass. Keep the delayed-response scenario independent of polling policy if
+the implementation serializes polls, by triggering the newer read on refocus.
+
+```sh
+(
+  set -eu
+  plan=docs/superpowers/plans/2026-12-18-tg-12-approval-refresh.md
+  tests=apps/driver/src/screens/__tests__
+  probe=$(mktemp "$tests/pendingApprovalProbeXXXXXX.screen.test.tsx")
+  trap 'rm -f "$probe"' EXIT
+  cat "$tests/pendingApproval.screen.test.tsx" > "$probe"
+  sed -n '/^```tsx$/,/^```$/p' "$plan" | sed '1d;$d' >> "$probe"
+  pnpm --filter @tricigo/driver test "$(basename "$probe")"
+)
+```
+
+```tsx
+
+it.each(['focus', 'foreground'] as const)('enters immediately on %s', async (via) => {
+  await returnAfterApproval(via);
+  expectApproved();
+});
+
+it('ignores a late unsent row after a newer approval', async () => {
+  let finish!: () => void;
+  backend.onPath(profiles, (req) => new Promise<Response>((resolve) => {
+    finish = () => resolve(restRowsResponse(req, [{ ...waiting, status: 'pending_verification' }]));
+  }));
+  const screen = await renderScreen(PendingScreen);
+  await flush();
+  backend.onPath(profiles, (req) => restRowsResponse(req, [approved]));
+  await advance(15_000);
+  expectApproved();
+  await screen.unmount();
+  finish();
+  await flush();
+  expectApproved();
+});
+
+it('ignores an approval already in flight at unmount', async () => {
+  let finish!: () => void;
+  backend.onPath(profiles, (req) => new Promise<Response>((resolve) => {
+    finish = () => resolve(restRowsResponse(req, [approved]));
+  }));
+  const screen = await renderScreen(PendingScreen);
+  await flush();
+  await screen.unmount();
+  finish();
+  await flush();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(useDriverStore.getState().profile).toMatchObject(waiting);
+});
+```
+
 ## Plan review
 
-Pending independent review before app changes. The screen's existing service
-calls select access, money and dispatch. The QA pass changes tests and docs only.
+Work ID `tg12-approval-plan` is pending independent review. The personal
+cross-review runner was unavailable during the QA pass, so no verdict was
+issued. The screen's existing service calls select access, money and dispatch.
+This approval investigation changes tests and documentation only.
