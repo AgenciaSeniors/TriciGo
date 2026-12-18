@@ -994,6 +994,21 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Repeat locally** with the [two probes and nine controls](../superpowers/plans/2026-12-18-tg12-offer-expiry.md#tg-185-reproduction). Coordinate the action check with TG-113.
 - **Device check pending.** Record a QA offer that expires between two countdown updates and compare the last displayed second and tap response with the server deadline.
 
+## Before round A · Web driver landing · TG-14, item 1 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-265 | Web | /conductores | Large text pushes onboarding steps and invitation codes outside their cards | en arreglo |
+
+- **Gravedad:** menor. **Jira:** [TG-265](https://edua56621636.atlassian.net/browse/TG-265).
+- **Observed at 20:24 UTC** on web 0.0.1, Linux Chromium, base `fa0d993e`.
+  At 360 px wide with a 32 px root font, the page reached 376 px or 474 px
+  with a maximum-length synthetic invitation.
+- **Expected** all text fits the viewport and stays inside its card. Compare
+  [steps and invitation captures](../superpowers/plans/2026-12-18-tg14-driver-landing-size.md)
+  with the local patch on `codex/tg-14-driver-landing-size`. Repeat in the
+  full site layout and on mobile devices before closing.
+
 ## Before round A · Driver deliveries · TG-12, item 7 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
