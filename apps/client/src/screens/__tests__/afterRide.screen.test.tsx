@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { setThemeMode } from '@/stores/theme.store';
 import DriverProfilePage from '../../../app/driver-profile/[userId]';
+import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
 import RideDetailScreen from '../../../app/ride/[id]';
 import DisputeFormScreen from '../../../app/ride/dispute/[rideId]';
 import LostItemReportScreen from '../../../app/ride/lost-item/[rideId]';
@@ -353,5 +354,16 @@ describe('after a ride, with formal reports disabled', { timeout: 30_000 }, () =
       await act(async () => { await i18n.changeLanguage(lng); });
       expect(screenText()).toContain(expected);
     }
+  });
+});
+
+describe('driver profile: the shared header (TG-104)', { timeout: 30_000 }, () => {
+  it('has the 44 pt back circle with the title on the same line', async () => {
+    await openProfile();
+    const h = readSharedHeader(riderText('common.back'));
+    expect(h.circle).toEqual([44, 44]);
+    expect(h.lineMinHeight).toBe(44);
+    expect(h.title).toBe(riderText('ride.driver_profile_title'));
+    expect(h.titleFont).toContain('BricolageGrotesque_700Bold');
   });
 });
