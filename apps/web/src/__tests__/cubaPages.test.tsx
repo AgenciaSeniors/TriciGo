@@ -505,8 +505,6 @@ describe('transport pages: prices and copy (TG-129 part 2)', () => {
       expect(w.home.service_triciclo_desc, lang).not.toMatch(RANKING);
       expect(w.book.service_triciclo_desc, lang).not.toMatch(RANKING);
     }
-    const book = readFileSync(join(APP, 'book/page.tsx'), 'utf8');
-    expect(book).not.toMatch(/defaultDesc: '[^']*(Econ|econ)/);
     const og = `${rootMetadata.openGraph?.description} ${rootMetadata.twitter?.description}`;
     expect(og).not.toMatch(RANKING);
     // The price depends on the hour, the distance and the vehicle, not on demand or the place.

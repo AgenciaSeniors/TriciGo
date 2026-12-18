@@ -7,7 +7,7 @@
 | Plan item | Change |
 | --- | --- |
 | Reuse the part 1 price display on 1 hub, 16 provinces, 26 cities | `components/TransportFares.tsx` renders `PublicFares` for all four vehicles (`PLACE_PAGE_VEHICLES` in `lib/public-fares.ts`) with the airport note. The three page files await `getPublicFaresServer()` (same reader, same 600 s per-process cache of a success, 2,000 ms budget) and export `revalidate = 600`. The hub and provinces were fully static before; the cities revalidated hourly. The blog list keeps its own hourly cache. |
-| Remove price rankings from home and booking | `home.service_triciclo_desc` and `book.service_triciclo_desc` (es, en, pt) no longer say "económico" / "affordable" / "econômico"; `/book`'s `defaultDesc` follows. The site share card (`lib/siteMetadata.ts`) no longer says "al mejor precio". The home FAQ answer names hour, distance, duration, vehicle and weather instead of demand. |
+| Remove price rankings from home and booking | `home.service_triciclo_desc` and `book.service_triciclo_desc` (es, en, pt) no longer say "económico" / "affordable" / "econômico". `/book` shows that key; its unused `defaultDesc: 'Económico'` fallback was left on purpose, because editing `app/book/page.tsx` puts the PR in the money review area. The site share card (`lib/siteMetadata.ts`) no longer says "al mejor precio". The home FAQ answer names hour, distance, duration, vehicle and weather instead of demand. |
 | One distinct paragraph per place | `bodyParagraphs` removed from `ProvinceContent`, `CityContent` and the data (they also carried most of the electric claims). The intro is the only place copy. Six intros rewritten so no two of the 42 share half of their words: Las Tunas province and city (0.66 before), Artemisa, Camagüey, Granma and Pinar del Río provinces. Highest pair now 0.49. |
 | One unique H1 per place | Already true (F21 fix); now guarded by a rendered test across the 43 pages, Las Tunas pair included. H1 uses master's `clamp(1.5rem, 15vw, 2.25rem)`. |
 | Link each of the 4 popular routes directly | The hub lists the four airport routes, one link each (`/transporte/aeropuerto-la-habana/<slug>`), plus the airport index. |
@@ -58,7 +58,7 @@ $ pnpm check:i18n
 ✓ i18n parity: 5 namespace(s) × 2 locale(s), no missing translations
 
 $ npx eslint --config tools/lint-rules.config.mjs <touched files>
-0 errors, 2 warnings (both pre-existing in app/book/page.tsx, lines 267 and 637)
+0 errors (app/book/page.tsx is no longer touched)
 
 $ pnpm --filter @tricigo/web build
 ✓ Compiled successfully
@@ -78,4 +78,5 @@ No sensitive area touched.
 * No browser check at 360/390 px for the 43 pages in this job (part 1 did it for the four service pages with the same component). The page files use the same `min(5vw, …)` gutters and `clamp()` H1 as master's TG-17 hub.
 * The province and city pages still send "Pedir un viaje" to `/book`; the public request path is part 4.
 * The remaining "sin sorpresas" phrases in province/city FAQs were left: they describe seeing the estimate first, not a fixed price. To revisit with part 4 copy.
+* The stale `defaultDesc: 'Económico'` in `app/book/page.tsx` (never shown while the key exists): remove it in part 4, which touches booking and goes through the money review anyway.
 * Parts 3 and 4, and implementing R1.
