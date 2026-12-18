@@ -394,6 +394,19 @@ describe('assisting a ride', () => {
     expect(screenText()).toContain('Chofer Real es un conductor real');
   });
 
+  it('marks a driver on "Solo mensajería" and does not let support send them a passenger ride (TG-4)', async () => {
+    serve([candidate('d-1', 'Con Viajes'), candidate('d-2', 'Solo Paquetes')]);
+    backend.onPath('/rest/v1/driver_profiles', (req) =>
+      json(['d-1', 'd-2'].map((id) => (req.path.includes('cargo_only') ? { id, cargo_only: id === 'd-2' } : { id, users: { is_test: false } }))),
+    );
+    await renderScreen(withToasts(RideAssistPage));
+    await waitFor(() => expect(row('Solo Paquetes')?.textContent).toContain('Solo mensajería'));
+    expect(isDisabled(inRow('Solo Paquetes', 'Enviar oferta'))).toBe(true);
+    expect(isDisabled(inRow('Solo Paquetes', 'Asignar directo'))).toBe(true);
+    expect(row('Con Viajes').textContent).not.toContain('Solo mensajería');
+    expect(isDisabled(inRow('Con Viajes', 'Enviar oferta'))).toBe(false);
+  });
+
   it('takes a driver it could not check for a real one', async () => {
     isTest = true;
     serve([candidate('d-1', 'Sin Dato')], ['d-1']);
