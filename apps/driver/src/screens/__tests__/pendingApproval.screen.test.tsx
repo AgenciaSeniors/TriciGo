@@ -1,0 +1,98 @@
+// TG-12, case 1. Exercise the screen that owns navigation out of onboarding.
+// The router spy records the replacement but does not unmount the screen.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
+import { router } from 'expo-router';
+import { advance, flush, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import type { DriverProfile, User } from '@tricigo/types';
+import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { useOnboardingStore } from '@/stores/onboarding.store';
+import PendingScreen from '../../../app/onboarding/pending';
+
+const user = { id: '11111111-1111-4111-8111-111111111111', role: 'driver' } as User;
+const waiting = {
+  id: '22222222-2222-4222-8222-222222222222', user_id: user.id, status: 'under_review',
+} as DriverProfile;
+const approved = { ...waiting, status: 'approved' } as const;
+const profiles = '/rest/v1/driver_profiles';
+let backend: FakeSupabase;
+const listeners = new Set<(state: AppStateStatus) => void>();
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AppState, 'addEventListener').mockImplementation((event, fn) => {
+    if (event === 'change') listeners.add(fn);
+    return { remove: () => { listeners.delete(fn); } };
+  });
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', () => json([]));
+  backend.onPath(profiles, (req) => restRowsResponse(req, [waiting]));
+  await backend.signIn(user);
+  useAuthStore.getState().setUser(user);
+  useDriverStore.getState().setProfile(waiting);
+  useOnboardingStore.getState().reset();
+});
+
+afterEach(() => {
+  listeners.clear();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+async function returnAfterApproval(via: 'focus' | 'foreground') {
+  await renderScreen(PendingScreen);
+  await flush();
+  expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+  expect(router.replace).not.toHaveBeenCalled();
+  if (via === 'foreground') {
+    await act(async () => {
+      for (const listener of listeners) listener('background');
+    });
+  }
+  backend.onPath(profiles, (req) => restRowsResponse(req, [approved]));
+  await act(async () => {
+    if (via === 'focus') refocusScreens();
+    else for (const listener of listeners) listener('active');
+  });
+  await flush();
+}
+
+function expectApproved() {
+  expect(useDriverStore.getState().profile).toMatchObject(approved);
+  expect(vi.mocked(router.replace).mock.calls).toEqual([['/(tabs)']]);
+}
+
+describe('pending approval (TG-12)', () => {
+  it.each(['focus', 'foreground'] as const)('enters the tabs by the next poll after %s', async (via) => {
+    await returnAfterApproval(via);
+    await advance(15_000);
+    expectApproved();
+  });
+
+  it('keeps the application on a transient error and recovers on the next poll', async () => {
+    backend.onPath(profiles, () => json({ message: 'timeout' }, { status: 408 }));
+    await renderScreen(PendingScreen);
+    await flush();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+
+    backend.onPath(profiles, (req) => restRowsResponse(req, [approved]));
+    await advance(15_000);
+    expectApproved();
+  });
+
+  it('stops polling when the waiting screen is gone', async () => {
+    const screen = await renderScreen(PendingScreen);
+    await flush();
+    await screen.unmount();
+    backend.onPath(profiles, (req) => restRowsResponse(req, [approved]));
+    await advance(30_000);
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(useDriverStore.getState().profile).toMatchObject(waiting);
+  });
+});

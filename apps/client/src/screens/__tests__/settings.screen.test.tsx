@@ -11,10 +11,11 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert, AppState, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
-import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
@@ -121,6 +122,56 @@ function getRadio(label: string): HTMLElement {
   if (hits.length !== 1) throw new Error(`Expected one option named ${label}, found ${hits.length}`);
   return hits[0]!;
 }
+
+describe('rider settings: default payment (TG-43, R8-06)', () => {
+  const profile = { id: '33333333-3333-4333-8333-333333333333', default_payment_method: 'mixed' };
+  const path = '/rest/v1/customer_profiles';
+  const row = () => getButton(tr('profile.payment_method'));
+  const saves = () => backend.requests.filter(r => r.path.startsWith(path) && r.method === 'PATCH');
+
+  async function openPicker(fail = false) {
+    backend.onPath(path, req => {
+      if (req.method === 'GET') return restRowsResponse(req, [profile]);
+      if (fail) return json({ message: 'save failed' }, { status: 400 });
+      return restRowsResponse(req, [{ ...profile, default_payment_method: 'tricicoin' }]);
+    });
+    await renderScreen(SettingsScreen);
+    await waitFor(() => expect(row().textContent).toContain(tr('profile.payment_mixed')));
+    await press(row());
+  }
+
+  it('opens all three options without saving and ignores the current choice', async () => {
+    await openPicker();
+    expect(saves()).toHaveLength(0);
+    const methods = document.querySelectorAll('[role="radiogroup"] [role="radio"]');
+    expect(Array.from(methods, method => method.getAttribute('aria-label'))).toEqual([
+      tr('profile.payment_cash'), tr('profile.payment_tricicoin'), tr('profile.payment_mixed'),
+    ]);
+    const current = getRadio(tr('profile.payment_mixed'));
+    await press(current);
+    expect(saves()).toHaveLength(0);
+    expect(row().textContent).toContain(tr('profile.payment_mixed'));
+  });
+
+  it('saves the chosen method once on the loaded customer profile', async () => {
+    await openPicker();
+    await press(getRadio(tr('profile.payment_tricicoin')));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]!.path).toContain('id=eq.' + profile.id);
+    expect(saves()[0]!.body).toEqual({ default_payment_method: 'tricicoin' });
+    expect(row().textContent).toContain(tr('profile.payment_tricicoin'));
+  });
+
+  it('shows the previous method and a warning when the write fails', async () => {
+    await openPicker(true);
+    await press(getRadio(tr('profile.payment_cash')));
+    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', text1: tr('errors.preferences_save_failed') }),
+    ));
+    expect(saves()).toHaveLength(1);
+    expect(row().textContent).toContain(tr('profile.payment_mixed'));
+  });
+});
 
 describe('rider profile: appearance', () => {
   it('offers Automático, Claro and Oscuro', async () => {
@@ -316,5 +367,83 @@ describe('rider settings: notifications blocked by the phone', () => {
 
     expect(isOn()).toBe(true);
     expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
+  });
+});
+
+describe('rider notification categories', () => {
+  const read = '/rest/v1/rpc/ensure_notification_preferences';
+  const update = '/rest/v1/notification_preferences';
+  const categories = [
+    ['rides', 'ride_updates'],
+    ['chat', 'chat_messages'],
+    ['wallet', 'payment_updates'],
+    ['promos', 'promotions'],
+  ] as const;
+  const allOn = { ride_updates: true, chat_messages: true, payment_updates: true, promotions: true };
+  const control = (name: string) => getSwitch(tr(`profile.notif_${name}`));
+  const stored = (name: string) => AsyncStorage.getItem(`@tricigo/notif_${name}`);
+  const writes = () => backend.requests.filter(r => r.method === 'PATCH');
+
+  it.each(categories)('turning off %s only changes %s for the current rider', async (name, column) => {
+    backend.onPath(read, () => json(allOn));
+    backend.onPath(update, () => json({ ...allOn, [column]: false }));
+    await renderScreen(SettingsScreen);
+    await toggle(control(name));
+
+    expect(writes()).toHaveLength(1);
+    const request = writes()[0]!;
+    const url = new URL(request.path, 'https://example.invalid');
+    expect(url.pathname).toBe(update);
+    expect(url.searchParams.get('user_id')).toBe(`eq.${useAuthStore.getState().user!.id}`);
+    expect(request.body).toEqual({ [column]: false, updated_at: expect.any(String) });
+    for (const [key] of categories) {
+      expect(control(key).checked).toBe(key !== name);
+      expect(await stored(key)).toBe(String(key !== name));
+    }
+  });
+
+  function holdRead() {
+    let finish!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { finish = resolve; });
+    backend.onPath(read, () => response);
+    return async () => {
+      await act(async () => finish(json(allOn)));
+      await flush();
+    };
+  }
+
+  it('shows the stored value until the account preferences arrive', async () => {
+    await AsyncStorage.setItem('@tricigo/notif_chat', 'false');
+    const finish = holdRead();
+    await renderScreen(SettingsScreen);
+    expect(control('chat').checked).toBe(false);
+    await finish();
+    expect(control('chat').checked).toBe(true);
+    expect(await stored('chat')).toBe('true');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('ignores an earlier account read when the rider has already changed the switch', async () => {
+    const finish = holdRead();
+    backend.onPath(update, () => json({ ...allOn, promotions: false }));
+    await renderScreen(SettingsScreen);
+    await toggle(control('promos'));
+    await finish();
+    expect(control('promos').checked).toBe(false);
+    expect(await stored('promos')).toBe('false');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('restores a declined category and its device key after a rejected opt-in', async () => {
+    backend.onPath(read, () => json({ ...allOn, promotions: false }));
+    backend.onPath(update, () => json({ message: 'Unavailable' }, { status: 503 }));
+    await renderScreen(SettingsScreen);
+    expect(control('promos').checked).toBe(false);
+    await toggle(control('promos'));
+    expect(writes()[0]?.body).toMatchObject({ promotions: true });
+    expect(control('promos').checked).toBe(false);
+    expect(await stored('promos')).toBe('false');
+    expect(control('wallet').checked).toBe(true);
+    expect(await stored('wallet')).toBe('true');
   });
 });

@@ -104,6 +104,7 @@ const IGNORED_FILES: IgnoredFile[] = [
     'src/app/uber-cuba/page.tsx',
     'src/app/blog/page.tsx',
     'src/app/blog/[slug]/page.tsx',
+    'src/components/BlogShareButton.tsx',
     'src/app/transporte/page.tsx',
     'src/app/transporte/[provincia]/page.tsx',
     'src/app/transporte/[provincia]/[ciudad]/page.tsx',

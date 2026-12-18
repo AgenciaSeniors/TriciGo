@@ -484,14 +484,26 @@ body {
 }
 
 /* Responsive nav utilities */
+/* With enlarged text the links can need more than one row: they wrap instead
+   of pushing the page sideways (TG-212). */
 .nav-desktop {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 0.5rem;
+  min-width: 0;
 }
 
+/* margin-left: auto keeps the controls on the right when they wrap below the
+   logo, and they wrap among themselves when one row is not enough (TG-212). */
 .nav-mobile-toggle {
   display: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.5rem;
+  margin-left: auto;
+  min-width: 0;
 }
 
 /* The header is sticky, so scrolling the page never brought the end of a long
@@ -506,15 +518,23 @@ body {
   overscroll-behavior: contain;
 }
 
+/* A size container: the breakpoints below in rem follow the text size
+   (TG-212). In a media query a rem is the browser's initial 16 px. */
 .header-glass {
   display: flex;
   flex-direction: column;
   max-height: 100vh;
   max-height: 100dvh;
+  container-type: inline-size;
+  container-name: site-header;
 }
 
+/* The logo and the controls share a row while they fit; with enlarged text
+   the controls go to the next row instead of off the screen (TG-212). */
 .header-bar {
   flex-shrink: 0;
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
   width: 100%;
 }
 
@@ -542,6 +562,36 @@ body {
    inside the bar's padding (measured in Chrome), plus up to 17 px for a classic
    scrollbar. Until then the phone menu stays (review of #1406, R2). */
 @media (max-width: 900px) {
+  .header-signed-in .nav-desktop {
+    display: none !important;
+  }
+  .header-signed-in .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .header-signed-in .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
+/* The same switch, by the text size (TG-212). Signed out, the logo and the
+   desktop links needed up to 38.1rem (Spanish at 16 px; less per rem with
+   larger text, since the logo and the theme button do not grow): at 200% text
+   the bar took 1009 px from 769 px up. Signed in, 850 px at 16 px (see above)
+   is 53.1rem. At 16 px both thresholds are below the media queries above, so
+   the default text size keeps today's layout. */
+@container site-header (width < 39rem) {
+  .nav-desktop {
+    display: none !important;
+  }
+  .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
+@container site-header (width < 54rem) {
   .header-signed-in .nav-desktop {
     display: none !important;
   }
@@ -2147,10 +2197,13 @@ a.bento-tile:hover {
 }
 
 /* ── Footer enhanced ── */
+/* A size container, for the rem breakpoint of the grid below (TG-213). */
 .footer-enhanced {
   border-top: 1px solid var(--border-light);
   background: var(--bg-light);
   padding: var(--space-3xl) var(--space-lg) var(--space-xl);
+  container-type: inline-size;
+  container-name: site-footer;
 }
 
 .footer-grid {
@@ -2161,6 +2214,17 @@ a.bento-tile:hover {
      dropped alone to a second row (TG-49; src/__tests__/footerGrid.test.tsx). */
   grid-template-columns: 2fr 1fr 1fr 1fr;
   gap: var(--space-3xl);
+}
+
+/* With enlarged text the four columns need up to 36rem (Spanish and
+   Portuguese at 40 px); at 200% text they took 889 px at 769 px and the Legal
+   links went off the screen. Below that, two by two: the blocks keep their
+   order and Legal shares its row with Servicios (TG-213). At 16 px the
+   threshold is 592 px, below the phone rule, so nothing changes there. */
+@container site-footer (width < 37rem) {
+  .footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* Tablets and small laptops: a smaller gap, so the four columns fit. */
