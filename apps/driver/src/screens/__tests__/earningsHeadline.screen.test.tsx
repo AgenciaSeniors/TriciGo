@@ -17,6 +17,7 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { formatCUP } from '@tricigo/utils';
+import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 
@@ -79,5 +80,8 @@ describe('the Earnings headline (TG-109)', () => {
     // 1,950 − 293 + 100 tip + 553 cover.
     await waitFor(() => expect(screenText()).toContain(formatCUP(1950 - 293 + 100 + 553)));
     expect(screenText()).not.toContain(formatCUP(1950 - 293));
+    // Master's breakdown under the headline (TG-111) adds up to it: the cover has its own line.
+    expect(screenText()).toContain(tr('earnings.breakdown_discount_cover', { ns: 'driver' }));
+    expect(screenText()).toContain(`+${formatCUP(553)}`);
   }, 30000);
 });

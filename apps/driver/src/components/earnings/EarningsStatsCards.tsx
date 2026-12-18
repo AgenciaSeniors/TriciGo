@@ -20,6 +20,8 @@ export interface PeriodStats {
   totalEarnings: number;
   totalCommission: number;
   totalTips: number;
+  /** What the server paid for the riders' discounts, read from the ledger (TG-109). */
+  totalDiscountCovers: number;
   netEarnings: number;
   completedCount: number;
   avgPerTrip: number;

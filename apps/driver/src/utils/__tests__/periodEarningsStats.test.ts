@@ -3,7 +3,7 @@ import type { Ride } from '@tricigo/types';
 import { periodEarningsStats } from '../periodEarningsStats';
 import { tripNetEarnings } from '../tripNetEarnings';
 
-type Trip = Ride & { commission_amount?: number | null };
+type Trip = Ride & { commission_amount?: number | null; discount_cover_cup?: number | null };
 
 /** Only the fields the stats read; the rest of a Ride does not matter here. */
 function trip(fields: Partial<Trip>): Trip {
@@ -47,11 +47,25 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
     });
   });
 
+  it('adds the discount cover the server paid to the net, as tripNetEarnings does, and reports it (TG-109)', () => {
+    const withCover = [
+      trip({ final_fare_cup: 1950, commission_amount: 293, tip_amount: 100, discount_cover_cup: 553 }),
+      trip({ final_fare_cup: 1000, tip_amount: 0 }),
+    ];
+    const stats = periodEarningsStats(withCover, 0.15);
+    expect(stats.netEarnings).toBe((1950 - 293 + 100 + 553) + (1000 - 150));
+    expect(stats.netEarnings).toBe(withCover.reduce((sum, t) => sum + tripNetEarnings(t, 0.15), 0));
+    expect(stats.totalDiscountCovers).toBe(553);
+    // The breakdown's lines add up to the headline.
+    expect(stats.totalEarnings - stats.totalCommission + stats.totalTips + stats.totalDiscountCovers).toBe(stats.netEarnings);
+  });
+
   it('is all zeros with no trips', () => {
     expect(periodEarningsStats([], 0.15)).toEqual({
       totalEarnings: 0,
       totalCommission: 0,
       totalTips: 0,
+      totalDiscountCovers: 0,
       netEarnings: 0,
       completedCount: 0,
       avgPerTrip: 0,

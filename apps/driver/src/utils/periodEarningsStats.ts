@@ -4,19 +4,22 @@ import type { PeriodStats } from '@/components/earnings/EarningsStatsCards';
 /**
  * The driver earnings breakdown and trip metrics for the selected period.
  *
- * `netEarnings` is fare − commission + tip, the same as `tripNetEarnings`,
+ * `netEarnings` is fare − commission + tip + discount cover, the same as
+ * `tripNetEarnings` (TG-109: the cover is what the server paid for a rider's
+ * promo or partner-place discount, read from the ledger),
  * so the main figure, the bar chart, the goal card and the previous period
  * (the trend) add up the same way. `totalEarnings` (the fares),
  * `totalCommission` and `avgPerTrip` leave tips out: a tip is not part of
  * the fare and pays no commission.
  */
 export function periodEarningsStats(
-  trips: Array<Ride & { commission_amount?: number | null }>,
+  trips: Array<Ride & { commission_amount?: number | null; discount_cover_cup?: number | null }>,
   commissionRate: number,
 ): PeriodStats {
   let totalEarnings = 0;
   let totalCommission = 0;
   let totalTips = 0;
+  let totalDiscountCovers = 0;
   let completedCount = 0;
   let totalDurationSec = 0;
 
@@ -28,12 +31,13 @@ export function periodEarningsStats(
       ? serverCommission
       : Math.round(fare * commissionRate);
     totalTips += trip.tip_amount ?? 0;
+    totalDiscountCovers += trip.discount_cover_cup ?? 0;
     completedCount++;
     totalDurationSec += trip.actual_duration_s ?? trip.estimated_duration_s ?? 0;
   }
 
   const avgPerTrip = completedCount > 0 ? Math.round(totalEarnings / completedCount) : 0;
-  const netEarnings = totalEarnings - totalCommission + totalTips;
+  const netEarnings = totalEarnings - totalCommission + totalTips + totalDiscountCovers;
   const totalHours = totalDurationSec / 3600;
   const ridesPerHour = totalHours > 0 ? completedCount / totalHours : 0;
 
@@ -41,6 +45,7 @@ export function periodEarningsStats(
     totalEarnings,
     totalCommission,
     totalTips,
+    totalDiscountCovers,
     netEarnings,
     completedCount,
     avgPerTrip,

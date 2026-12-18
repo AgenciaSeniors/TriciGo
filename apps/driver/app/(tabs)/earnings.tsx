@@ -203,6 +203,13 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   if (periodStats.totalTips > 0) {
     breakdown.push({ label: t('earnings.breakdown_tips'), amount: `+${formatCUP(periodStats.totalTips)}` });
   }
+  // TG-109: what the server paid for the riders' discounts is part of the net, so it gets its own line.
+  if (periodStats.totalDiscountCovers > 0) {
+    breakdown.push({
+      label: t('earnings.breakdown_discount_cover'),
+      amount: `+${formatCUP(periodStats.totalDiscountCovers)}`,
+    });
+  }
 
   const tripsCountLabel =
     periodStats.completedCount === 1

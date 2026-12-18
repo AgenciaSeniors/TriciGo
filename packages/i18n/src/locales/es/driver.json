@@ -690,6 +690,7 @@
     "breakdown_net": "Te quedan",
     "breakdown_fares": "Cobraste",
     "breakdown_tips": "Propinas",
+    "breakdown_discount_cover": "Aporte de TriciGo por descuentos",
     "tx_commission": "Comisión",
     "tx_ride_to": "Viaje a {{destination}}, {{date}}",
     "tx_ride_on": "Viaje del {{date}}",

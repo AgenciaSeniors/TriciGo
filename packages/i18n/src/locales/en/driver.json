@@ -690,6 +690,7 @@
     "breakdown_net": "You keep",
     "breakdown_fares": "Fares collected",
     "breakdown_tips": "Tips",
+    "breakdown_discount_cover": "TriciGo's cover for discounts",
     "tx_commission": "Commission",
     "tx_ride_to": "Ride to {{destination}}, {{date}}",
     "tx_ride_on": "Ride on {{date}}",
