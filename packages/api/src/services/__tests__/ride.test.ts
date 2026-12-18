@@ -4090,7 +4090,7 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     dropoff_lat: 23.143,
     dropoff_lng: -82.383,
   };
-  type RpcAnswer = { data: unknown; error: unknown } | 'throw';
+  type RpcAnswer = { data: unknown; error: unknown; status?: number } | 'throw';
 
   // get_assigned_driver_info answers [] (the ride is older than its 24-hour window) unless told
   // otherwise; get_finished_ride_driver answers `finished`.
@@ -4205,6 +4205,41 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     const result = await rideService.getRideWithDriver(RIDE_ID);
     expect(result?.driver_user_id).toBeNull();
     expect(result?.driver_name).toBeNull();
+  });
+
+  // TG-170 B2 v6: after 24 hours get_assigned_driver_info legitimately answers [] (00180), so a
+  // transient failure of this fallback must leave the identity pending, never a final "no driver".
+  it.each<[string, RpcAnswer]>([
+    ['the call throws (no network)', 'throw'],
+    ['a transport error', { data: null, error: { code: '', message: 'TypeError: Network request failed' } }],
+    ['a statement timeout', { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }],
+    ['a 503', { data: null, error: { code: 'PGRST001', message: 'Database client error' }, status: 503 }],
+  ])('marks the identity pending when the fallback fails transiently: %s', async (_label, answer) => {
+    wire(baseRide, answer);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.detail_unresolved).toEqual(expect.arrayContaining(['driver', 'profile']));
+  });
+
+  it.each<[string, RpcAnswer]>([
+    ['a legitimate empty answer', { data: [], error: null }],
+    ['permission denied', { data: null, error: { code: '42501', message: 'permission denied for function get_finished_ride_driver' } }],
+    ['a missing function (PGRST202)', { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_finished_ride_driver(p_ride_id) in the schema cache' } }],
+  ])('keeps the answer final for %s', async (_label, answer) => {
+    wire(baseRide, answer);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.detail_unresolved).toBeUndefined();
+  });
+
+  it('a pending identity resolves on the next read once the fallback answers', async () => {
+    wire(baseRide, 'throw');
+    const first = await rideService.getRideWithDriver(RIDE_ID);
+    expect(first?.detail_unresolved).toContain('driver');
+    wire(baseRide, { data: [DRIVER_ROW], error: null });
+    const second = await rideService.getRideWithDriver(RIDE_ID);
+    expect(second?.driver_user_id).toBe(UUID.USER_2);
+    expect(second?.detail_unresolved).toBeUndefined();
   });
 });
 

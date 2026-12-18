@@ -486,31 +486,35 @@ async function removeSplitInviteDirect(rideId: string, splitId: string): Promise
  * Nothing else comes from here: phone, rating and vehicle stay behind the
  * 24-hour window. Never throws: before 00734 is applied the function is
  * missing (PGRST202) and the answer is silently null; any other error is
- * logged and null.
+ * logged and null. `transient` says the null came from a failure another
+ * attempt can fix (network, timeout, 429, 5xx), not from an answer (B2).
  */
 async function fetchFinishedRideDriver(
   rideId: string,
-): Promise<{ driverUserId: string; displayName: string | null } | null> {
-  try {
-    const { data, error } = await getSupabaseClient()
-      .rpc('get_finished_ride_driver', { p_ride_id: rideId });
-    if (error) {
-      if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message ?? '')) {
-        logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
-      }
-      return null;
+): Promise<{ driver: { driverUserId: string; displayName: string | null } | null; transient: boolean }> {
+  // TG-170 B2 v6: a transient failure (network, timeout, 429, 5xx) is reported apart from a
+  // definitive answer, so the caller can mark the identity pending instead of showing "no driver".
+  const outcome = await settleRead<unknown>(() => getSupabaseClient()
+    .rpc('get_finished_ride_driver', { p_ride_id: rideId }));
+  const { data, error } = outcome;
+  if (error) {
+    const missing = error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
+    if (!missing && outcome.status !== 0) {
+      logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
     }
-    const row = (Array.isArray(data) ? data[0] : null) as
-      { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
-    if (!row?.driver_user_id) return null;
-    return {
+    // A missing function or a refusal (permission denied) is final; only a transient failure is retried.
+    return { driver: null, transient: !missing && isTransientReadFailure(outcome) };
+  }
+  const row = (Array.isArray(data) ? data[0] : null) as
+    { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
+  if (!row?.driver_user_id) return { driver: null, transient: false };
+  return {
+    driver: {
       driverUserId: row.driver_user_id,
       displayName: row.driver_display_name ? row.driver_display_name : null,
-    };
-  } catch {
-    // Network or client error: the detail shows the ride without the driver, as before.
-    return null;
-  }
+    },
+    transient: false,
+  };
 }
 
 /**
@@ -1828,10 +1832,16 @@ export const rideService = {
         // The RPC checks customer_id and returns only user id and safe name.
         // Before 00759, 00734 still answers completed/disputed rides only.
         // No contact data is requested through this fallback.
-        const finishedDriver = await fetchFinishedRideDriver(rideId);
+        const finished = await fetchFinishedRideDriver(rideId);
+        const finishedDriver = finished.driver;
         if (finishedDriver) {
           result.driver_user_id = finishedDriver.driverUserId;
           result.driver_name = finishedDriver.displayName;
+        } else if (finished.transient) {
+          // TG-170 B2 v6: the main query may legitimately be empty after 24 hours (00180), so a
+          // failed fallback leaves the identity pending: the caller reads it again instead of
+          // showing a ride without its driver for good.
+          unresolved.add('driver'); unresolved.add('profile');
         }
       }
     }
