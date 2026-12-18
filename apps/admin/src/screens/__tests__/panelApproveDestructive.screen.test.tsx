@@ -81,6 +81,9 @@ afterEach(() => {
 // ── /drivers/[id] ─────────────────────────────────────────────
 describe('driver page header', () => {
   const serve = (status: string) => {
+    backend.onPath('/rest/v1/driver_documents', () => json([], {
+      headers: { 'content-range': '*/0' },
+    }));
     backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [{
       id: ID, user_id: USER_ID, status, is_online: false, created_at: '2026-07-01T12:00:00Z',
       suspended_at: null, suspended_reason: null,
@@ -101,11 +104,29 @@ describe('driver page header', () => {
     expect(menu()).toBeNull();
     const approve = getButton(at('drivers.action_approve'));
     expect(isDisabled(approve)).toBe(true);
-    expect(screenText()).toContain(at('drivers.approve_missing_docs', { done: 0, total: 5 }));
+    expect(approve.parentElement?.textContent).toContain(at('drivers.approve_missing_docs', { done: 0, total: 5 }));
     // Reject and delete are not next to it: they wait in the menu.
     expect(queryAllButtons(/^Rechazar/)).toHaveLength(0);
     expect(queryAllButtons('Eliminar cuenta')).toHaveLength(0);
   });
+
+  it.each(['missing_count', 'truncated', 'denied'])(
+    'keeps an incomplete document count unavailable next to approval: %s',
+    async (response) => {
+      serve('under_review');
+      backend.onPath('/rest/v1/driver_documents', () => {
+        if (response === 'denied') return json({ code: '42501', message: 'Denied' }, { status: 403 });
+        return response === 'truncated'
+          ? json([], { headers: { 'content-range': '*/101' } })
+          : json([]);
+      });
+      await open();
+      const approve = getButton(at('drivers.action_approve'));
+      expect(isDisabled(approve)).toBe(true);
+      expect(approve.parentElement?.textContent).toContain(at('panel_view.not_available'));
+      expect(approve.parentElement?.textContent).not.toContain(at('drivers.approve_missing_docs', { done: 0, total: 5 }));
+    },
+  );
 
   it('keeps reject and delete in their own menu, and the wallet button out of it', async () => {
     serve('under_review');

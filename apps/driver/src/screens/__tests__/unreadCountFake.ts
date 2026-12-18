@@ -2,7 +2,7 @@
 import type { FakeRequest } from '@tricigo/screen-test/fakeSupabase';
 
 /**
- * A request for the unread total: the HEAD of getUnreadCount, or the GET of getUnreadSnapshot,
+ * A request for the unread total: the HEAD of getUnreadCount, or the GET of getDriverUnreadSnapshot,
  * which brings the total and the ids of the newest unread notifications.
  */
 export function isUnreadCount(req: Pick<FakeRequest, 'method' | 'path'>): boolean {
@@ -21,8 +21,9 @@ export function sampledAt(index: number): string {
 }
 
 /** The server's answer: the total, and the ids of the newest unread notifications. */
-export function unreadCountResponse(count: number, ids: string[] = []): Response {
-  return new Response(JSON.stringify(ids.map((id, index) => ({ id, created_at: sampledAt(index) }))), {
+export function unreadCountResponse(count: number, ids: string[] = [], newestIndex = 0): Response {
+  const rows = ids.map((id, index) => ({ id, created_at: sampledAt(newestIndex + index) }));
+  return new Response(JSON.stringify(rows), {
     headers: {
       'content-type': 'application/json',
       'content-range': `${ids.length ? `0-${ids.length - 1}` : '*'}/${count}`,

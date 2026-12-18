@@ -1,4 +1,5 @@
 export * from './currency';
+export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
 export * from './ride-config';
@@ -309,7 +310,7 @@ export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './a
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
 export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress } from './rideProgress';
-export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM } from './rideProgress';
+export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM, LEG_MATCH_M } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
 export { cancelPenaltyNotice } from './cancelPenaltyNotice';

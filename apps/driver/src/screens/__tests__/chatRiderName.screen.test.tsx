@@ -18,7 +18,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import ChatScreen from '../../../app/chat/[rideId]';
 
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: false })) },
+  default: { configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true })), addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: false })) },
 }));
 // useAuth imports it to point the session storage at SecureStore with a CommonJS require, which
 // the stubs do not reach. The fake backend already holds the session in memory.

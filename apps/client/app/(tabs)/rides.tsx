@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -726,8 +726,8 @@ function NativeRidesScreen() {
     // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
     // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico. La
     // helper `riderChargedTotal(item)` ya retorna CUP (incluye tip).
-    const rate = item.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE;
-    const fareUsd = cupToUsd(iCup ?? 0, rate);
+    const rate = item.exchange_rate_usd_cup;
+    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup ?? 0, rate) : null;
     const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
     const isDelivery = isDeliveryRide(item);
@@ -852,9 +852,9 @@ function NativeRidesScreen() {
               >
                 {fareLabel}
               </Text>
-              <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
+              {fareUsd !== null && <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                 {'\u2248'} {formatUSD(fareUsd)}
-              </Text>
+              </Text>}
               {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
                   {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc && iTrc != null ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}

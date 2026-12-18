@@ -4,8 +4,8 @@
     "guest": "Para outra pessoa",
     "name": "Nome de quem vai viajar",
     "phone": "Telefone de quem vai viajar",
-    "invalid_name": "Digite um nome v?lido de at? 60 caracteres.",
-    "invalid_phone": "Digite um celular cubano ou um n?mero com o c?digo do pa?s.",
+    "invalid_name": "Digite um nome válido de até 60 caracteres.",
+    "invalid_phone": "Digite um celular cubano ou um número com o código do país.",
     "unavailable": "No momento você não pode pedir uma viagem para outra pessoa.",
     "payer": "Você paga esta viagem.",
     "own_ride": "Viagem para mim",
@@ -13,8 +13,8 @@
     "book_another": "Pedir outra viagem",
     "resume": "Continuar a reserva",
     "rate": "Avaliar a viagem",
-    "confirm_arrival": "Confirme com quem viaja que o motorista j? chegou.",
-    "slot_busy": "Voc? j? tem uma viagem ativa desse tipo.",
+    "confirm_arrival": "Confirme com quem viaja que o motorista já chegou.",
+    "slot_busy": "Você já tem uma viagem ativa desse tipo.",
     "sos_body": "Você vai ligar para a emergência e enviar um relato sobre esta viagem. Confirma?",
     "sos_started": "SOS ativado.",
     "arrival_yes": "Sim, chegou",
@@ -136,7 +136,7 @@
     "body": "Usamos cookies essenciais para o site funcionar. Se você aceitar, também usamos o PostHog para medir como o site é usado e melhorá-lo. Você pode mudar sua escolha quando quiser.",
     "accept": "Aceitar",
     "essential_only": "Somente essenciais",
-    "more": "Saiba mais",
+    "more": "Política de cookies",
     "current_all": "Você aceitou os cookies de análise.",
     "current_essential": "Você escolheu somente os cookies essenciais.",
     "current_none": "Você ainda não escolheu: usamos somente os essenciais.",
@@ -380,6 +380,7 @@
     "contact_desc": "Nossa equipe de suporte está disponível para ajudar você."
   },
   "book": {
+    "address_too_long": "Este endereço tem mais de {{max}} caracteres. Escolha o lugar de novo na busca ou no mapa.",
     "pickup_eta": "Chega em ~{{min}} min",
     "trip_duration": "Viagem de ~{{min}} min",
     "route_distance": "{{distance}} km de percurso",
@@ -617,6 +618,9 @@
     "contact_title": "Contato",
     "contact_text": "Se tiver dúvidas sobre esta Política de Privacidade ou desejar exercer seus direitos, entre em contato:",
     "contact_email": "soporte@tricigo.com"
+  },
+  "legal_page": {
+    "toc": "Nesta página"
   },
   "terms": {
     "title": "Termos e Condições de Serviço",

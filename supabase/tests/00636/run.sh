@@ -19,13 +19,20 @@ DB=pr636
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # has NAME SQL PATTERN -> the output of SQL (errors included) must contain PATTERN (grep -E)
-has(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r'); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
+has(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back
 txn(){ printf "BEGIN; %s ROLLBACK;" "$1"; }
 
@@ -37,15 +44,15 @@ CLEAN='DO $c$ BEGIN PERFORM public.cleanup_rate_limits(); END $c$;'
 OPEN_DAY="SELECT string_agg(key || '=' || count, ',' ORDER BY key) FROM public.rate_limits
           WHERE key IN ('send-sms-otp:foreign:daily', 'broadcast-emergency:day:a0000000-0000-4000-8000-000000000001');"
 # fresh DBNAME [seed] -> a new database with the scaffold, and the seed when asked
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         if [ "${2:-}" = seed ]; then $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || return 1; fi; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         if [ "${2:-}" = seed ]; then $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; fi; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB seed || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB seed || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE proname IN ('check_rate_limit', 'cleanup_rate_limits')" \
@@ -59,8 +66,8 @@ val "S2 seeded: 49 expired rows, 8 that must survive" "$COUNTS" "49,8"
 
 if [ "$MIG" != "none" ]; then
   # A database built from the history has an empty rate_limits: the migration must apply there too, probe included.
-  fresh ${DB}e || { echo "scaffold failed"; exit 1; }
-  r=$(apply_err ${DB}e "$MIG"); [ "$r" = applied ] && ok "M0 on an empty table the migration applies, probe included" || ko "M0 on an empty table the migration applies, probe included" "$r"
+  fresh ${DB}e || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}e "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] && ok "M0 on an empty table the migration applies, probe included" || ko "M0 on an empty table the migration applies, probe included" "$r"
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="; $P -1 -c "$AS_OWNER" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
   echo "== apply migration (2nd, idempotency, autocommit, as the owner, search_path = '') =="; $P -c "$AS_OWNER" -f "$MIG" >/dev/null || { echo "migration NOT idempotent"; exit 1; }
@@ -149,16 +156,16 @@ open(dst, 'w', encoding='utf-8', newline='\n').write(s2)
 PYEOF
   }
   sabotage g1 "ORDER BY r.window_start" "ORDER BY r.window_start DESC"
-  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g1.sql")
+  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g1.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "cleanup probe failed" && ok "G1 a cleanup that deletes the newest expired rows first aborts the migration" || ko "G1 a cleanup that deletes the newest expired rows first aborts the migration" "$r"
   sabotage g2 "REVOKE ALL ON FUNCTION public.cleanup_rate_limits(integer) FROM PUBLIC, anon, authenticated;" "-- revoke left out"
-  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g2.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "executable by a client role" && ok "G2 a cleanup a client can execute aborts the migration" || ko "G2 a cleanup a client can execute aborts the migration" "$r"
   sabotage g3 "SELECT cron.schedule('cleanup-rate-limits', '13 * * * *', 'SELECT public.cleanup_rate_limits();');" "-- schedule left out"
-  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g3.sql")
+  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g3.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "cron job cleanup-rate-limits" && ok "G3 a missing cron job aborts the migration" || ko "G3 a missing cron job aborts the migration" "$r"
   sabotage g4 "  RETURN v_deleted;" "  RETURN 0;"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "cleanup probe failed" && ok "G4 a cleanup that misreports what it deleted aborts the migration (empty table)" || ko "G4 a cleanup that misreports what it deleted aborts the migration (empty table)" "$r"
   rm -rf "$T"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" -c "DROP DATABASE IF EXISTS ${DB}e" >/dev/null 2>&1

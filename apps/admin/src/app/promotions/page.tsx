@@ -11,6 +11,8 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { contentWindow } from '@/lib/contentWindow';
 import { formatAdminDate } from '@/lib/formatDate';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -104,6 +106,7 @@ export default function PromotionsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>({ ...emptyForm });
@@ -138,20 +141,29 @@ export default function PromotionsAdminPage() {
     return `${p.discount_percent ?? 0}%`;
   }, []);
 
+  const beginRequest = useRequestGuard();
   const loadItems = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      const data = await promotionService.getAll(page, PAGE_SIZE);
-      setItems(data);
-      if (canApprove) setPendingCount(await promotionService.countPendingApproval());
+      const [result, pending] = await Promise.all([
+        fetchPageWithLookahead(promotionService.getAll, page, PAGE_SIZE),
+        canApprove ? promotionService.countPendingApproval() : null,
+      ]);
+      if (!isLatest()) return;
+      setItems(result.rows);
+      setHasMore(result.hasMore);
+      if (pending !== null) setPendingCount(pending);
     } catch (err) {
+      if (!isLatest()) return;
       setItems([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, t, canApprove]);
+  }, [beginRequest, page, canApprove]);
 
   useEffect(() => {
     void loadItems();
@@ -452,6 +464,7 @@ export default function PromotionsAdminPage() {
     () => [
       {
         id: 'code',
+        truncate: { maxWidth: '15rem', text: (p) => [p.code, p.title_es].filter(Boolean).join(' · ') },
         header: t('promotions.col_code', { defaultValue: 'Código' }),
         cell: (p) => (
           <span className="flex min-w-0 flex-col">
@@ -833,7 +846,8 @@ export default function PromotionsAdminPage() {
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: items.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
+        pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={canWrite ? [
           { label: t('promotions.action_edit', { defaultValue: 'Editar' }), onClick: (p) => handleEdit(p) },

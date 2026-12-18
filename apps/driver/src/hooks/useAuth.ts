@@ -9,6 +9,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useOfferPauseStore } from '@/stores/offerPause.store';
+import { useNotificationStore } from '@/stores/notification.store';
 import type { User } from '@tricigo/types';
 // Configures the Supabase session storage (SecureStore) on import. The JS entry point loads it
 // first, so the client never starts without it, also when Android runs the app with no screen.
@@ -57,6 +58,62 @@ async function readCachedProfile(): Promise<unknown | null> {
   } catch {
     return null;
   }
+}
+
+// ── Auth identity ──
+// The account the Supabase session belongs to (`sessionUserId` in the auth store), and a generation
+// bumped every time that account changes (another account, a sign-out). One rule for every async
+// path below (the listener's loads and its no-session recovery, init, the web REST paths, the
+// safety fallback): it captures the generation before it is scheduled or started, and checks it
+// before any reset, setUser, profile update or cache restore. Work of an older generation is
+// dropped: a late answer of a previous session never changes the current one (TG-164, B2/B3). A
+// token refresh or a new sign-in of the same account keeps the generation, so its loads still apply.
+
+function authGeneration(): number {
+  return useAuthStore.getState().sessionGeneration;
+}
+
+/**
+ * The session now belongs to `userId` (null: signed out). On a change of account the inbox moves
+ * to the new one at once, before its profile loads, so the previous account's answers still on
+ * their way are dropped (B2). Returns the generation a load for this session must hold.
+ */
+function claimAuthIdentity(userId: string | null): number {
+  const { sessionUserId, sessionGeneration } = useAuthStore.getState();
+  if (userId === sessionUserId) return sessionGeneration;
+  useAuthStore.setState({ sessionUserId: userId, sessionGeneration: sessionGeneration + 1 });
+  if (userId) useNotificationStore.getState().bindOwner(userId);
+  return sessionGeneration + 1;
+}
+
+/** A guard shaped like `mounted`: current while the hook is mounted and the generation holds. */
+function loadGuard(mounted: { current: boolean }, generation: number): { readonly current: boolean } {
+  return { get current() { return mounted.current && generation === authGeneration(); } };
+}
+
+/** The guard of work starting now, for the session as it is now. */
+function guardNow(mounted: { current: boolean }): { readonly current: boolean } {
+  return loadGuard(mounted, authGeneration());
+}
+
+/** Whether a user of this id may be shown for the session now known (any, while none is). */
+function fitsSession(userId: string): boolean {
+  const { sessionUserId } = useAuthStore.getState();
+  return typeof sessionUserId !== 'string' || sessionUserId === userId;
+}
+
+/**
+ * The session the web keeps in localStorage, if it is for the account the session now has (or
+ * none is known yet). Claims it before the direct REST load starts, so the listener's own event for
+ * the same account keeps the generation, and another account's sign-in drops the load.
+ */
+function claimStoredWebSession(
+  mounted: { current: boolean },
+  parsed: { user?: { id?: unknown } },
+): { userId: string; guard: { readonly current: boolean } } | null {
+  const userId = parsed.user?.id;
+  if (typeof userId !== 'string' || !fitsSession(userId)) return null;
+  return { userId, guard: loadGuard(mounted, claimAuthIdentity(userId)) };
 }
 
 /** Wrap a promise with a timeout */
@@ -170,15 +227,19 @@ async function hydrateFromCacheOrReset(
   // (home) or set the error-spinner+retry state. Do NOT touch the profile gate:
   // forcing setProfileLoaded() here would clear an in-progress profileLoadError
   // and bounce an approved driver to onboarding on a flaky reconnect. Just stay.
+  //
+  // A user of another account than the session's is not kept: a failed load of the new account
+  // must not leave the previous one's data on screen (B2). It is signed out of the UI below.
   const existingUser = useAuthStore.getState().user;
-  if (existingUser) {
+  if (existingUser && fitsSession(existingUser.id)) {
     return;
   }
 
   // Cold start with no in-memory user (e.g. app launched offline): rebuild the
   // session from the last cached snapshot so the profile/home stays available.
   const cachedUser = await readCachedUser();
-  if (mounted.current && cachedUser) {
+  if (!mounted.current) return;
+  if (cachedUser && fitsSession(cachedUser.id)) {
     setUser(cachedUser);
     identifyUser(cachedUser.id, { email: realEmail(cachedUser.email) ?? undefined, role: 'driver' });
     const cachedProfile = await readCachedProfile();
@@ -227,6 +288,8 @@ async function loadUserAndProfile(
       ? await withTimeout(authService.getUserById(userId), 8000, 'getUserById')
       : await withTimeout(authService.getCurrentUser(), 8000, 'getCurrentUser');
     if (!mounted.current) return;
+    // A row of another account than the one asked for never becomes the signed-in user.
+    if (user && userId && user.id !== userId) return;
     if (user) {
       setUser(user);
       identifyUser(user.id, { email: realEmail(user.email) ?? undefined, role: 'driver' });
@@ -238,6 +301,7 @@ async function loadUserAndProfile(
       if (mounted.current) reset();
     }
   } catch {
+    if (!mounted.current) return;
     // The user fetch threw. loadUserAndProfile is only ever invoked with a
     // valid session (from getSession or an auth event), so a throw here is
     // almost always a transient/network error — NOT a real sign-out. Never kick
@@ -265,12 +329,16 @@ export function useAuthInit() {
         if (!mounted.current) return;
 
         if (event === 'SIGNED_OUT') {
+          // Loads of the account signing out still on their way are dropped.
+          claimAuthIdentity(null);
           resetAnalytics();
           reset();
           resetDriver();
           useChatStore.getState().reset();
           useDriverRideStore.getState().reset();
           useOfferPauseStore.getState().setPausedUntil(null);
+          // The bell's count, ids and covered time are this account's (TG-164).
+          useNotificationStore.getState().reset();
           // The riders the trip screens loaded (the chat shows them offline, TG-96): the next
           // account on this phone must not see this one's passengers.
           rideService.forgetKnownRiders();
@@ -288,18 +356,24 @@ export function useAuthInit() {
           // nothing cached, so a never-logged-in user still lands on login.
           // Deferred: SDK calls inside this callback deadlock
           // _notifyAllSubscribers (see the note below).
+          // Captured now: a sign-in that lands before (or while) it runs drops it.
+          const guard = guardNow(mounted);
           setTimeout(() => {
-            if (!mounted.current) return;
-            void hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, mounted, 'session_missing');
+            if (!guard.current) return;
+            void hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, guard, 'session_missing');
           }, 0);
         } else if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
           // IMPORTANT: Defer SDK calls to avoid deadlock.
           // _notifyAllSubscribers awaits this callback. If we call
           // supabase.from(...) here, it awaits initializePromise which
           // waits for _notifyAllSubscribers → circular deadlock.
+          // The account changes here, before its profile loads (only a store write: no SDK call).
+          const userId: string | undefined = (session as any)?.user?.id;
+          const generation = userId ? claimAuthIdentity(userId) : authGeneration();
+          const guard = loadGuard(mounted, generation);
           setTimeout(() => {
-            if (!mounted.current) return;
-            loadUserAndProfile(setUser, setProfile, setProfileError, reset, mounted, (session as any)?.user?.id);
+            if (!guard.current) return;
+            loadUserAndProfile(setUser, setProfile, setProfileError, reset, guard, userId);
           }, 0);
         }
       },
@@ -319,19 +393,20 @@ export function useAuthInit() {
             const expiresAt = parsed.expires_at ?? 0;
             const now = Math.floor(Date.now() / 1000);
 
-            if (expiresAt > now && parsed.user?.id && parsed.access_token) {
+            const stored = expiresAt > now && parsed.access_token ? claimStoredWebSession(mounted, parsed) : null;
+            if (stored) {
               const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
               const user = await withTimeout(
-                fetchUserDirectWeb(parsed.user.id, parsed.access_token, anonKey),
+                fetchUserDirectWeb(stored.userId, parsed.access_token, anonKey),
                 5000,
                 'fetchUserDirectWeb',
               );
-              if (mounted.current && user) {
+              if (stored.guard.current && user?.id === stored.userId) {
                 logger.info('[Auth] Web fast-path: session restored from localStorage');
                 setUser(user);
                 identifyUser(user.id, { email: realEmail(user.email) ?? undefined, role: 'driver' });
                 // Load driver profile in parallel (non-blocking for initial render)
-                await applyDriverProfile(user, setProfile, setProfileError, mounted);
+                await applyDriverProfile(user, setProfile, setProfileError, stored.guard);
                 return;
               }
             }
@@ -342,11 +417,16 @@ export function useAuthInit() {
       }
 
       // ── STANDARD PATH (native + web fallback) ──
+      // What the listener learns meanwhile wins: this lookup started before it.
+      const initGuard = guardNow(mounted);
       try {
         const session = await withTimeout(authService.getSession(), 8000, 'getSession');
-        if (session && mounted.current) {
-          await loadUserAndProfile(setUser, setProfile, setProfileError, reset, mounted, session.user?.id);
-        } else if (mounted.current) {
+        if (!initGuard.current) return;
+        if (session) {
+          const userId = session.user?.id;
+          const generation = userId ? claimAuthIdentity(userId) : authGeneration();
+          await loadUserAndProfile(setUser, setProfile, setProfileError, reset, loadGuard(mounted, generation), userId);
+        } else {
           // Same rule as the listener above, and for the same reason: a null
           // session here is "we could not read one", not "there isn't one".
           // getSession() used to REJECT when the keychain was locked (the throw
@@ -355,9 +435,12 @@ export function useAuthInit() {
           // null, so this branch has to hydrate too or it would bounce the
           // driver to login with an intact session sitting in the keychain.
           // hydrateFromCacheOrReset resets by itself when nothing is cached.
-          await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, mounted, 'session_missing');
+          await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, initGuard, 'session_missing');
         }
       } catch (err) {
+        if (!initGuard.current) return;
+        // The fallback below claims the stored session's account: the recovery then holds its guard.
+        let recoveryGuard = initGuard;
         const errMsg = err instanceof Error ? err.message : String(err);
         if (errMsg.includes('Lock broken') || errMsg.includes('timed out')) {
           logger.warn(`[Auth] SDK init failed (${errMsg}), trying direct fetch...`);
@@ -367,17 +450,19 @@ export function useAuthInit() {
               const raw = localStorage.getItem('sb-tricigo-auth');
               if (raw) {
                 const parsed = JSON.parse(raw);
-                if (parsed.user?.id && parsed.access_token) {
+                const stored = parsed.access_token ? claimStoredWebSession(mounted, parsed) : null;
+                if (stored) {
+                  recoveryGuard = stored.guard;
                   const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
                   const user = await withTimeout(
-                    fetchUserDirectWeb(parsed.user.id, parsed.access_token, anonKey),
+                    fetchUserDirectWeb(stored.userId, parsed.access_token, anonKey),
                     5000,
                     'fetchUserDirectWeb-fallback',
                   );
-                  if (mounted.current && user) {
+                  if (stored.guard.current && user?.id === stored.userId) {
                     setUser(user);
                     identifyUser(user.id, { email: realEmail(user.email) ?? undefined, role: 'driver' });
-                    await applyDriverProfile(user, setProfile, setProfileError, mounted);
+                    await applyDriverProfile(user, setProfile, setProfileError, stored.guard);
                     return;
                   }
                 }
@@ -388,7 +473,7 @@ export function useAuthInit() {
         // getSession() threw (timeout / lock broken) — a transient failure, not
         // proof the session is gone. Keep the driver in the app via the cache
         // instead of ejecting to login.
-        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, mounted, 'transient_error');
+        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, recoveryGuard, 'transient_error');
       }
     }
 
@@ -401,6 +486,8 @@ export function useAuthInit() {
       if (!mounted.current) return;
       const state = useAuthStore.getState();
       if (!state.isLoading) return;
+      // Captured before any await: a sign-in that lands meanwhile drops this fallback.
+      let guard = guardNow(mounted);
 
       console.warn('[Auth] Safety timeout after 10s — attempting direct REST fallback');
 
@@ -411,18 +498,20 @@ export function useAuthInit() {
             const parsed = JSON.parse(raw);
             const expiresAt = parsed.expires_at ?? 0;
             const now = Math.floor(Date.now() / 1000);
-            if (expiresAt > now && parsed.user?.id && parsed.access_token) {
+            const stored = expiresAt > now && parsed.access_token ? claimStoredWebSession(mounted, parsed) : null;
+            if (stored) {
+              guard = stored.guard;
               const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
               const user = await withTimeout(
-                fetchUserDirectWeb(parsed.user.id, parsed.access_token, anonKey),
+                fetchUserDirectWeb(stored.userId, parsed.access_token, anonKey),
                 5000,
                 'fetchUserDirectWeb-safety',
               );
-              if (mounted.current && user) {
+              if (stored.guard.current && user?.id === stored.userId) {
                 console.warn('[Auth] Safety timeout: restored session via direct REST');
                 setUser(user);
                 identifyUser(user.id, { email: realEmail(user.email) ?? undefined, role: 'driver' });
-                await applyDriverProfile(user, setProfile, setProfileError, mounted);
+                await applyDriverProfile(user, setProfile, setProfileError, stored.guard);
                 return;
               }
             }
@@ -432,12 +521,12 @@ export function useAuthInit() {
         }
       }
 
-      if (mounted.current) {
+      if (guard.current) {
         console.warn('[Auth] Safety timeout: exiting loading state (offline-safe)');
         // Don't hard-reset on native: a 10s stall is usually a bad network, not
         // a lost session. Rehydrate from cache so the driver stays inside the
         // app; only fall back to login when there is truly nothing to show.
-        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, mounted, 'transient_error');
+        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, guard, 'transient_error');
       }
     }, 10000);
 
@@ -459,7 +548,8 @@ export function useAuthInit() {
               filter: `user_id=eq.${session.user.id}`,
             },
             (payload) => {
-              if (mounted.current && payload.new) {
+              // A change of this subscription's account never reaches another account's screen.
+              if (mounted.current && payload.new && fitsSession(session.user.id)) {
                 setProfile(payload.new as any);
               }
             },

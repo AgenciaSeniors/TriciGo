@@ -1202,6 +1202,7 @@
 
   "lost_found": {
     "title": "Lost & Found",
+    "read_failed": "We couldn't check whether you already reported a lost item on this ride.",
     "report_item": "Report lost item",
     "description_label": "Item description",
     "description_placeholder": "Describe the item you lost...",

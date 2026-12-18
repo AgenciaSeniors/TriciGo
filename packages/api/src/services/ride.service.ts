@@ -3,6 +3,7 @@
 // Ride lifecycle operations.
 // ============================================================
 
+import { optionalRateWithin } from './_optional-rate';
 import type {
   Ride,
   RideWithDriver,
@@ -295,6 +296,16 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
     }
   }
   return promise;
+}
+
+// Share only usable quote rates; a failed or timed-out read must be retried next time.
+function quoteExchangeRate(): Promise<number | null> {
+  const key = 'exchange:usd_cup';
+  const pending = dedupe(key, () => optionalRateWithin(() => exchangeRateService.getConfirmedUsdCupRate(), 1000));
+  void pending.then((rate) => {
+    if (rate === null && _dedupeCache.get(key)?.promise === pending) _dedupeCache.delete(key);
+  });
+  return pending;
 }
 
 // ─── Riders the server already told us about (TG-96) ───
@@ -723,7 +734,6 @@ export const rideService = {
     // Weather surge is global (city-wide), so one shared key dedupes the call
     // across all concurrent per-service-type estimates.
     const surgeKey = 'weather_surge';
-    const exchangeKey = 'exchange:usd_cup';
 
     const allRoutePoints = [
       { lat: params.pickup_lat, lng: params.pickup_lng },
@@ -774,7 +784,7 @@ export const rideService = {
           .eq('status', 'active')
           .eq('service_type', params.service_type)
           .maybeSingle(),
-        dedupe(exchangeKey, () => exchangeRateService.getUsdCupRate().catch(() => 300)),
+        quoteExchangeRate(),
         hasStops
           ? dedupe(directRouteKey, () =>
               fetchRoute(
@@ -997,7 +1007,7 @@ export const rideService = {
       const fareRange = calculateFareRange({
         fareCup: surgedFare,
         surgeMultiplier,
-        exchangeRate,
+        exchangeRate: exchangeRate ?? 0,
       });
 
       // ─── Insurance Premium (optional) ───
@@ -1152,8 +1162,6 @@ export const rideService = {
     } : undefined;
     const bookingId = booking?.id;
 
-    // Snapshot exchange rate at ride creation for consistent pricing
-    const exchangeRate = recovered?.exchange_rate_usd_cup ?? await exchangeRateService.getUsdCupRate();
     // 00633: a quote with stops includes the detour surcharge the server adds
     // when the stops are inserted below. The ride is created without it, so
     // the surcharge is charged once and the total is the price the rider saw.
@@ -1197,7 +1205,6 @@ export const rideService = {
         dropoff_address: validParams.dropoff_address,
         estimated_fare_cup: rideFareCup ?? 0,
         estimated_fare_trc: estimatedFareTrc,
-        exchange_rate_usd_cup: exchangeRate,
         estimated_distance_m: validParams.estimated_distance_m ?? 0,
         estimated_duration_s: validParams.estimated_duration_s ?? 0,
         // BUG-fare-audit L2: surge snapshoteado al crear el ride en vez
@@ -1497,7 +1504,7 @@ export const rideService = {
           commission_amount: commissionAmount,
           total: subtotalEstimate,
           pricing_rule_id: validParams.pricing_rule_id || null,
-          exchange_rate_usd_cup: exchangeRate,
+          exchange_rate_usd_cup: rideData.exchange_rate_usd_cup ?? null,
           corporate_commission_rate: corporateCommissionRate,
           default_commission_rate_snapshot: commissionRate,
         });

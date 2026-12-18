@@ -15,11 +15,15 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr692
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local out rc=0; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001
 DIEGO=d0000000-0000-4000-8000-000000000001     # the ride's current driver
@@ -41,7 +45,8 @@ PT(){ echo "INSERT INTO public.ride_location_events (ride_id, driver_id, locatio
 # as UID SQL -> SQL as authenticated with JWT subject UID; rolled back.
 as(){ printf "BEGIN; SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated; %s ROLLBACK;" "$1" "$2"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/00659/scaffold.sql" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$ROOT/supabase/migrations/00659_ride_trail_guards.sql" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold-extra.sql" >/dev/null 2>&1 || return 1
@@ -75,7 +80,7 @@ BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ' ' ORDER BY proname) F
 PRE="admin_get_ride_track:1dd58e5e47e1be44060de1312a42d04d calculate_ride_distance:02532e947c3b120bb666d52ddaa4400c check_stuck_active_rides:bb84304cf98114f9597c8a68f6f0cee5 compute_ride_trail_distance_m:998812627ebecafc302397e20f0f3d6d get_shared_trip_state:02cd9bbddd0c4a13477ee015e3a662d0 update_ride_status_v2:1b51ff1040421c99e94c8bff15e2acff"
 POST="admin_get_ride_track:838355cb2b5a6b9682c4bcf39da4c3c3 calculate_ride_distance:b3e8adb5970ec1dd3668c0bda235808c check_stuck_active_rides:f045c051e36ac172b13eb1d78bc655f9 compute_ride_trail_distance_m:45f4502efae8d6d5cad69af8188bca69 get_shared_trip_state:da39d1ed1c135fd9119a73db143981ba update_ride_status_v2:e856be9516009c86bb038c0cbb90f4c9"
 
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S1 the six functions have the bodies prod had before 00692" "$BODIES" "$PRE"
 val "S2 the setup kept every point (8)" "SELECT count(*) FROM public.ride_location_events;" "8"
 
@@ -112,7 +117,7 @@ val "D7 the stuck-ride alert reads only the current driver's points (both reads)
 
 if [ "$MIG" != "none" ]; then
   echo "== a copy with Windows line ends applies the same =="
-  CRLF_DB=pr692crlf; fresh $CRLF_DB || { echo "scaffold failed"; exit 1; }
+  CRLF_DB=pr692crlf; fresh $CRLF_DB || { echo "scaffold failed" >&2; exit 2; }
   sed 's/$/\r/' "$MIG" > "$DIR/.crlf.sql"; apply $CRLF_DB "$DIR/.crlf.sql" >/dev/null && ok "X1 CRLF copy applies" || ko "X1 CRLF copy applies" "failed"
   rm -f "$DIR/.crlf.sql"
   val "X2 and leaves the same bodies" "$BODIES" "$POST" $CRLF_DB
@@ -120,9 +125,9 @@ if [ "$MIG" != "none" ]; then
   NEG_DB=pr692neg
   # negcase <name> <sql run on a fresh base before the migration> <error the migration must stop with>
   negcase(){ local out rc
-    fresh $NEG_DB || { echo "scaffold failed"; exit 1; }
-    run $NEG_DB "$2" >/dev/null
-    out=$(apply $NEG_DB "$MIG" 2>&1); rc=$?
+    fresh $NEG_DB || { echo "scaffold failed" >&2; exit 2; }
+    run $NEG_DB "$2" >/dev/null || exit 2
+    out=$(apply $NEG_DB "$MIG" 2>&1); rc=$?; check_rc "$rc" "$1"
     if [ $rc -ne 0 ] && echo "$out" | grep -q "$3"; then ok "$1"
     else ko "$1" "rc=$rc, expected an error like [$3], got [$(echo "$out" | paste -sd' ' -)]"; fi
     # Nothing of the migration stays behind: the functions patched before the stop are back.

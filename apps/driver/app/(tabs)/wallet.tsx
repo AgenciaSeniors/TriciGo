@@ -35,7 +35,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSDWithCode, walletUsdBreakdown, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
@@ -108,7 +108,7 @@ function WalletView({ userId }: { userId?: string }) {
     rows: LedgerTransaction[];
   }>({ accountId: null, rows: [] });
   const rides = useDriverWalletRides(userId, transactionAccountId, transactions);
-  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
+  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
   // 00444: USD anchor (cents) for the tricicoin wallet — the part of the balance
   // with a protected dollar value. Null until the anchor is set. unbacked_cup
   // (00446) is the rest of the balance: promos, bonuses, admin credits (TG-97).
@@ -139,17 +139,16 @@ function WalletView({ userId }: { userId?: string }) {
 
   const fetchData = useCallback(async (reset = false) => {
     if (!userId) return;
+    refreshUsdRate();
     try {
       const p = reset ? 0 : pageRef.current;
       // 00300: single-wallet driver model → tricicoin es la única fuente.
       // 00444: also read the USD anchor to show the protected dollar value.
-      const [summaryData, rateData, balanceData] = await Promise.all([
+      const [summaryData, balanceData] = await Promise.all([
         walletService.getSummary(userId, 'tricicoin'),
-        exchangeRateService.getUsdCupRate().catch(() => DEFAULT_EXCHANGE_RATE),
         walletService.getBalance(userId, 'tricicoin').catch(() => null),
       ]);
       setSummary(summaryData);
-      setExchangeRate(rateData);
       setAnchorUsdCents(balanceData?.anchorUsdCents ?? null);
       setUnbackedCup(balanceData?.unbackedCup ?? null);
 
@@ -205,7 +204,7 @@ function WalletView({ userId }: { userId?: string }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId, t]);
+  }, [userId, t, refreshUsdRate]);
 
   useEffect(() => {
     fetchData(true);
@@ -506,8 +505,9 @@ function WalletView({ userId }: { userId?: string }) {
   // TG-97 (approved 2026-12-06): the dollars of the whole balance at the day's rate and, apart,
   // the part with a protected value. The anchor alone next to the balance read as if 5,371 CUP
   // were worth $1.48, when only 1,446 of them were anchored.
-  const usd = walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup });
-  const balanceUsdLine = `≈ ${formatUSDWithCode(usd.equivalentUsd)}${
+  const usd = isUsableUsdCupRate(exchangeRate)
+    ? walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup }) : null;
+  const balanceUsdLine = usd && `≈ ${formatUSDWithCode(usd.equivalentUsd)}${
     usd.allProtected
       ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
       : usd.protectedUsd != null
@@ -593,7 +593,7 @@ function WalletView({ userId }: { userId?: string }) {
                   >
                     {formatCUP(balance)}
                   </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                  {balanceUsdLine && <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
                     <View
                       style={{
                         width: 6,
@@ -613,7 +613,7 @@ function WalletView({ userId }: { userId?: string }) {
                     >
                       {balanceUsdLine}
                     </Text>
-                  </View>
+                  </View>}
                   {tripsCovered != null && (
                     <Text style={{ color: palette.ink.secondary, marginTop: 8 }}>
                       {tripsCovered === 0

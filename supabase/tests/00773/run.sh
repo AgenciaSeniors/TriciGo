@@ -14,18 +14,21 @@ CONN="-h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5433} -U ${PGUSER:-pgtest}"
 DB="rehearsal_00773"
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # One psql call, its output (stdout and stderr, no CR) in OUT. psql exits 2 when it could not connect
-# or lost the connection: the rehearsal could not run, so stop with exit 2 and the message on stderr,
+# or lost the connection, and 126 or higher when it could not execute or was killed: the rehearsal could not run, so stop with exit 2 and the message on stderr,
 # never a FAIL line (CI takes exit 1 with a FAIL line as the expected RED; supabase/tests/README.md).
 # Exit 1 or 3 is a statement that raised an error: a result the checks read. Called in this shell,
 # not in $(...), so the exit stops the script.
 OUT=""
 sql(){ local rc; OUT=$("$@" 2>&1); rc=$?; OUT=$(printf '%s\n' "$OUT" | tr -d '\r')
-  if [ "$rc" -eq 2 ]; then echo "could not run the rehearsal: psql exited 2 (connection failed or lost)" >&2; printf '%s\n' "$OUT" >&2; exit 2; fi; }
-val(){ local r; sql $P -c "$2"; r=$(printf '%s\n' "$OUT" | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-hasv(){ local r; sql $P -v VERBOSITY=verbose -c "$2"; r=$(printf '%s\n' "$OUT" | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then echo "could not run check ${CHECK_NAME:-sql} (psql exited $rc)" >&2; printf '%s\n' "$OUT" >&2; exit 2; fi; }
+val(){ local r CHECK_NAME="$1"; sql $P -c "$2"; r=$(printf '%s\n' "$OUT" | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+hasv(){ local r CHECK_NAME="$1"; sql $P -v VERBOSITY=verbose -c "$2"; r=$(printf '%s\n' "$OUT" | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
 
 RIDER_A=a0000000-0000-4000-8000-0000000000a1
@@ -50,8 +53,8 @@ FN="public.create_ride_with_stops(jsonb,jsonb)"
 build(){
   local p="$BIN/psql $CONN -d $1 -qAt -v ON_ERROR_STOP=1"
   $BIN/psql $CONN -d postgres -qAt -v ON_ERROR_STOP=1 \
-    -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null || { echo "could not create $1"; exit 2; }
-  $p -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+    -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null || { echo "could not create $1" >&2; exit 2; }
+  $p -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed" >&2; exit 2; }
 }
 drop_db(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" >/dev/null 2>&1; }
 
@@ -191,7 +194,7 @@ if [ "$MIG" != "none" ]; then
   PX="$BIN/psql $CONN -d $XDB -qAt -v ON_ERROR_STOP=1"
   if $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
     r=$($PX -c "BEGIN; $(as $RIDER_A) $(call "estimated_fare_cup" "$(ride $R7 $RIDER_A)" "[$(stop 0 -82.37)]"); COMMIT;
-                SELECT count(*) FROM public.ride_waypoints WHERE ride_id = '$R7'" 2>&1 | tr -d '\r' | paste -sd';' -)
+                SELECT count(*) FROM public.ride_waypoints WHERE ride_id = '$R7'" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     if [ "$r" = "2500;1" ]; then ok "X1 the CRLF copy applies and creates a ride with its stop"; else ko "X1 CRLF" "got [$r]"; fi
   else ko "X1 CRLF" "the CRLF copy did not apply"; fi
   rm -f "$CRLF"; drop_db "$XDB"

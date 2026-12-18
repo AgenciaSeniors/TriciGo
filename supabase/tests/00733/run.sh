@@ -21,10 +21,14 @@ CONN="-h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5433} -U ${PGUSER:-pgtest}"
 DB="rehearsal_00733"
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-hasv(){ local r; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+val(){ local r rc=0 CHECK_NAME="$1"; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+hasv(){ local r rc=0 CHECK_NAME="$1"; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
 
 RIDER_A=a0000000-0000-4000-8000-0000000000a1
@@ -58,8 +62,8 @@ FN="public.create_ride_with_delivery(jsonb,jsonb,jsonb)"
 build(){
   local p="$BIN/psql $CONN -d $1 -qAt -v ON_ERROR_STOP=1"
   $BIN/psql $CONN -d postgres -qAt -v ON_ERROR_STOP=1 \
-    -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null || { echo "could not create $1"; exit 2; }
-  $p -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+    -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null || { echo "could not create $1" >&2; exit 2; }
+  $p -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed" >&2; exit 2; }
 }
 drop_db(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" >/dev/null 2>&1; }
 
@@ -204,7 +208,7 @@ hasv "N6 a delivery that is not an object is refused" \
 r=$($P -v VERBOSITY=verbose -c "BEGIN;
    CREATE FUNCTION pg_temp.boom() RETURNS trigger LANGUAGE plpgsql AS \$b\$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'busy'; END \$b\$;
    CREATE TRIGGER boom BEFORE INSERT ON public.delivery_details FOR EACH ROW EXECUTE FUNCTION pg_temp.boom();
-   $(as $RIDER_A) $(call "id" "$(ride $R6 $RIDER_A)" "$(delivery)"); ROLLBACK;" 2>&1 | tr -d '\r' | paste -sd' ' -)
+   $(as $RIDER_A) $(call "id" "$(ride $R6 $RIDER_A)" "$(delivery)"); ROLLBACK;" 2>&1 | tr -d '\r' | paste -sd' ' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
 if echo "$r" | grep -q "40001: busy" && ! echo "$r" | grep -q "delivery_details_invalid"; then
   ok "N7 a retryable failure (40001) in the details leaves unchanged, not as a package error"
 else ko "N7 retryable failure" "$r"; fi
@@ -215,22 +219,22 @@ if [ "$MIG" != "none" ]; then
   echo "== negative test of the check (fresh database, nothing applied) =="
   NEG="${DB}_neg"; build "$NEG"
   PN="$BIN/psql $CONN -d $NEG -qAt -v ON_ERROR_STOP=1"
-  r=$($PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_dispatch_on_delivery_details ON public.delivery_details;" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_dispatch_on_delivery_details ON public.delivery_details;" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or does not fire"; then ok "G1 without the dispatch trigger the migration stops"
   else ko "G1 trigger check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.delivery_details DISABLE TRIGGER trg_dispatch_on_delivery_details;" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.delivery_details DISABLE TRIGGER trg_dispatch_on_delivery_details;" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or does not fire"; then ok "G2 with the dispatch trigger disabled the migration stops"
   else ko "G2 trigger check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.delivery_details ENABLE REPLICA TRIGGER trg_dispatch_on_delivery_details;" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.delivery_details ENABLE REPLICA TRIGGER trg_dispatch_on_delivery_details;" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -qF "00733: trg_dispatch_on_delivery_details is missing or does not fire"; then ok "G3 a replica-only dispatch trigger (never fires in a session) stops the migration"
   else ko "G3 trigger check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_recalc_fare_on_waypoint_change ON public.ride_waypoints;" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_recalc_fare_on_waypoint_change ON public.ride_waypoints;" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -qF "00733: trg_recalc_fare_on_waypoint_change is missing or does not fire"; then ok "G5 without the stops' fare trigger the migration stops"
   else ko "G5 stop trigger check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; CREATE FUNCTION public.create_ride_with_delivery(p_ride jsonb, p_delivery jsonb) RETURNS public.rides LANGUAGE sql AS 'SELECT NULL::public.rides';" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($PN -1 -c "SET ROLE postgres; CREATE FUNCTION public.create_ride_with_delivery(p_ride jsonb, p_delivery jsonb) RETURNS public.rides LANGUAGE sql AS 'SELECT NULL::public.rides';" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -qF "00733: create_ride_with_delivery has to exist once"; then ok "G6 an older two-argument version stops the migration (PostgREST would find two)"
   else ko "G6 overload check" "$r"; fi
-  r=$($PN -c "SELECT to_regprocedure('$FN') IS NULL" 2>&1 | tr -d '\r')
+  r=$($PN -c "SELECT to_regprocedure('$FN') IS NULL" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if [ "$r" = "t" ]; then ok "G4 a stopped migration leaves nothing behind"; else ko "G4 rollback" "got [$r]"; fi
   drop_db "$NEG"
 
@@ -241,7 +245,7 @@ if [ "$MIG" != "none" ]; then
   PX="$BIN/psql $CONN -d $XDB -qAt -v ON_ERROR_STOP=1"
   if $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
     r=$($PX -c "BEGIN; $(as $RIDER_A) $(call "dispatch_round" "$(ride $R7 $RIDER_A)" "$(delivery)"); COMMIT;
-                SELECT count(*) FROM public.delivery_details WHERE ride_id = '$R7'" 2>&1 | tr -d '\r' | paste -sd';' -)
+                SELECT count(*) FROM public.delivery_details WHERE ride_id = '$R7'" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     if [ "$r" = "1;1" ]; then ok "X1 the CRLF copy applies and creates a delivery with its details"; else ko "X1 CRLF" "got [$r]"; fi
   else ko "X1 CRLF" "the CRLF copy did not apply"; fi
   rm -f "$CRLF"; drop_db "$XDB"

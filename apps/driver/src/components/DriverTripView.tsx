@@ -18,8 +18,11 @@
  *
  * Microcopy unification + redundancy trim land in PR-C.
  */
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRideCloseState } from '@/hooks/useRideCloseState';
+import { TripActionFeedback } from './trip/TripActionFeedback';
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions } from 'react-native';
+import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -305,6 +308,9 @@ export function DriverTripView() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
   const finishRide = useFinishRide();
+  const reachable = useOnlineStatus();
+  const closeState = useRideCloseState();
+  const closeBlocked = closeState.busy || !!closeState.marker;
   const [finishFromCancel, setFinishFromCancel] = useState(false);
   const { advanceStatus, cancelTrip, isAdvancing, farPinPrompt, dismissFarPinPrompt } = useDriverRideActions();
 
@@ -347,19 +353,37 @@ export function DriverTripView() {
 
   // ── Cargo / delivery state ──
   const isDeliveryRide = activeTrip?.ride_mode === 'cargo';
-  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
-  const [pickupPhotoUploaded, setPickupPhotoUploaded] = useState(false);
-  const [deliveryPhotoUploaded, setDeliveryPhotoUploaded] = useState(false);
+  // TG-172: the read of the saved proof is pending, failed or ready, and belongs
+  // to one ride. Until it is ready for the ride on screen, a missing photo or
+  // code is unknown, not absent: asking for it again re-uploaded a photo or spent
+  // one of the recipient code's tries. A result for another ride counts as pending.
+  const [detailsRead, setDetailsRead] = useState<{
+    rideId: string;
+    status: 'pending' | 'failed' | 'ready';
+    details: DeliveryDetails | null;
+  } | null>(null);
+  const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const currentRead = detailsRead && detailsRead.rideId === activeTrip?.id ? detailsRead : null;
+  const detailsStatus = currentRead?.status ?? 'pending';
+  const deliveryDetails = currentRead?.details ?? null;
+  // Uploads this screen made, kept per ride so they never count for the next one.
+  const [pickupUploadedFor, setPickupUploadedFor] = useState<string | null>(null);
+  const [deliveryUploadedFor, setDeliveryUploadedFor] = useState<string | null>(null);
   // What the server row already has counts too: after an app restart the local
   // flags start false, and the photos and the recipient's code were asked for again.
   const proof = deliveryProofProgress(deliveryDetails, {
-    pickupUploaded: pickupPhotoUploaded,
-    deliveryUploaded: deliveryPhotoUploaded,
+    pickupUploaded: !!activeTrip?.id && pickupUploadedFor === activeTrip.id,
+    deliveryUploaded: !!activeTrip?.id && deliveryUploadedFor === activeTrip.id,
   });
+  const proofKnown = detailsStatus === 'ready';
+  const pickupProofUnknown =
+    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone && !proofKnown;
+  const deliveryProofUnknown =
+    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone && !proofKnown;
   const needsPickupPhoto =
-    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone;
+    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone && proofKnown;
   const needsDeliveryPhoto =
-    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone;
+    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone && proofKnown;
 
   // ── Misc ──
   const lastAdvancePressRef = useRef(0);
@@ -396,13 +420,23 @@ export function DriverTripView() {
   // ── Fetch delivery details for cargo rides ──
   useEffect(() => {
     if (!isDeliveryRide || !activeTrip?.id) return;
-    deliveryService.getDeliveryDetails(activeTrip.id)
-      .then(setDeliveryDetails)
-      .catch((err) => console.error(
-        '[DriverTripView] Failed to load delivery details',
-        err instanceof Error ? err.message : 'unknown',
-      ));
-  }, [isDeliveryRide, activeTrip?.id]);
+    const rideId = activeTrip.id;
+    // A late answer (an earlier attempt, a previous ride, after unmount) is dropped.
+    let live = true;
+    setDetailsRead({ rideId, status: 'pending', details: null });
+    deliveryService.getDeliveryDetails(rideId)
+      // A null row keeps today's behaviour: the normal proof flow starts and the
+      // server still checks each proof.
+      .then((details) => { if (live) setDetailsRead({ rideId, status: 'ready', details }); })
+      .catch((err) => {
+        console.error(
+          '[DriverTripView] Failed to load delivery details',
+          err instanceof Error ? err.message : 'unknown',
+        );
+        if (live) setDetailsRead({ rideId, status: 'failed', details: null });
+      });
+    return () => { live = false; };
+  }, [isDeliveryRide, activeTrip?.id, detailsAttempt]);
 
   // ── Subscribe to waypoints first, then fetch (avoids race condition
   //    where a waypoint inserted between fetch and subscribe would be
@@ -893,7 +927,7 @@ export function DriverTripView() {
     finishRide.open();
   };
   const handleCancel = () => {
-    if (finishRide.busy || isAdvancing) return;
+    if (finishRide.busy || isAdvancing || closeBlocked) return;
     triggerHaptic('warning');
     if (offerFinish) {
       openFinish(true);
@@ -905,7 +939,7 @@ export function DriverTripView() {
   // The no-show opens the same sheet, on its own reason: the server only takes it as a no-show
   // after the wait, near the pickup, and the sheet says first what cancelling does (00726).
   const openNoShow = () => {
-    if (finishRide.busy || isAdvancing) return;
+    if (finishRide.busy || isAdvancing || closeBlocked) return;
     triggerHaptic('warning');
     setCancelInitialReason('no_show');
     setCancelReasonVisible(true);
@@ -940,16 +974,17 @@ export function DriverTripView() {
   // The stop's two buttons have their own key: as one button that changes, a finger
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
   const stepAction =
-    actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
+    actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto && !pickupProofUnknown && !(deliveryProofUnknown && !nextWaypoint) ? (
       <Button
         testID={`trip-step-action-${emphasis}`}
-        title={actionLabel}
+        title={closeState.busy ? t('trip.charging') : actionLabel}
         size="lg"
         fullWidth
         {...stepButtonLook(emphasis, colors.brand.orange)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
-        disabled={isAdvancing || finishRide.busy}
+        disabledReason={closeState.busy ? '' : closeState.marker ? t('trip.close_pending') : activeTrip.status === 'arrived_at_destination' && !reachable ? t('common.connection_required') : closeState.storageError ? t('common.storage_unavailable') : ''}
+        disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
       />
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
@@ -1159,6 +1194,12 @@ export function DriverTripView() {
         })()}
       </View>
 
+      <TripActionFeedback controls={!finishRide.visible} onRetry={(marker) => {
+        const status = useDriverRideStore.getState().activeTrip?.status;
+        if (marker.path === 'regular' && status === 'arrived_at_destination') void advanceStatus();
+        else if (marker.path === 'gps') finishRide.open();
+      }} />
+
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
       {guestContact && (
@@ -1206,13 +1247,37 @@ export function DriverTripView() {
         rideStatus={activeTrip.status}
       />
 
+      {/* The saved proof is still unknown (TG-172): wait or retry, never ask again. */}
+      {(pickupProofUnknown || (deliveryProofUnknown && !nextWaypoint)) && (
+        <View testID="delivery-proof-status" style={{ gap: 8, paddingVertical: 8 }}>
+          {detailsStatus === 'failed' ? (
+            <>
+              <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>{t('trip.delivery_proof_failed')}</Text>
+              <Button
+                title={t('common.retry')}
+                variant="outline"
+                size="md"
+                fullWidth
+                forceDark
+                onPress={() => setDetailsAttempt((n) => n + 1)}
+              />
+            </>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <ActivityIndicator size="small" color={midnightEmber.map.text.secondary} />
+              <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>{t('trip.delivery_proof_loading')}</Text>
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Pickup photo required when arriving at pickup for cargo ride */}
       {needsPickupPhoto && (
         <DeliveryPhotoSheet
           rideId={activeTrip.id}
           phase="pickup"
           onPhotoUploaded={() => {
-            setPickupPhotoUploaded(true);
+            setPickupUploadedFor(activeTrip.id);
           }}
           recipientName={deliveryDetails?.recipient_name}
           recipientPhone={deliveryDetails?.recipient_phone}
@@ -1227,7 +1292,7 @@ export function DriverTripView() {
           rideId={activeTrip.id}
           phase="delivery"
           onPhotoUploaded={() => {
-            setDeliveryPhotoUploaded(true);
+            setDeliveryUploadedFor(activeTrip.id);
             // Auto-advance to complete after photo upload
             debouncedAdvanceStatus();
           }}
@@ -1478,7 +1543,7 @@ export function DriverTripView() {
             </Text>
             <Pressable
               onPress={() => advanceStatus({ confirmFar: true })}
-              disabled={isAdvancing || finishRide.busy}
+              disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
               accessibilityRole="button"
               accessibilityLabel={t('trip.far_pin_confirm', { defaultValue: 'El pasajero ya llegó — Finalizar aquí' })}
               style={{

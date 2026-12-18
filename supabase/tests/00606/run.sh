@@ -18,13 +18,20 @@ DB=pr606
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # has NAME SQL PATTERN -> the output of SQL must contain PATTERN (grep -E)
-has(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r'); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
+has(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
 
 PLATFORM=00000000-0000-0000-0000-000000000001
 ALICE=a0000000-0000-4000-8000-000000000001   # customer
@@ -43,15 +50,15 @@ COUNTS="SELECT
   (SELECT count(*) FROM public.admin_actions WHERE admin_id = '$CAROL' AND target_type = 'platform_config') || ',' ||
   (SELECT count(*) FROM public.admin_actions WHERE admin_id = '$CAROL' AND action = 'approve_driver');"
 # fresh DBNAME [seed] -> a new database with the scaffold, and the seed when asked
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         if [ "${2:-}" = seed ]; then $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || return 1; fi; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         if [ "${2:-}" = seed ]; then $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; fi; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB seed || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB seed || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE proname IN ('uid', 'current_user_role', 'is_admin', 'platform_config_is_secret', '_platform_config_audit_value', 'tg_platform_config_audit')" \
@@ -65,12 +72,12 @@ val "S2 seeded history: 3000 heartbeats, 400 setting changes, 8 automated insert
 
 if [ "$MIG" != "none" ]; then
   # A database built from the history has no admin_actions rows: the migration must apply there too, probe included.
-  fresh ${DB}e || { echo "scaffold failed"; exit 1; }
-  r=$(apply_err ${DB}e "$MIG"); [ "$r" = applied ] && ok "M0 on a database with no history the migration applies, probe included" || ko "M0 on a database with no history the migration applies, probe included" "$r"
+  fresh ${DB}e || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}e "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] && ok "M0 on a database with no history the migration applies, probe included" || ko "M0 on a database with no history the migration applies, probe included" "$r"
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="; $P -1 -c "$AS_OWNER" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
   echo "== apply migration (2nd, idempotency, autocommit, as the owner, search_path = '') =="; $P -c "$AS_OWNER" -f "$MIG" >/dev/null || { echo "migration NOT idempotent"; exit 1; }
-  $P -c "ANALYZE public.admin_actions;"   # prod: autovacuum analyzes after the delete
+  $P -c "ANALYZE public.admin_actions;"   # prod: autovacuum analyzes after the delete || { check_psql_status "$?" "query setup" || exit 2; }
   val "M1 the self-test probe leaves no rows behind (probe keys, their audit rows)" \
     "SELECT (SELECT count(*) FROM public.platform_config WHERE key LIKE 'zz_00606%') || ',' ||
             (SELECT count(*) FROM public.admin_actions WHERE target_id LIKE 'zz_00606%')" "0,0"
@@ -97,7 +104,7 @@ echo "== the stored history =="
 val "H1 heartbeats are gone; setting changes, automated insert/delete and everything people did are intact" "$COUNTS" "0,400,8,5,5000"
 
 echo "== who can read it =="
-TOTAL=$($P -c "SELECT count(*) FROM public.admin_actions;" | tr -d '\r')
+TOTAL=$($P -c "SELECT count(*) FROM public.admin_actions;" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
 val "R1 an admin reads every row ($TOTAL)" "$(as $CAROL authenticated "SELECT count(*) FROM public.admin_actions;")" "$TOTAL"
 val "R2 a customer reads nothing, without an error" "$(as $ALICE authenticated "SELECT count(*) FROM public.admin_actions;")" "0"
 val "R3 anon reads nothing, without an error" "$(printf "BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.admin_actions; ROLLBACK;")" "0"
@@ -125,21 +132,21 @@ open(dst, 'w', encoding='utf-8').write(s2)
 PYEOF
   }
   sabotage g1 "IF auth.uid() IS NULL AND public._platform_config_is_telemetry(NEW.key) THEN" "IF false THEN"
-  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g1.sql")
+  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g1.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "audit trigger probe failed" && ok "G1 a trigger that still audits heartbeats aborts the migration" || ko "G1 a trigger that still audits heartbeats aborts the migration" "$r"
   sabotage g2 "ALTER POLICY aa_select ON public.admin_actions USING ((SELECT public.is_admin()));" "-- policy left alone"
-  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g2.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "aa_select is not" && ok "G2 a per-row aa_select aborts the migration" || ko "G2 a per-row aa_select aborts the migration" "$r"
   sabotage g3 "  AND public._platform_config_is_telemetry(target_id);
 
 -- D. Indexes" "  AND false;
 
 -- D. Indexes"
-  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g3.sql")
+  fresh ${DB}g seed; r=$(apply_err ${DB}g "$T/g3.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "heartbeat rows still in admin_actions" && ok "G3 heartbeats left behind abort the migration" || ko "G3 heartbeats left behind abort the migration" "$r"
   fresh ${DB}g seed
-  $BIN/psql $CONN -d ${DB}g -qAt -c "CREATE OR REPLACE FUNCTION public.tg_platform_config_audit() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NEW; END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  $BIN/psql $CONN -d ${DB}g -qAt -c "CREATE OR REPLACE FUNCTION public.tg_platform_config_audit() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NEW; END \$f\$;" >/dev/null || { check_psql_status "$?" "query setup" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "unknown body" && ok "G4 a trigger body the migration does not know aborts it" || ko "G4 a trigger body the migration does not know aborts it" "$r"
   rm -rf "$T"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" -c "DROP DATABASE IF EXISTS ${DB}e" >/dev/null 2>&1

@@ -106,6 +106,7 @@ vi.mock('@/lib/nativeMapbox', async () => {
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
+    configure: vi.fn(), refresh: vi.fn(async () => ({})),
     addEventListener: () => () => {},
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
   },
@@ -1374,6 +1375,9 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
     await renderScreen(DriverTripView);
     await waitFor(() => expect(screenText()).toContain(tr('guest_ride.pickup', { ...D, name: 'Mara P.' })));
+    // Check the Spanish copy independently of the dictionary used by the buttons.
+    expect(screenText()).toContain('Llamar a quien viaja');
+    expect(screenText()).toContain('Llamar a quien pidió el viaje');
     await press(getButton(label('call_passenger')));
     await press(getButton(label('call_requester')));
     expect(open.mock.calls.map(([url]) => url)).toEqual(['tel:+12025550102', 'tel:+12025550101']);
