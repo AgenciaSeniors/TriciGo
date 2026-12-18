@@ -27,11 +27,14 @@ function baseline(base) {
   const before = readBlobs(base, [REGISTRY, PENDING]);
   if (!before.size) {
     const existing = new Set(listTree(base, 'apps').filter(isScreen));
-    return (_, screen) => existing.has(screen);
+    return { previousFeatures: {}, allowedPending: (_, screen) => existing.has(screen) };
   }
   const { features } = JSON.parse(before.get(REGISTRY));
   const pending = new Set(JSON.parse(before.get(PENDING)));
-  return (id, screen) => pending.has(id) && features[id].screens.includes(screen);
+  return {
+    previousFeatures: features,
+    allowedPending: (id, screen) => pending.has(id) && features[id].screens.includes(screen),
+  };
 }
 
 function checkArticle(file, features, screens, errors) {
@@ -77,7 +80,7 @@ function main() {
   const { values } = parseArgs({ options: { base: { type: 'string', default: 'origin/master' } } });
   if (!values.base || values.base.startsWith('-')) throw new Error('Expected a Git ref for --base');
   const base = mergeBase(values.base, 'HEAD');
-  const allowedPending = baseline(base);
+  const { previousFeatures, allowedPending } = baseline(base);
   const previousDocs = new Set(listTree(base, 'docs'));
   const files = new Set(git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'apps', 'docs/features', 'docs/help'])
     .split('\0').filter((f) => (isScreen(f) || f.startsWith('docs/')) && lstatSync(f, { throwIfNoEntry: false })?.isFile()));
@@ -147,11 +150,21 @@ function main() {
       for (const lang of ['en', 'pt']) {
         const path = spanish.replace(/\.es\.md$/, `.${lang}.md`);
         if (!articles.has(path)) translations.add(path);
+        else if (!articles.get(path)?.includes(id)) errors.push(`${path}: header must include ${id}`);
       }
     }
-    for (const path of missing) {
-      if (!deferred) errors.push(`${id}: missing ${path}`);
-      else if (previousDocs.has(path)) errors.push(`${id}: removed ${path} from pending feature`);
+    if (deferred) {
+      // Check old paths as well: a slug change must carry over existing copy.
+      if (previousDocs.has(technical) && !files.has(technical)) errors.push(`${id}: removed ${technical}`);
+      const previous = previousFeatures[id];
+      for (const audience of Object.keys(previous?.articles ?? {})) {
+        const oldPath = articlePath(previous, audience);
+        if (previousDocs.has(oldPath) && !articles.has(articlePath(feature, audience))) {
+          errors.push(`${id}: removed ${oldPath} from pending feature`);
+        }
+      }
+    } else {
+      for (const path of missing) errors.push(`${id}: missing ${path}`);
     }
     if (deferred && !missing.length) errors.push(`${id}: documented, remove from ${PENDING}`);
   }

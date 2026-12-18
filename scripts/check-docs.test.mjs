@@ -167,3 +167,27 @@ test('a translated article must have a Spanish source', (t) => {
   file(article.replace('.es.', '.en.'), help({ title: 'My places' }, 'Select your destination.'));
   check(1, /no Spanish source/);
 });
+
+test('renaming a pending article cannot hide removal of existing Spanish copy', (t) => {
+  const { check, file, registry, commit } = fixture(t);
+  file('docs/features/places.md', null);
+  registry(undefined, ['places']);
+  commit();
+  file(article, null);
+  registry({ places: { ...feature, articles: { pasajero: 'perfil/nuevo' } } }, ['places']);
+  check(1, /removed.*lugares.es.md/);
+  file('docs/help/pasajero/perfil/nuevo.es.md', help());
+  check(0);
+});
+
+test('a translation of a shared article must name every feature covered in Spanish', (t) => {
+  const { check, file, registry } = fixture(t);
+  registry({ places: feature, addresses: feature });
+  file('docs/features/addresses.md', 'Address handling');
+  file(article, help({ features: ['places', 'addresses'] }));
+  const en = article.replace('.es.', '.en.');
+  file(en, help({}, 'Pick an address.'));
+  check(1, /lugares.en.md.*addresses/);
+  file(en, help({ features: ['addresses', 'places'] }, 'Pick an address.'));
+  check(0);
+});
