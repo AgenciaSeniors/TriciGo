@@ -4,13 +4,13 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, notificationService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n/web';
+import { useTranslation, useWebLanguage } from '@tricigo/i18n/web';
 import type { AppNotification } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
-import { cubaTimeZone } from '@tricigo/utils';
 import { supportTicketId } from '@tricigo/utils/supportTicketPush';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { notificationDayLabel, notificationTimeLabel } from '@/lib/notificationDates';
 
 // Keyed by the real notification categories send-push writes to
 // notifications.type (ride, ride_offer, announcement, blog, promo…) PLUS the
@@ -124,50 +124,13 @@ function getNotificationIcon(type: string) {
   }
 }
 
-function useFormatTime(t: (key: string, options?: Record<string, unknown>) => string) {
-  return (dateStr: string) => {
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return t('notifications.time_now');
-    if (diffMins < 60) return t('notifications.time_mins_ago', { count: diffMins });
-    if (diffHours < 24) return t('notifications.time_hours_ago', { count: diffHours });
-    if (diffDays < 7) return t('notifications.time_days_ago', { count: diffDays });
-    // Pin to Havana TZ like the date-group header (server rows are UTC).
-    return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: cubaTimeZone(date) });
-  };
-}
-
-/** Calendar day (YYYY-MM-DD) of a timestamp in Cuba time — server rows are
- *  UTC and grouping by the BROWSER's day shifted late-night notifications
- *  into the wrong "Hoy/Ayer" bucket for anyone outside Havana's timezone. */
-function havanaDayKey(d: Date): string {
-  return d.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(d) });
-}
-
-function useFormatDateGroup(t: (key: string) => string) {
-  return (dateStr: string) => {
-    const date = new Date(dateStr);
-    const now = Date.now();
-    const todayKey = havanaDayKey(new Date(now));
-    const yesterdayKey = havanaDayKey(new Date(now - 86400000));
-    const notifKey = havanaDayKey(date);
-
-    if (notifKey === todayKey) return t('notifications.date_today');
-    if (notifKey === yesterdayKey) return t('notifications.date_yesterday');
-    return date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: cubaTimeZone(date) });
-  };
-}
-
 export default function NotificationsPage() {
   const { t } = useTranslation('web');
   const router = useRouter();
-  const formatTime = useFormatTime(t);
-  const formatDateGroup = useFormatDateGroup(t);
+  const lang = useWebLanguage();
+  // TG-120: dates follow the page's language, not the browser's.
+  const formatTime = (dateStr: string) => notificationTimeLabel(dateStr, t, lang);
+  const formatDateGroup = (dateStr: string) => notificationDayLabel(dateStr, t, lang);
 
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -475,7 +438,6 @@ export default function NotificationsPage() {
             fontSize: '0.8rem',
             fontWeight: 600,
             color: 'var(--text-tertiary)',
-            textTransform: 'capitalize',
             marginBottom: '0.5rem',
           }}>
             {dateLabel}

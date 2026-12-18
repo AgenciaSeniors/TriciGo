@@ -1,0 +1,43 @@
+// ============================================================
+// TG-120: /notifications wrote its dates in the BROWSER's language
+// (toLocaleDateString(undefined, …)), and a CSS capitalize turned
+// "domingo, 6 de diciembre" into "Domingo, 6 De Diciembre". The dates
+// follow the page's language now, and only the first letter is a capital.
+// ============================================================
+import { describe, expect, it } from 'vitest';
+import { notificationDayLabel, notificationTimeLabel } from '../notificationDates';
+
+const t = (key: string, options?: Record<string, unknown>) => (options?.count != null ? `${key}:${options.count}` : key);
+const NOW = Date.parse('2026-12-18T15:00:00Z');
+const OLD = '2026-12-06T15:00:00Z'; // a Sunday, 12 days before NOW
+
+describe('notification dates (TG-120)', () => {
+  it('a day header is in the page language, with one capital', () => {
+    expect(notificationDayLabel(OLD, t, 'es', NOW)).toBe('Domingo, 6 de diciembre');
+    expect(notificationDayLabel(OLD, t, 'en', NOW)).toBe('Sunday, December 6');
+    expect(notificationDayLabel(OLD, t, 'pt', NOW)).toBe('Domingo, 6 de dezembro');
+  });
+
+  it('today and yesterday keep their texts', () => {
+    expect(notificationDayLabel('2026-12-18T14:00:00Z', t, 'es', NOW)).toBe('notifications.date_today');
+    expect(notificationDayLabel('2026-12-17T14:00:00Z', t, 'es', NOW)).toBe('notifications.date_yesterday');
+  });
+
+  it('an old notification time is in the page language', () => {
+    expect(notificationTimeLabel(OLD, t, 'es', NOW)).toBe('6 dic');
+    expect(notificationTimeLabel(OLD, t, 'en', NOW)).toBe('Dec 6');
+    expect(notificationTimeLabel('2026-12-18T14:30:00Z', t, 'es', NOW)).toBe('notifications.time_mins_ago:30');
+  });
+});
+
+describe('the /notifications page uses these helpers (TG-120)', () => {
+  it('never formats a date in the browser language nor capitalizes every word', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const src = readFileSync(resolve(__dirname, '../../app/notifications/page.tsx'), 'utf8');
+    expect(src).not.toMatch(/toLocaleDateString\(\s*undefined/);
+    expect(src).not.toMatch(/textTransform:\s*'capitalize'/);
+    expect(src).toContain('notificationDayLabel(');
+    expect(src).toContain('notificationTimeLabel(');
+  });
+});
