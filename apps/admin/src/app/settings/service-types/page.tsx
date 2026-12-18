@@ -156,7 +156,7 @@ export default function ServiceTypesPage() {
         })}
       </div>
 
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-hidden">
+      <div className="admin-card overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-surface-sunken border-b border-line">
             <tr>
@@ -225,7 +225,7 @@ export default function ServiceTypesPage() {
                       disabled={!isSuperAdmin}
                       aria-label={c.is_active ? `${t('common.deactivate', { defaultValue: 'Deactivate' })} ${c.slug}` : `${t('common.activate', { defaultValue: 'Activate' })} ${c.slug}`}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium disabled:cursor-not-allowed ${
-                        c.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
+                        c.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'
                       }`}
                     >
                       {c.is_active ? t('common.active') : t('common.inactive')}
@@ -243,7 +243,7 @@ export default function ServiceTypesPage() {
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
                         >
                           {t('common.cancel')}
                         </button>

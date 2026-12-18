@@ -170,9 +170,9 @@ export default function AutomationPage() {
           return (
             <div
               key={rule.enabledKey}
-              className={`rounded-xl p-6 shadow-sm border transition-colors ${
+              className={`rounded-2xl p-6 border shadow-elev-1 transition-colors ${
                 enabled
-                  ? 'bg-green-50 border-green-200'
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
                   : 'bg-surface-elevated border-line'
               }`}
             >
@@ -199,7 +199,7 @@ export default function AutomationPage() {
                   } ${savingKey === rule.enabledKey || !isSuperAdmin ? 'opacity-50' : ''}`}
                 >
                   <span
-                    className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white dark:bg-neutral-100 shadow transform transition-transform ${
+                    className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow transform transition-transform ${
                       enabled ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />

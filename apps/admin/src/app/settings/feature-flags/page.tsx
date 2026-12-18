@@ -138,7 +138,7 @@ export default function FeatureFlagsPage() {
       )}
 
       {showCreate && (
-        <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line mb-6">
+        <div className="admin-card p-6 mb-6">
           <div className="flex gap-4 items-end">
             <div className="flex-1">
               <label className="block text-sm font-medium text-ink-muted mb-1">{t('feature_flags.label_key')}</label>
@@ -167,7 +167,7 @@ export default function FeatureFlagsPage() {
             </button>
             <button
               onClick={() => setShowCreate(false)}
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
             >
               {t('common.cancel')}
             </button>
@@ -178,7 +178,7 @@ export default function FeatureFlagsPage() {
       {loading ? (
         <SettingsSkeleton />
       ) : flags.length === 0 ? (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
+        <div className="admin-card p-8 text-center">
           <p className="text-ink-subtle">{t('feature_flags.no_flags')}</p>
         </div>
       ) : (
@@ -186,7 +186,7 @@ export default function FeatureFlagsPage() {
           {flags.map((flag) => (
             <div
               key={flag.id}
-              className="bg-surface-elevated rounded-xl p-5 shadow-sm border border-line flex items-center justify-between"
+              className="admin-card p-5 flex items-center justify-between"
             >
               <div>
                 <p className="font-mono text-sm font-medium text-ink">{flag.key}</p>
@@ -212,7 +212,7 @@ export default function FeatureFlagsPage() {
                 }`}
               >
                 <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white dark:bg-neutral-100 rounded-full shadow transition-transform ${
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
                     flag.value ? 'translate-x-6' : 'translate-x-0'
                   }`}
                 />

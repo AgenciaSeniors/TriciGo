@@ -61,14 +61,14 @@ export default function ExperimentsPage() {
       {loading ? (
         <SettingsSkeleton />
       ) : experiments.length === 0 ? (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
+        <div className="admin-card p-8 text-center">
           <p className="text-ink-subtle mb-2">{t('experiments.no_experiments', { defaultValue: 'Sin experimentos activos' })}</p>
           <p className="text-sm text-ink-subtle">{t('experiments.create_hint', { defaultValue: 'Crea un experimento desde la base de datos (pricing_experiments table)' })}</p>
         </div>
       ) : (
         <div className="space-y-4">
           {experiments.map((exp) => (
-            <div key={exp.id} className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+            <div key={exp.id} className="admin-card p-6">
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <h3 className="font-semibold text-lg">{exp.name}</h3>

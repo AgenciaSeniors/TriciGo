@@ -87,7 +87,7 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
   ];
 
   return (
-    <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-6">
+    <div className="admin-card p-4 mb-6">
       <h3 className="text-sm font-semibold text-ink mb-3">{t('pricing.pricing_matrix')}</h3>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -358,7 +358,7 @@ export default function PricingPage() {
 
       {/* Create form */}
       {showCreate && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-6">
+        <div className="admin-card p-6 mb-6">
           <h3 className="text-lg font-semibold mb-4">{t('pricing.new_rule_title')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
@@ -473,7 +473,7 @@ export default function PricingPage() {
             </button>
             <button
               onClick={() => { setShowCreate(false); setFormErrors({}); }}
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
             >
               {t('common.cancel')}
             </button>
@@ -500,7 +500,7 @@ export default function PricingPage() {
         ))}
       </div>
 
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-x-auto">
+      <div className="admin-card overflow-x-auto">
         <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-surface-sunken border-b border-line">
             <tr>
@@ -606,7 +606,7 @@ export default function PricingPage() {
                       disabled={!isSuperAdmin}
                       aria-label={r.is_active ? t('pricing.deactivate_rule', { defaultValue: 'Deactivate rule' }) : t('pricing.activate_rule', { defaultValue: 'Activate rule' })}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium disabled:cursor-not-allowed ${
-                        r.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
+                        r.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'
                       }`}
                     >
                       {r.is_active ? t('common.active') : t('common.inactive')}
@@ -624,7 +624,7 @@ export default function PricingPage() {
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
                         >
                           {t('common.cancel')}
                         </button>

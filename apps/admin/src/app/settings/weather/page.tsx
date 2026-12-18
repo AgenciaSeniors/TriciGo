@@ -166,7 +166,7 @@ export default function WeatherPage() {
 
       {/* Weather status card */}
       {weather && (
-        <div className={`rounded-xl border-2 p-5 mb-6 ${active ? 'bg-blue-50 border-blue-200' : 'bg-green-50 border-green-200'}`}>
+        <div className={`rounded-xl border-2 p-5 mb-6 ${active ? 'bg-blue-50 border-blue-200' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <span className="text-4xl">{emoji}</span>
@@ -207,7 +207,7 @@ export default function WeatherPage() {
 
       {/* Rain declared by hand (TG-168, 00775) */}
       {canDeclareRain && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-4">
+        <div className="admin-card p-4 mb-4">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h3 className="font-semibold text-ink">{t('weather.manual_title', { defaultValue: 'Lluvia a mano' })}</h3>
@@ -275,7 +275,7 @@ export default function WeatherPage() {
       />
 
       {/* Enable / disable */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-4">
+      <div className="admin-card p-4 mb-4">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-semibold text-ink">{t('weather.enabled_title', { defaultValue: 'Recargo por mal tiempo' })}</h3>
@@ -329,7 +329,7 @@ export default function WeatherPage() {
 
       {/* Tuning note */}
       {canOpenPlatformConfig && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4">
+        <div className="admin-card p-4">
           <p className="text-sm text-ink-muted">
             {t('weather.tuning_note', { defaultValue: 'El recargo de la lluvia a mano, el umbral de frío extremo y su recargo se ajustan en Configuración de plataforma. Los recargos automáticos son fijos: llovizna ×1.3, lluvia ×1.7, lluvia fuerte ×2, tormenta ×2.2.' })}
           </p>

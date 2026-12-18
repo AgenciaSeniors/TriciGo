@@ -153,7 +153,7 @@ export default function CitiesPage() {
       )}
       <SettingsHeader title={t('cities.title')} />
 
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-x-auto">
+      <div className="admin-card overflow-x-auto">
         <table className="w-full text-sm min-w-[700px]">
           <thead className="bg-surface-sunken border-b border-line">
             <tr>
@@ -214,7 +214,7 @@ export default function CitiesPage() {
                       onClick={() => toggleActive(city)}
                       aria-label={city.is_active ? `${t('common.deactivate', { defaultValue: 'Deactivate' })} ${city.name}` : `${t('common.activate', { defaultValue: 'Activate' })} ${city.name}`}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        city.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
+                        city.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'
                       }`}
                     >
                       {city.is_active ? t('common.active', { defaultValue: 'Activa' }) : t('common.inactive', { defaultValue: 'Inactiva' })}
@@ -232,7 +232,7 @@ export default function CitiesPage() {
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
                         >
                           {t('common.cancel')}
                         </button>

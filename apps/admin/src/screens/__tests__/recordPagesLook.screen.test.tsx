@@ -1,7 +1,7 @@
 // TG-155: the record pages and /pois wear the redesign: the panel's page
 // title (eyebrow + display title) and admin-card sections, not the old
 // text-3xl heading and shadow-sm cards.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
@@ -30,3 +30,16 @@ describe('PageTitle', () => {
   });
 });
 
+// The settings sub-pages got the panel header in b6bc722; their bodies keep
+// the old shadow-sm cards and neutral-* greys until this guard.
+const SETTINGS = readdirSync(join(APP, 'settings'), { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .map((d) => `settings/${d.name}/page.tsx`);
+
+describe('settings pages', () => {
+  it.each(SETTINGS)('%s uses admin-card and the panel tokens', (page) => {
+    const src = readFileSync(join(APP, page), 'utf8');
+    expect(src).not.toMatch(/bg-surface-elevated rounded-xl (p-\d+ )?shadow-sm border/);
+    expect(src).not.toMatch(/(bg|text|border)-(neutral|gray)-\d/);
+  });
+});

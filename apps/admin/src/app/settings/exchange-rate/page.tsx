@@ -98,7 +98,7 @@ export default function ExchangeRatePage() {
       ) : (
         <>
           {/* Current Rate Card */}
-          <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line mb-6">
+          <div className="admin-card p-6 mb-6">
             <h2 className="text-lg font-bold mb-4">{t('exchange_rate.current_rate')}</h2>
             {currentRate ? (
               <div className="flex items-center gap-6">
@@ -141,7 +141,7 @@ export default function ExchangeRatePage() {
           </div>
 
           {/* Manual Override */}
-          <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line mb-6">
+          <div className="admin-card p-6 mb-6">
             <h2 className="text-lg font-bold mb-4">{t('exchange_rate.manual_override')}</h2>
             <p className="text-sm text-ink-muted mb-4">{t('exchange_rate.manual_override_desc')}</p>
             <div className="flex items-center gap-3">
@@ -209,7 +209,7 @@ export default function ExchangeRatePage() {
           />
 
           {/* Rate History */}
-          <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line">
+          <div className="admin-card p-6">
             <h2 className="text-lg font-bold mb-4">{t('exchange_rate.history')}</h2>
             {history.length === 0 ? (
               <p className="text-ink-subtle text-center py-4">{t('exchange_rate.no_history')}</p>
