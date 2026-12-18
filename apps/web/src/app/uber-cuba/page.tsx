@@ -40,7 +40,7 @@ export default async function UberCubaPage() {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
@@ -51,7 +51,7 @@ export default async function UberCubaPage() {
       </nav>
 
       {/* Hero */}
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         {UBER_CUBA.h1}
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
@@ -112,7 +112,7 @@ export default async function UberCubaPage() {
       </p>
 
       {/* CTA */}
-      <div style={{ marginTop: '2.75rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
+      <div style={{ marginTop: '2.75rem', padding: '2rem min(5vw, 2rem)', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
           No hay Uber, pero sí TriciGo
         </h2>

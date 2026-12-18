@@ -58,3 +58,31 @@ describe.each([
     }
   });
 });
+
+// Layout rules for /empresas. Chromium measurements are in docs/qa/tg17/empresas.
+describe('business page with enlarged text', () => {
+  function page() {
+    const root = document.createElement('div');
+    root.innerHTML = renderToStaticMarkup(<EmpresasPage />);
+    return root.querySelector('main')!;
+  }
+
+  it('lets long words wrap and keeps the feature columns within the page', () => {
+    const main = page();
+    expect(main.style.overflowWrap).toBe('anywhere');
+    expect(main.querySelector('h1')!.getAttribute('style')).toContain('font-size:clamp(');
+    const cards = main.querySelectorAll('section:first-of-type h3');
+    expect(cards).toHaveLength(6);
+    const grid = cards[0]!.parentElement!.parentElement!;
+    expect(grid.getAttribute('style')).toContain('minmax(min(100%, 13.75rem), 1fr)');
+  });
+
+  it('leaves space for both registration labels when text grows', () => {
+    const links = page().querySelectorAll('a[href="/empresas/registro"]');
+    expect(links).toHaveLength(3);
+    for (const link of [links[0]!, links[2]!]) {
+      expect(link.getAttribute('style')).toContain('padding-inline:min(1.75rem, 5vw)');
+    }
+    expect(links[2]!.parentElement!.getAttribute('style')).toContain('padding-inline:min(2rem, 5vw)');
+  });
+});

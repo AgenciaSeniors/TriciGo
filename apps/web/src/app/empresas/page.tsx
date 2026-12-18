@@ -46,7 +46,8 @@ function FeatureCard({
         background: 'var(--bg-card)',
         border: '1px solid var(--border-light)',
         borderRadius: '0.75rem',
-        padding: '1.25rem',
+        paddingBlock: '1.25rem',
+        paddingInline: 'min(1.25rem, 5vw)',
       }}
     >
       <div style={{ fontSize: '1.6rem', marginBottom: '0.5rem' }}>{emoji}</div>
@@ -76,12 +77,12 @@ function FeatureCard({
 
 export default function EmpresasPage() {
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={corporateServiceJsonLd} />
       {/* Hero */}
       <h1
         style={{
-          fontSize: '2.25rem',
+          fontSize: 'clamp(1.25rem, 0.5rem + 9vw, 2.25rem)',
           fontWeight: 800,
           marginBottom: '0.75rem',
           color: 'var(--text-primary)',
@@ -108,7 +109,8 @@ export default function EmpresasPage() {
         href="/empresas/registro"
         style={{
           display: 'inline-block',
-          padding: '0.85rem 1.75rem',
+          paddingBlock: '0.85rem',
+          paddingInline: 'min(1.75rem, 5vw)',
           background: 'var(--primary)',
           color: 'var(--on-primary)',
           borderRadius: '0.75rem',
@@ -126,7 +128,7 @@ export default function EmpresasPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr))',
             gap: '0.85rem',
             marginTop: '1rem',
           }}
@@ -281,7 +283,8 @@ export default function EmpresasPage() {
       <div
         style={{
           marginTop: '3rem',
-          padding: '2rem',
+          paddingBlock: '2rem',
+          paddingInline: 'min(2rem, 5vw)',
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
@@ -311,7 +314,8 @@ export default function EmpresasPage() {
           href="/empresas/registro"
           style={{
             display: 'inline-block',
-            padding: '0.85rem 1.75rem',
+            paddingBlock: '0.85rem',
+            paddingInline: 'min(1.75rem, 5vw)',
             background: 'var(--primary)',
             color: 'var(--on-primary)',
             borderRadius: '0.75rem',
