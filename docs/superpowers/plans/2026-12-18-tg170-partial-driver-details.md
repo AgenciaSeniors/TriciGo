@@ -131,3 +131,57 @@ TG170-P1-01: step 4 and prolonged-outage/no-card acceptance cases preserve
 unbounded recovery. TG170-P3-01: step 3 removes Retry-After.
 TG170-P2-01: step 5 and merge/null acceptance cases define the store merge.
 No runtime code in this branch. Re-review the revised plan before implementation.
+
+## Implementation evidence
+
+Branch `claude/tg-170-driver-details-recovery-7bq7m7` (also pushed to
+`codex/tg-170-detail-recovery-plan`), after `git merge origin/master`
+(7f1c119). No migration, RPC, projection or permission change.
+
+What changed:
+
+- `packages/api/src/services/ride.service.ts`: `getRideWithDriver` reads the
+  assigned driver, the public profile and the vehicle through `settleRead`
+  (a thrown client error becomes a transport failure) and marks
+  `detail_unresolved` (`driver`, `profile`, `vehicle`) only for transport
+  errors, status 0, 429, 5xx, PGRST000-003 and timeouts. A failed driver
+  lookup marks all three, also when the history fallback gave a name.
+  Denials, empty answers, missing RPCs and explicit null vehicles stay final.
+  Contact and waypoint reads are unchanged.
+- `apps/client/src/stores/ride.store.ts`: `setRideWithDriver` merges, after
+  its existing guards, keyed on (ride, driver, vehicle; `none` for explicit
+  null, `legacy-active` when the column is absent). It rejects an answer for
+  another vehicle than the held ride. `updateRideFromRealtime` clears every
+  vehicle field when the same driver changes vehicle (explicit null is final;
+  a new id is marked unresolved).
+- `apps/client/src/hooks/rideWatcher.ts`: `createDriverDetailRetry`, shared by
+  both watchers: no matching card every tick (no limit); partial card after
+  3, 6, 12, then every 30 s; foreground at once; one read in flight, never
+  awaited by the status poll; answers dropped after a stop, account switch,
+  ride, driver or vehicle change, or a terminal status.
+- `rideStatusEffects.ts` needed no change: its acceptance read goes through
+  the merging `setRideWithDriver`.
+
+Base code (new tests only, implementation files reverted to 0c460f6 + master):
+
+```
+apps/client: vitest run src/hooks/__tests__/rideWatcherDetailRetry.test.ts src/stores/__tests__/rideDetailMerge.test.ts
+  Tests  18 failed | 6 passed (24)   # the no-card and terminal controls pass, as today
+packages/api: vitest run src/services/__tests__/ride.test.ts -t TG-170
+  Tests  5 failed | 7 passed | 254 skipped (266)   # the final-answer controls pass
+```
+
+With the change:
+
+```
+pnpm --filter @tricigo/client exec vitest run              Test Files 201 passed, Tests 1973 passed
+client watcher/effects/store/screen tests (rideWatcher*, rideStatusEffects, src/stores, src/screens incl. rideActive*)
+                                                           Test Files 123 passed, Tests 1094 passed
+pnpm --filter @tricigo/api exec vitest run                 Test Files 192 passed, Tests 3703 passed
+pnpm --filter @tricigo/client check-types                  exit 0
+pnpm --filter @tricigo/api check-types                     exit 0
+eslint --config tools/lint-rules.config.mjs (touched files) 0 errors (8 pre-existing unused-disable warnings)
+```
+
+Not done: a real device on an unreliable connection, and the TG-13 screen
+controls from #1562 (not on master yet).
