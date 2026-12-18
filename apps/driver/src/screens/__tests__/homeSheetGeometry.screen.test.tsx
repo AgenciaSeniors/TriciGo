@@ -28,7 +28,8 @@ vi.mock('react-native-reanimated', () => ({
 // Loaded by path at run time: its source is not part of this app's type check.
 const GORHOM_DETENTS = join(dirname(createRequire(import.meta.url).resolve('@gorhom/bottom-sheet/package.json')), 'src/hooks/useAnimatedDetents.ts');
 type UseAnimatedDetents = (...args: unknown[]) => { get: () => { detents?: number[] } };
-const { useAnimatedDetents } = (await import(/* @vite-ignore */ GORHOM_DETENTS)) as { useAnimatedDetents: UseAnimatedDetents };
+// Not a hook here: reanimated's useDerivedValue is mocked to a plain getter, so this runs gorhom's math.
+const { useAnimatedDetents: runGorhomDetents } = (await import(/* @vite-ignore */ GORHOM_DETENTS)) as { useAnimatedDetents: UseAnimatedDetents };
 
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
 import { HOME_SHEET_HANDLE_H, HOME_SHEET_MIN_MAP_H, homeMapInsets, homeSheetHeightAt, homeSheetSnapPoints } from '@/utils/homeSheet';
@@ -51,7 +52,7 @@ const sheet = () => document.querySelector('[data-testid="bottom-sheet"]') as HT
 
 /** The heights gorhom really snaps to, lowest first, for the props the sheet passed. */
 function gorhomHeights(points: number[], dynamic: boolean, containerH: number, contentH: number): number[] {
-  const state = useAnimatedDetents(
+  const state = runGorhomDetents(
     points,
     { get: () => ({ containerHeight: containerH, handleHeight: HOME_SHEET_HANDLE_H, contentHeight: contentH }) },
     dynamic, undefined, false, false, 0,
