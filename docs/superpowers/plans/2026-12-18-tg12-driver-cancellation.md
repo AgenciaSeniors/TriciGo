@@ -18,3 +18,53 @@ pause is involved.
    and lint. Record any failed expectation on the original separately.
 4. On device, still check the waiting time, pickup distance, offer pause and
    actual outcome against the server in a designated QA ride.
+
+## Screen checks
+
+Run `pnpm --filter @tricigo/driver test tripCancellation.screen`. The test
+clock is an hour ahead of the simulated server. With a new snapshot the
+no-show action appears at 05:00. When opened directly at 05:00 it asks
+for a preview before cancellation. The screen sends the reason, the
+verdict and the duration of any pause. With a regular reason and an
+expired grace verdict the sheet stays open and preserves the driver's
+note. Only a second confirmation accepts the changed pause.
+
+All five tests passed on the unchanged trip component. Five separate
+edits to a disposable copy made the suite fail. Using the phone clock
+broke two checks. Delaying the boundary by 1 ms broke three. Replacing
+the no-show reason with `other` broke two. Dropping the preview verdict
+broke three. Closing the sheet after `verdict_changed` broke one.
+
+## TG-180 reproduction
+
+In a disposable checkout, append these tests to
+`apps/driver/src/screens/__tests__/tripCancellation.screen.test.tsx` and
+run the same command. These two cases expect the action to appear without
+a newer trip snapshot. The current app fails both.
+
+```tsx
+it.each([0, 6])('offers no-show after the wait and %i unchanged reads', async (reads) => {
+  await atPickup(299);
+  expect(queryAllButtons(noShow())).toHaveLength(0);
+  await advance(1000);
+  for (let tick = 0; tick < reads; tick++) {
+    await advance(5000);
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      expect(store.applyServerTrip({ ...store.activeTrip! }, store.tripTicket())).toBe('current');
+    });
+  }
+  const timer = document.querySelector('[data-testid="wait-row-time"]');
+  expect(timer?.textContent).toBe(reads === 0 ? '05:00' : '05:30');
+  expect(queryAllButtons(noShow())).toHaveLength(1);
+});
+```
+
+The timer advances but the action stays hidden. In a separate control,
+applying version 3 instead of the unchanged version 2 at 05:30 made it
+appear immediately. `WaitTimer` updates its own state each second.
+`DriverTripView` evaluates `noShowButtonVisible` during its own render,
+and `applyServerTrip` ignores a full row at the same version. These checks
+simulate unchanged reads at the foreground poll interval. A GPS event or
+another parent update can affect the delay on a phone. A fix should keep
+using the server clock and respect the server's preview.
