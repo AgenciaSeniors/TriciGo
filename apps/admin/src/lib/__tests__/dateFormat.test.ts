@@ -28,8 +28,9 @@ const PROJECT = join(SRC, '..');
 const FIXTURES = join(__dirname, 'fixtures');
 const RAW_FIXTURE = join(FIXTURES, 'rawDates.ts');
 const NUMBER_FIXTURE = join(FIXTURES, 'allowedNumbers.ts');
+const DERIVED_FIXTURE = join(FIXTURES, 'derivedDates.ts');
 const guard = (files: string[]) =>
-  findRawDates({ projectDir: PROJECT, files, extraFiles: [RAW_FIXTURE, NUMBER_FIXTURE], relativeTo: SRC });
+  findRawDates({ projectDir: PROJECT, files, extraFiles: [RAW_FIXTURE, NUMBER_FIXTURE, DERIVED_FIXTURE], relativeTo: SRC });
 
 describe('panel dates', () => {
   it('no file outside lib/formatDate.ts formats a date itself', () => {
@@ -46,6 +47,11 @@ describe('panel dates', () => {
       'lib/__tests__/fixtures/rawDates.ts:12',
       'lib/__tests__/fixtures/rawDates.ts:13',
     ]);
+  }, 60_000);
+
+  it('the guard catches Date | number, a generic T extends Date and a class extending Date', () => {
+    const at = (line: number) => `lib/__tests__/fixtures/derivedDates.ts:${line}`;
+    expect(guard([DERIVED_FIXTURE])).toEqual([1, 2, 3, 7, 10, 12].map(at));
   }, 60_000);
 
   it('the guard leaves number formatting alone', () => {
