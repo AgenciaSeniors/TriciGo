@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, parseBlogPage, searchBlogPosts } from '@/lib/blogPagination';
+import { blogPageHref, blogPageSlice, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
@@ -45,7 +45,7 @@ export async function generateMetadata({
 
 async function firstPage(query: string): Promise<BlogIndexView> {
   const all = await getPublishedPostListServer().catch(() => []);
-  return blogPageSlice(searchBlogPosts(all, query), 1)!;
+  return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
 }
 
 export default async function BlogPage({
@@ -109,10 +109,28 @@ export default async function BlogPage({
         </button>
       </form>
 
-      {posts.length === 0 ? (
-        <p style={{ color: 'var(--text-secondary)' }}>
-          {query ? `Sin resultados para "${query}".` : 'Sin publicaciones aún'}
-        </p>
+      {posts.length === 0 && query ? (
+        // F83 (TG-128): a search with no result offers a way out.
+        <div
+          style={{
+            border: '1px solid var(--border-light)',
+            borderRadius: '1rem',
+            padding: '1.5rem',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <p style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+            No encontramos publicaciones para «{query}».
+          </p>
+          <p style={{ marginBottom: '1rem' }}>
+            Prueba con otra palabra, por ejemplo «triciclo», «tarifas» o «mensajería».
+          </p>
+          <Link href="/blog" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            Ver todas las publicaciones
+          </Link>
+        </div>
+      ) : posts.length === 0 ? (
+        <p style={{ color: 'var(--text-secondary)' }}>Sin publicaciones aún</p>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
           {posts.map((post) => (

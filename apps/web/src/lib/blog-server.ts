@@ -56,21 +56,25 @@ export type BlogListItem = Pick<
   'id' | 'slug' | 'title_es' | 'excerpt_es' | 'cover_image_url' | 'published_at'
 >;
 
+/** A post as the index reads it: with its body, to search it (TG-128). */
+export type BlogSearchItem = BlogListItem & Pick<BlogPost, 'body_es'>;
+
 /**
- * Every published post, newest first, with only the columns the index shows
- * (no body). The index searches and paginates this list in memory. 1000 is the
+ * Every published post, newest first, with the columns the index shows and
+ * the body, which the search reads. The index searches and paginates this list
+ * in memory and drops the bodies before showing it. 1000 is the
  * most rows PostgREST returns in one request. Throws when the read fails.
  */
-export async function getPublishedPostListServer(signal = new AbortController().signal): Promise<BlogListItem[]> {
+export async function getPublishedPostListServer(signal = new AbortController().signal): Promise<BlogSearchItem[]> {
   const { data, error } = await getClientOrThrow()
     .from('blog_posts')
-    .select('id, slug, title_es, excerpt_es, cover_image_url, published_at')
+    .select('id, slug, title_es, excerpt_es, cover_image_url, published_at, body_es')
     .eq('is_published', true)
     .order('published_at', { ascending: false })
     .limit(1000)
     .abortSignal(signal);
   if (error) throw new Error(`Blog read failed: ${error.message}`);
-  return (data ?? []) as BlogListItem[];
+  return (data ?? []) as BlogSearchItem[];
 }
 
 /** The published post, or null when there is none. Throws when the read fails. */

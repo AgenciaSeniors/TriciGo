@@ -15,14 +15,37 @@ export function parseBlogPage(raw: string | string[] | undefined): number | null
   return Number(raw);
 }
 
-/** The posts whose title or excerpt contains the search. An empty search is every post. */
-export function searchBlogPosts<T extends { title_es: string | null; excerpt_es: string | null }>(
-  posts: T[],
-  query: string,
-): T[] {
-  const text = query.trim().toLowerCase();
-  if (!text) return posts;
-  return posts.filter((p) => `${p.title_es ?? ''} ${p.excerpt_es ?? ''}`.toLowerCase().includes(text));
+/** Lowercase, without accents and without HTML tags, so "como" finds "Cómo" (TG-128, F83). */
+export function normalizeSearchText(text: string): string {
+  return text
+    .replace(/<[^>]*>/g, ' ')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase();
+}
+
+interface SearchablePost {
+  title_es: string | null;
+  excerpt_es: string | null;
+  body_es?: string | null;
+}
+
+/**
+ * The posts whose title, excerpt or body has every word of the search, in any
+ * order, with or without accents. An empty search is every post.
+ */
+export function searchBlogPosts<T extends SearchablePost>(posts: T[], query: string): T[] {
+  const words = normalizeSearchText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return posts;
+  return posts.filter((p) => {
+    const text = normalizeSearchText(`${p.title_es ?? ''} ${p.excerpt_es ?? ''} ${p.body_es ?? ''}`);
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/** The posts of the index without their body: it is only read to search. */
+export function withoutBody<T extends { body_es?: string | null }>(posts: T[]): Omit<T, 'body_es'>[] {
+  return posts.map(({ body_es: _body, ...rest }) => rest);
 }
 
 export interface BlogPageSlice<T> {
