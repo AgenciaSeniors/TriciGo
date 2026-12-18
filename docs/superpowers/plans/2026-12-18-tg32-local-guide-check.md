@@ -26,3 +26,13 @@ into CI once its rules have been reviewed against current branches.
   English technical notes, then repeat the coverage, fixture and language checks.
 - Preserve publication as a separate step. Do not promise a refund or returned
   property and do not use real customer data.
+
+## Booking preferences, other passengers and help
+
+1. Compare the role-specific controls, locale labels, routes and relevant
+   service rules for guest-rides, ride-preferences, driver-documents and help.
+2. Check the missing files before adding the English technical notes and
+   rider/driver articles in es, en and pt. Explain conditional availability
+   without promising switch values, response times or document approval.
+3. Validate the inventory, article metadata and highlighted labels. Keep
+   all publication and live account actions outside this change.
