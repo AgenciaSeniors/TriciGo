@@ -1,0 +1,13 @@
+# TG-15 · Acquisition code reads and CSV
+
+[Section 3, reservation 12008](https://edua56621636.atlassian.net/browse/TG-15?focusedCommentId=12008) covers the acquisition tab of `/code-performance` at `373eda8d`. Use the real page, services and CSV formatter with fictional rows. Intercept all HTTP, object URLs and the download click. Do not change code configuration, promotion validity, payouts or the application. These tests cannot verify server permissions or a real browser download.
+
+## Plan
+
+1. Give the statistics RPC numeric strings, a linked code and a legacy row without optional counters. Check the displayed totals, rider and driver split, table order and exported rows. Change sorting through the table and compare both orders against explicit expected values.
+2. Compare pending, empty, missing backend and ordinary read failures. Verify disabled exports, unknown versus zero totals and recovery by retrying just the statistics request. Check that tab changes never expose the acquisition export on another tab.
+3. In a disposable copy, break ordering, counts and error recovery. Require the new checks to fail there and pass on an untouched copy of the base. Run the admin suite with one worker, types, lint, translation parity and PR checks.
+
+## Scope and review
+
+The route imports acquisition, marketing statistics and promotion services. Access and money checklists apply to the behavior reviewed. The proposed screen test and this plan match no sensitive paths. The local review runner is unavailable. Leave changes to the application and services for separate review. Use only intercepted GETs and the read-only `admin_signup_code_stats` RPC.
