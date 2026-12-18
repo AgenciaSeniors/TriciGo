@@ -6,7 +6,7 @@ export interface VehicleConfig {
   vehicleType: VehicleType;
   /** The Spanish name, and the text when there is no labelKey. */
   label: string;
-  /** driver.json key of the name in the app's language (Confort is the same in every language). */
+  /** driver key of the name in the app's language, with its namespace (Confort is the same in every language). */
   labelKey?: string;
   defaultCapacity: number;
   maxCapacity: number;
@@ -18,7 +18,7 @@ export const VEHICLE_CONFIGS: VehicleConfig[] = [
   {
     vehicleType: 'triciclo',
     label: 'Triciclo',
-    labelKey: 'onboarding.triciclo',
+    labelKey: 'driver:onboarding.triciclo',
     defaultCapacity: 3,
     maxCapacity: 8,
     image: require('../../../assets/vehicles/selection/triciclo.png'),
@@ -27,7 +27,7 @@ export const VEHICLE_CONFIGS: VehicleConfig[] = [
   {
     vehicleType: 'moto',
     label: 'Moto',
-    labelKey: 'onboarding.moto',
+    labelKey: 'driver:onboarding.moto',
     defaultCapacity: 1,
     maxCapacity: 1,
     image: require('../../../assets/vehicles/selection/moto.png'),
@@ -36,7 +36,7 @@ export const VEHICLE_CONFIGS: VehicleConfig[] = [
   {
     vehicleType: 'auto',
     label: 'Auto',
-    labelKey: 'onboarding.auto',
+    labelKey: 'driver:onboarding.auto',
     defaultCapacity: 4,
     maxCapacity: 16,
     // Web.docx 2026-05-08: "auto es el almendrón cubano". Mirrors
@@ -59,7 +59,7 @@ export const VEHICLE_CONFIGS: VehicleConfig[] = [
     // TG-4: only deliveries, up to 15 kg. A bicimoto is registered as a moto.
     vehicleType: 'bicicleta',
     label: 'Bicicleta',
-    labelKey: 'onboarding.bicicleta',
+    labelKey: 'driver:onboarding.bicicleta',
     defaultCapacity: 0,
     maxCapacity: 0,
     image: require('../../../assets/vehicles/selection/bicicleta.png'),
