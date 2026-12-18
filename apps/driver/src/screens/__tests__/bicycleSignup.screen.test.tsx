@@ -38,7 +38,9 @@ describe('sign-up with a bicycle', () => {
       type: 'bicicleta',
       service_type_slug: 'bicicleta_envio',
       color: 'Roja',
-      plate_number: '',
+      // "Sin chapa" (00745, 00782), not an empty plate.
+      plate_number: 'Sin chapa',
+      has_plate: false,
       year: '',
       capacity: '',
       accepts_cargo: true,

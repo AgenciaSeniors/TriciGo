@@ -353,10 +353,10 @@ describe('sending the application', { timeout: 30_000 }, () => {
     return reads;
   }
 
-  async function send() {
+  async function send(vehicleText = 'Minerva M1 (2020)') {
     await renderScreen(ReviewScreen);
     expect(screenText()).toContain(useOnboardingStore.getState().personalInfo.full_name);
-    expect(screenText()).toContain('Minerva M1 (2020)');
+    expect(screenText()).toContain(vehicleText);
     const terms = tr('onboarding.accept_terms', { ns: 'driver' });
     await press(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${terms}"]`)!);
     await press(getButton(tr('onboarding.submit', { ns: 'driver' })));
@@ -397,9 +397,12 @@ describe('sending the application', { timeout: 30_000 }, () => {
       restRowsResponse(req, req.method === 'POST' ? [{ id: 'v-1', ...(req.body as object) }] : []),
     );
 
-    await send();
+    await send(tr('onboarding.bicicleta', { ns: 'driver' }));
 
-    expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/vehicles'))).toHaveLength(1);
+    const posts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/vehicles'));
+    expect(posts).toHaveLength(1);
+    // "Sin chapa", no year and no seats: the rules of 00782.
+    expect(posts[0]!.body).toMatchObject({ type: 'bicicleta', has_plate: false, plate_number: 'Sin chapa', year: 0, capacity: 0 });
     expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
   });
 });

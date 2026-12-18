@@ -353,6 +353,31 @@ describe('panel: vehicle review queue', () => {
     expect(isDisabled(buttonIn(card, a('vehicle_review.approve'))!)).toBe(true);
   });
 
+  // TG-4 on TG-6 (00782): a bicycle has no circulación; the server approves it on its photo alone.
+  it('a bicycle is approved on its photo alone and asks for no circulación', async () => {
+    queue = [
+      pendingCard({
+        type: 'bicicleta',
+        make: '',
+        model: '',
+        year: 0,
+        capacity: 0,
+        has_plate: false,
+        plate_number: 'Sin chapa',
+        accepts_cargo: true,
+        documents: [doc('vehicle_photo', 'driver-docs/dp-1/vehicle_photo/a.jpg')],
+      }),
+    ];
+    await renderScreen(Page);
+    const label = `${a('drivers.type_bicicleta')} ${a('vehicle_review.no_plate')}`;
+    await settle(() => cardOf(label));
+    const card = cardOf(label);
+
+    expect(card.textContent).not.toContain(a('vehicle_review.doc_vehicle_registration'));
+    expect(card.textContent).not.toContain(a('vehicle_review.doc_vehicle_registration_no_plate'));
+    expect(isDisabled(buttonIn(card, a('vehicle_review.approve'))!)).toBe(false);
+  });
+
   it('a role without drivers.review sees the vehicles and no action', async () => {
     panel.role = 'marketing';
     queue = [pendingCard(), plateToConfirmCard()];

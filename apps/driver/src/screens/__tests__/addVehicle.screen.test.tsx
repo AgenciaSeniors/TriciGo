@@ -401,3 +401,48 @@ describe('Agregar vehículo: the server saved it and the answer got lost', () =>
     expect(server.objects).toEqual(server.tables.driver_documents.map((d) => d.storage_path));
   }, 20000);
 });
+
+// TG-4 on TG-6 (00782): a bicycle has no plate, year or seats, and brings only its photo.
+describe('Agregar vehículo: bicicleta', () => {
+  beforeEach(async () => {
+    const { resetBicycleSupported } = await import('@/hooks/useBicycleSupported');
+    resetBicycleSupported();
+  });
+
+  it('is offered only once the server takes bicycles', async () => {
+    backend.onPath('/rest/v1/driver_profiles', () =>
+      json({ code: '42703', message: 'column driver_profiles.cargo_only does not exist' }, { status: 400 }));
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => expect(byRole('radio', 'Moto')).toBeTruthy());
+    expect(document.body.querySelector('[role="radio"][aria-label="Bicicleta"]')).toBeNull();
+  });
+
+  it('registers a bicycle "Sin chapa", without year or seats, with only its photo', async () => {
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+
+    await renderScreen(AddVehicleScreen);
+    await press(await waitFor(() => byRole('radio', 'Bicicleta'), 3000));
+    expect(() => getField(driver('onboarding.plate_number'))).toThrow();
+    expect(() => getField(driver('onboarding.vehicle_year'))).toThrow();
+    expect(() => getField(driver('onboarding.max_passengers'))).toThrow();
+    expect(screenText()).not.toContain(driver('vehicles.doc_registration'));
+    expect(screenText()).not.toContain(driver('vehicles.doc_registration_no_plate'));
+
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Roja');
+    await press(getButton(driver('vehicles.submit')));
+    expect(screenText()).toContain(driver('profile.bicycle_photo_required'));
+    expect(register).not.toHaveBeenCalled();
+
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///bici.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[0]![0]).toMatchObject({
+      driver_id: DRIVER_ID, type: 'bicicleta', plate_number: 'Sin chapa', has_plate: false, year: 0, capacity: 0,
+    });
+    expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
+  });
+});

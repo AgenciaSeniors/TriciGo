@@ -162,7 +162,8 @@ export default function ReviewScreen() {
         year: parseInt(vehicle.year, 10) || 0,
         color: vehicle.color,
         // 00745: "Sin chapa" for a moto or triciclo without a plate.
-        ...platePayload(vehicle.plate_number, vehicle.has_plate !== false, vehicle.type),
+        // A bicycle is always "Sin chapa" (TG-4, 00782).
+        ...platePayload(vehicle.plate_number, !isBicycle && vehicle.has_plate !== false, vehicle.type),
         // A bicycle has no seats: the column is NOT NULL, so 0.
         capacity: parseInt(vehicle.capacity, 10) || 0,
         accepts_cargo: vehicle.accepts_cargo,
