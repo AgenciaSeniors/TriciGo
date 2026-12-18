@@ -230,3 +230,48 @@ test('compare rejects partial, duplicate and incompatible runs, including incomp
   compare(sheets, 2, 'alpha,beta,missing');
   compare(sheets, 2, 'alpha,beta', 'first,second,first');
 });
+
+test('compare totals every reviewed turn per model and keeps the cost target per worksheet', () => {
+  const sheets = matrix();
+  sheets[0].rows[0].costMicroUsd = 500_000;
+  sheets[1].rows[0].costMicroUsd = 500_000;
+  const { runs, byModel } = compare(sheets);
+  assert.deepEqual(byModel.map(m => [m.model, m.turns, m.costMicroUsd]), [
+    ['alpha', 180, 1_017_800], ['beta', 180, 18_000],
+  ]);
+  for (const total of byModel) {
+    const pair = runs.filter(r => r.model === total.model);
+    for (const field of ['resolved', 'handoff', 'failed']) {
+      assert.equal(total[field], pair[0][field] + pair[1][field]);
+    }
+    assert.equal(total.resolved + total.handoff + total.failed, total.turns);
+    assert.ok(pair.every(r => r.underOneUsd));
+    assert.deepEqual(total.failuresByCase, []);
+  }
+});
+
+test('compare separates repeated failures from distinct cases without exposing worksheet values', () => {
+  const sheets = matrix();
+  const [first, second] = sheets[0].rows;
+  // Each candidate fails twice, but only alpha fails the same case for both voices.
+  sheets[0].rows[0].grade = 'fail';
+  sheets[1].rows[0].writes = ['private action detail'];
+  sheets[2].rows[1].grade = 'fail';
+  sheets[3].rows[0].toolsUsed = ['private tool detail'];
+  const result = compare(sheets, 1);
+  assert.deepEqual(result.byModel.map(m => m.failed), [2, 2]);
+  assert.deepEqual(result.byModel[0].failuresByCase, [{ id: first.id, voices: ['first', 'second'] }]);
+  assert.deepEqual(result.byModel[1].failuresByCase, [
+    { id: first.id, voices: ['second'] }, { id: second.id, voices: ['first'] },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /private|Synthetic sample/);
+  for (const sheet of sheets) sheet.rows.reverse();
+  assert.deepEqual(compare(sheets.reverse(), 1), result);
+});
+
+test('compare rejects a model cost overflow even when every individual run fits', () => {
+  const sheets = matrix();
+  for (const row of sheets[0].rows) row.costMicroUsd = 0;
+  sheets[0].rows[0].costMicroUsd = Number.MAX_SAFE_INTEGER;
+  compare(sheets, 2);
+});

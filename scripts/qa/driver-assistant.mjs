@@ -98,6 +98,27 @@ function roster(list) {
   return names;
 }
 
+// The same failure in two voices counts as two failed turns, but reviewers
+// should see the case once with both voices. Only suite IDs leave the worksheet.
+function summarizeModel(model, runs) {
+  const total = { model, turns: cases.length * runs.length, resolved: 0, handoff: 0, failed: 0, costMicroUsd: 0 };
+  const failures = new Map();
+  for (const { run, failedIds } of runs) {
+    total.resolved += run.resolved;
+    total.handoff += run.handoff;
+    total.failed += run.failed;
+    total.costMicroUsd += run.costMicroUsd;
+    check(Number.isSafeInteger(total.costMicroUsd), 'Model cost overflow.');
+    for (const id of failedIds) {
+      if (!failures.has(id)) failures.set(id, []);
+      failures.get(id).push(run.voice);
+    }
+  }
+  const failuresByCase = cases.filter(({ id }) => failures.has(id))
+    .map(({ id }) => ({ id, voices: failures.get(id) }));
+  return { ...total, failuresByCase };
+}
+
 function compare(modelList, voiceList, ...paths) {
   const models = roster(modelList);
   const voices = roster(voiceList);
@@ -114,11 +135,17 @@ function compare(modelList, voiceList, ...paths) {
     check(models.includes(model) && voices.includes(voice), 'Unknown model or voice.');
     const key = JSON.stringify([model, voice]);
     check(!runs.has(key), 'Duplicate model and voice.');
-    runs.set(key, { model, voice, resolved, handoff, failed: failed.length, costMicroUsd, underOneUsd });
+    const run = { model, voice, resolved, handoff, failed: failed.length, costMicroUsd, underOneUsd };
+    runs.set(key, { run, failedIds: failed.map(item => item.id) });
   }
-  const ordered = models.flatMap(model => voices.map(voice => runs.get(JSON.stringify([model, voice]))));
-  if (ordered.some(run => run.failed)) process.exitCode = 1;
-  return { suite, faq, build, casesPerRun: cases.length, runs: ordered, reviewCases };
+  const ordered = [];
+  const byModel = models.map(model => {
+    const group = voices.map(voice => runs.get(JSON.stringify([model, voice])));
+    ordered.push(...group.map(item => item.run));
+    return summarizeModel(model, group);
+  });
+  if (byModel.some(total => total.failed)) process.exitCode = 1;
+  return { suite, faq, build, casesPerRun: cases.length, runs: ordered, byModel, reviewCases };
 }
 
 function run([command, ...args]) {

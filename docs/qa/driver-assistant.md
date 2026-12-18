@@ -68,6 +68,21 @@ Inspect a partial sheet with `score` instead. Worksheets prepared without the tw
 identifiers support individual scoring only. The CLI checks declared identifiers and
 does not independently verify the source documents.
 
+Use `byModel` to compare totals across the same voices. Each complete
+worksheet adds 90 turns to the model. Count a failure in two voices as two
+failed turns, even if it came from the same question. Divide `resolved` by
+`turns` for the independent resolution rate. The total `costMicroUsd`
+includes failed turns and handoffs. Keep the one-dollar target per worksheet
+in `runs`. If a worksheet or model sum exceeds the safe integer range, the
+comparison stops with exit code 2.
+
+Read `failuresByCase` to find the question IDs and voices worth checking in
+the original files. Two failed turns could mean one question failed in both
+voices, or two different questions each failed in one voice. The group order
+follows the original case list and the voice order follows the supplied
+roster. The report omits the answer text, tool calls and attempted writes.
+Investigate each failure in its worksheet before choosing a model.
+
 For each candidate, use the 20 IDs in `reviewCases` to read replies in each original
 worksheet. The same ten routine and ten serious prompts apply to every voice and
 include English and Portuguese. Complete this review even if every automated check passed.
