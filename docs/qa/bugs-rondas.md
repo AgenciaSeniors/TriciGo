@@ -1131,3 +1131,19 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Fail the initial list reads, restore connectivity and return to the screen. The focus request succeeds but the error remains. Retry fetches the same data and displays the list.
 - **Expected** A successful refresh should restore the list without another tap.
 - **Retest** Follow the [reproduction and control](../superpowers/plans/2026-12-18-tg13-trusted-contacts.md#tg-171--a-successful-focus-read-leaves-the-previous-error-visible), then repeat with a test account on Android and iOS. No trip or SOS is needed.
+
+### TG-175 · Editing a legacy saved place removes the Home or Work shortcut
+
+- **Status** Open. TG-13 item 3, rider on master `97b084b7`, 2026-12-18. Local screen tests, pending Android and iOS.
+- **Severity** Medium. The address stays saved, but its shortcut disappears.
+- **Observed** Load a place named Casa or Trabajo with no kind. Change only its note, save, then open the search panel with the saved data. The editor sends `kind: 'other'`. The panel offers to add the shortcut again. The same edit preserves an explicit home or work kind.
+- **Expected** A note edit preserves the original slot, including the first matching legacy place when duplicates exist.
+- **Retest** Use the [legacy fixtures and explicit-kind controls](../superpowers/plans/2026-12-18-tg13-saved-locations.md#reproduction-for-tg-175--editing-a-legacy-place-clears-its-shortcut). Confirm on a test device that the correct shortcut survives a reload.
+
+### TG-176 · The saved-place address picker offers to open the editor again
+
+- **Status** Open. TG-13 item 3, rider on master `97b084b7`, 2026-12-18. Local screen test with a simulated router, pending Android and iOS.
+- **Severity** Low. A redundant navigation request was observed. Loss of draft data has not been established.
+- **Observed** Start adding Home with Work already saved. Enter a note and focus the address field. Pressing “Agregar Trabajo” requests the same editor with `kind=work`.
+- **Expected** The address picker inside the editor offers address choices without links back to the editor. The trip search still offers Home and Work.
+- **Retest** Follow the [picker reproduction](../superpowers/plans/2026-12-18-tg13-saved-locations.md#reproduction-for-tg-176--the-address-picker-links-to-its-own-editor) and repeat on a device with each slot already filled in turn.
