@@ -18,3 +18,15 @@ delivered even when the browser is offline.
    overrides, three languages and two widths. Run tests, type checks, lint,
    parity, a production build, browser smoke and PR checks. A standalone
    render does not exercise an actual Next.js root failure in production.
+
+## Local results
+
+Six new tests failed on the previous screen. The invalid-language control
+already passed. All 51 focused tests then passed, including language and
+theme restoration and the existing font check. The full web suite passed
+1,348 cases across 121 files. Type checking, translation parity and lint
+passed with 19 existing lint warnings. Next generated 105 pages. Nine
+routes passed browser smoke using local HTTP fixtures.
+
+See the [isolated document checks](../../qa/tg17/global-error/README.md)
+for before and after captures, contrast and limitations.
