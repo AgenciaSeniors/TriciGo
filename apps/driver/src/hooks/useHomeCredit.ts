@@ -32,16 +32,30 @@ export function useHomeCredit(userId: string | null | undefined, isOnline: boole
   const reachable = useOnlineStatus();
 
   const refetch = useCallback(() => {
-    if (!userId) return;
+    if (!userId) {
+      latest.current += 1; // a read still on the way for the previous account is now stale
+      return;
+    }
     const call = ++latest.current;
     walletService.getBalance(userId, 'tricicoin').then((balance) => {
+      // The newest read wins; a read for an account no longer on screen is dropped below too.
       if (call !== latest.current) return;
       setCredit({ userId, amount: balance.available });
     }).catch((err) => console.warn('[Driver] Failed to read the TriciCoin balance:', err));
   }, [userId]);
 
-  // The focus read (useRefreshOnFocus) covers the mount and a change of account; this effect
-  // only answers a later change of key.
+  // m2 B2: a change of account while the home stays focused (sign out → sign in, or the user
+  // arriving after the mount). Nothing else re-runs the focus read: useRefreshOnFocus keeps its
+  // subscription and only swaps the function. The mount read stays the focus one (one, not two).
+  const seenUser = useRef(userId);
+  useEffect(() => {
+    if (seenUser.current === userId) return;
+    seenUser.current = userId;
+    refetch();
+  }, [refetch, userId]);
+
+  // The focus read (useRefreshOnFocus) covers the mount; this effect only answers a later change
+  // of key.
   const seenKey = useRef(refreshKey);
   useEffect(() => {
     if (Object.is(seenKey.current, refreshKey)) return;

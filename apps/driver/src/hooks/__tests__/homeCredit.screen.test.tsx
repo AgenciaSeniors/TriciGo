@@ -99,3 +99,73 @@ describe('useHomeCredit', () => {
     expect(shown).toBe(5000);
   });
 });
+
+// ============================================================
+// TG-110 m2 B2: the home stays focused while the account changes (sign out → sign in, or the user
+// arrives after the mount). Nothing else re-runs the focus read: the new account's balance is read
+// when the valid user changes, whatever the trip key and the shift.
+// ============================================================
+describe('useHomeCredit on a change of account (m2 B2)', () => {
+  const balances: Record<string, number> = { 'user-a': 7350, 'user-b': 4210 };
+  let readsFor: string[] = [];
+  let shownFor: number | null = null;
+  let setUser: (u: string | undefined) => void = () => {};
+  function AccountProbe({ initial }: { initial: string | undefined }) {
+    const [userId, set] = useState(initial);
+    setUser = set;
+    shownFor = useHomeCredit(userId, false, 'closed:');
+    return null;
+  }
+  beforeEach(() => {
+    setNet(true);
+    readsFor = []; shownFor = null;
+    vi.spyOn(walletService, 'getBalance').mockImplementation(async (uid: string) => {
+      readsFor.push(uid);
+      return { available: balances[uid] } as never;
+    });
+  });
+
+  it('A → B off shift, no blur, same key: B is read once and shown, A never for B', async () => {
+    await renderScreen(AccountProbe, { initial: 'user-a' });
+    await flush();
+    expect(shownFor).toBe(7350);
+    let releaseB: () => void = () => {};
+    vi.spyOn(walletService, 'getBalance').mockImplementation(async (uid: string) => {
+      readsFor.push(uid);
+      if (uid === 'user-b') await new Promise<void>((r) => { releaseB = r; });
+      return { available: balances[uid] } as never;
+    });
+    await act(async () => { setUser('user-b'); });
+    expect(shownFor).toBeNull(); // nothing of A while B loads
+    await act(async () => { releaseB(); });
+    await flush();
+    expect(shownFor).toBe(4210);
+    expect(readsFor).toEqual(['user-a', 'user-b']);
+  });
+
+  it('undefined → a valid user: the balance is read', async () => {
+    await renderScreen(AccountProbe, { initial: undefined });
+    await flush();
+    expect(readsFor).toEqual([]);
+    await act(async () => { setUser('user-a'); });
+    await flush();
+    expect(shownFor).toBe(7350);
+    expect(readsFor).toEqual(['user-a']);
+  });
+
+  it('a late answer for A after the switch to B is dropped', async () => {
+    let releaseA: () => void = () => {};
+    vi.spyOn(walletService, 'getBalance').mockImplementation(async (uid: string) => {
+      readsFor.push(uid);
+      if (uid === 'user-a') await new Promise<void>((r) => { releaseA = r; });
+      return { available: balances[uid] } as never;
+    });
+    await renderScreen(AccountProbe, { initial: 'user-a' });
+    await act(async () => { setUser('user-b'); });
+    await flush();
+    expect(shownFor).toBe(4210);
+    await act(async () => { releaseA(); });
+    await flush();
+    expect(shownFor).toBe(4210);
+  });
+});
