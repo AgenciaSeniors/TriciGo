@@ -2,8 +2,8 @@ import { buildServiceMetadata, ServiceLanding } from '@/components/ServiceLandin
 
 export const metadata = buildServiceMetadata('triciclo');
 
-// Hourly, like the list of published posts that its blog link reads.
-export const revalidate = 3600;
+// Every 10 minutes: its prices (TG-129) read the database at most that often.
+export const revalidate = 600;
 
 export default function TricicloPage() {
   return <ServiceLanding slug="triciclo" />;
