@@ -123,6 +123,8 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   openweather_api_key: { type: 'text', helpKey: 'platform_config.openweather_api_key_help' },
   weather_surge_enabled: { type: 'text', helpKey: 'platform_config.weather_surge_enabled_help' },
   weather_surge_multiplier: { type: 'number', helpKey: 'platform_config.weather_surge_multiplier_help' },
+  // 00775 (TG-168): what the "Está lloviendo" button charges.
+  weather_manual_surge_multiplier: { type: 'number', helpKey: 'platform_config.weather_manual_surge_multiplier_help' },
   weather_cold_threshold_c: { type: 'number', helpKey: 'platform_config.weather_cold_threshold_c_help' },
   weather_cold_multiplier: { type: 'number', helpKey: 'platform_config.weather_cold_multiplier_help' },
   // ── Stuck-ride watchdog (00538, Paso 4 incidente b428022b) ──

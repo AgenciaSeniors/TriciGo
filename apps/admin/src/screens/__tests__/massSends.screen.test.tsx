@@ -289,6 +289,7 @@ describe('announcements', () => {
 });
 
 describe('manual notices', () => {
+  const audience = () => document.querySelector<HTMLSelectElement>(`select[aria-label="${at('notifications.field_audience')}"]`);
   const send = () => getButton(at('notifications.send_push'));
   const fill = async () => {
     await typeInto(getField(at('notifications.placeholder_title')), 'Hola');
@@ -297,9 +298,9 @@ describe('manual notices', () => {
 
   it('the form is closed until "Nuevo aviso", and no audience comes chosen', async () => {
     await open(NotificationsPage);
-    expect(document.querySelector('select')).toBeNull();
+    expect(audience()).toBeNull();
     await press(getButton('Nuevo aviso'));
-    expect(document.querySelector('select')!.value).toBe('');
+    expect(audience()!.value).toBe('');
     await fill();
     expect(isDisabled(send())).toBe(true);
   });
@@ -308,7 +309,7 @@ describe('manual notices', () => {
     backend.onPath('/rest/v1/user_devices', () => json([{ user_id: 'd-1' }, { user_id: 'd-1' }, { user_id: 'd-2' }]));
     await open(NotificationsPage);
     await press(getButton('Nuevo aviso'));
-    await selectOption(document.querySelector('select')!, 'drivers');
+    await selectOption(audience()!, 'drivers');
     await fill();
     await press(send());
     expect(dialog()!.textContent).toContain('2 personas');
@@ -318,7 +319,7 @@ describe('manual notices', () => {
     expect((backend.calls('send-push')[0]!.body as { user_ids: string[] }).user_ids).toEqual(['d-1', 'd-2']);
     expect(dialog()).toBeNull();
     // Closed again: the next notice starts without an audience.
-    expect(document.querySelector('select')).toBeNull();
+    expect(audience()).toBeNull();
   });
 
   it('reloads history after a partial send and keeps the partial-send toast', async () => {
@@ -342,7 +343,7 @@ describe('manual notices', () => {
     await open(NotificationsPage);
     expect(historyReads).toBe(1);
     await press(getButton('Nuevo aviso'));
-    await selectOption(document.querySelector('select')!, 'all');
+    await selectOption(audience()!, 'all');
     await fill();
     await press(send());
     await press(getButton('Enviar a 301 personas'));
@@ -358,7 +359,7 @@ describe('manual notices', () => {
     panel.role = 'operator';
     await open(NotificationsPage);
     await press(getButton('Nuevo aviso'));
-    expect(Array.from(document.querySelector('select')!.options).map((o) => o.value)).toEqual(['user']);
+    expect(Array.from(audience()!.options).map((o) => o.value)).toEqual(['user']);
     await fill();
     expect(isDisabled(send())).toBe(true);
   });

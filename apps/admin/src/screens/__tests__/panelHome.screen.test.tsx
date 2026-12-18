@@ -310,20 +310,20 @@ describe('online means with a signal', () => {
     expect(screenText()).toContain('Sin señal: 1');
   });
 
-  it('/reports says commission and the real queue, and no money to marketing', async () => {
+  it('/reports keeps operational cards on Home', async () => {
+    serve(backend, 'panel_rides', []);
     await show(ReportsPage);
-    await waitFor(() => expect(screenText()).toContain('Comisión hoy'), PATIENCE_MS);
-    expect(screenText()).toContain('235 CUP');
-    expect(screenText()).toContain('Conductores por aprobar');
-    expect(screenText()).toContain('Pedidos hoy');
-    expect(screenText()).not.toContain('Ingresos hoy');
+    await waitFor(() => expect(screenText()).toContain('Tendencia de ingresos'), PATIENCE_MS);
+    for (const label of ['Comisión hoy', 'Conductores por aprobar', 'Pedidos hoy', 'Viajes activos', 'Conductores en línea']) expect(screenText()).not.toContain(label);
+    expect(backend.requests.some(r => r.path.includes('get_admin_dashboard_metrics'))).toBe(false);
   });
 
-  it('/reports without the commission', async () => {
+  it('/reports never fetches the Home dashboard for marketing', async () => {
     panel.role = 'marketing';
-    rpcs.get_admin_dashboard_metrics = [{ ...METRICS, commission_today: null, total_revenue_today: 0 }];
+    serve(backend, 'panel_rides', []);
     await show(ReportsPage);
-    await waitFor(() => expect(screenText()).toContain('Conductores por aprobar'), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('Tendencia de ingresos'), PATIENCE_MS);
     expect(screenText()).not.toContain('Comisión hoy');
+    expect(backend.requests.some(r => r.path.includes('get_admin_dashboard_metrics'))).toBe(false);
   });
 });
