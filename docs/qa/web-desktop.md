@@ -80,3 +80,44 @@ The local run of 2026-12-18 used Lighthouse 13.9.0, Chromium 156, a local
 copy of public CMS and blog responses, and blocked external hostnames.
 Concurrent builds affected timings. See TG-14 for the measurements and
 outstanding signed-in and device checks.
+
+## Shared trip links without a session (TG-14 item 5)
+
+Use a separate local build for this spec. Give the browser and the fake
+REST service the **same loopback origin**. A second local port triggers
+the site's connection policy before the browser can return a fixture.
+The shared page does not require CMS content.
+
+```sh
+export WEB_QA_PORT=3118
+export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:$WEB_QA_PORT"
+export NEXT_PUBLIC_SUPABASE_ANON_KEY=local-fixture-only
+pnpm --filter @tricigo/web build
+```
+
+Copy static files as above and start the standalone server with
+`HOSTNAME=127.0.0.1 PORT="$WEB_QA_PORT" node "$server"`. Keep that port free
+of any other service. In a second terminal run the following from the root.
+If using another port, set WEB_QA_PORT in both terminals before building.
+
+```sh
+pnpm exec playwright test scripts/qa/web-shared-trip.spec.mjs --browser=chromium --fully-parallel --workers=3
+pnpm exec playwright test scripts/qa/web-shared-trip.spec.mjs --browser=firefox --fully-parallel --workers=3
+```
+
+Each browser runs 40 cases. The spec uses an invented link, a new
+signed-out context per visit and intercepted REST responses. External
+browser requests are blocked. Check the unavailable message, completed
+ride, cancellation via the old ride URL, disputed ride and completed
+delivery via the old delivery URL. Both old paths should land on the
+shared tracking page. The Spanish message, return link, resolved theme
+and absence of horizontal overflow are checked at both widths.
+
+For a negative control in a disposable copy, swap the empty and populated
+ride responses and give the unavailable case a completed ride. Expect all
+five cases selected by `--grep '360px light, saved none'` to fail. Restore
+the normal responses before the full run.
+
+This covers the page after the server has chosen a response. Live tracking,
+link lifetime, delivery photos, real SMS and physical devices remain separate
+checks. A simulated empty response does not measure the expiry time.
