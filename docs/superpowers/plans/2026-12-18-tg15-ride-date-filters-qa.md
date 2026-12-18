@@ -82,3 +82,27 @@ in TG-155 before changing the component.
 3. Before shipping, check the other paginated tables, rerun the admin suite,
    verify the live region in a browser and review the chosen paths. Keep
    this PR limited to tests and evidence.
+
+### Isolated results
+
+- With the single added assertion above, the unmodified application
+  failed the retry case and passed the other eight. With the proposed
+  summary change, all nine passed.
+- A separate run in the candidate copy passed 14 tests. That covered the
+  four failures, four empty controls, navigating back and retrying a failed
+  second page, and five existing panel component tests. The candidate has
+  no changes in the delivery branch.
+- For the nine permanent cases, using raw dates and breaking reset and
+  retry in a temporary copy produced nine failures. Restoring date
+  conversion and removing the late-page guard instead left four failures
+  covering both clear actions, switched cities and retry.
+- All nine passed on the clean base with only the tests added and on the
+  branch. Applying the QA register patches from #1584, #1594 and this
+  branch in all six orders produced identical files.
+
+### Branch validation
+
+The full admin run with two workers passed 885 tests in 61 files.
+Admin type checking passed. Lint reported 16 warnings in unchanged
+files and no errors. Translation checks passed for five namespaces
+and two locales. The diff contains no sensitive review area.
