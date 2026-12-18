@@ -24,3 +24,11 @@ change or review area applies.
    Compare saved and system theme selection. Capture before/after evidence.
    Check text contrast, Lighthouse accessibility, types, tests, lint,
    translations, the local build and the PR gate.
+
+## Results
+
+The five new cases failed on 90262412 and passed after the layout change.
+[Comparisons and measurements](../../qa/tg17/airport/README.md) include the
+180 isolated cases and the separate full-document limitation caused by
+the unchanged shared header at large text sizes. The web suite passed
+1,310 tests across 118 files. All nine local browser smoke routes passed.
