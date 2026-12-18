@@ -166,3 +166,20 @@ git diff --check
 ### Plan review
 
 Work ID `tg126-plan`. Pending opposite-model review before implementation. Record each round's verdict, findings and resolutions here. Review the nearby rule, national search and bounded enrichment in particular. The later code review covers the implementation in the same PR.
+
+## Implementation status (2026-12-18)
+
+Evidence: `docs/superpowers/plans/2026-12-17-tg126-web-addresses-evidence.md`.
+
+**Done.**
+
+- Step 2, all eight items, in `apps/web/src/lib/addressResults.ts` and `components/AddressAutocomplete.tsx`, with plan review reservation R1: two house numbers and two differently named establishments are kept apart before `dedupeSearchResults`, with regressions. The shared ranking is unchanged. Item 8 is partial: the secondary line is shown only when distinct and only a complete leading segment equal to the name is removed; preview enrichment keeps its existing TG-105 rules.
+- Step 1, first two bullets: the page and the map start from `getMapFallbackLatLng`, the map publishes the settled center on load and move end, stale text is cleared at once, and confirm waits for a loaded, still map described for that point, rechecking the center on click.
+
+**Left.**
+
+- Step 1, third bullet: invalidating a pending GPS auto-fill or explicit location request on manual input, pan, confirm, draft restore, clear, reset or replacement, and telling user gestures from programmatic moves. Also the untouched-start rule with `usablePosition` and `searchOriginInCuba` for a valid fix.
+- Step 2, item 7 remainder: the parent `value` still overwrites the typed query on rerender (moves to step 3), and cache by origin has no dedicated screen test yet (old search arriving during debounce, clear and unmount cases from the plan's test list).
+- Step 3 entirely: `lib/pickedLocation.ts`, the selection lifecycle and recents contract, booking endpoints with bounded completion (3 s), saved locations with details round trip, other autocomplete callers, the `web.address_too_long` copy in es/en/pt, and the `bookAddresses` and `savedLocations` screen tests.
+- Step 4 reader assertions (`trackRide`, `rideHistory`, `trackShareEnded`, `trackStops`, `noScheduledRides`): existing suites pass unchanged, the new A/B assertions are not written.
+- Code review: `node scripts/review-areas.mjs` also lists `access` and `money` for `book/page.tsx` (file-level service calls). The cross review has to account for that.
