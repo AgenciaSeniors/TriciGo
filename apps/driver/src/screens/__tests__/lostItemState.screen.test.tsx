@@ -6,12 +6,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { router, setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import DriverLostItemScreen from '../../../app/trip/lost-item/[id]';
+import DriverLostItemScreen, { answerLostItem } from '../../../app/trip/lost-item/[id]';
+import type { LostItem } from '@tricigo/types';
 
 const rideA = '00000000-0000-4000-8000-0000000002a1';
 const rideB = '00000000-0000-4000-8000-0000000002b1';
@@ -36,6 +37,7 @@ const label = (key: string) => tr('lost_found.' + key, { ns: 'driver' });
 const loadError = () => label('load_error');
 const retry = () => tr('retry', { ns: 'common' });
 const answers = ['found_item', 'not_found_item'];
+const back = () => tr('back', { ns: 'common' });
 let backend: FakeSupabase;
 
 const unavailable = () => json({ code: 'PGRST000', message: 'unavailable' }, { status: 503 });
@@ -109,6 +111,41 @@ describe('first read', () => {
     expectOnlyReads();
   });
 
+  it('keeps Back while the retry read is pending, and Back leaves the screen', async () => {
+    let release!: () => void;
+    let gate: Promise<void> | null = null;
+    backend.onPath(path, async req => {
+      if (gate) await gate;
+      return gate ? restRowsResponse(req, [reportA]) : unavailable();
+    });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(loadError()));
+    expect(queryAllButtons(back())).toHaveLength(1);
+    const before = readsFor(rideA).length;
+    gate = new Promise<void>(resolve => { release = resolve; });
+    await press(getButton(retry()));
+    await waitFor(() => expect(readsFor(rideA).length).toBe(before + 1));
+    expect(screenText()).not.toContain(loadError());
+    expect(queryAllButtons(back())).toHaveLength(1);
+    router.back.mockClear();
+    await press(getButton(back()));
+    expect(router.back).toHaveBeenCalledOnce();
+    await act(async () => release());
+    expectOnlyReads();
+  });
+
+  it('keeps Back during the first read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    backend.onPath(path, async req => { await gate; return restRowsResponse(req, []); });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => expect(readsFor(rideA)).toHaveLength(1));
+    expect(queryAllButtons(back())).toHaveLength(1);
+    await act(async () => release());
+    await waitFor(() => getByText(label('no_items')));
+    expect(queryAllButtons(back())).toHaveLength(1);
+  });
+
   it('an unmount during the retry leaves nothing behind', async () => {
     let release!: () => void;
     let gate: Promise<void> | null = null;
@@ -160,6 +197,36 @@ describe('answer form', () => {
     await renderScreen(DriverLostItemScreen);
     await waitFor(() => getByText(reportA.description));
     expectAnswerForm(shown);
+  });
+});
+
+// The screen draws the answer form only for a report that takes an answer, and
+// the press handler closes over that same report, so no tap reaches the answer
+// for a closed one. The answer itself refuses it, whatever the caller drew.
+describe('the answer to a report', () => {
+  const driverUserId = '00000000-0000-4000-8000-0000000002c1';
+  const asReport = (status: string, found: boolean | null) =>
+    ({ ...reportA, status, driver_found: found }) as unknown as LostItem;
+  const writes = () => backend.requests.filter(req => req.method !== 'GET');
+
+  it.each([
+    { status: 'closed', found: null },
+    { status: 'closed', found: false },
+    { status: 'returned', found: null },
+    { status: 'returned', found: true },
+  ])('writes nothing for a $status report (driver_found $found)', async ({ status, found }) => {
+    backend.onPath(path, req => restRowsResponse(req, [asReport(status, found)]));
+    for (const answer of [true, false]) {
+      await expect(answerLostItem(asReport(status, found), driverUserId, answer, 'Respuesta de prueba')).resolves.toBeNull();
+    }
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('writes once for a report that takes an answer, as a control', async () => {
+    backend.onPath(path, req => restRowsResponse(req, [{ ...reportA, status: 'found', driver_found: true }]));
+    const updated = await answerLostItem(asReport('reported', null), driverUserId, true, ' Lo tengo ');
+    expect(updated?.status).toBe('found');
+    expect(writes().map(req => req.method)).toEqual(['PATCH']);
   });
 });
 

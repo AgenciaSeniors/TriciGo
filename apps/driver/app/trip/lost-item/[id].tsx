@@ -40,6 +40,35 @@ function canAnswer(item: LostItem): boolean {
 
 type ReadState = 'loading' | 'failed' | 'ready';
 
+/**
+ * The driver's answer to a report. Writes only while the report takes an
+ * answer: a closed or returned report, or one already answered, is never
+ * written, whatever the screen drew. Returns the updated report, or null when
+ * nothing was written.
+ */
+export async function answerLostItem(
+  item: LostItem | null,
+  userId: string | null | undefined,
+  found: boolean,
+  response: string,
+): Promise<LostItem | null> {
+  if (!item || !userId || !canAnswer(item)) return null;
+  return lostItemService.driverRespond(item.id, userId, found, response.trim() || undefined);
+}
+
+// Every state of the screen keeps the header, so Back works while a read is
+// pending, after it fails and on a retry.
+function Frame({ title, scroll, children }: { title: string; scroll?: boolean; children: React.ReactNode }) {
+  return (
+    <Screen scroll={scroll} bg="lightPrimary" statusBarStyle="dark-content" padded>
+      <View className="pt-4 pb-8">
+        <ScreenHeader title={title} onBack={() => router.back()} />
+        {children}
+      </View>
+    </Screen>
+  );
+}
+
 export default function DriverLostItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('driver');
@@ -47,14 +76,11 @@ export default function DriverLostItemScreen() {
 
   if (!rideId) {
     return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
-        <View className="pt-4">
-          <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="primary" className="opacity-50">
-            {t('lost_found.invalid_trip')}
-          </Text>
-        </View>
-      </Screen>
+      <Frame title="">
+        <Text variant="body" color="primary" className="opacity-50">
+          {t('lost_found.invalid_trip')}
+        </Text>
+      </Frame>
     );
   }
 
@@ -118,16 +144,10 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   }, []);
 
   const handleRespond = async (found: boolean) => {
-    if (!item || !user?.id || !canAnswer(item)) return;
     setSubmitting(true);
     try {
-      const updated = await lostItemService.driverRespond(
-        item.id,
-        user.id,
-        found,
-        response.trim() || undefined,
-      );
-      if (mounted.current) setItem(updated);
+      const updated = await answerLostItem(item, user?.id, found, response);
+      if (updated && mounted.current) setItem(updated);
     } catch (err: any) {
       Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
@@ -167,44 +187,38 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
   if (readState === 'loading') {
     return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
-        <View className="flex-1 items-center justify-center py-20">
+      <Frame title="">
+        <View className="items-center justify-center py-20">
           <ActivityIndicator size="large" color={colors.brand.orange} />
         </View>
-      </Screen>
+      </Frame>
     );
   }
 
   if (readState === 'failed') {
     return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
-        <View className="pt-4">
-          <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="primary" className="opacity-50 mb-4">
-            {t('lost_found.load_error')}
-          </Text>
-          <Button
-            title={t('common:retry')}
-            variant="primary"
-            size="md"
-            fullWidth
-            onPress={retry}
-          />
-        </View>
-      </Screen>
+      <Frame title="">
+        <Text variant="body" color="primary" className="opacity-50 mb-4">
+          {t('lost_found.load_error')}
+        </Text>
+        <Button
+          title={t('common:retry')}
+          variant="primary"
+          size="md"
+          fullWidth
+          onPress={retry}
+        />
+      </Frame>
     );
   }
 
   if (!item) {
     return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
-        <View className="pt-4">
-          <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="primary" className="opacity-50">
-            {t('lost_found.no_items')}
-          </Text>
-        </View>
-      </Screen>
+      <Frame title="">
+        <Text variant="body" color="primary" className="opacity-50">
+          {t('lost_found.no_items')}
+        </Text>
+      </Frame>
     );
   }
 
@@ -215,172 +229,166 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   const isResolved = item.status === 'returned' || item.status === 'closed';
 
   return (
-    <Screen scroll bg="lightPrimary" statusBarStyle="dark-content" padded>
-      <View className="pt-4 pb-8">
-        <ScreenHeader
-          title={t('lost_found.title')}
-          onBack={() => router.back()}
-        />
+    <Frame title={t('lost_found.title')} scroll>
 
-        {/* Item info */}
+      {/* Item info */}
+      <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
+        <View className="flex-row items-center mb-3">
+          <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
+            <Ionicons
+              name={CATEGORY_ICONS[item.category] ?? 'help-circle-outline'}
+              size={20}
+              color={colors.warning.DEFAULT}
+            />
+          </View>
+          <View className="flex-1">
+            <Text variant="label" color="primary">{t(`lost_found.item_category`)}</Text>
+            <Text variant="bodySmall" color="primary" className="opacity-70">
+              {t(`lost_found.status_${item.status}`)}
+            </Text>
+          </View>
+        </View>
+
+        <Text variant="caption" color="primary" className="opacity-50 mb-1">
+          {t('lost_found.item_description')}
+        </Text>
+        <Text variant="body" color="primary">{item.description}</Text>
+      </Card>
+
+      {/* Driver response section (not yet responded) */}
+      {showAnswerForm && (
         <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
-          <View className="flex-row items-center mb-3">
-            <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
-              <Ionicons
-                name={CATEGORY_ICONS[item.category] ?? 'help-circle-outline'}
-                size={20}
-                color={colors.warning.DEFAULT}
+          <Text variant="label" color="primary" className="mb-3">
+            {t('lost_found.respond')}
+          </Text>
+
+          <TextInput
+            className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base min-h-[80px] mb-4 text-neutral-900 bg-white"
+            placeholder={t('lost_found.response_placeholder')}
+            placeholderTextColor="#666"
+            value={response}
+            onChangeText={setResponse}
+            multiline
+            textAlignVertical="top"
+          />
+
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <Button
+                title={t('lost_found.found_item')}
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => handleRespond(true)}
+                disabled={submitting}
               />
             </View>
             <View className="flex-1">
-              <Text variant="label" color="primary">{t(`lost_found.item_category`)}</Text>
-              <Text variant="bodySmall" color="primary" className="opacity-70">
-                {t(`lost_found.status_${item.status}`)}
-              </Text>
+              <Button
+                title={t('lost_found.not_found_item')}
+                variant="outline"
+                size="md"
+                fullWidth
+                onPress={() => handleRespond(false)}
+                disabled={submitting}
+              />
             </View>
           </View>
+        </Card>
+      )}
+
+      {/* Arrange return (item found, not yet arranged) */}
+      {canArrangeReturn && (
+        <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
+          <Text variant="label" color="primary" className="mb-3">
+            {t('lost_found.arrange_return')}
+          </Text>
 
           <Text variant="caption" color="primary" className="opacity-50 mb-1">
-            {t('lost_found.item_description')}
+            {t('lost_found.return_fee_label')}
           </Text>
-          <Text variant="body" color="primary">{item.description}</Text>
+          <TextInput
+            className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base mb-3 text-neutral-900 bg-white"
+            placeholder="0"
+            placeholderTextColor="#666"
+            value={returnFee}
+            onChangeText={setReturnFee}
+            keyboardType="numeric"
+          />
+
+          <Text variant="caption" color="primary" className="opacity-50 mb-1">
+            {t('lost_found.return_location_label')}
+          </Text>
+          <TextInput
+            className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base mb-3 text-neutral-900 bg-white"
+            placeholder={t('lost_found.return_location_label')}
+            placeholderTextColor="#666"
+            value={returnLocation}
+            onChangeText={setReturnLocation}
+          />
+
+          <Text variant="caption" color="primary" className="opacity-50 mb-1">
+            {t('lost_found.return_notes_label')}
+          </Text>
+          <TextInput
+            className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base min-h-[60px] mb-4 text-neutral-900 bg-white"
+            placeholder={t('lost_found.return_notes_label')}
+            placeholderTextColor="#666"
+            value={returnNotes}
+            onChangeText={setReturnNotes}
+            multiline
+            textAlignVertical="top"
+          />
+
+          <Button
+            title={t('lost_found.arrange_return')}
+            variant="primary"
+            size="lg"
+            fullWidth
+            onPress={handleArrangeReturn}
+            disabled={submitting}
+          />
         </Card>
+      )}
 
-        {/* Driver response section (not yet responded) */}
-        {showAnswerForm && (
-          <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
-            <Text variant="label" color="primary" className="mb-3">
-              {t('lost_found.respond')}
-            </Text>
-
-            <TextInput
-              className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base min-h-[80px] mb-4 text-neutral-900 bg-white"
-              placeholder={t('lost_found.response_placeholder')}
-              placeholderTextColor="#666"
-              value={response}
-              onChangeText={setResponse}
-              multiline
-              textAlignVertical="top"
-            />
-
-            <View className="flex-row gap-3">
-              <View className="flex-1">
-                <Button
-                  title={t('lost_found.found_item')}
-                  variant="primary"
-                  size="md"
-                  fullWidth
-                  onPress={() => handleRespond(true)}
-                  disabled={submitting}
-                />
-              </View>
-              <View className="flex-1">
-                <Button
-                  title={t('lost_found.not_found_item')}
-                  variant="outline"
-                  size="md"
-                  fullWidth
-                  onPress={() => handleRespond(false)}
-                  disabled={submitting}
-                />
-              </View>
+      {/* Mark returned button */}
+      {canMarkReturned && (
+        <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
+          {item.return_location && (
+            <View className="mb-3">
+              <Text variant="caption" color="primary" className="opacity-50">
+                {t('lost_found.return_location_label')}
+              </Text>
+              <Text variant="body" color="primary">{item.return_location}</Text>
             </View>
-          </Card>
-        )}
+          )}
+          {item.return_fee_cup != null && item.return_fee_cup > 0 && (
+            <View className="mb-3">
+              <Text variant="caption" color="primary" className="opacity-50">
+                {t('lost_found.return_fee_label')}
+              </Text>
+              <Text variant="body" color="accent">{formatCUP(item.return_fee_cup)}</Text>
+            </View>
+          )}
+          <Button
+            title={t('lost_found.mark_returned')}
+            variant="primary"
+            size="lg"
+            fullWidth
+            onPress={handleMarkReturned}
+            disabled={submitting}
+          />
+        </Card>
+      )}
 
-        {/* Arrange return (item found, not yet arranged) */}
-        {canArrangeReturn && (
-          <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
-            <Text variant="label" color="primary" className="mb-3">
-              {t('lost_found.arrange_return')}
-            </Text>
-
-            <Text variant="caption" color="primary" className="opacity-50 mb-1">
-              {t('lost_found.return_fee_label')}
-            </Text>
-            <TextInput
-              className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base mb-3 text-neutral-900 bg-white"
-              placeholder="0"
-              placeholderTextColor="#666"
-              value={returnFee}
-              onChangeText={setReturnFee}
-              keyboardType="numeric"
-            />
-
-            <Text variant="caption" color="primary" className="opacity-50 mb-1">
-              {t('lost_found.return_location_label')}
-            </Text>
-            <TextInput
-              className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base mb-3 text-neutral-900 bg-white"
-              placeholder={t('lost_found.return_location_label')}
-              placeholderTextColor="#666"
-              value={returnLocation}
-              onChangeText={setReturnLocation}
-            />
-
-            <Text variant="caption" color="primary" className="opacity-50 mb-1">
-              {t('lost_found.return_notes_label')}
-            </Text>
-            <TextInput
-              className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base min-h-[60px] mb-4 text-neutral-900 bg-white"
-              placeholder={t('lost_found.return_notes_label')}
-              placeholderTextColor="#666"
-              value={returnNotes}
-              onChangeText={setReturnNotes}
-              multiline
-              textAlignVertical="top"
-            />
-
-            <Button
-              title={t('lost_found.arrange_return')}
-              variant="primary"
-              size="lg"
-              fullWidth
-              onPress={handleArrangeReturn}
-              disabled={submitting}
-            />
-          </Card>
-        )}
-
-        {/* Mark returned button */}
-        {canMarkReturned && (
-          <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
-            {item.return_location && (
-              <View className="mb-3">
-                <Text variant="caption" color="primary" className="opacity-50">
-                  {t('lost_found.return_location_label')}
-                </Text>
-                <Text variant="body" color="primary">{item.return_location}</Text>
-              </View>
-            )}
-            {item.return_fee_cup != null && item.return_fee_cup > 0 && (
-              <View className="mb-3">
-                <Text variant="caption" color="primary" className="opacity-50">
-                  {t('lost_found.return_fee_label')}
-                </Text>
-                <Text variant="body" color="accent">{formatCUP(item.return_fee_cup)}</Text>
-              </View>
-            )}
-            <Button
-              title={t('lost_found.mark_returned')}
-              variant="primary"
-              size="lg"
-              fullWidth
-              onPress={handleMarkReturned}
-              disabled={submitting}
-            />
-          </Card>
-        )}
-
-        {/* Resolved status */}
-        {isResolved && (
-          <TintedCard className="bg-green-50 border border-green-200 shadow-sm mb-4">
-            <Text variant="body" color="primary" className="font-semibold">
-              ✓ {t(`lost_found.status_${item.status}`)}
-            </Text>
-          </TintedCard>
-        )}
-      </View>
-    </Screen>
+      {/* Resolved status */}
+      {isResolved && (
+        <TintedCard className="bg-green-50 border border-green-200 shadow-sm mb-4">
+          <Text variant="body" color="primary" className="font-semibold">
+            ✓ {t(`lost_found.status_${item.status}`)}
+          </Text>
+        </TintedCard>
+      )}
+    </Frame>
   );
 }
