@@ -107,11 +107,11 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { useRevealOnOpen } from '@/hooks/useRevealOnOpen';
+import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -3727,11 +3727,14 @@ function SelectingView({ openPicker }: {
   // Permission was already requested in IdleView, so this only reads it.
   const userCenter = useTwoStageUserCenter(true);
   const mapRef = useRef<RideMapViewHandle>(null);
-  // TG-150: on an iPhone the keyboard covered the delivery form in the sheet;
-  // the sheet sits on the keyboard while it is open. Android stays as it was.
+  // The keyboard covered the fields in the sheet (TG-150 on an iPhone, TG-84 on
+  // Android): the sheet sits on the keyboard while it is open. Android counts the
+  // keyboard from the top of the navigation bar, and this screen ends under it.
   const rootRef = useRef<View>(null);
-  const keyboardHeight = useKeyboardInset(rootRef);
-  const sheetBottom = Platform.OS === 'ios' ? keyboardHeight : 0;
+  const sheetRef = useRef<View>(null);
+  const keyboardHeight = useKeyboardInset(rootRef, sheetRef);
+  const insets = useSafeAreaInsets();
+  const sheetBottom = Platform.OS === 'android' && keyboardHeight > 0 ? keyboardHeight + insets.bottom : keyboardHeight;
   const { mapDetail } = useMapDetail();
   const { locate: locateMe, isLocating } = useLocateMe(
     useCallback((lng: number, lat: number) => {
@@ -3918,7 +3921,6 @@ function SelectingView({ openPicker }: {
     triggerHaptic('medium');
     void confirmRide();
   });
-  const insets = useSafeAreaInsets();
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
     () => draft.waypoints
@@ -4195,6 +4197,7 @@ function SelectingView({ openPicker }: {
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
   const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
+  const revealTypedField = useRevealTypedField(sheetListRef, sheetBottom, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   // Read again on focus: the rider can leave to recharge and come back (TG-81).
@@ -4456,10 +4459,12 @@ function SelectingView({ openPicker }: {
   // While the sheet is not on screen (searching an address) the last framing stays.
   const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop }) : 'hold';
   // A delivery's form is long: its sheet may grow, as long as the band for the
-  // trip stays (deliverySheetMaxHeight). On the keyboard it keeps today's half screen.
+  // trip stays (deliverySheetMaxHeight). On the keyboard it is half the screen at most.
   const sheetMaxHeight: number | `${number}%` =
     isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
       ? deliverySheetMaxHeight(mapHeight, topBarBottom)
+      : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
+      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
@@ -4858,13 +4863,19 @@ function SelectingView({ openPicker }: {
       {!searchingField && (draft.pickup && draft.dropoff) && (
         // On the keyboard it goes over the address card and the map's buttons, and needs no safe area.
         <View
+          ref={sheetRef}
           testID="booking-sheet"
           onLayout={(e) => setSheetTop(e.nativeEvent.layout.y)}
           style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: sheetMaxHeight }}
         >
+          {/* Android says how tall the keyboard is as it opens, and the number pad ends up lower:
+              the gap shows the sheet's colour, not a strip of the map. */}
+          {Platform.OS === 'android' && sheetBottom > 0 && (
+            <View testID="booking-sheet-underlay" pointerEvents="none" style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: sheetBottom, backgroundColor: tokens.bg.elev1 }} />
+          )}
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView ref={sheetListRef} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+          <ScrollView ref={sheetListRef} onFocus={revealTypedField} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
