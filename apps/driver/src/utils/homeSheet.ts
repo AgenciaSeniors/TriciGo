@@ -76,3 +76,46 @@ export function homeMapInsets({
   const highestBottom = Math.max(0, windowH - topInset - RECENTER_H - RECENTER_GAP);
   return { paddingTop: topInset, paddingBottom, recenterBottom: Math.min(paddingBottom + 16, highestBottom) };
 }
+
+/** The sheet content's top padding (HomeBottomSheet) and DraggableSheet's footer padding (8 + 8). */
+const CONTENT_TOP_PAD = 4;
+const FOOTER_PAD = 16;
+/** Heights used until the sheet has measured them (the online sheet at normal text size). */
+const EST = { summaryH: 96, actionH: 48, fullH: 96, compactH: 52 } as const;
+
+export type HomeAutoNavLayout = 'full' | 'compact' | 'suspended';
+
+/**
+ * How the auto-navigation countdown sits in the pinned footer (TG-110 m2 B5). The pinned footer
+ * is never cut, so a tall countdown on a small screen left no room for the day's numbers: on a
+ * 320×480 phone the sheet's cap equalled the handle plus the footer, 0 pt of content. Now the
+ * countdown is shown only when the summary (balance and today), the state's action and the
+ * countdown all fit above the map reserve: the full banner if it fits, a one-row countdown with
+ * "Quedarme aquí" if only that fits, and otherwise no auto-navigation ('suspended': nothing counts
+ * and the navigation app never opens) until the screen leaves room. Heights not measured yet
+ * (0) use estimates; an unknown window height (0, only before the first layout) keeps the banner.
+ */
+export function homeAutoNavLayout({
+  containerH,
+  topInset,
+  summaryH,
+  actionH,
+  fullH,
+  compactH,
+}: {
+  containerH: number;
+  topInset: number;
+  summaryH: number;
+  actionH: number;
+  fullH: number;
+  compactH: number;
+}): HomeAutoNavLayout {
+  // The window's height is not known yet (0): nothing to size against, keep the banner.
+  if (containerH <= 0) return 'full';
+  const room = Math.max(0, containerH - topInset);
+  const cap = room - HOME_SHEET_MIN_MAP_H;
+  const base = HOME_SHEET_HANDLE_H + CONTENT_TOP_PAD + (summaryH || EST.summaryH) + (actionH || EST.actionH) + FOOTER_PAD;
+  if (base + (fullH || EST.fullH) <= cap) return 'full';
+  if (base + (compactH || EST.compactH) <= cap) return 'compact';
+  return 'suspended';
+}

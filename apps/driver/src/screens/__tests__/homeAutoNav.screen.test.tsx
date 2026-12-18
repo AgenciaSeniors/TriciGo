@@ -17,6 +17,7 @@ import { advance, getButton, press, renderScreen } from '@tricigo/screen-test/do
 import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -61,9 +62,10 @@ function captureAppState() {
   return (state: string) => act(async () => { for (const fn of [...listeners]) fn(state); });
 }
 
-async function showIdleOnline(opts: { notifications?: 'granted' | 'denied'; windowH?: number } = {}) {
+async function showIdleOnline(opts: { notifications?: 'granted' | 'denied'; windowH?: number; statusBar?: number } = {}) {
   vi.useFakeTimers({ now });
   const emit = captureAppState();
+  if (opts.statusBar) setSafeAreaInsets({ top: opts.statusBar });
   if (opts.windowH) {
     const real = Dimensions.get.bind(Dimensions);
     vi.spyOn(Dimensions, 'get').mockImplementation(((dim: 'window' | 'screen') => ({ ...real(dim), height: opts.windowH, width: 320 })) as never);
@@ -209,15 +211,43 @@ describe('B6: the auto-navigation countdown runs only while "Quedarme aquí" can
     expect(footer()!.contains(button)).toBe(true);
   });
 
-  it('a small screen (480 pt): the cancel action is pinned in the footer while it counts', async () => {
-    await showIdleOnline({ windowH: 480 });
+  // m2 round 1, B5. onLayout does not run here, so the sheet sizes itself on the window height:
+  // the tests set it to the room above a 64 pt tab bar (480 → 416, 560 → 496) with a 24 pt status
+  // bar, which is what the sheet measures on a phone.
+  const summary = () => document.querySelector('[data-testid="home-summary"]') as HTMLElement | null;
+
+  it('320×480 with tab bar and status bar: the countdown would hide the summary, so auto-navigation waits', async () => {
+    await showIdleOnline({ windowH: 416, statusBar: 24 });
     await idleTenMinutes();
+    await seconds(30);
+    expect(openNavigation).not.toHaveBeenCalled();
+    expect(inFooter(stay())).toBe(false);
+    // The day's numbers are still there, and the state's action is the footer.
+    expect(summary()?.textContent).toContain(tr('wallet.balance_label', D));
+    expect(footer()?.textContent).toContain(tr('home.disconnect', D));
+    // The sheet never covers the map reserve.
+    const points = JSON.parse((document.querySelector('[data-testid="bottom-sheet"]') as HTMLElement).dataset.snapPoints!) as number[];
+    for (const p of points) expect(416 - 84 - p).toBeGreaterThanOrEqual(160);
+  });
+
+  it('a medium screen (560 pt): the one-row countdown with "Quedarme aquí" in the footer, and it fires after 10 s', async () => {
+    await showIdleOnline({ windowH: 496, statusBar: 24 });
+    await idleTenMinutes();
+    expect(footer()!.querySelector('#home-auto-nav-compact')).not.toBeNull();
     expect(inFooter(stay())).toBe(true);
+    expect(summary()?.textContent).toContain(tr('wallet.balance_label', D));
     await seconds(9);
     expect(openNavigation).not.toHaveBeenCalled();
-    expect(inFooter(stay())).toBe(true);
     await seconds(1);
     expect(openNavigation).toHaveBeenCalledTimes(1);
+  });
+
+  it('a medium screen: "Quedarme aquí" in the one-row countdown cancels it', async () => {
+    await showIdleOnline({ windowH: 496, statusBar: 24 });
+    await idleTenMinutes();
+    await press(getButton(stay()));
+    await seconds(15);
+    expect(openNavigation).not.toHaveBeenCalled();
   });
 
   // m2 round 1, B4: the "Sugerir lugar nuevo" form is a Modal over the whole home. It keeps the

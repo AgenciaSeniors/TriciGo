@@ -67,3 +67,49 @@ describe('the last ride on the home (TG-110 point 2)', () => {
     expect(reliableRideNet(null)).toBeNull();
   });
 });
+
+// ============================================================
+// TG-110 m2 B5: the auto-navigation countdown in the pinned footer never takes the room the day's
+// numbers need. The full banner when it fits with the summary under the map reserve, a compact
+// one-row countdown when only that fits, and no auto-navigation at all when neither does.
+// Heights are the online sheet's real ones: summary card ~96, the Pausar/Desconectar row 48,
+// the full banner ~96 and the compact row ~52; ×1.3 for enlarged text.
+// ============================================================
+import { HOME_SHEET_MIN_MAP_H, homeAutoNavLayout } from '../homeSheet';
+
+describe('the auto-navigation countdown in the footer (m2 B5)', () => {
+  const normal = { summaryH: 96, actionH: 48, fullH: 96, compactH: 52 };
+  const large = { summaryH: 125, actionH: 62, fullH: 125, compactH: 68 };
+  // Window heights with a 64 pt tab bar and a 24 pt status bar (topInset = 24 + 60).
+  const at = (windowH: number) => ({ containerH: windowH - 64, topInset: 84 });
+
+  it('320×480: neither fits with the summary above the map reserve, so it is suspended', () => {
+    expect(homeAutoNavLayout({ ...at(480), ...normal })).toBe('suspended');
+    expect(homeAutoNavLayout({ ...at(480), ...large })).toBe('suspended');
+  });
+
+  it('a medium screen gets the compact row; a tall one the full banner', () => {
+    expect(homeAutoNavLayout({ ...at(560), ...normal })).toBe('compact');
+    expect(homeAutoNavLayout({ ...at(640), ...normal })).toBe('full');
+    expect(homeAutoNavLayout({ ...at(800), ...normal })).toBe('full');
+    expect(homeAutoNavLayout({ ...at(640), ...large })).toBe('compact');
+  });
+
+  it('whatever it picks, the summary, the action and the countdown fit above the map reserve', () => {
+    for (const windowH of [480, 520, 560, 600, 640, 720, 800]) {
+      for (const h of [normal, large]) {
+        const { containerH, topInset } = at(windowH);
+        const layout = homeAutoNavLayout({ containerH, topInset, ...h });
+        if (layout === 'suspended') continue;
+        const countdown = layout === 'full' ? h.fullH : h.compactH;
+        const used = HOME_SHEET_HANDLE_H + 4 + h.summaryH + h.actionH + 16 + countdown;
+        expect(containerH - topInset - used, `${windowH} ${layout}`).toBeGreaterThanOrEqual(HOME_SHEET_MIN_MAP_H);
+      }
+    }
+  });
+
+  it('unmeasured heights use estimates (a 480 pt screen still suspends)', () => {
+    expect(homeAutoNavLayout({ ...at(480), summaryH: 0, actionH: 0, fullH: 0, compactH: 0 })).toBe('suspended');
+    expect(homeAutoNavLayout({ ...at(800), summaryH: 0, actionH: 0, fullH: 0, compactH: 0 })).toBe('full');
+  });
+});

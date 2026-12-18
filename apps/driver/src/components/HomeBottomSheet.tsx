@@ -49,7 +49,7 @@ import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
 import { firstHomeNotice, type HomeNoticeKey } from '@/utils/homeNotice';
-import { homeSheetHeightAt, homeSheetSnapPoints } from '@/utils/homeSheet';
+import { homeAutoNavLayout, homeSheetHeightAt, homeSheetSnapPoints, type HomeAutoNavLayout } from '@/utils/homeSheet';
 import type BottomSheetLib from '@gorhom/bottom-sheet';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
@@ -228,6 +228,20 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const onFooterLayout = useCallback((e: LayoutChangeEvent) => {
     setFooterH(Math.ceil(e.nativeEvent.layout.height + 16));
   }, []);
+  // TG-110 m2 B5: what the auto-navigation countdown must leave room for, measured (0: unknown).
+  const [summaryH, setSummaryH] = useState(0);
+  const [actionH, setActionH] = useState(0);
+  const [countdownH, setCountdownH] = useState({ full: 0, compact: 0 });
+  const onSummaryLayout = useCallback((e: LayoutChangeEvent) => {
+    setSummaryH(Math.ceil(e.nativeEvent.layout.height));
+  }, []);
+  const onActionLayout = useCallback((e: LayoutChangeEvent) => {
+    setActionH(Math.ceil(e.nativeEvent.layout.height));
+  }, []);
+  const onCountdownLayout = useCallback((variant: 'full' | 'compact', e: LayoutChangeEvent) => {
+    const h = Math.ceil(e.nativeEvent.layout.height);
+    setCountdownH((c) => (c[variant] === h ? c : { ...c, [variant]: h }));
+  }, []);
 
 
   const { onSheetHeight } = props;
@@ -276,14 +290,41 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   // The notice the sheet shows, so the footer can pin the auto-navigation one (B6).
   const [shownNotice, setShownNotice] = useState<HomeNoticeKey | null>(null);
   const { onNoticeShown } = props;
-  const reportNotice = useCallback((key: HomeNoticeKey | null) => {
-    setShownNotice(key);
-    onNoticeShown?.(key);
-  }, [onNoticeShown]);
-  const autoNavPinned = shownNotice === 'autoNav';
+  // m2 B5: the countdown takes the footer only where the day's numbers still fit above the map
+  // reserve (utils/homeSheet). Where nothing fits it is suspended: the host is told no notice is
+  // shown, so its countdown never runs and the navigation app never opens. No sheet on a desktop.
+  const autoNavLayout: HomeAutoNavLayout = isDesktop
+    ? 'full'
+    : homeAutoNavLayout({ containerH, topInset, summaryH, actionH, fullH: countdownH.full, compactH: countdownH.compact });
+  const autoNavPinned = shownNotice === 'autoNav' && autoNavLayout !== 'suspended';
+  const hostNotice = shownNotice === 'autoNav' && !autoNavPinned ? null : shownNotice;
+  useEffect(() => {
+    onNoticeShown?.(hostNotice);
+  }, [onNoticeShown, hostNotice]);
 
-  const content = <SheetContent {...props} onNoticeShown={reportNotice} t={t} palette={palette} isDark={isDark} onPeekLayout={onPeekLayout} />;
-  const action = <SheetAction {...props} t={t} palette={palette} isDark={isDark} autoNavPinned={autoNavPinned} />;
+  const content = (
+    <SheetContent
+      {...props}
+      onNoticeShown={setShownNotice}
+      t={t}
+      palette={palette}
+      isDark={isDark}
+      onPeekLayout={onPeekLayout}
+      onSummaryLayout={onSummaryLayout}
+    />
+  );
+  const action = (
+    <SheetAction
+      {...props}
+      t={t}
+      palette={palette}
+      isDark={isDark}
+      autoNavPinned={autoNavPinned}
+      autoNavCompact={autoNavLayout === 'compact'}
+      onActionLayout={onActionLayout}
+      onCountdownLayout={onCountdownLayout}
+    />
+  );
 
   if (isDesktop) {
     return (
@@ -348,6 +389,14 @@ interface SheetContentProps extends HomeBottomSheetProps {
   onPeekLayout?: (e: LayoutChangeEvent) => void;
   /** The auto-navigation notice is the one chosen: it sits in the pinned footer (TG-110 B6). */
   autoNavPinned?: boolean;
+  /** m2 B5: the one-row countdown, for a screen where the full banner would hide the summary. */
+  autoNavCompact?: boolean;
+  /** The day's numbers were laid out (their height). */
+  onSummaryLayout?: (e: LayoutChangeEvent) => void;
+  /** The state's action, without the countdown, was laid out. */
+  onActionLayout?: (e: LayoutChangeEvent) => void;
+  /** The countdown, in the variant shown, was laid out. */
+  onCountdownLayout?: (variant: 'full' | 'compact', e: LayoutChangeEvent) => void;
 }
 
 function SheetContent({
@@ -394,6 +443,7 @@ function SheetContent({
   credit,
   lastRideEarning,
   onPeekLayout,
+  onSummaryLayout,
   onNoticeShown,
   t,
   palette,
@@ -674,16 +724,18 @@ function SheetContent({
 
   const peek = (
     <View onLayout={onPeekLayout}>
-      <HomeSummary
-        credit={credit ?? null}
-        today={todayEarnings}
-        lastRideEarning={lastRideEarning ?? null}
-        compare={isOnline ? cmp : null}
-        dimmed={isOnline && isOnBreak}
-        t={t}
-        palette={palette}
-        isDark={isDark}
-      />
+      <View onLayout={onSummaryLayout}>
+        <HomeSummary
+          credit={credit ?? null}
+          today={todayEarnings}
+          lastRideEarning={lastRideEarning ?? null}
+          compare={isOnline ? cmp : null}
+          dimmed={isOnline && isOnBreak}
+          t={t}
+          palette={palette}
+          isDark={isDark}
+        />
+      </View>
       {isOnline ? (
         <>
           {/* TG-113: on a break the break stays the state; the outage is said beside it. */}
@@ -842,11 +894,38 @@ function SheetContent({
  * greeting and the notices and could end up out of view.
  */
 function SheetAction(props: SheetContentProps) {
-  const { autoNavPinned, navCountdown, nearestHotZone, onCancelAutoNav, t, palette } = props;
+  const { autoNavPinned, autoNavCompact, onActionLayout, onCountdownLayout, navCountdown, nearestHotZone, onCancelAutoNav, t, palette } = props;
   // TG-110 B6 (round 2): while it is the chosen notice, the auto-navigation countdown and its
   // "Quedarme aquí" sit here, in the pinned footer, in view at every sheet height and screen size.
-  const pinned = autoNavPinned && navCountdown !== null && nearestHotZone ? (
-    <View testID="home-auto-nav" style={{ marginBottom: 10 }}>
+  // m2 B5: on a screen where the full banner would hide the day's numbers, one row instead.
+  const pinned = autoNavPinned && navCountdown !== null && nearestHotZone ? (autoNavCompact ? (
+    <View
+      testID="home-auto-nav"
+      nativeID="home-auto-nav-compact"
+      accessibilityRole="alert"
+      onLayout={(e) => onCountdownLayout?.('compact', e)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}
+    >
+      <Ionicons name="navigate" size={16} color={palette.accent.warm} />
+      <RNText style={{ flex: 1, fontSize: 13, fontWeight: '600', color: palette.ink.primary }}>
+        {t('home.high_demand_zone', {
+          seconds: navCountdown,
+          defaultValue: 'Navegando a zona con alta demanda en {{seconds}}s',
+        })}
+      </RNText>
+      <Pressable
+        onPress={onCancelAutoNav}
+        accessibilityRole="button"
+        accessibilityLabel={t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
+        style={{ minHeight: 44, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: palette.line, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <RNText style={{ fontSize: 14, fontWeight: '700', color: palette.ink.primary }}>
+          {t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
+        </RNText>
+      </Pressable>
+    </View>
+  ) : (
+    <View testID="home-auto-nav" nativeID="home-auto-nav-full" onLayout={(e) => onCountdownLayout?.('full', e)} style={{ marginBottom: 10 }}>
       <Banner
         variant="info"
         icon="navigate"
@@ -862,11 +941,13 @@ function SheetAction(props: SheetContentProps) {
         palette={palette}
       />
     </View>
-  ) : null;
+  )) : null;
   return (
     <>
       {pinned}
-      <SheetStateAction {...props} />
+      <View onLayout={onActionLayout}>
+        <SheetStateAction {...props} />
+      </View>
     </>
   );
 }
