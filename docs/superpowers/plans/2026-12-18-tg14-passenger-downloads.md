@@ -119,3 +119,21 @@ text still produces two columns.
 For the integrated retest, add `scripts/qa/web-feature-cards.test.mjs`
 alongside the passenger download test in the command above. Include
 the tablet breakpoint and text enlargement on devices.
+
+## Follow-up plan · Remaining horizontal page scroll
+
+With the download links and feature cards fixed, 34/162 views still
+required sideways scrolling. At 360 px, the FAQ heading measured 321 px
+within a 280 px line. Some disclosure indicators also extended past their
+summary boxes. The step and service columns retained desktop widths at
+tablet breakpoints. Check those causes without changing any copy or HTML.
+
+1. Test document width, section headings, step and service cards, and
+   the home disclosures at enlarged text sizes. Include toggling with a
+   keyboard. Record failures on `c4a97534` and preserve the prior controls.
+2. Adjust only the responsible home CSS. Keep type sizes, source order,
+   links and disclosure behavior. Avoid hiding horizontal overflow.
+   Scope disclosure styles to the home to leave Support unchanged.
+3. Repeat 162 local views with each version of the home content, including
+   the isolated #1650 patch. Record closed and expanded dimensions. Check
+   desktop control cases and document unrelated remaining limitations.
