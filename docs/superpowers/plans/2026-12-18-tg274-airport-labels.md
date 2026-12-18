@@ -16,3 +16,12 @@ made the new assertions pass for all four routes. The three targeted
 files passed 58 tests. Type checking, lint and i18n parity also passed.
 The check renders the real hub with a stubbed public blog feed. It does
 not verify live road distances or device layout.
+
+## TG-284 · Sibling navigation
+
+From each route detail, link directly to the other three destinations
+in registry order. Keep the hub return link and the publication check
+for the guide. Use the same transport breadcrumb label as the hub and
+its JSON-LD. Test exactly one link per other destination, no self link,
+and the common breadcrumb on all four pages. Compare the rendered pages
+in an offline browser at enlarged text sizes in light and dark themes.
