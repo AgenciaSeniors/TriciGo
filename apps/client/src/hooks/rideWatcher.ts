@@ -68,6 +68,7 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
   let nextAt = 0;
   // The finished rides read this session (TG170-P1-01): `done` while the last read landed a card;
   // after a failed read (also of a key that landed before) the poll reads it again on the backoff (B1).
+  // `done` only says the last read landed: without a matching card on screen it is never trusted.
   const terminalRead = new Map<string, { done: boolean; failures: number; nextAt: number }>();
 
   function cardMatches(ride: Ride, shown: RideWithDriver | null): shown is RideWithDriver {
@@ -82,7 +83,9 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
     if (DETAIL_TERMINAL.has(ride.status)) {
       if (cardMatches(ride, shown)) return false;
       const read = terminalRead.get(rideDetailKey(ride));
-      return foreground || !read || (!read.done && now >= read.nextAt);
+      // A `done` read whose card is no longer on screen (another review was selected, then this
+      // one again) is lost: read it now, even if the list read before it failed (review v5, B1).
+      return foreground || !read || read.done || now >= read.nextAt;
     }
     if (!cardMatches(ride, shown)) return true;
     if (unresolvedDetailGroups(shown).length === 0) { key = null; failures = 0; return false; }

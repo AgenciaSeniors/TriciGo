@@ -193,4 +193,41 @@ describe('finished ride card after A, B, then a failed read back on A, guest wat
     await vi.advanceTimersByTimeAsync(180_000);
     expect(getRideWithDriver.mock.calls.length).toBe(reads);
   });
+
+  // Review v5, B1: the list read fails on coming back to A, so the detail read never starts and the
+  // success A had before must not keep the poll from reading its card again.
+  it('the poll recovers the card of A when the list read fails on coming back to it', async () => {
+    const a = done('ride-a');
+    const b = done('ride-b');
+    getRideWithDriver.mockImplementation(async (id: string) => card(id === a.id ? a : b));
+    useRideStore.setState({ guestRidesEnabled: true });
+    getActiveRides.mockResolvedValue([]);
+    useRideStore.getState().queueRideReview(a);
+    useRideStore.getState().queueRideReview(b);
+    useRideStore.getState().selectRide(a.id);
+    stop = startGuestRideWatcher('rider-1');
+    await settle();
+    expect(canRate()).toBe(true);
+
+    useRideStore.getState().selectRide(b.id);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(shown()?.id).toBe(b.id);
+
+    getActiveRides.mockRejectedValueOnce(NETWORK_ERROR); // the list read on coming back to A fails
+    useRideStore.getState().selectRide(a.id);
+    await settle();
+    expect(useRideStore.getState().activeRide?.id).toBe(a.id);
+    expect(canRate()).toBe(false);
+
+    // No foreground, no new selection: the next polls read A's card again.
+    await vi.advanceTimersByTimeAsync(126_000);
+    expect(shown()?.id).toBe(a.id);
+    expect(shown()?.driver_user_id).toBe('user-driver-ride-a');
+    expect(canRate()).toBe(true);
+    expect(appStateListener).not.toBeNull();
+
+    const reads = getRideWithDriver.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(getRideWithDriver.mock.calls.length).toBe(reads);
+  });
 });
