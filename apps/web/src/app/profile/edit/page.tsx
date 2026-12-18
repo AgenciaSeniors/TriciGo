@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import type { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { authService, getSupabaseClient } from '@tricigo/api';
 import type { EmailConfirmationStatus } from '@tricigo/types';
@@ -15,7 +16,7 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 export default function EditProfilePage() {
   const { t } = useTranslation();
   const [userId, setUserId] = useState<string | null>(null);
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState<string | null>(null);
@@ -142,7 +143,7 @@ export default function EditProfilePage() {
       } catch { /* RLS may block depending on policy; auth metadata is the primary source */ }
 
       setAvatarUrlState(publicUrl);
-      setUser((prev: any) => prev ? { ...prev, user_metadata: { ...(prev.user_metadata ?? {}), avatar_url: publicUrl } } : prev);
+      setUser((prev) => prev ? { ...prev, user_metadata: { ...(prev.user_metadata ?? {}), avatar_url: publicUrl } } : prev);
       setToastIsSuccess(true);
       setToast(t('profile.photo_updated', { defaultValue: 'Foto actualizada' }));
 
@@ -195,7 +196,7 @@ export default function EditProfilePage() {
         data: { full_name: fullName.trim() },
       });
       if (metadataError) throw metadataError;
-      setUser((prev: any) => prev ? { ...prev, user_metadata: { ...(prev.user_metadata ?? {}), full_name: fullName.trim() } } : prev);
+      setUser((prev) => prev ? { ...prev, user_metadata: { ...(prev.user_metadata ?? {}), full_name: fullName.trim() } } : prev);
 
       // Same path as the apps: the address is confirmed by a link to it before
       // it reaches the auth account. auth.updateUser({ email }) applied it
