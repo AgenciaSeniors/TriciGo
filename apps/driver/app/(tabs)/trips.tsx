@@ -159,14 +159,20 @@ function NativeTripsScreen() {
   // what the driver is looking at.
   const generationRef = useRef(0);
   // The page the next "Cargar más" asks for, and whether one is on its way.
+  // A cursor belongs to the list the first-page read of its generation wrote:
+  // while a first-page read is pending there is no valid cursor, so no page is
+  // appended (a page started then would share the generation and write the
+  // old cursor after the reload; TG-208 R1).
   const nextPageRef = useRef(1);
   const appendingRef = useRef(false);
+  const firstPagePendingRef = useRef(false);
 
   const readTrips = useCallback(async (mode: 'replace' | 'refresh' | 'append') => {
     if (!driverProfileId) return;
-    if (mode === 'append' && appendingRef.current) return;
+    if (mode === 'append' && (appendingRef.current || firstPagePendingRef.current)) return;
     if (mode !== 'append') {
       generationRef.current += 1;
+      firstPagePendingRef.current = true;
       appendingRef.current = false;
       setLoadingMore(false);
       setError(null);
@@ -211,6 +217,7 @@ function NativeTripsScreen() {
           appendingRef.current = false;
           setLoadingMore(false);
         } else {
+          firstPagePendingRef.current = false;
           setLoading(false);
           setRefreshing(false);
         }
@@ -223,6 +230,7 @@ function NativeTripsScreen() {
     if (!driverProfileId) {
       generationRef.current += 1;
       appendingRef.current = false;
+      firstPagePendingRef.current = false;
       setTrips([]);
       setHasMore(false);
       setLoading(false);
@@ -672,6 +680,7 @@ function NativeTripsScreen() {
                       size="sm"
                       onPress={loadMore}
                       loading={loadingMore}
+                      disabled={refreshing}
                     />
                   </View>
                 ) : null

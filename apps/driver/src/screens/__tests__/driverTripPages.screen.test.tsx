@@ -11,8 +11,15 @@ import TripsScreen from '../../../app/(tabs)/trips';
 vi.mock('react-native', async importOriginal => {
   const native = await importOriginal<typeof import('react-native')>();
   const { FlatList } = native;
-  return { ...native, FlatList: (props: React.ComponentProps<typeof FlatList>) => (
-    <FlatList {...props} initialNumToRender={60} />
+  // react-native-web drops onRefresh: a button stands in for the pull gesture.
+  const RefreshControl = ({ onRefresh, children }: { onRefresh?: () => void; children?: React.ReactNode }) => (
+    <native.View>
+      <native.Pressable accessibilityRole="button" accessibilityLabel="Pull to refresh" onPress={onRefresh} />
+      {children}
+    </native.View>
+  );
+  return { ...native, RefreshControl, FlatList: (props: React.ComponentProps<typeof FlatList>) => (
+    <FlatList {...props} initialNumToRender={100} />
   ) };
 });
 vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false }));
@@ -240,4 +247,57 @@ it('TG-209: a short second page ends the list', async () => {
   checkRead(paid, 20);
   expect(getButton(/Origen 39\b/)).toBeTruthy();
   expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+// ── TG-208 R1: "Cargar más" during a pull to refresh ──
+
+/** Serves pages of `rows`; a read at an offset in `held` waits for the test. */
+function servePagesHolding(rows: ReturnType<typeof trip>[], held: number[]) {
+  const pending = new Map<number, (response: Response) => void>();
+  backend.onPath(path, req => {
+    const query = new URLSearchParams(req.path.split('?')[1]);
+    const offset = Number(query.get('offset'));
+    const answer = () => json(rows.slice(offset, offset + Number(query.get('limit'))));
+    if (!held.includes(offset)) return answer();
+    return new Promise<Response>(resolve => { pending.set(offset, () => resolve(answer())); });
+  });
+  return async (offset: number) => {
+    const finish = pending.get(offset);
+    if (!finish) return;
+    pending.delete(offset);
+    await act(async () => { finish(json([])); });
+    for (let i = 0; i < 10; i++) await flush();
+  };
+}
+
+const offsets = () => history().map(query => query.get('offset'));
+
+it.each([
+  ['during', 'refresh first'],
+  ['during', 'append first'],
+  ['before', 'refresh first'],
+  ['before', 'append first'],
+])('TG-208: a page asked %s a pull to refresh never skips trips (%s)', async (when, order) => {
+  const rows = Array.from({ length: 80 }, (_, i) => trip(i + 1));
+  servePages(rows);
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  await press(getButton(label('load_more')));
+  expect(getButton(/Origen 40\b/)).toBeTruthy();
+  const release = servePagesHolding(rows, [0, 40]);
+  if (when === 'before') await press(getButton(label('load_more')));
+  await press(getButton('Pull to refresh'));
+  if (when === 'during') await press(getButton(label('load_more')));
+  if (order === 'refresh first') { await release(0); await release(40); } else { await release(40); await release(0); }
+  // The refresh shows the first page; nothing of the older pages survives it.
+  expect(getButton(/Origen 20\b/)).toBeTruthy();
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+  expect(queryAllButtons(/Origen 41\b/)).toHaveLength(0);
+  servePages(rows);
+  const before = offsets().length;
+  await press(getButton(label('load_more')));
+  expect(offsets().slice(before)).toEqual(['20']);
+  expect(getButton(/Origen 21\b/)).toBeTruthy();
+  expect(getButton(/Origen 40\b/)).toBeTruthy();
+  expect(queryAllButtons(/Origen 41\b/)).toHaveLength(0);
 });
