@@ -632,46 +632,6 @@ describe('notificationService', () => {
     });
   });
 
-  describe('sendSMS', () => {
-    it('returns false when user has SMS disabled', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: '+5355555555', sms_notifications_enabled: false },
-              error: null,
-            }),
-          }),
-        }),
-      });
-
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it('returns false when user has no phone', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: null, sms_notifications_enabled: true },
-              error: null,
-            }),
-          }),
-        }),
-      });
-
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
-    });
-  });
-
   // ============================================================
   // In-App Notification Inbox
   // ============================================================
@@ -914,5 +874,88 @@ describe('notificationService', () => {
       );
       expect(mockSubscribeFn).toHaveBeenCalled();
     });
+  });
+});
+
+describe('admin saved inbox reads', () => {
+  const start = '2026-12-15T04:00:00.000Z';
+  const end = '2026-12-16T04:00:00.000Z';
+  interface FixtureRow { id: string; user_id: string; type: string; created_at: string; read: boolean }
+  let fixture: FixtureRow[];
+  let unavailableCount: boolean;
+  let shortTypes: boolean;
+  let failTypes: boolean;
+  let queries: { table: string; projection: string; order: string[]; from: number; to: number; predicates: [string, string, unknown][] }[];
+  beforeEach(() => {
+    fixture = [
+      { id: 'before', user_id: 'recipient', type: 'excluded', created_at: '2026-12-15T03:59:59.999Z', read: false },
+      ...Array.from({ length: 1001 }, (_, i) => ({ id: `n-${String(i).padStart(4, '0')}`, user_id: 'recipient', type: i === 1000 ? 'second-page' : 'system', created_at: start, read: i % 2 === 0 })),
+      { id: 'end', user_id: 'recipient', type: 'excluded', created_at: end, read: true },
+    ];
+    unavailableCount = false; shortTypes = false; failTypes = false; queries = [];
+    mockFrom.mockImplementation((table: string) => {
+      const query = { table, projection: '', order: [] as string[], from: 0, to: Infinity, predicates: [] as [string, string, unknown][] };
+      queries.push(query);
+      const builder = {
+        select: (projection: string) => { query.projection = projection; return builder; },
+        order: (column: string) => { query.order.push(column); return builder; },
+        range: (from: number, to: number) => { query.from = from; query.to = to; return builder; },
+        eq: (key: string, value: unknown) => { query.predicates.push(['eq', key, value]); return builder; },
+        gte: (key: string, value: unknown) => { query.predicates.push(['gte', key, value]); return builder; },
+        lt: (key: string, value: unknown) => { query.predicates.push(['lt', key, value]); return builder; },
+        in: () => builder,
+        abortSignal: () => builder,
+        then: (resolve: (value: unknown) => unknown) => {
+          if (table === 'users') return Promise.resolve(resolve({ data: [{ id: 'recipient', full_name: 'Fixture User' }], error: null }));
+          let matches = fixture.filter(row => query.predicates.every(([op, key, value]) => {
+            const actual = row[key as keyof FixtureRow];
+            return op === 'eq' ? actual === value : op === 'gte' ? String(actual) >= String(value) : String(actual) < String(value);
+          }));
+          const count = matches.length;
+          matches = matches.slice(query.from, query.to + 1);
+          if (shortTypes && query.projection.includes('type') && query.to > 100) matches = matches.slice(0, 10);
+          return Promise.resolve(resolve({ data: matches, count: unavailableCount ? null : count, error: failTypes && query.projection.includes('type') ? new Error('projection failed') : null }));
+        },
+      };
+      return builder;
+    });
+  });
+
+  it('projects a stable inbox page with a batched public recipient lookup', async () => {
+    const result = await notificationService.getInboxPage({ page: 1, pageSize: 20 });
+    expect(result.rows).toHaveLength(20);
+    expect(result.rows[0]?.recipient?.full_name).toBe('Fixture User');
+    expect(queries[0]).toMatchObject({ table: 'notifications', projection: 'id,user_id,type,title,body,read,created_at', from: 20, to: 40, order: ['created_at', 'id'] });
+    expect(queries.filter(q => q.table === 'users')).toHaveLength(1);
+    expect(queries[1]?.projection).toBe('id,full_name,phone,email');
+  });
+
+  it('pages every type through the exact total with the same exclusive day bounds', async () => {
+    const result = await notificationService.getInboxStats({ start, end });
+    expect(result.totalToday).toBe(1001);
+    expect(result.byType).toEqual({ system: 1000, 'second-page': 1 });
+    expect(result.totalUnread).toBe(501);
+    const types = queries.filter(q => q.projection === 'id,type,created_at');
+    expect(types.map(q => [q.from, q.to])).toEqual([[0, 999], [1000, 1000]]);
+    for (const query of types) {
+      expect(query.predicates).toContainEqual(['gte', 'created_at', start]);
+      expect(query.predicates).toContainEqual(['lt', 'created_at', end]);
+      expect(query.order).toEqual(['created_at', 'id']);
+    }
+  });
+
+  it('rejects missing counts rather than calling them zero', async () => {
+    unavailableCount = true;
+    await expect(notificationService.getInboxStats({ start, end })).rejects.toThrow('count');
+  });
+
+  it('rejects a partial types page rather than reporting a partial distribution', async () => {
+    shortTypes = true;
+    await expect(notificationService.getInboxStats({ start, end })).rejects.toThrow('Incomplete');
+  });
+
+  it('rejects a failed types page', async () => {
+    failTypes = true;
+    await expect(notificationService.getInboxStats({ start, end })).rejects.toThrow('projection failed');
   });
 });

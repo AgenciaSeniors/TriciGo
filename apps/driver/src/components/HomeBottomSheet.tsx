@@ -39,6 +39,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
 import type { VehicleType } from '@tricigo/types';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -325,10 +326,12 @@ function SheetContent({
     elevation: 2,
   };
 
+  const reachable = useOnlineStatus();
+
   // ── Status dot pulse ──
   const statusDotPulse = useRef(new Animated.Value(0.6)).current;
   React.useEffect(() => {
-    if (isOnline && !isOnBreak) {
+    if (isOnline && !isOnBreak && reachable) {
       Animated.loop(
         Animated.sequence([
           Animated.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
@@ -339,7 +342,7 @@ function SheetContent({
       statusDotPulse.stopAnimation();
       statusDotPulse.setValue(1);
     }
-  }, [isOnline, isOnBreak, statusDotPulse]);
+  }, [isOnline, isOnBreak, statusDotPulse, reachable]);
 
   // ── Banners ──────────────────────────────────────────────────
   const banners = (
@@ -479,12 +482,12 @@ function SheetContent({
           message={
             fatigueLevel === 'firm'
               ? t('home.fatigue_firm_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: '{{hours}}h seguidas — para por seguridad',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea. Para por seguridad.',
                 })
               : t('home.fatigue_soft_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: 'Llevas {{hours}}h manejando — considera un descanso',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea',
                 })
           }
           subtitle={
@@ -493,7 +496,7 @@ function SheetContent({
                   defaultValue: 'Manejar fatigado es peligroso para ti y los pasajeros',
                 })
               : t('home.fatigue_soft_subtitle', {
-                  defaultValue: 'Un descanso de 15 min mejora reflejos y humor con los riders',
+                  defaultValue: 'Considera descansar 15 minutos antes de seguir.',
                 })
           }
           actionLabel={t('home.fatigue_take_break', { defaultValue: 'Tomar descanso' })}
@@ -584,14 +587,14 @@ function SheetContent({
           <Pressable
             onPressIn={onCtaPressIn}
             onPressOut={onCtaPressOut}
-            onPress={() => { triggerHaptic('heavy'); onToggleOnline(); }}
-            disabled={toggling || isIneligible}
+            onPress={() => { if (reachable) { triggerHaptic('heavy'); onToggleOnline(); } }}
+            disabled={toggling || isIneligible || !reachable}
             accessibilityRole="switch"
-            accessibilityState={{ checked: false, disabled: toggling || isIneligible }}
+            accessibilityState={{ checked: false, disabled: toggling || isIneligible || !reachable }}
             accessibilityLabel={t('home.go_online', { defaultValue: 'Conectarme' })}
             style={[
               { borderRadius: 20, overflow: 'hidden' },
-              (toggling || isIneligible) && styles.disabled,
+              (toggling || isIneligible || !reachable) && styles.disabled,
             ]}
           >
             <LinearGradient
@@ -629,6 +632,7 @@ function SheetContent({
           <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
         )}
 
+        {!reachable && <RNText accessibilityRole="alert">{t('common.connection_required')}</RNText>}
         <View style={{ marginTop: 16 }}>{banners}</View>
 
         {/* Yesterday recap */}
@@ -659,15 +663,16 @@ function SheetContent({
   return (
     <View style={styles.sheetContent}>
       {banners}
+      {isOnBreak && !reachable && <RNText>{t('home.reconnecting')}</RNText>}
 
       {/* Status pill */}
       <StatusPill
-        variant={isOnBreak ? 'break' : 'online'}
-        pulseAnim={!isOnBreak ? statusDotPulse : undefined}
+        variant={isOnBreak || !reachable ? 'break' : 'online'}
+        pulseAnim={!isOnBreak && reachable ? statusDotPulse : undefined}
         label={
           isOnBreak
             ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
-            : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+            : !reachable ? t('home.reconnecting') : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
         }
         palette={palette}
       />
