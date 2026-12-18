@@ -526,7 +526,7 @@ type ReceiptRow = {
   email_sent_at_user: string | null;
   email_sent_at_admin: string | null;
   created_at: string;
-  user: { full_name: string | null; email: string | null; phone: string | null } | null;
+  user: { full_name: string | null; email: string | null; phone: string | null; is_test?: boolean } | null;
 };
 
 const GIFT_COLUMNS = 'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
@@ -537,7 +537,7 @@ const RECEIPT_COLUMNS = 'id, receipt_no, payment_intent_id, user_id, usd_charged
   'tc_credited, exchange_rate, cup_equivalent, card_brand, card_last4, ' +
   'pdf_storage_path, pdf_generated_at, email_sent_at_user, email_sent_at_admin, ' +
   'created_at, ' +
-  'user:users!wallet_receipts_user_id_fkey(full_name, email, phone)';
+  'user:users!wallet_receipts_user_id_fkey(full_name, email, phone, is_test)';
 
 function giftsQuery(tab: GiftTab = 'all', head = false) {
   const table = getSupabaseClient().from('wallet_transfers');
@@ -551,7 +551,9 @@ function receiptsQuery(filters: ReceiptFilters, mode: 'rows' | 'head' | 'money')
   const table = getSupabaseClient().from('wallet_receipts');
   const query = mode === 'rows' ? table.select(RECEIPT_COLUMNS)
     : mode === 'head' ? table.select('id', exactHead)
-    : table.select('usd_charged,tc_credited', { count: 'exact' });
+    // TG-143 (decision E3, default): the sums leave out test accounts; the list shows them marked.
+    : table.select('usd_charged,tc_credited,user:users!wallet_receipts_user_id_fkey!inner(is_test)', { count: 'exact' })
+      .eq('user.is_test', false);
   const term = filters.search?.trim();
   if (!term) return query;
   const value = postgrestQuote('%' + escapeLikePattern(term) + '%');

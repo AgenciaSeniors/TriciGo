@@ -25,6 +25,8 @@ import { getSupabaseClient } from '../client';
 import { optionalRead } from './_optional-read';
 import { DRIVER_SIGNAL_MAX_AGE_MS } from '@tricigo/utils';
 import { applyRideListFilters, driverSearch, type RideListFilters } from './_search';
+import { AppError } from '../errors';
+import { missingTestAccountColumn, testAccountsExcluded } from './_test-accounts';
 
 /** Who canceled a ride: unknown is a canceler who is none of the others (00663). */
 export type CanceledByRole = 'customer' | 'driver' | 'staff' | 'system' | 'unknown';
@@ -90,6 +92,10 @@ export interface PanelRide {
   searching_seen_at: string | null;
   last_dispatched_at: string | null;
   payment_status: string | null;
+  /** 00777: the customer is a test account (the ride does not count). Absent before 00777. */
+  customer_is_test?: boolean;
+  /** 00777: the driver is a test account (marked, but the ride counts if the customer is real). */
+  driver_is_test?: boolean;
 }
 
 /** One row of panel_driver_profiles. */
@@ -125,6 +131,8 @@ export interface PanelDriverRow {
   vehicle_model: string | null;
   vehicle_color: string | null;
   vehicle_year: number | null;
+  /** 00777: the driver's user is a test account. Absent before 00777. */
+  is_test?: boolean;
 }
 
 /** A drivers-list row, shaped like the admin list it replaces. */
@@ -133,8 +141,11 @@ export interface PanelDriverListItem extends PanelDriverRow {
   vehicles: { type: VehicleType; plate_number: string }[];
 }
 
-/** The rides-list filters, the same as the admin list's. */
-export type PanelRideFilters = RideListFilters;
+/** The list filter of TG-143: 'hide' leaves out test accounts (needs 00777). */
+export type TestAccountsFilter = 'hide';
+
+/** The rides-list filters, the same as the admin list's, plus the test-account filter. */
+export type PanelRideFilters = RideListFilters & { tests?: TestAccountsFilter };
 
 /** Whether the driver has the app connected: now, in the last 7 days, or not for 7 days. */
 export type DriverConnectionFilter = 'online' | 'active_7d' | 'inactive_7d';
@@ -155,6 +166,7 @@ export interface PanelDriverFilters {
   connection?: DriverConnectionFilter;
   trips?: DriverTripsFilter;
   registered?: DriverRegisteredFilter;
+  tests?: TestAccountsFilter;
 }
 
 const DAY_MS = 86_400_000;
@@ -314,10 +326,30 @@ export function parseProductFailures(raw: unknown): ProductFailures {
   };
 }
 
+/**
+ * The list filter is applied here, not in applyRideListFilters (_search.ts), which also serves the
+ * rides table, where the column does not exist.
+ */
 function ridesQuery(filters: PanelRideFilters, head = false) {
   const table = getSupabaseClient().from('panel_rides');
-  if (head) return applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters);
-  return applyRideListFilters(table.select<string, PanelRide>('*'), filters);
+  if (head) {
+    const q = applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters);
+    return filters.tests === 'hide' ? q.eq('customer_is_test', false) : q;
+  }
+  const q = applyRideListFilters(table.select<string, PanelRide>('*'), filters);
+  return filters.tests === 'hide' ? q.eq('customer_is_test', false) : q;
+}
+
+/** A list read with the test-account filter on the schema before 00777: the page says it is not available. */
+async function withTestFilter<T>(read: Promise<T>): Promise<T> {
+  try {
+    return await read;
+  } catch (error) {
+    if (missingTestAccountColumn(error as { code?: string; message?: string })) {
+      throw new AppError('The filter without test accounts is not available yet', 'TEST_FILTER_UNAVAILABLE', 409);
+    }
+    throw error;
+  }
 }
 
 function driversQuery(filters: PanelDriverFilters, now: number, head = false, subset?: 'online' | 'pending') {
@@ -350,13 +382,14 @@ function driversQuery(filters: PanelDriverFilters, now: number, head = false, su
     query = query.gte('created_at', new Date(now - 30 * DAY_MS).toISOString());
   }
   if (subset === 'pending') query = query.eq('status', 'under_review');
+  if (filters.tests === 'hide') query = query.eq('is_test', false);
   return query;
 }
 
 export const panelReadService = {
   getDriversPage(options: PanelPageOptions<PanelDriverFilters>) {
-    return readPage(driversQuery(options.filters ?? {}, options.now ?? Date.now()), options,
-      ['created_at', 'status', 'rating_avg'], row => toListItem(row as unknown as PanelDriverRow));
+    return withTestFilter(readPage(driversQuery(options.filters ?? {}, options.now ?? Date.now()), options,
+      ['created_at', 'status', 'rating_avg'], row => toListItem(row as unknown as PanelDriverRow)));
   },
 
   getDriversTotal(filters: PanelDriverFilters = {}, signal?: AbortSignal, now = Date.now(), subset?: 'online' | 'pending') {
@@ -364,11 +397,16 @@ export const panelReadService = {
   },
 
   getRidesPage(options: PanelPageOptions<PanelRideFilters>) {
-    return readPage<PanelRide>(ridesQuery(options.filters ?? {}), options, ['created_at', 'status', 'estimated_fare_cup']);
+    return withTestFilter(readPage<PanelRide>(ridesQuery(options.filters ?? {}), options, ['created_at', 'status', 'estimated_fare_cup']));
   },
 
   getRidesTotal(filters: PanelRideFilters = {}, signal?: AbortSignal) {
     return exactTotal(() => ridesQuery(filters, true), signal);
+  },
+
+  /** Whether the panel numbers already leave out test accounts (00777 applied); null when unknown. */
+  testAccountsExcluded(signal?: AbortSignal) {
+    return testAccountsExcluded(signal);
   },
 
   /** The rides list: panel_rides, with the admin list's filters. */

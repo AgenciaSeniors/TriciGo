@@ -172,7 +172,9 @@ export {
   type PanelIncident,
   type PanelIncidentDetail,
   type PanelLostItem,
+  type TestAccountsFilter,
 } from './services/panel-read.service';
+export { missingTestAccountColumn } from './services/_test-accounts';
 export {
   marketingStatsService,
   type PromoCodePerformance,
