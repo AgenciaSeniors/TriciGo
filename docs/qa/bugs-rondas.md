@@ -1053,6 +1053,15 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **[TG-196](https://edua56621636.atlassian.net/browse/TG-196), gravedad media.** Return 503 on the code request, restore a valid response and refocus. The mounted screen makes no new request. A fresh mount shows the code. Expect recovery on return.
 - **Evidence** from driver 1.8.1 source at 97b084b7, 10:18 UTC, with [five extra probes](../superpowers/plans/2026-12-18-tg12-driver-referrals.md#reproduction-for-tg-195-and-tg-196) in jsdom. No invitations, payments or live accounts. Android and iOS captures are pending. For the passenger app see TG-191 and TG-192.
 
+## Before round A · Driver performance summary · TG-12, item 13 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| [TG-267](https://edua56621636.atlassian.net/browse/TG-267) | Driver | Profile → Mi desempeño | A failed initial read reports no data and has no retry control. | Open, medium |
+| [TG-268](https://edua56621636.atlassian.net/browse/TG-268) | Driver | Profile → Mi desempeño | A late result replaces fresh numbers and restores a stale cancellation warning. | Open, medium |
+
+[Reproduction and proposed correction](../superpowers/plans/2026-12-18-tg12-driver-performance-reads.md) · [Captured DOM text](../superpowers/plans/2026-12-18-tg12-driver-performance-reads.png). Two runs with simulated service results on driver 1.8.1 at `fa0d993e`. Device verification and plan review are pending.
+
 ## Before round A · Driver documents · TG-12, item 13 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
