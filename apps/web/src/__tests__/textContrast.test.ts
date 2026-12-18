@@ -1183,3 +1183,26 @@ describe('dark mode before the theme script runs (TG-17)', () => {
     expect(surfaces({ name: 'system dark', theme: null, prefersDark: true, width })).toEqual(dark);
   });
 });
+
+describe.each(THEMES)('ride history badges in %s (TG-17)', (name, theme) => {
+  it.each(['completed', 'canceled', 'disputed'])('%s text reaches 4.5:1 on its tinted card', status => {
+    const env: Env = {
+      name, width: 360, prefersDark: name === 'system dark',
+      theme: name === 'system dark' ? null : name === 'dark' ? 'dark' : 'light',
+    };
+    const badge = mount(
+      `<div class="ride-card"><span class="ride-status-badge ride-status-badge--${status}"></span></div>`,
+      'span', env,
+    );
+    const paint = (el: Element, property: string) => {
+      const colors = colorStops(cascaded(el, [property], env), theme);
+      expect(colors, property).toHaveLength(1);
+      return colors![0]!;
+    };
+    const card = paint(badge.parentElement!, 'background');
+    const tint = paint(badge, 'background');
+    const text = paint(badge, 'color');
+    const surface = over(tint.hex, tint.alpha, card.hex);
+    expect(contrast(over(text.hex, text.alpha, surface), surface)).toBeGreaterThanOrEqual(4.5);
+  });
+});

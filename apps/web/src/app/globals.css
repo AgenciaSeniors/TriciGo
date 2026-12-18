@@ -173,6 +173,9 @@
   --success-button-bg: #15803d;
   --success-button-hover-bg: #166534;
   --error-button-bg: #dc2626;
+  /* The 11 px history labels sit on tinted cards, not solid status fills. */
+  --ride-completed-text: #166534;
+  --ride-canceled-text: #b91c1c;
 }
 
 /* ── Dark Mode Foundation ─────────────────────── */
@@ -184,6 +187,8 @@
   --primary: #FF6D38;
   --primary-rgb: 255, 109, 56;
   --info: #93c5fd;
+  --ride-completed-text: var(--success);
+  --ride-canceled-text: #f87171;
   --primary-light: #FF8A5C;
   --primary-dark: #FF4D00;
   --primary-text: #FF6D38;  /* TG-57: already 5.3:1 or more on the dark backgrounds */
@@ -234,6 +239,8 @@
     --primary: #FF6D38;
     --primary-rgb: 255, 109, 56;
     --info: #93c5fd;
+    --ride-completed-text: var(--success);
+    --ride-canceled-text: #f87171;
     --primary-light: #FF8A5C;
     --primary-dark: #FF4D00;
     --primary-text: #FF6D38;  /* TG-57, as [data-theme="dark"] */
@@ -1460,11 +1467,11 @@ a.bento-tile:hover {
 }
 .ride-status-badge--completed {
   background: rgba(34, 197, 94, 0.08);
-  color: var(--success);
+  color: var(--ride-completed-text);
 }
 .ride-status-badge--canceled {
   background: rgba(239, 68, 68, 0.08);
-  color: var(--error);
+  color: var(--ride-canceled-text);
 }
 .ride-status-badge--disputed {
   background: var(--warning-bg);

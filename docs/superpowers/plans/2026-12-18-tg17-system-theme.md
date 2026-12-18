@@ -41,3 +41,18 @@ completed badge measured 2.12:1 in light mode and the canceled badge measured
 fill composited over the ride card, including the disputed badge as a control.
 Change only the foreground colors below 4.5:1. Check the compiled output at
 both widths and repeat the test suite. No trip logic or status mapping changes.
+
+### Badge and final build evidence
+
+Four of the nine contrast cases failed on the previous colors. The five
+passing controls included the three disputed variants. All nine now pass.
+The lowest measured ratio was 5.48:1. See the [sample comparisons](../../qa/tg17/fallback/README.md#ride-history-status-text).
+
+- `pnpm --filter @tricigo/web exec vitest run --maxWorkers=2` passed all 1,330
+  tests in 118 files. Types and translation checks passed. Lint found no
+  errors and 19 existing warnings.
+- The production build generated 105 pages. All seven previously described
+  local smoke routes passed again. No blog data was available.
+- At both widths the home page store buttons and corporate tile now produced
+  byte-identical crops with automatic selection and scripting off for both
+  themes. These are browser checks of the local build, not physical devices.
