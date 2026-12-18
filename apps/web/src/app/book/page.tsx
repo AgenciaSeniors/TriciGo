@@ -1393,6 +1393,9 @@ export default function BookPage() {
         // The two-request fallback (no 00733): the details were not saved and
         // the ride was cancelled, or not.
         setError(t('book.delivery_details_failed', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' }));
+      } else if (code === 'CITY_NOT_ACTIVE') {
+        // TG-247: the city exists but has no rides yet (00238). The draft stays.
+        setError(t('common:errors.city_not_active', { defaultValue: 'Todavía no hay viajes en esta ciudad.' }));
       } else if (code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => refreshMotoDeportivaStatus(st));
