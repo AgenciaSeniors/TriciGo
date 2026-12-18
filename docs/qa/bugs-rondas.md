@@ -1518,6 +1518,33 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** The automatic refresh should display the code and history as soon as the requests succeed.
 - **Retest** Follow the [focus and manual retry comparison](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-192--a-successful-focus-refresh-leaves-the-error-visible) before retesting on a device.
 
+### TG-278 · Distinct cross streets disappear from the rider search
+
+- **Status** Fix proposed. TG-13 item 3, rider 1.8.1 on master `435897fa`, 2026-12-18. Synthetic screen tests, pending Android and iOS.
+- **Severity** Medium. The rider cannot choose another suggested street.
+- **Jira** TG-278, related to TG-13.
+- **Observed** “Infanta e/” shows only Reina. “Infanta e/ Reina y” shows only Carlos III. Both lists lose Zanja.
+- **Expected** Keep distinct choices in order and resolve a point only after the complete block is selected.
+- **Retest** Run the [selector and screen cases](../superpowers/plans/2026-12-18-tg13-cross-street-choices.md#reproduction-and-results). Five checks failed before the selector fix and passed after it.
+
+### TG-281 · A trailing space counts as a street name
+
+- **Status** Fix proposed. TG-13 item 3, rider 1.8.1 on master `435897fa`, 2026-12-18. Synthetic tests, pending Android and iOS.
+- **Severity** Medium. A common way of typing an address interrupts suggestions.
+- **Jira** TG-281, related to TG-13.
+- **Observed** Add a space after “Infanta e/” and the list goes empty. Two spaces after “y” can make a block look complete with an empty second street.
+- **Expected** Keep waiting for the missing street when the rider types spaces.
+- **Retest** Run the [parser and screen cases](../superpowers/plans/2026-12-18-tg13-cross-street-choices.md#reproduction-and-results). Four parser checks and one screen check failed before trimming and passed after it.
+
+### TG-282 · Unresolved cross streets show a distance of zero
+
+- **Status** Open. TG-13 item 3, rider 1.8.1 on master `435897fa`, 2026-12-18. Synthetic location, pending Android and iOS.
+- **Severity** Low. Unknown distances look like a point at the rider’s location.
+- **Jira** TG-282, related to TG-13.
+- **Observed** “Infanta e/ Reina” displays “0 m” before any point is available.
+- **Expected** Show distance only for a resolved point. Keep a genuine zero visible.
+- **Retest** Use the [separate display probe](../superpowers/plans/2026-12-18-tg13-cross-street-choices.md#separate-display-issue). The selector and parser fixes leave this open.
+
 ### TG-193 · Follow-up read failures reopen an accepted referral
 
 - **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Simulated RPC and read responses, pending Android and iOS.
