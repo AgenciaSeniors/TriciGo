@@ -222,10 +222,6 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
     setFooterH(Math.ceil(e.nativeEvent.layout.height + 16));
   }, []);
 
-  // The sheet remounts at its lowest height when the driver goes online or offline (the key below).
-  useEffect(() => {
-    setIndex(0);
-  }, [props.isOnline]);
 
   const { onSheetHeight } = props;
   useEffect(() => {
@@ -245,6 +241,13 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const onlineRef = useRef(props.isOnline);
   onlineRef.current = props.isOnline;
   const [mount, setMount] = useState({ revision: 0, index: 0, online: props.isOnline });
+  // The sheet remounts at its lowest height when the driver goes online or offline (the key below).
+  // TG-110 B5 (round 2): the shift change also spends the index kept for a foreground restore, so a
+  // later flip back to that shift does not reopen the sheet where it was before the change.
+  useEffect(() => {
+    setIndex(0);
+    setMount((m) => (m.index === 0 && m.online === props.isOnline ? m : { ...m, index: 0, online: props.isOnline }));
+  }, [props.isOnline]);
   useEffect(() => {
     if (isDesktop) return;
     let leftAt: number | null = null;
