@@ -39,7 +39,7 @@ Track loading, unavailable, confirmed absence and active coupon separately. Hide
 
 ### Reproduction
 
-In a disposable copy of this branch append the following cases to `apps/admin/src/screens/__tests__/missedRideReads.screen.test.tsx` and rerun the focused command above. The first two cases each failed for three simulated roles. All three null controls and the eight committed checks passed. Keep the six failing assertions outside the passing suite until the correction is reviewed.
+In a disposable copy of this branch append the following cases to `apps/admin/src/screens/__tests__/missedRideReads.screen.test.tsx` and rerun the focused command above. The first two cases each failed for three simulated roles. All three null controls and the eight committed checks passed. The six assertions and the null controls are now part of the suite (see "Correction").
 
 ```tsx
 it.each(roles)('%s does not report no coupon when the first read fails', async role => {
@@ -67,3 +67,10 @@ it.each(roles)('%s sees an actual empty coupon after a successful refresh', asyn
   expect(screenText()).toContain(label('coupon_none'));
 });
 ```
+
+### Correction
+
+`apps/admin/src/app/missed-rides/page.tsx` now keeps the coupon read in its own state: `loading`, `unavailable`, `none` (only after a successful empty answer) and `present`. Both reads run with `Promise.allSettled`, so the card learns its own result even when the list fails, and the table still reports a failure of either read as before. A non silent reload sets the card back to `loading`, so a failed refresh never keeps the previous coupon. While the coupon is unknown the card hides the discount and the Promotions link and says the status could not be loaded, with its own reload button (`missed_rides.coupon_unavailable`, `coupon_retry`, `coupon_loading`, in es, en and pt). The latest request guard covers both outcomes. RPCs, service contracts, the contact action and the coupon grant are unchanged.
+
+Regressions in `missedRideReads.screen.test.tsx`: the six plan assertions, the three null controls, a reload from the card that returns a different coupon (three roles) and a coupon that stays visible when only the list fails. With the page at `102c80a` 10 of 21 fail; with the correction all 21 pass, including the eight original checks.
+
