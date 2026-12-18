@@ -3,6 +3,7 @@ import { View, Pressable, FlatList, TextInput, useColorScheme } from 'react-nati
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
@@ -118,20 +119,13 @@ export default function DriverTicketDetailScreen() {
       <KeyboardAwareView>
         <View className="flex-1">
           {/* Header */}
-          <View className="px-5 pt-4 pb-3 border-b border-[#E2E8F0]">
-            <View className="flex-row items-center">
-              <Pressable onPress={() => router.back()} className="mr-3">
-                <Ionicons name="arrow-back" size={24} color={palette.ink.primary} />
-              </Pressable>
-              <View className="flex-1">
-                <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
-                  {ticket?.subject ?? 'Ticket'}
-                </Text>
-                <Text variant="caption" color="primary" className="opacity-50">
-                  {STATUS_LABELS[ticket?.status ?? 'open'] ?? ticket?.status}
-                </Text>
-              </View>
-            </View>
+          <View className="pt-4 border-b border-[#E2E8F0]">
+            <ScreenHeader
+              title={ticket?.subject ?? 'Ticket'}
+              subtitle={STATUS_LABELS[ticket?.status ?? 'open'] ?? ticket?.status}
+              onBack={() => router.back()}
+              className="mb-3"
+            />
           </View>
 
           {/* Messages */}
