@@ -90,3 +90,32 @@ word. Check this separately against `02e8698d`.
 3. Rerun the download and card tests together. Compare the result with the
    pending coverage copy patch independently. Record remaining page overflow
    separately from the measured cards.
+
+## [TG-283](https://edua56621636.atlassian.net/browse/TG-283) · 2026-12-18, 21:12 UTC
+
+At 360 px and 32 px root text the four cards under “¿Por qué elegir
+TriciGo?” stretched the 280 px grid to 375 px. At 769 px the two columns
+required 970 px within 673 px of space. Narrowing the horizontal padding,
+allowing long words to wrap and sizing the columns against both available
+space and text size leaves room for one or two cards. Normal desktop
+text still produces two columns.
+
+[Before](../../qa/tg14/passenger-downloads/cardsBefore-light.png) and
+[after](../../qa/tg14/passenger-downloads/cardsAfter-light.png) at 360 px.
+
+- Against `02e8698d` the new Playwright cases failed at 320, 360 and
+  769 px. The desktop control and the five download tests passed.
+  All nine cases passed with the card correction.
+- In a separate index, applied the home page, HomeClient, coverage
+  helper, FAQ and three web dictionary patches from #1650 (`317fb60d`).
+  Repeated the same nine checks on the fixture with that HomeClient
+  and its dependencies. All passed. This did not modify the other branch.
+- The same offline matrix found 40/162 views with card overflow before
+  and none after. All six download links fit in all 162 views in both
+  versions. Document overflow outside both tested areas remains in
+  34 views. In Spanish at 360 px, for example, the FAQ still extends
+  to 361 px. It is outside the scope of this fix.
+
+For the integrated retest, add `scripts/qa/web-feature-cards.test.mjs`
+alongside the passenger download test in the command above. Include
+the tablet breakpoint and text enlargement on devices.

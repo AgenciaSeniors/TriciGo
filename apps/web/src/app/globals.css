@@ -856,7 +856,8 @@ body {
 /* Features grid */
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  /* Fit one or two cards as text grows, never three on a wide screen. */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(40%, 21rem, 100%), 1fr));
   gap: 2rem;
   margin-top: 3.5rem;
 }
@@ -864,7 +865,8 @@ body {
 .feature-card {
   display: flex;
   gap: 1.25rem;
-  padding: 2rem;
+  padding: 2rem min(2rem, 4vw);
+  overflow-wrap: anywhere;
   border-radius: 1rem;
   background: var(--bg-card);
   border: 1px solid var(--border-light);

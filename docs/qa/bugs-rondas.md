@@ -94,11 +94,12 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
 
-## Before round A · Passenger downloads · TG-14 item 1 (2026-12-18)
+## Before round A · Home downloads and feature cards · TG-14 item 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
 | TG-277 | Web | Home | Enlarged text pushes the second passenger download off screen and clips the invitation | en arreglo |
+| TG-283 | Web | Home | With enlarged text the four feature cards extend beyond the screen | en arreglo |
 
 - **Gravedad:** menor. **Jira:** [TG-277](https://edua56621636.atlassian.net/browse/TG-277).
 - **Observed at 21:05 UTC** in isolated Chromium on web 0.0.1, base `435897fa`.
@@ -107,6 +108,14 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Expected** that both stores are visible in each group. Tab between
   the links without horizontal scrolling. Repeat in the full page and
   on devices using the [captures and steps](../superpowers/plans/2026-12-18-tg14-passenger-downloads.md).
+
+- **Gravedad:** menor. **Jira:** [TG-283](https://edua56621636.atlassian.net/browse/TG-283).
+- **Observed at 21:12 UTC** in the same browser after the download fix.
+  At 360 px with doubled text, the feature grid needed 375 px within 280 px.
+  At 769 px, the second column extended past the viewport.
+- **Expected** all four cards and their contents fit without sideways scrolling.
+  Compare [mobile captures and the desktop control](../superpowers/plans/2026-12-18-tg14-passenger-downloads.md)
+  and retest both sections on devices.
 
 ## Before round A · Company registration · TG-14 item 9 (2026-12-18)
 
