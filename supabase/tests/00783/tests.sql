@@ -119,13 +119,37 @@ BEGIN
         AND (SELECT version=(original->>'ride_version')::bigint FROM rides WHERE id=r)
         AND (SELECT count(*)=1 FROM test_push WHERE ride_id=r));
     END LOOP;
+    PERFORM rehearsal.actor(3);
+    reply := rider_respond_driver_arrival(r,q,true);
+    PERFORM rehearsal.check_result('B1 first question valid',reply->>'answer'='confirmed');
+    PERFORM rehearsal.actor(1);
+    result := rehearsal.tap(r,260);
+    PERFORM rehearsal.check_result('B1 next ordinary tap '||leg,result->>'rider_bypass_used'='true'
+      AND (SELECT gps_override_request_id IS NULL AND gps_override_confirmed_at IS NULL
+        AND CASE WHEN leg='pickup' THEN status='arrived_at_pickup' AND driver_arrived_at IS NOT NULL
+                 ELSE status='arrived_at_destination' END FROM rides WHERE id=r)
+      AND (SELECT count(*)=1 FROM test_push WHERE ride_id=r) AND rehearsal.money(r)=before_money);
     IF leg='pickup' THEN
-      PERFORM rehearsal.age_request(r,61);
+      PERFORM update_ride_status_v2(r,'in_progress');
+      result := rehearsal.tap(r,260);
+      PERFORM rehearsal.check_result('pickup approval cannot authorize destination',
+        result->>'gated'='true' AND result->>'request_id'<>q::text);
+    END IF;
+
+    -- A separate question for the 500 m boundary. Age only the fixture,
+    -- leaving the first question and its single notification untouched.
+    r := rehearsal.seed(leg);
+    before_money := rehearsal.money(r);
+    q := (rehearsal.tap(r,260)->>'request_id')::uuid;
+    PERFORM rehearsal.age_request(r,301);
+    IF leg='pickup' THEN
       PERFORM rehearsal.check_result('no pickup manual',rehearsal.manual(r,q)->>'error'='not_destination');
     END IF;
     PERFORM rehearsal.actor(3);
     reply := rider_respond_driver_arrival(r,q,true);
-    PERFORM rehearsal.check_result('B1 first question valid',reply->>'answer'='confirmed');
+    ALTER TABLE rides DISABLE TRIGGER rides_destination_confirmation;
+    UPDATE rides SET gps_override_confirmed_at=clock_timestamp()-interval '299 seconds' WHERE id=r;
+    ALTER TABLE rides ENABLE TRIGGER rides_destination_confirmation;
     PERFORM rehearsal.actor(1);
     FOREACH m IN ARRAY ARRAY[2000,500.1] LOOP
       result := rehearsal.tap(r,m);
@@ -137,12 +161,6 @@ BEGIN
         AND CASE WHEN leg='pickup' THEN status='arrived_at_pickup' AND driver_arrived_at IS NOT NULL
                  ELSE status='arrived_at_destination' END FROM rides WHERE id=r)
       AND rehearsal.money(r)=before_money);
-    IF leg='pickup' THEN
-      PERFORM update_ride_status_v2(r,'in_progress');
-      result := rehearsal.tap(r,260);
-      PERFORM rehearsal.check_result('pickup approval cannot authorize destination',
-        result->>'gated'='true' AND result->>'request_id'<>q::text);
-    END IF;
   END LOOP;
 
   r := rehearsal.seed();
@@ -178,6 +196,16 @@ BEGIN
   ALTER TABLE rides ENABLE TRIGGER rides_destination_confirmation;
   result := rehearsal.tap(r,260);
   PERFORM rehearsal.check_result('expired yes replaced',result->>'request_id'<>q::text AND result->>'answer'='pending');
+
+  -- A refusal survives a retry but does not block an ordinary proximity arrival.
+  r := rehearsal.seed();
+  q := (rehearsal.tap(r,260)->>'request_id')::uuid;
+  PERFORM rehearsal.actor(3);
+  PERFORM rider_respond_driver_arrival(r,q,false);
+  PERFORM rehearsal.actor(1);
+  result := rehearsal.tap(r,100);
+  PERFORM rehearsal.check_result('normal arrival after no',result->>'ride_status'='arrived_at_destination'
+    AND NOT EXISTS (SELECT FROM validation_events WHERE ride_id=r));
 
   -- The server computes the exact boundary using the same helper as both RPCs.
   PERFORM rehearsal.check_result('59.999 and 60 seconds',
@@ -282,7 +310,23 @@ BEGIN
   PERFORM rehearsal.check_result('pin invalidates',(SELECT gps_override_request_id IS NULL
     AND gps_override_requested_at IS NULL AND gps_override_target IS NULL FROM rides WHERE id=r));
 
+  -- Compare the unrounded position at both gates, even if display meters round to 100.
+  FOREACH m IN ARRAY ARRAY[100.1,101,499,500] LOOP
+    r := rehearsal.seed();
+    before_money := rehearsal.money(r);
+    result := rehearsal.tap(r,m);
+    q := (result->>'request_id')::uuid;
+    PERFORM rehearsal.check_result('in band '||m, result->>'gated'='true'
+      AND result->>'ride_status'='in_progress' AND q IS NOT NULL);
+    PERFORM rehearsal.age_request(r,61);
+    result := rehearsal.manual(r,q,m);
+    PERFORM rehearsal.check_result('manual in band '||m, result->>'ride_status'='arrived_at_destination'
+      AND rehearsal.money(r)=before_money AND (SELECT count(*)=1 FROM validation_events WHERE ride_id=r));
+  END LOOP;
+
   -- Regression checks for the other branches of the original function.
+  r := rehearsal.seed();
+  PERFORM rehearsal.check_result('99 m normal',rehearsal.tap(r,99)->>'success'='true');
   r := rehearsal.seed();
   PERFORM rehearsal.check_result('100 m normal',rehearsal.tap(r,100)->>'success'='true');
   r := rehearsal.seed();
