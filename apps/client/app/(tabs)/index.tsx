@@ -1241,6 +1241,8 @@ function WebHomeScreen() {
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
       } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
         setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
+      } else if ((err as { code?: string } | null)?.code === 'CITY_NOT_ACTIVE') {
+        setError(t('common:errors.city_not_active', { defaultValue: 'Todavía no hay viajes en esta ciudad.' }));
       } else if (isNetworkError(err)) setError(getErrorMessage(err));
       else if (msg.includes('Not authenticated')) setError(t('home.web_sign_in_required', { defaultValue: 'Debes iniciar sesión.' }));
       else if (msg.includes('outside the service area')) {
