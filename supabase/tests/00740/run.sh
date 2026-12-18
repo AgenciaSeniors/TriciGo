@@ -38,6 +38,8 @@ fresh() {
     db "${OWNER[@]}" -f "$M/00688_support_help_email_now.sql" &&
     db "${OWNER[@]}" -f "$M/00695_support_alert_pickup_in_title.sql" &&
     db -f "$B739/scaffold-extra.sql" &&
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$B739/before-00769.sql" &&
+    db "${OWNER[@]}" -f "$M/00769_guest_ride_slots.sql" &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$B739/live-bodies.sql" &&
     db -f "$B739/triggers.sql" &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$B739/after-00753.sql" &&

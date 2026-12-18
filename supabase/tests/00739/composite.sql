@@ -104,10 +104,16 @@ CALL rehearsal.t('A5 a ride booked for a guest keeps its own slot', $c$
   PERFORM rehearsal.as_admin();
   j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
   ASSERT (j->>'error') IS NULL, j::text;
+  -- Production keeps guest booking closed (00769's rides_guest_booking_rollout). As the 00769
+  -- rehearsal does, open it in this disposable database to book the guest ride.
+  ALTER TABLE public.rides DROP CONSTRAINT rides_guest_booking_rollout;
+  INSERT INTO public.platform_config (key, value) VALUES ('guest_rides_enabled', 'true'::jsonb)
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
   INSERT INTO public.rides (customer_id, service_type, payment_method, pickup_location, pickup_address, dropoff_location,
-                            dropoff_address, estimated_fare_cup, estimated_distance_m, estimated_duration_s, requester_rides_along)
+                            dropoff_address, estimated_fare_cup, estimated_distance_m, estimated_duration_s, requester_rides_along,
+                            passenger_name, passenger_phone)
   VALUES ('a7390000-0000-4000-8000-000000000001', 'triciclo_basico', 'cash', 'POINT(-82.36 23.13)', 'El Capitolio',
-          'POINT(-82.38 23.14)', 'Hotel Nacional', 2000, 3000, 900, false) RETURNING id INTO w;
+          'POINT(-82.38 23.14)', 'Hotel Nacional', 2000, 3000, 900, false, 'Mara Prueba', '+5350000100') RETURNING id INTO w;
   PERFORM rehearsal.as_admin();
   j := public.admin_assign_ride_to_driver(w, rehearsal.second_driver(), 'prueba');
   ASSERT (j->>'error') IS NULL AND (SELECT status FROM public.rides WHERE id = w) = 'accepted', 'guest: ' || j::text;

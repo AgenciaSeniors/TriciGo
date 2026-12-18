@@ -40,6 +40,9 @@
 -- Needs 00714, 00716, 00738 and 00753 (it patches the bodies they leave), 00769 (the
 -- rides_one_active_per_customer_slot index of section 2b, one slot per rider and kind) and send-push
 -- with push_only: an older one writes the notice in the inbox a second time.
+-- REQUIRES 00769 (guest ride slots, TG-10), applied in production on 2026-12-13: section 2b reads
+-- rides.requester_rides_along and stops the whole migration, with nothing applied, when it is
+-- missing. Works before or after 00781 (TG-4), applied in production on 2026-12-18.
 -- ORDER WITH 00781 (TG-4): both patch admin_offer_ride_to_driver, admin_assign_ride_to_driver and
 -- notify_offline_drivers_for_searching_rides. Either may run first: each also knows the body the other
 -- leaves, and both orders end on the same bodies (offer bb359cab, assign 71499ed4, notify 4cd079f1),

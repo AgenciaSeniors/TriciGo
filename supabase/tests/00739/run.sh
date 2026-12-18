@@ -4,7 +4,10 @@
 # plus the live bodies of the dispatch (live-bodies.sql; the migration itself compares their md5).
 #   supabase/tests/00739/run.sh none                         -> must FAIL (exit 1)
 #   supabase/tests/00739/run.sh supabase/migrations/<file>   -> migration twice + tests, a CRLF copy on a
-#                                                              fresh database, an unknown body refused: must PASS
+#                                                              fresh database, an unknown body refused, a schema
+#                                                              without 00769 refused: must PASS
+# The base applies the real 00769 (before-00769.sql holds what it reads from production), as in
+# production, where 00769 was applied on 2026-12-13 and 00781 on 2026-12-18.
 # Exit 0 pass, 1 a check or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -22,7 +25,11 @@ trap 'rm -rf "$TMP"' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 OWNER=(-1 -c "SET SESSION AUTHORIZATION postgres" -c "SET search_path = ''")
 
+# fresh [without-00769]: the production base. With the argument, the schema before 00769 (TG-10), to
+# show that 00739 stops there instead of half applying.
 fresh() {
+  local with769=1
+  [ "${1:-}" = without-00769 ] && with769=0
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null 2>&1 || { echo "could not create $DB"; exit 2; }
   { db -1 -f "$BASE/scaffold.sql" -f "$BASE/tables.sql" -f "$BASE/live-bodies.sql" &&
@@ -30,6 +37,9 @@ fresh() {
     db "${OWNER[@]}" -f "$M/00688_support_help_email_now.sql" &&
     db "${OWNER[@]}" -f "$M/00695_support_alert_pickup_in_title.sql" &&
     db -f "$DIR/scaffold-extra.sql" &&
+    { [ "$with769" = 0 ] || {
+      db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/before-00769.sql" &&
+      db "${OWNER[@]}" -f "$M/00769_guest_ride_slots.sql"; }; } &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/live-bodies.sql" &&
     db -f "$DIR/triggers.sql" &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/after-00753.sql"; } >/dev/null 2>"$TMP/err" || { grep -v NOTICE "$TMP/err" | head -5; echo "scaffold failed"; exit 2; }
@@ -92,6 +102,17 @@ if [ "$MIG" != none ]; then
   db -c "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_ride_assist_context(uuid)'::regprocedure), '-- 00738:', '-- before:'); END \$x\$" >/dev/null
   if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X4 applied without 00738";
   elif ! grep -q "admin_ride_assist_context(uuid) has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X4 $(grep -m1 ERROR "$TMP/err")"; fi
+  # X6: 00739 needs 00769 (applied in production on 2026-12-13). Without it, it stops with its own
+  # sentence and leaves nothing applied (cross-review pr1434-tg90-v5, B1).
+  fresh without-00769
+  if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X6 applied without 00769";
+  elif ! grep -q "rides.requester_rides_along is missing; apply 00769 first" "$TMP/err"; then fails="$fails"$'\n'"X6 $(grep -m1 ERROR "$TMP/err")"; fi
+  [ "$(db -c "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.rides'::regclass AND attname IN ('search_started_at', 'requester_rides_along') AND NOT attisdropped" | tr -d '\r')" = 0 ] \
+    || fails="$fails"$'\n'"X6 a column stayed although the migration aborted"
+  [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r')" = 6ac19b4d0e78d2d52ea6dce74d4665f9 ] \
+    || fails="$fails"$'\n'"X6 dispatch_ride changed although the migration aborted"
+  [ "$(db -c "SELECT count(*) FROM pg_class WHERE relname IN ('scheduled_ride_notices', 'rides_one_active_per_customer_slot')" | tr -d '\r')" = 0 ] \
+    || fails="$fails"$'\n'"X6 a table or index stayed although the migration aborted"
   # With 00781 (TG-4) in either order: supabase/tests/00739/composite.sh.
   "$DIR/composite.sh" > "$TMP/composite" 2>&1 || fails="$fails"$'\n'"X5 with 00781: $(grep -m3 -v '^$' "$TMP/composite" | tr '\n' ' ')"
 fi
