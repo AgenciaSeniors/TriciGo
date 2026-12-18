@@ -57,6 +57,23 @@ export default function SavedLocationsPage() {
   // Before, the second of two quick deletes wrote back the place the first removed.
   const locationsRef = useRef<SavedLocation[]>([]);
   const writesRef = useRef<Promise<unknown>>(Promise.resolve());
+  // TG-135 B1 r3: a stable in-memory key per saved place. A save replaces the
+  // object and carries its key over, so a delete or an edit asked for the old
+  // object still finds the place. Never stored.
+  const keysRef = useRef(new WeakMap<SavedLocation, number>());
+  const nextKeyRef = useRef(0);
+  function keyOf(loc: SavedLocation): number {
+    let key = keysRef.current.get(loc);
+    if (key === undefined) {
+      key = ++nextKeyRef.current;
+      keysRef.current.set(loc, key);
+    }
+    return key;
+  }
+  // One save at a time: Guardar is off and a repeated submit does nothing
+  // until the write settles, saved or failed.
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -187,7 +204,18 @@ export default function SavedLocationsPage() {
 
   async function handleSave() {
     // A place without a point (an edited text not picked again) is never saved.
-    if (!profileId || saveMissing) return;
+    if (!profileId || saveMissing || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await saveForm(profileId);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function saveForm(pid: string) {
     // B11: the street line of a new pick, waited for at most 3 s from the pick.
     const gen = formGenRef.current;
     const composed = await formLineRef.current;
@@ -203,20 +231,22 @@ export default function SavedLocationsPage() {
     };
 
     const target = editing;
+    const targetKey = target ? keyOf(target) : null;
     let gone = false;
     try {
-      await writeLocations(profileId, (current) => {
-        if (!target) return [...current, newLoc];
+      await writeLocations(pid, (current) => {
+        if (targetKey === null) return [...current, newLoc];
         // The place was deleted while the form was open: it does not come back.
-        if (!current.includes(target)) { gone = true; return null; }
-        return current.map((loc) => (loc === target ? newLoc : loc));
+        if (!current.some((loc) => keyOf(loc) === targetKey)) { gone = true; return null; }
+        keysRef.current.set(newLoc, targetKey);
+        return current.map((loc) => (keyOf(loc) === targetKey ? newLoc : loc));
       });
       if (gone) {
         setMessage({ tone: 'error', text: t('web.location_edit_gone', { defaultValue: 'Esta ubicación ya se eliminó. No se guardaron los cambios.' }) });
         setScrollTo('list');
         return;
       }
-      if (selected === target) setSelected(null);
+      if (selected && targetKey !== null && keyOf(selected) === targetKey) setSelected(null);
       setShowForm(false);
       setSelectMode(false);
       setEditing(null);
@@ -235,6 +265,7 @@ export default function SavedLocationsPage() {
   async function handleDelete(loc: SavedLocation) {
     const pid = profileId;
     if (!pid) return;
+    const key = keyOf(loc);
     const ok = await confirm({
       title: t('web.delete_location_confirm', { defaultValue: '¿Eliminar ubicación?' }),
       message: savedPlaceLabel(loc, placeNames),
@@ -243,12 +274,14 @@ export default function SavedLocationsPage() {
     });
     if (!ok) return;
     try {
-      // Computed on the list the previous write left, the place found by identity.
-      const done = await writeLocations(pid, (current) => (current.includes(loc) ? current.filter((l) => l !== loc) : null));
+      // Computed on the list the previous write left, the place found by its key:
+      // a save of the same place in between replaced the object, not the place.
+      const done = await writeLocations(pid, (current) =>
+        current.some((l) => keyOf(l) === key) ? current.filter((l) => keyOf(l) !== key) : null);
       if (!done) return;
-      setSelected((s) => (s === loc ? null : s));
+      setSelected((s) => (s && keyOf(s) === key ? null : s));
       // Deleting the place being edited closes its form: saving it would bring it back.
-      if (editingRef.current === loc) closeForm();
+      if (editingRef.current && keyOf(editingRef.current) === key) closeForm();
       setMessage({ tone: 'success', text: t('web.location_deleted', { defaultValue: 'Ubicación eliminada.' }) });
     } catch (err) {
       console.error('Error deleting location:', err);
@@ -668,8 +701,9 @@ export default function SavedLocationsPage() {
               <FormButton
                 id="saved-location-save"
                 onClick={() => { void handleSave(); }}
-                disabled={saveMissing !== null}
+                disabled={saveMissing !== null || saving}
                 missing={saveMissing}
+                busy={saving}
                 style={{ borderRadius: '0.5rem', fontSize: '0.9rem', padding: '0.75rem' }}
               >
                 {t('save', { defaultValue: 'Guardar' })}
