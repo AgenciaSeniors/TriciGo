@@ -25,3 +25,20 @@ for the guide. Use the same transport breadcrumb label as the hub and
 its JSON-LD. Test exactly one link per other destination, no self link,
 and the common breadcrumb on all four pages. Compare the rendered pages
 in an offline browser at enlarged text sizes in light and dark themes.
+
+All four sibling lists were empty and the visible breadcrumb differed
+from the hub. Five new tests failed before changing the detail template.
+All 63 tests in airportReflow, cubaPages and untranslatedText passed
+afterwards. Focused lint, web type checking and locale parity passed.
+
+In offline Chromium, render each of the four route pages without a
+published guide. Check the three sibling targets, the transport
+breadcrumb and horizontal bounds at 320, 360 and 1366 pixels with
+16, 24 and 32 pixel root sizes and two themes. Zero of 72 views met
+all three conditions before and 72 of 72 met them afterwards. This
+matrix uses server markup and local CSS, not a deployed Next build.
+
+| El Vedado at 360 px | Before | After |
+| --- | --- | --- |
+| Light | [Before](../../qa/tg129/airport/284-light-before.png) | [After](../../qa/tg129/airport/284-light-after.png) |
+| Dark | [Before](../../qa/tg129/airport/284-dark-before.png) | [After](../../qa/tg129/airport/284-dark-after.png) |

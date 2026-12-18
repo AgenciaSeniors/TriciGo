@@ -50,3 +50,21 @@ it.each(AIRPORT_ROUTES)('keeps both actions and a wrapping return path for $slug
   expect(page.querySelector('nav a:last-of-type')?.getAttribute('href')).toBe(AIRPORT.hubPath);
   checkReflow(page, '2rem', 2);
 });
+
+it.each(AIRPORT_ROUTES)('links $slug to every other airport destination exactly once', async route => {
+  const page = renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: route.slug }) }));
+  const links = page.querySelectorAll(`a[href^="${AIRPORT.hubPath}/"]`);
+  expect(Array.from(links, link => [link.textContent, link.getAttribute('href')])).toEqual(
+    AIRPORT_ROUTES.filter(other => other.slug !== route.slug)
+      .map(other => [other.destino, `${AIRPORT.hubPath}/${other.slug}`]),
+  );
+});
+
+it('uses the same transport breadcrumb on the hub and every destination', async () => {
+  const label = (page: HTMLElement) => page.querySelector('nav a[href="/transporte"]')?.textContent;
+  const hub = label(renderPage(await AirportHubPage()));
+  expect(hub).toBe('Transporte en Cuba');
+  for (const { slug } of AIRPORT_ROUTES) {
+    expect(label(renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: slug }) })))).toBe(hub);
+  }
+});
