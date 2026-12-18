@@ -13,7 +13,7 @@ Let someone in Cuba compare starting prices in CUP by vehicle and local time bef
 | 3. Five airport pages | One index and 4 routes with measured road distances and neutral durations, dated endpoints, fare examples by band, availability caveat and no guarantee of pickup. Each route links to its 3 siblings. Match visible and structured breadcrumbs. Use “El Vedado” and “La Habana Vieja” as the link labels. | D05, D10, D11, D13, F22, F24, I18 |
 | 4. One public request path | One primary action on all 52 pages and `/uber-cuba`. Keep the selected service through any eventual login. A signed-out visitor must see the estimate or app handoff with zero login redirects before choosing to book. Check home links, editorial vehicle claims and long titles on `/uber-cuba`, `/aml` and posts separately from fare work. | F03, F16, F17, D27, V14 |
 
-Only part 1 is specified for implementation here. The split keeps road measurements and the public booking decision from holding up the first price table. A service page in part 1 still has the current booking destination until part 4. Do not close TG-129 after the pilot.
+Parts 1 and 2 are implemented (evidence: `2026-12-18-TG-129-part1-evidence.md`, `2026-12-18-TG-129-part2-evidence.md`). Only part 1 was specified in detail here. The split keeps road measurements and the public booking decision from holding up the first price table. A service page in part 1 still has the current booking destination until part 4. Do not close TG-129 after the pilot.
 
 ## Why the bug happens today
 
@@ -124,6 +124,36 @@ pnpm review:areas
 Work ID `TG-129-plan`. Only this Markdown file changes. The local baseline checks above reproduced the counts, corrupt suffix, fare examples and time comparison. The i18n checks passed and all 56 review-area tests passed. App suites and visual checks are for implementation. No migration, build, deployment or live access occurred.
 
 The personal runner was unavailable (`node scripts/cross-review-tricigo.mjs runner`) and Claude Code was absent. No cross-plan verdict exists. Before implementation, run `cross-plan-tricigo` for money and access, adding dispatch when booking is in scope, and record the findings here. A documentation-only PR outside the review rules requires no code-review verdict line.
+
+## Part 4 prerequisite: abuse and cost of `/cotizar` (reservation R1)
+
+**Written 2026-12-18, not implemented, not reviewed by the access reviewer yet.** Part 4 does not start until this section is approved. Facts below come from the checkout; nothing was measured against production.
+
+### What a session-free quote would call today
+
+| Route source | Where it runs | Cost and limit today | Usable without a session? |
+| --- | --- | --- | --- |
+| Mapbox Directions | `fetchRoute` in `packages/utils/src/geo.ts:1244` (primary), from the visitor's browser with the public token | Billed per request to our Mapbox account. No server-side limit: the token is public, so any limit we add in our code is advisory. | Yes, but each visitor request is a paid request we cannot cap on the server. |
+| OSRM public demo | Same function, fallback | Free, shared, best-effort, its usage policy forbids heavy use. | Only as a fallback, never as the primary for an anonymous endpoint. |
+| Google Directions | Edge Function `directions-google` | Off by default (`routing_google_enabled`), anon key accepted, only a global daily cap (`routing_google_daily_cap`, default 2000) and a per-pair cache (`google_directions_cache`). No per-IP limit, so one client can spend the whole day's cap. | Not as it is. |
+| Straight-line estimate | `ride.service.ts:889-892` | Free | Never for a shown price: the plan already rejects it for examples. |
+
+### Proposal
+
+1. **The quote is computed on our server, never in the visitor's browser.** `/cotizar` posts the two points to a route handler (`app/api/quote/route.ts`, server-only) that returns only the fare per vehicle (whole CUP) and the neutral distance and duration. No token, no route geometry, no driver data.
+2. **Per-IP limit:** 10 quotes per minute and 60 per day per IP (`check_rate_limit` with keys `public-quote-min:<ip>` and `public-quote-day:<ip>`), counted before any provider call; 429 with `Retry-After` past it. The IP is `cf-connecting-ip`, set by nginx from Cloudflare; a request without it is refused. There is no history to measure against (the `/book` estimate calls Mapbox from the browser, so our logs never see it), so the limit runs one week in observe-only mode first: it counts and logs, and refuses nothing.
+3. **Global cap:** `public_quote_daily_cap` in `platform_config` (start at 1500 route calls per day, about the cost of 3 USD of Mapbox at list price; to confirm with the bill). Past it, the page falls back to the band table already shown, with no route call, and says so.
+4. **Cache per pair of points:** round both points to 3 decimals (about 110 m in Havana) and cache the provider's distance and duration per ordered pair for 7 days in a new lock table (`public_quote_route_cache`, RLS on, no policies, `service_role` only, explicit GRANT per the 00587 rule). The fare is recomputed from the cached distance and duration on every request with the current rules, so a price change never waits for the cache. A cache hit costs no provider call and does not count toward the global cap, only toward the per-IP limit.
+5. **Provider without a session:** Mapbox Directions called from the route handler with a server-only token (`MAPBOX_SERVER_TOKEN`, never `NEXT_PUBLIC_`), restricted in Mapbox to Directions; OSRM public only as fallback when Mapbox fails, and counted in the same limits. Google stays off for anonymous quotes.
+6. **Points must be in Cuba** (the 19.3..23.7 / -85.2..-73.8 box used by search and dispatch) and at most 150 km apart; anything else is a 400 with no provider call.
+7. **No booking side effects:** a quote creates no ride, offer, reservation or location record, and never reads driver positions. The airport minimum (00725) is applied with `get_zone_fare_minimums`, which anon can already call.
+8. **Observability:** one `rpc_attempt_log` row per refused request (`public_quote`, outcome `ip_limited`, `cap_reached`, `outside_cuba`), without the points. A daily count of provider calls in the team digest.
+
+### Open questions for Eduardo and the access reviewer
+
+* The two limits and the global cap are guesses until measured; approve the numbers or the measurement first.
+* Whether a cache keyed by rounded points can leave the site's own traffic visible: it holds no user id and no time, only pairs; still, keep it 7 days and never expose it through PostgREST.
+* If the cost is not acceptable, the alternative stays: show only the band table (parts 1 and 2) and send the visitor to the app for a route quote.
 
 ### Review reservations (Claude, APROVADO_COM_RESSALVAS) and how part 1 handled them
 
