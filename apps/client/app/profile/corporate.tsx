@@ -29,7 +29,7 @@ import { colors } from '@tricigo/theme';
 import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
 
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
-  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
   triciclo_premium: { labelKey: 'service_type.triciclo_premium', defaultLabel: 'Triciclo Premium' },
   moto_standard: { labelKey: 'service_type.moto_standard', defaultLabel: 'Moto' },
   auto_standard: { labelKey: 'service_type.auto_standard', defaultLabel: 'Auto' },
