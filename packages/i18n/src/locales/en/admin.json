@@ -343,7 +343,10 @@
     "last_signal": "Last signal",
     "no_active_rides": "No active rides",
     "no_rides_for_filter": "No rides with status {{status}} right now.",
-    "show_all_rides": "Show all rides"
+    "show_all_rides": "Show all rides",
+    "count_unavailable": "no data",
+    "rides_status_unavailable": "We could not load the rides with status {{status}}. We will try again in a few seconds.",
+    "rides_some_unavailable": "We could not load the rides with status: {{statuses}}. The list may be incomplete."
   },
   "dashboard": {
     "title": "Dashboard",

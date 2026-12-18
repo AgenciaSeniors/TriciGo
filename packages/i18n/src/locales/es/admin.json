@@ -343,7 +343,10 @@
     "last_signal": "Última señal",
     "no_active_rides": "No hay viajes activos",
     "no_rides_for_filter": "Ningún viaje en estado {{status}} ahora.",
-    "show_all_rides": "Ver todos los viajes"
+    "show_all_rides": "Ver todos los viajes",
+    "count_unavailable": "sin datos",
+    "rides_status_unavailable": "No pudimos cargar los viajes en estado {{status}}. Lo intentaremos de nuevo en unos segundos.",
+    "rides_some_unavailable": "No pudimos cargar los viajes en estado: {{statuses}}. La lista puede estar incompleta."
   },
   "dashboard": {
     "title": "Panel de control",
