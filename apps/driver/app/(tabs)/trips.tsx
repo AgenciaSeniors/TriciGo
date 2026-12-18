@@ -30,10 +30,10 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api/services/driver';
 import {
+  isUsableUsdCupRate,
   formatTRC,
   formatUSDWithCode,
   formatCUP,
-  DEFAULT_EXCHANGE_RATE,
   generateHistoryCSV,
   getRelativeDay,
   formatTime,
@@ -276,8 +276,8 @@ function NativeTripsScreen() {
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
-    const rate = item.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE;
-    const primaryUsd = ((isCompleted ? netEarningsCup : chargedCup)) / rate;
+    const rate = item.exchange_rate_usd_cup;
+    const primaryUsd = isUsableUsdCupRate(rate) ? (isCompleted ? netEarningsCup : chargedCup) / rate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
@@ -431,9 +431,9 @@ function NativeTripsScreen() {
                 >
                   {formatCUP(chargedCup)}
                 </Text>
-                <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
+                {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                   ≈ {formatUSDWithCode(primaryUsd)}
-                </Text>
+                </Text>}
               </>
             )}
           </View>

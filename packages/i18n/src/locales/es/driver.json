@@ -2,7 +2,7 @@
   "guest_ride": {
     "pickup": "Recoges a {{name}}",
     "call_passenger": "Llamar a quien viaja",
-    "call_requester": "Llamar a quien pidi? el viaje"
+    "call_requester": "Llamar a quien pidió el viaje"
   },
   "errors": {
     "generic": "Ocurrió un error. Inténtalo de nuevo."
@@ -104,9 +104,9 @@
     "suggestion_body_popular": "Zona popular a {{distance}} km",
     "suggestion_go": "Ir hacia allá",
     "suggestion_a11y": "Ir a zona caliente a {{distance}} km con {{count}} viajes esperando",
-    "fatigue_soft_title": "Llevas {{hours}}h manejando — considera un descanso",
-    "fatigue_soft_subtitle": "Un descanso de 15 min mejora reflejos y humor con los riders",
-    "fatigue_firm_title": "{{hours}}h seguidas — para por seguridad",
+    "fatigue_soft_title": "Llevas {{hours}} h en línea",
+    "fatigue_soft_subtitle": "Considera descansar 15 minutos antes de seguir.",
+    "fatigue_firm_title": "Llevas {{hours}} h en línea. Para por seguridad.",
     "fatigue_firm_subtitle": "Manejar fatigado es peligroso para ti y los pasajeros",
     "fatigue_take_break": "Tomar descanso",
     "pause": "Pausar",
@@ -166,7 +166,10 @@
     "shared_ride_chip_one": "Comparte · {{count}} asiento",
     "shared_ride_chip_many": "Comparte · {{count}} asientos",
     "shared_ride_chip_other": "Comparte · {{count}} asientos",
-    "reject_hint": "Rechaza este viaje y espera el siguiente"
+    "reject_hint": "Rechaza este viaje y espera el siguiente",
+    "reconnecting": "Sin conexión · reintentando",
+    "accept_unconfirmed": "No pudimos confirmar que aceptaste esta oferta.",
+    "offer_renewed": "Recibiste otra oferta para el mismo viaje."
   },
 
   "trip": {
@@ -393,7 +396,7 @@
     "finish_confirm_no": "Todavía no",
     "finish_cancel_anyway": "No, cancelar igual",
     "finish_waiting_title": "Esperando que el pasajero confirme",
-    "finish_waiting_body": "Le llegó un aviso en su app. Cuando confirme, el viaje se cobra solo.",
+    "finish_waiting_body": "Le llegó un aviso en su app. Consultaremos su respuesta cuando tengas conexión.",
     "finish_collect_cash": "Cobrar {{amount}} en efectivo",
     "finish_back": "Volver al viaje",
     "finish_rejected_title": "El pasajero dice que el viaje no terminó",
@@ -404,8 +407,8 @@
     "finish_dont_cancel": "No canceles: un viaje cancelado ya no se puede cobrar.",
     "finish_write_support": "Escribir a soporte",
     "finish_support_msg": "Hice el viaje {{code}} pero la app no me deja terminarlo.",
-    "finish_offline": "Sin conexión, prueba de nuevo",
-    "finish_retry": "No se pudo terminar ahora, prueba de nuevo",
+    "finish_offline": "Cierre pendiente de confirmación",
+    "finish_retry": "El viaje sigue activo. Revisa el estado antes de confirmar otra vez.",
     "finish_ride_closed": "Este viaje ya se cerró",
     "base_fare": "Tarifa base",
     "distance_charge": "Distancia",
@@ -452,7 +455,7 @@
     "rider_confirmed_arrival_sub_pickup": "Toca \"Llegué al pasajero\" de nuevo para avanzar",
     "rider_confirmed_arrival_sub_destination": "Toca \"Llegué al destino\" para completar",
     "low_gps_warning": "GPS limitado — la tarifa se ajustará automáticamente",
-    "complete_queued_offline": "Sin conexión — el viaje se finalizará y cobrará al reconectar",
+    "complete_queued_offline": "Cierre pendiente de confirmación",
     "awaiting_rider_confirm": "Esperando al pasajero",
     "awaiting_rider_confirm_sub": "Estás a {{distance}}m. Le pedimos al pasajero que confirme.",
     "arrived_pickup_title": "Llegaste al pasajero",
@@ -467,7 +470,17 @@
     "pickup_photo_preview": "Vista previa de la foto de recogida",
     "delivery_photo_preview": "Vista previa de la foto de entrega",
     "cargo_badge": "CARGO",
-    "receipt_dialog_title": "Recibo de TriciGo"
+    "receipt_dialog_title": "Recibo de TriciGo",
+    "saving_step": "Guardando…",
+    "pending_step": "Paso pendiente. Lo enviaremos cuando vuelva la conexión.",
+    "confirmed_step": "El viaje cambió. El paso confirmado es «{{step}}».",
+    "charging": "Cobrando…",
+    "close_pending_ride": "Viaje {{code}}: {{status}}",
+    "close_pending": "Cierre pendiente de confirmación",
+    "check_close": "Consultar estado",
+    "close_not_sent": "No pudimos guardar el cierre. No se envió la solicitud.",
+    "close_review": "El viaje sigue activo. Revisa el estado antes de confirmar otra vez.",
+    "pending_start_at_destination": "Ya llegaste al destino. Usa «Ya terminé el viaje» cuando tengas conexión."
   },
 
   "ride": {
@@ -1251,7 +1264,7 @@
     "session_unavailable": "Tu sesión no está disponible. Cierra la app por completo y vuelve a abrirla.",
     "ride_already_accepted": "Otro conductor ya aceptó este viaje",
     "accept_offline_title": "No se pudo aceptar: sin conexión",
-    "accept_offline_body": "La oferta sigue aquí. Toca Aceptar de nuevo antes de que se acabe el tiempo.",
+    "accept_offline_body": "No pudimos confirmar que aceptaste esta oferta.",
     "driver_label": "Conductor",
     "home_tab": "Inicio",
     "profile_tab": "Perfil",
@@ -1277,7 +1290,7 @@
     "ride_not_found": "Viaje no disponible",
     "driver_not_online": "Debes estar en línea para aceptar viajes",
     "driver_stale_heartbeat": "Reconectando…",
-    "driver_stale_heartbeat_sub": "Tu conexión se reactivó. Toca aceptar de nuevo.",
+    "driver_stale_heartbeat_sub": "Consulta la oferta antes de volver a aceptar.",
     "driver_has_active_ride": "Ya tienes un viaje activo",
     "driver_not_found_profile": "Perfil de conductor no encontrado",
     "service_config_missing": "Servicio temporalmente no disponible",
@@ -1290,7 +1303,8 @@
     "insufficient_balance_detail": "Necesitas {{req}} TriciCoin. Tu saldo actual: {{bal}} TriciCoin.",
     "accept_failed": "No se pudo aceptar el viaje",
     "storage_unavailable": "No se puede acceder al almacenamiento",
-    "phone_placeholder": "5XXXXXXX o 6XXXXXXX"
+    "phone_placeholder": "5XXXXXXX o 6XXXXXXX",
+    "connection_required": "Necesitas conexión para continuar."
   },
   "overlay": {
     "prompt_title": "No te pierdas ningún viaje",

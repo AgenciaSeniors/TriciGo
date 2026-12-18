@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useAdminUser } from '@/lib/useAdminUser';
@@ -112,8 +113,6 @@ export default function CancellationReviewDetailPage() {
 
   const { review, driver, customer, rides } = detail;
   const open = review.status === 'pending' || review.status === 'reviewed';
-  const person = (info: { name: string; phone: string } | null, fallback: string) =>
-    info ? `${info.name || '—'}${info.phone ? ` (${info.phone})` : ''}` : `${fallback.slice(0, 8)}…`;
 
   const modalLabel: Record<Level | 'reverse', string> = {
     dismiss: t('cancellations.confirm_dismiss', { defaultValue: 'Descartar (no es colusión)' }),
@@ -205,11 +204,24 @@ export default function CancellationReviewDetailPage() {
         <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
             <dt className="text-sm text-ink-muted">{t('cancellations.label_driver', { defaultValue: 'Conductor (sujeto)' })}</dt>
-            <dd className="text-sm font-medium text-ink">{person(driver, review.driver_id)}</dd>
+            <dd>
+              <PersonCell
+                driver
+                id={review.driver_id}
+                person={{ full_name: driver?.name, phone: driver?.phone }}
+                showPhone
+              />
+            </dd>
           </div>
           <div>
             <dt className="text-sm text-ink-muted">{t('cancellations.label_customer', { defaultValue: 'Pasajero' })}</dt>
-            <dd className="text-sm font-medium text-ink">{person(customer, review.customer_id)}</dd>
+            <dd>
+              <PersonCell
+                id={review.customer_id}
+                person={{ full_name: customer?.name, phone: customer?.phone }}
+                showPhone
+              />
+            </dd>
           </div>
         </dl>
       </div>

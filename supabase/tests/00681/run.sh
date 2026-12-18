@@ -22,10 +22,17 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
-apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 PLAT=00000000-0000-0000-0000-000000000001   # the platform account (grants and support messages)
@@ -65,21 +72,22 @@ LIVE="SELECT string_agg(proname || '=' || left(md5(replace(prosrc, chr(13), ''))
 LIVE_MD5="_missed_ride_current_coupon=02b7b414,_missed_rider_summary=000c363a,_third_party_person_name=5cf39558,log_rpc_attempt=0a902c34"
 
 # fresh DB [no674]: the base and the seed. On a failure it prints what psql said and returns 1.
-fresh(){ : > "$FRESHLOG"
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ : > "$FRESHLOG"
   "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- create database failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- create database failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   (cd "$REPO/supabase/tests/00665" && "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f scaffold.sql >/dev/null 2>>"$FRESHLOG") \
-    || { echo "-- the 00665 scaffold failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- the 00665 scaffold failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M665" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- migration 00665 failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- migration 00665 failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$REPO/supabase/tests/00674/extra.sql" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- tests/00674/extra.sql failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- tests/00674/extra.sql failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   if [ "${2:-}" != no674 ]; then
     "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M674" >/dev/null 2>>"$FRESHLOG" \
-      || { echo "-- migration 00674 failed:"; cat "$FRESHLOG"; return 1; }
+      || { echo "-- migration 00674 failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   fi
   "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/extra.sql" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- extra.sql failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- extra.sql failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name, is_test) VALUES
     ('$PLAT', 'customer', 'TriciGo', false), ('$ANA', 'customer', 'Ana Pérez', false), ('$ANA2', 'customer', 'Ana otra vez', false),
@@ -91,10 +99,10 @@ fresh(){ : > "$FRESHLOG"
     ('$DIEGO', '5355510008', now());
   INSERT INTO public.driver_profiles (id, user_id) VALUES ('$DP', '$DIEGO');
   INSERT INTO public.platform_config (key, value) VALUES ('support_alert_after_s', '60');" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- seed failed:"; cat "$FRESHLOG"; return 1; }; }
+    || { echo "-- seed failed:" >&2; cat "$FRESHLOG" >&2; return 1; }; }
 
 echo "== reset database =="
-fresh $DB || { echo "base failed"; exit 1; }
+fresh $DB || { echo "base failed" >&2; exit 2; }
 val "S0 the base carries prod's live bodies" "$LIVE" "$LIVE_MD5"
 
 if [ "$MIG" != "none" ]; then
@@ -196,7 +204,7 @@ if [ "$MIG" != "none" ]; then
   mutant(){ sed -e "$2" "$MIG" > "$1"; ! cmp -s "$MIG" "$1"; }
   neg_mutant(){ local id="$1" label="$2" script="$3" want="$4" f r; f="$(mktemp)"
     if ! mutant "$f" "$script"; then ko "$id $label" "setup did not change the migration copy"; rm -f "$f"; return; fi
-    fresh_neg; r=$(apply_err $NEG "$f"); rm -f "$f"
+    fresh_neg; r=$(apply_err $NEG "$f"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$f"
     echo "$r" | grep -q "$want" && ok "$id $label" || ko "$id $label" "got [$r]"; }
   neg_mutant N1 "a job open to the apps aborts it" \
     's/^REVOKE ALL ON FUNCTION public.grant_missed_ride_apologies() FROM PUBLIC, anon, authenticated;$/GRANT EXECUTE ON FUNCTION public.grant_missed_ride_apologies() TO authenticated;/' \
@@ -206,18 +214,21 @@ if [ "$MIG" != "none" ]; then
     "missed_ride_auto_apologies is open to a client"
   fresh_neg
   run $NEG "INSERT INTO public.promotions (code, type, discount_fixed_cup, is_public, grant_only) VALUES ('PERDON', 'fixed_discount', 500, false, true);" >/dev/null
-  r=$(apply_err $NEG "$MIG")
-  [ "$r" = applied ] && [ "$(run $NEG "SELECT string_agg(code, ',') FROM public.promotions WHERE grant_only;")" = "PERDON" ] \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
+CHECK_RESULT_5=$(run $NEG "SELECT string_agg(code, ',') FROM public.promotions WHERE grant_only;"); check_rc "$?" "${CHECK_NAME:-query}"
+    [ "$r" = applied ] && [ "${CHECK_RESULT_5}" = "PERDON" ] \
     && ok "N3 an existing apology promotion is kept, not doubled" || ko "N3 an existing apology promotion is kept, not doubled" "apply [$r]"
   fresh_neg no674
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "needs 00674" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "needs 00674" \
     && ok "N4 without 00674 it aborts" || ko "N4 without 00674 it aborts" "got [$r]"
   fresh_neg
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  if [ "$r" = applied ] && [ "$(run $NEG "$NEWFNS")" = "$(run $DB "$NEWFNS")" ]; then
+  r=$(apply_err $NEG "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
+CHECK_RESULT_8=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_9=$(run $DB "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = applied ] && [ "${CHECK_RESULT_8}" = "${CHECK_RESULT_9}" ]; then
     ok "N5 pasted with CRLF line ends, the bodies match the LF ones"
-  else ko "N5 pasted with CRLF line ends, the bodies match the LF ones" "apply [$r], bodies [$(run $NEG "$NEWFNS")]"; fi
+  else CHECK_RESULT_10=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"; ko "N5 pasted with CRLF line ends, the bodies match the LF ones" "apply [$r], bodies [${CHECK_RESULT_10}]"; fi
   "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEG" >/dev/null 2>&1
   echo "== bodies after 00681 (copy into CLAUDE.md) =="
   "$BIN/psql" $CONN -d "$DB" -qAt -c "SELECT string_agg(proname || ' ' || md5(prosrc) || '/' || length(prosrc), E'\n' ORDER BY proname COLLATE \"C\") FROM pg_proc

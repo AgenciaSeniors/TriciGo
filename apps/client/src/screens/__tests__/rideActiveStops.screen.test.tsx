@@ -389,7 +389,8 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     await waitFor(() => expect(mapbox.release).not.toBeNull());
 
     expect(screenText()).toContain('5.5 km restantes');
-    expect(screenText()).toContain('0%');
+    // TG-107: the 282 m covered along the line count, even while Mapbox's last figure is kept.
+    expect(screenText()).toContain('5%');
     expect(screenText()).toContain('Llegas a la parada en ~3 min');
     expect(screenText()).not.toContain('5.2 km restantes');
     await act(async () => { mapbox.release!(); });

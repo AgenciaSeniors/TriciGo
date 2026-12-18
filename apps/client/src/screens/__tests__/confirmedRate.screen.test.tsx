@@ -1,0 +1,200 @@
+import { act } from 'react';
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import WalletScreen from '../../../app/(tabs)/wallet';
+import RidesScreen from '../../../app/(tabs)/rides';
+import RideDetailScreen from '../../../app/ride/[id]';
+import HomeScreen from '../../../app/(tabs)/index';
+
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null }));
+vi.mock('@/components/WebAddressInput', () => ({
+  WebAddressInput: ({ placeholder, onSelect }: { placeholder: string; onSelect: (r: unknown) => void }) => {
+    const field = placeholder.split(' ')[0];
+    return <button onClick={() => onSelect(field === 'Origen'
+      ? { address: 'Capitolio', latitude: 23.1352, longitude: -82.3597 }
+      : { address: 'Hotel Nacional', latitude: 23.1436, longitude: -82.3815 })}>{`elegir ${field}`}</button>;
+  },
+}));
+vi.mock('@/components/NetopiaCheckout', () => ({
+  useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
+  PaymentLoadingOverlay: () => null,
+}));
+
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', full_name: 'Rider Test', phone: '+5350000100', role: 'customer' };
+const ACCOUNT = '22222222-2222-4222-8222-222222222222';
+const RIDE_ID = '33333333-3333-4333-8333-333333333333';
+const initialOS = Platform.OS;
+const account = { id: ACCOUNT, user_id: RIDER.id, account_type: 'customer_cash', balance: 2251, held_balance: 0,
+  balance_usd_cents: 0, held_balance_usd_cents: 0, migration_rate: null, anchor_usd_cents: null, unbacked_cup: 2251 };
+const movement = { id: 'payment', type: 'ride_payment', status: 'posted', reference_id: null, metadata: {},
+  description: 'Test payment', created_at: new Date().toISOString(), ledger_entries: [{ account_id: ACCOUNT, amount: -2463 }] };
+const ride = { id: RIDE_ID, customer_id: RIDER.id, status: 'completed', service_type: 'triciclo_basico', payment_method: 'cash',
+  ride_mode: 'passenger', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba', driver_id: null,
+  pickup_location: 'POINT(-82.3599 23.1352)', dropoff_location: 'POINT(-82.3964 23.1375)',
+  estimated_fare_cup: 1000, final_fare_cup: 1000, final_fare_trc: 1000, tip_amount: 40,
+  estimated_distance_m: 3000, estimated_duration_s: 600, created_at: new Date().toISOString(), completed_at: new Date().toISOString() };
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  (Platform as { OS: string }).OS = 'ios';
+  setOnlineStatus(true);
+  exchangeRateService.invalidateCache();
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([movement]));
+  backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+  backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
+  await AsyncStorage.setItem('@tricigo/wallet_v2_banner_dismissed', '1');
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+afterEach(() => { (Platform as { OS: string }).OS = initialOS; vi.restoreAllMocks(); });
+
+describe('TG-167 rider wallet optional conversions', () => {
+  it.each(['ios', 'web'])('keeps balance and movements with no rate on %s', async (os) => {
+    (Platform as { OS: string }).OS = os;
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('2,463 TriciCoin'));
+    expect(screenText()).toContain('2,251 TriciCoin');
+    expect(screenText()).not.toContain('≈');
+  });
+
+  it.each(['ios', 'web'])('uses a stored migration rate for transaction captions on %s', async (os) => {
+    (Platform as { OS: string }).OS = os;
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, migration_rate: 970 }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
+    expect(screenText()).toContain('2,463 TriciCoin');
+  });
+
+  it('loads CUP while FX is pending, then recovers on refresh and keeps the last confirmed display', async () => {
+    const releases: Array<(r: Response) => void> = [];
+    backend.onPath('/rest/v1/exchange_rates', () => new Promise<Response>((resolve) => releases.push(resolve)));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('2,463 TriciCoin'));
+    expect(screenText()).not.toContain('≈');
+    await act(async () => releases.forEach((resolve) => resolve(json(null))));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', () => json(null));
+    await act(async () => refocusScreens());
+    expect(screenText()).toContain('≈ -$2.54');
+  });
+
+  it.each(['ios', 'web'])('ignores a rate reply from the previous account on %s', async (os) => {
+    (Platform as { OS: string }).OS = os;
+    const releases: Array<(r: Response) => void> = [];
+    backend.onPath('/rest/v1/exchange_rates', () => new Promise<Response>((resolve) => releases.push(resolve)));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(releases.length).toBeGreaterThan(0));
+    const olderCount = releases.length;
+    await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: '55555555-5555-4555-8555-555555555555' } as never));
+    await waitFor(() => expect(releases.length).toBeGreaterThan(olderCount));
+    await act(async () => releases.slice(olderCount).forEach((resolve) => resolve(json({ usd_cup_rate: 970 }))));
+    await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
+    await act(async () => releases.slice(0, olderCount).forEach((resolve) => resolve(json({ usd_cup_rate: 520 }))));
+    expect(screenText()).toContain('≈ -$2.54');
+    expect(screenText()).not.toContain('$4.74');
+  });
+
+  it('preserves stored USD cents but omits the CUP subtitle and recharge credit while FX is unknown', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, balance_usd_cents: 300 }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('3.00'));
+    expect(screenText()).not.toContain('1,560');
+    await press(getButton('Recargar'));
+    await waitFor(() => expect(screenText()).toContain('Pagas $'));
+    expect(screenText()).not.toContain('Acreditas');
+    expect(screenText()).not.toContain('CUP/USD');
+  });
+});
+
+describe('TG-167 historical rates belong to the ride', () => {
+  beforeEach(() => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+  });
+  it('the list keeps both charged totals and tips but converts only the row with a stored real 520', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...ride, exchange_rate_usd_cup: null }, { ...ride, id: '44444444-4444-4444-8444-444444444444', exchange_rate_usd_cup: 520 },
+    ]));
+    await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText()).toContain('Origen de prueba'));
+    expect(screenText().match(/1,040 CUP/g)).toHaveLength(2);
+    expect(screenText().match(/≈ \$2\.00/g)).toHaveLength(1);
+  });
+  it.each([null, 0, -970])('detail preserves total with invalid/missing stored rate %s', async (rate) => {
+    setSearchParams({ id: RIDE_ID });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, exchange_rate_usd_cup: rate }]));
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    expect(screenText()).not.toContain('≈');
+  });
+});
+
+it('TG-167 native quote without FX still books CUP without sending a rate', async () => {
+  backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico')
+    ? [{ id: ACCOUNT, slug: 'triciclo_basico', name_es: 'Triciclo', is_active: true, base_fare_cup: 300,
+      per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4 }] : []));
+  backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
+    ? json({ ...(req.body as object), id: RIDE_ID, exchange_rate_usd_cup: null, created_at: new Date().toISOString() }, { status: 201 }) : emptyRestResponse(req));
+  await renderScreen(HomeScreen);
+  await waitFor(() => getByText('¿A dónde vamos hoy?'));
+  await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+  await waitFor(() => getByText('Lugares populares'));
+  await press(getByText('Hotel Nacional'));
+  await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  expect(useRideStore.getState().fareEstimate?.exchange_rate_usd_cup).toBeNull();
+  expect(screenText()).not.toContain('~$');
+  await press(getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  await waitFor(() => expect(backend.requests.some((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toBe(true));
+  const body = backend.requests.find((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))!.body;
+  expect(body).toMatchObject({ estimated_fare_cup: 1250 });
+  expect(body).not.toHaveProperty('exchange_rate_usd_cup');
+});
+
+
+it('TG-167 Expo web quote without FX keeps CUP and omits the 300 conversion', async () => {
+  (Platform as { OS: string }).OS = 'web';
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? [{ id: ACCOUNT, slug, name_es: 'Triciclo', is_active: true,
+      base_fare_cup: 300, per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4 }] : []);
+  });
+  await renderScreen(HomeScreen);
+  await press(await waitFor(() => getButton('elegir Origen')));
+  await press(getButton('elegir Destino'));
+  await waitFor(() => expect(screenText()).toContain('1,250 CUP'), 15000);
+  expect(screenText()).not.toContain('~$');
+  expect(screenText()).toMatch(/Solicitar/);
+});
+
+
+it('TG-167 split totals remain visible without a stored rate', async () => {
+  setSearchParams({ id: RIDE_ID });
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, is_split: true, payment_method: 'tricicoin', exchange_rate_usd_cup: null }]));
+  backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [{
+    id: 'split', ride_id: RIDE_ID, user_id: '55555555-5555-4555-8555-555555555555',
+    share_pct: 50, amount_trc: 500, payment_status: 'paid', accepted_at: new Date().toISOString(),
+  }]));
+  await renderScreen(RideDetailScreen);
+  await waitFor(() => expect(screenText()).toContain('540 CUP'));
+  expect(screenText()).toContain('1,040 CUP');
+  expect(screenText()).not.toContain('≈');
+  expect(screenText()).not.toContain('~$');
+});

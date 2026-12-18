@@ -11,6 +11,7 @@ type Answer = { data: unknown; error: unknown };
 let pending: Array<(answer: Answer) => void>;
 let queries: string[];
 let clock: number;
+let configRate: number | null = null;
 
 function from(table: string) {
   const builder = {
@@ -19,7 +20,7 @@ function from(table: string) {
     single: (): Promise<Answer> => {
       queries.push(table);
       if (table !== 'exchange_rates') {
-        return Promise.resolve({ data: null, error: { code: 'PGRST116', message: 'no row' } });
+        return Promise.resolve(configRate === null ? { data: null, error: { code: 'PGRST116', message: 'no row' } } : { data: { value: configRate }, error: null });
       }
       return new Promise<Answer>((resolve) => {
         pending.push(resolve);
@@ -46,6 +47,7 @@ const rateReads = () => queries.filter((table) => table === 'exchange_rates').le
 
 beforeEach(() => {
   pending = [];
+  configRate = null;
   queries = [];
   clock = 1_000_000;
   vi.spyOn(Date, 'now').mockImplementation(() => clock);
@@ -179,5 +181,72 @@ describe('exchangeRateService cache order (TG-111)', () => {
 
     await expect(exchangeRateService.getUsdCupRate()).resolves.toBe(800);
     expect(rateReads()).toBe(2);
+  });
+});
+
+
+describe('TG-167 confirmed conversions', () => {
+  it.each(['trcToUsd', 'usdToTrc'] as const)('%s returns null without a rate, including a cached constant', async (method) => {
+    const legacy = exchangeRateService.getUsdCupRate();
+    fail(0);
+    await legacy;
+    const converted = exchangeRateService[method](970);
+    if (pending[1]) fail(1);
+    await expect(converted).resolves.toBeNull();
+  });
+  it('preserves zero and both rounding directions at a current rate', async () => {
+    const converted = exchangeRateService.trcToUsd(1000);
+    answer(0, 970);
+    await expect(converted).resolves.toBe(1.03);
+    await expect(exchangeRateService.usdToTrc(1.234)).resolves.toBe(1197);
+    await expect(exchangeRateService.usdToTrc(0)).resolves.toBe(0);
+    await expect(exchangeRateService.trcToUsd(0)).resolves.toBe(0);
+  });
+  it('uses a configured rate and then the last confirmed rate on a failed refresh', async () => {
+    configRate = 520;
+    const configured = exchangeRateService.trcToUsd(1040);
+    fail(0);
+    await expect(configured).resolves.toBe(2);
+    configRate = null;
+    clock += 60_000;
+    const last = exchangeRateService.usdToTrc(2);
+    fail(1);
+    await expect(last).resolves.toBe(1040);
+  });
+  it('a rejected confirmed source never aborts a conversion', async () => {
+    const warm = exchangeRateService.getUsdCupRate();
+    answer(0, 520);
+    await warm;
+    vi.spyOn(exchangeRateService, 'getConfirmedUsdCupRate').mockRejectedValue(new Error('offline'));
+    await expect(exchangeRateService.usdToTrc(2)).resolves.toBeNull();
+    await expect(exchangeRateService.trcToUsd(1040)).resolves.toBeNull();
+  });
+});
+
+describe('TG-167 uncached fresh reader', () => {
+  it('uses the server RPC despite a conflicting warm display cache, without replacing it', async () => {
+    const display = exchangeRateService.getConfirmedUsdCupRate();
+    answer(0, 800);
+    await display;
+    rpc.mockResolvedValueOnce({ data: '970', error: null } as never);
+    await expect(exchangeRateService.getFreshUsdCupRate()).resolves.toBe(970);
+    expect(rpc).toHaveBeenCalledWith('get_fresh_exchange_rate');
+    await expect(exchangeRateService.getConfirmedUsdCupRate()).resolves.toBe(800);
+  });
+  it.each([null, '', 'bad', true, {}, [], NaN, Infinity, 0, 99, 5001])('rejects the invalid fresh value %s', async (value) => {
+    rpc.mockResolvedValueOnce({ data: value, error: null } as never);
+    await expect(exchangeRateService.getFreshUsdCupRate()).resolves.toBeNull();
+  });
+  it.each([100, 300, 520, 5000])('accepts a real server rate of %s', async (value) => {
+    rpc.mockResolvedValueOnce({ data: value, error: null } as never);
+    await expect(exchangeRateService.getFreshUsdCupRate()).resolves.toBe(value);
+  });
+  it('treats a missing RPC, stale answer or rejected request as unavailable', async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202' } } as never);
+    await expect(exchangeRateService.getFreshUsdCupRate()).resolves.toBeNull();
+    rpc.mockResolvedValueOnce({ data: null, error: null });
+    await expect(exchangeRateService.getFreshUsdCupRate()).resolves.toBeNull();
+    rpc.mockRejectedValueOnce(new Error('offline') as never);
+    await expect(exchangeRateService.getFreshUsdCupRate()).resolves.toBeNull();
   });
 });

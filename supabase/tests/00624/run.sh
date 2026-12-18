@@ -17,11 +17,18 @@ export PGCLIENTENCODING=UTF8
 DB=pr624
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # created company A (and C); admin of both
 BETO=b0000000-0000-4000-8000-000000000002   # second admin of A; created D, which has no wallet
@@ -39,17 +46,17 @@ bal(){ echo "SELECT available || '|' || held FROM public.get_corporate_balance('
 emps(){ echo "SELECT string_agg(full_name || ':' || role || ':' || is_active || ':' || coalesce(phone, '-'), ',' ORDER BY created_at DESC, id)
   FROM public.get_corporate_employees('$1');"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 B3_SQL="$(as $CORA "$(bal $A)")"
 E2_SQL="$(as $CORA "$(emps $A)")"
 B6_SQL="BEGIN; SET LOCAL ROLE anon; $(bal $A) ROLLBACK;"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 neither function exists yet" \
   "SELECT to_regprocedure('public.get_corporate_balance(uuid)') IS NULL; SELECT to_regprocedure('public.get_corporate_employees(uuid)') IS NULL" "t;t"
 val "S1 baseline: a second admin of A cannot read the wallet that funds A (it is the creator's)" \
@@ -75,7 +82,7 @@ if [ "$MIG" != "none" ]; then
      FROM pg_proc p WHERE p.proname IN ('get_corporate_balance', 'get_corporate_employees')" \
     "get_corporate_balance:true:false:true,get_corporate_employees:true:false:true"
   fresh ${DB}m
-  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "migration assertion" || exit 2
   [ "$r" = '0;""' ] && ok "M3 lock_timeout and search_path do not outlive the file" \
     || ko "M3 lock_timeout and search_path do not outlive the file" "got [$r]"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}m" >/dev/null 2>&1
@@ -134,14 +141,14 @@ variant('no_employees_gate', ("""  IF NOT (public.is_admin() OR public.is_corp_a
 variant('no_balance_revoke', ("REVOKE ALL ON FUNCTION public.get_corporate_balance(uuid) FROM PUBLIC, anon;\n", ""))
 variant('no_employees_revoke', ("REVOKE ALL ON FUNCTION public.get_corporate_employees(uuid) FROM PUBLIC, anon;\n", ""))
 PYEOF
-  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
-  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
+  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
   proof "N1 without the gate, a plain employee reads the balance (so B3 tests it)" \
     "$T/no_balance_gate.sql" "$B3_SQL" "5000|100"
-  r=$(fresh ${DB}g; apply_err ${DB}g "$T/no_employees_gate.sql"; run ${DB}g "$E2_SQL")
+  r=$(fresh ${DB}g; apply_err ${DB}g "$T/no_employees_gate.sql" || { check_psql_status "$?" "apply_err" || exit 2; }; run ${DB}g "$E2_SQL" || { check_psql_status "$?" "query" || exit 2; }) || { check_psql_status "$?" "query" || exit 2; }
   echo "$r" | grep -q "Ana:admin" && ok "N2 without the gate, a plain employee reads the list (so E2 tests it)" \
     || ko "N2 without the gate, a plain employee reads the list (so E2 tests it)" "got [$r]"
   refuses "N3 the migration refuses to finish if anon can read the balance" \
@@ -151,8 +158,8 @@ PYEOF
   for fn in "get_corporate_balance(p_account_id uuid) RETURNS TABLE(available integer, held integer)" \
             "get_corporate_employees(p_account_id uuid) RETURNS TABLE(id uuid)"; do
     fresh ${DB}g
-    run ${DB}g "$AS_OWNER; CREATE FUNCTION public.$fn LANGUAGE plpgsql AS \$f\$ BEGIN RETURN; END \$f\$;" >/dev/null
-    r=$(apply_err ${DB}g "$MIG")
+    run ${DB}g "$AS_OWNER; CREATE FUNCTION public.$fn LANGUAGE plpgsql AS \$f\$ BEGIN RETURN; END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+    r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "00624: unexpected body of" \
       && ok "N5 a body it does not know is not replaced (${fn%%(*})" || ko "N5 a body it does not know is not replaced (${fn%%(*})" "$r"
   done

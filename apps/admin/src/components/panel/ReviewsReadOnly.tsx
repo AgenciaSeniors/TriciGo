@@ -35,7 +35,7 @@ function Stars({ rating }: { rating: number }) {
  * `userId` is the reviewed person's users.id (reviews.reviewee_id), not a driver profile id.
  * A failure here only shows a line inside this section: the page around it keeps working.
  */
-export function ReviewsReadOnly({ userId }: { userId: string | null }) {
+export function ReviewsReadOnly({ userId, onSummary }: { userId: string | null; onSummary?: (userId: string, summary: ReviewSummary | null) => void }) {
   const { t } = useTranslation('admin');
   const [state, setState] = useState<ReviewsState | null>(null);
 
@@ -48,15 +48,15 @@ export function ReviewsReadOnly({ userId }: { userId: string | null }) {
       reviewService.getReviewsWithReviewerInfo(userId, LATEST_REVIEWS),
     ])
       .then(([summary, reviews]) => {
-        if (!ignore) setState({ userId, summary, reviews, error: null });
+        if (!ignore) { setState({ userId, summary, reviews, error: null }); onSummary?.(userId, summary); }
       })
       .catch((e: unknown) => {
-        if (!ignore) setState({ userId, summary: null, reviews: [], error: getErrorMessage(e) });
+        if (!ignore) { setState({ userId, summary: null, reviews: [], error: getErrorMessage(e) }); onSummary?.(userId, null); }
       });
     return () => {
       ignore = true;
     };
-  }, [userId]);
+  }, [userId, onSummary]);
 
   // Never show the reviews of the previous person while the new ones load.
   const current = state && state.userId === userId ? state : null;

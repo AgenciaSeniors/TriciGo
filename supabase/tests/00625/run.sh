@@ -17,11 +17,18 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr625
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # created A, C (approved) and P (pending); admin of all three
 BETO=b0000000-0000-4000-8000-000000000002   # second admin of A; created D, which has no wallet
@@ -45,19 +52,19 @@ as(){ printf "BEGIN; SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE auth
 limits(){ echo "SELECT monthly_budget_trc || '|' || per_ride_cap_trc FROM public.corporate_accounts WHERE id = '$1';"; }
 MONTH_START="(date_trunc('month', now() AT TIME ZONE 'America/Havana') AT TIME ZONE 'America/Havana')"
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 # Two rides of 3000 on A asked at the same time: the first commits after 2 s.
 race(){ local db="$1" first second
   first=$( { $BIN/psql $CONN -d "$db" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose \
-      -c "BEGIN; $(ride $CORA $A 3000) SELECT pg_sleep(2); COMMIT;" 2>&1; } | tr -d '\r' | sed '/^$/d' | paste -sd';' - ) &
+      -c "BEGIN; $(ride $CORA $A 3000) SELECT pg_sleep(2); COMMIT;" 2>&1; } | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) &
   local pid=$!
   sleep 0.7
-  second=$(run "$db" "$(ride $CORA $C 3000)")
-  wait $pid
-  run "$db" "DELETE FROM public.rides" >/dev/null
+  second=$(run "$db" "$(ride $CORA $C 3000)") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+  wait $pid; check_psql_status "$?" "race first session" || exit 2
+  run "$db" "DELETE FROM public.rides" >/dev/null || exit 2
   echo "$second"; }
 
 G3_SQL="$(tx "$(ride $CORA $A 3000) $(ride $CORA $C 2000)")"
@@ -65,7 +72,7 @@ G2_SQL="$(tx "$(ride $CORA $A 4901)")"
 P1_SQL="$(as $ANA "UPDATE public.corporate_accounts SET monthly_budget_trc = 20000, per_ride_cap_trc = 3000 WHERE id = '$A'; $(limits $A)")"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 if [ "$MIG" = "none" ]; then
   val "S0 the scaffold carries prod's bodies of both triggers" \
     "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'tg_rides_validate_corporate';
@@ -86,7 +93,7 @@ if [ "$MIG" != "none" ]; then
     "$(own validate);$(own protect);$(own refresh)"
   val "M2 a second apply leaves one cron job" "SELECT count(*) FROM cron.job WHERE jobname = 'refresh-corporate-month-spend'" "1"
   fresh ${DB}m
-  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | tail -2 | paste -sd';' -)
+  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | tail -2 | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "migration assertion" || exit 2
   [ "$r" = '0;""' ] && ok "M3 lock_timeout and search_path do not outlive the file" \
     || ko "M3 lock_timeout and search_path do not outlive the file" "got [$r]"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}m" >/dev/null 2>&1
@@ -199,13 +206,16 @@ SPEND="UPDATE public.corporate_accounts SET current_month_spent = 999999 WHERE i
          FROM public.rides r, (VALUES ('$A'::uuid, 1200, interval '1 minute'), ('$A'::uuid, 5000, interval '-1 minute'),
                                       ('$C'::uuid, 300, interval '20 days')) v(co, fare, offs)
          WHERE v.offs < now() - $MONTH_START;"
+s1_count=$(run $DB "SELECT CASE WHEN now() - $MONTH_START > interval '20 days' THEN 3 ELSE 2 END") || exit 2
+s1_amount=$(run $DB "SELECT CASE WHEN now() - $MONTH_START > interval '20 days' THEN 300 ELSE 0 END") || exit 2
 val "S1 the refresh sets each company to its completed rides of this month in Havana" \
   "$(tx "$SPEND SELECT public.refresh_corporate_month_spend();
          SELECT string_agg(name || ':' || current_month_spent, ',' ORDER BY name) FROM public.corporate_accounts;")" \
-  "ok;$(run $DB "SELECT CASE WHEN now() - $MONTH_START > interval '20 days' THEN 3 ELSE 2 END");Empresa A:1200,Empresa B:0,Empresa C:$(run $DB "SELECT CASE WHEN now() - $MONTH_START > interval '20 days' THEN 300 ELSE 0 END"),Empresa D:0,Empresa P:0"
+  "ok;$s1_count;Empresa A:1200,Empresa B:0,Empresa C:$s1_amount,Empresa D:0,Empresa P:0"
+s2_count=$(run $DB "SELECT CASE WHEN now() - $MONTH_START > interval '20 days' THEN 3 ELSE 2 END") || exit 2
 val "S2 a second run changes nothing" \
   "$(tx "$SPEND SELECT public.refresh_corporate_month_spend(); SELECT public.refresh_corporate_month_spend();")" \
-  "ok;$(run $DB "SELECT CASE WHEN now() - $MONTH_START > interval '20 days' THEN 3 ELSE 2 END");0"
+  "ok;$s2_count;0"
 val "S3 it runs every hour at minute 2" \
   "SELECT schedule || '|' || command FROM cron.job WHERE jobname = 'refresh-corporate-month-spend'" \
   "2 * * * *|SELECT public.refresh_corporate_month_spend();"
@@ -215,7 +225,7 @@ val "S4 only the service role can call it" \
        || has_function_privilege('service_role', 'public.refresh_corporate_month_spend()', 'EXECUTE')" "false|false|true"
 
 echo "== two rides asked at the same time =="
-r=$(race $DB)
+r=$(race $DB) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 echo "$r" | grep -q "DETAIL:  corporate_insufficient_balance" && ok "C1 the second waits for the first and is rejected" \
   || ko "C1 the second waits for the first and is rejected" "got [$r]"
 
@@ -249,13 +259,13 @@ variant('body_changed', s, ("  NEW.commission_percent  := OLD.commission_percent
 variant('no_revoke', s, ("REVOKE ALL ON FUNCTION public.refresh_corporate_month_spend() FROM PUBLIC, anon, authenticated;\n", ""))
 variant('no_cron', s, ("SELECT cron.schedule('refresh-corporate-month-spend', '2 * * * *',\n  'SELECT public.refresh_corporate_month_spend();');\n", ""))
 PYEOF
-  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); echo "$r" | grep -q "$4" && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "$4" && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
-  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
+  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_lock.sql")
-  if [ "$r" = applied ]; then r=$(race ${DB}g); echo "$r" | grep -q "^ok$" && ok "N1 without the lock both rides go through (so C1 tests it)" \
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_lock.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+  if [ "$r" = applied ]; then r=$(race ${DB}g) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "^ok$" && ok "N1 without the lock both rides go through (so C1 tests it)" \
     || ko "N1 without the lock both rides go through (so C1 tests it)" "got [$r]"; else ko "N1" "apply: $r"; fi
   proof "N2 without the in-flight rides, G3 would pass (so G3 tests them)" "$T/no_in_flight.sql" "$G3_SQL" "^ok;ok$"
   proof "N3 without held_balance, G2 would pass (so G2 tests it)" "$T/no_held.sql" "$G2_SQL" "^ok$"
@@ -265,8 +275,8 @@ PYEOF
   refuses "N6 ...or if clients can run the refresh" "$T/no_revoke.sql" "00625: refresh_corporate_month_spend must not be callable by clients"
   refuses "N7 ...or if the cron job is missing" "$T/no_cron.sql" "00625: the refresh-corporate-month-spend cron job is not scheduled"
   fresh ${DB}g
-  run ${DB}g "$AS_OWNER; CREATE OR REPLACE FUNCTION public.tg_rides_validate_corporate() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NEW; END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  run ${DB}g "$AS_OWNER; CREATE OR REPLACE FUNCTION public.tg_rides_validate_corporate() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NEW; END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00625: unexpected body of tg_rides_validate_corporate" \
     && ok "N8 a body it does not know is not replaced" || ko "N8 a body it does not know is not replaced" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1

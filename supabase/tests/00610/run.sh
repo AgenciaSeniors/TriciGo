@@ -18,13 +18,20 @@ DB=pr610
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # has NAME SQL PATTERN -> the output of SQL must contain PATTERN (grep -E)
-has(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r'); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
+has(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001     # any signed-in user
 DRIVER=d0000000-0000-4000-8000-000000000001    # someone else's driver profile
@@ -39,14 +46,14 @@ privs(){ echo "SELECT string_agg(p.proname || ':' ||
          has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' ORDER BY p.proname)
        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ($1)"; }
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 get_driver_user_id carries the live prod body (md5/length of prosrc)" \
   "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE proname = 'get_driver_user_id'" \
   "a11e7a77d9dcdea08e08d0c8346d9dbc/71"
@@ -114,19 +121,19 @@ PYEOF
   sabotage g1 "'check_driver_eligibility', 'driver_can_afford_commission', 'find_best_drivers',
     '_waypoint_pricing'," "'check_driver_eligibility', 'driver_can_afford_commission',
     '_waypoint_pricing',"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "authenticated can still execute public.find_best_drivers" && ok "G1 a function left off the revoke list aborts the migration" || ko "G1 a function left off the revoke list aborts the migration" "$r"
   sabotage g2 "FROM PUBLIC, anon, authenticated', r.sig);" "FROM anon, authenticated', r.sig);"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "anon can still execute public._waypoint_pricing" && ok "G2 EXECUTE left to PUBLIC (anon inherits it) aborts the migration" || ko "G2 EXECUTE left to PUBLIC (anon inherits it) aborts the migration" "$r"
   fresh ${DB}g
-  $BIN/psql $CONN -d ${DB}g -qAt -c "SET ROLE tricigo_owner; ALTER FUNCTION public.can_send_sms(uuid, integer) RENAME TO can_send_sms_old;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  $BIN/psql $CONN -d ${DB}g -qAt -c "SET ROLE tricigo_owner; ALTER FUNCTION public.can_send_sms(uuid, integer) RENAME TO can_send_sms_old;" >/dev/null || { check_psql_status "$?" "query setup" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "functions not found: {can_send_sms}" && ok "G3 a function that no longer exists aborts the migration" || ko "G3 a function that no longer exists aborts the migration" "$r"
   sabotage g4 "LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
       AS \$p\$" "LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO 'public', 'pg_catalog'
       AS \$p\$"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "$DENIED get_driver_user_id" && ok "G4 the probe really runs as a signed-in user (an INVOKER wrapper aborts the migration)" || ko "G4 the probe really runs as a signed-in user (an INVOKER wrapper aborts the migration)" "$r"
   rm -rf "$T"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1

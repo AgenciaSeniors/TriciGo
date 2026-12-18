@@ -26,6 +26,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock, serverNowMs } from '@tricigo/api/serverClock';
+import { presenceService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -218,21 +219,32 @@ describe('the rider waits for a driver', () => {
 
 // TG-107: what the searching screen still said wrong after TG-70.
 describe('the searching screen says what it shows (TG-107)', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
   // A driver with the offer card open on screen (the ride-search presence).
   const LOOKING = [{ driverId: 'd1', name: 'QA Moto', avatarUrl: null, vehicleType: 'moto', rating: 4.6, location: null, joinedAt: new Date().toISOString() }];
 
   it('hides "Pide ayuda" while a driver has the offer open, and brings it back when the driver closes it', async () => {
+    // The presence channel is taken over: the fake backend has no Realtime, and in CI its channel
+    // reported a failure that emptied the list right after the test set it (since #1505 a
+    // failed channel forgets who was looking). The drivers come through its own sync callback.
+    let sync: ((drivers: typeof LOOKING) => void) | null = null;
+    vi.spyOn(presenceService, 'subscribeToSearchingDrivers').mockImplementation(((_rideId: string, onSync: (d: typeof LOOKING) => void) => {
+      sync = onSync;
+      return { unsubscribe: () => {} };
+    }) as never);
+    vi.spyOn(presenceService, 'unsubscribeSearch').mockImplementation(() => {});
     useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
     await renderScreen(HomeScreen);
     await waitSeconds(3);
+    expect(sync).not.toBeNull();
     expect(getButton(HELP)).toBeTruthy();
 
-    await act(async () => { useRideStore.setState({ searchingDrivers: LOOKING as never }); });
+    await act(async () => { sync!(LOOKING); });
     await waitSeconds(1);
     expect(screenText()).toMatch(/1 conductor revisando tu solicitud/);
     expect(queryAllButtons(HELP)).toHaveLength(0);
 
-    await act(async () => { useRideStore.setState({ searchingDrivers: [] }); });
+    await act(async () => { sync!([]); });
     await waitSeconds(1);
     expect(getButton(HELP)).toBeTruthy();
   }, 60_000);

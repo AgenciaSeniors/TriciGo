@@ -136,7 +136,7 @@
     "body": "Usamos cookies esenciales para que el sitio funcione. Si aceptas, también usamos PostHog para medir cómo se usa la web y mejorarla. Puedes cambiar tu elección cuando quieras.",
     "accept": "Aceptar",
     "essential_only": "Solo esenciales",
-    "more": "Más información",
+    "more": "Política de cookies",
     "current_all": "Aceptaste las cookies de analítica.",
     "current_essential": "Elegiste solo las cookies esenciales.",
     "current_none": "Todavía no elegiste: solo usamos las esenciales.",
@@ -617,6 +617,9 @@
     "contact_title": "Contacto",
     "contact_text": "Si tienes preguntas sobre esta Política de Privacidad o deseas ejercer tus derechos, contáctanos:",
     "contact_email": "soporte@tricigo.com"
+  },
+  "legal_page": {
+    "toc": "En esta página"
   },
   "terms": {
     "title": "Términos y Condiciones de Servicio",

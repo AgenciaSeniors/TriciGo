@@ -18,11 +18,18 @@ DB=pr605
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 SEED="$(cat "$DIR/seed.sql")"
 ALICE=a0000000-0000-4000-8000-000000000001   # customer, confirmed +5355550001
@@ -47,12 +54,12 @@ ROWS="SELECT md5(coalesce((SELECT string_agg(u::text, ',' ORDER BY u.id) FROM pu
           || coalesce((SELECT string_agg(d::text, ',' ORDER BY d.id) FROM public.driver_profiles d), '')
           || coalesce((SELECT string_agg(l::text, ',' ORDER BY l.id) FROM public.rpc_attempt_log l), ''))"
 # fresh DBNAME [SETUP] -> a new database with the scaffold and the accounts, plus optional setup SQL
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED ${2:-}" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED ${2:-}" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname IN ('handle_new_user', 'ensure_tricicoin_wallet_for_driver',
@@ -66,13 +73,13 @@ val "S1 like prod, a non-superuser owns public.users and handle_new_user, and RL
 
 if [ "$MIG" != "none" ]; then
   # A fresh environment (local stack, branch) has no accounts: the migration must apply there too.
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
   $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
-  if out=$($BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1); then
+  check_rc=0; out=$($BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1) || check_rc=$?; check_psql_status "$check_rc" "negative application" || exit 2; if [ "$check_rc" -eq 0 ]; then
     if echo "$out" | grep -q "probe not run"; then ko "M0 on a database with no accounts the migration applies, probe included" "the INSERT probe did not run"
     else ok "M0 on a database with no accounts the migration applies, probe included"; fi
   else ko "M0 on a database with no accounts the migration applies, probe included" "$(echo "$out" | tr -d '\r' | grep -m1 ERROR)"; fi
-  BEFORE=$($P -c "$ROWS" | tr -d '\r')
+  BEFORE=$($P -c "$ROWS" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="; $P -1 -c "$AS_OWNER" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
   echo "== apply migration (2nd, idempotency, autocommit, as the owner, search_path = '') =="; $P -c "$AS_OWNER" -f "$MIG" >/dev/null || { echo "migration NOT idempotent"; exit 1; }
@@ -166,7 +173,7 @@ PYEOF
   expect_abort(){
     local db="${DB}n" out
     fresh $db "${3:-}"
-    if out=$($BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$1" 2>&1); then
+    check_rc=0; out=$($BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$1" 2>&1) || check_rc=$?; check_psql_status "$check_rc" "negative application" || exit 2; if [ "$check_rc" -eq 0 ]; then
       ko "$2" "the migration succeeded"
     elif echo "$out" | grep -q "00605 self-test"; then
       ok "$2"
