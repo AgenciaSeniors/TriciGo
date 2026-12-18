@@ -947,6 +947,17 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Expected:** wait for saved progress or offer a retry after a failed read. Never skip a required step.
 - **Retest:** use the [two synthetic network probes](../superpowers/plans/2026-12-18-tg12-delivery-recovery.md#tg-172-reproduction), then repeat on a QA phone after a cold start at each step. Device video and camera testing are pending.
 
+## Before round A · Driver documents · TG-12, item 13 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-173 | Driver | Profile → Documents | One registration hides another vehicle's rejection and the correction omits the vehicle ID | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-173](https://edua56621636.atlassian.net/browse/TG-173).
+- **Observed** on driver 1.8.1 source, base `97b084b7`, 06:38 UTC. With two synthetic registrations, only the newest appeared. Replacing the rejected file called the upload spy without a vehicle ID. No file was uploaded.
+- **Expected:** keep the rejection visible and associate the correction with its vehicle.
+- **Retest:** [two-vehicle probes](../superpowers/plans/2026-12-18-tg12-vehicle-documents.md#tg-173-reproduction). Device recording and verification of the saved association are pending.
+
 ## Before round A · Driver home · TG-12, case 5 (2026-12-18)
 
 - **Automated reproduction only** (jsdom, driver 1.8.1, base `97b084b7`). The home screen showed “Llevas 6.0h manejando” and “0 viajes” together. The work session starts when the driver goes online, including time waiting for offers. It does not measure driving.
