@@ -18,7 +18,7 @@ export const HOME_FAQS: HomeFaq[] = [
   },
   {
     q: '¿Cuánto cuesta un viaje?',
-    a: 'Siempre ves el precio estimado antes de confirmar, así sabes cuánto vas a pagar y nadie te clava. El monto depende de la distancia, el tipo de vehículo y la demanda.',
+    a: 'Siempre ves el precio estimado antes de confirmar, así sabes cuánto vas a pagar y nadie te clava. El monto depende de la distancia, el tipo de vehículo, la hora y, con mal tiempo, un recargo que ves antes de confirmar.',
   },
   {
     q: '¿Necesito tarjeta de crédito para viajar?',
