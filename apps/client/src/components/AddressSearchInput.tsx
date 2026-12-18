@@ -1066,7 +1066,7 @@ function AddressSearchInputInner({
           ref={inputRef}
           className="flex-1 text-base text-neutral-900 dark:text-neutral-100 ml-2 py-1"
           placeholder={placeholder ?? t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
-          placeholderTextColor={isDark ? darkColors.text.tertiary : colors.neutral[400]}
+          placeholderTextColor={isDark ? darkColors.text.tertiary : colors.text.tertiary}
           value={query}
           onChangeText={handleTextChange}
           onFocus={handleFocus}

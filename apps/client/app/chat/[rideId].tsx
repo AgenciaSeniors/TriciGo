@@ -28,6 +28,7 @@ import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
 import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
+import { useThemeStore } from '@/stores/theme.store';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
@@ -36,6 +37,7 @@ import { ownMessageStatus } from '@/lib/chatMessageStatus';
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t } = useTranslation('rider');
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const user = useAuthStore((s) => s.user);
   const messages = useChatStore((s) => s.messages);
   // Realtime presence: does the driver have THIS chat open right now?
@@ -416,7 +418,7 @@ export default function ChatScreen() {
               placeholder={t('chat.placeholder')}
               accessibilityLabel={t('chat.placeholder')}
               className="flex-1 bg-neutral-100 dark:bg-neutral-800 rounded-full px-4 py-2 text-base text-neutral-900 dark:text-neutral-100"
-              placeholderTextColor={colors.neutral[400]}
+              placeholderTextColor={isDark ? colors.neutral[400] : colors.text.tertiary}
               multiline
               maxLength={500}
             />

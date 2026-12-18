@@ -175,7 +175,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
               accessibilityRole="button"
               accessibilityLabel={t('onboarding.skip')}
             >
-              <Text style={[styles.skipText, { color: isDark ? darkColors.text.tertiary : '#9ca3af' }]}>{t('onboarding.skip', { defaultValue: 'Omitir' })}</Text>
+              <Text style={[styles.skipText, { color: isDark ? darkColors.text.tertiary : colors.text.tertiary }]}>{t('onboarding.skip', { defaultValue: 'Omitir' })}</Text>
             </Pressable>
           )}
 
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
   },
   skipText: {
     fontSize: 14,
-    color: '#9ca3af',
+    color: colors.text.tertiary,
     fontWeight: '500',
   },
   content: {

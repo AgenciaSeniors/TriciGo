@@ -92,7 +92,7 @@ export function RouteInfoCard({
   };
 
   const dotPickup = midnightEmber.accent[500];
-  const dotDropoff = midnightEmber.map.text.tertiary;
+  const dotDropoff = midnightEmber.map.line.muted;
   const colorWaypoint = (wp: RouteWaypoint) =>
     wp.departed_at
       ? midnightEmber.state.success

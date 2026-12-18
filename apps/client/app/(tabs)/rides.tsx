@@ -24,7 +24,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { HistoryFilters } from '@tricigo/ui/HistoryFilters';
 import type { HistoryFilterState } from '@tricigo/ui/HistoryFilters';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, darkColors, subtleText } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
 // Bugfix: the new expo-file-system SDK moved legacy helpers like
@@ -125,7 +125,7 @@ function WebRidesScreen() {
         elevated: '#18203A',
         text: '#F4F0EA',
         textMuted: '#B7C4CF',
-        textSubtle: '#6B7F8F',
+        textSubtle: subtleText.dark,
         border: 'rgba(244,240,234,0.10)',
       }
     : {
@@ -134,7 +134,7 @@ function WebRidesScreen() {
         elevated: '#f5f5f5',
         text: '#1a1a1a',
         textMuted: '#666',
-        textSubtle: '#999',
+        textSubtle: subtleText.light,
         border: '#f0f0f0',
       };
 

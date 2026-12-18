@@ -307,3 +307,27 @@ screen in sunlight.
 - Pending: the individual greys in section 5 are outside this pass. The amber dollar label
   belongs to Wallet, the outgoing bubble belongs to Chat, and Send Code belongs to TG-115.
   Visual rendering and screen-reader behaviour still need a phone.
+
+
+## 8. December 18 follow-up: loose greys and the amber dollar
+
+- New theme tokens: `subtleText` (`light` `#666666`, `dark` `#8A9AAA`) for small secondary text on
+  screens that hard-code their own surfaces, and `accent.warmText` (`#8A5200` light, `#FFB547` dark)
+  for warm-coloured text. `accent.warm` stays for fills, dots and borders.
+- The wallet heroes (rider and driver) and the home `BalanceHeroCard` draw the USD line in
+  `accent.warmText`: 4.97:1 or more in light with the full orange glow (was 1.37–1.76:1).
+- The Expo-web panels (`(tabs)/index.tsx` web branches, `(tabs)/rides.tsx`, `WebActiveRideView`,
+  `WebAddressInput`) take `textSubtle`/`textFaint` from `subtleText` in both themes and `textMuted`
+  light from `colors.text.secondary`. Placeholders of the rider chat, rating, dispute, lost item,
+  address search, delivery and promo fields and the onboarding Skip link use `#666666` in light.
+- Driver: `midnightEmberMap.text.tertiary` `#6B7F8F` → `#8A9AAA` (5.57:1 or more on every map
+  surface); the drop-off dot and past trip steps keep `#6B7F8F` through the new `line.muted`. The tab
+  bar's inactive labels use `neutral-400` on the fixed `#141418` bar (7.28:1, was 3.87:1).
+- Guard: `apps/client/src/__tests__/lowContrastGreysGuard.test.ts` fails on `#A3A3A3`, `#9CA3AF`,
+  `#999`, `#888`, `#94A3B8`, `#6B7F8F` or `#737373` as a text colour, or `neutral-300/400` as the light
+  colour of a placeholder, in `apps/client`, `apps/driver` and `packages/ui`, with an allowlist of dark
+  branches, fixed dark surfaces and icons.
+- Still open: icons below 3:1 (`neutral-400` chevrons and similar in the rider app), `cubanDark.ink.subtle`
+  (dark only, TG-101), the warm "SUGERENCIA" label in the driver home sheet and the trips count on
+  Earnings (same `accent.warm`-as-text problem, files busy with open PRs), and the driver's own orange
+  chat bubble (Eduardo's decision).

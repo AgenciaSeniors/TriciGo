@@ -10,6 +10,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { logger, triggerHaptic } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
+import { useThemeStore } from '@/stores/theme.store';
 
 const PENDING_REVIEW_KEY = '@tricigo/pending_review_ride_id';
 
@@ -29,6 +30,7 @@ interface RateDriverCardProps {
  */
 export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, onRated }: RateDriverCardProps) {
   const { t } = useTranslation('rider');
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const [rating, setRating] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -90,7 +92,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
           value={comment}
           onChangeText={setComment}
           placeholder={t('ride.rate_placeholder')}
-          placeholderTextColor={colors.neutral[400]}
+          placeholderTextColor={isDark ? colors.neutral[400] : colors.text.tertiary}
           maxLength={1000}
           multiline
           className="border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2 mb-3 text-neutral-900 dark:text-white"

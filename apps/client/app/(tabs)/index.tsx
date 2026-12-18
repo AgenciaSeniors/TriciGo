@@ -59,7 +59,7 @@ import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { Skeleton, SkeletonCard } from '@tricigo/ui/Skeleton';
 import { FareBreakdownCard } from '@tricigo/ui/FareBreakdownCard';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
-import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark, subtleText } from '@tricigo/theme';
 import {
   DisplayHeading,
   BalanceHeroCard,
@@ -262,12 +262,12 @@ function WebSearchingState({
   const c = isDark
     ? {
         bg: '#0A0E1A', panel: '#11172A', surface: '#18203A', surfaceAlt: '#18203A',
-        mapBg: '#0A0E1A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: '#6B7F8F',
+        mapBg: '#0A0E1A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: subtleText.dark,
         border: 'rgba(244,240,234,0.12)', borderFaint: 'rgba(244,240,234,0.08)',
       }
     : {
         bg: '#f5f5f5', panel: '#fff', surface: '#fafafa', surfaceAlt: '#f3f4f6',
-        mapBg: '#f0f0f0', text: '#1a1a1a', textMuted: '#6b7280', textFaint: '#9ca3af',
+        mapBg: '#f0f0f0', text: '#1a1a1a', textMuted: colors.text.secondary, textFaint: subtleText.light,
         border: '#e5e5e5', borderFaint: '#f0f0f0',
       };
 
@@ -696,13 +696,13 @@ function WebHomeScreen() {
   const c = isDark
     ? {
         bg: '#0A0E1A', panel: '#11172A', surface: '#18203A', surfaceAlt: '#18203A',
-        inputBg: '#11172A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: '#6B7F8F',
+        inputBg: '#11172A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: subtleText.dark,
         border: 'rgba(244,240,234,0.12)', borderFaint: 'rgba(244,240,234,0.08)',
         cardSel: 'rgba(255,77,0,0.16)', disabled: '#2A3350',
       }
     : {
         bg: '#f5f5f5', panel: '#fff', surface: '#f9fafb', surfaceAlt: '#f3f4f6',
-        inputBg: '#fff', text: '#1a1a1a', textMuted: '#6b7280', textFaint: '#9ca3af',
+        inputBg: '#fff', text: '#1a1a1a', textMuted: colors.text.secondary, textFaint: subtleText.light,
         border: '#e5e5e5', borderFaint: '#f0f0f0',
         cardSel: '#FFF5F0', disabled: '#d1d5db',
       };
@@ -1713,7 +1713,7 @@ function WebHomeScreen() {
               <p style={{ fontSize: 13, fontWeight: 600, color: c.textMuted, marginBottom: 8 }}>
                 {t('home.web_choose_service', { defaultValue: 'Elige tu servicio' })}
               </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, opacity: hasBothLocations ? 1 : 0.5, pointerEvents: hasBothLocations ? 'auto' : 'none' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, pointerEvents: hasBothLocations ? 'auto' : 'none' }}>
                 {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
@@ -1728,7 +1728,6 @@ function WebHomeScreen() {
                       onClick={() => { if (!motoLocked) setServiceType(svc.slug); }}
                       aria-disabled={motoLocked}
                       style={{
-                        opacity: motoLocked ? 0.55 : 1,
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         padding: '12px 14px', borderRadius: 12,
                         border: isSelected ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
@@ -1737,7 +1736,8 @@ function WebHomeScreen() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <Image source={svc.img} style={{ width: 40, height: 40 }} resizeMode="contain" />
+                        {/* TG-100: only the picture is dimmed when the card cannot be chosen; the text keeps 4.5:1. */}
+                        <Image source={svc.img} style={{ width: 40, height: 40, opacity: !hasBothLocations || motoLocked ? 0.5 : 1 }} resizeMode="contain" />
                         <div>
                           <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>
                             {t(svc.nameKey, { defaultValue: svc.defaultName })}
@@ -1935,7 +1935,6 @@ function WebHomeScreen() {
               padding: 16, borderRadius: 12, marginBottom: 16,
               border: selectedEstimate ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
               background: selectedEstimate ? c.cardSel : c.panel,
-              opacity: selectedEstimate ? 1 : 0.6,
             }}>
               {!selectedEstimate && (
                 <p style={{ textAlign: 'center', fontSize: 13, color: c.textFaint, margin: 0, padding: '8px 0' }}>
@@ -2235,7 +2234,7 @@ function WebHomeScreen() {
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 {centerAddressLoading ? (
-                  <span style={{ fontSize: 13, color: '#9ca3af' }}>
+                  <span style={{ fontSize: 13, color: subtleText.light }}>
                     {t('home.web_finding_address', { defaultValue: 'Buscando dirección...' })}
                   </span>
                 ) : (
@@ -2243,7 +2242,7 @@ function WebHomeScreen() {
                     {shownAddress(centerAddress)}
                   </span>
                 )}
-                <span style={{ fontSize: 11, color: '#9ca3af', marginTop: 2, display: 'block' }}>
+                <span style={{ fontSize: 11, color: subtleText.light, marginTop: 2, display: 'block' }}>
                   {selectionStep === 'pickup'
                     ? t('ride.enter_pickup', { defaultValue: 'Punto de recogida' })
                     : t('home.web_dropoff_point', { defaultValue: 'Punto de destino' })}
@@ -4580,7 +4579,7 @@ function SelectingView({ openPicker }: {
               <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_COLORS.pickup, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : subtleText.light }}>
                     {shownAddress(draft.pickup?.address) || (pickupMissing
                       ? choosePickupText
                       : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
@@ -4620,7 +4619,7 @@ function SelectingView({ openPicker }: {
               <Pressable onPress={() => setSearchingField('dropoff')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand.orange, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? colors.neutral[900] : colors.neutral[400] }}>
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? colors.neutral[900] : subtleText.light }}>
                     {shownAddress(draft.dropoff?.address) || t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
                   </Text>
                   {adjusting === 'dropoff' && (
@@ -4991,7 +4990,7 @@ function SelectingView({ openPicker }: {
                 {/* Recipient. TG-106: one row each; at half width the phone did not fit. */}
                 <View style={{ marginBottom: 8 }}>
                   <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_name', { defaultValue: 'Destinatario' })}</Text>
-                  <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} maxLength={DELIVERY_MAX_RECIPIENT_NAME} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
+                  <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} maxLength={DELIVERY_MAX_RECIPIENT_NAME} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
                 </View>
                 <View style={{ marginBottom: 8 }}>
                   <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}</Text>
@@ -5006,7 +5005,7 @@ function SelectingView({ openPicker }: {
                       onChangeText={(v) => setDeliveryField('recipientPhone', v)}
                       placeholder="5XXXXXXX"
                       accessibilityLabel={t('delivery.recipient_phone_a11y', { defaultValue: 'Teléfono del destinatario' })}
-                      placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]}
+                      placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light}
                       keyboardType="phone-pad"
                       style={{ flex: 1, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }}
                     />
@@ -5062,7 +5061,7 @@ function SelectingView({ openPicker }: {
                   </View>
                 </ScrollView>
                 {/* Description + Weight */}
-                <TextInput value={draft.delivery.packageDescription} onChangeText={(v) => setDeliveryField('packageDescription', v)} maxLength={DELIVERY_MAX_DESCRIPTION} placeholder={t('delivery.description_placeholder', { defaultValue: 'Descripción del paquete' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.packageDescription} onChangeText={(v) => setDeliveryField('packageDescription', v)} maxLength={DELIVERY_MAX_DESCRIPTION} placeholder={t('delivery.description_placeholder', { defaultValue: 'Descripción del paquete' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {deliveryFieldInvalid('description') && (
                   <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
                     {t('delivery.description_too_long', { max: DELIVERY_MAX_DESCRIPTION, defaultValue: 'La descripción puede tener hasta {{max}} caracteres.' })}
@@ -5073,7 +5072,7 @@ function SelectingView({ openPicker }: {
                      string — server-side parses to number via fare
                      estimate. Stripping non-digits keeps the input
                      numeric-looking without breaking the store type. */}
-                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {deliveryFieldInvalid('weight') && (
                   <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
                     {t('delivery.weight_invalid', { defaultValue: 'El peso tiene que ser un número entre 0,1 y 1000 kg.' })}
@@ -5094,7 +5093,7 @@ function SelectingView({ openPicker }: {
                       onChangeText={(v) => setDeliveryField(field, v.replace(',', '.').replace(/[^0-9.]/g, ''))}
                       placeholder={label}
                       accessibilityLabel={`${label} (cm)`}
-                      placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]}
+                      placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light}
                       keyboardType="numeric"
                       style={{ flex: 1, backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }}
                     />
@@ -5106,7 +5105,7 @@ function SelectingView({ openPicker }: {
                   </Text>
                 )}
                 {/* Special instructions */}
-                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {/* Client accompanies toggle */}
                 <Pressable onPress={() => setDeliveryField('clientAccompanies', !draft.delivery.clientAccompanies)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
                   <Ionicons name={draft.delivery.clientAccompanies ? 'checkbox' : 'square-outline'} size={20} color={draft.delivery.clientAccompanies ? colors.brand.orange : colors.neutral[400]} />
@@ -5144,7 +5143,7 @@ function SelectingView({ openPicker }: {
                   <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
                     {totalDiscountCup > 0 && (
-                      <Text style={{ fontSize: 13, color: colors.neutral[400], textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
+                      <Text style={{ fontSize: 13, color: mode === 'dark' ? colors.neutral[400] : subtleText.light, textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
                     )}
                     <Text style={{ fontSize: 18, fontWeight: '800', color: colors.brand.orange }}>{formatFare(netCup, netTrc)}</Text>
                   </View>
@@ -5284,7 +5283,7 @@ function SelectingView({ openPicker }: {
                       value={promoCode}
                       onChangeText={setPromoCode}
                       placeholder={t('ride.enter_code', { defaultValue: 'Ingresa un código' })}
-                      placeholderTextColor={colors.neutral[400]}
+                      placeholderTextColor={subtleText.light}
                       style={{ fontSize: 14, color: colors.neutral[700], paddingVertical: 12 }}
                       autoCapitalize="characters"
                     />

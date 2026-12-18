@@ -99,7 +99,7 @@ export function BalanceHeroCard({
           <RNText style={[styles.unit, { color: tokens.ink.secondary }]}>TriciCoin</RNText>
         </View>
         {balanceTc !== null && balanceUsd !== null && (
-          <RNText style={[styles.usd, { color: tokens.accent.warm }]} numberOfLines={1}>
+          <RNText style={[styles.usd, { color: tokens.accent.warmText }]} numberOfLines={1}>
             {formatUsd(balanceUsd)} USD
           </RNText>
         )}

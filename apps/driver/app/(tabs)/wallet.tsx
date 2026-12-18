@@ -622,7 +622,7 @@ function WalletView({ userId }: { userId?: string }) {
                       style={{
                         fontSize: 15,
                         fontWeight: '600',
-                        color: palette.accent.warm,
+                        color: palette.accent.warmText,
                         ...TABULAR,
                       }}
                     >

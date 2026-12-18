@@ -24,6 +24,22 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { overGradients, textElement } from './renderedContrast';
+
+// TG-100 round 2 (R3): the theme the screen reads, and each gradient writing
+// the colours it received, so the hero test measures what really renders.
+const theme = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useColorScheme: () => theme.scheme,
+}));
+vi.mock('expo-linear-gradient', async () => {
+  const { createElement: h } = await import('react');
+  return {
+    LinearGradient: ({ colors, children }: { colors: string[]; children?: import('react').ReactNode }) =>
+      h('div', { 'data-gradient': JSON.stringify(colors) }, children),
+  };
+});
 
 const DRIVER = 'd0000000-0000-4000-8000-000000000001';
 const ACCOUNT = 'ac000000-0000-4000-8000-000000000001';
@@ -199,5 +215,22 @@ describe('driver Credit tab: the dollar line under the balance', () => {
     await waitFor(() => expect(screenText()).toContain('+5,000'));
     expect(screenText()).toContain('Bono');
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/rpc/get_my_wallet_transactions'))).toBe(true);
+  });
+});
+
+// TG-100 round 2 (R3): the dollar line on the hero, measured on what renders:
+// its painted colour over every stop of the card's gradient, alone and under
+// the orange glow at its strongest.
+describe.each(['light', 'dark'] as const)('driver Credit tab: the hero dollar line, %s theme', (mode) => {
+  afterEach(() => { theme.scheme = 'light'; });
+
+  it('reads at 4.5:1 or more on the card and under its glow', async () => {
+    theme.scheme = mode;
+    wallet({ anchorUsdCents: '148.0000', unbackedCup: 3925 });
+    await renderScreen(WalletScreen);
+    const line = await waitFor(() => textElement('≈ 5.48 USD · 1.48 USD con valor protegido'));
+    const { ratio, detail, gradients } = overGradients(line);
+    expect(gradients.length, JSON.stringify(gradients)).toBe(2);
+    expect(ratio, `${mode}: ${detail}`).toBeGreaterThanOrEqual(4.5);
   });
 });

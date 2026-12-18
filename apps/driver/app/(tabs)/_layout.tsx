@@ -26,7 +26,8 @@ export default function TabLayout() {
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.brand.orange,
-          tabBarInactiveTintColor: colors.neutral[500],
+          // #A3A3A3 on the fixed #141418 bar: 7.3:1 (neutral-500 was 3.9:1). TG-100.
+          tabBarInactiveTintColor: colors.neutral[400],
           tabBarStyle: inActiveTrip
             ? { display: 'none' }
             : {

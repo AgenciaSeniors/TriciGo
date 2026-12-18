@@ -28,7 +28,7 @@ import {
 import type { SearchBoxResult, CubanParsed } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, subtleText } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -210,8 +210,8 @@ export function WebAddressInput({
         pressed: '#1E2740',
         sectionBg: '#0E1322',
         text: '#F4F0EA',
-        textSubtle: '#6B7F8F',
-        textFaint: '#4A5A6B',
+        textSubtle: subtleText.dark,
+        textFaint: subtleText.dark,
         border: 'rgba(244,240,234,0.10)',
         divider: 'rgba(244,240,234,0.06)',
       }
@@ -221,8 +221,8 @@ export function WebAddressInput({
         pressed: '#f5f5f5',
         sectionBg: '#fafafa',
         text: '#1a1a1a',
-        textSubtle: '#9ca3af',
-        textFaint: '#d1d5db',
+        textSubtle: subtleText.light,
+        textFaint: subtleText.light,
         border: '#e5e5e5',
         divider: '#f0f0f0',
       };
