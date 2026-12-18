@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -16,6 +16,7 @@ export default function HelpPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const answerId = useId();
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
   // FAQ items live inside the component so each question/answer resolves
@@ -141,6 +142,9 @@ export default function HelpPage() {
           {shownItems.map((item, index) => (
             <div key={item.question} style={{ borderBottom: index < shownItems.length - 1 ? '1px solid var(--border-light)' : 'none' }}>
               <button
+                type="button"
+                aria-expanded={openIndex === index}
+                aria-controls={`${answerId}-${index}`}
                 onClick={() => setOpenIndex(openIndex === index ? null : index)}
                 style={{
                   display: 'flex',
@@ -158,6 +162,7 @@ export default function HelpPage() {
                   {item.question}
                 </span>
                 <svg
+                  aria-hidden="true"
                   width="18"
                   height="18"
                   viewBox="0 0 24 24"
@@ -175,11 +180,13 @@ export default function HelpPage() {
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </button>
-              {openIndex === index && (
-                <div style={{ padding: '0 1.25rem 1rem', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                  {item.answer}
-                </div>
-              )}
+              <div
+                id={`${answerId}-${index}`}
+                hidden={openIndex !== index}
+                style={{ padding: '0 1.25rem 1rem', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}
+              >
+                {openIndex === index && item.answer}
+              </div>
             </div>
           ))}
         </div>
@@ -189,7 +196,7 @@ export default function HelpPage() {
       <div style={{
         background: 'var(--bg-page)',
         borderRadius: '1rem',
-        padding: '1.5rem',
+        padding: '1.5rem min(1.5rem, 5vw)',
         textAlign: 'center',
       }}>
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -206,7 +213,9 @@ export default function HelpPage() {
           href="mailto:soporte@tricigo.com"
           style={{
             display: 'inline-block',
-            padding: '0.75rem 1.5rem',
+            maxWidth: '100%',
+            overflowWrap: 'anywhere',
+            padding: '0.75rem min(1.5rem, 5vw)',
             background: 'var(--primary)',
             color: 'var(--on-primary)',
             borderRadius: '0.75rem',
@@ -215,7 +224,7 @@ export default function HelpPage() {
             fontWeight: 600,
           }}
         >
-          soporte@tricigo.com
+          soporte@<wbr />tricigo.com
         </a>
       </div>
     </main>

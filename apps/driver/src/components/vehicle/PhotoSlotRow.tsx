@@ -22,9 +22,21 @@ export function PhotoSlotRow({
   onPress: () => void;
 }) {
   const { t } = useTranslation('driver');
+  // Failed and pending uploads keep the local thumbnail so the driver can retry.
+  const confirmed = slot.uploaded && !slot.uploading && !slot.error;
+  const indicator = slot.error
+    ? 'alert-circle'
+    : slot.uploading
+      ? 'cloud-upload-outline'
+      : confirmed
+        ? 'checkmark-circle'
+        : slot.uri ? 'create-outline' : 'add-circle-outline';
+  const color = slot.error
+    ? midnightEmber.state.danger
+    : confirmed ? midnightEmber.state.success : midnightEmber.screen.text.tertiary;
   const status = slot.uploading
-    ? '...'
-    : slot.uploaded
+    ? t('trip.uploading')
+    : confirmed
       ? t('profile.photo_uploaded', { defaultValue: 'Foto subida' })
       : slot.uri
         ? t('profile.change_photo_label', { defaultValue: 'Cambiar' })
@@ -37,6 +49,8 @@ export function PhotoSlotRow({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityValue={{ text: slot.error || status }}
+      accessibilityState={{ busy: slot.uploading }}
       className="flex-row items-center p-3 rounded-xl mb-3"
       style={{ backgroundColor: midnightEmber.screen.bg.sunken }}
     >
@@ -57,11 +71,7 @@ export function PhotoSlotRow({
           <Text variant="caption" style={{ color: midnightEmber.state.danger }}>{slot.error}</Text>
         ) : null}
       </View>
-      <Ionicons
-        name={slot.uri ? 'checkmark-circle' : 'add-circle-outline'}
-        size={24}
-        color={slot.uri ? midnightEmber.state.success : midnightEmber.screen.text.tertiary}
-      />
+      <Ionicons name={indicator} size={24} color={color} />
     </Pressable>
   );
 }
