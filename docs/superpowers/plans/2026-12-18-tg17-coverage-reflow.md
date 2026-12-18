@@ -22,3 +22,10 @@ Leave all URLs, metadata, copy, colors, other routes and services unchanged.
    link visibility and contrast, record before/after captures and run web
    tests, type checking, lint, build and the PR gate. Distinguish isolated
    layout checks from any navigation that requires a deployed environment.
+
+## Results
+
+Both rendering checks failed on e98aee66 and passed after the layout
+change. [Captures and measurements](../../qa/tg17/province-index/README.md)
+show the 36 offline cases and the separate full-page check. The 16
+destinations and counts remain unchanged. No user copy changed.
