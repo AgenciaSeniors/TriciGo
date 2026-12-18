@@ -11,16 +11,18 @@ import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
+const PAGE_TITLE = 'Taxi del aeropuerto de La Habana: rutas y distancias';
+
 // Hourly, like the list of published posts it reads (lib/blog-server.ts).
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
+  title: PAGE_TITLE,
   description:
     'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este en taxi. Consulta el estimado en CUP antes de confirmar.',
   alternates: { canonical: `${SITE}${AIRPORT.hubPath}` },
   ...pageShareMetadata({
-    title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
+    title: PAGE_TITLE,
     description:
       'Del Aeropuerto José Martí al Vedado, Habana Vieja, Miramar o Playas del Este. Consulta el estimado en CUP antes de confirmar.',
     url: `${SITE}${AIRPORT.hubPath}`,
@@ -95,7 +97,18 @@ export default async function AirportHubPage() {
         ))}
       </div>
 
-      <div style={{ marginTop: '2.5rem' }}>
+      <section aria-labelledby="airport-pickup" style={{ marginTop: '2rem' }}>
+        <h2 id="airport-pickup" style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem' }}>
+          Cómo encontrarte con el conductor
+        </h2>
+        <ol style={{ paddingLeft: '1.5rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+          <li>Comprueba en qué terminal estás antes de pedir el viaje.</li>
+          <li>Marca el punto de recogida en el mapa. Si un conductor acepta, indícale por el chat en qué salida estás.</li>
+          <li>Antes de subir, verifica que la matrícula coincida con la que aparece en la app.</li>
+        </ol>
+      </section>
+
+      <div style={{ marginTop: '1.5rem' }}>
         <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1rem' }}>
           {AIRPORT.bookingNote}
         </p>

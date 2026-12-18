@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import AirportHubPage from '../app/transporte/aeropuerto-la-habana/page';
+import AirportHubPage, { metadata as hubMetadata } from '../app/transporte/aeropuerto-la-habana/page';
 import AirportRoutePage from '../app/transporte/aeropuerto-la-habana/[destino]/page';
 import { AIRPORT, AIRPORT_ROUTES } from '../lib/airport-routes';
 
@@ -88,4 +88,23 @@ it('explains availability and waiting before the airport booking link', async ()
 it.each(AIRPORT_ROUTES)('does not promise a fixed total or pickup for $slug', async ({ slug, metaDescription }) => {
   expect(metaDescription).toContain('estimado en CUP');
   checkEstimate(renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: slug }) })));
+});
+
+it('describes the published airport routes consistently in search and sharing', () => {
+  expect(hubMetadata.title).not.toMatch(/precios|tarifas/i);
+  expect(hubMetadata.title).toMatch(/rutas y distancias/i);
+  expect(hubMetadata.openGraph?.title).toBe(hubMetadata.title);
+  expect(hubMetadata.twitter?.title).toBe(hubMetadata.title);
+  expect(hubMetadata.alternates?.canonical).toBe('https://tricigo.com' + AIRPORT.hubPath);
+});
+
+it('gives concrete pickup steps before booking even without published guides', async () => {
+  const page = renderPage(await AirportHubPage());
+  const section = page.querySelector('section[aria-labelledby="airport-pickup"]');
+  expect(section?.querySelector('h2')?.id).toBe('airport-pickup');
+  const steps = Array.from(section!.querySelectorAll('ol li'), item => item.textContent);
+  expect(steps).toEqual([expect.stringMatching(/terminal/i), expect.stringMatching(/punto de recogida/i),
+    expect.stringMatching(/matrícula/i)]);
+  expect(section!.compareDocumentPosition(page.querySelector('a[href="/book"]')!))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });

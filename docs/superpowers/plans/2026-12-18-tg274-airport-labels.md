@@ -89,3 +89,19 @@ First exercise metadata, structured heading order and the pre-booking
 instructions against the previous head. Check search, links, layout with
 enlarged text, public copy, types and i18n. Preserve the canonical URL.
 This does not implement the route price table or the public quote flow.
+
+### TG-291 verification
+
+On the previous page the title and pickup instructions tests both failed.
+All 130 tests in ten web suites now pass. Focused lint, web types and
+locale parity passed. In offline Chromium, without published guides, the
+three steps appeared above the booking action with all four route links
+and no horizontal overflow in 18/18 views (320, 360 and 1366 px,
+16, 24 and 32 px text, light and dark). The baseline had no steps.
+
+| View | Before | After |
+| --- | --- | --- |
+| 360 px light | [Before](../../qa/tg129/airport/291-360-light-before.png) | [After](../../qa/tg129/airport/291-360-light-after.png) |
+| 360 px dark | [Before](../../qa/tg129/airport/291-360-dark-before.png) | [After](../../qa/tg129/airport/291-360-dark-after.png) |
+| 1366 px light | [Before](../../qa/tg129/airport/291-1366-light-before.png) | [After](../../qa/tg129/airport/291-1366-light-after.png) |
+| 1366 px dark | [Before](../../qa/tg129/airport/291-1366-dark-before.png) | [After](../../qa/tg129/airport/291-1366-dark-after.png) |
