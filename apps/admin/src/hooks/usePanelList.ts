@@ -62,7 +62,8 @@ export function usePanelList<Filters, Row>(
     filters: initial, page: 0, pageSize, sort: initialSort, revision: 0, recover: false,
   });
   const query = useMemo(() => ({ ...state, now: Date.now(), role, enabled }), [state, role, enabled]);
-  const [result, setResult] = useState<PanelPageResult<Row> & { query: typeof query; error?: string }>();
+  // `failed` survives dismissing the alert: only the next successful read clears it (TG-216).
+  const [result, setResult] = useState<PanelPageResult<Row> & { query: typeof query; error?: string; failed?: boolean }>();
   const current = result?.query === query ? result : undefined;
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function usePanelList<Filters, Row>(
         page = await getPage(query);
         publish();
       } catch (error) {
-        if (!signal.aborted) setResult({ query, rows: [], total: null, hasMore: false, error: getErrorMessage(error) });
+        if (!signal.aborted) setResult({ query, rows: [], total: null, hasMore: false, error: getErrorMessage(error), failed: true });
       }
     }
 
@@ -132,6 +133,8 @@ export function usePanelList<Filters, Row>(
   return {
     filters: state.filters, filter, sort: state.sort ?? null, setSort, refresh, dismissError, revision: state.revision,
     now: query.now, rows: current?.rows ?? [], error: current?.error ?? null, loading: enabled && !current,
+    /** The last row read failed: rows are unknown, not empty. */
+    failed: current?.failed ?? false,
     total: current?.total ?? null,
     limitedSearch: current?.limitedSearch ?? false,
     pagination: {

@@ -389,6 +389,7 @@
     "suspension_reason": "Suspension reason",
     "all": "All",
     "under_review": "Under review",
+    "load_error": "Could not load drivers.",
     "no_drivers": "No drivers registered yet",
     "driver_detail": "Driver detail",
     "personal_info": "Personal info",

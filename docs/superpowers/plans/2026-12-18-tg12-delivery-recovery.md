@@ -154,3 +154,32 @@ dispatch and money. No verdict recorded. This PR makes no runtime change.
 
 The reviewer commands passed locally on December 18. The plan review
 could not start because the independent runner was unavailable.
+
+### Implementation review (December 18, branch `claude/tg172-185-driver-trip`)
+
+Read against master after TG-113. The premises still hold: `DriverTripView`
+read the details once per ride, treated a pending or failed read as absent
+proof and offered no retry. Adapted as follows.
+
+- **Null row keeps today's behaviour.** The plan asked to treat a null row
+  as unavailable. The contract was not confirmed with a reviewer, and the
+  brief says to keep the working flow on doubt, so a successful read with
+  no row starts the normal proof flow, as before. The server still checks
+  each proof (`record_delivery_photo`, `validate_delivery_otp`). Revisit if
+  the reviewer confirms that a null row should block.
+- **State.** One `detailsRead` value `{ rideId, status, details }` with
+  `pending | failed | ready`. A value for another ride counts as pending on
+  the first render. The read effect drops late answers on retry, ride
+  change, leaving cargo mode and unmount. The upload flags are stored as the
+  ride ID they belong to.
+- **UI.** While the proof is unknown, the proof slot shows a loading line
+  (`trip.delivery_proof_loading`) or, after a failure, an explanation
+  (`trip.delivery_proof_failed`) and the existing `common.retry` action.
+  The primary step action is hidden independently of the photo sheet.
+  Cancel, contact, stops and navigation stay. A photo this screen just
+  uploaded still counts for its ride without the read.
+- **Tests.** `deliveryRecovery.screen.test.tsx` adds four pending cases,
+  two failed-then-retry cases (exactly one extra read, no upload, OTP or
+  transition) and a late answer for the previous ride. On the base all
+  seven failed. Two negative controls in a disposable copy (pending treated
+  as known, and no ride scoping of the result) turned 7 and 1 cases red.
