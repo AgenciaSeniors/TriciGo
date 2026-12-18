@@ -29,33 +29,59 @@ evidence. A real phone on an unreliable connection is still needed.
 ## Proposed change after review
 
 1. Reuse the TG-13 screen controls after #1562 lands. Promote its two failing
-   cases to normal tests. Also exercise a guest ride, the transition to
-   accepted, a delayed response and a vehicle change with the same driver.
+   cases to normal tests. Also exercise both watchers, the transition to
+   accepted, delayed responses, prolonged secondary failures with successful
+   status polls, and same-driver vehicle changes, including explicit null.
+   Add store tests for complementary partial successes and a same-driver
+   vehicle ID changing to explicit null, asserting the old plate is cleared.
 2. At the API boundary, retain transient failures for the three critical reads.
    Use an optional, client-only field on the detail result in
    [RideWithDriver](../../../packages/types/src/ride.ts#L607) to identify
    unresolved reads (assigned driver, public profile or vehicle). No database
    column, persisted state, raw error text, contact data or analytics payload.
    Keep the base ride visible while retrying. Clear a flag on success.
+   Mark dependent reads skipped after a transient upstream failure unresolved
+   too, so their default nulls cannot erase previously loaded display fields.
    A successful user fallback supersedes a failed direct read. A historical
    name from the past-driver fallback alone cannot satisfy a failed active
    driver lookup that also prevented the vehicle read.
-3. Accept transport failures, timeouts, HTTP 429 and 5xx as retryable.
-   Respect an available Retry-After value. Empty success, no assignment,
+3. Accept transport failures (including status 0 with an empty error code),
+   timeouts, HTTP 429 and 5xx as retryable. Use the local backoff below;
+   PostgREST results expose no response headers, so do not use Retry-After
+   or add shared fetch header capture. Empty success, no assignment,
    legitimate null fields, authorization denials and unsupported RPCs are
    final for this snapshot. Leave contact and waypoint failure behavior
    unchanged. No wider data access or new contact fallback.
-4. Share one eligibility rule across both watchers. Use the existing poll
-   and foreground checks, with a single in-flight request per assignment.
-   A proposed budget is three extra reads on eligible ticks after 3, 6 and
-   12 seconds of delay, then stop until foreground, restored connectivity
-   or a new assignment. Do not reset the budget for unrelated timestamp
-   updates. Do not add a second timer or delay the status poll.
+4. Share eligibility across both watchers, distinguishing absent cards from
+   partial cards. If the detail read throws and no matching card exists,
+   preserve today's retry on every watcher tick, indefinitely while active
+   and assigned. For a matching card with unresolved reads, retry on existing
+   eligible ticks after successive delays of 3, 6, 12, then 30 seconds;
+   keep the delay capped at 30 seconds with no attempt limit. Foreground
+   allows an immediate eligible retry; a new assignment resets the backoff.
+   Unrelated timestamp updates and successful status polls do not reset it.
+   Recovery is detected by a successful detail read on the existing poll or
+   foreground check, with no separate "restored connectivity" event or NetInfo
+   dependency: neither non-React watcher subscribes to NetInfo; the React
+   useConnectivity hook is not a signal source for these watchers.
+   Keep one detail request in flight per assignment. Do not add a second
+   timer or delay the status poll.
 5. Bind outstanding requests to the session, ride, driver and vehicle,
    distinguishing a missing vehicle column from explicit null. Recheck
    identity, version, status, mounted state and selection before committing
    any answer. Keep the [store's stale response guards](../../../apps/client/src/stores/ride.store.ts#L676).
-   Prefer fresh successful fields for the same assignment. Never copy a
+   Merge in the store's setRideWithDriver, after its stale-response guards,
+   so startup, acceptance and both watchers use the same rule. Key the merge
+   on (ride id, driver_id, vehicle_id), using 'legacy-active' only when the
+   vehicle column is absent; explicit null is a distinct key. Retain prior
+   critical display fields only for groups marked unresolved and only within
+   that key. Replace successful or final groups, including legitimate nulls;
+   replace unresolved markers with those from the fresh result. Keep
+   contact and waypoint replacement behavior unchanged.
+   On an observed key change, invalidate the old card's display fields before
+   waiting for details; never merge across keys. A same-driver change from a
+   vehicle ID to explicit null clears every old vehicle field, including the
+   plate, and does not run the legacy active-vehicle lookup. Never copy a
    previous driver's plate, phone or name across a reassignment. Discard
    results after logout, selection change, cancellation or completion.
    Stop and release retry state on teardown.
@@ -68,7 +94,12 @@ evidence. A real phone on an unreliable connection is still needed.
 | Driver info fails while a history fallback returns a name | Card recovers the vehicle too |
 | No vehicle, legacy row, empty profile, denied or missing RPC | No retry loop. Legacy lookup still follows 00713 |
 | A second read is slower than a poll | One request in flight. Ride status continues to update |
-| Persistent outage, background and foreground | Retry budget holds. Foreground allows recovery |
+| Detail read throws with no matching card, for either watcher | Retry on every tick without an attempt limit; recovery needs no foreground event |
+| Secondary read fails beyond the former 21 s budget, app stays foreground, status polls succeed, then details become reachable | Both watchers keep retrying at the capped interval; name and plate recover on the next due poll without backgrounding |
+| Persistent partial failure, background and foreground | Backoff remains capped at 30 s; foreground allows an immediate retry |
+| Vehicle retry succeeds while profile fails, or the reverse, within the same key | Successful fields refresh; previously successful fields survive only the unresolved groups |
+| Same driver changes vehicle ID to explicit null | Old plate and all vehicle fields clear immediately; no legacy lookup or late response restores them |
+| Same-key successful read returns a legitimate null field | Null replaces the older non-null value |
 | Late result after switching accounts, rides, driver or vehicle | No prior card or contact crosses the change |
 | Terminal ride during retry | No new ride, dispatch, charge, duplicate acceptance feedback or lost rating |
 
@@ -95,5 +126,8 @@ device. Recheck the review areas for the implementation diff.
 
 ## Plan review
 
-Work ID tg170-partial-driver-details-plan. Independent plan review pending.
-No runtime code in this branch. Resolve review findings before implementation.
+Work ID tg170-partial-driver-details-plan. Claude's initial review was BLOCKED.
+TG170-P1-01: step 4 and prolonged-outage/no-card acceptance cases preserve
+unbounded recovery. TG170-P3-01: step 3 removes Retry-After.
+TG170-P2-01: step 5 and merge/null acceptance cases define the store merge.
+No runtime code in this branch. Re-review the revised plan before implementation.
