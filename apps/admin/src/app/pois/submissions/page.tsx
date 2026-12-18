@@ -170,7 +170,7 @@ export default function PoisSubmissionsPage() {
     {
       id: 'date',
       header: t('poi_suggestions_page.col_date'),
-      hideBelow: 'lg',
+      // TG-155: the table starts at md, so the date stays from md up (phone cards show it below md).
       cell: (s) => <span className="text-xs text-ink-muted">{formatAdminDate(s.created_at)}</span>,
     },
     {

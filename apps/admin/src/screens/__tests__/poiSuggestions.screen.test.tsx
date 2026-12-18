@@ -53,4 +53,37 @@ describe('suggested places page', () => {
     expect(h1.textContent).toBe(at('poi_suggestions_page.title'));
     expect(h1.className).toContain('font-display');
   });
+
+  it('keeps the suggestion date visible at every width (R2)', async () => {
+    backend.onPath('/rest/v1/rpc/list_poi_submissions', () => json([{
+      id: 'p1', name: 'Café Ejemplo', notes: null, rejection_reason: null, tricigo_category: 'restaurant',
+      lat: 23.13, lng: -82.36, address: 'Calle 23', submitted_by: '11111111-1111-4111-8111-111111111111',
+      submitter_role: 'customer', created_at: '2026-12-10T15:00:00Z', status: 'pending', promoted_poi_id: null,
+    }]));
+    await renderScreen(Page);
+    const dateText = await waitFor(() => {
+      const found = [...document.querySelectorAll('span, p, div')].filter((el) => el.children.length === 0 && /10 dic 2026/.test(el.textContent ?? ''));
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    for (const width of [375, 768, 820, 1023, 1024]) {
+      expect(dateText.some((el) => shownAt(el, width)), `date at ${width}px`).toBe(true);
+    }
+  });
 });
+
+const BREAKPOINTS: [string, number][] = [['sm', 640], ['md', 768], ['lg', 1024], ['xl', 1280]];
+/** Reads Tailwind's display classes up the tree: is the element shown at this viewport width? */
+function shownAt(el: Element, width: number): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const classes = (node.getAttribute('class') ?? '').split(/\s+/);
+    let hidden = classes.includes('hidden');
+    for (const [bp, min] of BREAKPOINTS) {
+      if (width < min) continue;
+      if (classes.includes(`${bp}:hidden`)) hidden = true;
+      else if (classes.some((c) => new RegExp(`^${bp}:(block|flex|grid|table|table-cell|table-row|inline|inline-flex|inline-block)$`).test(c))) hidden = false;
+    }
+    if (hidden) return false;
+  }
+  return true;
+}
