@@ -116,3 +116,74 @@ describe('TG-13 rider language picker', () => {
     await expectLocalChoice(pt);
   });
 });
+
+function emailSwitch(): HTMLInputElement {
+  const label = i18n.t('common:profile.marketing_settings_title');
+  const element = document.querySelector(`[aria-label="${label}"]`);
+  const input = element instanceof HTMLInputElement ? element : element?.querySelector('input');
+  if (!input || input.type !== 'checkbox') throw new Error(`Expected an email switch named ${label}`);
+  return input;
+}
+
+async function changeEmailConsent() {
+  await act(async () => emailSwitch().click());
+  await flush();
+}
+
+async function chooseEnglish() {
+  await press(getButton(es.row));
+  await press(option(en));
+}
+
+function profileWithConsent(optIn: boolean, pendingLanguage?: Promise<Response>) {
+  const initial = { ...rider, marketing_opt_in: optIn };
+  useAuthStore.getState().setUser(initial);
+  // The service returns the full profile, including fields changed by earlier writes.
+  let current = initial;
+  backend.onPath(users, req => {
+    if (req.method !== 'PATCH') return json({ sms_notifications_enabled: false });
+    if (pendingLanguage && (req.body as Partial<User>).preferred_language) return pendingLanguage;
+    current = Object.assign({}, current, req.body);
+    return json(current);
+  });
+}
+
+describe('rider language and email consent', () => {
+  it.each([true, false])('keeps consent set to %s when changing language afterwards', async optIn => {
+    profileWithConsent(!optIn);
+    await renderScreen(SettingsScreen);
+    await changeEmailConsent();
+    expect(emailSwitch().checked).toBe(optIn);
+    await chooseEnglish();
+
+    expect(writes()).toEqual([
+      { path: users, id: `eq.${rider.id}`, body: { marketing_opt_in: optIn, marketing_opt_in_source: 'settings' } },
+      { path: users, id: `eq.${rider.id}`, body: { preferred_language: 'en' } },
+    ]);
+    expect(emailSwitch().checked).toBe(optIn);
+    expect(useAuthStore.getState().user).toMatchObject({ marketing_opt_in: optIn, preferred_language: 'en' });
+    await expectLocalChoice(en);
+  });
+
+  it.each([true, false])('keeps a confirmed email choice of %s after an earlier language save fails', async optIn => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    profileWithConsent(!optIn, pending);
+    await renderScreen(SettingsScreen);
+    await chooseEnglish();
+    await expectLocalChoice(en);
+    await changeEmailConsent();
+    expect(emailSwitch().checked).toBe(optIn);
+    expect(useAuthStore.getState().user?.marketing_opt_in).toBe(optIn);
+
+    await act(async () => finish(json({ message: 'Unavailable' }, { status: 503 })));
+    await flush();
+    expect(writes().map(r => r.body)).toEqual([
+      { preferred_language: 'en' },
+      { marketing_opt_in: optIn, marketing_opt_in_source: 'settings' },
+    ]);
+    expect(emailSwitch().checked).toBe(optIn);
+    expect(useAuthStore.getState().user?.marketing_opt_in).toBe(optIn);
+    await expectLocalChoice(en);
+  });
+});
