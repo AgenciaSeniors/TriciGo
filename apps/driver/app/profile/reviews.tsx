@@ -75,27 +75,58 @@ export default function DriverReviewsScreen() {
   const generationRef = useRef(0);
   useEffect(() => () => { generationRef.current += 1; }, []);
 
+  // TG-217 (R2): true while a replacement read of the first page is pending.
+  // A page append started in that window would use the cursor of the list
+  // being replaced, so it waits for the reload. appendingRef keeps two
+  // onEndReached calls from reading the same page.
+  const reloadingRef = useRef(false);
+  const appendingRef = useRef(false);
+
   const refresh = useCallback(async () => {
     if (!userId) return;
     const generation = ++generationRef.current;
-    const [rows, totals] = await Promise.allSettled([
-      reviewService.getReviewsForUser(userId, 0, PAGE_SIZE),
-      reviewService.getReviewSummary(userId),
-    ]);
-    if (generation !== generationRef.current) return;
-    if (rows.status === 'fulfilled') {
-      setReviews(rows.value);
-      setHasMore(rows.value.length === PAGE_SIZE);
-      setPage(0);
-      setError(null);
-    } else {
-      setError(getErrorMessage(rows.reason));
-    }
-    // A failed current summary hides the header instead of showing an older
-    // total next to newer comments.
-    setSummary(totals.status === 'fulfilled' ? totals.value : null);
-    setLoading(false);
-    setRefreshing(false);
+    reloadingRef.current = true;
+    // An append from an older list is dropped by the generation check.
+    appendingRef.current = false;
+    // The list and the summary are applied as each answers (R1): a slow
+    // summary never holds back comments already received. Totals that belong
+    // to an older read are hidden once this read's comments are on screen.
+    let summaryApplied = false;
+    const listRead = reviewService.getReviewsForUser(userId, 0, PAGE_SIZE).then(
+      (rows) => {
+        if (generation !== generationRef.current) return;
+        reloadingRef.current = false;
+        setReviews(rows);
+        setHasMore(rows.length === PAGE_SIZE);
+        setPage(0);
+        setError(null);
+        if (!summaryApplied) setSummary(null);
+        setLoading(false);
+        setRefreshing(false);
+      },
+      (err) => {
+        if (generation !== generationRef.current) return;
+        reloadingRef.current = false;
+        setError(getErrorMessage(err));
+        setLoading(false);
+        setRefreshing(false);
+      },
+    );
+    const summaryRead = reviewService.getReviewSummary(userId).then(
+      (totals) => {
+        if (generation !== generationRef.current) return;
+        summaryApplied = true;
+        setSummary(totals);
+      },
+      () => {
+        if (generation !== generationRef.current) return;
+        summaryApplied = true;
+        // A failed current summary hides the header instead of showing an
+        // older total next to newer comments.
+        setSummary(null);
+      },
+    );
+    await Promise.all([listRead, summaryRead]);
   }, [userId]);
 
   useEffect(() => {
@@ -119,6 +150,8 @@ export default function DriverReviewsScreen() {
 
   const onEndReached = useCallback(async () => {
     if (!hasMore || loading || !userId) return;
+    if (reloadingRef.current || appendingRef.current) return;
+    appendingRef.current = true;
     const generation = generationRef.current;
     const nextPage = page + 1;
     try {
@@ -133,6 +166,8 @@ export default function DriverReviewsScreen() {
     } catch (err) {
       if (generation !== generationRef.current) return;
       setError(getErrorMessage(err));
+    } finally {
+      if (generation === generationRef.current) appendingRef.current = false;
     }
   }, [hasMore, loading, page, userId]);
 
