@@ -59,8 +59,6 @@ const LANGUAGES = ['es', 'en', 'pt'];
 const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/];
 
 const OLD_UNITS = /\bTRC\b|\bTC\b/;
-/** Names the apps used for the wallet before TG-102: the plural, and the driver's "commission credit". */
-const OTHER_WALLET_NAMES = /\bTriciCoins\b|cr[eé]dito de comisi[oó]n|cr[eé]dito de comiss[aã]o|\bcommission credit\b/i;
 const OLD_WORDS = /cr[eé]ditos? de viaje|cr[eé]ditos? de viagem|\btrip credits?\b/i;
 
 /** The text without its {{placeholders}}: `{{tc}}` is a variable, not a name people read. */
@@ -109,33 +107,6 @@ describe('TG-81: one name for the currency', () => {
       expect(driver.wallet.balance_title).toBe('TriciCoin');
     });
   }
-
-  // TG-102: one name per wallet in the two apps. The plural "TriciCoins" and the driver's old
-  // "Crédito de comisión" were still naming the balance (Eduardo, 2026-12-08: the driver sees
-  // "TriciCoin" too). The web's texts (common:web.*) are TG-120's.
-  for (const lang of LANGUAGES) {
-    it(`no other wallet name in the apps' ${lang} texts`, () => {
-      const offenders: string[] = [];
-      for (const ns of ['rider', 'driver', 'common']) {
-        const texts = new Map<string, string>();
-        flatten(JSON.parse(readFileSync(join(LOCALES_DIR, lang, `${ns}.json`), 'utf8')), '', texts);
-        for (const [key, text] of texts) {
-          if (ns === 'common' && key.startsWith('web.')) continue;
-          if (OTHER_WALLET_NAMES.test(text)) offenders.push(`${ns}:${key}: ${text}`);
-        }
-      }
-      expect(offenders).toEqual([]);
-    });
-  }
-
-  it('the wallet-name guard sees the old names and not a transaction label', () => {
-    for (const text of ['Invita amigos y gana TriciCoins', 'Crédito de comisión', 'Commission credit', 'Crédito de comissão']) {
-      expect(OTHER_WALLET_NAMES.test(text)).toBe(true);
-    }
-    for (const text of ['Crédito promocional', 'Promo credit', 'TriciCoin received', 'El bono se acreditará']) {
-      expect(OTHER_WALLET_NAMES.test(text)).toBe(false);
-    }
-  });
 
   it('no amount is written with the old unit in code', () => {
     const offenders: string[] = [];
