@@ -12,7 +12,7 @@ import { Platform } from 'react-native';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
-import { setOnlineStatus } from '@tricigo/api';
+import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useChatStore } from '@/stores/chat.store';
@@ -72,6 +72,9 @@ describe('TG-81: one name for the currency on the rider screens', () => {
         migration_rate: 500, migration_bonus_pct: 5, anchor_usd_cents: 8300,
       }]),
     );
+    // TG-102: the CUP under the dollars is at today's rate; here it is 500 too.
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'));
     expect(screenText()).toContain(

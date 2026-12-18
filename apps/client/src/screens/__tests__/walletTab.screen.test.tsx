@@ -431,7 +431,9 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
       ...ACCOUNT, balance_usd_cents: 148, migration_rate: 500, anchor_usd_cents: 148, unbacked_cup: 0,
     }]));
     await renderScreen(WalletScreen);
-    await waitFor(() => getByText('≈ 740 CUP'));
+    // TG-102: at today's rate (980), the same read as the rest of the screen, not the migration rate (500).
+    await waitFor(() => getByText('≈ 1,450 CUP'));
+    expect(screenText()).not.toContain('740 CUP');
     expect(screenText()).not.toContain('con valor protegido');
   });
 });
