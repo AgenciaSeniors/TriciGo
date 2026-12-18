@@ -5,6 +5,7 @@
     "call_requester": "Call the person who booked"
   },
   "errors": {
+    "upload_file_missing": "Choose the photo again.",
     "generic": "Something went wrong. Please try again."
   },
 
@@ -193,6 +194,8 @@
     "delivery_photo_desc": "Take a photo of the delivered package as proof",
     "delivery_photo_saved": "Delivery photo saved",
     "delivery_photo_title": "Delivery photo",
+    "delivery_proof_loading": "Checking the delivery proof already saved…",
+    "delivery_proof_failed": "We couldn't check the delivery proof already saved. Check your connection and try again.",
     "delivery_photo_upload_failed": "Couldn't upload the photo. Try again.",
     "delivery_photo_step_changed": "The trip moved to another step and this photo is no longer needed.",
     "delivery_photo_not_yours": "This trip is no longer assigned to you.",
@@ -1509,6 +1512,7 @@
     "submit": "Send for review",
     "submitted": "Your vehicle is in review. We will let you know when we approve it.",
     "upload_failed": "Could not upload: {{doc}}. Try again.",
+    "upload_file_missing": "Could not upload: {{doc}}. Choose the photo again.",
     "unavailable": "This feature is not available yet.",
     "plate_no_plate_hint": "If it has no plate, tick “My vehicle has no license plate”.",
     "change_offline_hint": "Go offline before changing the type or the plate of the vehicle you work with.",

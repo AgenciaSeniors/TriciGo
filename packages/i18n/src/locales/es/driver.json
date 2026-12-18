@@ -5,6 +5,7 @@
     "call_requester": "Llamar a quien pidió el viaje"
   },
   "errors": {
+    "upload_file_missing": "Vuelve a elegir la foto.",
     "generic": "Ocurrió un error. Inténtalo de nuevo."
   },
 
@@ -193,6 +194,8 @@
     "delivery_photo_desc": "Toma una foto del paquete entregado como comprobante",
     "delivery_photo_saved": "Foto de entrega guardada",
     "delivery_photo_title": "Foto de entrega",
+    "delivery_proof_loading": "Revisando las pruebas del envío ya guardadas…",
+    "delivery_proof_failed": "No pudimos revisar las pruebas del envío ya guardadas. Comprueba tu conexión y vuelve a intentarlo.",
     "delivery_photo_upload_failed": "Error al subir la foto. Intenta de nuevo.",
     "delivery_photo_step_changed": "El viaje cambió de paso y esta foto ya no hace falta.",
     "delivery_photo_not_yours": "Este viaje ya no está asignado a ti.",
@@ -1509,6 +1512,7 @@
     "submit": "Enviar a revisión",
     "submitted": "Tu vehículo quedó en revisión. Te avisaremos cuando lo aprobemos.",
     "upload_failed": "No se pudo subir: {{doc}}. Vuelve a intentarlo.",
+    "upload_file_missing": "No se pudo subir: {{doc}}. Vuelve a elegir la foto.",
     "unavailable": "Esta función todavía no está disponible.",
     "plate_no_plate_hint": "Si no tiene chapa, marca «Mi vehículo no tiene chapa».",
     "change_offline_hint": "Desconéctate antes de cambiar el tipo o la chapa del vehículo con el que trabajas.",

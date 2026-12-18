@@ -1,0 +1,107 @@
+// ============================================================
+// TG-126 review round 1 (B11, B12): a saved place keeps the public place the
+// rider chose (its name and its street) in `address`, the nickname apart, and
+// the owner sees the details for the driver.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { clearPoiCaches } from '@tricigo/utils';
+
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+vi.mock('next/dynamic', () => ({ default: () => () => null }));
+
+import SavedLocationsPage from '@/app/profile/saved-locations/page';
+
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
+const A = { place_name: 'Capitolio Nacional', address: 'La Habana Vieja, La Habana', latitude: 23.1352, longitude: -82.3597 };
+const A_FULL = 'Capitolio Nacional, Prado e/ Dragones y San José, La Habana Vieja, La Habana';
+let backend: FakeSupabase;
+let saved: unknown[] = [];
+
+beforeEach(async () => {
+  clearPoiCaches();
+  localStorage.clear();
+  saved = [];
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', (req) => {
+    const body = req.body as { p_lat: number };
+    return json(body.p_lat.toFixed(4) === A.latitude.toFixed(4)
+      ? [{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'La Habana Vieja' }]
+      : []);
+  });
+  backend.onPath('/rest/v1/customer_profiles', (req) => {
+    if (req.method === 'PATCH') {
+      saved = (req.body as { saved_locations: unknown[] }).saved_locations;
+      return restRowsResponse(req, [{ id: 'cp1', user_id: RIDER.id, saved_locations: saved }]);
+    }
+    return restRowsResponse(req, [{ id: 'cp1', user_id: RIDER.id, saved_locations: saved }]);
+  });
+  backend.onFunction('search-places-google', () => json({ source: 'live', data: [{ ...A, matchedCategory: 'tourism', source: 'google' }] }));
+  await backend.signIn(RIDER);
+});
+
+const patches = () => backend.requests.filter((r) => r.method === 'PATCH' && r.path.startsWith('/rest/v1/customer_profiles'));
+const labelField = () => getField(tr('web.location_placeholder', { ns: 'common' })) as HTMLInputElement;
+const addressField = () => getField(tr('web.address', { ns: 'common' })) as HTMLInputElement;
+const detailsField = () => document.getElementById('saved-location-details') as HTMLTextAreaElement;
+
+async function typeDetails(text: string) {
+  const { act } = await import('react');
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    setter.call(detailsField(), text);
+    detailsField().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
+  it('B11: saving Capitolio as Museo keeps the public place, its street and its point, the nickname apart', async () => {
+    await renderScreen(SavedLocationsPage);
+    await press(await waitFor(() => getButton(tr('web.add_location', { ns: 'common' })), 8000));
+    await typeInto(labelField(), 'Museo');
+    await typeInto(addressField(), 'Capitolio');
+    await press(await waitFor(() => getByText('Capitolio Nacional'), 8000));
+    await typeDetails('Puerta azul');
+    // Saved right away: the save waits for the street (at most 3 s).
+    await press(getButton(tr('save', { ns: 'common' })));
+    await waitFor(() => expect(patches()).toHaveLength(1), 8000);
+    expect(saved).toEqual([expect.objectContaining({ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude, details: 'Puerta azul' })]);
+
+    // B12: the owner sees the details under their label.
+    await waitFor(() => expect(screenText()).toContain('Puerta azul'), 8000);
+    expect(screenText()).toContain(tr('web.location_details', { ns: 'common' }));
+  });
+
+  it('B11: reload and edit without touching the place keeps it as saved', async () => {
+    saved = [{ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude, kind: 'other', details: 'Puerta azul' }];
+    await renderScreen(SavedLocationsPage);
+    await waitFor(() => expect(screenText()).toContain('Museo'), 8000);
+    const edit = [...document.querySelectorAll('button')].find((b) => b.querySelector('svg') && b.parentElement?.textContent?.includes('Museo'));
+    await press(edit as HTMLElement);
+    await flush();
+    expect(addressField().value).toContain('Capitolio Nacional');
+    await press(getButton(tr('save', { ns: 'common' })));
+    await waitFor(() => expect(patches()).toHaveLength(1), 8000);
+    expect(saved).toEqual([expect.objectContaining({ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude, details: 'Puerta azul' })]);
+  });
+
+  it('an edited address without a new pick is not saved', async () => {
+    await renderScreen(SavedLocationsPage);
+    await press(await waitFor(() => getButton(tr('web.add_location', { ns: 'common' })), 8000));
+    await typeInto(labelField(), 'Museo');
+    await typeInto(addressField(), 'Capitolio');
+    await press(await waitFor(() => getByText('Capitolio Nacional'), 8000));
+    await typeInto(addressField(), 'Teatro');
+    await press(getButton(tr('save', { ns: 'common' })));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(patches()).toHaveLength(0);
+  });
+});

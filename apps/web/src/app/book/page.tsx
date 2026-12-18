@@ -7,11 +7,13 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { DEMO_MODE, getMapFallbackLatLng } from '@/config/demo';
+import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsBlock, usableAutoPosition } from '@/lib/pickedLocation';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
-import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import type { DeliveryFormProblem, LocationPreset, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -20,7 +22,7 @@ import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportiv
 import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
 import { fetchRoute, reverseGeocode } from '../../services/geoService';
 import { useAuth } from '../providers';
-import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { AddressAutocomplete, type PickedAddressResult } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
 import { HomeDashboard } from '@/components/HomeDashboard';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
@@ -91,6 +93,12 @@ const DELIVERY_ERROR_ID = 'delivery-field-error';
 /** How old the delivery vehicle capabilities can be before the tab re-reads them on focus. */
 const CARGO_CAPS_MAX_AGE_MS = 60_000;
 
+/** The points of a route, in order: what a price was computed for. */
+function routeKey(pickup: LocationPreset | null, dropoff: LocationPreset | null, waypoints: readonly LocationPreset[]): string {
+  if (!pickup || !dropoff) return '';
+  return [pickup, ...waypoints, dropoff].map((p) => `${p.latitude},${p.longitude}`).join('|');
+}
+
 export default function BookPage() {
   const router = useRouter();
   const { t, i18n } = useTranslation('web');
@@ -144,7 +152,11 @@ export default function BookPage() {
   const [pickupNotes, setPickupNotes] = useState('');
   const [dropoffNotes, setDropoffNotes] = useState('');
   const [selectionStep, setSelectionStep] = useState<SelectionStep>('pickup');
-  const [mapCenter, setMapCenter] = useState({ latitude: 23.1136, longitude: -82.3666 });
+  // TG-126 (F25): the page and the map start from the same point (La Habana in
+  // production, the demo city in demo mode), and the map then reports where it
+  // settled.
+  const [initialMapCenter] = useState(() => getMapFallbackLatLng());
+  const [mapCenter, setMapCenter] = useState(initialMapCenter);
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const handleMapUnavailable = useCallback(() => setMapUnavailable(true), []);
 
@@ -189,8 +201,24 @@ export default function BookPage() {
   const [error, setError] = useState<string | null>(null);
 
   /* ─── Route & address state ─── */
-  const [pickupAddress, setPickupAddress] = useState<string | null>(null);
-  const [dropoffAddress, setDropoffAddress] = useState<string | null>(null);
+  // TG-126 review round 1 (B10): each endpoint is one pick (name, original
+  // address, point) plus the street line of its point when it arrives. The
+  // field, the map and the request all read the same composed text.
+  const [pickupLine, setPickupLine] = useState<StreetLine | null>(null);
+  const [dropoffLine, setDropoffLine] = useState<StreetLine | null>(null);
+  const pickupAddress = pickup ? presetLabel(pickup, pickupLine) : null;
+  const dropoffAddress = dropoff ? presetLabel(dropoff, dropoffLine) : null;
+  // The line a request waits for, by endpoint generation (bounded, completeLine).
+  const pickupCompletionRef = useRef<Promise<StreetLine | null>>(Promise.resolve(null));
+  const dropoffCompletionRef = useRef<Promise<StreetLine | null>>(Promise.resolve(null));
+  // Lines of the stops, by stop (never by index).
+  const stopCompletionRef = useRef(new WeakMap<LocationPreset, Promise<StreetLine | null>>());
+  // B09: while the rider types in a field, it shows the text, not the old pick.
+  const [pickupEditing, setPickupEditing] = useState(false);
+  const [dropoffEditing, setDropoffEditing] = useState(false);
+  // B07: any choice of the rider (a pick, a confirm, a pan, a clear, a swap, a
+  // reset, a restored draft) ends the GPS fills still in flight.
+  const locationGenRef = useRef(0);
   const { shownAddress, shownName } = useShownAddress();
   const [routeCoords, setRouteCoords] = useState<[number, number][] | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -199,12 +227,20 @@ export default function BookPage() {
   /* ─── Center pin state (for BookingMap) ─── */
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
   const [centerAddressLoading, setCenterAddressLoading] = useState(false);
+  // The point centerAddress was looked up for (also when the lookup failed).
+  const [centerAddressPoint, setCenterAddressPoint] = useState<{ latitude: number; longitude: number } | null>(null);
   const pickupGeoIdRef = useRef(0); // Race condition guard for pickup reverse geocode
   const dropoffGeoIdRef = useRef(0); // Race condition guard for dropoff reverse geocode
   const [flyToTarget, setFlyToTarget] = useState<{ latitude: number; longitude: number } | null>(null);
 
   /* ─── Waypoints state (W1.1) ─── */
   const [waypoints, setWaypoints] = useState<LocationPreset[]>([]);
+  // The route priced last; estimates of another route are dropped (B09).
+  const routeKeyRef = useRef('');
+  routeKeyRef.current = routeKey(pickup, dropoff, waypoints);
+  // Review round 2 (B10): the stops list a request was made with (by identity).
+  const waypointsRef = useRef(waypoints);
+  waypointsRef.current = waypoints;
   const [addingWaypoint, setAddingWaypoint] = useState(false);
 
   /* ─── Promo code state (W1.3) ─── */
@@ -468,20 +504,28 @@ export default function BookPage() {
   useEffect(() => {
     if (selectionStep === 'done' || mapUnavailable) {
       setCenterAddress(null);
+      setCenterAddressPoint(null);
       return;
     }
+    // TG-126 (F25): the text of the previous point goes at once.
+    setCenterAddress(null);
+    setCenterAddressPoint(null);
     setCenterAddressLoading(true);
+    const point = { latitude: mapCenter.latitude, longitude: mapCenter.longitude };
     // Set when the map moves, the step changes or the page closes: a lookup
     // already out then writes nothing.
     let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
-        const addr = await reverseGeocode(mapCenter.latitude, mapCenter.longitude);
+        const addr = await reverseGeocode(point.latitude, point.longitude);
         if (!cancelled) setCenterAddress(addr);
       } catch {
         if (!cancelled) setCenterAddress(null);
       } finally {
-        if (!cancelled) setCenterAddressLoading(false);
+        if (!cancelled) {
+          setCenterAddressPoint(point);
+          setCenterAddressLoading(false);
+        }
       }
     }, 400);
     return () => {
@@ -499,6 +543,22 @@ export default function BookPage() {
     requestLocation,
   } = useGeolocation({ enabled: !authLoading && isAuthenticated });  // TG-59: not before the session gate
   const userLocation = userLat && userLng ? { latitude: userLat, longitude: userLng } : null;
+  // B03: the search boxes look around the map's center while there is a map.
+  // Without one, the pickup is searched around a usable GPS fix and the
+  // destination around the pickup, or nationally when there is neither.
+  const autoPosition = usableAutoPosition(userLat, userLng, DEMO_MODE);
+  const pickupSearchOrigin = useMemo(
+    () => (mapUnavailable ? autoPosition ?? undefined : mapCenter),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mapUnavailable, mapCenter, autoPosition?.latitude, autoPosition?.longitude],
+  );
+  const dropoffSearchOrigin = useMemo(
+    () => (mapUnavailable
+      ? (pickup ? { latitude: pickup.latitude, longitude: pickup.longitude } : autoPosition ?? undefined)
+      : mapCenter),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mapUnavailable, mapCenter, pickup?.latitude, pickup?.longitude, autoPosition?.latitude, autoPosition?.longitude],
+  );
 
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
   const { predictions: destinationPredictions } = useDestinationPredictions(user?.id);
@@ -535,7 +595,11 @@ export default function BookPage() {
       const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug };
       const ok = (l?: LocationPreset): l is LocationPreset => !!l && Number.isFinite(l.latitude) && Number.isFinite(l.longitude);
       // TG-105: the texts of a ride are stored text; send what the server resolves.
-      const kept = (l: LocationPreset): LocationPreset => ({ ...l, address: usableStoredAddress(l.address, l) });
+      // TG-126: a draft's text is the ride's address, never a separate name.
+      const kept = (l: LocationPreset): LocationPreset => {
+        const address = usableStoredAddress(l.address, l);
+        return { ...l, label: address, address };
+      };
       if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
       if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
       if (d.serviceType === 'moto_standard') setServiceType('moto_standard');
@@ -545,22 +609,28 @@ export default function BookPage() {
 
   useEffect(() => {
     if (autoSetPickupRef.current) return; // Only once
-    if (!userLat || !userLng || pickup) return; // Need coords + no pickup yet
+    if (userLat == null || userLng == null || pickup) return; // Need coords + no pickup yet
+    // B08: only a real point, and in production a point in Cuba, fills the
+    // pickup by itself. A later valid fix may still do it.
+    const fix = usableAutoPosition(userLat, userLng, DEMO_MODE);
+    if (!fix) return;
 
     autoSetPickupRef.current = true;
+    // B07: a choice of the rider made while this runs wins.
+    const gen = ++locationGenRef.current;
 
     // Fly map to user's location immediately (before reverse geocode resolves)
-    setFlyToTarget({ latitude: userLat, longitude: userLng });
+    setFlyToTarget(fix);
 
     (async () => {
       try {
-        const address = await reverseGeocode(userLat, userLng);
-        if (!address) return;
+        const address = await reverseGeocode(fix.latitude, fix.longitude);
+        if (!address || gen !== locationGenRef.current) return;
         handleSetPickup({
           label: address,
           address: address,
-          latitude: userLat,
-          longitude: userLng,
+          latitude: fix.latitude,
+          longitude: fix.longitude,
         });
       } catch { /* ignore — user can set manually */ }
     })();
@@ -624,46 +694,112 @@ export default function BookPage() {
   }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
 
   /* ─── Map handlers ─── */
-  function handleSetPickup(loc: LocationPreset) {
+  /**
+   * Start (or end, with no pick) the street line of an endpoint, under its
+   * generation: an answer for a previous pick, a swap or a clear is dropped.
+   * TG-105: the line only adds its corner to the picked address.
+   */
+  function startCompletion(side: 'pickup' | 'dropoff', loc: LocationPreset | null, known: StreetLine | null = null) {
+    const genRef = side === 'pickup' ? pickupGeoIdRef : dropoffGeoIdRef;
+    const completionRef = side === 'pickup' ? pickupCompletionRef : dropoffCompletionRef;
+    const setLine = side === 'pickup' ? setPickupLine : setDropoffLine;
+    const gen = ++genRef.current;
+    setLine(known);
+    if (!loc || known || saysItsBlock(loc)) {
+      completionRef.current = Promise.resolve(known);
+      return;
+    }
+    const pending = completeLine(loc.latitude, loc.longitude);
+    completionRef.current = pending;
+    pending.then((line) => {
+      if (gen === genRef.current && line) setLine(line);
+    });
+  }
+
+  /** A new pick for an endpoint replaces its point, its line and its note. */
+  /**
+   * Review round 2 (B07): the rider's first gesture on the pickup or the map
+   * (typing, clearing, panning, confirming, swapping, using the location) ends
+   * the automatic fill for good, even before the browser's first position.
+   */
+  function endPickupAutofill() {
+    autoSetPickupRef.current = true;
+  }
+
+  function handleSetPickup(loc: LocationPreset, details: string | null = null) {
+    ++locationGenRef.current;
+    endPickupAutofill();
     setPickup(loc);
+    setPickupEditing(false);
+    setPickupNotes(details ?? '');
     setEstimate(null);
     setAllEstimates({});
     setSelectionStep(dropoff ? 'done' : 'dropoff');
-    // If address already contains cross-streets (from Cuban search), use it directly
-    if (loc.address && loc.address.includes('e/')) {
-      setPickupAddress(loc.address);
-    } else {
-      setPickupAddress(null);
-      const geoId = ++pickupGeoIdRef.current;
-      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
-        if (geoId !== pickupGeoIdRef.current) return; // Discard stale result
-        // TG-105: the street line adds its corner to the picked address; it
-        // never takes its place.
-        if (line) setPickupAddress(completeAddress(loc.address || loc.label, line));
-      });
-    }
+    startCompletion('pickup', loc);
     setFlyToTarget({ latitude: loc.latitude, longitude: loc.longitude });
   }
 
-  function handleSetDropoff(loc: LocationPreset) {
+  function handleSetDropoff(loc: LocationPreset, details: string | null = null) {
+    ++locationGenRef.current;
     setDropoff(loc);
+    setDropoffEditing(false);
+    setDropoffNotes(details ?? '');
     setEstimate(null);
     setAllEstimates({});
     setSelectionStep(pickup ? 'done' : 'pickup');
-    // If address already contains cross-streets (from Cuban search), use it directly
-    if (loc.address && loc.address.includes('e/')) {
-      setDropoffAddress(loc.address);
-    } else {
-      setDropoffAddress(null);
-      const geoId = ++dropoffGeoIdRef.current;
-      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
-        if (geoId !== dropoffGeoIdRef.current) return; // Discard stale result
-        // TG-105: the street line adds its corner to the picked address; it
-        // never takes its place.
-        if (line) setDropoffAddress(completeAddress(loc.address || loc.label, line));
-      });
-    }
+    startCompletion('dropoff', loc);
     setFlyToTarget({ latitude: loc.latitude, longitude: loc.longitude });
+  }
+
+  /** A pick from a search box: the public place, and a saved place's details for this endpoint's note. */
+  function presetFromPick(r: PickedAddressResult): LocationPreset {
+    // A display fallback ("Punto en el mapa") is never sent as a name.
+    const name = r.displayName ?? r.place_name;
+    return { label: name || r.address, address: r.address, latitude: r.latitude, longitude: r.longitude };
+  }
+
+  /**
+   * B09: the rider edits an endpoint's text. Its point, line and prices go
+   * at once, so nothing is requested until a new pick; the typed text stays.
+   */
+  function handleEditEndpoint(side: 'pickup' | 'dropoff') {
+    ++locationGenRef.current;
+    if (side === 'pickup') {
+      endPickupAutofill();
+      setPickupEditing(true);
+      if (!pickup) return;
+      setPickup(null);
+      setSelectionStep('pickup');
+    } else {
+      setDropoffEditing(true);
+      if (!dropoff) return;
+      setDropoff(null);
+      setSelectionStep('dropoff');
+    }
+    startCompletion(side, null);
+    setEstimate(null);
+    setAllEstimates({});
+  }
+
+  function handleClearEndpoint(side: 'pickup' | 'dropoff') {
+    ++locationGenRef.current;
+    if (side === 'pickup') {
+      endPickupAutofill();
+      setPickup(null);
+      setPickupEditing(false);
+      setPickupNotes('');
+      setSelectionStep('pickup');
+    } else {
+      setDropoff(null);
+      setDropoffEditing(false);
+      setDropoffNotes('');
+      setSelectionStep('dropoff');
+    }
+    startCompletion(side, null);
+    setEstimate(null);
+    // allEstimates feeds selectedEstimate — without clearing it the old fare
+    // card stayed visible and the CTA was enabled but dead.
+    setAllEstimates({});
   }
 
   function handleConfirmLocation(loc: LocationPreset) {
@@ -675,12 +811,16 @@ export default function BookPage() {
   }
 
   function handleResetMap() {
+    ++locationGenRef.current;
+    endPickupAutofill();
     setPickup(null);
     setDropoff(null);
+    setPickupEditing(false);
+    setDropoffEditing(false);
     setEstimate(null);
     setAllEstimates({});
-    setPickupAddress(null);
-    setDropoffAddress(null);
+    startCompletion('pickup', null);
+    startCompletion('dropoff', null);
     setSelectionStep('pickup');
     setWaypoints([]);
     // 00665: the server applies the signup promotion anyway, so it goes back in
@@ -697,21 +837,37 @@ export default function BookPage() {
   }
 
   function handleSwapLocations() {
+    ++locationGenRef.current;
+    endPickupAutofill();
     const tempPickup = pickup;
-    const tempPickupAddr = pickupAddress;
+    const tempPickupLine = pickupLine;
+    const tempPickupNotes = pickupNotes;
     setPickup(dropoff);
-    setPickupAddress(dropoffAddress);
     setDropoff(tempPickup);
-    setDropoffAddress(tempPickupAddr);
+    // The lines and the notes go with their points; unfinished lines start again for their new side.
+    startCompletion('pickup', dropoff, dropoffLine);
+    startCompletion('dropoff', tempPickup, tempPickupLine);
+    setPickupNotes(dropoffNotes);
+    setDropoffNotes(tempPickupNotes);
+    setPickupEditing(false);
+    setDropoffEditing(false);
     setEstimate(null);
     setAllEstimates({});
   }
 
   async function handleUseMyLocation() {
+    const gen = ++locationGenRef.current;
+    // The explicit action still fills the field; the automatic one is over.
+    endPickupAutofill();
     try {
-      const coords = await requestLocation();
+      const requested = await requestLocation();
+      // B08: a fix outside Cuba (in production) or an invalid one is not a place to start from.
+      const coords = usableAutoPosition(requested.latitude, requested.longitude, DEMO_MODE);
+      if (!coords || gen !== locationGenRef.current) return;
       // Always use reverse geocoding for accurate street address with cross streets
       const address = await reverseGeocode(coords.latitude, coords.longitude);
+      // B07: the rider chose something else while the position was looked up.
+      if (gen !== locationGenRef.current) return;
       const label = address || `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`;
       const preset: LocationPreset = {
         label,
@@ -764,6 +920,8 @@ export default function BookPage() {
     if (!pickup || !dropoff || estimateLoading) return;
     setEstimateLoading(true);
     setAllEstimates({});
+    // B09: prices for a route the rider has since changed are dropped.
+    const route = routeKey(pickup, dropoff, waypoints);
 
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
     // Moto Deportiva is priced only while it can be requested.
@@ -788,6 +946,7 @@ export default function BookPage() {
         const r = results[i];
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
       });
+      if (route !== routeKeyRef.current) return;
       setAllEstimates(estimates);
       fareEstimatedAtRef.current = Date.now();
     } catch {
@@ -802,8 +961,9 @@ export default function BookPage() {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
       handleEstimateAll();
     }
+    // estimateLoading: a run dropped for an old route leaves the current one to price.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, estimateLoading]);
 
   /* ─── Promo code validation ─── */
   async function handleApplyPromo(opts?: { auto?: boolean }) {
@@ -974,6 +1134,39 @@ export default function BookPage() {
     setError(null);
 
     try {
+      // B10: the street lines of both ends and of the stops, waited for at most
+      // COMPLETION_WAIT_MS from each pick. A pick changed meanwhile cancels the
+      // request: the rider asked for the previous one.
+      // Review round 2 (B09, B10): the request belongs to the route it was made
+      // for: both picks, the stops list and their points. After every wait it
+      // is checked again, and an edit of any of them (an endpoint, a stop
+      // added, removed or replaced) cancels it until the rider confirms the new
+      // route.
+      const pickupGen = pickupGeoIdRef.current;
+      const dropoffGen = dropoffGeoIdRef.current;
+      const requestedRoute = routeKeyRef.current;
+      const requestedStops = waypoints;
+      const stillCurrent = () =>
+        pickupGen === pickupGeoIdRef.current
+        && dropoffGen === dropoffGeoIdRef.current
+        && requestedRoute === routeKeyRef.current
+        && requestedStops === waypointsRef.current;
+      const [pickupLineNow, dropoffLineNow, stopLines] = await Promise.all([
+        pickupCompletionRef.current,
+        dropoffCompletionRef.current,
+        Promise.all(waypoints.map((wp) => stopCompletionRef.current.get(wp) ?? Promise.resolve(null))),
+      ]);
+      if (!stillCurrent()) return;
+      const pickupText = presetLabel(pickup, pickupLineNow);
+      const dropoffText = presetLabel(dropoff, dropoffLineNow);
+      const stopTexts = waypoints.map((wp, i) => presetLabel(wp, stopLines[i]));
+      // Review v2 (B13): a name or a number is never cut to fit; an address
+      // whose own text is too long is refused here, in the rider's language.
+      if ([pickupText, dropoffText, ...stopTexts].some(addressTooLong)) {
+        setError(t('book.address_too_long', { max: ADDRESS_MAX_LENGTH }));
+        return;
+      }
+
       const activeSlug = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
       const isDelivery = serviceType === 'mensajeria';
 
@@ -983,6 +1176,7 @@ export default function BookPage() {
         try {
           const bal = await walletService.getBalance(user!.id);
           available = bal.available;
+          if (!stillCurrent()) return;
         } catch {
           setError(t('book.balance_check_failed', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }));
           return;
@@ -1008,6 +1202,7 @@ export default function BookPage() {
       if (paymentMethod === 'corporate' && selectedCorporateId) {
         try {
           const fresh = await corporateService.getAccount(selectedCorporateId);
+          if (!stillCurrent()) return;
           // monthly_budget_trc = 0 means UNLIMITED (schema default; the
           // server validator only enforces when budget > 0) — the old check
           // blocked every ride for unlimited-budget accounts.
@@ -1034,6 +1229,8 @@ export default function BookPage() {
           dropoff_lng: dropoff.longitude,
           waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
         });
+        // The price of a route already edited is never published (B09).
+        if (!stillCurrent()) return;
         setAllEstimates(prev => ({ ...prev, [activeSlug]: reEstimated }));
         fareEstimatedAtRef.current = Date.now();
         // A delivery keeps its vehicle's price, without the zone minimum (00725).
@@ -1050,6 +1247,8 @@ export default function BookPage() {
       } catch {
         // If re-estimation fails, proceed with original estimate.
       }
+      // Right before creating the ride: still the route the rider confirmed.
+      if (!stillCurrent()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -1058,11 +1257,11 @@ export default function BookPage() {
         payment_method: paymentMethod,
         pickup_latitude: pickup.latitude,
         pickup_longitude: pickup.longitude,
-        pickup_address: pickup.address || pickup.label,
+        pickup_address: pickupText,
         pickup_notes: trimNotes(pickupNotes),
         dropoff_latitude: dropoff.latitude,
         dropoff_longitude: dropoff.longitude,
-        dropoff_address: dropoff.address || dropoff.label,
+        dropoff_address: dropoffText,
         dropoff_notes: trimNotes(dropoffNotes),
         estimated_fare_cup: freshEstimate.estimated_fare_cup,
         estimated_distance_m: freshEstimate.estimated_distance_m,
@@ -1085,7 +1284,7 @@ export default function BookPage() {
             sort_order: i + 1,
             latitude: wp.latitude,
             longitude: wp.longitude,
-            address: wp.address || wp.label,
+            address: stopTexts[i]!,
           })),
         }),
         ...(selectedCorporateId && { corporate_account_id: selectedCorporateId }),
@@ -1254,24 +1453,14 @@ export default function BookPage() {
           <AddressAutocomplete
             label={t('web.address_origin', { defaultValue: 'Origen' })}
             placeholder={t('book.pickup_placeholder', { defaultValue: '¿Dónde te recogemos?' })}
-            value={shownAddress(pickupAddress)}
+            value={pickupEditing ? undefined : shownAddress(pickupAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
-            proximity={mapCenter}
+            proximity={pickupSearchOrigin}
             enrichAddress={enrichWithCrossStreets}
-            onSelect={(r) => {
-              const loc = { label: r.place_name, address: r.address, latitude: r.latitude, longitude: r.longitude };
-              handleSetPickup(loc);
-            }}
-            onClear={() => {
-              setPickup(null);
-              setPickupAddress(null);
-              setSelectionStep('pickup');
-              setEstimate(null);
-              // allEstimates feeds selectedEstimate — without clearing it the
-              // old fare card stayed visible and the CTA was enabled but dead.
-              setAllEstimates({});
-            }}
+            onSelect={(r) => handleSetPickup(presetFromPick(r), r.details ?? null)}
+            onEdit={() => handleEditEndpoint('pickup')}
+            onClear={() => handleClearEndpoint('pickup')}
           />
 
           {/* Swap button */}
@@ -1305,25 +1494,15 @@ export default function BookPage() {
           <AddressAutocomplete
             label={t('web.address_destination', { defaultValue: 'Destino' })}
             placeholder={t('book.dropoff_placeholder', { defaultValue: '¿A dónde vas?' })}
-            value={shownAddress(dropoffAddress)}
+            value={dropoffEditing ? undefined : shownAddress(dropoffAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
             predictions={destinationPredictions}
-            proximity={mapCenter}
+            proximity={dropoffSearchOrigin}
             enrichAddress={enrichWithCrossStreets}
-            onSelect={(r) => {
-              const loc = { label: r.place_name, address: r.address, latitude: r.latitude, longitude: r.longitude };
-              handleSetDropoff(loc);
-            }}
-            onClear={() => {
-              setDropoff(null);
-              setDropoffAddress(null);
-              setSelectionStep('dropoff');
-              setEstimate(null);
-              // Same as pickup's onClear: selectedEstimate derives from
-              // allEstimates, so the stale card survived the clear.
-              setAllEstimates({});
-            }}
+            onSelect={(r) => handleSetDropoff(presetFromPick(r), r.details ?? null)}
+            onEdit={() => handleEditEndpoint('dropoff')}
+            onClear={() => handleClearEndpoint('dropoff')}
           />
         </div>
 
@@ -1349,8 +1528,11 @@ export default function BookPage() {
           routeLoading={routeLoading}
           nearbyVehicles={nearbyVehicles}
           selectedServiceType={serviceType}
+          initialCenter={initialMapCenter}
           onMapCenterChange={setMapCenter}
+          onUserMove={() => { ++locationGenRef.current; endPickupAutofill(); }}
           centerAddress={centerAddress}
+          centerAddressPoint={centerAddressPoint}
           centerAddressLoading={centerAddressLoading}
           onConfirmLocation={handleConfirmLocation}
           onMapUnavailable={handleMapUnavailable}
@@ -1542,14 +1724,14 @@ export default function BookPage() {
                         label={t('book.stop_address', { defaultValue: 'Parada' })}
                         placeholder={t('book.stop_placeholder', { defaultValue: 'Dirección de la parada' })}
                         mapboxToken={mapboxToken}
-                        proximity={mapCenter}
+                        proximity={dropoffSearchOrigin}
                         enrichAddress={enrichWithCrossStreets}
                         savedLocations={savedLocations}
                         onSelect={(r) => {
-                          setWaypoints((prev) => [
-                            ...prev,
-                            { label: r.place_name, address: r.address, latitude: r.latitude, longitude: r.longitude },
-                          ]);
+                          const stop = presetFromPick(r);
+                          // B10: the stop's line is looked up for this stop, never by index.
+                          if (!saysItsBlock(stop)) stopCompletionRef.current.set(stop, completeLine(stop.latitude, stop.longitude));
+                          setWaypoints((prev) => [...prev, stop]);
                           // Invalidate the fares so the auto-estimate effect
                           // recomputes them over the multi-stop route.
                           setAllEstimates({});
