@@ -6,6 +6,7 @@ import {
   Pressable,
   FlatList,
   Animated,
+  AppState,
   Dimensions,
   StyleSheet,
   Platform,
@@ -14,7 +15,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
@@ -909,11 +910,25 @@ function NativeDriverHomeScreen() {
     }
   }, [idleMinutes, nearestHotZone]);
 
-  // OMEGA: Auto-nav countdown timer. TG-110 B6: it only counts while its notice, the one with
-  // "Quedarme aquí", is the one the sheet shows; hidden behind another notice it stays at the full
-  // countdown and never opens the navigation app.
+  // OMEGA: Auto-nav countdown timer. TG-110 B6: it only counts while the driver can press
+  // "Quedarme aquí": its notice is the one the sheet shows (the sheet then pins it in its footer,
+  // in view at every height and on any screen), the home tab is focused (tabs stay mounted) and the
+  // app is in the foreground. Otherwise it goes back to the full countdown and never opens the
+  // navigation app.
   const [shownNotice, setShownNotice] = useState<HomeNoticeKey | null>(null);
-  const autoNavShown = shownNotice === 'autoNav';
+  const [homeFocused, setHomeFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setHomeFocused(true);
+      return () => setHomeFocused(false);
+    }, []),
+  );
+  const [appActive, setAppActive] = useState(() => AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
+    return () => sub.remove();
+  }, []);
+  const autoNavShown = shownNotice === 'autoNav' && homeFocused && appActive;
   useEffect(() => {
     if (navCountdown === null) return;
     if (!autoNavShown) {

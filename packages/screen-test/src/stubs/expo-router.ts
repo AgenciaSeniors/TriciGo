@@ -39,17 +39,19 @@ export function usePathname(): string {
   return '/';
 }
 
-// The focus callbacks of the screens on screen, for refocusScreens().
-const focusEffects = new Set<() => void | (() => void)>();
+// The focus callbacks of the screens on screen, for refocusScreens() and blurScreens(). The value
+// is the cleanup the callback returned the last time it ran, or 'blurred' after blurScreens().
+const focusEffects = new Map<() => void | (() => void), (() => void) | undefined | 'blurred'>();
 
 // The screen is always focused in a test: run the callback like an effect.
 export function useFocusEffect(effect: () => void | (() => void)): void {
   useEffect(() => {
     const cleanup = effect();
-    focusEffects.add(effect);
+    focusEffects.set(effect, typeof cleanup === 'function' ? cleanup : undefined);
     return () => {
+      const current = focusEffects.get(effect);
       focusEffects.delete(effect);
-      if (typeof cleanup === 'function') cleanup();
+      if (typeof current === 'function') current();
     };
   }, [effect]);
 }
@@ -59,7 +61,23 @@ export function useFocusEffect(effect: () => void | (() => void)): void {
  * screen from another one. Wrap it in act() (or follow it with flush()).
  */
 export function refocusScreens(): void {
-  for (const effect of [...focusEffects]) effect();
+  for (const [effect, state] of [...focusEffects]) {
+    const cleanup = effect();
+    // After blurScreens() the screen is focused again: keep its new cleanup for the next blur.
+    if (state === 'blurred') focusEffects.set(effect, typeof cleanup === 'function' ? cleanup : undefined);
+  }
+}
+
+/**
+ * Runs the focus cleanups of the mounted screens, as when the person moves to another tab and the
+ * screen stays mounted. refocusScreens() focuses them again. Wrap it in act().
+ */
+export function blurScreens(): void {
+  for (const [effect, state] of [...focusEffects]) {
+    if (state === 'blurred') continue;
+    focusEffects.set(effect, 'blurred');
+    if (typeof state === 'function') state();
+  }
 }
 
 export function Link({ children }: { children?: ReactNode }) {

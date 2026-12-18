@@ -266,8 +266,17 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   // The online⇄offline flip opens the sheet at its lowest height; a remount keeps its index.
   const initialIndex = mount.online === props.isOnline ? Math.min(mount.index, points.length - 1) : 0;
 
-  const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} onPeekLayout={onPeekLayout} />;
-  const action = <SheetAction {...props} t={t} palette={palette} isDark={isDark} />;
+  // The notice the sheet shows, so the footer can pin the auto-navigation one (B6).
+  const [shownNotice, setShownNotice] = useState<HomeNoticeKey | null>(null);
+  const { onNoticeShown } = props;
+  const reportNotice = useCallback((key: HomeNoticeKey | null) => {
+    setShownNotice(key);
+    onNoticeShown?.(key);
+  }, [onNoticeShown]);
+  const autoNavPinned = shownNotice === 'autoNav';
+
+  const content = <SheetContent {...props} onNoticeShown={reportNotice} t={t} palette={palette} isDark={isDark} onPeekLayout={onPeekLayout} />;
+  const action = <SheetAction {...props} t={t} palette={palette} isDark={isDark} autoNavPinned={autoNavPinned} />;
 
   if (isDesktop) {
     return (
@@ -330,6 +339,8 @@ interface SheetContentProps extends HomeBottomSheetProps {
   isDark: boolean;
   /** The part shown when the sheet opens was laid out (its bottom edge, in the content). */
   onPeekLayout?: (e: LayoutChangeEvent) => void;
+  /** The auto-navigation notice is the one chosen: it sits in the pinned footer (TG-110 B6). */
+  autoNavPinned?: boolean;
 }
 
 function SheetContent({
@@ -619,7 +630,9 @@ function SheetContent({
         />
       ),
   });
-  const banners = notice && notice.key !== 'connection'
+  // TG-110 B6 (round 2): the auto-navigation notice is not in the scrollable content but in the
+  // pinned footer (SheetAction), so "Quedarme aquí" is in view while its countdown runs.
+  const banners = notice && notice.key !== 'connection' && notice.key !== 'autoNav'
     ? <React.Fragment key={notice.key}>{notice.node}</React.Fragment>
     : null;
   const shownKey = notice?.key ?? null;
@@ -802,7 +815,37 @@ function SheetContent({
  * "Reanudar trabajo" on a break, "Pausar" and "Desconectar" online. It used to sit after the
  * greeting and the notices and could end up out of view.
  */
-function SheetAction({
+function SheetAction(props: SheetContentProps) {
+  const { autoNavPinned, navCountdown, nearestHotZone, onCancelAutoNav, t, palette } = props;
+  // TG-110 B6 (round 2): while it is the chosen notice, the auto-navigation countdown and its
+  // "Quedarme aquí" sit here, in the pinned footer, in view at every sheet height and screen size.
+  const pinned = autoNavPinned && navCountdown !== null && nearestHotZone ? (
+    <View testID="home-auto-nav" style={{ marginBottom: 10 }}>
+      <Banner
+        variant="info"
+        icon="navigate"
+        message={t('home.high_demand_zone', {
+          seconds: navCountdown,
+          defaultValue: 'Navegando a zona con alta demanda en {{seconds}}s',
+        })}
+        subtitle={t('home.active_zone_nearby', {
+          distance: nearestHotZone.distance,
+        })}
+        actionLabel={t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
+        onActionPress={onCancelAutoNav}
+        palette={palette}
+      />
+    </View>
+  ) : null;
+  return (
+    <>
+      {pinned}
+      <SheetStateAction {...props} />
+    </>
+  );
+}
+
+function SheetStateAction({
   isOnline,
   isOnBreak,
   isIneligible,
