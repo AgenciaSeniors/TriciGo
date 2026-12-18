@@ -237,11 +237,6 @@ function nameTokens(text: string): string[] {
   return normalizeWords(text).split(' ').filter((t) => t.length > 0);
 }
 
-function isTokenSubset(a: string[], b: string[]): boolean {
-  const set = new Set(b);
-  return a.every((t) => set.has(t));
-}
-
 /** A row that is a named establishment, not a street, a corner or an area. */
 function isEstablishment(r: AddressResult): boolean {
   if (isStreetRow(r) || isAreaRow(r)) return false;
@@ -258,13 +253,25 @@ export function areDistinctNeighbours(a: AddressResult, b: AddressResult): boole
   const ha = houseNumberOf(a);
   const hb = houseNumberOf(b);
   if (ha && hb && ha !== hb) return true;
+  // Review round 1 (B02): a generic street does not identify a house, so it
+  // never stands in for a numbered address next to it.
+  if ((ha && !hb && isStreetRow(b)) || (hb && !ha && isStreetRow(a))) return true;
   if (!isEstablishment(a) || !isEstablishment(b)) return false;
   const na = independentName(a);
   const nb = independentName(b);
   if (isSameText(na, nb)) return false;
   const ta = nameTokens(na);
   const tb = nameTokens(nb);
-  return !isTokenSubset(ta, tb) && !isTokenSubset(tb, ta);
+  // The same place told by two sources: one name is the other with words
+  // added at the end ("Hotel Nacional" and "Hotel Nacional de Cuba"). Words
+  // added before it name another business inside it ("Spa Hotel Nacional de
+  // Cuba"), review round 1 (B01).
+  return !isWholeWordPrefix(ta, tb) && !isWholeWordPrefix(tb, ta);
+}
+
+/** Whether the tokens `a` start the tokens `b`, word by word. */
+function isWholeWordPrefix(a: string[], b: string[]): boolean {
+  return a.length > 0 && a.length <= b.length && a.every((t, i) => b[i] === t);
 }
 
 /**
@@ -349,8 +356,16 @@ export function mergeAddressResults(input: MergeInput): AddressResult[] {
   const osmVenues = nominatim.filter((r) => !isNominatimStreet(r));
   const osmStreets = filterProviderStreetsByLocalAnchor(nominatim.filter(isNominatimStreet), anchor);
 
-  // Venues: provider first, then ours, then OSM (the app's precedence for equal duplicates).
-  const venues = dedupeWithin([...providerVenues, ...pois, ...osmVenues]);
+  // Venues: the strongest name first (review round 1, B01), so a duplicate never
+  // erases the row named like the query; among equally strong names, provider
+  // first, then ours, then OSM (the app's precedence for equal duplicates).
+  const strength = (r: AddressResult) =>
+    input.categorySearch || r.matchReason === 'category_only' || !isEstablishment(r) ? 2 : nameMatchTier(r, query);
+  const venueCandidates = [...providerVenues, ...pois, ...osmVenues]
+    .map((r, i) => ({ r, i, tier: strength(r) }))
+    .sort((x, y) => x.tier - y.tier || x.i - y.i)
+    .map((x) => x.r);
+  const venues = dedupeWithin(venueCandidates);
   // Streets: surveyed corners ahead of provider streets that repeat them.
   const streetRows = dedupeKeepingNeighbours(venues, dedupeWithin([...streets, ...providerStreets, ...osmStreets]));
 
@@ -387,7 +402,7 @@ export function mergeAddressResults(input: MergeInput): AddressResult[] {
       r,
       i,
       bucket: bucketOf(r),
-      tier: input.categorySearch || r.matchReason === 'category_only' || !isEstablishment(r) ? 2 : nameMatchTier(r, query),
+      tier: strength(r),
     }))
     .sort((a, b) => a.bucket - b.bucket || a.tier - b.tier || a.i - b.i)
     .map((x) => x.r);

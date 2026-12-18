@@ -264,3 +264,55 @@ describe('web search box (TG-126 step 2)', () => {
     expect(screenText()).not.toContain('No se encontraron direcciones');
   }, 20000);
 });
+
+// ─── Review round 1 (Codex tg126 code review) ───
+
+describe('review round 1: B01 name strength before source precedence', () => {
+  const spa = row({ place_name: 'Spa Hotel Nacional de Cuba', address: 'Calle O, La Habana', source: 'google', matchedCategory: 'spa', latitude: 23.14372, longitude: -82.38182 });
+  const hotel = row({ place_name: 'Hotel Nacional de Cuba', address: 'Calle O, Plaza de la Revolución, La Habana', source: 'supabase', tricigoCategory: 'hotel', ...HOTEL });
+
+  it('the exact hotel is first with its own point, whatever the order of the sources', () => {
+    for (const q of ['Hotel Nacional de Cuba', 'Hotel Nacional']) {
+      const a = mergeAddressResults({ query: q, origin: HAVANA, searchBox: [spa], pois: [hotel], streets: [], nominatim: [] });
+      expect(a[0]).toMatchObject({ place_name: 'Hotel Nacional de Cuba', ...HOTEL });
+      const b = mergeAddressResults({ query: q, origin: HAVANA, searchBox: [], pois: [hotel], streets: [], nominatim: [spa] });
+      expect(b[0]).toMatchObject({ place_name: 'Hotel Nacional de Cuba', ...HOTEL });
+    }
+  });
+
+  it('a business whose name contains another one is a distinct place', () => {
+    expect(areDistinctNeighbours(spa, hotel)).toBe(true);
+    const merged = mergeAddressResults({ query: 'Hotel Nacional de Cuba', origin: HAVANA, searchBox: [spa], pois: [hotel], streets: [], nominatim: [] });
+    expect(merged.map((r) => r.place_name)).toEqual(expect.arrayContaining(['Hotel Nacional de Cuba', 'Spa Hotel Nacional de Cuba']));
+  });
+});
+
+describe('review round 1: B02 numbered houses next to a generic street', () => {
+  const street = row({ place_name: 'Calle Obispo', address: 'Calle Obispo', category: 'street', source: 'supabase', latitude: 23.13952, longitude: -82.35105 });
+  const h55 = row({ place_name: 'Calle Obispo #55', address: 'Calle Obispo #55, La Habana', source: 'google', matchedCategory: 'street_address', latitude: 23.1395, longitude: -82.351 });
+  const h57 = row({ place_name: 'Calle Obispo #57', address: 'Calle Obispo #57, La Habana', source: 'google', matchedCategory: 'street_address', latitude: 23.1396, longitude: -82.3512 });
+
+  it('the adapter keeps both houses with their own points', () => {
+    const merged = mergeAddressResults({ query: 'obispo', origin: HAVANA, searchBox: [h55, h57], pois: [], streets: [street], nominatim: [] });
+    const names = merged.map((r) => r.place_name);
+    expect(names).toEqual(expect.arrayContaining(['Calle Obispo', 'Calle Obispo #55', 'Calle Obispo #57']));
+    expect(merged.find((r) => r.place_name === 'Calle Obispo #57')).toMatchObject({ latitude: 23.1396, longitude: -82.3512 });
+  });
+
+  it('the component lists both houses beside the local street', async () => {
+    backend.onPath('/rest/v1/rpc/search_streets', () => json([{ name: 'Calle Obispo', address: 'Calle Obispo', latitude: 23.13952, longitude: -82.35105 }]));
+    backend.onFunction('search-places-google', () => json({ source: 'live', data: [
+      { place_name: 'Calle Obispo #55', address: 'Calle Obispo #55, La Habana', latitude: 23.1395, longitude: -82.351, matchedCategory: 'street_address', source: 'google' },
+      { place_name: 'Calle Obispo #57', address: 'Calle Obispo #57, La Habana', latitude: 23.1396, longitude: -82.3512, matchedCategory: 'street_address', source: 'google' },
+    ] }));
+    const { onSelect } = await render({ proximity: HAVANA });
+    await typeInto(getField('Buscar'), 'obispo');
+    await waitFor(() => {
+      expect(options().some((o) => o.includes('Calle Obispo #55'))).toBe(true);
+      expect(options().some((o) => o.includes('Calle Obispo #57'))).toBe(true);
+    }, 8000);
+    await press(getByText('Calle Obispo #57'));
+    await flush();
+    expect(onSelect.mock.calls[0]![0]).toMatchObject({ latitude: 23.1396, longitude: -82.3512 });
+  }, 20000);
+});
