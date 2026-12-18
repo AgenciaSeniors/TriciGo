@@ -542,7 +542,9 @@ function WebWalletScreen() {
                 // the wallet's stamped migration_rate (provides a stable
                 // bridge from historical CUP-pegged amounts to the new
                 // unit-of-account without rewriting historical data).
-                const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
+                // TG-102: one rate per screen. The stamped migration rate priced the rows at
+                // one rate while the balance used today's: every figure uses today's read.
+                const rateForTxn = exchangeRate;
                 const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(signedAmount), rateForTxn) : null;
                 // Wallet v2 PR 4: match this txn to a receipt via payment_intent_id.
                 const receipt = tx.type === 'recharge' && tx.reference_type === 'payment_intent' && tx.reference_id
@@ -1318,7 +1320,8 @@ function NativeWalletScreen() {
     // Wallet v2 phase 2: USD-equivalent caption per txn (uses the
     // wallet's stamped migration_rate as a stable bridge from
     // historical CUP-pegged amounts to the new unit-of-account).
-    const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
+    // TG-102: today's rate, the same read as the balance (one rate per screen).
+    const rateForTxn = exchangeRate;
     const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(signedAmount), rateForTxn) : null;
     // Wallet v2 PR 4: only Stripe recharges (reference_type='payment_intent') get receipts.
     const receipt = item.type === 'recharge' && item.reference_type === 'payment_intent' && item.reference_id
@@ -1455,7 +1458,8 @@ function NativeWalletScreen() {
 
   // Hero balance display — replicate BalanceBadge's USD/legacy logic so the
   // hand-rolled premium hero shows the same figures (no display regression).
-  const heroRate = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
+  // TG-102: the CUP value of USD cents uses today's rate too, never the migration rate.
+  const heroRate = exchangeRate;
   const heroUsdMode = balance.availableUsdCents != null && balance.availableUsdCents > 0;
   const heroPrimary = balanceKind === 'unknown'
     ? '—'

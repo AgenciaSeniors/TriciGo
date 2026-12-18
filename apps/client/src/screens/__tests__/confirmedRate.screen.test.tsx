@@ -73,12 +73,25 @@ describe('TG-167 rider wallet optional conversions', () => {
     expect(screenText()).not.toContain('≈');
   });
 
-  it.each(['ios', 'web'])('uses a stored migration rate for transaction captions on %s', async (os) => {
+  // TG-102: one rate per screen. The wallet's stamped migration rate (600 here) priced the
+  // movements while the balance used today's rate (970): two dollars on one screen.
+  it.each(['ios', 'web'])('prices the balance and the movements at the same rate on %s', async (os) => {
     (Platform as { OS: string }).OS = os;
-    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, migration_rate: 970 }]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, migration_rate: 600 }]));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
-    expect(screenText()).toContain('2,463 TriciCoin');
+    // The web wallet shows no dollar line under the balance.
+    if (os === 'ios') expect(screenText()).toContain('≈ $2.32');
+    expect(screenText()).not.toContain('$4.11');
+  });
+
+  it('values USD cents in CUP at today\'s rate, not the migration rate', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, balance_usd_cents: 300, migration_rate: 600 }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('2,910'));
+    expect(screenText()).not.toContain('1,800');
   });
 
   it('loads CUP while FX is pending, then recovers on refresh and keeps the last confirmed display', async () => {
