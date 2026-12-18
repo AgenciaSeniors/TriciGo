@@ -45,3 +45,19 @@ permissions before drafting each article. Do not change business logic,
 send notifications, change roles or perform financial operations. Verify
 the four topics separately against the inventory and alongside the other
 guide branches. The same note handoff procedure applies to these topics.
+
+## Combined rehearsal
+
+In a disposable copy of #1560 at 3464d859 with the two top-up guides
+from #1692 and the first three topics above, 31 entries remained pending.
+Enabling the four additional topics without the files produced nine
+missing-file diagnostics. After copying the articles and placing the
+notes under docs/features, the inventory passed with 27 entries pending.
+The registry still covers 228 screens and 87 features with 9 exceptions.
+
+Move the notes for panel-partners, panel-gifts, panel-team and
+panel-notifications in the same way as the first three. Remove only the
+corresponding pending entries. All 33 panel article headers agreed with
+the expected audience and screens in the rehearsal. Four role checks
+and three synthetic comparison screens passed. No operational action
+was exercised on a real account.
