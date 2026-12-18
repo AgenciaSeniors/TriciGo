@@ -14,7 +14,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { setThemeMode } from '@/stores/theme.store';
 import DriverProfilePage from '../../../app/driver-profile/[userId]';
-import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
+import { headerTop, readSharedHeader, sideMargin } from '@tricigo/screen-test/brand-layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
 import RideDetailScreen from '../../../app/ride/[id]';
 import DisputeFormScreen from '../../../app/ride/dispute/[rideId]';
 import LostItemReportScreen from '../../../app/ride/lost-item/[rideId]';
@@ -365,5 +367,14 @@ describe('driver profile: the shared header (TG-104)', { timeout: 30_000 }, () =
     expect(h.lineMinHeight).toBe(44);
     expect(h.title).toBe(riderText('ride.driver_profile_title'));
     expect(h.titleFont).toContain('BricolageGrotesque_700Bold');
+  });
+});
+
+describe.each([0, 47, 59])('driver profile header with a %i pt top inset (TG-104 R1-03)', (top) => {
+  it('puts the header line SCREEN_HEADER_TOP below the safe area, on the 20 pt gutter', { timeout: 30_000 }, async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    await openProfile();
+    expect(headerTop(riderText('common.back'))).toBe(top + SCREEN_HEADER_TOP);
+    expect(sideMargin(getButton(riderText('common.back')))).toBe(20);
   });
 });

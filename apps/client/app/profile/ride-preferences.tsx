@@ -8,7 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import Toast from 'react-native-toast-message';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { customerService } from '@tricigo/api';
@@ -33,6 +33,10 @@ const TEMP_OPTIONS: { value: TemperaturePref; labelKey: string; icon: string }[]
   { value: 'warm', labelKey: 'preferences.temp_warm', icon: 'sunny-outline' },
   { value: 'no_preference', labelKey: 'preferences.temp_no_preference', icon: 'remove-outline' },
 ];
+
+// TG-104 R1-03: the header line sits SCREEN_HEADER_TOP below the safe area, as on
+// every screen with the shared header.
+const HEADER_TOP = { paddingTop: SCREEN_HEADER_TOP } as const;
 
 export default function RidePreferencesScreen() {
   const { t } = useTranslation('common');
@@ -137,7 +141,7 @@ export default function RidePreferencesScreen() {
 
   if (loading) {
     return (
-      <Screen>
+      <Screen style={HEADER_TOP}>
         <ScreenHeader title={t('preferences.title')} onBack={() => router.back()} />
         <View className="flex-1 pt-4">
           <SkeletonCard />
@@ -150,7 +154,7 @@ export default function RidePreferencesScreen() {
   // accepts every tap and silently discards it.
   if (loadError) {
     return (
-      <Screen>
+      <Screen style={HEADER_TOP}>
         <ScreenHeader title={t('preferences.title')} onBack={() => router.back()} />
         <ErrorState
           title={t('errors.generic_title', { defaultValue: 'Error' })}
@@ -164,7 +168,7 @@ export default function RidePreferencesScreen() {
   }
 
   return (
-    <Screen scroll>
+    <Screen scroll style={HEADER_TOP}>
       <ScreenHeader
         title={t('preferences.title')}
         onBack={() => router.back()}

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
-import { sideMargin } from '@tricigo/screen-test/brand-layout';
+import { headerTop, sideMargin } from '@tricigo/screen-test/brand-layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
@@ -77,4 +79,19 @@ it('lines the header and the body up on the 20 pt gutter (TG-104)', async () => 
   const intro = getByText(tr('preferences.desc', { ns: 'common' }));
   expect(sideMargin(getButton('Volver'))).toBe(20);
   expect(sideMargin(intro)).toBe(20);
+});
+
+describe.each([0, 47, 59])('ride preferences header with a %i pt top inset (TG-104 R1-03)', (top) => {
+  it('puts the header line SCREEN_HEADER_TOP below the safe area, loading and loaded', async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    let release: () => void = () => {};
+    backend.onPath('/rest/v1/customer_profiles', (req) => new Promise<Response>((resolve) => {
+      release = () => resolve(restRowsResponse(req, [{ id: 'cp1', user_id: USER, ride_preferences: prefs }]));
+    }));
+    await renderScreen(RidePreferencesScreen);
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+    release();
+    await waitFor(() => getButton('Fresco'), 2000);
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+  });
 });

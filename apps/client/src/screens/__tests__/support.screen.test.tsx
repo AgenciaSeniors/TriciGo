@@ -7,12 +7,17 @@
 // and reads what it shows.
 // ============================================================
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { press, getByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import SupportScreen from '../../../app/support';
-import { sectionLabels } from '@tricigo/screen-test/brand-layout';
+import { headerTop, sectionLabels, sideMargin } from '@tricigo/screen-test/brand-layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
+
+vi.mock('react-native', async (original) =>
+  (await import('@tricigo/screen-test/brand-layout')).recordClassNames(await original<Record<string, unknown>>()));
 
 const SPANISH = [
   'Contáctanos',
@@ -59,5 +64,16 @@ describe('support screen type (TG-104)', () => {
     await i18n.changeLanguage('es');
     await renderScreen(SupportScreen);
     expect(sectionLabels()).toEqual(['Contáctanos', 'Preguntas frecuentes']);
+  });
+});
+
+describe.each([0, 47, 59])('support header with a %i pt top inset (TG-104 R1-03)', (top) => {
+  it('puts the header line SCREEN_HEADER_TOP below the safe area, on the 20 pt gutter', async () => {
+    installFakeSupabase();
+    await i18n.changeLanguage('es');
+    setSafeAreaInsets({ top, bottom: 34 });
+    await renderScreen(SupportScreen);
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+    expect(sideMargin(getByText('Contáctanos'))).toBe(20);
   });
 });

@@ -11,7 +11,7 @@ import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { SectionLabel } from '@tricigo/ui/SectionLabel';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useSupportPhones } from '@tricigo/api';
 import { formatPhoneForDisplay, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
@@ -53,7 +53,8 @@ export default function SupportScreen() {
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom }}>
-        <View className="pt-4 pb-8">
+        {/* TG-104 R1-03: the header line sits SCREEN_HEADER_TOP below the safe area. */}
+        <View className="pb-8" style={{ paddingTop: SCREEN_HEADER_TOP }}>
           <ScreenHeader
             title={t('support.title', { defaultValue: 'Soporte' })}
             onBack={() => router.back()}

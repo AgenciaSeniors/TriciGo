@@ -9,9 +9,9 @@ import tailwindcss, { type Config } from 'tailwindcss';
 import { cssToReactNativeRuntime } from 'react-native-css-interop/dist/css-to-rn';
 import * as RN from 'react-native';
 import { renderScreen } from '../dom';
-import { recordClassNames, sideMargin, classSpacingLeft } from '../brandLayout';
+import { recordClassNames, sideMargin, classSpacingLeft, headerTop } from '../brandLayout';
 
-const { View, Text, StyleSheet } = recordClassNames(RN as unknown as Record<string, unknown>) as unknown as typeof RN;
+const { View, Text, StyleSheet, Pressable } = recordClassNames(RN as unknown as Record<string, unknown>) as unknown as typeof RN;
 
 // The rider app's Tailwind config, loaded as Metro and NativeWind load it.
 const appConfig = createRequire(import.meta.url)('../../../../apps/client/tailwind.config.js') as Config;
@@ -75,6 +75,32 @@ describe('sideMargin', () => {
   it('pl- wins over px- wins over p-, as in the compiled stylesheet', async () => {
     await renderScreen(() => <View className="p-2 pl-1 px-4"><Text>here</Text></View>);
     expect(sideMargin(textEl('here'))).toBe(3.5);
+  });
+});
+
+describe('headerTop', () => {
+  const back = (
+    <View style={{ flexDirection: 'row' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Volver"><Text>←</Text></Pressable>
+      <Text>Title</Text>
+    </View>
+  );
+
+  it('adds pt- at the 14 pt rem, inline paddings and margins above the header line', async () => {
+    await renderScreen(() => (
+      <View style={{ paddingTop: 47 }}><View className="pt-4"><View style={{ marginTop: 3 }}>{back}</View></View></View>
+    ));
+    expect(headerTop()).toBe(64);
+  });
+
+  it('pt- wins over py-, and an inline paddingTop over both', async () => {
+    await renderScreen(() => <View className="py-2 pt-4"><View className="pt-4" style={{ paddingTop: 8 }}>{back}</View></View>);
+    expect(headerTop()).toBe(22);
+  });
+
+  it('refuses to read a header with something drawn above it', async () => {
+    await renderScreen(() => <View><Text>Above</Text>{back}</View>);
+    expect(() => headerTop()).toThrow(/above the header/);
   });
 });
 

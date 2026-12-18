@@ -94,53 +94,85 @@ function spacingValue(raw: string): number | null {
 }
 
 // Within one property Tailwind writes p- before px- before pl- (and m- before mx-
-// before ml-), so the later one wins when a view has several.
-const PADDING_ORDER = ['p', 'px', 'pl'] as const;
-const MARGIN_ORDER = ['m', 'mx', 'ml'] as const;
+// before ml-, py- before pt-), so the later one wins when a view has several.
+type Edge = 'left' | 'top';
+const ORDER: Record<Edge, { padding: readonly string[]; margin: readonly string[] }> = {
+  left: { padding: ['p', 'px', 'pl'], margin: ['m', 'mx', 'ml'] },
+  top: { padding: ['p', 'py', 'pt'], margin: ['m', 'my', 'mt'] },
+};
+const SPACING_CLASS = /^(px|py|pl|pt|p|mx|my|ml|mt|m)-(.+)$/;
 
 /** The left padding and margin (pt) NativeWind gives a single class; 0 for any other class. */
 export function classSpacingLeft(cls: string): { padding: number; margin: number } {
-  const m = cls.match(/^(px|pl|p|mx|ml|m)-(.+)$/);
+  const m = cls.match(SPACING_CLASS);
   const value = m ? spacingValue(m[2]!) : null;
-  if (!m || value === null) return { padding: 0, margin: 0 };
+  if (!m || value === null || !(ORDER.left.padding.includes(m[1]!) || ORDER.left.margin.includes(m[1]!))) {
+    return { padding: 0, margin: 0 };
+  }
   return m[1]!.startsWith('p') ? { padding: value, margin: 0 } : { padding: 0, margin: value };
 }
 
 /** The value the winning class of `order` gives, or null when the view has none. */
-function winningClass(classes: string[], order: readonly string[], key: 'padding' | 'margin'): number | null {
+function winningClass(classes: string[], order: readonly string[]): number | null {
   let best: { rank: number; value: number } | null = null;
   for (const cls of classes) {
-    const m = cls.match(/^(px|pl|p|mx|ml|m)-(.+)$/);
-    if (!m || spacingValue(m[2]!) === null) continue;
+    const m = cls.match(SPACING_CLASS);
+    const value = m ? spacingValue(m[2]!) : null;
+    if (!m || value === null) continue;
     const rank = order.indexOf(m[1]!);
     if (rank < 0) continue;
-    if (!best || rank >= best.rank) best = { rank, value: classSpacingLeft(cls)[key] };
+    if (!best || rank >= best.rank) best = { rank, value };
   }
   return best ? best.value : null;
 }
+
+type SideProp = 'paddingLeft' | 'marginLeft' | 'paddingTop' | 'marginTop';
 
 /**
  * One side property of a view: its style (inline, or StyleSheet.create, which
  * react-native-web draws as a class of its own) wins over a NativeWind class, as
  * on the phone, where the class's style comes first in the style array.
  */
-function sideValue(node: HTMLElement, prop: 'paddingLeft' | 'marginLeft', classValue: number | null): number {
+function sideValue(node: HTMLElement, prop: SideProp, classValue: number | null): number {
   if (node.style[prop] !== '') return pt(node.style[prop]);
   const computed = pt(window.getComputedStyle(node)[prop]);
   if (computed !== 0) return computed;
   return classValue ?? 0;
 }
 
-/** The distance (pt) from the page's left edge to `el`'s content. */
-export function sideMargin(el: Element): number {
+function edgeOffset(el: Element, edge: Edge): number {
+  const [padding, margin]: [SideProp, SideProp] = edge === 'left' ? ['paddingLeft', 'marginLeft'] : ['paddingTop', 'marginTop'];
   let total = 0;
   for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
     const html = node as HTMLElement;
     const classes = (node.getAttribute(CLASS_ATTR) ?? '').split(/\s+/).filter(Boolean);
-    if (node !== el) total += sideValue(html, 'paddingLeft', winningClass(classes, PADDING_ORDER, 'padding'));
-    total += sideValue(html, 'marginLeft', winningClass(classes, MARGIN_ORDER, 'margin'));
+    if (node !== el) total += sideValue(html, padding, winningClass(classes, ORDER[edge].padding));
+    total += sideValue(html, margin, winningClass(classes, ORDER[edge].margin));
   }
   return total;
+}
+
+/** The distance (pt) from the page's left edge to `el`'s content. */
+export function sideMargin(el: Element): number {
+  return edgeOffset(el, 'left');
+}
+
+/**
+ * The distance (pt) from the top of the page to the shared header's line (the
+ * row with the back button), safe area included. Throws if anything is drawn
+ * above the header: the reading only holds for a header at the top of the page.
+ */
+export function headerTop(backLabel = 'Volver'): number {
+  const line = getButton(backLabel).parentElement as HTMLElement;
+  for (let node: Element | null = line; node && node.parentElement && node !== document.body; node = node.parentElement) {
+    for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling) {
+      const style = window.getComputedStyle(prev);
+      if (style.position === 'absolute' || style.position === 'fixed' || style.display === 'none') continue;
+      if (!(prev as HTMLElement).textContent && prev.children.length === 0) continue;
+      throw new Error(`something is drawn above the header: ${prev.outerHTML.slice(0, 120)}`);
+    }
+  }
+  return edgeOffset(line, 'top');
 }
 
 // ── A row of equal actions ───────────────────────────────────────
