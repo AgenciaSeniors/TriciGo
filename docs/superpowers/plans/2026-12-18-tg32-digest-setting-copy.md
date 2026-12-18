@@ -7,3 +7,11 @@
    Keep dispatch, subscriptions, permissions and panel behavior unchanged.
 3. Verify the regression, related local tests, Spanish wording, locale parity
    and review areas. Use simulated delivery only.
+
+## Recipient page follow-up
+
+The team-only Spanish unsubscribe page also promises 07:00 delivery.
+Check the initial and resubscribed views with a synthetic fragment and
+a local stub for the function. Verify opening the page does nothing and
+each simulated choice makes just one call. Share a single timing message
+between those views. Leave all subscription and dispatch behavior intact.
