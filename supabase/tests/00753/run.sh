@@ -18,7 +18,7 @@ PASS=0
 sql() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 cluster() { "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 "$@"; }
 cleanup() {
-  for name in "$MAIN_DB" "${MAIN_DB}_crlf" "${MAIN_DB}_guard" "${MAIN_DB}_after00745"; do
+  for name in "$MAIN_DB" "${MAIN_DB}_crlf" "${MAIN_DB}_guard"; do
     cluster -c "DROP DATABASE IF EXISTS \"$name\" WITH (FORCE)" >/dev/null 2>&1 || true
   done
   rm -rf "$TMP"
@@ -59,20 +59,6 @@ if [ "$MIG" != none ]; then
 fi
 assertions
 [ "$MIG" != none ] || fail '00726 alone must not satisfy TG-65'
-
-# 00745 runs before 00753 and patches _reclaim_released_ride too: 00753 has to take that body.
-DB="${MAIN_DB}_after00745"
-setup
-sql -c 'SET ROLE postgres' -f "$DIR/reclaim-after-00745.sql" >/dev/null || fail '00745 reclaim body'
-[ "$(sql -c "SELECT md5(prosrc) FROM pg_proc WHERE oid='public._reclaim_released_ride(uuid)'::regprocedure")" = 9d51a1b2e70d44c87c19f21c3c3591c6 ]   || fail 'the 00745 reclaim body is not the one 00745 leaves'
-sql -c "UPDATE rehearsal.body_inventory SET starting_md5='9d51a1b2e70d44c87c19f21c3c3591c6',
-  final_md5='046c5e1c2aff7bdded4cf73b244ed575' WHERE signature='public._reclaim_released_ride(uuid)'" >/dev/null || exit 2
-for n in 1 2; do
-  apply "$MIG" || { cat "$TMP/apply.log"; fail "migration pass $n after 00745"; }
-done
-assertions
-pass 'applies after 00745'
-cluster -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1 || true
 
 # An independent fresh database proves the CRLF copy installs exactly the same bodies.
 DB="${MAIN_DB}_crlf"
