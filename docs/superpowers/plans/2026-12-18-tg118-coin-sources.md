@@ -39,3 +39,17 @@ Inspect all outputs and compare a second export. Check light and dark wallet and
 booking surfaces on device and web for old lettering, clipping and contrast.
 Check the 26-point logo in particular. Take separate evidence for those checks.
 A successful export cannot establish legibility or absence of embedded lettering.
+
+## Follow-up scope requested by Eduardo
+
+Eduardo delegated the artwork after the tool handoff. Reuse the gold medallion
+and covered Cuban tricycle motif. Show the full TriciCoin name on the large face
+and use a large, high-contrast tricycle without letters for compact artwork.
+Keep the stack recognizable at 80 points. Do not change app components or text.
+
+1. Record the current lettering failure and compare the bounds of the old files.
+2. Produce three transparent illustrations and feed their independent client
+   masters to the exporter. Keep existing file names, density scales and types.
+3. Verify decoded pixels, alpha margins, matching pairs, deterministic reruns,
+   total byte change and a light/dark contact sheet at actual display sizes.
+   Check the mobile build classification with the PR gate. Do not claim device QA.
