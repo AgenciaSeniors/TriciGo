@@ -33,28 +33,44 @@ export function missingGuestColumn(error: { code?: string; message?: string } | 
 
 /** True once a read found no rides.driver_redispatch_at (00753 not applied); lasts for the session. */
 let redispatchColumnMissing = false;
+/** True once a read found no rides.search_started_at (00739 not applied); lasts for the session. */
+let searchStartColumnMissing = false;
+
+/**
+ * Columns a ride read asks for only while the server has them: driver_redispatch_at (00753) and
+ * search_started_at (00739, when the search of a scheduled ride opened; the rider's searching
+ * screen counts from it). A fixed list would fail every ride read before its migration is applied.
+ */
+export const OPTIONAL_RIDE_COLUMNS = ['driver_redispatch_at', 'search_started_at'] as const;
+type OptionalRideColumn = (typeof OPTIONAL_RIDE_COLUMNS)[number];
 
 /** For tests: forget what earlier reads learned about the schema. */
 export function resetRideProjectionSchemaCache(): void {
   redispatchColumnMissing = false;
+  searchStartColumnMissing = false;
+}
+
+function missingOptionalColumn(error: { code?: string; message?: string } | null): OptionalRideColumn | null {
+  if (error?.code !== '42703' && error?.code !== 'PGRST204') return null;
+  return OPTIONAL_RIDE_COLUMNS.find((column) => (error.message ?? '').includes(column)) ?? null;
 }
 
 /** Reads can use the legacy shape while 00769 is absent. Writes of guest rides never fall back. */
 export async function readRideWithGuest<T extends { error: { code?: string; message?: string } | null }>(
   read: (columns: string) => PromiseLike<T>,
 ): Promise<T> {
-  const readWithRedispatch = async (columns: string) => {
-    if (redispatchColumnMissing) return await read(columns);
-    const result = await read(columns + ', driver_redispatch_at');
-    const error = result.error;
-    if ((error?.code === '42703' || error?.code === 'PGRST204')
-      && /driver_redispatch_at/.test(error.message ?? '')) {
-      // 00753 is not applied: remember it, so the apps' frequent ride reads do not each fail first.
-      redispatchColumnMissing = true;
-      return await read(columns);
+  const readWithOptional = async (columns: string): Promise<T> => {
+    for (;;) {
+      const extra = OPTIONAL_RIDE_COLUMNS.filter((column) =>
+        column === 'driver_redispatch_at' ? !redispatchColumnMissing : !searchStartColumnMissing);
+      const result = await read(extra.length > 0 ? `${columns}, ${extra.join(', ')}` : columns);
+      const missing = missingOptionalColumn(result.error);
+      if (!missing || !extra.includes(missing)) return result;
+      // Its migration is not applied: remember it, so the apps' frequent ride reads do not each fail first.
+      if (missing === 'driver_redispatch_at') redispatchColumnMissing = true;
+      else searchStartColumnMissing = true;
     }
-    return result;
   };
-  const result = await readWithRedispatch(RIDE_COLUMNS_WITH_GUEST);
-  return missingGuestColumn(result.error) ? await readWithRedispatch(RIDE_COLUMNS) : result;
+  const result = await readWithOptional(RIDE_COLUMNS_WITH_GUEST);
+  return missingGuestColumn(result.error) ? await readWithOptional(RIDE_COLUMNS) : result;
 }
