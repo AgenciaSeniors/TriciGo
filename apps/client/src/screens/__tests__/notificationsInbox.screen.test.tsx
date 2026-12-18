@@ -137,3 +137,53 @@ describe('notifications inbox icons (TG-84)', () => {
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
   });
 });
+
+// TG-102 R1-02: the "Viaje completado" body comes from the server: "Pago: 2,974 TRC" since 00699,
+// "Pago: $2.974 CUP" before it, whatever the payment method. Its data carries final_fare_cup and
+// payment_method (00402, kept by send-push), so the inbox writes the amount from the data: TriciCoin
+// for a ride paid with TriciCoin, CUP otherwise. Without that data the body stays as it came.
+describe('the amount of a completed ride (TG-102)', () => {
+  const completed = (id: string, body: string, data: Record<string, unknown>) => ({
+    id, user_id: RIDER.id, type: 'ride', title: `Viaje completado ${id}`, body,
+    data: { type: 'ride', ride_id: RIDE_ID, status: 'completed', ...data },
+    read: true, created_at: new Date().toISOString(),
+  });
+  const ROWS = [
+    completed('trc', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'tricicoin' }),
+    completed('cupbody', 'Pago: $4.568 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'tricicoin' }),
+    completed('cash', 'Pago: $4.568 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'cash' }),
+    completed('nodata', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', {}),
+  ];
+
+  beforeEach(() => {
+    backend.onPath('/rest/v1/notifications', (req) => restRowsResponse(req, ROWS));
+  });
+
+  it('names TriciCoin for a ride paid with TriciCoin, in the row and its label', async () => {
+    await renderScreen(NotificationsScreen);
+    for (const id of ['trc', 'cupbody']) {
+      const row = await waitFor(() => getButton(`Viaje completado ${id}: Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!`));
+      expect(row.textContent).toContain('Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!');
+      expect(row.textContent).not.toMatch(/TRC|CUP|\$/);
+    }
+  });
+
+  it('keeps CUP for a cash ride, without the dollar sign', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado cash: Pago: 4,568 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 4,568 CUP.');
+    expect(row.textContent).not.toContain('$');
+  });
+
+  it('keeps the body as it came when the data does not say the amount and the method', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado nodata: Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 4,568 TRC.');
+  });
+
+  it('reads no ride to write the amounts', async () => {
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => getButton('Viaje completado cash: Pago: 4,568 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
+  });
+});

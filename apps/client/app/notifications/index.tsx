@@ -15,6 +15,7 @@ import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
+import { completedRideBody } from '@/utils/completedRideBody';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -243,12 +244,15 @@ export default function NotificationsScreen() {
   const renderItem = ({ item }: { item: AppNotification }) => {
     const icon: RowIcon = rideVehicleIcon(item)
       ?? { family: 'ionicons', ...(ICON_MAP[item.type] ?? FALLBACK_ICON) };
+    // TG-102: the amount of a completed ride comes from the row's data (TriciCoin or CUP), shared
+    // by the visible text and the accessible label.
+    const body = completedRideBody(item.body, item.data);
     return (
       <Pressable
         onPress={() => handleTap(item)}
         className={`flex-row px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
         accessibilityRole="button"
-        accessibilityLabel={`${item.title}: ${item.body}`}
+        accessibilityLabel={`${item.title}: ${body}`}
       >
         <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: icon.color ? `${icon.color}20` : 'transparent' }}>
           {icon.family === 'mci'
@@ -260,7 +264,7 @@ export default function NotificationsScreen() {
             {item.title}
           </Text>
           <Text variant="caption" color="secondary" numberOfLines={2}>
-            {item.body}
+            {body}
           </Text>
         </View>
         <View className="items-end">
