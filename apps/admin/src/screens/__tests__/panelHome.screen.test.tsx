@@ -102,15 +102,16 @@ function readsOf(table: string): string {
     .join(' ');
 }
 
+// TG-143: the business counts leave out test accounts, so their links hide them too (tests=hide).
 describe('the panel home', () => {
   it('links each count to the list that explains it', async () => {
     await show(HomePage);
-    await waitFor(() => expect(linkText('/rides?day=today')).toContain('38'), PATIENCE_MS);
+    await waitFor(() => expect(linkText('/rides?day=today&tests=hide')).toContain('38'), PATIENCE_MS);
     expect(linkText('/live-map')).toContain('21');
     expect(linkText('/live-map')).toContain('3 buscando conductor');
-    expect(linkText('/drivers?connection=online')).toContain('9');
-    expect(linkText('/rides?day=today&status=completed')).toContain('11');
-    expect(linkText('/rides?day=today&status=canceled')).toContain('24');
+    expect(linkText('/drivers?connection=online&tests=hide')).toContain('9');
+    expect(linkText('/rides?day=today&status=completed&tests=hide')).toContain('11');
+    expect(linkText('/rides?day=today&status=canceled&tests=hide')).toContain('24');
     expect(linkText('/earnings')).toContain('235');
     expect(linkText('/incidents?status=open')).toContain('2');
     expect(linkText('/support')).toContain('6');
@@ -134,7 +135,7 @@ describe('the panel home', () => {
 
   it('has no invented curve, percentage, map or system actions', async () => {
     await show(HomePage);
-    await waitFor(() => expect(linkText('/rides?day=today')).toContain('38'), PATIENCE_MS);
+    await waitFor(() => expect(linkText('/rides?day=today&tests=hide')).toContain('38'), PATIENCE_MS);
     for (const gone of ['%', 'Movimiento en vivo', 'pulso en vivo', 'Acciones del sistema']) {
       expect(screenText()).not.toContain(gone);
     }
@@ -146,12 +147,12 @@ describe('the panel home', () => {
   it('shows a dash, never the old numbers, until 00737 is applied', async () => {
     rpcs.get_admin_dashboard_metrics = [OLD_METRICS];
     await show(HomePage);
-    await waitFor(() => expect(linkText('/rides?day=today')).toContain('38'), PATIENCE_MS);
-    for (const href of ['/drivers?connection=online', '/earnings', '/rides?day=today&status=completed', '/support']) {
+    await waitFor(() => expect(linkText('/rides?day=today&tests=hide')).toContain('38'), PATIENCE_MS);
+    for (const href of ['/drivers?connection=online&tests=hide', '/earnings', '/rides?day=today&status=completed&tests=hide', '/support']) {
       expect(linkText(href)).toContain('—');
     }
     for (const wrong of ['829', '1565', '1,565', '1.565']) expect(screenText()).not.toContain(wrong);
-    expect(linkText('/drivers?connection=online')).not.toContain('14');
+    expect(linkText('/drivers?connection=online&tests=hide')).not.toContain('14');
   });
 
   it('does not say the queue is empty when it could not be read', async () => {
@@ -159,7 +160,7 @@ describe('the panel home', () => {
     await show(HomePage);
     await waitFor(() => expect(screenText()).toContain('No pudimos cargar la cola.'), PATIENCE_MS);
     expect(screenText()).not.toContain('Nadie espera aprobación');
-    expect(linkText('/rides?day=today')).toContain('38');
+    expect(linkText('/rides?day=today&tests=hide')).toContain('38');
   });
 
   it('gives the operator no commission and no places', async () => {
