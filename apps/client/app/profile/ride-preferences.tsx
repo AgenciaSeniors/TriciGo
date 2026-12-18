@@ -139,7 +139,7 @@ export default function RidePreferencesScreen() {
     return (
       <Screen>
         <ScreenHeader title={t('preferences.title')} onBack={() => router.back()} />
-        <View className="flex-1 px-4 pt-4">
+        <View className="flex-1 pt-4">
           <SkeletonCard />
         </View>
       </Screen>
@@ -171,7 +171,7 @@ export default function RidePreferencesScreen() {
         rightAction={saving ? <ActivityIndicator size="small" color={colors.primary[500]} /> : undefined}
       />
 
-      <View className="flex-1 px-4 pt-4 gap-4">
+      <View className="flex-1 pt-4 gap-4">
         <Text variant="bodySmall" color="secondary">{t('preferences.desc')}</Text>
 
         {/* Quiet Mode */}

@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { sideMargin } from '@tricigo/screen-test/brand-layout';
+import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import RidePreferencesScreen from '../../../app/profile/ride-preferences';
 
 const appearance = vi.hoisted(() => ({ scheme: 'light' }));
 vi.mock('react-native', async (original) => ({
-  ...await original<object>(), useColorScheme: () => appearance.scheme,
+  ...(await import('@tricigo/screen-test/brand-layout')).recordClassNames(await original<Record<string, unknown>>()),
+  useColorScheme: () => appearance.scheme,
 }));
 const USER = '11111111-1111-4111-8111-111111111111';
 let backend: ReturnType<typeof installFakeSupabase>;
@@ -66,4 +69,12 @@ it('repairs conflicting stored preferences without a migration', async () => {
   await renderScreen(RidePreferencesScreen);
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ quiet_mode: true, conversation_ok: false }), 2000);
   expect((document.querySelector('[role="switch"][aria-label="Conversación bienvenida"]') as HTMLInputElement)?.checked).toBe(false);
+});
+
+it('lines the header and the body up on the 20 pt gutter (TG-104)', async () => {
+  await renderScreen(RidePreferencesScreen);
+  await waitFor(() => getButton('Fresco'), 2000);
+  const intro = getByText(tr('preferences.desc', { ns: 'common' }));
+  expect(sideMargin(getButton('Volver'))).toBe(20);
+  expect(sideMargin(intro)).toBe(20);
 });
