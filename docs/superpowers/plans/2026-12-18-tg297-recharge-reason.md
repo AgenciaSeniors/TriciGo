@@ -1,6 +1,7 @@
 # TG-297 · Keep a rejection reason with its recharge request
 
-Plan only. Opposite-model review is pending. No product code has changed.
+The plan was approved by the owner and is implemented on this branch.
+Code review and a browser round are pending.
 This finding came from TG-15, reservation 12507, at 32eb7cb9.
 
 ## Reproduce without processing a recharge
@@ -71,3 +72,42 @@ The existing suites passed 37 tests. The external screen probe failed
 for both privileged roles and passed for the operator. The page and its
 imported service paths map to money, access and dispatch. Review the
 plan before writing implementation code.
+
+## Implementation (2026-12-18)
+
+Only `apps/admin/src/app/wallet/page.tsx` changed, plus the new screen
+test `apps/admin/src/screens/__tests__/walletRejectReason.screen.test.tsx`.
+`AdminConfirmModal`, `admin.service` and `wallet.service` are unchanged.
+
+- The page keeps one `PendingDecision` (row, kind, reason) instead of a
+  stored callback and a separate reason state.
+- `confirmDecision` comes from the current render. It snapshots the
+  decision before awaiting and takes a ref lock, so a double click
+  sends one call.
+- Cancel or close drops the whole draft. Opening any decision starts
+  with an empty reason.
+- Approval sends `(id, admin, true)` as before and now shows no reason
+  field. The empty-reason policy, roles, error toast, refresh and the
+  pending-row guard did not change.
+
+The new test covers, as admin and super admin: reject with a reason, a
+cancelled draft followed by another request, two rejections in a row,
+an edit before confirming, a failed rejection followed by a fresh
+dialog, a double click and approval. The operator still has no reject
+action.
+
+What was run, from `apps/admin`:
+
+```text
+node ../../node_modules/vitest/vitest.mjs run walletRejectReason   (unchanged page)
+  Tests  12 failed | 1 passed (13)
+node ../../node_modules/vitest/vitest.mjs run walletRejectReason walletPaging panelApproveDestructive
+  Test Files  3 passed (3)
+  Tests  50 passed (50)
+node ../../node_modules/typescript/bin/tsc --noEmit   -> exit 0
+eslint -c tools/lint-rules.config.mjs on the page and the test -> exit 0
+node scripts/check-i18n-parity.mjs   -> no missing translations
+```
+
+No user text changed, so no locale keys were added. Still open: the
+isolated browser fixture from step 4 and the code review.
