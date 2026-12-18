@@ -13,7 +13,8 @@
 // Edge Functions keep their own role checks in supabase/functions/_shared/panel-roles.ts (Deno
 // cannot import @tricigo/utils). That file is not a copy of this list: its isPanelStaffRole opens
 // bulk e-mail and campaigns, which the operator does not get.
-const PANEL_ROLES = ['admin', 'super_admin', 'marketing', 'operator'] as const;
+/** The four panel roles, in this order. The users list's Team tab reads exactly these (TG-145 C). */
+export const PANEL_ROLES = ['admin', 'super_admin', 'marketing', 'operator'] as const;
 
 export type PanelRole = (typeof PANEL_ROLES)[number];
 
@@ -76,8 +77,14 @@ export const OPERATOR_ROUTES: readonly string[] = [
   '/notifications',
   // 00674: people whose ride found no driver.
   '/missed-rides',
+  // 00745: vehicles drivers added or changed after their approval, and plates to confirm. Its
+  // actions are driver onboarding's (drivers.review).
+  '/vehicle-review',
   // 00726: drivers who cancel; the operator reviews and lifts pauses (drivers.review).
   '/driver-cancellations',
+  // 00775 (TG-168): the weather surcharge, and the button that declares rain (weather.rain).
+  // Only this settings page: the rest of /settings stays with admins.
+  '/settings/weather',
 ];
 
 /** Sub-pages of an allowed page that the operator still may not open: gifts move money. */
@@ -159,7 +166,7 @@ export type PanelCapability =
   | 'tickets.act'
   /** Incidents, disputes and lost items: notes, status, resolution. Refunds are money.act. */
   | 'cases.act'
-  /** Driver onboarding: documents, approve, reject, suspend, upload, contract, outreach. */
+  /** Driver onboarding: documents, approve, reject, suspend, upload, contract, outreach; and each vehicle's review (00745). */
   | 'drivers.review'
   /** Fleet requests and the drivers a fleet invites. */
   | 'fleets.review'
@@ -192,7 +199,9 @@ export type PanelCapability =
   /** Write to people whose ride found no driver and give them the apology coupon (00674). */
   | 'riders.outreach'
   /** The audit log and the cards that read it. */
-  | 'audit.read';
+  | 'audit.read'
+  /** Declare rain by hand for a few hours, or turn it off (00775, set_manual_rain_surge). */
+  | 'weather.rain';
 
 const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'promotions.write', 'referrals.amounts'];
 
@@ -200,7 +209,9 @@ const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'prom
  * The operator role: it reads everything it opens (00668), assists, unsticks and cancels rides
  * (00671), runs driver onboarding and fleet review, including deleting an account that never
  * finished signing up (00672), and works support, cases, account blocks, moderation and a push to
- * one person (00673), and writes to people whose ride found no driver (00674).
+ * one person (00673), writes to people whose ride found no driver (00674), and reviews each
+ * driver's vehicles with drivers.review (00745), and declares rain when the automatic weather
+ * surcharge misses it (00775).
  * Refunds stay with admins: the operator proposes one.
  */
 const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
@@ -215,6 +226,7 @@ const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
   'moderation.act',
   'push.one',
   'riders.outreach',
+  'weather.rain',
 ];
 
 /** Whether the panel offers this capability to the role. It only shapes the UI. */

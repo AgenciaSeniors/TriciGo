@@ -7,9 +7,8 @@ import { contactsRetryDelayMs, forgetRideShared, rememberRideShared, wasRideShar
  * "Viaje compartido · Dejar de compartir" on the web's ride screen, as in the
  * app's RideActiveView (TG-18, point 7).
  *
- * - `tripShared` follows the app's rule (`isTripShared`): there is a link, and
- *   the rider shared it from this browser or has trusted contacts who get it
- *   automatically.
+ * - A guest link can be revoked as soon as it exists. Regular links can be
+ *   revoked after a manual share or when trusted contacts get them automatically.
  * - `markShared` records a share (the "Compartir viaje" copy, the delivery
  *   "link + code").
  * - `revoke` clears the link with `rideService.revokeShareToken`, the same call
@@ -24,6 +23,7 @@ export function useTripShare(input: {
   rideId: string | undefined;
   shareToken: string | null | undefined;
   userId: string | null;
+  guestRide?: boolean;
   /**
    * Called as soon as a revoke finished, before anything else runs: the page
    * drops the link from the ride it holds, marks its reads in flight as stale
@@ -38,7 +38,7 @@ export function useTripShare(input: {
   revoke: () => Promise<boolean>;
   revoking: boolean;
 } {
-  const { rideId, shareToken, userId, onRevoked } = input;
+  const { rideId, shareToken, userId, guestRide = false, onRevoked } = input;
   const [mark, setMark] = useState<{ rideId: string; shared: boolean } | null>(null);
   /** Trusted contacts who get the link automatically; null while not known yet. */
   const [autoShareContacts, setAutoShareContacts] = useState<number | null>(null);
@@ -63,7 +63,7 @@ export function useTripShare(input: {
   // contacts without "Dejar de compartir" until the page was reloaded.
   useEffect(() => {
     setAutoShareContacts(null);
-    if (!userId) return;
+    if (!userId || guestRide) return;
     let cancelled = false;
     let known = false;
     let inFlight = false;
@@ -104,7 +104,7 @@ export function useTripShare(input: {
       window.removeEventListener('online', load);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [userId]);
+  }, [userId, guestRide]);
 
   const markShared = useCallback(() => {
     if (!rideId) return;
@@ -135,7 +135,8 @@ export function useTripShare(input: {
   const sharedByRider = !!rideId && mark !== null && mark.rideId === rideId && mark.shared;
   return {
     shareToken: liveToken,
-    tripShared: isTripShared({ shareToken: liveToken, sharedByRider, autoShareContacts: autoShareContacts ?? 0 }),
+    tripShared: guestRide ? !!liveToken
+      : isTripShared({ shareToken: liveToken, sharedByRider, autoShareContacts: autoShareContacts ?? 0 }),
     markShared,
     revoke,
     revoking,

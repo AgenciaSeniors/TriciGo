@@ -20,9 +20,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # created company A; its admin
 BETO=b0000000-0000-4000-8000-000000000002   # second admin of A; created company D
@@ -55,13 +62,14 @@ active(){ echo "SELECT is_active FROM public.corporate_employees WHERE corporate
 ride(){ echo "WITH i AS (INSERT INTO public.rides (customer_id, payment_method, estimated_fare_cup, estimated_fare_trc, corporate_account_id)
   VALUES ('$2', 'corporate', 1000, 1000, '$1') RETURNING id) SELECT count(*) FROM i;"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 
 echo "== what already worked, with or without the migration =="
 val "S0 the two corporate triggers here are prod's, byte for byte" \
@@ -91,7 +99,7 @@ if [ "$MIG" != "none" ]; then
     "SELECT prosecdef || ':' || has_function_privilege('anon', oid, 'EXECUTE') || ':' || has_function_privilege('authenticated', oid, 'EXECUTE')
      FROM pg_proc WHERE oid = 'public.tg_corporate_employees_protect_creator()'::regprocedure" "true:false:false"
   fresh ${DB}m
-  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" -c "SELECT current_user" -c "SELECT coalesce(current_setting('request.jwt.claim.sub', true), '')" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" -c "SELECT current_user" -c "SELECT coalesce(current_setting('request.jwt.claim.sub', true), '')" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = '0;"";tricigo_owner' ] && ok "M4 the migration leaves no lock_timeout, role or JWT behind" \
     || ko "M4 the migration leaves no lock_timeout, role or JWT behind" "got [$r]"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}m" >/dev/null 2>&1
@@ -187,15 +195,15 @@ variant('no_delete_check', ("TG_OP = 'DELETE'\n          OR NOT NEW.is_active", 
         ("          OR NEW.corporate_account_id <> OLD.corporate_account_id) THEN\n", "          OR NEW.corporate_account_id <> OLD.corporate_account_id)) THEN\n"))
 write('crlf', s.replace('\n', '\r\n'))
 PYEOF
-  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
+  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2"); check_rc "$?" "${CHECK_NAME:-query}"
     echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
   # proof NAME MIGRATION SQL EXPECTED -> with this broken copy applied, SQL gives EXPECTED
-  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
   # proof_err NAME MIGRATION SQL PATTERN -> with this broken copy applied, SQL fails like PATTERN
-  proof_err(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); echo "$r" | grep -q "$4" && ok "$1" || ko "$1" "got [$r]"
+  proof_err(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "$4" && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
   refuses "N1 leaving the UPDATE policy as it was aborts the migration" "$T/no_update_fix.sql" "still reads corporate_employees"
   refuses "N2 leaving the DELETE policy as it was aborts the migration" "$T/no_delete_fix.sql" "still reads corporate_employees"
@@ -215,9 +223,9 @@ PYEOF
     "$T/no_account_check.sql" "$(as $BETO "WITH u AS (UPDATE public.corporate_employees SET corporate_account_id = 'dddddddd-0000-4000-8000-00000000000d' WHERE corporate_account_id = '$A' AND user_id = '$ANA' RETURNING id) SELECT count(*) FROM u;")" "1"
   proof "N11 without the DELETE case the creator's row can be deleted (so K3 tests it)" \
     "$T/no_delete_check.sql" "$(as $BETO "$(erase $A $ANA)")" "1"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql")
-  want=$(run $DB "SELECT md5(prosrc) || ':' || length(prosrc) FROM pg_proc WHERE oid = 'public.tg_corporate_employees_protect_creator()'::regprocedure")
-  got=$(run ${DB}g "SELECT md5(prosrc) || ':' || length(prosrc) FROM pg_proc WHERE oid = 'public.tg_corporate_employees_protect_creator()'::regprocedure")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"
+  want=$(run $DB "SELECT md5(prosrc) || ':' || length(prosrc) FROM pg_proc WHERE oid = 'public.tg_corporate_employees_protect_creator()'::regprocedure"); check_rc "$?" "${CHECK_NAME:-query}"
+  got=$(run ${DB}g "SELECT md5(prosrc) || ':' || length(prosrc) FROM pg_proc WHERE oid = 'public.tg_corporate_employees_protect_creator()'::regprocedure"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$got" = "$want" ] && ok "N12 pasted with CRLF line endings the migration gives the same body" \
     || ko "N12 pasted with CRLF line endings the migration gives the same body" "$r / $got / $want"
   err "N13 ...and the same guard" "$(as $BETO "$(remove $A $ANA)")" "corporate_creator_protected" ${DB}g

@@ -6,8 +6,8 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -43,6 +43,16 @@ const sent = (method: string, path: string) =>
   backend.requests.filter((r) => r.method === method && r.path.startsWith(path)).map((r) => r.body as Record<string, unknown>);
 
 describe('web: phones from abroad', () => {
+  it.each(['5351234567', '+5351234567'])('shows a saved trusted contact phone %s in international format', async (phone) => {
+    backend.onPath('/rest/v1/trusted_contacts', (req) =>
+      restRowsResponse(req, [{ id: ID, name: 'Contacto de prueba', phone }]));
+
+    await renderScreen(TrustedContactsPage);
+
+    await waitFor(() => getByText('Contacto de prueba'));
+    expect(screenText()).toContain('+53 5123 4567');
+  });
+
   it.each([
     ['+34 612 345 678', '+34612345678'],
     ['51234567', '+5351234567'],
@@ -62,8 +72,10 @@ describe('web: phones from abroad', () => {
   });
 
   it('gift by phone', async () => {
+    // Exercise phone validation with enough balance to open the gift flow (TG-111).
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 1500, held_balance: 0 }]));
     await renderScreen(WalletGiftPage);
-    await press(getButton(tr('gift.by_phone')));
+    await press(await waitFor(() => getButton(tr('gift.by_phone'))));
     await typeInto(getField('+53XXXXXXXX'), '612345678');
     await press(getButton(tr('gift.search')));
     expect(screenText()).toContain(tr(INVALID));

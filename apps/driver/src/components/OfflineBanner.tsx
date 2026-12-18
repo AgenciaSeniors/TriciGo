@@ -1,55 +1,63 @@
-import React, { useEffect, useState } from 'react';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable } from 'react-native';
 import { Text } from '@tricigo/ui';
 import {
-  getOnlineStatus,
   onQueueChange,
+  getPendingMutations,
+  getProcessingStatus,
   type QueuedMutation,
   type ProcessingStatus,
 } from '@tricigo/api';
-import { getOfflineActionLabel, getOfflineActionIcon, formatTimeAgo } from '@tricigo/utils/offlineLabels';
+import { getOfflineActionIcon, getOfflineActionKey, timeAgoUnits } from '@tricigo/utils/offlineLabels';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from '@tricigo/i18n';
 
 /**
  * Enhanced offline banner (dark theme variant) with expandable pending actions queue.
  */
 export function OfflineBanner() {
-  const [isOnline, setIsOnline] = useState(true);
-  const [mutations, setMutations] = useState<QueuedMutation[]>([]);
-  const [processing, setProcessing] = useState<ProcessingStatus>({
-    isProcessing: false,
-    currentAction: null,
-    currentIndex: 0,
-    total: 0,
-  });
+  const { t } = useTranslation('common');
+
+  // The queued action and how long ago it was queued, in the app's language:
+  // the helpers give a key and numbers (they used to return Spanish).
+  const actionLabel = (action: string) => {
+    const entry = getOfflineActionKey(action);
+    return entry ? t(entry.key, { defaultValue: entry.defaultLabel }) : action;
+  };
+  const queuedAgo = (timestampMs: number) => {
+    const ago = timeAgoUnits(timestampMs);
+    if (ago.unit === 'now') return t('offline_banner.queued_now', { defaultValue: 'ahora' });
+    return ago.unit === 'minutes'
+      ? t('offline_banner.queued_minutes_ago', { defaultValue: 'hace {{count}} min', count: ago.count })
+      : t('offline_banner.queued_hours_ago', { defaultValue: 'hace {{count}} h', count: ago.count });
+  };
+  const isOnline = useOnlineStatus();
+  const insets = useSafeAreaInsets();
+  const [mutations, setMutations] = useState<QueuedMutation[]>(getPendingMutations);
+  const [processing, setProcessing] = useState<ProcessingStatus>(getProcessingStatus);
   const [expanded, setExpanded] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
+  const wasOnline = useRef(isOnline);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (!wasOnline.current && isOnline) {
+      setIsReconnecting(true);
+      timer = setTimeout(() => setIsReconnecting(false), 3000);
+    } else if (!isOnline) setIsReconnecting(false);
+    wasOnline.current = isOnline;
+    return () => { clearTimeout(timer); };
+  }, [isOnline]);
 
   useEffect(() => {
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const interval = setInterval(() => {
-      const currentStatus = getOnlineStatus();
-
-      // Detect offline → online transition
-      setIsOnline((prev) => {
-        if (!prev && currentStatus) {
-          setIsReconnecting(true);
-          reconnectTimer = setTimeout(() => setIsReconnecting(false), 3000);
-        }
-        return currentStatus;
-      });
-    }, 2000);
-
     const unsubscribe = onQueueChange((queue, status) => {
       setMutations(queue);
       setProcessing(status);
     });
 
     return () => {
-      clearInterval(interval);
       unsubscribe();
-      if (reconnectTimer) clearTimeout(reconnectTimer);
     };
   }, []);
 
@@ -62,7 +70,7 @@ export function OfflineBanner() {
     : 0;
 
   return (
-    <View className="bg-yellow-600">
+    <View className="bg-yellow-600" style={{ paddingTop: insets.top }}>
       {/* Header */}
       <Pressable
         onPress={() => pending > 0 && setExpanded(!expanded)}
@@ -76,12 +84,25 @@ export function OfflineBanner() {
           />
           <Text variant="caption" className="font-semibold text-neutral-900 flex-1" numberOfLines={1}>
             {processing.isProcessing && processing.currentAction
-              ? `Sincronizando ${processing.currentIndex}/${processing.total}: ${getOfflineActionLabel(processing.currentAction)}...`
+              ? t('offline_banner.syncing_action', {
+                  defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
+                  current: processing.currentIndex,
+                  total: processing.total,
+                  action: actionLabel(processing.currentAction),
+                })
               : !isOnline
-                ? `Sin conexión${pending > 0 ? ` · ${pending} pendiente${pending > 1 ? 's' : ''}` : ''}`
+                ? pending > 0
+                  ? t('offline_banner.offline_pending', {
+                      defaultValue: 'Sin conexión · {{count}} pendientes',
+                      count: pending,
+                    })
+                  : t('network.offline', { defaultValue: 'Sin conexión' })
                 : isReconnecting
-                  ? 'Reconectando...'
-                  : `Sincronizando ${pending} cambio${pending > 1 ? 's' : ''}...`}
+                  ? t('network.reconnecting', { defaultValue: 'Reconectando...' })
+                  : t('offline_banner.syncing_changes', {
+                      defaultValue: 'Sincronizando {{count}} cambios...',
+                      count: pending,
+                    })}
           </Text>
         </View>
         {pending > 0 && (
@@ -114,10 +135,10 @@ export function OfflineBanner() {
                 color="#44403c"
               />
               <Text variant="caption" className="text-neutral-800 flex-1">
-                {getOfflineActionLabel(m.action)}
+                {actionLabel(m.action)}
               </Text>
               <Text variant="caption" className="text-neutral-700 opacity-70">
-                {formatTimeAgo(m.timestamp)}
+                {queuedAgo(m.timestamp)}
               </Text>
               {m.retries > 0 && (
                 <Text variant="caption" className="text-red-800 font-medium">

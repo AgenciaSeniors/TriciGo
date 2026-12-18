@@ -30,6 +30,32 @@ describe('tripNetEarnings (one trip in "Viajes" and the earnings screen)', () =>
 });
 
 describe('homeEarnings (the "Hoy" and "Ayer" cards of the home screen)', () => {
+  it('matches Ganancias per-trip rounding instead of rounding the aggregate', () => {
+    const rows = Array.from({ length: 3 }, () => trip({ final_fare_cup: 1003, commission_amount: 150 }));
+    // Three fares of 1003 minus three commissions of 150 = 2559.
+    // The old aggregate calculation rounded 3009 * 0.85 to 2558.
+    expect(homeEarnings(rows, 0.15)).toEqual({ amount: 2559, trips: 3, gross: 3009 });
+    expect(rows.reduce((sum, row) => sum + tripNetEarnings(row, 0.15), 0)).toBe(2559);
+  });
+
+  it('keeps the final snapshot commission when the live rate changes', () => {
+    const rows = [
+      trip({ final_fare_cup: 1003, commission_amount: 150, tip_amount: 50 }),
+      trip({ final_fare_cup: 1003, commission_amount: 0 }),
+    ];
+    expect(homeEarnings(rows, 0.20)).toEqual({ amount: 1906, trips: 2, gross: 2006 });
+  });
+
+  it('rounds the commission per trip for legacy rides without snapshots too', () => {
+    const rows = Array.from({ length: 3 }, () => trip({ final_fare_cup: 1003, commission_amount: null }));
+    expect(homeEarnings(rows, 0.15)).toEqual({ amount: 2559, trips: 3, gross: 3009 });
+  });
+
+  it('uses the same estimated-fare fallback as Ganancias', () => {
+    const rows = [trip({ final_fare_cup: null, estimated_fare_cup: 1003, tip_amount: 50 })];
+    expect(homeEarnings(rows, 0.15)).toEqual({ amount: 903, trips: 1, gross: 0 });
+  });
+
   it('adds the tips, whole, to the fares net of the commission rate', () => {
     const rows = [
       { final_fare_cup: 2000, tip_amount: 150 },

@@ -7,6 +7,7 @@
 // The summary counts only drivers already linked (`active`).
 // ============================================================
 
+import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { fleetService } from '@tricigo/api';
@@ -50,14 +51,14 @@ interface Props {
   onChanged: () => void | Promise<void>;
 }
 
-// Spanish defaults of the fleet.member_status keys, for the count line.
-const STATUS_LABELS: Record<string, string> = {
-  pending_review: 'Pendiente revisión',
-  approved: 'Aprobado',
-  rejected: 'Rechazado',
-  pending_signup: 'Esperando registro',
-  active: 'Activo',
-  inactive: 'Inactivo',
+// The fleet.member_status keys of the count line, with their Spanish defaults.
+const STATUS_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  pending_review: { labelKey: 'fleet.member_status.pending_review', defaultLabel: 'Pendiente revisión' },
+  approved: { labelKey: 'fleet.member_status.approved', defaultLabel: 'Aprobado' },
+  rejected: { labelKey: 'fleet.member_status.rejected', defaultLabel: 'Rechazado' },
+  pending_signup: { labelKey: 'fleet.member_status.pending_signup', defaultLabel: 'Esperando registro' },
+  active: { labelKey: 'fleet.member_status.active', defaultLabel: 'Activo' },
+  inactive: { labelKey: 'fleet.member_status.inactive', defaultLabel: 'Inactivo' },
 };
 
 // What to do after a failure, besides telling the owner: the list or the
@@ -120,8 +121,12 @@ export function FleetMembersList({
   const { t } = useTranslation('driver');
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const statusLabel = (status: string) =>
-    t(`fleet.member_status.${status}`, { defaultValue: STATUS_LABELS[status] ?? status });
+  const statusLabel = (status: string) => {
+    const entry = STATUS_LABELS[status];
+    return entry
+      ? t(entry.labelKey, { defaultValue: entry.defaultLabel })
+      : t(`fleet.member_status.${status}`, { defaultValue: status });
+  };
 
   const failureText = (kind: FleetActionFailure): string => {
     switch (kind) {
@@ -317,7 +322,7 @@ export function FleetMembersList({
             <View className="flex-row items-center justify-between">
               <View className="flex-1 mr-2">
                 <Text variant="bodySmall" className="font-medium">{m.driver_name}</Text>
-                <Text variant="caption" color="secondary">{m.driver_phone}</Text>
+                <Text variant="caption" color="secondary">{formatPhoneForDisplay(m.driver_phone)}</Text>
                 {m.rejected_reason && (
                   <Text variant="caption" color="error" className="mt-1">
                     {t('fleet.rejected_reason', { defaultValue: 'Motivo: {{reason}}', reason: m.rejected_reason })}

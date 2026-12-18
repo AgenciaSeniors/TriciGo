@@ -1,12 +1,16 @@
+import { clearPendingRideClose, getPendingRideCloses, loadPendingRideCloses, readPendingRideClose, runRideClose, sameClose, type PendingRideClose } from '@/services/pendingRideClose';
+import { getDriverOnlineStatus, recheckConnectivity, subscribeConnectivity } from '@/lib/connectivity';
+import { serverNowMs } from '@tricigo/api/serverClock';
 import { useEffect, useRef, useCallback } from 'react';
 import { Alert, AppState } from 'react-native';
 import { router } from 'expo-router';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
-import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
+import { rideService, driverService, locationService, presenceService, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
 import { formatCUP, formatTRC, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
+import { loadWorkVehicle, vehicleToAnnounce } from '@/services/workVehicle';
 import {
   initStatusTransitionBuffer,
   flushTransitions,
@@ -14,7 +18,7 @@ import {
 import type { BufferedTransition, FlushVerdict } from '@/services/statusTransitionBuffer';
 import NetInfo from '@react-native-community/netinfo';
 import { useDriverStore } from '@/stores/driver.store';
-import { DRIVER_ACTIVE_STATUSES, useDriverRideStore } from '@/stores/ride.store';
+import { offerAttemptKey, DRIVER_ACTIVE_STATUSES, useDriverRideStore } from '@/stores/ride.store';
 import { isAccountSignedIn, ownsTrip, tripOwner, type TripOwner } from '@/stores/tripOwner';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -53,9 +57,6 @@ import {
   setPendingTripStep,
 } from '@/services/pendingTripStep';
 import { forgetOpenTrip, getOpenTrips, rememberOpenTrip, type OpenTrip } from '@/services/openTrip';
-
-/** Cached vehicle info for broadcast — loaded once per session */
-const cachedVehicles = new Map<string, Vehicle | null>();
 
 /**
  * `cancellation_reason` values written by the server's own housekeeping, not
@@ -157,7 +158,7 @@ const NEXT_STATUS: Partial<Record<RideStatus, RideStatus>> = {
  *     edge-triggered stop in useDriverLocation fires ONCE, and a demote landing
  *     afterwards would re-arm a foreground service for an off-shift driver with
  *     nothing left to turn it off.
- *   - completeRide retries 3x with backoff, so it can be ~10s in flight. If the
+ *   - a completion can still be in flight when another driver signs in. If the
  *     driver logs out in that window the teardown runs first and the demote
  *     lands after it, re-arming the service against a dead driverId.
  *
@@ -208,8 +209,23 @@ let lastActiveTripCheckAt = 0;
 let activeTripBaseline: { profileId: string; tripId: string | null } | null = null;
 /** Last "Soporte te asignó un viaje" notice. */
 let lastAssignedNoticeAt = 0;
+/** The running useDriverRideInit's reconcile (the 5 s poll's tick), or null when none is mounted. */
+let reconcileTripNow: (() => Promise<void>) | null = null;
+
+/**
+ * Ask the server about the trip on screen now instead of at the next 5 s tick: a step the screen
+ * offers was refused because the ride already moved (TG-9: the package photo of a ride that
+ * support advanced or the passenger canceled). Same path as the poll, so the screen shows the
+ * real step, or the summary or the notice of a trip that ended. Nothing when no poll is running.
+ */
+export function requestTripSync(): void {
+  void reconcileTripNow?.();
+}
+
 /** Rides the driver tapped "Aceptar" on in this process (most recent first). */
 const acceptAttemptedRideIds: string[] = [];
+/** A new screen epoch makes a new tap, even when the same ride returned to the same status. */
+const stepEpochs = new Map<string, { step: object | null; epoch: number }>();
 
 function markAcceptAttempt(rideId: string): void {
   if (acceptAttemptedRideIds.includes(rideId)) return;
@@ -235,6 +251,67 @@ export function __forgetTripNotices(): void {
 /** This driver's trip, charged: completed, or completed and then disputed by the passenger before he saw it. */
 function isChargedTo(row: Ride, driverId: string): boolean {
   return row.driver_id === driverId && (row.status === 'completed' || (row.status === 'disputed' && !!row.completed_at));
+}
+
+/** One confirmed payment summary path, also used by settleEndedTrip and both close hooks. */
+export async function settleConfirmedClose(row: Ride, owner: TripOwner, marker?: PendingRideClose, partial = false): Promise<void> {
+  if (!ownsTrip(owner) || (marker && !sameClose(marker)) || !isChargedTo(row, owner.driverId)) return;
+  const store = useDriverRideStore.getState();
+  const screen = store.activeTrip;
+  if (!screen || screen.id === row.id) {
+    const alreadyShown = screen?.id === row.id && screen.status === 'completed';
+    if (screen) {
+      if (store.applyServerTrip({ ...withServerCompletion(screen, row), version: row.version }, owner, { partial }) === 'stale') return;
+      if (useDriverRideStore.getState().activeTrip?.status !== 'completed') return;
+    } else {
+      store.setActiveTrip(withServerCompletion(row, row));
+    }
+    store.setFarPinPrompt(null);
+    if (!alreadyShown) {
+      unbindBgLocationFromRide(owner.driverId);
+      triggerHaptic('success');
+      playSound('trip_completed');
+    }
+  }
+  // Earlier paid trips remain in openTrip until their summary is dismissed, even with another ride on screen.
+  const open = await getOpenTrips(owner.driverId);
+  if (!ownsTrip(owner)) return;
+  if (!open.some((t) => t.rideId === row.id)) {
+    await rememberOpenTrip(owner.driverId, row.id);
+    if (screen && screen.id !== row.id) await rememberOpenTrip(owner.driverId, screen.id);
+  }
+  if (marker && ownsTrip(owner)) await clearPendingRideClose(marker);
+}
+
+const closeReconciliations = new Map<string, Promise<void>>();
+export function reconcilePendingRideCloses(driverId: string): Promise<void> {
+  const running = closeReconciliations.get(driverId);
+  if (running) return running;
+  const work = (async () => {
+    if (!getDriverOnlineStatus() || !await loadPendingRideCloses(driverId)) return;
+    for (const marker of [...getPendingRideCloses(driverId)]) {
+      const owner = tripOwner(driverId, useDriverRideStore.getState().activeTrip?.id ?? null);
+      const row = await readPendingRideClose(marker);
+      if (!row || !ownsTrip(owner) || !sameClose(marker)) continue;
+      if (isChargedTo(row, driverId)) { await settleConfirmedClose(row, owner, marker); continue; }
+      const store = useDriverRideStore.getState();
+      if (row.driver_id === driverId && DRIVER_ACTIVE_STATUSES.includes(row.status)) {
+        if (!store.activeTrip || store.activeTrip.id === row.id) store.applyServerTrip(row, owner);
+        continue;
+      }
+      if (AppState.currentState !== 'active') continue;
+      if (!store.activeTrip || store.activeTrip.id === row.id) {
+        const notice = describeLostTrip(row.driver_id !== driverId && row.status !== 'canceled' ? 'searching' : row.status, row.cancellation_reason);
+        Toast.show({ type: 'info', text1: notice.title, text2: notice.body });
+        if (store.activeTrip?.id === row.id) { unbindBgLocationFromRide(driverId); store.reset(); }
+      }
+      await clearPendingRideClose(marker);
+      await forgetOpenTrip(driverId, marker.rideId);
+    }
+  })();
+  closeReconciliations.set(driverId, work);
+  void work.finally(() => { if (closeReconciliations.get(driverId) === work) closeReconciliations.delete(driverId); });
+  return work;
 }
 
 /** Say that a ride appeared on screen without the driver accepting an offer. */
@@ -298,7 +375,7 @@ export function useDriverRideInit() {
       if (overtaken()) return null;
       let row: Ride | null;
       try {
-        row = await driverService.getTripById(rideId);
+        row = await withActionTimeout(driverService.getTripById(rideId), REREAD_TIMEOUT_MS);
       } catch (rowErr: unknown) {
         // A dropped read says nothing about how the trip ended: clearing the screen here hid a completion,
         // with the cash to collect. The trip stays, and the poll, or the retry below, asks again.
@@ -310,22 +387,12 @@ export function useDriverRideInit() {
       const store = useDriverRideStore.getState();
       const screen = store.activeTrip;
       // The screen already shows this state of the ride or a newer one; the next tick looks again.
-      if (typeof row?.version === 'number' && typeof screen?.version === 'number' && row.version <= screen.version) return null;
+      if (!row && getPendingRideCloses(driverId).some((m) => m.rideId === rideId)) return null;
+      if (typeof row?.version === 'number' && typeof screen?.version === 'number' && row.version < screen.version) return null;
 
       const mine = row?.driver_id === driverId;
       if (row && isChargedTo(row, driverId)) {
-        // The driver's own "Finalizar" is travelling: what advanceStatus stores is richer (it comes from
-        // complete_ride_and_pay's answer).
-        if (store.isAdvancing) return null;
-        // With what the server charged: the fare, and the cash to collect on a mixed ride.
-        if (screen) {
-          store.applyServerTrip({ ...withServerCompletion(screen, row), version: row.version ?? screen.version }, owner, { partial: true });
-          store.setFarPinPrompt(null);
-        } else {
-          store.setActiveTrip({ ...row, status: 'completed' });
-        }
-        unbindBgLocationFromRide(driverId);
-        logger.info('[DriverRide] the trip ended as completed, summary shown', { ride_id: rideId, was_on_screen: !!screen });
+        await settleConfirmedClose(row, owner);
         return null;
       }
       if (row && mine && DRIVER_ACTIVE_STATUSES.includes(row.status)) {
@@ -430,17 +497,13 @@ export function useDriverRideInit() {
       try {
         // Pre-cache vehicle info for broadcast on accept
         const driverId = profile!.id;
-        if (!cachedVehicles.get(driverId)) {
-          driverService.getVehicle(driverId).then((v) => {
-            cachedVehicles.set(driverId, v);
-          }).catch(() => { /* non-critical */ });
-        }
+        void loadWorkVehicle(driverId);
 
         // What the screen had applied when the request left: an answer older than that does not
         // undo it (TG-96). A ride the server released and gave back (00686) restarts at `accepted`
         // with a newer version, so it is taken.
         const owner = tripOwner(driverId, null);
-        let trip = await driverService.getActiveTrip(driverId);
+        let trip = await withActionTimeout(driverService.getActiveTrip(driverId), REREAD_TIMEOUT_MS);
         lastActiveTripCheckAt = Date.now();
         if (!mounted || !ownsTrip(owner)) return;
         // Only a run that applies its answer to the store moves the baseline: a run the effect
@@ -477,6 +540,7 @@ export function useDriverRideInit() {
           return;
         }
         activeTripBaseline = { profileId: profile!.id, tripId: trip.id };
+        useDriverRideStore.setState((s) => ({ offerNotices: Object.fromEntries(Object.entries(s.offerNotices).filter(([key]) => !key.startsWith(`${driverId}|${trip!.id}|`))) }));
 
         // A ride the driver did not accept here: support assigned it (push, the idle check or the
         // app coming back). Said only once it is really on screen, whatever brought it.
@@ -557,9 +621,12 @@ export function useDriverRideInit() {
           server_trip: false,
           action: noLine ? 'retry' : 'kept_local',
         });
+      } finally {
+        if (mounted && isAccountSignedIn(profile!.id)) await reconcilePendingRideCloses(profile!.id);
       }
     }
 
+    void loadPendingRideCloses(profile.id);
     lastActiveTripCheckAt = Date.now();
     checkActive();
 
@@ -600,8 +667,9 @@ export function useDriverRideInit() {
     // poll the driver would sit on the stale status and the rider's
     // confirmation was effectively invisible to them.
     let lastOverrideConfirmed: string | null = null;
-    const pollInterval = setInterval(async () => {
+    const reconcileTrip = async () => {
       if (!mounted) return;
+      if (profile && getPendingRideCloses(profile.id).length) { await checkActive(); if (!mounted) return; }
       const localTrip = useDriverRideStore.getState().activeTrip;
       if (!profile) return;
       // No trip in progress ('completed' keeps rendering TripCompleteView,
@@ -712,11 +780,16 @@ export function useDriverRideInit() {
           }
         }
       } catch { /* best-effort, retry next tick */ }
-    }, 5_000);
+    };
+    const offCloseNetwork = subscribeConnectivity(() => { if (getDriverOnlineStatus()) void checkActive(); });
+    const pollInterval = setInterval(reconcileTrip, 5_000);
+    reconcileTripNow = reconcileTrip;
 
     return () => {
       mounted = false;
+      if (reconcileTripNow === reconcileTrip) reconcileTripNow = null;
       offTripChange();
+      offCloseNetwork();
       offRideAssigned();
       channelRef.current?.unsubscribe();
       activeChannelIdRef.current = null;
@@ -765,12 +838,32 @@ export function useIncomingRequests(isOnline: boolean) {
       return;
     }
 
-    // Fetch existing searching rides
-    rideService.getSearchingRides().then((rides) => {
-      for (const ride of rides) {
-        addRequest(ride, 'poll');
-      }
-    }).catch((err) => console.warn('[DriverRide] Failed to fetch rides:', err));
+    const refreshOffers = async () => {
+      const profileId = useDriverStore.getState().profile?.id;
+      if (!profileId || !getDriverOnlineStatus()) return;
+      const owner = tripOwner(profileId, null);
+      try {
+        const assigned = await withActionTimeout(driverService.getActiveTrip(profileId), ACCEPT_REREAD_TIMEOUT_MS);
+        const rides = await withActionTimeout(rideService.getSearchingRides(), ACCEPT_REREAD_TIMEOUT_MS);
+        if (!ownsTrip(owner)) return;
+        if (assigned) {
+          useDriverRideStore.getState().applyServerTrip(assigned, owner);
+          useDriverRideStore.setState({ offerNotices: {}, offerFailure: null });
+          return;
+        }
+        for (const ride of rides) {
+          addRequest(ride, 'poll');
+          const key = offerAttemptKey(profileId, ride.id, ride.offer_expires_at);
+          const notice = useDriverRideStore.getState().offerNotices[key];
+          if (notice && ride.offer_expires_at && Date.parse(ride.offer_expires_at) > serverNowMs()) {
+            useDriverRideStore.getState().setOfferNotice(key, notice.message, true);
+          }
+        }
+      } catch { /* A failed read never makes an uncertain offer actionable. */ }
+    };
+    void refreshOffers();
+    const offNetwork = subscribeConnectivity(() => { if (getDriverOnlineStatus()) void refreshOffers(); });
+    const offForeground = AppState.addEventListener('change', (state) => { if (state === 'active') void refreshOffers(); });
 
     // Subscribe to new rides
     channelRef.current = rideService.subscribeToNewRides(
@@ -803,10 +896,7 @@ export function useIncomingRequests(isOnline: boolean) {
 
     // Fallback polling every 30s in case realtime disconnects silently
     const pollInterval = setInterval(async () => {
-      try {
-        const rides = await rideService.getSearchingRides();
-        for (const ride of rides) addRequest(ride, 'poll');
-      } catch { /* best-effort fallback */ }
+      await refreshOffers();
       // A ride support assigns directly comes with no offer (00628): useDriverRideInit's trip
       // poll looks for it, also over TripCompleteView, where this poll is off.
     }, 30000);
@@ -815,6 +905,8 @@ export function useIncomingRequests(isOnline: boolean) {
       channelRef.current?.unsubscribe();
       channelRef.current = null;
       clearInterval(pollInterval);
+      offNetwork();
+      offForeground.remove();
     };
   }, [isOnline, addRequest, removeRequest, clearRequests]);
 }
@@ -849,6 +941,10 @@ export function useDriverRideActions() {
   const sendUnsavedStepRef = useRef<(stepId: string) => void>(() => {});
   const driverId = profile?.id;
   useEffect(() => {
+    useDriverRideStore.setState((s) => ({
+      offerNotices: Object.fromEntries(Object.entries(s.offerNotices).filter(([key]) => key.startsWith(`${driverId}|`))),
+      offerFailure: s.offerFailure?.driverId === driverId ? s.offerFailure : null,
+    }));
     if (driverId) void loadPendingTripStep(driverId);
   }, [driverId]);
 
@@ -884,18 +980,21 @@ export function useDriverRideActions() {
     };
 
     const tryFlush = (lineIsBack = false) => {
+      if (!getDriverOnlineStatus()) return;
       flushTransitions(send).catch(() => { /* best effort */ });
       resendStepRef.current(lineIsBack);
     };
 
     const netUnsubscribe = NetInfo.addEventListener((state) => {
-      if (state.isConnected) tryFlush(true);
+      if (state.isConnected && state.isInternetReachable !== false && getDriverOnlineStatus()) tryFlush(true);
     });
+    const offConnectivity = subscribeConnectivity(() => { if (getDriverOnlineStatus()) tryFlush(true); });
     const interval = setInterval(() => tryFlush(), 15_000);
     tryFlush();
 
     return () => {
       netUnsubscribe();
+      offConnectivity();
       clearInterval(interval);
     };
   }, []);
@@ -905,15 +1004,23 @@ export function useDriverRideActions() {
   const acceptingRef = useRef(false);
 
   const acceptRide = useCallback(async (rideId: string) => {
-    if (!profile || profile.status !== 'approved') return;
+    if (!profile || profile.status !== 'approved' || !getDriverOnlineStatus()) return;
+    const offered = useDriverRideStore.getState().incomingRequests.find((r) => r.id === rideId);
+    const window = offered?.offer_expires_at;
+    if (window && Date.parse(window) <= serverNowMs()) return;
+    const noticeKey = offerAttemptKey(profile.id, rideId, window);
+    const notice = useDriverRideStore.getState().offerNotices[noticeKey];
+    if (notice && !notice.verified) return;
     // Bug 22: Block accept while completing previous ride
     if (completingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('driver:common.completing_ride', { defaultValue: 'Completando viaje anterior...' }) });
       return;
     }
     // BUG-005 fix: Prevent double-tap race condition
-    if (acceptingRef.current) return;
+    if (acceptingRef.current || useDriverRideStore.getState().acceptingOffer) return;
     acceptingRef.current = true;
+    useDriverRideStore.setState({ acceptingOffer: noticeKey });
+    const acceptDeadline = performance.now() + STEP_TIMEOUT_MS;
     // A reconcile can load this ride before the accept's reply arrives, or after a dropped
     // connection lost it: the driver accepted it, so it is not announced as assigned by support.
     // Cleared once the server answers; an earlier attempt with no answer keeps it.
@@ -927,6 +1034,9 @@ export function useDriverRideActions() {
     // accept had landed although its answer got lost (TG-96 point 1).
     const showAccepted = (ride: Awaited<ReturnType<typeof driverService.acceptRideWithEligibility>>) => {
       if (!ownsTrip(owner)) return;
+      const currentOffer = useDriverRideStore.getState().incomingRequests.find((r) => r.id === rideId);
+      if (currentOffer && currentOffer.offer_expires_at !== window) return;
+      if (ride.id !== rideId || ride.driver_id !== profile.id) return;
       if (useDriverRideStore.getState().applyServerTrip(ride, owner) === 'stale') {
         logger.info('[Accept] answer older than the screen, not shown', { ride_id: rideId });
         return;
@@ -942,7 +1052,7 @@ export function useDriverRideActions() {
       // 2. Only broadcast AFTER DB confirms success (BUG-005 fix)
       const user = useAuthStore.getState().user;
       const loc = useLocationStore.getState();
-      const vehicle = cachedVehicles.get(profile.id);
+      const vehicle = vehicleToAnnounce(profile.id, ride.vehicle_id);
       if (user && loc.latitude && loc.longitude) {
         const broadcastData: DriverAcceptedBroadcast = {
           type: 'driver_accepted',
@@ -960,6 +1070,7 @@ export function useDriverRideActions() {
         presenceService.broadcastDriverAccepted(rideId, broadcastData);
       }
       clearAcceptAttempt(rideId);
+      useDriverRideStore.setState((s) => ({ offerFailure: null, offerNotices: Object.fromEntries(Object.entries(s.offerNotices).filter(([key]) => !key.startsWith(`${profile.id}|${rideId}|`))) }));
       removeRequest(rideId);
       triggerHaptic('success');
       playSound('ride_accepted');
@@ -983,6 +1094,15 @@ export function useDriverRideActions() {
     };
 
     try {
+      const uncertainEarlierWindow = Object.keys(useDriverRideStore.getState().offerNotices).some((key) => key.startsWith(`${profile.id}|${rideId}|`));
+      if (uncertainEarlierWindow) {
+        const assignment = await withActionTimeout(driverService.getActiveTrip(profile.id), ACCEPT_REREAD_TIMEOUT_MS);
+        if (!ownsTrip(owner)) return;
+        if (assignment) { if (assignment.id === rideId) showAccepted(assignment); else useDriverRideStore.getState().applyServerTrip(assignment, owner); return; }
+        const pendingOffers = await withActionTimeout(rideService.getSearchingRides(), ACCEPT_REREAD_TIMEOUT_MS);
+        if (!ownsTrip(owner) || !pendingOffers.some((r) => r.id === rideId && r.offer_expires_at === window
+            && !!window && Date.parse(window) > serverNowMs())) return;
+      }
       // #9b: refresh heartbeat right before accepting. Android throttles the
       // JS heartbeat timer in background, so accept_ride_v2's >3min stale gate
       // can reject an otherwise-valid accept. One fresh beat heals that race.
@@ -1001,7 +1121,9 @@ export function useDriverRideActions() {
       ).catch(() => {});
 
       // 1. RPC call FIRST — database determines who wins the race
-      const ride = await driverService.acceptRideWithEligibility(rideId, profile.id);
+      if (!ownsTrip(owner) || !getDriverOnlineStatus() || performance.now() >= acceptDeadline || (window && Date.parse(window) <= serverNowMs())
+          || useDriverRideStore.getState().incomingRequests.find((r) => r.id === rideId)?.offer_expires_at !== window) return;
+      const ride = await withActionTimeout(driverService.acceptRideWithEligibility(rideId, profile.id), Math.max(1, acceptDeadline - performance.now()));
       showAccepted(ride);
     } catch (err: unknown) {
       if (!ownsTrip(owner)) return;
@@ -1034,7 +1156,7 @@ export function useDriverRideActions() {
         // actionable copy beats the misleading "connection lost".
         driver_stale_heartbeat: {
           title: i18next.t('driver:common.driver_stale_heartbeat', { defaultValue: 'Reconectando…' }),
-          subtitle: i18next.t('driver:common.driver_stale_heartbeat_sub', { defaultValue: 'Tu conexión se reactivó. Toca aceptar de nuevo.' }),
+          subtitle: i18next.t('driver:common.driver_stale_heartbeat_sub', { defaultValue: 'Consulta la oferta antes de volver a aceptar.' }),
           type: 'info',
         },
         driver_has_active_ride: {
@@ -1086,6 +1208,8 @@ export function useDriverRideActions() {
       // ask the server for this driver's trip. If it is not this ride, say so and keep the card;
       // its own countdown removes it when the offer runs out.
       if (!entry && isConnectionFailure(err)) {
+        recheckConnectivity();
+        useDriverRideStore.getState().setOfferNotice(noticeKey, i18next.t('driver:home.accept_unconfirmed'));
         logger.warn('[Accept] no answer from the server', { ride_id: rideId, error: describeError(err) });
         let landed: Awaited<ReturnType<typeof driverService.getActiveTrip>> = null;
         try {
@@ -1103,7 +1227,7 @@ export function useDriverRideActions() {
           type: 'error',
           text1: i18next.t('driver:common.accept_offline_title', { defaultValue: 'No se pudo aceptar: sin conexión' }),
           text2: i18next.t('driver:common.accept_offline_body', {
-            defaultValue: 'La oferta sigue aquí. Toca Aceptar de nuevo antes de que se acabe el tiempo.',
+            defaultValue: 'No pudimos confirmar que aceptaste esta oferta.',
           }),
           visibilityTime: 6000,
         });
@@ -1129,6 +1253,7 @@ export function useDriverRideActions() {
         }
       }
       if (entry) {
+        useDriverRideStore.setState({ offerFailure: { driverId: profile.id, message: [entry.title, entry.subtitle].filter(Boolean).join('. ') } });
         Toast.show({ type: entry.type, text1: entry.title, text2: entry.subtitle });
       } else {
         // Unknown error — do NOT fall back to "ride_already_accepted".
@@ -1144,6 +1269,7 @@ export function useDriverRideActions() {
       removeRequest(rideId);
     } finally {
       acceptingRef.current = false;
+      if (useDriverRideStore.getState().acceptingOffer === noticeKey) useDriverRideStore.setState({ acceptingOffer: null });
     }
   }, [profile, removeRequest]);
 
@@ -1151,6 +1277,8 @@ export function useDriverRideActions() {
     // Prevent double execution. A tap while the previous one is still travelling sends nothing:
     // on a slow line the step would otherwise go twice (TG-96 point 4).
     if (completingRef.current || useDriverRideStore.getState().isAdvancing) return;
+    const closeState = useDriverRideStore.getState();
+    if (profile && closeState.activeTrip && (closeState.closeClaims[`${profile.id}|${closeState.activeTrip.id}`] || getPendingRideCloses(profile.id).some((m) => m.rideId === closeState.activeTrip?.id))) return;
     const { activeTrip } = useDriverRideStore.getState();
     if (!activeTrip || !profile) return;
     // The automatic resend of a dropped step: only while the trip is still where the tap left it.
@@ -1195,9 +1323,15 @@ export function useDriverRideActions() {
     // while its read-back does) still sends it again after a restart. It is cleared once the server
     // takes it, refuses it, or the trip is no longer where the tap left it.
     if (nextStatus !== 'completed' && stepId === null) {
-      const step = setPendingTripStep({
-        driverId: profile.id, rideId: activeTrip.id, fromStatus: activeTrip.status, ...(confirmFar ? { confirmFar } : {}),
-      });
+      const kept = getPendingTripStep(profile.id);
+      const context = stepEpochs.get(profile.id);
+      const sameEpoch = !context || context.step !== kept || context.epoch === owner.epoch;
+      const step = kept?.rideId === activeTrip.id && kept.fromStatus === activeTrip.status && sameEpoch
+        ? { id: kept.id, stored: savePendingTripStep(profile.id) }
+        : setPendingTripStep({
+          driverId: profile.id, rideId: activeTrip.id, fromStatus: activeTrip.status, ...(confirmFar ? { confirmFar } : {}),
+        });
+      stepEpochs.set(profile.id, { step: getPendingTripStep(profile.id), epoch: owner.epoch });
       stepId = step.id;
       const stored = await withActionTimeout(step.stored, STEP_STORE_TIMEOUT_MS).catch(() => false);
       // The trip left the screen, or moved, while the step was being stored: nothing to send.
@@ -1233,6 +1367,7 @@ export function useDriverRideActions() {
         return;
       }
     }
+    if (nextStatus !== 'completed' && !getDriverOnlineStatus()) { release(); return; }
     if (nextStatus !== 'completed') markTripStepSent(profile.id);
 
     // The same owner, with what the screen has applied now that the step leaves: its answer, or its
@@ -1266,6 +1401,7 @@ export function useDriverRideActions() {
       // had no cue whether their tap registered, especially at
       // arrived_at_pickup / in_progress which matter operationally
       // (passenger has arrived; trip is now metered).
+      useDriverRideStore.setState({ tripNotice: null });
       triggerHaptic('success');
       if (status === 'arrived_at_pickup') {
         Toast.show({
@@ -1323,277 +1459,105 @@ export function useDriverRideActions() {
       if (nextStatus === 'completed') {
         completingRef.current = true;
         completingHere = true;
-        // Calculate actual duration from pickup_at
-        const pickupTime = activeTrip.pickup_at
-          ? new Date(activeTrip.pickup_at).getTime()
-          : activeTrip.accepted_at
-            ? new Date(activeTrip.accepted_at).getTime()
-            : Date.now() - 60000;
-        const actualDurationS = Math.round((Date.now() - pickupTime) / 1000);
+        const close = await runRideClose(owner, 'regular', async (deadline, canDispatch) => {
+          // Sent for the signature only: since 00744 the server measures the duration itself, from
+          // pickup_at to the arrival at the destination, and answers it (actual_duration_s). This one
+          // runs on the phone's clock, which can be an hour off; it is shown only when the server
+          // does not answer (a server without 00744).
+          const pickupTime = activeTrip.pickup_at
+            ? new Date(activeTrip.pickup_at).getTime()
+            : activeTrip.accepted_at
+              ? new Date(activeTrip.accepted_at).getTime()
+              : Date.now() - 60000;
+          const actualDurationS = Math.round((Date.now() - pickupTime) / 1000);
 
-        // Calculate distance from GPS trail, fall back to estimate
-        let actualDistanceM = activeTrip.estimated_distance_m;
-        let gpsPointCount = 0;
-        try {
-          const distResult = await locationService.calculateRideDistance(activeTrip.id);
-          gpsPointCount = distResult.point_count ?? 0;
-          if (gpsPointCount >= 2) {
-            actualDistanceM = distResult.distance_m;
-          }
-        } catch {
-          // Fall back to estimated distance
-        }
-        if (!ownsTrip(owner)) return;
-
-        // BUG-291: defensive sanity clamp on the GPS-derived distance.
-        // Until the SQL-side fixes ship (calculate_ride_distance currently
-        // sums haversine across NULL/0,0 points which produces multi-thousand-km
-        // garbage when a single sample is corrupt; complete_ride_and_pay
-        // applies no cap on actual_distance_m), an absurd value would flow
-        // straight into the fare formula. QA Round 2 produced 24,619 km on a
-        // 2km Vedado trip and charged the customer 1,440 CUP. Clamp to
-        // estimated × 1.5 with an absolute 100km ceiling (Cuba is ~1,200 km
-        // long; a single ride does not realistically exceed 100km in-app).
-        // Result: even if the GPS / SQL fails, the rider and driver see
-        // sensible numbers and the driver still gets credit for the trip.
-        const estimatedM = activeTrip.estimated_distance_m ?? 0;
-        const HARD_DISTANCE_CEILING_M = 100_000; // 100 km
-        const sanityCap = estimatedM > 0
-          ? Math.min(estimatedM * 1.5, HARD_DISTANCE_CEILING_M)
-          : HARD_DISTANCE_CEILING_M;
-        if (actualDistanceM > sanityCap) {
-          console.warn(
-            `[DriverRide] GPS distance ${actualDistanceM}m exceeds sanity cap ${sanityCap}m (estimated ${estimatedM}m) — clamping`,
-          );
-          // Prefer the estimate when it's available; otherwise the ceiling.
-          actualDistanceM = estimatedM > 0 ? estimatedM : sanityCap;
-        }
-
-        // Warn if GPS trail is suspiciously sparse per-km (possible fraud or GPS issue)
-        const distanceKm = actualDistanceM / 1000;
-        const pointsPerKm = distanceKm > 0 ? gpsPointCount / distanceKm : 0;
-        // TG-109: told after the server answers, with the fare it charged (below). Before, a toast
-        // said "la tarifa se ajustará automáticamente" here, cut with "…", and on a ride with the
-        // estimate snapshot the GPS does not change the fare at all (TG-96).
-        const lowGps = pointsPerKm < 3 && estimatedM > 0 && actualDistanceM < estimatedM * 0.5;
-        if (lowGps) {
-          console.warn(`[DriverRide] Low GPS quality: ${gpsPointCount} points, actual=${actualDistanceM}m vs estimated=${estimatedM}m`);
-        }
-
-        // Retry logic — trip completion is critical and must survive transient failures.
-        // BUG-263: idempotency — if a previous attempt actually succeeded server-side
-        // but the response was lost in the network, the next retry will hit the
-        // "Ride cannot be completed (current: completed)" guard. That's not a real
-        // failure — the trip is already paid. Recover by fetching the completed
-        // row and treating it as success.
-        let result: Awaited<ReturnType<typeof driverService.completeRide>> | undefined;
-        let lastErr: unknown;
-        for (let attempt = 1; attempt <= 3; attempt++) {
+          // Calculate distance from GPS trail, fall back to estimate
+          let actualDistanceM = activeTrip.estimated_distance_m;
+          let gpsPointCount = 0;
           try {
-            result = await driverService.completeRide({
-              rideId: activeTrip.id,
-              driverId: profile.id,
-              actualDistanceM,
-              actualDurationS,
-            });
-            break;
-          } catch (err) {
-            lastErr = err;
-            const msg = String((err as { message?: string })?.message ?? err);
-            // BUG-263: idempotent recovery from "already completed"
-            if (/cannot be completed.*current.*completed/i.test(msg)) {
-              try {
-                const fresh = await rideService.getRideWithDriver(activeTrip.id);
-                if (fresh?.status === 'completed' && fresh.final_fare_cup) {
-                  // BUG-fare-audit-followup: enriquecer el reconstruct con el
-                  // snapshot final del `ride_pricing_snapshots` para que
-                  // commission_amount + driver_earnings + surge salgan reales
-                  // (antes quedaban 0/1 y la UI mostraba ganancias incorrectas
-                  // cuando el RPC ya había completado pero la respuesta no
-                  // llegó al cliente). Best-effort: si el fetch falla, caemos
-                  // al fallback ?? 0.
-                  // TG-109: the close shows this commission as the server's. Unknown (the read
-                  // failed, or the latest snapshot is not the final one) stays null, so the close
-                  // marks the commission and what stays as estimates instead of "Comisión 0".
-                  let snapCommission: number | null = null;
-                  let snapSurge: number | null = null;
-                  let snapPricingRuleId: string | null = null;
-                  try {
-                    const snap = await rideService.getPricingSnapshot(activeTrip.id);
-                    if (snap) {
-                      snapCommission = snap.snapshot_type === 'final' ? snap.commission_amount ?? null : null;
-                      snapSurge = snap.surge_multiplier ?? null;
-                      snapPricingRuleId = snap.pricing_rule_id ?? null;
-                    }
-                  } catch { /* best-effort */ }
-                  const finalFare = fresh.final_fare_cup;
-                  // Cast via unknown porque la reconstrucción no puede
-                  // conocer quota_balance_after post-hoc (sale del RPC
-                  // en el happy path); el shape recovered es suficiente
-                  // para los consumers (TripCompleteView, navigation a
-                  // ride/[id]) pero TS no puede probarlo en una sola
-                  // pasada.
-                  result = {
-                    final_fare_cup: finalFare,
-                    final_fare_trc: fresh.final_fare_trc ?? 0,
-                    final_fare_usd: fresh.final_fare_usd ?? 0,
-                    exchange_rate_usd_cup: fresh.exchange_rate_usd_cup ?? 1,
-                    commission_amount: snapCommission,
-                    driver_earnings: finalFare - (snapCommission ?? 0),
-                    payment_method: fresh.payment_method ?? 'cash',
-                    share_token: fresh.share_token ?? '',
-                    surge_multiplier: snapSurge ?? fresh.surge_multiplier ?? 1,
-                    driver_custom_rate_cup: fresh.driver_custom_rate_cup ?? null,
-                    payment_status: fresh.payment_status ?? 'not_applicable',
-                    quota_deduction_amount: fresh.quota_deduction_amount ?? 0,
-                    quota_balance_after: 0,
-                    // PR #147 fields exposed by complete_ride_and_pay return.
-                    wait_time_charge_cup: fresh.wait_time_charge_cup ?? 0,
-                    // TG-36: the row has the minutes of waiting, which the RPC does not return.
-                    wait_time_minutes: fresh.wait_time_minutes ?? 0,
-                    pricing_rule_id: snapPricingRuleId,
-                    estimate_snapshot_present: null,
-                    // Preexisting 00247 field — línea 615 abajo lo lee para
-                    // mostrar el modal de justificación de distancia exceso.
-                    // Antes quedaba undefined y el modal nunca aparecía si
-                    // caíamos en este recovery path.
-                    excess_distance_uncharged_m: fresh.excess_distance_uncharged_m ?? 0,
-                    // Mixed payment split — the completed row already has the
-                    // RPC-computed portions; surface them so the recovery path
-                    // shows the same "$X efectivo / $Y wallet" as the happy path.
-                    wallet_amount_cup: fresh.wallet_amount_cup ?? 0,
-                    cash_amount_cup: fresh.cash_amount_cup ?? 0,
-                    ride_version: fresh.version ?? null,
-                  } as unknown as Awaited<ReturnType<typeof driverService.completeRide>>;
-                  break;
-                }
-              } catch { /* fall through to retry */ }
+            const distResult = await withActionTimeout(locationService.calculateRideDistance(activeTrip.id), Math.max(1, deadline - performance.now()), 'FINISH_TIMEOUT');
+            gpsPointCount = distResult.point_count ?? 0;
+            if (gpsPointCount >= 2) {
+              actualDistanceM = distResult.distance_m;
             }
-            // Not this driver's trip any more: nothing to retry or to queue.
-            if (!ownsTrip(owner)) return;
-            if (attempt < 3) {
-              await new Promise<void>((r) => setTimeout(r, attempt * 2000));
-              if (!ownsTrip(owner)) return;
-            }
+          } catch {
+            // Fall back to estimated distance
           }
-        }
-        if (!result) {
-          // G2 — sustained-offline completion. The in-line retries above
-          // exhausted. If this is a network/offline failure (not a real RPC
-          // rejection), persist the completion to the offline queue so it
-          // replays automatically on reconnect (complete_ride_and_pay is
-          // idempotent — BUG-263). The trip stays in_progress locally and
-          // syncs to completed (with real fare) once the queue flushes; the
-          // one-active-ride guard correctly stops the driver taking a new
-          // ride until then. Non-network errors still throw to the catch.
-          const errMsg = String((lastErr as { message?: string })?.message ?? lastErr);
-          const isNetworkFailure =
-            !getOnlineStatus() ||
-            /network|fetch|timeout|offline|econnrefused|failed to fetch/i.test(errMsg);
-          if (isNetworkFailure) {
-            await executeOrQueue('ride.complete', {
-              rideId: activeTrip.id,
-              driverId: profile.id,
-              actualDistanceM,
-              actualDurationS,
-            });
-            if (!ownsTrip(owner)) return;
-            triggerHaptic('success');
-            Toast.show({
-              type: 'info',
-              text1: i18next.t('driver:trip.complete_queued_offline', {
-                defaultValue: 'Sin conexión — el viaje se finalizará y cobrará al reconectar',
-              }),
-              visibilityTime: 5000,
-            });
-            // F3 — the driver is done with this trip from their side; unbind the
-            // background task so it doesn't keep uploading to this ride_id while
-            // the completion sits queued for replay.
-            //
-            // This branch returns WITHOUT setting the local status to
-            // 'completed' (the trip stays in_progress until the queued
-            // completion replays), so `trackedRideId` in (tabs)/index.tsx does
-            // not change and the tracking effect never re-runs. This call is the
-            // only thing that unbinds here.
-            unbindBgLocationFromRide(profile?.id);
-            release();
-            return;
+          if (!canDispatch()) throw Object.assign(new Error('Close preparation expired'), { code: 'FINISH_TIMEOUT' });
+
+          // BUG-291: defensive sanity clamp on the GPS-derived distance.
+          // Until the SQL-side fixes ship (calculate_ride_distance currently
+          // sums haversine across NULL/0,0 points which produces multi-thousand-km
+          // garbage when a single sample is corrupt; complete_ride_and_pay
+          // applies no cap on actual_distance_m), an absurd value would flow
+          // straight into the fare formula. QA Round 2 produced 24,619 km on a
+          // 2km Vedado trip and charged the customer 1,440 CUP. Clamp to
+          // estimated × 1.5 with an absolute 100km ceiling (Cuba is ~1,200 km
+          // long; a single ride does not realistically exceed 100km in-app).
+          // Result: even if the GPS / SQL fails, the rider and driver see
+          // sensible numbers and the driver still gets credit for the trip.
+          const estimatedM = activeTrip.estimated_distance_m ?? 0;
+          const HARD_DISTANCE_CEILING_M = 100_000; // 100 km
+          const sanityCap = estimatedM > 0
+            ? Math.min(estimatedM * 1.5, HARD_DISTANCE_CEILING_M)
+            : HARD_DISTANCE_CEILING_M;
+          if (actualDistanceM > sanityCap) {
+            console.warn(
+              `[DriverRide] GPS distance ${actualDistanceM}m exceeds sanity cap ${sanityCap}m (estimated ${estimatedM}m) — clamping`,
+            );
+            // Prefer the estimate when it's available; otherwise the ceiling.
+            actualDistanceM = estimatedM > 0 ? estimatedM : sanityCap;
           }
-          throw lastErr;
-        }
 
-        // Send receipt email to passenger (non-blocking). It is about the ride that was charged,
-        // whatever is on screen by now.
-        notificationService.sendRideReceipt(activeTrip.id, activeTrip.customer_id)
-          .catch((err) => console.warn('[Receipt] email failed:', err));
+          // Warn if GPS trail is suspiciously sparse per-km (possible fraud or GPS issue)
+          const distanceKm = actualDistanceM / 1000;
+          const pointsPerKm = distanceKm > 0 ? gpsPointCount / distanceKm : 0;
+          // TG-109: told after the server answers, with the fare it charged (below). Before, a toast
+          // said "la tarifa se ajustará automáticamente" here, cut with "…", and on a ride with the
+          // estimate snapshot the GPS does not change the fare at all (TG-96).
+          const lowGps = pointsPerKm < 3 && estimatedM > 0 && actualDistanceM < estimatedM * 0.5;
+          if (lowGps) {
+            console.warn(`[DriverRide] Low GPS quality: ${gpsPointCount} points, actual=${actualDistanceM}m vs estimated=${estimatedM}m`);
+          }
 
+
+          if (!canDispatch() || !getDriverOnlineStatus()
+              || useDriverRideStore.getState().activeTrip?.status !== activeTrip.status) {
+            throw Object.assign(new Error('Close preparation expired'), { code: 'FINISH_TIMEOUT' });
+          }
+          const payment = await driverService.completeRide({ rideId: activeTrip.id, driverId: profile.id, actualDistanceM, actualDurationS });
+          if (!payment || !Number.isFinite(payment.final_fare_cup) || payment.final_fare_cup < 0) throw new Error('Unconfirmed payment result');
+          return { ...payment, preparedDistanceM: actualDistanceM, preparedDurationS: actualDurationS, lowGps };
+        });
         if (!ownsTrip(owner)) return;
-        triggerHaptic('success');
-        playSound('trip_completed');
-
-        // F3 — the ride is done; unbind the background location task now, so
-        // background batches stop uploading against the completed ride.
-        //
-        // Why this unbinds instead of stopping: the store KEEPS the completed
-        // trip so TripCompleteView can show the earnings. Until `trackedRideId`
-        // in (tabs)/index.tsx started filtering terminal statuses, that meant
-        // the tracking effect never re-ran and NOTHING restarted the service a
-        // plain stop had killed — a driver who locked the phone on the earnings
-        // screen lost every heartbeat and got auto-offlined ~10 min later.
-        //
-        // That filter now re-runs the effect here, but this call still carries
-        // its own weight: the effect's start is gated on AppState === 'active'
-        // (Android 12+ forbids starting a location foreground service from the
-        // background), so when the app is minimized the effect cannot re-persist
-        // the task context. This can, and does so before deciding to restart.
-        unbindBgLocationFromRide(profile?.id);
-
-        // Through the version gate, with the version complete_ride_and_pay_versioned read after the
-        // charge (00731; without it, as before).
-        // commission_amount is not a rides column: the close reads it from the trip on screen.
-        const completedTrip: Ride & { commission_amount?: number | null } = {
-          ...activeTrip,
+        if (close.kind !== 'result') {
+          release();
+          if (close.kind === 'not_saved') useDriverRideStore.setState({ tripNotice: { rideId: activeTrip.id, message: i18next.t('driver:trip.close_not_sent') } });
+          if (close.kind === 'pending') await reconcilePendingRideCloses(profile.id);
+          return;
+        }
+        const result = close.value;
+        await settleConfirmedClose({
+          ...withServerCompletion(activeTrip, {
+            final_fare_cup: result.final_fare_cup, payment_method: result.payment_method ?? activeTrip.payment_method,
+            cash_amount_cup: result.cash_amount_cup ?? undefined, wallet_amount_cup: result.wallet_amount_cup ?? undefined,
+            wait_time_charge_cup: result.wait_time_charge_cup ?? undefined, wait_time_minutes: result.wait_time_minutes ?? undefined,
+            // TG-109: the commission the server charged, so the close shows it (a company with a
+            // lower rate, a rate that changed since the ride was created) instead of the live rate.
+            commission_amount: result.commission_amount,
+          }),
           version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
-          status: 'completed',
-          final_fare_cup: result.final_fare_cup,
-          // 00537: the server recomputes the distance from the GPS trail and
-          // returns it — show THAT on the summary, not the locally-derived
-          // value (in prod the local calc used to send the bare estimate).
-          actual_distance_m: result.actual_distance_m ?? result.server_distance_m ?? actualDistanceM,
-          actual_duration_s: actualDurationS,
-          // BUG-222: surface excess meters so TripCompleteView can show
-          // the justification modal when the driver exceeded 1.3× estimate.
+          actual_distance_m: result.actual_distance_m ?? result.server_distance_m ?? result.preparedDistanceM,
+          actual_duration_s: result.actual_duration_s !== undefined ? result.actual_duration_s : result.preparedDurationS,
           excess_distance_uncharged_m: result.excess_distance_uncharged_m ?? 0,
           share_token: result.share_token,
-          // 00636: a TriciCoin ride whose rider's wallet fell short completes as
-          // 'mixed'. Take the method from the RPC so TripCompleteView shows
-          // "Cobrar $X en efectivo" instead of a TriciCoin summary.
-          payment_method: result.payment_method ?? activeTrip.payment_method,
-          // Mixed payment split: the RPC computes wallet/cash portions at
-          // completion and returns them. Merge so TripCompleteView shows the
-          // real "Cobrar $X efectivo / $Y del wallet" instead of $0/$0 (the
-          // ride row's pre-completion defaults). tip_amount is intentionally
-          // left from activeTrip — it's added by the rider AFTER completion
-          // and arrives via the realtime refresh in TripCompleteView.
-          wallet_amount_cup: result.wallet_amount_cup ?? activeTrip.wallet_amount_cup,
-          cash_amount_cup: result.cash_amount_cup ?? activeTrip.cash_amount_cup,
-          // TG-36: the waiting the fare includes, so TripCompleteView can say so. The amount comes
-          // with the answer; the minutes only on the ride row (read below when missing).
-          wait_time_charge_cup: result.wait_time_charge_cup ?? activeTrip.wait_time_charge_cup,
-          wait_time_minutes: result.wait_time_minutes ?? activeTrip.wait_time_minutes,
-          // TG-109: the commission the server charged, so the close shows it (a company with a
-          // lower rate, a rate that changed since the ride was created) instead of the live rate.
-          commission_amount: result.commission_amount,
           completed_at: new Date().toISOString(),
-        };
-        useDriverRideStore.getState().applyServerTrip(completedTrip, owner, { partial: true });
-        if ((result.wait_time_charge_cup ?? 0) > 0 && result.wait_time_minutes == null) {
-          fillWaitMinutes(activeTrip.id, owner);
-        }
+        }, owner, close.marker, true);
+        if ((result.wait_time_charge_cup ?? 0) > 0 && result.wait_time_minutes == null) fillWaitMinutes(activeTrip.id, owner);
         // TG-109: "GPS limitado" only when the fare came from the GPS trail (a ride without the
         // estimate snapshot, complete_ride_and_pay's legacy path), and with that fare, whole. With the
         // snapshot the fare is the agreed one, whatever the GPS recorded, so there is nothing to say.
-        if (lowGps && result.strict_parity_applied === false) {
+        if (result.lowGps && result.strict_parity_applied === false && ownsTrip(owner)) {
           // In the ride's unit, as DriverPaymentLine shows it: credit-only rides in TriciCoin.
           const charged = result.payment_method === 'tricicoin' || result.payment_method === 'corporate'
             ? formatTRC(result.final_fare_cup)
@@ -1699,9 +1663,10 @@ export function useDriverRideActions() {
       // (accepted -> arrived_at_pickup), and checkActive put the screen back at "Aceptado". The
       // case that queue was for, the dropoff with no data, is covered by the server: 00521 takes
       // the GPS trail as proof of arrival and "Ya terminé el viaje" (00697) walks every missing
-      // step from it. Completion keeps its own queue (complete_ride_and_pay, BUG-263).
+      // step from it. Payments use read-only pending checks and are never replayed.
       // A resend that still had no answer stays pending, without a read-back: the 5 s trip poll
       // picks up a step that lands late, and a short resend holds the button less.
+      if (isConnectionFailure(err)) recheckConnectivity();
       if (resend && isConnectionFailure(err)) {
         markTripStepSent(profile.id);
         return;
@@ -1752,6 +1717,7 @@ export function useDriverRideActions() {
 
       // A refusal the server made (too far, GPS required, ...): the driver needs its message.
       clearMyStep();
+      useDriverRideStore.setState({ tripNotice: { rideId: activeTrip.id, message: `${i18next.t('driver:trip.status_update_failed')}. ${errMsg}` } });
       if (resend) {
         logger.warn('[DriverRide] resent step refused', { error: describeError(err), nextStatus });
         return;
@@ -1774,6 +1740,7 @@ export function useDriverRideActions() {
     expected?: DriverCancellationExpectation | null,
   ): Promise<DriverCancelOutcome> => {
     const { activeTrip } = useDriverRideStore.getState();
+    if (activeTrip && driverId && (useDriverRideStore.getState().closeClaims[`${driverId}|${activeTrip.id}`] || getPendingRideCloses(driverId).some((m) => m.rideId === activeTrip.id))) return 'failed';
     if (!activeTrip || !driverId) return 'already_closed';
 
     // Mark the driver's own cancel so the foreground poll doesn't mistake
@@ -1798,9 +1765,16 @@ export function useDriverRideActions() {
     };
 
     try {
+      const loaded = await withActionTimeout(loadPendingRideCloses(driverId), 2000).catch(() => false);
+      if (!ownsTrip(owner)) return 'failed';
+      if (!loaded || getPendingRideCloses(driverId).some((m) => m.rideId === activeTrip.id)) {
+        useDriverRideStore.getState().setDriverCanceling(false);
+        return 'failed';
+      }
       // 00726 (TG-64): the reason, the driver's text, and the pause of offers it may start.
       const { driverCancellation } = await rideService.driverCancelRide(activeTrip.id, reason, note, expected ?? null);
-      if (ownsTrip(owner)) clearTrip();
+      const cancelledHere = ownsTrip(owner);
+      if (cancelledHere) clearTrip();
       // The pause of offers is the driver's, not the ride's.
       if (!isAccountSignedIn(driverId)) return 'cancelled';
       const until = driverCancellation?.pause_until ?? null;
@@ -1808,7 +1782,12 @@ export function useDriverRideActions() {
         (key, opts) => i18next.t(key, opts), formatTime);
       if (until && toast) {
         useOfferPauseStore.getState().setPausedUntil(until);
-        Toast.show({ type: 'info', text1: toast, visibilityTime: 6000 });
+        Toast.show({ type: 'info',
+          text1: cancelledHere ? i18next.t('driver:trip.cancel_success') : toast,
+          text2: cancelledHere ? toast : undefined,
+          visibilityTime: 6000 });
+      } else if (cancelledHere) {
+        Toast.show({ type: 'info', text1: i18next.t('driver:trip.cancel_success') });
       }
       return 'cancelled';
     } catch (err: unknown) {
@@ -1870,6 +1849,7 @@ export function useDriverRideActions() {
 
   // The flush effect's timer and NetInfo listener resend a dropped step through this (TG-96).
   resendStepRef.current = (lineIsBack: boolean) => {
+    if (!getDriverOnlineStatus()) return;
     const pending = profile ? getPendingTripStep(profile.id) : null;
     if (!pending) return;
     // After a restart the trip loads from the server a moment later: wait for it, the resend is
@@ -1881,7 +1861,10 @@ export function useDriverRideActions() {
     if (!lineIsBack && Math.abs(Date.now() - lastTripStepSendAt(pending.driverId)) < STEP_RESEND_EVERY_MS) return;
     // "Iniciar viaje" sent from the dropoff would bill the trip as waiting: "Ya terminé el viaje"
     // is offered there.
-    if (pending.fromStatus === 'arrived_at_pickup' && madeTheTrip(trip, useLocationStore.getState())) return;
+    if (pending.fromStatus === 'arrived_at_pickup' && madeTheTrip(trip, useLocationStore.getState())) {
+      useDriverRideStore.setState({ tripNotice: { rideId: trip.id, message: i18next.t('driver:trip.pending_start_at_destination') } });
+      return;
+    }
     // The phone has not saved it yet: save it first, and send it once it is there.
     if (!canSendPendingTripStep(pending.driverId, pending.id)) {
       const owner = tripOwner(pending.driverId, trip.id);

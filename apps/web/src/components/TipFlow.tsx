@@ -210,7 +210,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
                 borderRadius: '0.5rem',
                 border: 'none',
                 background: 'var(--primary)',
-                color: 'white',
+                color: 'var(--on-primary)',
                 fontSize: '0.85rem',
                 fontWeight: 600,
                 cursor: sending || customAmount <= 0 ? 'not-allowed' : 'pointer',

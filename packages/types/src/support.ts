@@ -2,6 +2,8 @@
 // TriciGo — Support Ticket Types
 // ============================================================
 
+import type { PanelPerson } from './user';
+
 export type TicketStatus = 'open' | 'in_progress' | 'waiting_user' | 'resolved' | 'closed';
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
 export type TicketCategory =
@@ -17,6 +19,7 @@ export type TicketCategory =
 export interface SupportTicket {
   id: string;
   user_id: string;
+  requester?: PanelPerson | null;
   ride_id: string | null;
   category: TicketCategory;
   subject: string;

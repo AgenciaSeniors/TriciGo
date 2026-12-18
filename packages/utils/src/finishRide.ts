@@ -3,7 +3,11 @@
 import type { GeoPoint } from './geo';
 import { haversineDistance } from './geo';
 
-/** Same radius driver_finish_ride and update_ride_status_v2 use for an arrival. */
+/**
+ * Same radius driver_finish_ride and update_ride_status_v2 use for an arrival
+ * (`v_threshold_m`, 100 in 00537). The driver's far-pin sheet closes at this radius on
+ * the promise that the next «Llegué» goes through (TG-78): change both together.
+ */
 export const FINISH_RIDE_RADIUS_M = 100;
 
 const EARLIER_STEPS = new Set(['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress']);

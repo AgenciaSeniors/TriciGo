@@ -24,8 +24,8 @@
  */
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { AppError, chatService, isFinalChatSendError } from '@tricigo/api';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { ChatMessage } from '@tricigo/types';
-import { clockNowMs } from '@tricigo/utils';
 
 const QUEUE_KEY = 'tricigo_chat_outgoing_queue';
 const TYPING_TIMEOUT_MS = 3000;
@@ -92,6 +92,7 @@ export interface UseChatResult {
 }
 
 export function useChat(rideId: string | undefined, userId: string | null): UseChatResult {
+  const { t } = useTranslation('web');
   const [messages, setMessages] = useState<ChatMessageUI[]>([]);
   const [loading, setLoading] = useState(true);
   const [remoteTyping, setRemoteTyping] = useState(false);
@@ -231,8 +232,7 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
         ride_id: rideId,
         sender_id: userId,
         body: trimmed,
-        // Shown until the server's row replaces it, on the server's clock (QA R9-04).
-        created_at: new Date(clockNowMs()).toISOString(),
+        created_at: new Date().toISOString(),
         _pending: true,
       },
     ]);
@@ -248,7 +248,7 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
       // The server gives the same answer on every retry: drop the bubble, say why.
       if (isFinalChatSendError(err)) {
         setMessages((prev) => prev.filter((m) => m.id !== localId));
-        setSendError(err instanceof AppError ? err.message : 'No se pudo enviar el mensaje.');
+        setSendError(err instanceof AppError ? err.message : t('chat.send_failed', { defaultValue: 'No se pudo enviar el mensaje.' }));
         return;
       }
       enqueue({
@@ -262,7 +262,7 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
       // Keep the bubble visible with _pending so the user knows it's queued.
       setMessages((prev) => prev.map((m) => (m.id === localId ? { ...m, _pending: true } : m)));
     }
-  }, [rideId, userId]);
+  }, [rideId, userId, t]);
 
   // ── Typing broadcast (debounced 2s) ──
   const notifyTyping = useCallback(() => {

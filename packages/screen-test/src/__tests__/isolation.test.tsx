@@ -9,11 +9,13 @@
 // ============================================================
 
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert } from 'react-native';
+import { Alert, Text } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { setSearchParams } from '../stubs/expo-router';
+import { renderScreen, screenText, waitFor } from '../dom';
 
 describe('expo-secure-store', () => {
   it('writes a session', async () => {
@@ -71,5 +73,27 @@ describe('environment', () => {
       'NEXT_PUBLIC_SUPABASE_ANON_KEY',
       'NEXT_PUBLIC_SUPABASE_URL',
     ]);
+  });
+});
+
+describe('a test that runs past its timeout', () => {
+  // vitest reports the timeout and moves on, but the test body keeps running, and
+  // its act() is still open. React queued the next test's render inside that act()
+  // and did not draw it, so the next screen came out empty and every test after it
+  // failed (verifyCode.screen.test.tsx under CI load: 1 timeout, 6 empty screens).
+  // The cleanup waits for the abandoned act() to end before the next test starts.
+  const screen = (text: string) => () => createElement(Text, null, text);
+
+  it.fails('times out while its act() is still open', async () => {
+    await renderScreen(screen('primera pantalla'));
+    // Opens one act() after another for 400 ms, well past the 50 ms budget.
+    await waitFor(() => {
+      throw new Error('never shows');
+    }, 400);
+  }, 50);
+
+  it('the next test still draws its own screen', async () => {
+    await renderScreen(screen('segunda pantalla'));
+    expect(screenText()).toBe('segunda pantalla');
   });
 });

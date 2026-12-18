@@ -10,9 +10,12 @@
 import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { router } from 'expo-router';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { setOnlineStatus } from '@tricigo/api';
+import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
 import WalletScreen from '../../../app/(tabs)/wallet';
@@ -71,6 +74,38 @@ const EMPTY_HISTORY = 'No hay movimientos aún';
 
 let backend: FakeSupabase;
 let network: 'up' | 'down';
+
+describe('ride payments in the wallet', { timeout: 30_000 }, () => {
+  it('opens a readable ride and keeps unreadable and unrelated movements unlinked', async () => {
+    const rideId = '44444444-4444-4444-8444-444444444444';
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([
+      { ...RIDE_PAYMENT, reference_id: rideId },
+      { ...RIDE_PAYMENT, id: 'missing', reference_id: '55555555-5555-4555-8555-555555555555', description: 'Pago de viaje no disponible' },
+      { ...RIDE_PAYMENT, id: 'gift', type: 'gift', reference_type: 'wallet_transfer', reference_id: rideId, description: 'Regalo de prueba' },
+    ]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { id: rideId, payment_method: 'mixed', final_fare_cup: 4568, is_split: false },
+    ]));
+    await renderScreen(WalletScreen);
+    const label = 'Tu parte (TriciCoin) de un viaje de 4,568 CUP';
+    await waitFor(() => expect(screenText()).toContain(label));
+    const link = getByText(label).closest<HTMLElement>('[role="link"]');
+    expect(link?.textContent).toContain('−2,463 TriciCoin');
+    expect(getByText('Pago de viaje no disponible').closest('[role="link"]')).toBeNull();
+    expect(getByText('Regalo de prueba').closest('[role="link"]')).toBeNull();
+    await press(link!);
+    expect(router.push).toHaveBeenCalledWith(`/ride/${rideId}`);
+  });
+
+  it('explains which movements appear and opens cash ride history', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Los viajes en efectivo se ven en Mis viajes.'));
+    expect(screenText()).toContain('recargas, regalos y pagos con TriciCoin');
+    await press(getButton('Mis viajes'));
+    expect(router.push).toHaveBeenCalledWith('/(tabs)/rides');
+  });
+});
 
 beforeEach(async () => {
   setOnlineStatus(true);
@@ -317,4 +352,86 @@ describe('"Este mes"', () => {
     expect(lines.map((el) => el.textContent)).toEqual(['Total gastado', expect.stringMatching(/^2[.,]?463$/), 'TriciCoin']);
     for (const line of lines.slice(1)) expect(getComputedStyle(line).whiteSpace).toBe('nowrap');
   }, 30000);
+});
+
+// TG-133: the payment functions refuse a card paid from Cuba (cf-ipcountry), and the tab only said so
+// after "Pagar con tarjeta", with the function's English text.
+describe('buying TriciCoin by card', () => {
+  const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.';
+
+  it('says before paying that a card is paid from outside Cuba, and the refusal from Cuba reads in Spanish', async () => {
+    // create-netopia-payment-intent for a card paid from Cuba, as it answers.
+    backend.onFunction('create-netopia-payment-intent', () => json({
+      ok: false,
+      error: 'region_unsupported',
+      detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
+    }, { status: 451 }));
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+    expect(screenText()).not.toContain(NOTICE);
+
+    await press(getButton('Recargar'));
+    await waitFor(() => expect(screenText()).toContain(NOTICE));
+    expect(screenText().indexOf(NOTICE)).toBeLessThan(screenText().lastIndexOf('Pagar con tarjeta'));
+    const relatives = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]'))
+      .find((el) => el.textContent === 'Abrir la página para familiares');
+    await press(relatives!);
+    expect(openURL).toHaveBeenCalledWith('https://tricigo.com/recargar');
+
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+      'El pago no se completó',
+      'No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.',
+    ));
+    expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
+    for (const [shown] of vi.mocked(Toast.show).mock.calls) expect(JSON.stringify(shown)).not.toMatch(/not available|contact abroad/i);
+  }, 30000);
+});
+
+
+describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
+  });
+
+  it.each([
+    [5371, 148, 3925, '≈ $5.48 · $1.48 con valor protegido'],
+    [1446, 148, 0, '≈ $1.48 · con valor protegido'],
+    [5371, 148, null, '≈ $5.48 · $1.48 con valor protegido'],
+    [5371, null, 5371, '≈ $5.48'],
+    [0, 148, 0, '≈ $0.00'],
+  ])('shows balance %s, anchor %s and unbacked %s as %s', async (balance, anchor, unbacked, expected) => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance, anchor_usd_cents: anchor, unbacked_cup: unbacked,
+      // Legacy migration rates must not price a CUP wallet's current dollar value.
+      migration_rate: 500,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(expected));
+    if (!expected.includes('protegido')) expect(screenText()).not.toContain('con valor protegido');
+    if (unbacked === 0) expect(screenText()).not.toContain('$1.48 con valor protegido');
+  });
+
+  it('shows no dollars when no rate could be read, not the built-in constant (review v1, R2)', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance: 9700, anchor_usd_cents: 1000, unbacked_cup: 0,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/9[.,]?700/));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toMatch(/≈ \$\d/);
+  });
+
+  it('keeps the USD-mode CUP subtitle', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance_usd_cents: 148, migration_rate: 500, anchor_usd_cents: 148, unbacked_cup: 0,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText('≈ 740 CUP'));
+    expect(screenText()).not.toContain('con valor protegido');
+  });
 });

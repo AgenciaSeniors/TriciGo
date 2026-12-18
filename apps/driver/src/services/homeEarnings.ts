@@ -1,6 +1,6 @@
 /**
  * What the home "Hoy" and "Ayer" cards show: the driver's paid trips completed
- * in a window, net of the commission, with the tips and what the server paid for
+ * in a window, net of each trip's commission, with the tips and what the server paid for
  * a rider's discount (TG-109).
  */
 import { attachDiscountCovers, getSupabaseClient } from '@tricigo/api';
@@ -8,22 +8,29 @@ import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
 import { homeEarnings } from '@/utils/tripNetEarnings';
 
 /**
- * The columns each paid trip needs: the fare, the tip, and the discount columns that
- * say whether the server covered a rider's discount (00481, 00560).
+ * The columns each paid trip needs: the fare, the tip, the commission the server
+ * charged (its final snapshot, as in Ganancias), and the discount columns that say
+ * whether the server covered a rider's discount (00481, 00560).
  */
 const EARNINGS_COLUMNS =
-  'id, final_fare_cup, tip_amount, completed_at, discount_amount_cup, shared_ride_discount_cup, promo_code_id, partner_discount_cup';
+  'id, final_fare_cup, estimated_fare_cup, tip_amount, completed_at, discount_amount_cup, shared_ride_discount_cup, promo_code_id, partner_discount_cup, ride_pricing_snapshots(snapshot_type, commission_amount)';
 
 interface EarningsRow {
   id: string;
   final_fare_cup: number | null;
+  estimated_fare_cup: number | null;
   tip_amount: number | null;
   completed_at: string | null;
   discount_amount_cup: number | null;
   shared_ride_discount_cup: number | null;
   promo_code_id: string | null;
   partner_discount_cup: number | null;
+  commission_amount: number | null;
 }
+
+type EarningsQueryRow = Omit<EarningsRow, 'commission_amount'> & {
+  ride_pricing_snapshots?: { snapshot_type: string; commission_amount: number | null }[] | null;
+};
 
 /**
  * The earnings of the paid trips completed from `sinceIso` (inclusive) to `untilIso`
@@ -47,6 +54,14 @@ export async function fetchHomeEarnings(
   if (untilIso) query = query.lt('completed_at', untilIso);
   const { data, error } = await query;
   if (error) throw error;
-  const rows = await attachDiscountCovers((data ?? []) as unknown as EarningsRow[]);
+  // Match Ganancias: each trip's commission is the one of its final snapshot; the live rate
+  // is only the fallback for a trip without one.
+  const trips = ((data ?? []) as unknown as EarningsQueryRow[]).map(
+    ({ ride_pricing_snapshots: snapshots, ...trip }): EarningsRow => ({
+      ...trip,
+      commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
+    }),
+  );
+  const rows = await attachDiscountCovers(trips);
   return homeEarnings(rows, commissionRate);
 }

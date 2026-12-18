@@ -55,8 +55,9 @@ export function parsePostgisPoint(value: unknown): PostgisPoint | null {
     if (typeof o.latitude === 'number' && typeof o.longitude === 'number') {
       return finitePoint(o.longitude, o.latitude);
     }
-    if (Array.isArray(o.coordinates) && o.coordinates.length >= 2) {
-      return finitePoint(Number(o.coordinates[0]), Number(o.coordinates[1]));
+    if (Array.isArray(o.coordinates) && o.coordinates.length >= 2
+      && typeof o.coordinates[0] === 'number' && typeof o.coordinates[1] === 'number') {
+      return finitePoint(o.coordinates[0], o.coordinates[1]);
     }
   }
   return null;

@@ -37,7 +37,7 @@ export default function TransporteHubPage() {
   };
 
   return (
-    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
@@ -46,7 +46,7 @@ export default function TransporteHubPage() {
         <span style={{ color: 'var(--text-secondary)' }}>Transporte en Cuba</span>
       </nav>
 
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Transporte en Cuba con TriciGo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2.5rem' }}>
@@ -61,7 +61,7 @@ export default function TransporteHubPage() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr))',
           gap: '0.75rem',
         }}
       >
@@ -94,7 +94,7 @@ export default function TransporteHubPage() {
       </h2>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6 }}>
         ¿Llegas a La Habana? Mira cómo llegar desde el{' '}
-        <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)', fontWeight: 600 }}>
+        <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
           aeropuerto José Martí al Vedado, La Habana Vieja, Miramar o las Playas del Este
         </Link>{' '}
         con el precio claro antes de subir.

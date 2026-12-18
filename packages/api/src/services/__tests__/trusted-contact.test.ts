@@ -120,6 +120,17 @@ describe('trustedContactService', () => {
       expect(result).toEqual(mockContact);
     });
 
+    it.each([undefined, ''])('a contact without a relationship sends an empty text, not null (%j)', async (relationship) => {
+      const mockInsert = vi.fn(() => ({ select: () => ({ single: async () => ({ data: { id: 'tc-1' }, error: null }) }) }));
+      mockFrom
+        .mockReturnValueOnce({ select: () => ({ eq: async () => ({ count: 0, error: null }) }) })
+        .mockReturnValueOnce({ insert: mockInsert });
+
+      await trustedContactService.addContact({ user_id: 'u-1', name: 'Mama', phone: '+5355555555', relationship });
+
+      expect(mockInsert).toHaveBeenCalledWith(expect.objectContaining({ relationship: '' }));
+    });
+
     it('inserts normalized (lowercased) email when provided', async () => {
       const mockContact = { id: 'tc-1', user_id: 'u-1', name: 'Mama', email: 'ana@correo.com' };
 

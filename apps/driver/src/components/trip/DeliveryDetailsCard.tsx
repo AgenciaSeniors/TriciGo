@@ -16,6 +16,7 @@
  *   - "Cliente acompaña" chip: `state.info` family @ 20%.
  *   - Special instructions banner: `state.warning` family.
  */
+import { formatPhoneForDisplay } from '@tricigo/utils';
 import React from 'react';
 import { View, Pressable, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -76,14 +77,14 @@ export function DeliveryDetailsCard({ details }: DeliveryDetailsCardProps) {
           minHeight: 48,
         }}
         accessibilityRole="button"
-        accessibilityLabel={`${t('delivery.tap_to_call')} ${details.recipient_phone}`}
+        accessibilityLabel={`${t('delivery.tap_to_call')} ${formatPhoneForDisplay(details.recipient_phone)}`}
       >
         <Ionicons name="call" size={14} color={midnightEmber.state.success} />
         <Text
           variant="bodySmall"
           style={{ marginLeft: 8, color: midnightEmber.map.text.primary }}
         >
-          {details.recipient_phone}
+          {formatPhoneForDisplay(details.recipient_phone)}
         </Text>
         <Text
           variant="caption"

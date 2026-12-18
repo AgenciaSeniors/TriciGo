@@ -22,13 +22,20 @@ export PGCLIENTENCODING=UTF8
 DB=pr614
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # psql on DBNAME; errors show their SQLSTATE (VERBOSITY=verbose). On Windows psql ends its
 # lines with \r\n: the \r is dropped so the suite reads the same on both. Empty lines are dropped.
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(run $DB "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # customer, asks for the rides and invites
 BETO=b0000000-0000-4000-8000-000000000002   # customer, invited on R1, R3 and R4
@@ -60,15 +67,15 @@ anon(){ printf "BEGIN; SET LOCAL ROLE anon; %s RESET ROLE; %s; ROLLBACK;" "$1" "
 svc(){ printf "SET LOCAL ROLE service_role; %s RESET ROLE;" "$1"; }
 # fresh DBNAME -> a new database as prod is today: the 00612 scaffold, 00612, 00613 and its seed,
 # plus SELECT on rides for anon (prod grants it; split_delete reads rides)
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00612/scaffold.sql" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M612" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M613" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00613/seed.sql" >/dev/null 2>&1 &&
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER; GRANT SELECT ON public.rides TO anon" >/dev/null 2>&1; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER; GRANT SELECT ON public.rides TO anon" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 # race DBNAME -> Beto accepts S1 in one session and, while that transaction is still open, taps
 # "Rechazar" (the old app's DELETE, which does not filter on accepted_at) in another. Prints how
 # many rows the DELETE removed and what R1 kept, then restores S1.
@@ -77,11 +84,12 @@ race(){ local a n
     $ACCEPT_S1 SELECT pg_sleep(1.5); COMMIT;" >/dev/null 2>&1 & a=$!
   sleep 0.5
   n=$($BIN/psql $CONN -d "$1" -qAt -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$BETO'; SET LOCAL ROLE authenticated;
-    $OLD_DECLINE COMMIT;" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
-  wait $a
-  echo "$n|$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R1)" 2>&1 | tr -d '\r')"
+    $OLD_DECLINE COMMIT;" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
+  wait $a; check_psql_status "$?" "race first session" || exit 2
+  local race_state_1; race_state_1=$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R1)" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "race state" || exit 2
+  echo "$n|${race_state_1}"
   $BIN/psql $CONN -d "$1" -qAt -c "DELETE FROM public.ride_splits WHERE ride_id = '$R1';
-    INSERT INTO public.ride_splits (id, ride_id, user_id, share_pct, invited_by) VALUES ('$S1', '$R1', '$BETO', 50, '$ANA');" >/dev/null 2>&1; }
+    INSERT INTO public.ride_splits (id, ride_id, user_id, share_pct, invited_by) VALUES ('$S1', '$R1', '$BETO', 50, '$ANA');" >/dev/null 2>&1 || { check_psql_status "$?" "query setup" || exit 2; }; }
 
 # Statements reused by the negative proofs
 D4_SQL="$(as $BETO "$ACCEPT_S1 $OLD_DECLINE" "$(splits $R1)")"
@@ -101,7 +109,7 @@ D8_SQL="BEGIN; $(svc "INSERT INTO public.ride_splits (ride_id, user_id, invited_
   $(deleted "ride_id = '$R4' AND user_id = '$GABI'") RESET ROLE; ROLLBACK;"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the guard carries the live prod body (00613)" \
   "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE oid = 'public.tg_ride_splits_guard()'::regprocedure" \
   "43e9014cc1d383d833806df8a4a66500/3221"
@@ -157,7 +165,7 @@ val "D14 the new policy does not widen the requester's window: once the trip sta
   "$D14_SQL" "0"
 
 echo "== accept and decline at the same time =="
-r=$(race $DB)
+r=$(race $DB) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "0|Beto:50.00:pending:true:false" ] \
   && ok "C1 a decline that waits for an accept sees it accepted and deletes nothing" \
   || ko "C1 a decline that waits for an accept sees it accepted and deletes nothing" "got [$r]"
@@ -187,14 +195,14 @@ PYEOF
   # migration's check (the check would reject it), SQL must print EXPECTED
   proof(){ local r body; fresh ${DB}g
     body=$("$PY" -c "import sys,re; s=open(sys.argv[1],encoding='utf-8').read(); print(re.search(r'\\\$policy\\\$\n(.*?)\n\\\$policy\\\$', s, re.S).group(1))" "$2")
-    r=$(run ${DB}g "$AS_OWNER; DO \$p\$ $body \$p\$;")
-    if [ -z "$r" ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+    r=$(run ${DB}g "$AS_OWNER; DO \$p\$ $body \$p\$;") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ -z "$r" ]; then r=$(run ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "create: $r"; fi; }
   proof "N1 without the owner check, the requester removes an invite after the trip started (so D14 tests it)" \
     "$T/no_owner.pol" "$D14_SQL" "1"
   proof "N2 without the accepted_at check, an accepted invite is deleted and escapes the charge (so D4 tests it)" \
     "$T/no_accepted.pol" "$D4_SQL" "1"
-  r=$(race ${DB}g)
+  r=$(race ${DB}g) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   [ "$r" = "1|" ] \
     && ok "N2b without the accepted_at check, a decline racing an accept deletes it (so C1 tests it)" \
     || ko "N2b without the accepted_at check, a decline racing an accept deletes it (so C1 tests it)" "got [$r]"
@@ -205,23 +213,23 @@ PYEOF
   for f in no_owner no_accepted no_paid_at no_status; do
     fresh ${DB}g
     body=$("$PY" -c "import sys,re; s=open(sys.argv[1],encoding='utf-8').read(); print(re.search(r'\\\$policy\\\$\n(.*?)\n\\\$policy\\\$', s, re.S).group(1))" "$T/$f.pol")
-    run ${DB}g "$AS_OWNER; DO \$p\$ $body \$p\$;" >/dev/null
-    r=$(apply_err ${DB}g "$MIG")
+    run ${DB}g "$AS_OWNER; DO \$p\$ $body \$p\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+    r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "00614: split_delete_invitee has an unexpected condition" \
       && ok "N5 a policy of that name without the $f part is not accepted" \
       || ko "N5 a policy of that name without the $f part is not accepted" "$r"
   done
   fresh ${DB}g
   run ${DB}g "$AS_OWNER; CREATE POLICY split_delete_invitee ON public.ride_splits FOR DELETE
-    USING (user_id = (SELECT auth.uid()) AND accepted_at IS NULL AND paid_at IS NULL AND payment_status = 'pending');" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    USING (user_id = (SELECT auth.uid()) AND accepted_at IS NULL AND paid_at IS NULL AND payment_status = 'pending');" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00614: split_delete_invitee is missing or not a permissive DELETE policy for authenticated" \
     && ok "N6 a policy of that name for every role (anon included) is not accepted" \
     || ko "N6 a policy of that name for every role (anon included) is not accepted" "$r"
   fresh ${DB}g
   run ${DB}g "$AS_OWNER; CREATE POLICY split_delete_invitee ON public.ride_splits FOR DELETE TO authenticated
-    USING (user_id = (SELECT auth.uid()) AND accepted_at IS NULL AND paid_at IS NULL AND payment_status = 'pending' OR true);" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    USING (user_id = (SELECT auth.uid()) AND accepted_at IS NULL AND paid_at IS NULL AND payment_status = 'pending' OR true);" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00614: split_delete_invitee has an unexpected condition" \
     && ok "N7 a policy of that name with an extra OR is not accepted" \
     || ko "N7 a policy of that name with an extra OR is not accepted" "$r"

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { authService, getSupabaseClient } from '@tricigo/api';
 import type { EmailConfirmationStatus } from '@tricigo/types';
-import { getErrorMessage, profileEmailSavePlan, realEmail } from '@tricigo/utils';
+import { getErrorMessage, profileEmailSavePlan, realEmail, formatPhoneForDisplay } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
@@ -222,7 +222,7 @@ export default function EditProfilePage() {
         code === 'email_already_taken'
           ? t('web.email_taken', { defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo.' })
           : code === 'invalid_email'
-            ? t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido.' })
+            ? t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido' })
             : getErrorMessage(err),
       );
     } finally {
@@ -250,7 +250,7 @@ export default function EditProfilePage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required_edit', { defaultValue: 'Inicia sesión para editar tu perfil' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -301,7 +301,7 @@ export default function EditProfilePage() {
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploadingAvatar}
-          aria-label={t('profile.change_photo', { defaultValue: 'Cambiar foto de perfil' })}
+          aria-label={t('a11y.change_profile_photo', { defaultValue: 'Cambiar foto de perfil' })}
           style={{
             position: 'relative',
             width: 96,
@@ -330,7 +330,7 @@ export default function EditProfilePage() {
             style={{
               position: 'absolute', bottom: 0, right: 0,
               width: 28, height: 28, borderRadius: '50%',
-              background: 'var(--primary)', color: 'white',
+              background: 'var(--primary)', color: 'var(--on-primary)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: '0.875rem', boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
             }}
@@ -344,13 +344,13 @@ export default function EditProfilePage() {
           disabled={uploadingAvatar}
           style={{
             background: 'transparent', border: 0,
-            color: uploadingAvatar ? 'var(--text-tertiary)' : 'var(--primary)',
+            color: uploadingAvatar ? 'var(--text-tertiary)' : 'var(--primary-text)',
             fontSize: '0.85rem', fontWeight: 600,
             cursor: uploadingAvatar ? 'wait' : 'pointer',
           }}
         >
           {uploadingAvatar
-            ? t('web.uploading_photo', { defaultValue: 'Subiendo…' })
+            ? t('web.uploading_photo', { defaultValue: 'Subiendo...' })
             : t('profile.change_photo', { defaultValue: 'Cambiar foto' })}
         </button>
         <input
@@ -422,7 +422,7 @@ export default function EditProfilePage() {
           <input
             id="pe-phone"
             type="tel"
-            value={phone ?? ''}
+            value={formatPhoneForDisplay(phone)}
             placeholder={phoneLoading ? '' : t('web.phone_none')}
             readOnly
             aria-describedby="pe-phone-hint"
@@ -432,7 +432,7 @@ export default function EditProfilePage() {
           <p id="pe-phone-hint" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
             {phone || phoneLoading
               ? t('web.phone_locked_hint')
-              : <Link href="/verify-phone" style={{ color: 'var(--primary)', fontWeight: 600 }}>{t('web.phone_confirm_link')}</Link>}
+              : <Link href="/verify-phone" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{t('web.phone_confirm_link')}</Link>}
           </p>
         </div>
 
@@ -443,7 +443,7 @@ export default function EditProfilePage() {
             marginTop: '0.5rem',
             padding: '0.875rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             border: 'none',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',

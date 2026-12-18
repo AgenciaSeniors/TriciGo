@@ -1,3 +1,6 @@
+import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
+import { getDriverOnlineStatus } from '@/lib/connectivity';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -16,7 +19,7 @@ import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
-import { driverService, getSupabaseClient, walletService, useFeatureFlag, notificationService, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
+import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
 import {
   cubaTimeZone,
   HAVANA_CENTER,
@@ -29,13 +32,15 @@ import {
   emailNoticeVisible,
   formatTime,
 } from '@tricigo/utils';
-import { systemDropNotice } from '@/lib/systemDropNotice';
+import { useSystemDropNotice } from '@/hooks/useSystemDropNotice';
 import { openNavigation } from '@/utils/navigation';
 import { fetchHomeEarnings } from '@/services/homeEarnings';
+import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
-import { useNotificationStore } from '@/stores/notification.store';
+import { NotificationBell } from '@/components/NotificationBell';
+import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
 import {
@@ -48,7 +53,7 @@ import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripVie
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
 import { MapRoundButton } from '@/components/MapRoundButton';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
-import { useDriverLocationTracking } from '@/hooks/useDriverLocation';
+import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
 import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
@@ -172,6 +177,7 @@ function ActiveTripMap({
 function NativeDriverHomeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
   const user = useAuthStore((s) => s.user);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -186,9 +192,6 @@ function NativeDriverHomeScreen() {
   const [isOnBreak, setIsOnBreak] = useState(false);
   const [togglingBreak, setTogglingBreak] = useState(false);
   const notifCenterEnabled = useFeatureFlag('notification_center_enabled');
-  const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
-  const incrementUnread = useNotificationStore((s) => s.incrementUnread);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
   const [serviceConfigs, setServiceConfigs] = useState<Record<string, { base_fare_cup: number; per_km_rate_cup: number; per_minute_rate_cup: number; min_fare_cup: number }>>({});
 
   // HF-1: Heartbeat failure counter
@@ -254,13 +257,19 @@ function NativeDriverHomeScreen() {
   // were being drawn as a car; now they get a neutral marker until the real
   // type resolves.
   const [ownVehicleType, setOwnVehicleType] = useState<OwnVehicleType | undefined>(undefined);
+  // 00745: "Trabajas con: Moto · P481516" under "Conectarme". null = none chosen, or not known yet.
+  const [workVehicleLabel, setWorkVehicleLabel] = useState<string | null>(null);
+  // Only the last read counts: a late answer must not put back the vehicle he worked with before.
+  const lastVehicleRead = useRef(0);
 
   // Refetch the vehicle type from the network and persist it. Stable identity
   // (keyed on profile.id) so it can be wired to focus/foreground retries.
   const refetchOwnVehicleType = useCallback(() => {
     const id = profile?.id;
     if (!id) return;
+    const read = ++lastVehicleRead.current;
     driverService.getVehicle(id).then((vehicle) => {
+      if (read !== lastVehicleRead.current) return;
       const mapped = mapOwnVehicleType(vehicle?.type);
       if (mapped) {
         setOwnVehicleType(mapped);
@@ -268,8 +277,10 @@ function NativeDriverHomeScreen() {
       }
       // On null/unknown we keep the last known value (cache) rather than
       // downgrading to the neutral marker on a transient empty read.
+      // The line under "Conectarme" follows the answer: no chosen vehicle, no line.
+      setWorkVehicleLabel(vehicle ? vehicleShortLabel(vehicle, t) : null);
     }).catch(() => { /* offline/transient → keep cached value, retry on focus */ });
-  }, [profile?.id]);
+  }, [profile?.id, t]);
 
   // BUG (driver-map): the vehicle type was fetched once with no retry and no
   // cache. If that single request failed on a flaky network, `ownVehicleType`
@@ -295,6 +306,12 @@ function NativeDriverHomeScreen() {
   // Retry when the app returns to the foreground / the Inicio tab regains focus,
   // so a fetch that failed while offline recovers without an app restart.
   useRefreshOnFocus(refetchOwnVehicleType);
+
+  // And once online: the server lets him change vehicle only offline, so this
+  // read is the one he works with, whatever a change without an answer ended in.
+  useEffect(() => {
+    if (isOnline) refetchOwnVehicleType();
+  }, [isOnline, refetchOwnVehicleType]);
 
   // Fetch service type configs once for fare calculation
   useEffect(() => {
@@ -367,7 +384,7 @@ function NativeDriverHomeScreen() {
 
       if (!failed) {
         heartbeatFailCountRef.current = 0;
-        logger.info('[Heartbeat] Sent', { driver_id: profile.id });
+        logger.debug('[Heartbeat] Sent', { driver_id: profile.id });
         return;
       }
 
@@ -417,10 +434,7 @@ function NativeDriverHomeScreen() {
     let cancelled = false;
     const fetchEarnings = async () => {
       try {
-        // Fix 4 (display conductor): live commission rate (was hardcoded 0.15)
-        // so the HOY net matches the earnings screen / receipt when the
-        // platform rate ≠ 15%. Default 0.15 on failure keeps the math identical
-        // at 15% (mirrors IncomingRideCard / DriverTripView B4 pattern).
+        // The live rate is only the legacy fallback when a trip has no final snapshot.
         let commissionRate = 0.15;
         try {
           const val = await walletService.getConfigValue('commission_rate');
@@ -437,7 +451,7 @@ function NativeDriverHomeScreen() {
           return;
         }
         const { amount, trips, gross } = earnings;
-        console.log('[home/earnings] fetched', {
+        if (__DEV__) console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
           trips,
@@ -466,8 +480,7 @@ function NativeDriverHomeScreen() {
     let cancelled = false;
     const fetchYesterday = async () => {
       try {
-        // Fix 4 (display conductor): live commission rate (was hardcoded 0.15);
-        // keeps "Ayer" net consistent with HOY + the earnings screen.
+        // Same snapshot commission and legacy fallback as today's earnings.
         let commissionRate = 0.15;
         try {
           const val = await walletService.getConfigValue('commission_rate');
@@ -584,28 +597,7 @@ function NativeDriverHomeScreen() {
   // Coming back from the Wallet tab after recharging is the whole point.
   useRefreshOnFocus(refetchEligibility);
 
-  // Fetch unread count + subscribe to realtime notifications
-  useEffect(() => {
-    if (!user?.id || !notifCenterEnabled) return;
-    let cancelled = false;
-    // BUG-080: Record fetch time to avoid counting notifications that arrived between fetch and subscribe
-    const fetchTime = new Date().toISOString();
-    (async () => {
-      try {
-        const count = await notificationService.getUnreadCount(user.id);
-        if (!cancelled) setUnreadCount(count);
-      } catch (err) { console.warn('[Notif] Failed to load unread count:', err); }
-    })();
-    const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
-      if (!cancelled && (!notification?.created_at || notification.created_at > fetchTime)) {
-        incrementUnread();
-      }
-    });
-    return () => {
-      cancelled = true;
-      subscription?.unsubscribe();
-    };
-  }, [user?.id, notifCenterEnabled]);
+  useNotificationUnreadCount(user?.id, notifCenterEnabled);
 
   // Init: check for active trip on mount
   useDriverRideInit();
@@ -754,9 +746,9 @@ function NativeDriverHomeScreen() {
   const [whatsappGroupUrl, setWhatsappGroupUrl] = useState<string | null>(null);
   const [whatsappBannerDismissed, setWhatsappBannerDismissed] = useState(false);
   // The phone stopped the app and the system took the driver offline: say so
-  // above "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
+  // under "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
   const [dismissedDropAt, setDismissedDropAt] = useState<string | null>(null);
-  const systemDrop = systemDropNotice(profile, isOnline, serverNowMs(), dismissedDropAt);
+  const systemDrop = useSystemDropNotice(profile, isOnline, dismissedDropAt);
   // 00726 (TG-64): no offers until this time after cancelling a ride.
   const offerPausedUntil = useOfferPause();
   useEffect(() => {
@@ -1018,36 +1010,17 @@ function NativeDriverHomeScreen() {
 
   // ── Handlers ──────────────────────────────────────────────────────────────────
   const handleToggleOnline = useCallback(async () => {
-    if (toggling) return;
+    if (useDriverStore.getState().shiftChangeInFlight) return;
     if (!profile) {
       Toast.show({ type: 'error', text1: t('common.error'), text2: t('common.status_change_failed', { defaultValue: 'No se pudo cambiar el estado' }) });
       logger.warn('[Toggle] No driver profile loaded');
       return;
     }
-    if (!isOnline && Platform.OS !== 'web') {
-      // On native, request location permission before going online
-      let { status } = await Location.getForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        // Permission not granted yet — request it
-        const res = await Location.requestForegroundPermissionsAsync();
-        status = res.status;
-      }
-      if (status !== 'granted') {
-        // A toast was a dead end here: Android never re-prompts after a
-        // denial, so the driver could tap this button forever and nothing
-        // would happen. Eight approved drivers had never been online once
-        // for exactly this reason (prod, 2026-07-31). The sheet explains the
-        // cost and deep-links to Settings, then resumes this toggle when the
-        // permission comes back.
-        setShowLocationSheet(true);
-        logger.warn('[GPS] Permission denied, blocking online');
-        return;
-      }
-    }
     if (isOnline && activeTrip) {
       Toast.show({ type: 'error', text1: t('driver.cannot_offline_active_ride', { defaultValue: 'No puedes desconectarte durante un viaje activo' }) });
       return;
     }
+    if (!isOnline && !getDriverOnlineStatus()) return;
     setToggling(true);
     // The system-offline recovery may be reconnecting right now (the app keeps
     // showing "En línea" through a system drop). Keep it out while this runs,
@@ -1055,6 +1028,26 @@ function NativeDriverHomeScreen() {
     // is always the last one.
     setShiftChangeInFlight(true);
     try {
+      if (!isOnline && Platform.OS !== 'web') {
+        // On native, request location permission before going online
+        let { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          // Permission not granted yet — request it
+          const res = await Location.requestForegroundPermissionsAsync();
+          status = res.status;
+        }
+        if (status !== 'granted') {
+          // A toast was a dead end here: Android never re-prompts after a
+          // denial, so the driver could tap this button forever and nothing
+          // would happen. Eight approved drivers had never been online once
+          // for exactly this reason (prod, 2026-07-31). The sheet explains the
+          // cost and deep-links to Settings, then resumes this toggle when the
+          // permission comes back.
+          setShowLocationSheet(true);
+          logger.warn('[GPS] Permission denied, blocking online');
+          return;
+        }
+      }
       await offlineRecovery?.idle();
       const newStatus = !isOnline;
       // Don't write a fallback location on toggle — the real GPS from
@@ -1063,7 +1056,7 @@ function NativeDriverHomeScreen() {
       // would persist stale/wrong coords if GPS permission is denied or
       // the first fix is slow, making the driver discoverable at a
       // location they aren't actually at.
-      await driverService.setOnlineStatus(profile.id, newStatus, undefined);
+      await setDriverAvailability(profile.id, newStatus);
       setOnline(newStatus);
       trackEvent(newStatus ? 'driver_went_online' : 'driver_went_offline');
       // UX: positive confirmation closes the loop after the toggle. Without
@@ -1095,9 +1088,11 @@ function NativeDriverHomeScreen() {
       logger.error('[Toggle] Failed to set online status', { error: rawMsg });
       // 00491: friendly message when the driver has no registered vehicle
       // (service pre-check + DB trigger). Otherwise show the raw error.
+      // 00745: an approved driver without a chosen vehicle (he deleted it, or
+      // it went back to review) chooses another one in "Mis vehículos".
       const friendly = /driver_has_no_active_vehicle/.test(rawMsg)
-        ? t('driver.online_needs_vehicle', {
-            defaultValue: 'Registra tu vehículo antes de conectarte.',
+        ? t('vehicles.online_needs_choice', {
+            defaultValue: 'Elige en «Mis vehículos» el vehículo con el que trabajas.',
           })
         : /session_expired/.test(rawMsg)
           // The app has no auth session in memory (the write would leave as
@@ -1264,7 +1259,7 @@ function NativeDriverHomeScreen() {
 
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-          <FloatingHeader isOnline={isOnline} unreadCount={unreadCount} notifEnabled={notifCenterEnabled} t={t} />
+          <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
         </View>
 
         {/* Layer 3: Trip DraggableSheet from bottom. Keyed by ride: a ride
@@ -1324,7 +1319,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 2: Floating header + badges ── */}
       <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-        <FloatingHeader isOnline={isOnline} unreadCount={unreadCount} notifEnabled={notifCenterEnabled} t={t} />
+        <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
       </View>
 
       {/* N5 — popular pickup/dropoff clusters toggle. Floats on the
@@ -1507,6 +1502,8 @@ function NativeDriverHomeScreen() {
       )}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
+      {offerFailure?.driverId === profile?.id && <RNText accessibilityRole="alert">{offerFailure?.message}</RNText>}
+      <TripActionFeedback />
       <HomeBottomSheet
         isOnline={isOnline}
         isOnBreak={isOnBreak}
@@ -1529,6 +1526,9 @@ function NativeDriverHomeScreen() {
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
+        workVehicleLabel={workVehicleLabel}
+        workVehicleType={ownVehicleType}
+        onChangeVehicle={() => router.push('/profile/vehicles')}
         offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
@@ -1597,12 +1597,12 @@ function NativeDriverHomeScreen() {
 // ─── Floating Header ───────────────────────────────────────────────────────────
 interface FloatingHeaderProps {
   isOnline: boolean;
-  unreadCount: number;
   notifEnabled: boolean;
   t: (key: string, opts?: any) => string;
 }
 
-function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHeaderProps) {
+function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
+  const reachable = useOnlineStatus();
   return (
     <View style={styles.floatingHeader} pointerEvents="box-none">
       {/* Logo */}
@@ -1613,7 +1613,7 @@ function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHead
           resizeMode="contain"
         />
         <View style={styles.logoDivider} />
-        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'conductor' })}</RNText>
+        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
       </View>
 
       {/* Right actions */}
@@ -1622,30 +1622,14 @@ function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHead
         <LanguageSwitcher variant="pill" />
 
         {notifEnabled && (
-          <Pressable
-            style={styles.headerActionBtn}
-            onPress={() => router.push('/notifications')}
-            accessibilityRole="button"
-            accessibilityLabel={unreadCount > 0 ? `${t('notifications.title')}, ${unreadCount}` : t('notifications.title')}
-          >
-            <Ionicons
-              name={unreadCount > 0 ? 'notifications' : 'notifications-outline'}
-              size={20}
-              color="#fff"
-            />
-            {unreadCount > 0 && (
-              <View style={styles.notifBadge}>
-                <RNText style={styles.notifBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</RNText>
-              </View>
-            )}
-          </Pressable>
+          <NotificationBell />
         )}
 
         {/* Online status pill */}
         <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-          <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-          <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
-            {isOnline ? t('home.online') : t('home.offline')}
+          <View style={[styles.statusDot, { backgroundColor: isOnline && reachable ? '#22c55e' : '#737373' }]} />
+          <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline && reachable ? '#4ade80' : '#9ca3af' }]}>
+            {isOnline ? reachable ? t('home.online') : t('home.reconnecting') : t('home.offline')}
           </RNText>
         </View>
       </View>
@@ -1741,34 +1725,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     alignItems: 'center',
     gap: 10,
-  },
-  headerActionBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(14,14,26,0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-  },
-  notifBadge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#ef4444',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  notifBadgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '700',
   },
   statusPill: {
     flexDirection: 'row',

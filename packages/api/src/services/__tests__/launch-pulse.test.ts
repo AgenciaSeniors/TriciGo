@@ -8,7 +8,35 @@ vi.mock('../../client', () => ({
   getSupabaseClient: () => mockSupabase,
 }));
 
-import { launchPulseService, driverOutreachService } from '../launch-pulse.service';
+import { launchPulseService, driverOutreachService, selectPushReach } from '../launch-pulse.service';
+
+describe('current registered-device reach', () => {
+  const now = {
+    users: 10, users_with_push: 3, users_opted_in: 9, drivers_approved: 4,
+    drivers_approved_with_push: 1, drivers_pending: 7, drivers_under_review: 6,
+    drivers_online_now: 2,
+  };
+
+  it('uses users and approved drivers, regardless of opt-ins or online counts', () => {
+    expect(selectPushReach(now)).toEqual({
+      users: { numerator: 3, denominator: 10, percentage: 30 },
+      drivers: { numerator: 1, denominator: 4, percentage: 25 },
+    });
+  });
+
+  it('keeps empty denominators unavailable and rounds percentages once to one decimal', () => {
+    expect(selectPushReach({ ...now, users: 0, users_with_push: 0, drivers_approved: 0, drivers_approved_with_push: 0 })).toEqual({
+      users: { numerator: 0, denominator: 0, percentage: null },
+      drivers: { numerator: 0, denominator: 0, percentage: null },
+    });
+    expect(selectPushReach({ ...now, users: 7, users_with_push: 1 })?.users.percentage).toBe(14.3);
+  });
+
+  it('does not render missing or invalid population fields as NaN or a measured zero', () => {
+    expect(selectPushReach({ ...now, users: undefined as unknown as number })).toBeNull();
+    expect(selectPushReach({ ...now, users_with_push: 11 })).toBeNull();
+  });
+});
 
 describe('launchPulseService.getPulse', () => {
   beforeEach(() => vi.resetAllMocks());

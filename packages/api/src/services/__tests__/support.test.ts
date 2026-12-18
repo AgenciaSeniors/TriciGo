@@ -158,7 +158,7 @@ describe('supportService', () => {
       const result = await supportService.getAllTickets({ status: 'open' as any, limit: 25 });
 
       expect(mockFrom).toHaveBeenCalledWith('support_tickets');
-      expect(mockSelect).toHaveBeenCalledWith('*');
+      expect(mockSelect).toHaveBeenCalledWith('*, requester:users!support_tickets_user_id_fkey(full_name, phone, email, role)');
       expect(mockOrder).toHaveBeenCalledWith('created_at', { ascending: false });
       expect(mockLimit).toHaveBeenCalledWith(25);
       expect(mockEqStatus).toHaveBeenCalledWith('status', 'open');
@@ -180,7 +180,10 @@ describe('supportService', () => {
 
   // ==================== getTicket ====================
   describe('getTicket', () => {
-    it('returns a single ticket by ID', async () => {
+    it.each([
+      [undefined, '*'],
+      [{ includeRequester: true }, '*, requester:users!support_tickets_user_id_fkey(full_name, phone, email, role)'],
+    ] as const)('returns a single ticket with the requested projection (%j)', async (options, columns) => {
       const mockTicket = { id: 't-1', subject: 'My issue' };
       const mockMaybeSingle = vi.fn().mockResolvedValue({ data: mockTicket, error: null });
       const mockEq = vi.fn(() => ({ maybeSingle: mockMaybeSingle }));
@@ -188,10 +191,10 @@ describe('supportService', () => {
 
       mockFrom.mockReturnValueOnce({ select: mockSelect });
 
-      const result = await supportService.getTicket('t-1');
+      const result = await supportService.getTicket('t-1', options);
 
       expect(mockFrom).toHaveBeenCalledWith('support_tickets');
-      expect(mockSelect).toHaveBeenCalledWith('*');
+      expect(mockSelect).toHaveBeenCalledWith(columns);
       expect(mockEq).toHaveBeenCalledWith('id', 't-1');
       expect(result).toEqual(mockTicket);
     });

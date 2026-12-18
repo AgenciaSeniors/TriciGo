@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Pressable, Keyboard } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
@@ -8,6 +8,9 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { ADDRESS_NOTES_MAX, trimNotes, triggerHaptic } from '@tricigo/utils';
+import type { GeoPoint } from '@tricigo/utils';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
 import { useShownAddress } from '@/lib/useShownAddress';
 
 interface AddressDetailsSheetProps {
@@ -24,6 +27,32 @@ interface AddressDetailsSheetProps {
 const QUICK_WORDS = ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al lado de'] as const;
 
 /**
+ * Height of the client tab bar above the safe area ((tabs)/_layout.tsx). The
+ * sheet keeps this much room under its buttons: "Guardar" sat right over the
+ * tab bar and a tap a bit low closed the sheet (TG-88).
+ */
+const TAB_BAR_CLEARANCE = 60;
+
+/**
+ * Text typed but neither saved nor cancelled, per account, endpoint and point.
+ * The home screen unmounts the sheet when it closes, so without this a tap
+ * outside, Back or a stray tap lost the note (TG-88). In memory only: nothing
+ * reaches the driver until "Guardar".
+ */
+const drafts = new Map<string, string>();
+
+/**
+ * The account keeps another rider on the same phone from seeing the note. The
+ * point is the booking draft's coordinate, not its label: two pins far apart
+ * can share a "Cerca de El Capitolio", and a dragged pin's label changes after
+ * the point does.
+ */
+function draftKeyFor(userId: string, target: 'pickup' | 'dropoff', point: GeoPoint | null, address: string): string {
+  const where = point ? `${point.latitude.toFixed(5)},${point.longitude.toFixed(5)}` : address;
+  return `${userId}|${target}|${where}`;
+}
+
+/**
  * One free-text field per endpoint: number, apartment, landmark, how to get
  * in — everything the Cuban address structure carries and the geocoder's
  * string does not. Stored on the ride (00578) and shown to the driver while
@@ -32,23 +61,55 @@ const QUICK_WORDS = ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al la
 export function AddressDetailsSheet({ visible, target, address, value, onSave, onClose }: AddressDetailsSheetProps) {
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
-  const [text, setText] = useState(value ?? '');
+  const userId = useAuthStore((s) => s.user?.id ?? '');
+  // The point the sheet describes: index.tsx passes its address from the same draft.
+  const point = useRideStore((s) => s.draft[target]?.location ?? null);
+  const currentKey = draftKeyFor(userId, target, point, address);
+  // A late label keeps the coordinate key. A different account or point must
+  // switch drafts even when the sheet stays mounted.
+  const [draftKey, setDraftKey] = useState(currentKey);
+  const [text, setText] = useState(() => drafts.get(currentKey) ?? value ?? '');
+  const wasVisible = useRef(visible);
   useEffect(() => {
-    if (visible) setText(value ?? '');
-  }, [visible, value]);
+    if (visible && (!wasVisible.current || currentKey !== draftKey)) {
+      setDraftKey(currentKey);
+      setText(drafts.get(currentKey) ?? value ?? '');
+    }
+    wasVisible.current = visible;
+  }, [visible, value, currentKey, draftKey]);
+
+  // The keyboard already covers the tab bar: the gap is only needed without it.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  const changeText = (next: string) => {
+    drafts.set(draftKey, next);
+    setText(next);
+  };
 
   const appendWord = (word: string) => {
     void triggerHaptic('light');
-    setText((prev) => {
-      const base = prev.trimEnd();
-      const next = base ? `${base} ${word} ` : `${word} `;
-      return next.length > ADDRESS_NOTES_MAX ? prev : next;
-    });
+    const base = text.trimEnd();
+    const next = base ? `${base} ${word} ` : `${word} `;
+    if (next.length <= ADDRESS_NOTES_MAX) changeText(next);
   };
 
   const handleSave = () => {
     void triggerHaptic('light');
+    drafts.delete(draftKey);
     onSave(trimNotes(text));
+    onClose();
+  };
+
+  const handleCancel = () => {
+    drafts.delete(draftKey);
     onClose();
   };
 
@@ -70,7 +131,7 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
         numberOfLines={3}
         maxLength={ADDRESS_NOTES_MAX}
         value={text}
-        onChangeText={setText}
+        onChangeText={changeText}
         placeholder={t('ride.details_placeholder', { defaultValue: 'Ej: #302 apto 4, edificio azul, tocar el timbre' })}
         hint={t('ride.details_hint', { defaultValue: 'El conductor lo verá al ir hacia este punto' })}
         style={{ minHeight: 84, textAlignVertical: 'top' }}
@@ -93,12 +154,13 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
       </View>
       <View className="flex-row gap-3 mt-4">
         <View className="flex-1">
-          <Button title={t('common:cancel', { defaultValue: 'Cancelar' })} variant="outline" size="lg" fullWidth onPress={onClose} />
+          <Button title={t('common:cancel', { defaultValue: 'Cancelar' })} variant="outline" size="lg" fullWidth onPress={handleCancel} />
         </View>
         <View className="flex-1">
           <Button title={t('common:save', { defaultValue: 'Guardar' })} variant="primary" size="lg" fullWidth onPress={handleSave} />
         </View>
       </View>
+      {!keyboardUp && <View testID="address-details-tabbar-clearance" style={{ height: TAB_BAR_CLEARANCE }} />}
     </BottomSheet>
   );
 }

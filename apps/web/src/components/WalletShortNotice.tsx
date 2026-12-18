@@ -37,7 +37,7 @@ export function WalletShortNotice({ onRecharge, onPayCash }: { onRecharge: () =>
             borderRadius: '0.5rem',
             border: '1px solid var(--primary)',
             background: 'transparent',
-            color: 'var(--primary)',
+            color: 'var(--primary-text)',
             fontWeight: 700,
             cursor: 'pointer',
           }}
@@ -53,7 +53,7 @@ export function WalletShortNotice({ onRecharge, onPayCash }: { onRecharge: () =>
             borderRadius: '0.5rem',
             border: 'none',
             background: 'var(--primary)',
-            color: 'white',
+            color: 'var(--on-primary)',
             fontWeight: 700,
             cursor: 'pointer',
           }}

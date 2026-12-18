@@ -16,15 +16,22 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr633
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 SIG="public.preview_stops_surcharge(text, double precision, double precision, double precision, double precision, jsonb, numeric)"
 NEW_MD5="a5ee2672e5ec5425dba514fc61dc16fc"
 tx(){ printf "BEGIN; %s ROLLBACK;" "$1"; }
@@ -35,7 +42,7 @@ CAP="23.1352, -82.3599"; NAC="23.1375, -82.3964"
 STOP='[{"lat": 23.1225, "lng": -82.3866}]'
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 if [ "$MIG" != "none" ]; then
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="
   $BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
@@ -91,7 +98,7 @@ BEGIN
   RAISE NOTICE 'mismatches=%', v_bad;
 END
 \$eq\$;"
-r=$($BIN/psql $CONN -d $DB -qAt -c "BEGIN; $EQ ROLLBACK;" 2>&1 | tr -d '\r' | grep -o 'mismatches=[0-9]*\|ERROR.*' | head -1)
+r=$($BIN/psql $CONN -d $DB -qAt -c "BEGIN; $EQ ROLLBACK;" 2>&1 | tr -d '\r' | grep -o 'mismatches=[0-9]*\|ERROR.*' | head -1; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
 [ "$r" = "mismatches=0" ] && ok "E1 preview == _waypoint_pricing on 500 random rides (1-3 stops, surge 1-3, 5 services)" || ko "E1" "got [$r]"
 
 echo "== 3. edge cases =="
@@ -122,13 +129,14 @@ if [ "$MIG" != "none" ]; then
   NEG=pr633n
   fresh $NEG
   run $NEG "SET ROLE tricigo_owner; CREATE FUNCTION public.preview_stops_surcharge(text, double precision, double precision, double precision, double precision, jsonb, numeric DEFAULT 1)
-            RETURNS integer LANGUAGE sql AS 'SELECT 0'; ALTER FUNCTION public.preview_stops_surcharge(text, double precision, double precision, double precision, double precision, jsonb, numeric) SECURITY DEFINER;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); [ "$r" = applied ] && [ "$(run $NEG "SELECT prosecdef FROM pg_proc WHERE oid = '$SIG'::regprocedure")" = f ] \
-    && ok "N1 a SECURITY DEFINER leftover is replaced by the INVOKER body" || ko "N1" "apply [$r], secdef [$(run $NEG "SELECT prosecdef FROM pg_proc WHERE oid = '$SIG'::regprocedure")]"
+            RETURNS integer LANGUAGE sql AS 'SELECT 0'; ALTER FUNCTION public.preview_stops_surcharge(text, double precision, double precision, double precision, double precision, jsonb, numeric) SECURITY DEFINER;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; checked_secdef=$(run $NEG "SELECT prosecdef FROM pg_proc WHERE oid = '$SIG'::regprocedure") || exit 2; [ "$r" = applied ] && [ "$checked_secdef" = f ] \
+    && ok "N1 a SECURITY DEFINER leftover is replaced by the INVOKER body" || ko "N1" "apply [$r], secdef [$checked_secdef]"
   fresh $NEG
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  [ "$r" = applied ] && [ "$(run $NEG "SELECT md5(prosrc) FROM pg_proc WHERE oid = '$SIG'::regprocedure")" = "$NEW_MD5" ] \
+  r=$(apply_err $NEG "$CRLF") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; rm -f "$CRLF"
+  checked_body=""; if [ "$r" = applied ]; then checked_body=$(run $NEG "SELECT md5(prosrc) FROM pg_proc WHERE oid = '$SIG'::regprocedure") || exit 2; fi
+  [ "$r" = applied ] && [ "$checked_body" = "$NEW_MD5" ] \
     && ok "N2 pasted with CRLF line ends, the body still matches git" || ko "N2" "apply [$r]"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEG" >/dev/null 2>&1
 fi

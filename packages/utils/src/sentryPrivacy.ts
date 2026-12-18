@@ -8,7 +8,9 @@
 //   - the path: the trip share token (/track/share/<token>, also /ride/share/<token> and the old
 //     /delivery/<token>). Whoever holds it watches the trip until 48 h after it ends;
 //   - the query: the single-use e-mail confirmation token (/auth/email-confirmed?token=…), valid 24 h
-//     until the page redeems it, and the PostgREST filter share_token=eq.<token>.
+//     until the page redeems it, the PostgREST filter share_token=eq.<token>, and the card recharge
+//     id (?intent=<id> of /wallet, /recargar, /app/client/wallet and /app/driver/wallet): with it
+//     anyone reads the result of that recharge and asks NETOPIA about it (TG-133).
 // The browser SDK copies the page URL into what it sends:
 //   - event.request.url: document.location.href, fragment included (httpContextIntegration on every
 //     event; for a pageload transaction, captured when the span starts, at SDK init, before GoTrue
@@ -27,8 +29,8 @@
 // header). The envelope's `trace` header is the event's sdkProcessingMetadata.dynamicSamplingContext,
 // whose `transaction` may be a raw path.
 // scrubUrlSecrets() cuts the fragment from every URL wherever it appears in an event, drops
-// 'http.fragment', blanks the value of every *token parameter and replaces the share token path
-// segment with [token]. A fragment has no diagnostic value, so it does not try to tell pages apart.
+// 'http.fragment', blanks the value of every *token parameter and of `intent`, and replaces the share
+// token path segment with [token]. A fragment has no diagnostic value, so it does not try to tell pages apart.
 // Two carriers never reach beforeSend/beforeSendTransaction, so apps/web cleans them with client hooks
 // and stripUrlSecrets: the INP span's `transaction` attribute (spanEnd; a beforeSendSpan would drop
 // every transaction's trace links) and the DSC where it is created (createDsc).
@@ -50,15 +52,55 @@ const RUN_RE = /[^\s"'`<>]+/g;
 const URL_START_AFTER = '(=:,;[{';
 
 /**
+ * After a `%`, the escapes of the characters that end a token value in their literal form: " # & ' , : ;
+ * < = > \ ` and every character JavaScript's \s matches, as UTF-8 (tab to carriage return, space,
+ * U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). Without the
+ * whitespace ones a value ran over an encoded no-break space into the next parameter, and a second
+ * token after it stayed visible (TG-154, review TG154-01). Each alternative is a fixed string, so the
+ * lookahead costs constant time per `%`.
+ */
+const ENDS_VALUE_ESCAPE = [
+  '2[02367C]',
+  '3[A-E]',
+  '5C',
+  '60',
+  '0[9A-D]',
+  'C2%A0',
+  'E1%9A%80',
+  'E2%80%(?:8[0-9A]|A[89F])',
+  'E2%81%9F',
+  'E3%80%80',
+  'EF%BB%BF',
+].join('|');
+
+/**
  * The value of any parameter whose name ends in `token`, wherever it sits in a string: GoTrue's session
  * (access_token, refresh_token, provider_token, provider_refresh_token) in a fragment that is not part
  * of a URL, a query or a URL-encoded `return=`; ?token= of the e-mail confirmation;
  * share_token=eq.<value> in a PostgREST URL; "token","<value>" and \"token\":\"<value>\" in Next's
  * router tree, URL-encoded or not. After `token` comes a run of separators (= : , " \ or their %XX
- * forms) and then the value, which shares no character with the separators: a crafted run of
- * separators only backtracks over itself, so the match stays linear.
+ * forms) and then the value. The value may hold percent escapes (our e-mails write the first character
+ * of the confirmation token as one, ?token=%34…, TG-154), but not the escape of a character that ends
+ * it (space " # & ' , : ; < = > \ `, ENDS_VALUE_ESCAPE): an escape that can start the value is never a
+ * separator, so a crafted run of separators only backtracks over itself and the match stays linear.
  */
-const TOKEN_PARAM_RE = /(token(?:%22|%5C|%3A|%2C|%3D|["\\:,=])+)[^&#%"\\:,=;\s'`<>]+/gi;
+const TOKEN_PARAM_RE = new RegExp(
+  `(token(?:%22|%5C|%3A|%2C|%3D|["\\\\:,=])+)(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
+  'gi',
+);
+
+/**
+ * The recharge id of `?intent=` / `&intent=`, plain or URL-encoded (the `return=` of the login page
+ * carries `/wallet%3Fintent%3D<id>`), and of `intent=` at the very start of a string: the server SDK
+ * keeps the query without its `?` in request.query_string and url.query (review TG154-R1-02). Only a
+ * parameter named exactly `intent`. Like a token value, it may hold percent escapes (`?intent=%65…`
+ * still reads as the id), up to the escape of a character that ends it (ENDS_VALUE_ESCAPE, review
+ * TG154-R1-01).
+ */
+const INTENT_PARAM_RE = new RegExp(
+  `((?:^|[?&]|%3F|%26)intent(?:=|%3D))(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
+  'gi',
+);
 
 /**
  * The trip share token in a path, plain or URL-encoded. The segment is limited to URL-unreserved
@@ -89,12 +131,15 @@ function cutRun(run: string): string {
 }
 
 /**
- * Removes the fragment of every URL in `text`, the value of every *token parameter and the trip share
- * token of every share path. Text without any of them comes back unchanged.
+ * Removes the fragment of every URL in `text`, the value of every *token parameter and of `intent`, and
+ * the trip share token of every share path. Text without any of them comes back unchanged.
  */
 export function stripUrlSecrets(text: string): string {
   const cut = text.includes('#') ? text.replace(RUN_RE, (run) => (run.includes('#') ? cutRun(run) : run)) : text;
-  return cut.replace(TOKEN_PARAM_RE, '$1[Filtered]').replace(SHARE_PATH_RE, '$1[token]');
+  return cut
+    .replace(TOKEN_PARAM_RE, '$1[Filtered]')
+    .replace(INTENT_PARAM_RE, '$1[Filtered]')
+    .replace(SHARE_PATH_RE, '$1[token]');
 }
 
 function scrubNode(node: object, seen: WeakSet<object>): void {

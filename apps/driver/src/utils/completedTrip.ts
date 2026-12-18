@@ -6,8 +6,17 @@ import type { Ride } from '@tricigo/types';
  * on the ride row. Without these fields TripCompleteView shows the estimate as the fare and, on a
  * ride the rider's wallet could not cover (charged as mixed), not the cash to collect. A field the
  * row does not have keeps the value on screen.
+ *
+ * TG-109: `commission_amount` is not a rides column. Only complete_ride_and_pay's answer has it (the
+ * commission the server charged); the close shows it instead of the rate. A row read from rides has
+ * none, and the close then marks the commission and what stays as estimates ("~").
  */
-export function withServerCompletion(local: Ride, row: Partial<Ride> | null | undefined): Ride {
+type WithCommission = { commission_amount?: number | null };
+
+export function withServerCompletion(
+  local: Ride & WithCommission,
+  row: (Partial<Ride> & WithCommission) | null | undefined,
+): Ride & WithCommission {
   return {
     ...local,
     status: 'completed',
@@ -22,5 +31,6 @@ export function withServerCompletion(local: Ride, row: Partial<Ride> | null | un
     completed_at: row?.completed_at ?? local.completed_at,
     // The distance the rider was not charged for: TripCompleteView explains it to the driver.
     excess_distance_uncharged_m: row?.excess_distance_uncharged_m ?? local.excess_distance_uncharged_m,
+    commission_amount: row?.commission_amount ?? local.commission_amount,
   };
 }

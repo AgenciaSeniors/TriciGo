@@ -5,8 +5,12 @@ import {
   requesterShareTrc,
   isChargedSplit,
   canInviteToSplit,
+  canWithdrawSplit,
   completedSplitBreakdown,
+  inviteeShareTrc,
+  requesterOwnPayment,
 } from '../fareSplit';
+import type { Ride, RideSplit } from '@tricigo/types';
 
 describe('equalSplitSharePct — the share the server gives each invitee (00613)', () => {
   it('splits evenly among the requester and the invitees, rounded down to 0.01 %', () => {
@@ -88,6 +92,37 @@ describe('canInviteToSplit — when the ride screen offers an invite (TriciCoin,
   it('does not offer it without a ride', () => {
     expect(canInviteToSplit(null)).toBe(false);
     expect(canInviteToSplit(undefined)).toBe(false);
+  });
+});
+
+describe('canWithdrawSplit — "Quitar" only where withdraw_split_invite (00620) allows it (TG-84)', () => {
+  const pending = { paid_at: null, payment_status: 'pending' };
+  const accepted = { ...pending, accepted_at: '2026-12-06T21:00:00Z' };
+
+  it.each(['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'])(
+    'allows it while the ride is %s, for a pending or an accepted invite',
+    (status) => {
+      expect(canWithdrawSplit(status, pending)).toBe(true);
+      expect(canWithdrawSplit(status, accepted)).toBe(true);
+    },
+  );
+
+  it.each(['in_progress', 'arrived_at_destination', 'completed', 'canceled', 'disputed'])(
+    'refuses it once the ride is %s (too_late)',
+    (status) => {
+      expect(canWithdrawSplit(status, accepted)).toBe(false);
+    },
+  );
+
+  it('refuses a split that is paid or being charged (kept)', () => {
+    expect(canWithdrawSplit('accepted', { paid_at: '2026-12-06T21:30:00Z', payment_status: 'paid' })).toBe(false);
+    expect(canWithdrawSplit('accepted', { paid_at: '2026-12-06T21:30:00Z', payment_status: 'pending' })).toBe(false);
+    expect(canWithdrawSplit('accepted', { paid_at: null, payment_status: 'failed' })).toBe(false);
+  });
+
+  it('refuses it when the ride is not known', () => {
+    expect(canWithdrawSplit(null, pending)).toBe(false);
+    expect(canWithdrawSplit(undefined, pending)).toBe(false);
   });
 });
 
@@ -217,5 +252,71 @@ describe('isChargedSplit (TG-109)', () => {
     expect(isChargedSplit({ accepted_at: null, payment_status: 'paid' })).toBe(true);
     expect(isChargedSplit({ accepted_at: null, payment_status: 'pending' })).toBe(false);
     expect(isChargedSplit({})).toBe(false);
+  });
+});
+
+describe('inviteeShareTrc — what the guest pays, from the invite card data (TG-84)', () => {
+  it('takes the discount off before splitting, like complete_ride_and_pay (00537)', () => {
+    // ROUND((2000 − 299) × 50 / 100) = ROUND(850.5) = 851, not 1,000.
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000, estimated_fare_cup: 2000, discount_amount_cup: 299 }, 50)).toBe(851);
+  });
+
+  it('with no discount the net estimate is the fare', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000, estimated_fare_cup: 2000, discount_amount_cup: 0 }, 50)).toBe(1000);
+  });
+
+  it('gives nothing from the gross estimate alone (get_my_split_invites, 00616)', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000 }, 50)).toBeNull();
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000, discount_amount_cup: null }, 50)).toBeNull();
+  });
+
+  it('gives nothing without a TRC fare', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: null, discount_amount_cup: 0 }, 50)).toBeNull();
+    expect(inviteeShareTrc(null, 50)).toBeNull();
+  });
+
+  it('a discount that covers the whole estimate leaves a known 0, not an unknown amount (review R2)', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 1000, estimated_fare_cup: 1000, discount_amount_cup: 1000 }, 50)).toBe(0);
+    expect(inviteeShareTrc({ estimated_fare_trc: 1000, estimated_fare_cup: 1000, discount_amount_cup: 1500 }, 50)).toBe(0);
+  });
+
+  it('an estimate of 0 is not known yet', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 0, estimated_fare_cup: 0, discount_amount_cup: 0 }, 50)).toBeNull();
+  });
+});
+
+describe('requesterOwnPayment — the wallet and cash the requester paid (TG-111)', () => {
+  const ride = (over: Partial<Ride> = {}) => ({
+    status: 'completed', payment_method: 'mixed', is_split: true,
+    final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 0,
+    wallet_amount_cup: 3285, cash_amount_cup: 1284, ...over,
+  }) as Ride;
+  const split = (over: Partial<RideSplit> = {}) => ({
+    id: 's1', share_pct: 50, amount_trc: 2285, payment_status: 'paid',
+    accepted_at: '2026-12-13T10:00:00Z', ...over,
+  }) as RideSplit;
+
+  it('is the ride\'s own figures on a ride that was not split', () => {
+    expect(requesterOwnPayment(ride({ is_split: false }), null)).toEqual({ walletCup: 3285, cashCup: 1284 });
+  });
+
+  it('is unknown until the splits load', () => {
+    expect(requesterOwnPayment(ride(), null)).toBeNull();
+  });
+
+  it('leaves out the cash of nobody else: the invitee paid 2,285 from the wallet', () => {
+    expect(requesterOwnPayment(ride(), [split()])).toEqual({ walletCup: 1000, cashCup: 1284 });
+  });
+
+  it('is the ride\'s own figures when no invitee is left', () => {
+    const pending = split({ accepted_at: null, payment_status: 'pending', amount_trc: null });
+    expect(requesterOwnPayment(ride({ wallet_amount_cup: 1000, cash_amount_cup: 3569 }), [pending]))
+      .toEqual({ walletCup: 1000, cashCup: 3569 });
+    expect(requesterOwnPayment(ride({ wallet_amount_cup: 1000, cash_amount_cup: 3569 }), []))
+      .toEqual({ walletCup: 1000, cashCup: 3569 });
+  });
+
+  it('is unknown while an invitee accepted and was not charged yet', () => {
+    expect(requesterOwnPayment(ride(), [split({ payment_status: 'pending', amount_trc: null })])).toBeNull();
   });
 });

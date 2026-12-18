@@ -24,9 +24,16 @@ TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001     # admin
 SARA=a0000000-0000-4000-8000-000000000002    # super_admin
@@ -66,15 +73,15 @@ METRICS="admin_launch_pulse(4) admin_signup_code_stats() get_admin_dashboard_met
 
 load(){ local db=$1 i
   $BIN/dropdb $CONN --if-exists "$db" >/dev/null 2>&1
-  $BIN/createdb $CONN "$db" || { echo "createdb $db failed"; exit 1; }
+  $BIN/createdb $CONN "$db" || { echo "createdb $db failed" >&2; exit 2; }
   $BIN/psql $CONN -d "$db" -q -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >"$TMP/scaffold.out" 2>&1 \
-    || { echo "scaffold failed:"; cat "$TMP/scaffold.out"; exit 1; }
+    || { echo "scaffold failed:" >&2; cat "$TMP/scaffold.out" >&2; exit 2; }
   for i in 1 2; do
     $BIN/psql $CONN -d "$db" -q -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$ENUM" >"$TMP/enum.out" 2>&1 \
-      || { echo "00641 failed on apply $i:"; cat "$TMP/enum.out"; exit 1; }
+      || { echo "00641 failed on apply $i:" >&2; cat "$TMP/enum.out" >&2; exit 2; }
   done
   $BIN/psql $CONN -d "$db" -q -v ON_ERROR_STOP=1 -c "UPDATE public.users SET role = 'marketing' WHERE id = '$MARA'" \
-    >"$TMP/mara.out" 2>&1 || { echo "could not make Mara marketing:"; cat "$TMP/mara.out"; exit 1; }
+    >"$TMP/mara.out" 2>&1 || { echo "could not make Mara marketing:" >&2; cat "$TMP/mara.out" >&2; exit 2; }
 }
 migrate(){ local db=$1 i
   [ "$MIG" = none ] && return 0
@@ -319,11 +326,11 @@ val Q1 "BEGIN; $(as_user $MARA) INSERT INTO public.acquisition_codes (code, labe
 # error (the gate's, a permission, a type) fails.
 past_gate(){ ! echo "$1" | grep -q 'ERROR:' || echo "$1" | grep -q 'ERROR:  42703: column .* does not exist\|ERROR:  42P01: relation .* does not exist'; }
 for f in $METRICS; do
-  r=$(run $DB "BEGIN; $(as_user $CARLA) SELECT public.$f; ROLLBACK;")
+  r=$(run $DB "BEGIN; $(as_user $CARLA) SELECT public.$f; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "$GATE"; then ok "F1 customer refused: $f"; else ko "F1 customer refused: $f" "got [$r]"; fi
-  r=$(run $DB "BEGIN; $(as_user $MARA) SELECT public.$f; ROLLBACK;")
+  r=$(run $DB "BEGIN; $(as_user $MARA) SELECT public.$f; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   if past_gate "$r"; then ok "F2 marketing passes the gate: $f"; else ko "F2 marketing passes the gate: $f" "got [$r]"; fi
-  r=$(run $DB "BEGIN; $(as_user $ANA) SELECT public.$f; ROLLBACK;")
+  r=$(run $DB "BEGIN; $(as_user $ANA) SELECT public.$f; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   if past_gate "$r"; then ok "F3 admin passes the gate: $f"; else ko "F3 admin passes the gate: $f" "got [$r]"; fi
 done
 
@@ -513,13 +520,13 @@ if [ "$MIG" != none ]; then
 fi
 
 # --- N: the guards refuse what they do not know (separate database, GREEN only) ----------
-apply_once(){ $BIN/psql $CONN -d "$1" -q -1 -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$MIG" 2>&1 | tr -d '\r'; }
+apply_once(){ local out rc; out=$($BIN/psql $CONN -d "$1" -q -1 -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$MIG" 2>&1); rc=$?; check_rc "$rc" apply_once; printf '%s\n' "$out" | tr -d '\r'; }
 if [ "$MIG" != none ]; then
   # N1: a metrics RPC whose live body drifted: the file stops instead of patching it blindly
   load $GUARD
   run $GUARD "$AS_OWNER DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.get_rides_by_day(integer)'::regprocedure),
     'IF NOT is_admin() THEN', 'IF NOT is_admin() THEN -- drift'); END \$d\$;" >/dev/null
-  r=$(apply_once $GUARD)
+  r=$(apply_once $GUARD); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "get_rides_by_day(integer) has a body this file does not know"; then ok N1; else ko N1 "got [$r]"; fi
   # N2: and nothing of the file stayed behind
   val N2 "SELECT (SELECT count(*) FROM pg_proc WHERE proname = 'is_marketing'),
@@ -529,36 +536,36 @@ if [ "$MIG" != none ]; then
   load $GUARD
   run $GUARD "$AS_OWNER DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.enforce_ride_transition()'::regprocedure),
     'RETURN NEW;', 'RETURN NEW; -- drift'); END \$d\$;" >/dev/null
-  r=$(apply_once $GUARD)
+  r=$(apply_once $GUARD); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "enforce_ride_transition() has a body this file does not know"; then ok N3; else ko N3 "got [$r]"; fi
   # N4: a policy that already has one of the names but does not use is_marketing(): the final check refuses it
   load $GUARD
   run $GUARD "$AS_OWNER CREATE POLICY users_select_marketing ON public.users FOR SELECT TO authenticated USING (false);" >/dev/null
-  r=$(apply_once $GUARD)
+  r=$(apply_once $GUARD); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "policy users_select_marketing on users does not use is_marketing()"; then ok N4; else ko N4 "got [$r]"; fi
   # N11: count_power_users with a body this file does not know: the file stops
   load $GUARD
   run $GUARD "$AS_OWNER DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.count_power_users(integer)'::regprocedure),
     'GROUP BY customer_id', 'GROUP BY customer_id -- drift'); END \$d\$;" >/dev/null
-  r=$(apply_once $GUARD)
+  r=$(apply_once $GUARD); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "count_power_users(integer) has a body this file does not know"; then ok N11; else ko N11 "got [$r]"; fi
   # N12: count_power_users made SECURITY DEFINER (same body): the final check refuses it
   load $GUARD
   run $GUARD "$AS_OWNER ALTER FUNCTION public.count_power_users(integer) SECURITY DEFINER;" >/dev/null
-  r=$(apply_once $GUARD)
+  r=$(apply_once $GUARD); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "count_power_users(integer) must stay SECURITY INVOKER"; then ok N12; else ko N12 "got [$r]"; fi
   # N5-N10: the final check refuses each way the trigger, the guard or a policy could be wrong.
   # One database: each failed apply rolls back, and the policy planted for it is removed after.
   load $GUARD
   run $GUARD "$AS_OWNER CREATE FUNCTION public.is_marketing() RETURNS boolean LANGUAGE sql AS 'SELECT false';" >/dev/null
-  bad_apply(){ $BIN/psql $CONN -d $GUARD -q -1 -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$1" 2>&1 | tr -d '\r'; }
+  bad_apply(){ local out rc; out=$($BIN/psql $CONN -d $GUARD -q -1 -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$1" 2>&1); rc=$?; check_rc "$rc" bad_apply; printf '%s\n' "$out" | tr -d '\r'; }
   # N5: the trigger misses DELETE
   python3 - "$MIG" "$TMP/n5.sql" <<'PY'
 import sys
 s = open(sys.argv[1]).read(); old = "BEFORE INSERT OR UPDATE OR DELETE ON public.promotions"
 assert s.count(old) == 1; open(sys.argv[2], 'w').write(s.replace(old, "BEFORE INSERT OR UPDATE ON public.promotions"))
 PY
-  r=$(bad_apply "$TMP/n5.sql")
+  r=$(bad_apply "$TMP/n5.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "trg_promotions_marketing_guard must fire BEFORE INSERT OR UPDATE OR DELETE"; then ok N5; else ko N5 "got [$r]"; fi
   # N6: the guard is a SECURITY DEFINER (current_user would always be its owner)
   python3 - "$MIG" "$TMP/n6.sql" <<'PY'
@@ -566,7 +573,7 @@ import sys
 s = open(sys.argv[1]).read(); old = "\nSECURITY INVOKER\n"
 assert s.count(old) == 1; open(sys.argv[2], 'w').write(s.replace(old, "\nSECURITY DEFINER\n"))
 PY
-  r=$(bad_apply "$TMP/n6.sql")
+  r=$(bad_apply "$TMP/n6.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "tg_promotions_marketing_guard() must be SECURITY INVOKER"; then ok N6; else ko N6 "got [$r]"; fi
   # N7-N10: a policy that already exists with one of the names, but is wrong
   for c in \
@@ -576,7 +583,7 @@ PY
     "N10|rides_select_marketing ON public.rides FOR SELECT TO authenticated USING ((SELECT public.is_marketing()))|rides.rides_select_marketing let marketing read rides or driver_profiles directly"; do
     id=${c%%|*}; rest=${c#*|}; pol=${rest%%|*}; msg=${rest#*|}
     run $GUARD "$AS_OWNER CREATE POLICY $pol;" >/dev/null
-    r=$(apply_once $GUARD)
+    r=$(apply_once $GUARD); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$r" | grep -qF "$msg"; then ok "$id"; else ko "$id" "got [$r]"; fi
     run $GUARD "$AS_OWNER DROP POLICY ${pol%% *} ON public.$(echo "$pol" | sed -E 's/^[^ ]+ ON public\.([^ ]+) .*/\1/');" >/dev/null
   done

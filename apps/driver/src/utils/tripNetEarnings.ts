@@ -1,4 +1,11 @@
-import type { Ride } from '@tricigo/types';
+type EarningsTrip = {
+  final_fare_cup?: number | null;
+  estimated_fare_cup?: number | null;
+  tip_amount?: number | null;
+  commission_amount?: number | null;
+  /** What the server paid for a rider's discount, read from the ledger (TG-109). */
+  discount_cover_cup?: number | null;
+};
 
 /**
  * Net earnings for a single completed trip from the driver's perspective:
@@ -36,7 +43,7 @@ import type { Ride } from '@tricigo/types';
  * platform commission rate ≠ 15%.
  */
 export function tripNetEarnings(
-  trip: Ride & { commission_amount?: number | null; discount_cover_cup?: number | null },
+  trip: EarningsTrip,
   commissionRate: number,
 ): number {
   const fare = trip.final_fare_cup ?? trip.estimated_fare_cup ?? 0;
@@ -52,25 +59,20 @@ export function tripNetEarnings(
 
 /**
  * What the home "Hoy" and "Ayer" cards show for a set of paid trips: the fares
- * net of the live commission rate, plus the tips and the discount covers. A tip
- * goes to the driver whole (add_tip credits the full amount to the driver's
- * tricicoin, with no commission, and never rewrites final_fare_cup), so it is
- * added after the commission, as in tripNetEarnings. So is the cover the server
- * paid for a rider's discount (TG-109): it already has its commission taken off.
+ * net of each trip's snapshotted commission, plus the tips and the covers the
+ * server paid for a rider's discount (TG-109). Use the same
+ * per-trip rounding and legacy fallback as Ganancias through tripNetEarnings.
+ * Rounding a net percentage of the total can differ by a peso or more.
  */
 export function homeEarnings(
-  rows: readonly {
-    final_fare_cup?: number | null;
-    tip_amount?: number | null;
-    discount_cover_cup?: number | null;
-  }[],
+  rows: readonly EarningsTrip[],
   commissionRate: number,
 ): { amount: number; trips: number; gross: number } {
   let gross = 0;
-  let extras = 0;
+  let amount = 0;
   for (const r of rows) {
     gross += r.final_fare_cup ?? 0;
-    extras += (r.tip_amount ?? 0) + (r.discount_cover_cup ?? 0);
+    amount += tripNetEarnings(r, commissionRate);
   }
-  return { amount: Math.round(gross * (1 - commissionRate)) + extras, trips: rows.length, gross };
+  return { amount, trips: rows.length, gross };
 }

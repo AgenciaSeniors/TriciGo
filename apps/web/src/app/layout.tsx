@@ -12,6 +12,7 @@ import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
 import { CookieConsent } from '../components/CookieConsent';
+import { MarketingConsentPrompt } from '../components/MarketingConsentPrompt';
 
 // Self-hosted Montserrat (variable font) instead of next/font/google. The
 // deployed standalone build was NOT baking the Google fonts into .next/static,
@@ -101,6 +102,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <WebFooter />
           {/* The cookie banner; PostHog loads only after "Aceptar" (TG-16). */}
           <CookieConsent />
+          {/* The one-time question about news by e-mail (TG-18), after the cookie banner. */}
+          <MarketingConsentPrompt />
         </I18nProvider>
       </body>
     </html>

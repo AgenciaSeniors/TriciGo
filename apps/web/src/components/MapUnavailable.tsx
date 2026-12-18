@@ -1,3 +1,7 @@
+'use client';
+
+import { useTranslation } from '@tricigo/i18n/web';
+
 /**
  * Visible fallback shown when NEXT_PUBLIC_MAPBOX_TOKEN is missing, instead of a
  * silent gray Mapbox canvas (ride-flow audit #13). Fills its parent container,
@@ -5,6 +9,7 @@
  * map slot. Misconfiguration only — prod ships a valid token.
  */
 export function MapUnavailable({ message }: { message?: string }) {
+  const { t } = useTranslation('web');
   return (
     <div
       style={{
@@ -27,10 +32,10 @@ export function MapUnavailable({ message }: { message?: string }) {
         🗺️
       </span>
       <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary, #fff)' }}>
-        Mapa no disponible
+        {t('rider:map.unavailable', { defaultValue: 'Mapa no disponible' })}
       </span>
       <span style={{ fontSize: 12 }}>
-        {message ?? 'Falta la configuración del mapa. Intenta de nuevo más tarde.'}
+        {message ?? t('map_unavailable.missing_config', { defaultValue: 'Falta la configuración del mapa. Intenta de nuevo más tarde.' })}
       </span>
     </div>
   );

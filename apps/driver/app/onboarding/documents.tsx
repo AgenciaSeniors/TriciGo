@@ -21,6 +21,7 @@ import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
+import { DOC_LABELS } from '@/utils/onboardingProgress';
 import type { DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'onboarding-doc';
@@ -28,25 +29,12 @@ const RECOVERY_FLOW = 'onboarding-doc';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
   ];
 }
-
-// Label keys for every document tile. Which docs actually render (and whether
-// they're required) is driven by the onboarding store's INITIAL_DOCUMENTS.
-// selfie is captured with the front camera (see pickImage); it's a manual-review
-// photo, NOT biometric — the onboarding flow never calls `verify-selfie`.
-const DOC_LABELS: Record<DocumentType, string> = {
-  national_id: 'onboarding.national_id',
-  drivers_license: 'onboarding.drivers_license',
-  vehicle_registration: 'onboarding.vehicle_registration',
-  selfie: 'onboarding.selfie',
-  vehicle_photo: 'onboarding.vehicle_photo',
-  operating_license: 'onboarding.operating_license',
-};
 
 export default function DocumentsScreen() {
   const { t } = useTranslation('driver');
@@ -153,7 +141,7 @@ export default function DocumentsScreen() {
     setDocumentUri(docType, uri, fileName, mimeType);
     setDocumentUploading(docType, true);
     try {
-      console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
+      if (__DEV__) console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
       // Outer budget must OUTLAST uploadFileFromUri's own bound (45s/attempt ×2
       // + 2s backoff ≈ 92s worst case) or it fires mid-retry: the UI would show
       // an error while the background retry still succeeds. 100s also bounds
@@ -164,7 +152,7 @@ export default function DocumentsScreen() {
       );
       await Promise.race([uploadPromise, timeoutPromise]);
       setDocumentUploaded(docType);
-      console.log('[Documents] Upload success:', docType);
+      if (__DEV__) console.log('[Documents] Upload success:', docType);
     } catch (err) {
       const msg = documentUploadErrorMessage(err, tc);
       console.error('[Documents] Upload failed:', docType, msg);
@@ -175,22 +163,10 @@ export default function DocumentsScreen() {
     }
   };
 
-  const pickImage = async (docType: DocumentType, source?: 'camera' | 'gallery') => {
-    // An explicit `source` always wins; otherwise the selfie defaults to the
-    // front camera and every other doc to the gallery.
-    //
-    // The selfie used to be camera-ONLY. That made it a dead-end: Android stops
-    // showing the permission dialog after two denials, so a driver who denied
-    // the camera hit "Necesitamos acceso a la cámara" forever on the one
-    // REQUIRED doc with no alternative — Submit could never enable (2026-07-17).
-    // The gallery escape hatch mirrors vehicle_photo (#803), which needs it for
-    // a different reason: Google Photos' picker fails to load on Cuba's flaky
-    // link and shows its own "Se produjo un error, vuelve a intentarlo más
-    // tarde" dialog (a Google error, external to the app). Between the two,
-    // every required photo now has both routes.
+  const pickImage = async (docType: DocumentType, source: 'camera' | 'gallery') => {
     const isSelfie = docType === 'selfie';
     const isWeb = Platform.OS === 'web';
-    const useCamera = !isWeb && (source ? source === 'camera' : isSelfie);
+    const useCamera = !isWeb && source === 'camera';
 
     if (!isWeb) {
       if (useCamera) {
@@ -217,8 +193,7 @@ export default function DocumentsScreen() {
           ? ImagePicker.launchCameraAsync(
               isSelfie
                 ? { quality: 0.7, allowsEditing: true, cameraType: ImagePicker.CameraType.front }
-                // Vehicle photo is rectangular — back camera, no forced square crop.
-                : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false },
+                : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false, cameraType: ImagePicker.CameraType.back },
             )
           : ImagePicker.launchImageLibraryAsync({
               mediaTypes: ['images'],
@@ -344,20 +319,7 @@ export default function DocumentsScreen() {
       }
     }
 
-    if (PDF_ELIGIBLE_TYPES.includes(docType)) {
-      Alert.alert(
-        t('onboarding.upload_method', { defaultValue: 'Método de subida' }),
-        t('onboarding.choose_upload', { defaultValue: '¿Cómo quieres subir este documento?' }),
-        [
-          { text: t('onboarding.from_gallery', { defaultValue: 'Foto / Galería' }), onPress: () => pickImage(docType) },
-          { text: t('onboarding.upload_pdf', { defaultValue: 'Documento (PDF)' }), onPress: () => pickDocument(docType) },
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
-        ],
-      );
-    } else if (docType === 'vehicle_photo' || docType === 'selfie') {
-      // Camera first (the natural action for both), gallery as the escape hatch
-      // — vehicle_photo to bypass Google Photos, selfie so a denied camera
-      // permission can't dead-end the whole registration. See pickImage.
+    const choosePhotoSource = () => {
       Alert.alert(
         t(DOC_LABELS[docType]),
         t('onboarding.choose_photo_source', { defaultValue: '¿Cómo quieres agregar la foto?' }),
@@ -367,20 +329,47 @@ export default function DocumentsScreen() {
           { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         ],
       );
+    };
+
+    if (PDF_ELIGIBLE_TYPES.includes(docType)) {
+      Alert.alert(
+        t('onboarding.upload_method', { defaultValue: 'Método de subida' }),
+        t('onboarding.choose_upload', { defaultValue: '¿Cómo quieres subir este documento?' }),
+        [
+          {
+            text: t('onboarding.upload_photo'),
+            onPress: () => {
+              if (Platform.OS === 'web') void pickImage(docType, 'gallery');
+              else choosePhotoSource();
+            },
+          },
+          { text: t('onboarding.upload_pdf', { defaultValue: 'Documento (PDF)' }), onPress: () => pickDocument(docType) },
+          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        ],
+      );
     } else {
-      pickImage(docType);
+      choosePhotoSource();
     }
   };
 
-  // Optional docs (e.g. drivers_license) don't gate progression: Next enables
-  // once every REQUIRED doc is uploaded. The subtitle counts required only so
-  // "3/3" reads as complete even when the optional license is skipped.
   const requiredDocs = documents.filter((d) => !d.optional);
   const allUploaded = requiredDocs.every((d) => d.uploaded);
   const requiredUploadedCount = requiredDocs.filter((d) => d.uploaded).length;
+  // Said under the disabled Next button. A document being uploaded is not "missing"; while
+  // the server copy is still being checked, a document may already be there.
+  const missingDocs = requiredDocs.filter((d) => !d.uploaded && !d.uploading);
+  const nextDisabledReason = allUploaded
+    ? ''
+    : hydrating
+      ? t('onboarding.checking_uploaded')
+      : missingDocs.length > 0
+        ? t('onboarding.docs_missing', {
+            docs: missingDocs.map((d) => t(DOC_LABELS[d.document_type])).join(', '),
+          })
+        : t('onboarding.docs_still_uploading');
 
   return (
-    <Screen scroll bg="dark" statusBarStyle="light-content" padded>
+    <Screen edges={['left', 'right', 'bottom']} scroll bg="dark" statusBarStyle="light-content" padded>
       <View className="pt-4">
         <StatusStepper steps={STEPS} currentStep="documents" className="mb-6" />
 
@@ -462,7 +451,7 @@ export default function DocumentsScreen() {
                   <Text variant="caption" color="accent" numberOfLines={1}>{doc.fileName}</Text>
                 ) : (
                   <Text variant="caption" color={doc.uploaded ? 'accent' : 'secondary'} style={doc.uploaded ? undefined : { color: midnightEmber.map.text.secondary }}>
-                    {doc.uploaded ? t('onboarding.uploaded', { defaultValue: 'Subido' }) : doc.document_type === 'selfie' ? t('onboarding.take_photo') : t('onboarding.pick_from_gallery')}
+                    {doc.uploaded ? t('onboarding.uploaded', { defaultValue: 'Subido' }) : doc.document_type === 'selfie' ? t('onboarding.take_photo') : t('onboarding.upload_photo')}
                   </Text>
                 )}
               </View>
@@ -478,6 +467,8 @@ export default function DocumentsScreen() {
           className="mt-4"
           onPress={() => router.push('/onboarding/review')}
           disabled={!allUploaded}
+          disabledReason={nextDisabledReason}
+          forceDark
         />
 
         {/* BUG-299: escape hatch — driver can switch accounts at any

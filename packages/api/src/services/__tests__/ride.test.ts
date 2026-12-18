@@ -3,7 +3,7 @@ import { maskPhone, haversineDistance, logger } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
-const mockFrom = vi.fn(() => createMockQueryChain());
+const mockFrom = vi.fn((_table?: string) => createMockQueryChain());
 const mockRpc = vi.fn();
 const mockGetUser = vi.fn();
 const mockSupabase = {
@@ -28,6 +28,7 @@ vi.mock('../../client', () => ({
 vi.mock('../exchange-rate.service', () => ({
   exchangeRateService: {
     getUsdCupRate: vi.fn().mockResolvedValue(300),
+    getConfirmedUsdCupRate: vi.fn().mockResolvedValue(970),
   },
 }));
 
@@ -72,7 +73,9 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 // Import after mock is set up
 import { rideService } from '../ride.service';
 import { corporateService } from '../corporate.service';
+import { exchangeRateService } from '../exchange-rate.service';
 import { AppError } from '../../errors';
+import { noteServerDate, resetServerClock, serverClockOffsetMs } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
   id: 'config-1',
@@ -147,6 +150,52 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(TRICICLO_CONFIG.min_fare_cup);
   });
 
+  // TG-106: the router answered ~0 m for a trip that read 0.5 km the other way
+  // round ("0.0 km · ~1 min"). A route shorter than the straight line is lifted
+  // to it (plausibleRoute), never taken as is.
+  describe('a route shorter than the straight line', () => {
+    // Own coordinates: rideService dedupes routes by their points for 20 s.
+    const TRIP = { pickup_lat: 23.1401, pickup_lng: -82.3801, dropoff_lat: 23.1441, dropoff_lng: -82.3801 };
+    const STRAIGHT_M = 445; // ~0.004° of latitude
+
+    let actual: unknown;
+    beforeEach(() => {
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+      chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+      mockFrom.mockImplementation(() => chain);
+      actual = mockFetchRoute.getMockImplementation();
+    });
+    afterEach(() => {
+      mockFetchRoute.mockImplementation(actual as never);
+    });
+
+    it('is not taken: the distance is the straight-line estimate', async () => {
+      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 3, duration_s: 1 }));
+      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'triciclo_basico' });
+      expect(estimate.estimated_distance_m).toBeGreaterThanOrEqual(STRAIGHT_M);
+      expect(estimate.estimated_duration_s).toBeGreaterThan(60);
+    });
+
+    // Cross-review TG106-02: dropping the route also dropped its duration, and
+    // the per-minute part of the fare fell (5340 → 3687 CUP for 340 m / 360 s).
+    it('never lowers the fare: the router duration is kept when it is longer', async () => {
+      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 340, duration_s: 360 }));
+      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, dropoff_lng: -82.3803, service_type: 'triciclo_basico' });
+      // base 2000 + 0.34 km × 1000 + 6 min × 500 = 5340: the fare on the router's
+      // answer. The fare uses the lifted route (zone review of #1462): its 445 m
+      // put it at 2000 + 445 + 3000 = 5445 or more, so the fare rose.
+      expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(5445);
+      expect(estimate.estimated_distance_m).toBeGreaterThanOrEqual(STRAIGHT_M);
+    });
+
+    it('a real route, even a bit shorter than the line, is kept', async () => {
+      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 400, duration_s: 90 }));
+      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, dropoff_lng: -82.3802, service_type: 'triciclo_basico' });
+      expect(estimate.estimated_distance_m).toBe(400);
+    });
+  });
+
   describe('moto_deportiva', () => {
     const TRIP = {
       pickup_lat: 23.1352,
@@ -157,7 +206,7 @@ describe('rideService.getLocalFareEstimate', () => {
 
     // Routes each table query: service_type_configs by slug, platform_config by key.
     function routeFrom(opts: { offset?: number | null; deportivaMin?: number | null }) {
-      (mockFrom as unknown as { mockImplementation: (fn: (table: string) => unknown) => void }).mockImplementation((table: string) => {
+      (mockFrom as unknown as { mockImplementation: (fn: (table: string) => unknown) => void }).mockImplementation((table = '') => {
         const chain = createMockQueryChain();
         const filters: Record<string, unknown> = {};
         chain.eq.mockImplementation((col: string, val: unknown) => { filters[col] = val; return chain; });
@@ -243,6 +292,39 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(triciEstimate.estimated_fare_cup).not.toBe(motoEstimate.estimated_fare_cup);
     // Moto should be cheaper (lower rates) but faster
     expect(motoEstimate.estimated_duration_s).toBeLessThan(triciEstimate.estimated_duration_s);
+  });
+
+  // TG-107 (money review of the speed change): the rider's minutes follow the vehicle speed
+  // model, and the fare never does. Without a route, the price uses a neutral car duration.
+  it('without a route, the minutes follow the vehicle speed and the fare does not', async () => {
+    const { SPEED_PROFILES, calculateTripDuration } = await import('@tricigo/utils');
+    const chain = createMockQueryChain();
+    chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+    mockFrom.mockImplementation(() => chain);
+    mockFetchRoute.mockResolvedValue(null);
+    // Points no other test uses, so no route is kept from an earlier estimate.
+    const params = {
+      service_type: 'triciclo_basico' as const,
+      pickup_lat: 23.1191, pickup_lng: -82.4123,
+      dropoff_lat: 23.1288, dropoff_lng: -82.3811,
+    };
+
+    const before = await rideService.getLocalFareEstimate(params);
+    expect(before.estimated_duration_s).toBe(calculateTripDuration(before.estimated_distance_m, 'triciclo_basico'));
+
+    const profile = SPEED_PROFILES.triciclo_basico;
+    const saved = { ...profile };
+    try {
+      profile.urban = profile.urban / 2; // a much slower triciclo
+      const slower = await rideService.getLocalFareEstimate(params);
+      expect(slower.estimated_duration_s).toBeGreaterThan(before.estimated_duration_s);
+      expect(slower.estimated_fare_cup).toBe(before.estimated_fare_cup);
+    } finally {
+      Object.assign(profile, saved);
+      const real = await vi.importActual<typeof import('@tricigo/utils')>('@tricigo/utils');
+      mockFetchRoute.mockImplementation(real.fetchRoute);
+    }
   });
 
   it('throws when service config fetch fails', async () => {
@@ -1173,6 +1255,18 @@ describe('rideService.getMySplitInvites', () => {
     expect(invite!.inviter_name).toBeUndefined();
   });
 
+  it('passes on a net estimate when the function returns one, and nothing when it does not (00616)', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ ...row, estimated_fare_cup: 1500, discount_amount_cup: 299 }, row],
+      error: null,
+    });
+
+    const [withNet, gross] = await rideService.getMySplitInvites('u-2');
+
+    expect(withNet!.rides).toMatchObject({ estimated_fare_cup: 1500, discount_amount_cup: 299 });
+    expect(gross!.rides).not.toHaveProperty('discount_amount_cup');
+  });
+
   it('shows no invites when migration 00616 is not applied yet', async () => {
     mockRpc.mockResolvedValueOnce({
       data: null,
@@ -1475,6 +1569,68 @@ const INSURANCE_CONFIG = {
   updated_at: '2024-01-01',
 };
 
+// TG-106: the booking shows how much "Compartir viaje" saves with the server's own terms (00559).
+describe('rideService.getShareRideTerms', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  // The other describes count on the default chain.
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  /** Each table's chain, to see what it was asked for. */
+  let chains: Record<string, ReturnType<typeof createMockQueryChain>>;
+  function answer(config: { data: unknown; error: unknown }, capacity: { data: unknown; error: unknown }) {
+    chains = {};
+    mockFrom.mockImplementation(((table: string) => {
+      chains[table] = createMockQueryChain((table === 'platform_config' ? config : capacity) as { data: any; error: any });
+      return chains[table];
+    }) as never);
+  }
+
+  it("reads the setting and the triciclo's capacity, the rows the server reads", async () => {
+    answer({ data: { value: 5 }, error: null }, { data: { max_passengers: 5 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 5, capacity: 5 });
+    // The fallbacks are 7 and 4, so a wrong key or slug would read nothing and look right.
+    expect(chains.platform_config!.eq).toHaveBeenCalledWith('key', 'shared_ride_discount_per_seat_pct');
+    expect(chains.service_type_configs!.eq).toHaveBeenCalledWith('slug', 'triciclo_basico');
+  });
+
+  it('a setting of 0 or less, or a capacity under 2, saves nothing: no terms', async () => {
+    answer({ data: { value: 0 }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    // With a negative setting the server adds to the fare; the booking must not show a saving.
+    answer({ data: { value: -5 }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    answer({ data: { value: 7 }, error: null }, { data: { max_passengers: 1 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+  });
+
+  it('a setting written as a string counts, like get_platform_config_numeric', async () => {
+    answer({ data: { value: '6.5' }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 6.5, capacity: 4 });
+  });
+
+  it("a missing or non-numeric setting and a missing capacity are the server's fallbacks: 7 and 4", async () => {
+    answer({ data: null, error: null }, { data: null, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+    answer({ data: { value: 'mucho' }, error: null }, { data: { max_passengers: null }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+    answer({ data: { value: true }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+  });
+
+  it('a read that fails gives no terms: nothing is guessed', async () => {
+    answer({ data: null, error: { message: 'offline' } }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    answer({ data: { value: 7 }, error: null }, { data: null, error: { message: 'offline' } });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    mockFrom.mockImplementation((() => { throw new Error('network'); }) as never);
+    expect(await rideService.getShareRideTerms()).toBeNull();
+  });
+});
+
 describe('rideService.getInsuranceConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1710,13 +1866,53 @@ describe('rideService.createRide', () => {
     ).rejects.toThrow(/Dropoff location is outside the service area/);
   });
 
-  it('creates ride with waypoints', async () => {
+  // 00773 (TG-10, cross-review B1): the ride and its stops in one call, all or nothing.
+  it('creates a ride with waypoints in one call, with its stops', async () => {
     const rideData = {
       id: 'ride-2',
       customer_id: 'user-1',
       service_type: 'auto_standard',
       status: 'searching',
     };
+    mockRpc.mockImplementation(async (fn: string) =>
+      fn === 'create_ride_with_stops' ? { data: rideData, error: null } : { data: null, error: null });
+    try {
+      const ride = await rideService.createRide({
+        service_type: 'auto_standard',
+        payment_method: 'tricicoin',
+        pickup_latitude: 23.1352,
+        pickup_longitude: -82.3599,
+        pickup_address: 'Capitolio',
+        dropoff_latitude: 23.1375,
+        dropoff_longitude: -82.3964,
+        dropoff_address: 'Hotel Nacional',
+        waypoints: [
+          { sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Stop A' },
+        ],
+      });
+
+      expect(ride.id).toBe('ride-2');
+      expect(mockRpc).toHaveBeenCalledWith('create_ride_with_stops', {
+        p_ride: expect.objectContaining({ customer_id: 'user-1', service_type: 'auto_standard', status: 'searching' }),
+        p_waypoints: [{ sort_order: 1, location: 'POINT(-82.37 23.136)', address: 'Stop A' }],
+      });
+      expect(mockFrom).not.toHaveBeenCalledWith('rides');
+      expect(mockFrom).not.toHaveBeenCalledWith('ride_waypoints');
+    } finally {
+      mockRpc.mockReset();
+    }
+  });
+
+  it('without 00773, creates the ride and then inserts its waypoints', async () => {
+    const rideData = {
+      id: 'ride-2',
+      customer_id: 'user-1',
+      service_type: 'auto_standard',
+      status: 'searching',
+    };
+    mockRpc.mockImplementation(async (fn: string) => fn === 'create_ride_with_stops'
+      ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.create_ride_with_stops' } }
+      : { data: null, error: null });
 
     const mockInsertWaypoints = vi.fn().mockResolvedValue({ error: null });
     let callCount = 0;
@@ -1736,23 +1932,27 @@ describe('rideService.createRide', () => {
       return { insert: mockInsertWaypoints };
     });
 
-    await rideService.createRide({
-      service_type: 'auto_standard',
-      payment_method: 'tricicoin',
-      pickup_latitude: 23.1352,
-      pickup_longitude: -82.3599,
-      pickup_address: 'Capitolio',
-      dropoff_latitude: 23.1375,
-      dropoff_longitude: -82.3964,
-      dropoff_address: 'Hotel Nacional',
-      waypoints: [
-        { sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Stop A' },
-      ],
-    });
+    try {
+      await rideService.createRide({
+        service_type: 'auto_standard',
+        payment_method: 'tricicoin',
+        pickup_latitude: 23.1352,
+        pickup_longitude: -82.3599,
+        pickup_address: 'Capitolio',
+        dropoff_latitude: 23.1375,
+        dropoff_longitude: -82.3964,
+        dropoff_address: 'Hotel Nacional',
+        waypoints: [
+          { sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Stop A' },
+        ],
+      });
 
-    expect(mockInsertWaypoints).toHaveBeenCalledWith([
-      expect.objectContaining({ ride_id: 'ride-2', sort_order: 1, address: 'Stop A' }),
-    ]);
+      expect(mockInsertWaypoints).toHaveBeenCalledWith([
+        expect.objectContaining({ ride_id: 'ride-2', sort_order: 1, address: 'Stop A' }),
+      ]);
+    } finally {
+      mockRpc.mockReset();
+    }
   });
 
   it('records promo usage when the SERVER kept the promo on the ride', async () => {
@@ -2788,6 +2988,298 @@ describe('rideService.getRideWithRider — phone for the "Llamar al pasajero" bu
   });
 });
 
+// TG-96 keeps the rider of each ride in memory so the driver chat shows the name without a
+// connection. Two accounts can use the same phone: the riders one account loaded are its own,
+// and the next account never sees them, also when an answer for the first one arrives late.
+describe('rideService.getRideWithRider — the riders it remembers belong to one account', () => {
+  const ACCOUNT_A = UUID.DRIVER_1;
+  const ACCOUNT_B = UUID.DRIVER_2;
+  const RIDER_A = { rider_name: 'Synthetic private rider A', rider_avatar_url: 'https://x.test/a.jpg', rider_rating: 4.9 };
+  let n = 0;
+  // The service keeps riders for as long as the module lives: each test has its own ride.
+  let rideId: string;
+
+  function signedInAs(userId: string | null) {
+    mockGetUser.mockResolvedValue({ data: { user: userId ? { id: userId } : null }, error: null });
+  }
+
+  /** The three reads of getRideWithRider: the ride, the rider's profile, the rider's phone. */
+  function serverAnswers(ride: unknown, profile: unknown) {
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: ride, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: profile, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+  }
+
+  beforeEach(() => {
+    mockFrom.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+    mockRpc.mockReset();
+    rideId = `00000000-0000-4000-8000-${String(900 + ++n).padStart(12, '0')}`;
+  });
+
+  it('another account on the same phone never reads the rider this one loaded', async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)?.rider_name).toBe(RIDER_A.rider_name);
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+  });
+
+  it('signing out empties them', async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    rideService.forgetKnownRiders();
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("A's answer that arrives after A signed out and B signed in does not fill them again", async () => {
+    signedInAs(ACCOUNT_A);
+    let answerRide!: (value: { data: unknown; error: null }) => void;
+    const rides = createMockQueryChain();
+    rides.maybeSingle = vi.fn(() => new Promise((resolve) => { answerRide = resolve; }));
+    mockFrom.mockReturnValueOnce(rides);
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: RIDER_A, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+
+    const pending = rideService.getRideWithRider(rideId);
+    await vi.waitFor(() => expect(rides.maybeSingle).toHaveBeenCalled());
+
+    // A signs out, B signs in, and only then A's answer comes back.
+    rideService.forgetKnownRiders();
+    signedInAs(ACCOUNT_B);
+    answerRide({ data: { id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, error: null });
+    await pending;
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("when the profile call fails, the fallback is this account's own rider, never another's", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    // B (no sign-out in between) reads the same ride and its profile call fails.
+    signedInAs(ACCOUNT_B);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, null);
+    const forB = await rideService.getRideWithRider(rideId);
+    expect(forB?.rider_name).toBe('Pasajero');
+    expect(forB?.rider_avatar_url).toBeNull();
+
+    // A, same failure: A keeps the name it had (TG-96).
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, null);
+    const forA = await rideService.getRideWithRider(rideId);
+    expect(forA?.rider_name).toBe(RIDER_A.rider_name);
+  });
+
+  it("another account's first rider drops this one's", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_B);
+    const rideOfB = `${rideId.slice(0, -1)}b`;
+    serverAnswers({ id: rideOfB, customer_id: UUID.USER_2, status: 'accepted' }, { rider_name: 'Rider B', rider_avatar_url: null, rider_rating: 5 });
+    await rideService.getRideWithRider(rideOfB);
+
+    expect(rideService.getKnownRider(rideOfB, ACCOUNT_B)?.rider_name).toBe('Rider B');
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it('when the server says this account cannot see the ride, its rider is forgotten', async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  /** A read of the ride whose profile answer waits until `answer` is called. */
+  function readWithProfileOnHold() {
+    let answer!: (value: { data: unknown; error: null }) => void;
+    const profile = createMockQueryChain();
+    profile.maybeSingle = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: { id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, error: null }));
+    mockRpc.mockReturnValueOnce(profile);
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    const pending = rideService.getRideWithRider(rideId);
+    return { pending, profile, answer: (value: unknown) => answer({ data: value, error: null }) };
+  }
+
+  it.each([
+    ['A already remembered the rider', true],
+    ['A had not remembered any rider yet', false],
+  ])("an older read's late answer does not put back a rider a newer read was refused (%s)", async (_case, before) => {
+    signedInAs(ACCOUNT_A);
+    if (before) {
+      serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+      await rideService.getRideWithRider(rideId);
+    } else {
+      rideService.forgetKnownRiders();
+    }
+
+    const older = readWithProfileOnHold();
+    await vi.waitFor(() => expect(older.profile.maybeSingle).toHaveBeenCalled());
+    // A newer read: the server no longer shows this ride to A.
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+
+    older.answer({ ...RIDER_A, rider_name: 'Synthetic revoked rider' });
+    await older.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("an older read's late refusal does not drop the rider a newer read learned", async () => {
+    signedInAs(ACCOUNT_A);
+    let answerRide!: (value: { data: unknown; error: null }) => void;
+    const rides = createMockQueryChain();
+    rides.maybeSingle = vi.fn(() => new Promise((resolve) => { answerRide = resolve; }));
+    mockFrom.mockReturnValueOnce(rides);
+    const older = rideService.getRideWithRider(rideId);
+    await vi.waitFor(() => expect(rides.maybeSingle).toHaveBeenCalled());
+
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)?.rider_name).toBe(RIDER_A.rider_name);
+
+    answerRide({ data: null, error: null });
+    expect(await older).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)?.rider_name).toBe(RIDER_A.rider_name);
+  });
+
+  // Review v4, R1: another account signs in without a sign-out while reads are on their way.
+  const RIDER_B = { rider_name: 'Synthetic rider B', rider_avatar_url: null, rider_rating: 5 };
+  const accepted = () => ({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' });
+  /** A read of the ride that waits for the ride itself until `answer` is called. */
+  function readWithRideOnHold() {
+    let answer!: (value: { data: unknown; error: null }) => void;
+    const rides = createMockQueryChain();
+    rides.maybeSingle = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    mockFrom.mockReturnValueOnce(rides);
+    const pending = rideService.getRideWithRider(rideId);
+    return { pending, rides, answer: (value: unknown) => answer({ data: value, error: null }) };
+  }
+
+  it("the new account's refusal holds when its older read brings the first rider after it", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_B);
+    const older = readWithProfileOnHold();
+    await vi.waitFor(() => expect(older.profile.maybeSingle).toHaveBeenCalled());
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+
+    older.answer({ ...RIDER_A, rider_name: 'Synthetic revoked B' });
+    await older.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("the new account's refusal still applies when it lands after that account's first rider", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_B);
+    const first = readWithProfileOnHold();
+    await vi.waitFor(() => expect(first.profile.maybeSingle).toHaveBeenCalled());
+    const refusal = readWithRideOnHold();
+    await vi.waitFor(() => expect(refusal.rides.maybeSingle).toHaveBeenCalled());
+
+    first.answer(RIDER_B);
+    await first.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)?.rider_name).toBe(RIDER_B.rider_name);
+    refusal.answer(null);
+    expect(await refusal.pending).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+  });
+
+  it("a read the previous account started before the new account's rider never takes the riders back", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+    const late = readWithRideOnHold();
+    await vi.waitFor(() => expect(late.rides.maybeSingle).toHaveBeenCalled());
+
+    signedInAs(ACCOUNT_B);
+    const rideOfB = `${rideId.slice(0, -1)}b`;
+    serverAnswers({ id: rideOfB, customer_id: UUID.USER_2, status: 'accepted' }, RIDER_B);
+    await rideService.getRideWithRider(rideOfB);
+
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: RIDER_A, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    late.answer(accepted());
+    await late.pending;
+    expect(rideService.getKnownRider(rideOfB, ACCOUNT_B)?.rider_name).toBe(RIDER_B.rider_name);
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  /**
+   * Like readWithProfileOnHold, but its contact call is queued only when the profile is answered, so
+   * two reads on hold at once each wait on their own profile.
+   */
+  function heldProfileRead() {
+    let answer!: (value: { data: unknown; error: null }) => void;
+    const profile = createMockQueryChain();
+    profile.maybeSingle = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: accepted(), error: null }));
+    mockRpc.mockReturnValueOnce(profile);
+    const pending = rideService.getRideWithRider(rideId);
+    return {
+      pending,
+      profile,
+      answer: (value: unknown) => {
+        mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+        answer({ data: value, error: null });
+      },
+    };
+  }
+
+  it("a refusal holds through a third account's late answer in between (review v5, R1)", async () => {
+    const ACCOUNT_C = '00000000-0000-4000-8000-000000000013';
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_C);
+    const ofC = heldProfileRead();
+    await vi.waitFor(() => expect(ofC.profile.maybeSingle).toHaveBeenCalled());
+    signedInAs(ACCOUNT_B);
+    const olderOfB = heldProfileRead();
+    await vi.waitFor(() => expect(olderOfB.profile.maybeSingle).toHaveBeenCalled());
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+
+    signedInAs(ACCOUNT_C);
+    ofC.answer({ ...RIDER_A, rider_name: 'Synthetic rider C' });
+    await ofC.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_C)?.rider_name).toBe('Synthetic rider C');
+    signedInAs(ACCOUNT_B);
+    olderOfB.answer({ ...RIDER_A, rider_name: 'Synthetic revoked B' });
+    await olderOfB.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+  });
+
+  it('without a session nothing is remembered', async () => {
+    signedInAs(null);
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+});
+
 describe('createRide — endpoint notes (00578)', () => {
   const BASE = {
     service_type: 'triciclo_basico' as const,
@@ -3217,6 +3709,28 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
     });
   });
 
+  // Cross-review TG106-03: a route through the stop shorter than its straight
+  // legs was replaced by the direct straight line, losing the stop.
+  it('a route through the stops that is too short is lifted with the stops, and the fare stays the direct one', async () => {
+    mockRpc.mockImplementation((fn: string) =>
+      Promise.resolve(fn === 'preview_stops_surcharge' ? { data: 1516, error: null } : { data: null, error: null }),
+    );
+    // Its own stop: routes are deduped by their points for 20 s.
+    const STOP = { lat: PLAZA.lat + 0.002, lng: PLAZA.lng };
+    mockFetchMultiStopRoute.mockImplementation(() => Promise.resolve({ distance_m: 1000, duration_s: 300 }));
+    const direct = await rideService.getLocalFareEstimate(base);
+    const withStop = await rideService.getLocalFareEstimate({ ...base, waypoints: [STOP] });
+
+    const p = { latitude: CAPITOLIO.lat, longitude: CAPITOLIO.lng };
+    const s = { latitude: STOP.lat, longitude: STOP.lng };
+    const d = { latitude: NACIONAL.lat, longitude: NACIONAL.lng };
+    const legsM = haversineDistance(p, s) + haversineDistance(s, d);
+    expect(legsM).toBeGreaterThan(1100);
+    expect(withStop.estimated_distance_m).toBe(Math.round(legsM));
+    // The fare is the direct route's (4000 m, plausible) plus the server's surcharge.
+    expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + 1516);
+  });
+
   it("falls back to the same formula on the device while 00633 is not applied", async () => {
     mockRpc.mockImplementation((fn: string) =>
       Promise.resolve(
@@ -3278,14 +3792,20 @@ describe('createRide — a booking with stops is created at the direct fare (006
   }
 
   it('inserts the quoted fare minus the stops surcharge: the server adds it back', async () => {
-    const rideInsert = captureRideInsert();
-    await rideService.createRide({
-      ...BASE,
-      waypoints: [{ sort_order: 1, latitude: 23.1225, longitude: -82.3866, address: 'Plaza' }],
-    });
-    expect(rideInsert).toHaveBeenCalledWith(
-      expect.objectContaining({ estimated_fare_cup: 7484, estimated_fare_trc: 7484 }),
-    );
+    mockRpc.mockImplementation(async (fn: string) => fn === 'create_ride_with_stops'
+      ? { data: { id: 'ride-9', status: 'searching' }, error: null }
+      : { data: null, error: null });
+    try {
+      await rideService.createRide({
+        ...BASE,
+        waypoints: [{ sort_order: 1, latitude: 23.1225, longitude: -82.3866, address: 'Plaza' }],
+      });
+      expect(mockRpc).toHaveBeenCalledWith('create_ride_with_stops', expect.objectContaining({
+        p_ride: expect.objectContaining({ estimated_fare_cup: 7484, estimated_fare_trc: 7484 }),
+      }));
+    } finally {
+      mockRpc.mockReset();
+    }
   });
 
   it('ignores the surcharge when the ride has no stops', async () => {
@@ -3597,12 +4117,14 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     expect(result?.driver_name).toBe('Carlos H.');
   });
 
-  it.each(['accepted', 'in_progress', 'canceled'])('does not ask for a %s ride', async (status) => {
+  it.each(['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination', 'canceled'])('resolves safe identity for an assigned %s ride', async (status) => {
     wire({ ...baseRide, status }, { data: [DRIVER_ROW], error: null });
     const result = await rideService.getRideWithDriver(RIDE_ID);
-    expect(rpcNames()).not.toContain('get_finished_ride_driver');
-    expect(result?.driver_user_id).toBeNull();
-    expect(result?.driver_name).toBeNull();
+    expect(rpcNames()).toContain('get_finished_ride_driver');
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBe('Carlos H.');
+    expect(result?.driver_phone).toBeNull();
+    expect(result?.vehicle_plate).toBeNull();
   });
 
   it('keeps the full 24-hour path when get_assigned_driver_info still answers', async () => {
@@ -3795,5 +4317,285 @@ describe("rideService.getReceiptData — the driver's receipt counts the discoun
   it('fails rather than print a net without the cover when the ledger cannot be read', async () => {
     wire(ride, { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
     await expect(rideService.getReceiptData(UUID.RIDE_1, 'driver')).rejects.toMatchObject({ code: '57014' });
+  });
+});
+
+// QA R9-04: since 2026-11-01 many phones in Cuba have their clock set an hour ahead by hand.
+// Which scheduled rides are still due is decided by the database's own clock, never the phone's:
+// with the phone's time as the limit, a ride due in 30 minutes left VIAJES PROGRAMADOS.
+describe('rideService.getScheduledRides (R9-04: the database clock decides, not the phone)', () => {
+  const SERVER_NOW = Date.parse('2026-12-04T05:27:00Z');
+  const PHONE_NOW = SERVER_NOW + 60 * 60 * 1000; // the phone's UTC is an hour ahead
+  const soon = { id: 'next-ride', scheduled_at: '2026-12-04T05:57:00Z' };
+  const past = { id: 'past-ride', scheduled_at: '2026-12-04T05:10:00Z' };
+
+  // A Supabase answer: it applies the scheduled_at limit it was sent, reading 'now' with the
+  // database clock as Postgres does. The shared fetch learns the server's time from the answer
+  // only when its Date header can be read (a browser hides it).
+  function scheduledChain(rows: Array<{ id: string; scheduled_at: string }>, readableDate: boolean) {
+    const chain = createMockQueryChain();
+    let limit: string | null = null;
+    chain.gt.mockImplementation((column: string, value: string) => {
+      if (column === 'scheduled_at') limit = value;
+      return chain;
+    });
+    chain.then.mockImplementation((resolve: (v: unknown) => unknown) => {
+      noteServerDate(readableDate ? new Date(SERVER_NOW).toUTCString() : null, Date.now());
+      const limitMs = limit === 'now' ? SERVER_NOW : limit === null ? -Infinity : Date.parse(limit);
+      return resolve({ data: rows.filter((r) => Date.parse(r.scheduled_at) > limitMs), error: null });
+    });
+    return chain;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetServerClock();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(PHONE_NOW);
+  });
+  afterEach(() => {
+    resetServerClock();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['without a readable Date header, as in a browser', false],
+    ['with a readable Date header', true],
+  ])('lists a ride due in 30 minutes and not a past one, on the first load, %s', async (_case, readableDate) => {
+    expect(serverClockOffsetMs()).toBe(0);
+    mockFrom.mockImplementation(() => scheduledChain([soon, past], readableDate));
+
+    const rides = await rideService.getScheduledRides('user-1');
+
+    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
+  });
+
+  it('lists it the same once an answer has said the server time', async () => {
+    noteServerDate(new Date(SERVER_NOW).toUTCString(), PHONE_NOW);
+    mockFrom.mockImplementation(() => scheduledChain([soon, past], true));
+
+    const rides = await rideService.getScheduledRides('user-1');
+
+    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
+  });
+
+  it('does not depend on a phone that runs late either', async () => {
+    vi.setSystemTime(SERVER_NOW - 60 * 60 * 1000);
+    mockFrom.mockImplementation(() => scheduledChain([soon, past], false));
+
+    const rides = await rideService.getScheduledRides('user-1');
+
+    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
+  });
+
+  it("sends Postgres's own 'now' as the limit, not a time worked out on the phone", async () => {
+    const chain = scheduledChain([], false);
+    mockFrom.mockImplementation(() => chain);
+
+    await rideService.getScheduledRides('user-1');
+
+    expect(chain.gt).toHaveBeenCalledTimes(1);
+    expect(chain.gt).toHaveBeenCalledWith('scheduled_at', 'now');
+  });
+});
+
+
+describe('TG-65 passenger cancellation version', () => {
+  const expected = Object.freeze({ status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null });
+  beforeEach(() => mockRpc.mockReset());
+  it('sends all five named fields, including explicit nulls', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, 'changed_plans', expected);
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('cancel_ride', {
+      p_ride_id: 'ride-1', p_reason: 'changed_plans', p_expected_status: 'accepted',
+      p_expected_driver_id: 'driver-a', p_expected_driver_redispatch_at: null,
+    });
+  });
+  it('passes the server timestamp unchanged for an unassigned search', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, undefined, {
+      status: 'searching', driver_id: null, driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00',
+    });
+    expect(mockRpc.mock.calls[0]?.[1]).toMatchObject({ p_expected_driver_id: null,
+      p_expected_driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00' });
+  });
+  it('throws a typed conflict and never falls back or retries', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { error: 'ride_cancel_version_changed', status: 'searching',
+      driver_id: null, driver_redispatch_at: '2026-12-12T18:30:00Z', redispatched: true }, error: null });
+    await expect(rideService.cancelRide('ride-1', undefined, 'other', expected))
+      .rejects.toMatchObject({ code: 'RIDE_CANCEL_VERSION_CHANGED', statusCode: 409 });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+  it('falls back once only when the five-argument overload is explicitly missing', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message:
+      'Could not find the function public.cancel_ride(p_expected_driver_id, p_expected_driver_redispatch_at, p_expected_status, p_reason, p_ride_id) in the schema cache' } })
+      .mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, 'other', expected);
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    expect(mockRpc).toHaveBeenLastCalledWith('cancel_ride', { p_ride_id: 'ride-1', p_reason: 'other' });
+  });
+  it.each([{ code: 'PGRST000', message: 'Connection lost' }, { code: '42501', message: 'Forbidden' },
+    { code: 'PGRST202', message: 'Could not find some unrelated function' }])('never retries an uncertain or unrelated error %j', async (error) => {
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(rideService.cancelRide('ride-1', undefined, 'other', expected)).rejects.toEqual(error);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('TG-65 optional notice readers', () => {
+  it.each(['getActiveRide', 'getRideWithDriver'] as const)('%s preserves the redispatch timestamp in the guest-safe projection', async (reader) => {
+    const chain = createMockQueryChain({ data: { id: 'ride-1', status: 'searching', driver_id: null,
+      driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00', pickup_lat: 23.13, pickup_lng: -82.36 }, error: null });
+    mockFrom.mockReturnValue(chain);
+    const result = await rideService[reader]('ride-1');
+    expect(result?.driver_redispatch_at).toBe('2026-12-12T18:30:00.123456+00:00');
+    const columns = (chain.select.mock.calls[0][0] as string).split(',').map((column) => column.trim());
+    expect(columns).toContain('driver_redispatch_at');
+    expect(columns).toContain('requester_rides_along');
+    expect(columns).not.toContain('*');
+    expect(columns).not.toContain('passenger_name');
+    expect(columns).not.toContain('passenger_phone');
+  });
+});
+
+
+describe('TG-167 server-owned booking rate', () => {
+  const params = {
+    service_type: 'moto_standard' as const, payment_method: 'cash' as const,
+    pickup_latitude: 23.1352, pickup_longitude: -82.3599, pickup_address: 'Capitolio',
+    dropoff_latitude: 23.1375, dropoff_longitude: -82.3964, dropoff_address: 'Hotel Nacional',
+    estimated_fare_cup: 2000, base_fare_cup: 1000, per_km_rate_cup: 200, per_minute_rate_cup: 10,
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+  });
+  it.each([970, null])('all insert paths omit FX and snapshot the returned %s', async (rate) => {
+    const writes: Array<{ table: string; row: Record<string, unknown> }> = [];
+    const rpcRows: Record<string, unknown>[] = [];
+    const returned = { id: 'ride-fx', customer_id: 'user-1', service_type: 'moto_standard',
+      status: 'searching', exchange_rate_usd_cup: rate, estimated_fare_cup: 2000 };
+    mockFrom.mockImplementation((table = '') => {
+      const chain = createMockQueryChain();
+      chain.insert.mockImplementation((row: Record<string, unknown>) => { writes.push({ table, row }); return chain; });
+      chain.single.mockResolvedValue({ data: returned, error: null });
+      return chain;
+    });
+    mockRpc.mockImplementation(async (name: string, args: { p_ride: Record<string, unknown> }) => {
+      if (name.startsWith('create_ride_with_')) {
+        rpcRows.push(args.p_ride);
+        return { data: returned, error: null };
+      }
+      return { data: null, error: null };
+    });
+    for (const extra of [{}, { waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Parada' }] },
+      { ride_mode: 'cargo' as const, delivery_details: { package_description: 'Sobre', recipient_name: 'Prueba', recipient_phone: '+5350000100', client_accompanies: false } }]) {
+      const ride = await rideService.createRide({ ...params, ...extra });
+      expect(ride.exchange_rate_usd_cup).toBe(rate);
+    }
+    expect(rpcRows).toHaveLength(2);
+    for (const row of [...rpcRows, ...writes.filter((w) => w.table === 'rides').map((w) => w.row)]) {
+      expect(row).not.toHaveProperty('exchange_rate_usd_cup');
+    }
+    const snapshots = writes.filter((w) => w.table === 'ride_pricing_snapshots');
+    expect(snapshots).toHaveLength(3);
+    snapshots.forEach(({ row }) => expect(row).toMatchObject({ exchange_rate_usd_cup: rate, base_fare: 1000, per_km_rate: 200, per_minute_rate: 10, total: 2000 }));
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+    expect(exchangeRateService.getConfirmedUsdCupRate).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('TG-167 cold booking and compatibility retries', () => {
+  const params = { service_type: 'moto_standard' as const, payment_method: 'cash' as const,
+    pickup_latitude: 23.1352, pickup_longitude: -82.3599, pickup_address: 'Capitolio',
+    dropoff_latitude: 23.1375, dropoff_longitude: -82.3964, dropoff_address: 'Hotel Nacional', estimated_fare_cup: 2000 };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+  });
+  it('a never-resolving legacy read cannot hold a cold-start booking', async () => {
+    vi.useFakeTimers();
+    vi.mocked(exchangeRateService.getUsdCupRate).mockImplementationOnce(() => new Promise(() => {}));
+    mockFrom.mockImplementation(() => createMockQueryChain({ data: { id: 'cold', exchange_rate_usd_cup: null }, error: null }));
+    const pending = Promise.race([rideService.createRide(params), new Promise<null>((resolve) => setTimeout(() => resolve(null), 100))]);
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await pending).toMatchObject({ id: 'cold', exchange_rate_usd_cup: null });
+      expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.mocked(exchangeRateService.getUsdCupRate).mockReset().mockResolvedValue(300);
+    }
+  });
+  it('missing RPC and missing notes retries omit FX in every body', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const chain = createMockQueryChain({ data: { id: 'old', exchange_rate_usd_cup: null }, error: null });
+    chain.insert.mockImplementation((row: Record<string, unknown>) => { bodies.push(row); return chain; });
+    chain.single.mockResolvedValueOnce({ data: null, error: { code: 'PGRST204', message: "Could not find the 'pickup_notes' column of 'rides' in the schema cache" } });
+    mockFrom.mockReturnValue(chain);
+    mockRpc.mockImplementation(async (name: string, args: { p_ride?: Record<string, unknown> }) => {
+      if (args?.p_ride) bodies.push(args.p_ride);
+      return { data: null, error: name === 'create_ride_with_stops' ? { code: 'PGRST202', message: 'Could not find the function' } : null };
+    });
+    await rideService.createRide({ ...params, pickup_notes: 'Test note', waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Test stop' }] });
+    // The RPC, two direct inserts, then the stop. Each ride body must be rate-free.
+    expect(bodies.length).toBeGreaterThanOrEqual(4);
+    bodies.forEach((body) => expect(body).not.toHaveProperty('exchange_rate_usd_cup'));
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+  });
+});
+
+describe('TG-167 optional quote FX', () => {
+  const params = { service_type: 'auto_standard' as const, pickup_lat: 22.9972, pickup_lng: -82.4070,
+    dropoff_lat: 23.0017, dropoff_lng: -82.4070, waypoints: [{ lat: 23, lng: -82.41 }] };
+  let service: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    ({ rideService: service } = await import('../ride.service'));
+    const config = { ...TRICICLO_CONFIG, slug: 'auto_standard' };
+    mockFrom.mockImplementation((table = '') => createMockQueryChain({
+      data: table === 'service_type_configs' ? config : table === 'pricing_rules' ? []
+        : table === 'trip_insurance_configs' ? INSURANCE_CONFIG : null, error: null,
+    }));
+    mockRpc.mockImplementation(async (name: string) => ({ data: name === 'get_zone_fare_minimums'
+      ? [{ service_type: 'auto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto' }] : null, error: null }));
+    const route = { distance_m: 1000, duration_s: 120, geometry: [] };
+    mockFetchRoute.mockResolvedValue(route);
+    mockFetchMultiStopRoute.mockResolvedValue({ ...route, distance_m: 1500, duration_s: 180 });
+    vi.mocked(exchangeRateService.getConfirmedUsdCupRate).mockReset().mockResolvedValue(970);
+  });
+  afterEach(() => vi.useRealTimers());
+  it.each(['null', 'rejected', 'timeout'] as const)('keeps every CUP/TRC field, stops and zone with %s FX', async (failure) => {
+    const withRate = await service.getLocalFareEstimate(params);
+    vi.advanceTimersByTime(20_001);
+    let resolveLate!: (rate: number) => void;
+    const read = vi.mocked(exchangeRateService.getConfirmedUsdCupRate);
+    if (failure === 'null') read.mockResolvedValueOnce(null);
+    if (failure === 'rejected') read.mockRejectedValueOnce(new Error('offline'));
+    if (failure === 'timeout') read.mockReturnValueOnce(new Promise((resolve) => { resolveLate = resolve; }));
+    const first = service.getLocalFareEstimate(params);
+    const parallel = service.getLocalFareEstimate(params);
+    await vi.advanceTimersByTimeAsync(1000);
+    const [withoutRate, same] = await Promise.all([first, parallel]);
+    expect(withoutRate.exchange_rate_usd_cup).toBeNull();
+    expect(same).toEqual(withoutRate);
+    const { exchange_rate_usd_cup: _rate, ...amounts } = withRate;
+    expect(withoutRate).toEqual({ ...amounts, exchange_rate_usd_cup: null,
+      ...(amounts.delivery_estimate && { delivery_estimate: { ...amounts.delivery_estimate, exchange_rate_usd_cup: null } }) });
+    expect(withoutRate.insurance_available).toBe(true);
+    expect(withoutRate.insurance_premium_cup).toBeGreaterThan(0);
+    expect(withoutRate.insurance_premium_trc).toBe(withoutRate.insurance_premium_cup);
+    expect(withoutRate.stops_surcharge_cup).toBeGreaterThan(0);
+    expect(withoutRate.pricing_zone_name).toBe('Aeropuerto');
+    expect(read).toHaveBeenCalledTimes(2);
+    if (failure === 'timeout') { resolveLate(520); await vi.advanceTimersByTimeAsync(1); }
+    expect(withoutRate.exchange_rate_usd_cup).toBeNull();
+    // An unavailable answer is not retained in the 20 second dedupe cache.
+    expect((await service.getLocalFareEstimate(params)).exchange_rate_usd_cup).toBe(970);
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });

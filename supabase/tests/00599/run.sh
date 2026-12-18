@@ -18,9 +18,19 @@ P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; check_sql "$1" $P -c "$2"; r=$(printf '%s' "$CHECK_OUT" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 SEED="$(cat "$DIR/seed.sql")"
 ALICE=a0000000-0000-4000-8000-000000000001   # customer, confirmed +5355550001
@@ -50,9 +60,9 @@ ROWS="SELECT md5(coalesce((SELECT string_agg(u::text, ',' ORDER BY u.id) FROM pu
           || coalesce((SELECT string_agg(k::text, ',' ORDER BY k::text) FROM public.rate_limit_calls k), ''))"
 
 echo "== reset database =="
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || exit 1
-$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed"; exit 1; }
-$P -c "$SEED" >/dev/null 2>&1 || { echo "seed failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+$P -c "$SEED" >/dev/null 2>&1 || { echo "seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname IN ('tg_users_protect_admin_fields', 'find_user_by_phone',
@@ -61,16 +71,16 @@ val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
 
 if [ "$MIG" != "none" ]; then
   # A fresh environment (local stack, branch) has no accounts yet: the self-test must skip, not fail.
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
   E="$BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1"
-  $E -f "$DIR/scaffold.sql" >/dev/null 2>&1
+  $E -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
   if out=$($E -1 -c "SET search_path = ''" -f "$MIG" 2>&1); then
     if echo "$out" | grep -q "00599 self-test skipped"; then ok "M0 on a database with no accounts the migration applies and its self-test skips"
     else ko "M0 on a database with no accounts the migration applies and its self-test skips" "applied, but no skip notice"; fi
   else
     ko "M0 on a database with no accounts the migration applies and its self-test skips" "$(echo "$out" | tr -d '\r' | grep -m1 ERROR)"
   fi
-  BEFORE=$($P -c "$ROWS" | tr -d '\r')
+  check_sql "snapshot before migration" $P -c "$ROWS"; BEFORE=$(printf '%s' "$CHECK_OUT" | tr -d '\r')
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, search_path = '') =="; $P -1 -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
   echo "== apply migration (2nd, idempotency, autocommit, search_path = '') =="; $P -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration NOT idempotent"; exit 1; }
@@ -246,10 +256,11 @@ PYEOF
   # expect_abort NAME -> the buggy copy must fail on a fresh database, with the self-test's message
   expect_abort(){
     local db="${DB}$1" out
-    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" >/dev/null 2>&1
+    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
     local Q="$BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1"
-    $Q -f "$DIR/scaffold.sql" >/dev/null 2>&1; $Q -c "$SEED" >/dev/null 2>&1
-    if out=$($Q -1 -c "SET search_path = ''" -f "$WORK/$1.sql" 2>&1); then
+    $Q -f "$DIR/scaffold.sql" >/dev/null 2>&1 && $Q -c "$SEED" >/dev/null 2>&1 || { echo "scaffold or seed failed" >&2; exit 2; }
+    check_sql "negative proof" $Q -1 -c "SET search_path = ''" -f "$WORK/$1.sql"; out=$CHECK_OUT
+    if [ "$CHECK_RC" -eq 0 ]; then
       ko "$2" "the migration succeeded with the bug in place"
     elif echo "$out" | grep -q "00599 self-test"; then
       ok "$2"

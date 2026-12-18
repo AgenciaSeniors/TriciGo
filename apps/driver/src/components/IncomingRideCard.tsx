@@ -44,11 +44,14 @@
  *   - 10 ocurrencias de `<RNText>` con Inter inline → consumen
  *     `midnightEmber.text.*` styles explícitamente.
  */
+import { offerAttemptKey, useDriverRideStore } from '@/stores/ride.store';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator, AppState } from 'react-native';
+import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -59,6 +62,7 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
+import { offerVehicle } from '@/utils/offerVehicle';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
 import { driverPaymentView } from '@/utils/driverPayment';
@@ -93,6 +97,9 @@ interface IncomingRideCardProps {
 // offer now DECLINES it (the driver must tap "Aceptar" to take the ride).
 type ProfitTier = 'great' | 'good' | 'short';
 
+// The same offer can move between the main card and the list of other offers.
+const pickupRouteRequests = new WeakMap<Ride, ReturnType<typeof fetchRoute>>();
+
 function IncomingRideCardInner({
   ride,
   onAccept,
@@ -103,6 +110,8 @@ function IncomingRideCardInner({
   riderRating,
 }: IncomingRideCardProps) {
   const { t } = useTranslation('driver');
+  const reachable = useOnlineStatus();
+  const notices = useDriverRideStore((s) => s.offerNotices);
 
   // ── Distance + ETA from driver to pickup ──────────────
   const driverLat = useLocationStore((s) => s.latitude);
@@ -111,6 +120,9 @@ function IncomingRideCardInner({
   // ── Presence broadcast ────────────────────────────────
   const driverProfile = useDriverStore((s) => s.profile);
   const user = useAuthStore((s) => s.user);
+  const noticeKey = offerAttemptKey(driverProfile?.id ?? '', ride.id, ride.offer_expires_at);
+  const notice = notices[noticeKey];
+  const renewed = !notice && Object.keys(notices).some((key) => key.startsWith(`${driverProfile?.id}|${ride.id}|`));
 
   useEffect(() => {
     if (!driverLat || !driverLng || !driverProfile || !user) return;
@@ -149,7 +161,7 @@ function IncomingRideCardInner({
       .catch(() => { /* best-effort: queda en 0.15 */ });
   }, []);
 
-  const pickupDistanceKm = useMemo(() => {
+  const straightLinePickupKm = useMemo(() => {
     if (!driverLat || !driverLng || !ride.pickup_location?.latitude || !ride.pickup_location?.longitude) return null;
     const meters = haversineDistance(
       { latitude: driverLat, longitude: driverLng },
@@ -157,6 +169,37 @@ function IncomingRideCardInner({
     );
     return Math.round(meters / 100) / 10;
   }, [driverLat, driverLng, ride.pickup_location]);
+
+  const pickupLat = ride.pickup_location?.latitude;
+  const pickupLng = ride.pickup_location?.longitude;
+  const hasDriverPosition = Boolean(driverLat && driverLng);
+  const pickupRouteRequest = useRef<{ rideId: string; promise: ReturnType<typeof fetchRoute> } | null>(null);
+  const [roadPickup, setRoadPickup] = useState<{ rideId: string; km: number } | null>(null);
+
+  useEffect(() => {
+    if (pickupRouteRequest.current?.rideId !== ride.id) pickupRouteRequest.current = null;
+    if (!hasDriverPosition || !pickupLat || !pickupLng) return;
+    const { latitude, longitude } = useLocationStore.getState();
+    if (!latitude || !longitude) return;
+
+    // Keep the first request across updates to this offer's snapshot.
+    const promise = pickupRouteRequest.current?.promise ?? pickupRouteRequests.get(ride)
+      ?? fetchRoute({ lat: latitude, lng: longitude }, { lat: pickupLat, lng: pickupLng });
+    pickupRouteRequests.set(ride, promise);
+    pickupRouteRequest.current = { rideId: ride.id, promise };
+
+    let active = true;
+    void promise.then((route) => {
+      if (active && route && Number.isFinite(route.distance_m) && route.distance_m > 0) {
+        setRoadPickup({ rideId: ride.id, km: Math.round(route.distance_m / 100) / 10 });
+      }
+    }).catch(() => { /* Keep showing the straight-line distance. */ });
+    return () => { active = false; };
+  }, [ride, hasDriverPosition, pickupLat, pickupLng]);
+
+  const displayedPickupKm = straightLinePickupKm != null && roadPickup?.rideId === ride.id
+    ? roadPickup.km
+    : straightLinePickupKm;
 
   // ── Net earnings (fare − platform commission live) ────
   // BUG-225: la tarifa source-of-truth es el campo del servidor.
@@ -211,14 +254,15 @@ function IncomingRideCardInner({
   );
 
   // ── Profit tier: only an analytics tag on the offer events (see ProfitTier above), never a
-  //    colour or an auto-accept timing. It reads "Te quedan", the figure the card shows. ──
+  //    colour or an auto-accept timing. It reads "Te quedan", the figure the card shows, over the
+  //    straight-line distance to the pickup (telemetry). ──
   const profitTier: ProfitTier = useMemo(() => {
-    if (!pickupDistanceKm || pickupDistanceKm <= 0) return 'good';
-    const perKm = netEarnings / pickupDistanceKm;
+    if (!straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
+    const perKm = netEarnings / straightLinePickupKm;
     if (perKm >= 80) return 'great';
     if (perKm >= 40) return 'good';
     return 'short';
-  }, [netEarnings, pickupDistanceKm]);
+  }, [netEarnings, straightLinePickupKm]);
 
   // Inaction DECLINES the offer: when the window runs out the card calls
   // onExpire and the ride stays `searching` for other drivers.
@@ -238,14 +282,7 @@ function IncomingRideCardInner({
     [ride.id, ride.offer_expires_at],
   );
 
-  // An accept is in flight. Two jobs: drive the button's spinner/disabled
-  // state, and STOP the countdown from throwing the card away underneath a
-  // request that is still travelling. Before this, tapping "Aceptar" gave a
-  // haptic buzz and nothing else — no spinner, no disabled state — while the
-  // timer kept running; on a stalled connection the offer expired in the
-  // driver's hand and he was left certain he had accepted a ride the server
-  // never heard about. A ref mirrors it because the interval callback closes
-  // over its first render.
+  // The synchronous ref coalesces taps; the server offer clock keeps running during the request.
   const [accepting, setAccepting] = useState(false);
   const acceptingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -276,9 +313,8 @@ function IncomingRideCardInner({
   }, [deadlineMs, progressAnim]);
 
   const tick = useCallback((fromResume: boolean) => {
-    // Hold the clock while an accept is travelling. Whatever the server
-    // replies, useDriverRide removes the request on both paths.
-    if (acceptingRef.current || AppState.currentState !== 'active') return;
+    // A stalled accept cannot add time to the server offer window.
+    if (AppState.currentState !== 'active') return;
     const left = offerSecondsLeft(deadlineMs, serverNowMs());
     setSecondsLeft(left);
     if (left === 0 && !expireDoneRef.current) {
@@ -297,16 +333,42 @@ function IncomingRideCardInner({
     syncProgress(windowStartRef.current);
     tick(false);
     const interval = setInterval(() => tick(false), 1000);
+    // TG-185: the interval only updates once a second, so a deadline that falls
+    // between two updates kept showing "1s" past it. One more timer wakes at the
+    // deadline itself. If a clock correction makes it fire early, it re-arms for
+    // what is left; tick() and the expiry effect still decide, once.
+    let wake: ReturnType<typeof setTimeout> | null = null;
+    const disarm = () => {
+      if (wake !== null) clearTimeout(wake);
+      wake = null;
+    };
+    const arm = () => {
+      disarm();
+      const leftMs = deadlineMs - serverNowMs();
+      if (leftMs <= 0) return;
+      wake = setTimeout(() => {
+        wake = null;
+        tick(false);
+        if (AppState.currentState === 'active') arm();
+      }, leftMs);
+    };
+    if (AppState.currentState === 'active') arm();
     let previousState = AppState.currentState;
     const sub = AppState.addEventListener('change', (state) => {
       const resumed = previousState !== 'active' && state === 'active';
       previousState = state;
+      if (state !== 'active') {
+        disarm();
+        return;
+      }
       if (!resumed) return;
       syncProgress(serverNowMs());
       tick(true);
+      arm();
     });
     return () => {
       clearInterval(interval);
+      disarm();
       sub.remove();
       progressAnim.stopAnimation();
     };
@@ -320,7 +382,7 @@ function IncomingRideCardInner({
     triggerHaptic('warning');
     trackValidationEvent('driver_ride_offer_expired', {
       profit_level: profitTier,
-      distance_km: pickupDistanceKm,
+      distance_km: straightLinePickupKm,
       net_earnings: netEarnings,
       expired_while_away: expiredWhileAwayRef.current,
     }, ride.id);
@@ -344,7 +406,7 @@ function IncomingRideCardInner({
       const left = offerSecondsLeft(deadlineMs, serverNowMs());
       if (left === 0) return;
       shownKeyRef.current = key;
-      reportOfferShown(ride.id, { seconds_left: left, distance_km: pickupDistanceKm, net_earnings: netEarnings });
+      reportOfferShown(ride.id, { seconds_left: left, distance_km: straightLinePickupKm, net_earnings: netEarnings });
     };
     if (AppState.currentState === 'active') report();
     const sub = AppState.addEventListener('change', (state) => {
@@ -360,14 +422,14 @@ function IncomingRideCardInner({
     trackValidationEvent('driver_ride_rejected', {
       profit_level: profitTier,
       seconds_remaining: secondsLeft,
-      distance_km: pickupDistanceKm,
+      distance_km: straightLinePickupKm,
       net_earnings: netEarnings,
     }, ride.id);
     onReject?.(ride.id, ride.offer_expires_at ?? null);
-  }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, pickupDistanceKm, netEarnings]);
+  }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, straightLinePickupKm, netEarnings]);
 
   const handleAccept = useCallback(async () => {
-    if (acceptingRef.current) return;   // double-tap
+    if (acceptingRef.current || !getDriverOnlineStatus() || serverNowMs() >= deadlineMs || (notice && !notice.verified)) return;
     acceptingRef.current = true;
     setAccepting(true);
     triggerHaptic('medium');
@@ -384,7 +446,7 @@ function IncomingRideCardInner({
       acceptingRef.current = false;
       if (mountedRef.current) setAccepting(false);
     }
-  }, [onAccept, ride.id]);
+  }, [onAccept, ride.id, deadlineMs, notice]);
 
   // ── Derived display values ────────────────────────────
   const tripDistanceKm = ride.estimated_distance_m
@@ -398,13 +460,8 @@ function IncomingRideCardInner({
     ? Math.round((surgeMultiplier - 1) * 100)
     : 0;
 
-  // Service type → icono.
-  const vehicleIcon =
-    ride.service_type === 'triciclo_basico' || ride.service_type === 'triciclo_cargo'
-      ? ('bicycle-outline' as const)
-      : ride.service_type === 'moto_standard' || ride.service_type === 'moto_deportiva'
-        ? ('flash-outline' as const)
-        : ('car-outline' as const);
+  // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
+  const vehicle = offerVehicle(ride.service_type);
 
   const paymentLabel =
     ride.payment_method === 'cash'
@@ -412,7 +469,7 @@ function IncomingRideCardInner({
       : ride.payment_method === 'corporate'
         ? t('home.payment_corporate', { defaultValue: 'Corporativo' })
         : ride.payment_method === 'mixed'
-          ? t('home.payment_mixed', { defaultValue: 'Mixto' })
+          ? t('home.payment_mixed', { defaultValue: 'Pago mixto' })
           : t('trip.tricicoin');
 
   // Progress bar color: una familia (accent), intensidad por urgencia.
@@ -516,9 +573,9 @@ function IncomingRideCardInner({
           marginBottom: 16,
         }}>
           {[
-            pickupDistanceKm != null
+            displayedPickupKm != null
               ? t('home.meta_pickup_distance', {
-                  km: pickupDistanceKm,
+                  km: displayedPickupKm,
                   defaultValue: 'AL RECOGER {{km}} KM',
                 })
               : null,
@@ -637,7 +694,7 @@ function IncomingRideCardInner({
           gap: 6,
           marginBottom: 16,
         }}>
-          <Chip icon={vehicleIcon} />
+          {vehicle && <Chip image={vehicle.image} imageLabel={t(vehicle.labelKey)} />}
           {ride.service_type === 'moto_deportiva' && (
             <Chip
               icon="flash"
@@ -739,7 +796,7 @@ function IncomingRideCardInner({
             disabled={accepting}
             accessibilityRole="button"
             accessibilityState={{ disabled: accepting }}
-            accessibilityLabel={t('home.reject', { defaultValue: 'No me sirve' })}
+            accessibilityLabel={t('home.reject', { defaultValue: 'Rechazar' })}
             accessibilityHint={t('home.reject_hint', {
               defaultValue: 'Rechaza este viaje y espera el siguiente',
             })}
@@ -768,13 +825,13 @@ function IncomingRideCardInner({
               opacity: accepting ? 0.75 : 1,
             }}
             onPress={handleAccept}
-            disabled={accepting}
+            disabled={accepting || !reachable || !!notice && !notice.verified}
             accessibilityRole="button"
-            accessibilityState={{ disabled: accepting, busy: accepting }}
+            accessibilityState={{ disabled: accepting || !reachable || !!notice && !notice.verified, busy: accepting }}
             accessibilityLabel={
               accepting
                 ? t('home.accepting', { defaultValue: 'Aceptando viaje' })
-                : t('home.accept', { defaultValue: 'Aceptar viaje' })
+                : t('home.accept', { defaultValue: 'Aceptar' })
             }
           >
             {accepting
@@ -791,6 +848,8 @@ function IncomingRideCardInner({
           </Pressable>
         </View>
 
+        {!reachable && <RNText accessibilityRole="alert">{t('common.connection_required')}</RNText>}
+        {(notice || renewed) && <RNText accessibilityRole="alert">{notice?.message ?? t('home.offer_renewed')}</RNText>}
         {/* ── Offer expiry caption ── */}
         <View style={{
           flexDirection: 'row',
@@ -827,11 +886,14 @@ function IncomingRideCardInner({
 
 interface ChipProps {
   icon?: keyof typeof Ionicons.glyphMap;
+  image?: ImageSourcePropType;
+  /** What the picture shows, for screen readers. */
+  imageLabel?: string;
   label?: string;
   variant?: 'default' | 'accent';
 }
 
-function Chip({ icon, label, variant = 'default' }: ChipProps) {
+function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps) {
   const isAccent = variant === 'accent';
   return (
     <View
@@ -856,6 +918,14 @@ function Chip({ icon, label, variant = 'default' }: ChipProps) {
           name={icon}
           size={13}
           color={isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary}
+        />
+      )}
+      {image && (
+        <Image
+          source={image}
+          style={{ width: 30, height: 30, marginVertical: -6 }}
+          resizeMode="contain"
+          accessibilityLabel={imageLabel}
         />
       )}
       {label && (

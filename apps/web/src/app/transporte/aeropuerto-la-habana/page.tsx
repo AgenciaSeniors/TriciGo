@@ -48,18 +48,18 @@ export default async function AirportHubPage() {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte en Cuba</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <span style={{ color: 'var(--text-secondary)' }}>Aeropuerto de La Habana</span>
       </nav>
 
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Taxi del aeropuerto de La Habana
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2rem' }}>
@@ -71,7 +71,7 @@ export default async function AirportHubPage() {
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Rutas desde el aeropuerto
       </h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 13.75rem), 1fr))', gap: '0.75rem' }}>
         {AIRPORT_ROUTES.map((r) => (
           <Link
             key={r.slug}
@@ -101,9 +101,9 @@ export default async function AirportHubPage() {
           href="/book"
           style={{
             display: 'inline-block',
-            padding: '0.85rem 1.75rem',
+            padding: '0.85rem min(5vw, 1.75rem)',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
             fontWeight: 700,
@@ -120,7 +120,7 @@ export default async function AirportHubPage() {
           {guides.map((g, i) => (
             <span key={g.slug}>
               {i === 0 ? '' : i === guides.length - 1 ? ' o ' : ', '}
-              <Link href={`/blog/${g.slug}`} style={{ color: 'var(--primary)' }}>{g.label}</Link>
+              <Link href={`/blog/${g.slug}`} style={{ color: 'var(--primary-text)' }}>{g.label}</Link>
             </span>
           ))}
           .

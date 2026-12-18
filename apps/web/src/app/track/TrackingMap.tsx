@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import {
@@ -11,9 +11,19 @@ import {
   MAP_COLORS,
   MARKER,
   ROUTE,
+  driverMarkerLook,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import {
+  addDriverGlow,
+  driverMarkerImageUrl,
+  glowingVehiclePx,
+  removeDriverGlow,
+  setDriverGlowPosition,
+} from '@/lib/driverMarkerGlow';
+import { useTranslation } from '@tricigo/i18n/web';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { createWebMap } from '@/lib/createWebMap';
 import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
@@ -26,6 +36,8 @@ export interface TrackingMapProps {
   driverLat?: number;
   driverLng?: number;
   driverHeading?: number;
+  /** Driver marker type: a vehicle type, or `moto_deportiva` for the moto
+   *  over the orange glow (TG-66; `rideDriverMarkerType` in @tricigo/utils). */
   vehicleType?: string;
   nearbyVehicles?: Array<{ latitude: number; longitude: number; heading?: number | null; vehicle_type?: string }>;
   /** Intermediate stops in visit order (pickup → waypoints → dropoff).
@@ -40,6 +52,12 @@ export interface TrackingMapProps {
    * pickup→dropoff path even if the driver takes a different street.
    */
   rideStatus?: string | null;
+  /**
+   * The line the driver really drove (an ended ride's GPS trail, already cut and
+   * framed by buildRideDetailRoute). With two points or more it is drawn instead
+   * of the planned route; without, the map asks for the planned route as before.
+   */
+  trail?: ReadonlyArray<{ latitude: number; longitude: number }> | null;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -83,6 +101,13 @@ function createDropoffMarkerEl(): HTMLDivElement {
 
 function createDriverMarkerEl(vehicleType?: string): HTMLDivElement {
   const el = document.createElement('div');
+  // The Moto Deportiva: the moto alone, no circle, no pulse. Its glow is a
+  // map layer under the labels (see syncDriverGlow below).
+  if (vehicleType && driverMarkerLook(vehicleType).glow) {
+    const px = glowingVehiclePx(vehicleType);
+    el.innerHTML = `<img src="${driverMarkerImageUrl(vehicleType)}" style="display:block;width:${px}px;height:${px}px;object-fit:contain;" alt="" />`;
+    return el;
+  }
   const s = MARKER.driver.size;
   const r = MARKER.driver.ringSize;
   const vehicleImg = vehicleType
@@ -133,9 +158,11 @@ export default function TrackingMap({
   nearbyVehicles,
   waypoints,
   rideStatus,
+  trail,
   className,
   style: styleProp,
 }: TrackingMapProps) {
+  const { t } = useTranslation('web');
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const pickupMarkerRef = useRef<mapboxgl.Marker | null>(null);
@@ -144,9 +171,12 @@ export default function TrackingMap({
   const vehicleMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const waypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapReady, setMapReady] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   // The routes are drawn through it: a change of theme drops the sources for a
   // moment, and a route that arrives or ends then must not be lost.
   const appearanceRef = useRef<MapAppearance | null>(null);
+  // Goes up when a new theme's style is on the map, without the glow.
+  const [styleVersion, setStyleVersion] = useState(0);
 
   // BUG-279-web: cache the current polyline so the live-route effect can
   // measure how far the driver has deviated from it.
@@ -171,26 +201,24 @@ export default function TrackingMap({
 
   /* ── Initialize map ── */
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current || !hasValidCoords) return;
+    if (!mapContainerRef.current || mapRef.current || !hasValidCoords || mapUnavailable) return;
 
     // Ensure container has dimensions before initializing Mapbox
     const container = mapContainerRef.current;
     const { clientWidth, clientHeight } = container;
     if (clientWidth === 0 || clientHeight === 0) return;
 
-    let map: mapboxgl.Map;
-    try {
-      map = new mapboxgl.Map({
-        container,
-        style: pageMapStyle(),
-        center: [pickupLng, pickupLat],
-        zoom: 13,
-        attributionControl: false,
-      });
-    } catch (err) {
-      console.error('[TrackingMap] Mapbox init failed:', err);
-      return;
-    }
+    const created = createWebMap({
+      container,
+      style: pageMapStyle(),
+      center: [pickupLng, pickupLat],
+      zoom: 13,
+      attributionControl: false,
+    }, () => setMapUnavailable(true), (error) => {
+      console.error('[TrackingMap] Mapbox runtime error:', error.message);
+    });
+    if (!created) return;
+    const { map, stopWatching } = created;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
@@ -253,22 +281,24 @@ export default function TrackingMap({
       });
     });
 
-    map.on('error', (e) => {
-      console.error('[TrackingMap] Mapbox runtime error:', e.error?.message ?? e);
+    // The glow is not one of ownSources: those come back on top of the style,
+    // and it goes under the street names. Its own effect adds it again.
+    const appearance = followPageAppearance(map, {
+      ownSources: ['route', 'approach-route'],
+      onStyleChanged: () => setStyleVersion((v) => v + 1),
     });
-
-    const appearance = followPageAppearance(map, { ownSources: ['route', 'approach-route'] });
     appearanceRef.current = appearance;
     mapRef.current = map;
 
     return () => {
+      stopWatching();
       appearance.stop();
       appearanceRef.current = null;
       map.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasValidCoords]);
+  }, [hasValidCoords, mapUnavailable]);
 
   /* ── Pickup marker ── */
   useEffect(() => {
@@ -299,11 +329,42 @@ export default function TrackingMap({
      restarts the glide from the marker's current mid-glide position,
      so movement chains seamlessly. */
   const driverAnimRef = useRef<number | null>(null);
+  const hasDriverGlow = !!vehicleType && driverMarkerLook(vehicleType).glow;
+
+  // Moto Deportiva glow (TG-66): a symbol layer before the style's lowest
+  // label layer, so it sits under the street names and under the route
+  // (added on top of the style). The layer waits for its PNG; until then
+  // only the moto shows. Any other marker type takes it off. A new theme's
+  // style starts without the source, the layer and the PNG: they are added
+  // again, where the moto is now (a driver who waits sends no new position).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!hasDriverGlow || !vehicleType) {
+      removeDriverGlow(map);
+      return;
+    }
+    const cancel = addDriverGlow(map, vehicleType);
+    const marker = driverMarkerRef.current;
+    if (marker) {
+      const { lng, lat } = marker.getLngLat();
+      setDriverGlowPosition(map, { lng, lat, rotation: marker.getRotation() });
+    }
+    return cancel;
+  }, [mapReady, hasDriverGlow, vehicleType, styleVersion]);
+
+  // The DOM marker's position and rotation, set on the same animation frame.
+  const syncDriverGlow = useCallback((position: { lng: number; lat: number; rotation: number } | null) => {
+    if (!hasDriverGlow || !mapRef.current) return;
+    setDriverGlowPosition(mapRef.current, position);
+  }, [hasDriverGlow]);
+
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
 
     if (driverLat == null || driverLng == null) {
       if (driverMarkerRef.current) { driverMarkerRef.current.remove(); driverMarkerRef.current = null; }
+      syncDriverGlow(null);
       return;
     }
 
@@ -321,6 +382,7 @@ export default function TrackingMap({
       })
         .setLngLat([targetLng, targetLat])
         .addTo(mapRef.current);
+      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: targetRot });
       return;
     }
 
@@ -333,6 +395,7 @@ export default function TrackingMap({
     if (reducedMotion) {
       marker.setLngLat([targetLng, targetLat]);
       if (driverHeading != null) marker.setRotation(targetRot);
+      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: marker.getRotation() });
       return;
     }
 
@@ -349,11 +412,11 @@ export default function TrackingMap({
     const t0 = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / ANIM_MS);
-      marker.setLngLat([
-        fromLng + (targetLng - fromLng) * t,
-        fromLat + (targetLat - fromLat) * t,
-      ]);
+      const lng = fromLng + (targetLng - fromLng) * t;
+      const lat = fromLat + (targetLat - fromLat) * t;
+      marker.setLngLat([lng, lat]);
       if (driverHeading != null) marker.setRotation(fromRot + rotDelta * t);
+      syncDriverGlow({ lng, lat, rotation: marker.getRotation() });
       driverAnimRef.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     driverAnimRef.current = requestAnimationFrame(step);
@@ -364,7 +427,7 @@ export default function TrackingMap({
         driverAnimRef.current = null;
       }
     };
-  }, [driverLat, driverLng, driverHeading, mapReady]);
+  }, [driverLat, driverLng, driverHeading, mapReady, syncDriverGlow]);
 
   /* ── Fetch and draw STATIC route (pickup → dropoff, used pre-trip) ── */
   // Stable dep key for waypoints so reference changes don't re-fetch.
@@ -377,9 +440,27 @@ export default function TrackingMap({
   // effect below takes over and the static effect is a no-op.
   const isLivePhase = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
 
+  // The real trail, when there is one to draw (two finite points at least).
+  const drivenTrail = (trail ?? []).filter(
+    (p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude),
+  );
+  const hasTrail = drivenTrail.length >= 2;
+  const trailKey = hasTrail ? drivenTrail.map((p) => `${p.latitude},${p.longitude}`).join('|') : '';
+
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
     if (isLivePhase) return; // live effect handles the polyline now
+
+    // An ended ride with its GPS trail: draw what was driven, not a planned route.
+    if (hasTrail) {
+      currentRouteRef.current = drivenTrail.map((p) => ({ latitude: p.latitude, longitude: p.longitude }));
+      appearanceRef.current?.setSourceData('route', {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'LineString', coordinates: drivenTrail.map((p) => [p.longitude, p.latitude] as [number, number]) },
+      });
+      return;
+    }
 
     let cancelled = false;
 
@@ -435,7 +516,8 @@ export default function TrackingMap({
     })();
 
     return () => { cancelled = true; };
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase, trailKey]);
 
   /* ── BUG-279-web: LIVE route during in_progress/arrived_at_destination ──
      Refetches OSRM whenever the driver deviates >50 m from the cached
@@ -622,7 +704,7 @@ export default function TrackingMap({
         <div style="position:relative;width:24px;height:24px;">
           <div style="position:absolute;inset:0;border-radius:50%;background:#FF4D00;opacity:0.25;"></div>
           <div style="position:relative;width:24px;height:24px;border-radius:50%;background:white;border:3px solid #FF4D00;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.25);">
-            <span style="font-size:11px;font-weight:700;color:#FF4D00;line-height:1;">${idx + 1}</span>
+            <span style="font-size:11px;font-weight:700;color:var(--primary-on-white, #b23600);line-height:1;">${idx + 1}</span>
           </div>
         </div>`;
       const marker = new mapboxgl.Marker({ element: el, anchor: 'center' })
@@ -647,7 +729,7 @@ export default function TrackingMap({
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const rideKey = `${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}`;
+    const rideKey = `${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}|${trailKey}`;
     if (hasFittedRef.current && rideKey === lastFitRideKeyRef.current) return;
 
     try {
@@ -662,6 +744,7 @@ export default function TrackingMap({
           bounds.extend([w.longitude, w.latitude]);
         }
       }
+      for (const p of drivenTrail) bounds.extend([p.longitude, p.latitude]);
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
       hasFittedRef.current = true;
       lastFitRideKeyRef.current = rideKey;
@@ -669,7 +752,7 @@ export default function TrackingMap({
       console.error('[TrackingMap] fitBounds failed:', err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, trailKey]);
 
   // ── Nearby vehicle markers (green dots during search) ──
   // NOTE: this hook MUST stay above the early `if (!hasValidCoords) return` below.
@@ -696,14 +779,14 @@ export default function TrackingMap({
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 
-  if (!hasValidCoords) {
+  if (!hasValidCoords && !mapUnavailable) {
     return (
       <div style={{
         width: '100%', height: styleProp?.height ?? 300, borderRadius: styleProp?.borderRadius ?? '0.75rem', background: 'var(--bg-light)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)',
         ...styleProp,
       }}>
-        Cargando mapa...
+        {t('web.loading_map', { defaultValue: 'Cargando mapa...' })}
       </div>
     );
   }
@@ -712,7 +795,8 @@ export default function TrackingMap({
     <>
       <style>{PULSE_STYLES}</style>
       <div
-        ref={mapContainerRef}
+        key={mapUnavailable ? 'unavailable' : 'map'}
+        ref={mapUnavailable ? null : mapContainerRef}
         style={{
           width: '100%',
           height: styleProp?.height ?? '100%',
@@ -722,7 +806,9 @@ export default function TrackingMap({
           ...styleProp,
         }}
         className={className ?? 'tracking-map-container'}
-      />
+      >
+        {mapUnavailable && <MapUnavailable message={t('map_unavailable.browser')} />}
+      </div>
     </>
   );
 }
