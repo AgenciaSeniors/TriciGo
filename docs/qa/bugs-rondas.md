@@ -1379,6 +1379,24 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** The invalid draft stays editable without requesting an upload. Submitting the corrected draft requests one upload.
 - **Retest** Follow the [upload order probe](../superpowers/plans/2026-12-18-tg13-rider-report-forms.md#tg-184--dispute-evidence-upload-requested-before-validation) and verify both length boundaries with a simulated uploader.
 
+### TG-239 · Operator changes while the app is away
+
+- **Status** Fix proposed in `codex/tg-13-rider-operator-phone`. TG-13 items 5 and 12, rider 1.8.1 on master `373eda8d`, 2026-12-18 at 16:31 UTC. Synthetic subscriber tests, pending Android and iOS.
+- **Severity** Medium. The rider can still see a previous support contact after a change of shift.
+- **Jira** [TG-239](https://edua56621636.atlassian.net/browse/TG-239), related to TG-13.
+- **Observed** A subscriber that stayed mounted retained operator A on refocus and after resuming the app, even when the next response would return B or no operator.
+- **Expected** Read the public contact on return. Use the new operator or clear a confirmed absence. Keep the cache available offline.
+- **Retest** Run the [shift change checks](../superpowers/plans/2026-12-18-tg13-support-phone.md#tg-239--operator-changes-while-the-app-is-away) and compare the first contact before and after a simulated handover.
+
+### TG-240 · A previous screen rolls back the cache
+
+- **Status** Fix proposed in `codex/tg-13-rider-operator-phone`. TG-13 items 5 and 12, rider 1.8.1 on master `373eda8d`, 2026-12-18 at 16:31 UTC. Synthetic subscriber tests, pending Android and iOS.
+- **Severity** Medium. Reopening offline can restore an earlier operator or lose the latest contact.
+- **Jira** [TG-240](https://edua56621636.atlassian.net/browse/TG-240), related to TG-13.
+- **Observed** After a newer screen cached B, an older screen's delayed response stored A or deleted B. A delayed local write could also replace B.
+- **Expected** The latest public lookup should determine both the visible contact and the final cached number.
+- **Retest** Run the [delayed response and write checks](../superpowers/plans/2026-12-18-tg13-support-phone.md#tg-240--a-previous-screen-rolls-back-the-cache) and verify the cached number after an offline reopen.
+
 ### TG-191 · Zero referral amounts still show positive offers
 
 - **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Synthetic screen tests, pending Android and iOS.
