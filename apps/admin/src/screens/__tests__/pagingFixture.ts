@@ -18,7 +18,9 @@ export function serve(backend: FakeSupabase, table: string, rows: Row[],
     const query = params(req);
     let matches = rows.slice();
     for (const [key, filter] of query) {
-      if (filter.startsWith('eq.')) matches = matches.filter(r => String(r[key]) === filter.slice(3));
+      // A dotted key filters an embedded row (user.is_test, TG-143).
+      const at = (r: Row) => key.split('.').reduce<unknown>((v, k) => (v as Row | null | undefined)?.[k], r);
+      if (filter.startsWith('eq.')) matches = matches.filter(r => String(at(r)) === filter.slice(3));
       if (filter.startsWith('gte.')) matches = matches.filter(r => String(r[key] ?? '') >= filter.slice(4));
       if (filter.startsWith('lt.')) matches = matches.filter(r => String(r[key]) < filter.slice(3));
       if (filter === 'is.null') matches = matches.filter(r => r[key] == null);

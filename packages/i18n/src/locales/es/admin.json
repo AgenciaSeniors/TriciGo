@@ -1301,7 +1301,7 @@
     "health_db": "Base de datos",
     "health_ok": "Operativa",
     "csv_type": "Tipo de servicio",
-    "cohort_hint": "Pedidos por fecha de creación, incluidas las cuentas de prueba. Tarifas finales de los pedidos completados en CUP.",
+    "cohort_hint": "Pedidos por fecha de creación. Tarifas finales de los pedidos completados en CUP.",
     "limited": "Los resultados superan el límite de {{cap}} viajes. Reduce el período para ver datos completos.",
     "snapshots": "Estado actual",
     "snapshot_hint": "Estas cifras no dependen del período seleccionado.",
@@ -1339,7 +1339,7 @@
     "total_suffix": "total",
     "empty_title": "Sin datos",
     "empty_body": "No hay pedidos ni aceptaciones registradas en el período elegido.",
-    "cohort_description": "Pedidos por fecha de creación y aceptaciones registradas por fecha de aceptación. Incluye cuentas de prueba.",
+    "cohort_description": "Pedidos por fecha de creación y aceptaciones registradas por fecha de aceptación.",
     "recorded_acceptances": "Aceptaciones registradas",
     "completed_accepted": "Completadas de las aceptadas",
     "of_requests": "de los pedidos creados",
@@ -4233,5 +4233,20 @@
     "commission_window": "Del {{start}} al {{end}}, hora de La Habana",
     "commission_basis": "Comisión final de viajes completados",
     "lifetime_scope": "Diez conductores actualmente aprobados, ordenados por facturación bruta de todos los tiempos. Importes en CUP."
+  },
+  "test_accounts": {
+    "chip": "Prueba",
+    "excluded": "Sin cuentas de prueba",
+    "included": "Incluye cuentas de prueba",
+    "filter_label": "Cuentas de prueba",
+    "filter_show": "Mostrar marcadas",
+    "filter_hide": "Sin cuentas de prueba",
+    "unavailable": "El embudo sin cuentas de prueba todavía no está disponible.",
+    "filter_unavailable": "El filtro sin cuentas de prueba todavía no está disponible.",
+    "filter_unavailable_link": "Ver la lista completa",
+    "csv_column": "Prueba",
+    "csv_yes": "Sí",
+    "csv_no": "No",
+    "csv_unknown": "sin dato"
   }
 }

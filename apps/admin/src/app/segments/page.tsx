@@ -24,6 +24,7 @@ import { SectionCard } from '@/components/dashboard/SectionCard';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 // The passenger segments of Campaigns (00707): the server decides who is in each one
 // (admin_segment_counts / admin_segment_users), so this page shows who a campaign would reach.
@@ -320,6 +321,8 @@ export default function SegmentsPage() {
             defaultValue: 'Los mismos grupos de pasajeros que puedes elegir en Campañas. El CSV trae el segmento completo.',
           })}
         </p>
+        {/* TG-143: segments leave out test accounts (decision E8). */}
+        <TestAccountsNote />
       </div>
 
       {error && (

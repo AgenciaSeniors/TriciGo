@@ -23,6 +23,9 @@ import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import { utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
 import { usePanelRole } from '@/lib/panelRole';
+import { TestChip } from '@/components/ui/TestChip';
+import { useTestAccountsExcluded } from '@/components/ui/TestAccountsNote';
+import { testMarkCsv } from '@/components/ui/TestChip';
 
 const STATUS_IDS = ['searching', 'accepted', 'in_progress', 'completed', 'canceled', 'disputed'] as const;
 type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
@@ -37,6 +40,8 @@ const EMPTY_FILTERS = {
   dateFrom: '',
   dateTo: '',
   search: '',
+  // TG-143: 'hide' leaves out test accounts (the home links its business counts with it).
+  tests: undefined as 'hide' | undefined,
 };
 
 type AdvancedFilters = typeof EMPTY_FILTERS;
@@ -74,6 +79,18 @@ export default function RidesPage() {
   const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
   // The home links its counts here: ?status=searching, ?day=today&status=canceled.
   useUrlFilter('status', STATUS_IDS, status => filter({ status }));
+  useUrlFilter('tests', ['hide'], tests => filter({ tests }));
+  // Before 00777 the view has no test marks: the filter cannot run, and the page says so.
+  const testAccountsExcluded = useTestAccountsExcluded();
+  const testFilterUnavailable = query.tests === 'hide' && testAccountsExcluded === false;
+  const [fullListHref, setFullListHref] = useState('/rides');
+  useEffect(() => {
+    if (!testFilterUnavailable) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete('tests');
+    const rest = params.toString();
+    setFullListHref(rest ? `/rides?${rest}` : '/rides');
+  }, [testFilterUnavailable]);
   useUrlFilter('day', ['today'], () => {
     const today = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
     filter({ dateFrom: today, dateTo: today });
@@ -113,6 +130,7 @@ export default function RidesPage() {
         payment_method: labelFor(t, PAYMENT_LABEL, r.payment_method),
         canceled_by_summary:
           r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason, r) : '',
+        test_mark: testMarkCsv(t, r.customer_is_test, r.driver_is_test),
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'pickup_address', label: t('rides.csv_col_origin', { defaultValue: 'Origen' }) },
@@ -126,6 +144,7 @@ export default function RidesPage() {
         { key: 'payment_method', label: t('rides.csv_col_payment_method', { defaultValue: 'Método de pago' }) },
         { key: 'created_at', label: t('rides.csv_col_created', { defaultValue: 'Creado' }) },
         { key: 'canceled_by_summary', label: t('panel_view.csv_canceled_by', { defaultValue: 'Canceló' }) },
+        { key: 'test_mark', label: t('test_accounts.csv_column') },
       ],
       'rides',
     );
@@ -138,7 +157,10 @@ export default function RidesPage() {
       truncate: { maxWidth: '15rem', text: (r) => [r.pickup_address, r.dropoff_address].filter(Boolean).join(' → ') },
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-medium text-ink">{r.pickup_address || '-'}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-ink">{r.pickup_address || '-'}</span>
+            {(r.customer_is_test === true || r.driver_is_test === true) && <TestChip />}
+          </span>
           <span className="truncate text-[11.5px] text-ink-muted">
             → {r.dropoff_address || '-'}
           </span>
@@ -353,6 +375,19 @@ export default function RidesPage() {
           </label>
           <label className="flex flex-col gap-1">
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+              {t('test_accounts.filter_label')}
+            </span>
+            <select
+              value={query.tests ?? ''}
+              onChange={(e) => filter({ tests: e.target.value === 'hide' ? 'hide' : undefined })}
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+            >
+              <option value="">{t('test_accounts.filter_show')}</option>
+              <option value="hide">{t('test_accounts.filter_hide')}</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
               {t('rides.filter_desde', { defaultValue: 'Desde' })}
             </span>
             <input
@@ -387,6 +422,14 @@ export default function RidesPage() {
         )}
       </FilterBar>
 
+      {testFilterUnavailable ? (
+        <div role="status" data-testid="test-filter-unavailable" className="rounded-xl border border-line bg-surface p-5 text-[13px] text-ink">
+          <p>{t('test_accounts.filter_unavailable')}</p>
+          <a href={fullListHref} className="mt-2 inline-block font-medium text-primary-700 underline dark:text-primary-400">
+            {t('test_accounts.filter_unavailable_link')}
+          </a>
+        </div>
+      ) : (
       <DataTable<PanelRide>
         columns={columns}
         rows={rides}
@@ -430,6 +473,7 @@ export default function RidesPage() {
         pageSizes={PANEL_PAGE_SIZES}
         onPaginationChange={paginate}
       />
+      )}
     </div>
   );
 }
