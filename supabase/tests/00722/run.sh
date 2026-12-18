@@ -19,14 +19,19 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 LIVE_MD5=1ce7e55f97ad92e5f6e3416e375e374a
 NEW_MD5=48e76f032b380bf3fbe8d1814b4adb5c
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | sed 's/^NOTICE:  //' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
+run(){ local out rc=0; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | sed 's/^NOTICE:  //' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
 apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
 
 CREATOR=f1000000-0000-0000-0000-000000000001
 EMP=f1000000-0000-0000-0000-000000000002
@@ -53,7 +58,7 @@ NOT_ALLOWED_DELIVERY="err|La empresa no paga envíos.|corporate_service_type_not
 
 checks(){
   local db="$1"
-  run "$db" "$SEED" >/dev/null
+  run "$db" "$SEED" >/dev/null || exit 2
   val "T1 a company that pays only deliveries pays a delivery by moto" "$(RIDE 1 moto_standard cargo)" "ok" "$db"
   val "T1 and a delivery by auto" "$(RIDE 1 auto_standard cargo)" "ok" "$db"
   val "T1 and a ride on the legacy triciclo_cargo slug" "$(RIDE 1 triciclo_cargo passenger)" "ok" "$db"
@@ -76,24 +81,24 @@ checks(){
        EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS d = PG_EXCEPTION_DETAIL; RAISE NOTICE 'err|%|%', SQLERRM, d; END \$t\$;" \
       "$NOT_ALLOWED_DELIVERY" "$db"
   # T7: the company narrows its list after a ride started: a higher fare does not stop it.
-  run "$db" "UPDATE corporate_accounts SET allowed_service_types = '{auto_standard}' WHERE id = '$(C 3)'" >/dev/null
+  run "$db" "UPDATE corporate_accounts SET allowed_service_types = '{auto_standard}' WHERE id = '$(C 3)'" >/dev/null || exit 2
   val "T7 a list edited afterwards does not stop a ride already paid by the company" \
       "DO \$t\$ DECLARE d text; BEGIN UPDATE public.rides SET estimated_fare_trc = 1200, estimated_fare_cup = 1200
          WHERE corporate_account_id = '$(C 3)' AND service_type = 'auto_confort'; RAISE NOTICE 'ok';
        EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS d = PG_EXCEPTION_DETAIL; RAISE NOTICE 'err|%|%', SQLERRM, d; END \$t\$;" "ok" "$db"
   # T8: the money checks still run after the new one.
-  run "$db" "UPDATE wallet_accounts SET balance = 0" >/dev/null
+  run "$db" "UPDATE wallet_accounts SET balance = 0" >/dev/null || exit 2
   val "T8 the company's balance is still checked" "$(RIDE 1 moto_standard cargo)" \
       "err|La empresa no tiene saldo suficiente para este viaje. Pídele a un administrador de la empresa que la recargue.|corporate_insufficient_balance" "$db"
 }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the scaffold carries prod's live body" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'tg_rides_validate_corporate'" "$LIVE_MD5"
 
 if [ "$MIG" != "none" ]; then
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
   val "M2 the patched body, still SECURITY DEFINER" \
       "SELECT md5(prosrc) || '/' || prosecdef FROM pg_proc WHERE proname = 'tg_rides_validate_corporate'" "$NEW_MD5/true"
 fi
@@ -104,18 +109,18 @@ checks $DB
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh ${DB}w || { echo "scaffold failed"; exit 1; }
-  r=$(apply_err ${DB}w "$CRLF")
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi
   val "C1 and leaves the same body" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'tg_rides_validate_corporate'" "$NEW_MD5" ${DB}w
   rm -f "$CRLF"
 
   echo "== negative proof =="
-  fresh ${DB}n || { echo "scaffold failed"; exit 1; }
+  fresh ${DB}n || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}n "SET ROLE tricigo_owner; DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_rides_validate_corporate()'::regprocedure), '  RETURN NEW;
 END;', '  RETURN NEW; -- someone else
 END;'); END \$m\$;" >/dev/null
-  r=$(apply_err ${DB}n "$MIG")
+  r=$(apply_err ${DB}n "$MIG") || exit 2
   if echo "$r" | grep -q "unknown body"; then ok "N1 an unknown body stops the migration"; else ko "N1 an unknown body stops the migration" "$r"; fi
 fi
 

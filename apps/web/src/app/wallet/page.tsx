@@ -9,7 +9,8 @@ import {
   formatCUP,
   formatUSD,
   walletUsdBreakdown,
-  DEFAULT_EXCHANGE_RATE,
+  isUsableUsdCupRate,
+  useWalletExchangeRate,
   getRelativeDay,
   formatTime,
   checkRechargeAmount,
@@ -195,25 +196,8 @@ export default function WalletPage() {
   // out while it was still in flight. Both land on the `success` step — the
   // payment is very likely fine and the user should get the receipt link
   // either way — but only the settled case may claim the balance moved.
-  const [exchangeRate, setExchangeRate] = useState<number>(DEFAULT_EXCHANGE_RATE);
-  // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
-  const [usdRateRead, setUsdRateRead] = useState(false);
-  // The rate is read again with the balance (first load, focus, back from a
-  // recharge), so the dollars never mix a fresh balance with an old rate. Only
-  // the newest read is applied, and a failed read (null) never clears a rate
-  // already shown; with none shown yet, the next refresh tries again.
-  const rateReadSeq = useRef(0);
-  const refreshUsdRate = useCallback(() => {
-    const seq = ++rateReadSeq.current;
-    exchangeRateService.getConfirmedUsdCupRate()
-      .then((rate) => {
-        if (seq !== rateReadSeq.current || rate === null) return;
-        setExchangeRate(rate);
-        setUsdRateRead(true);
-      })
-      .catch(() => {});
-  }, []);
-  const usd = usdRateRead
+  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const usd = isUsableUsdCupRate(exchangeRate)
     ? walletUsdBreakdown({
       balanceCup: balance.available, usdCupRate: exchangeRate,
       anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
@@ -917,7 +901,7 @@ export default function WalletPage() {
               ].map((m) => (
                 <div key={m.label} style={{ flex: 1, padding: '0.85rem 0.6rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)', textAlign: 'center' }}>
                   <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-primary)' }}>{m.value}</div>
-                  {m.usd != null && exchangeRate ? (
+                  {m.usd != null && isUsableUsdCupRate(exchangeRate) ? (
                     <div style={{ fontSize: '0.62rem', color: 'var(--text-tertiary)', marginTop: 1 }}>&asymp; ${(m.usd / exchangeRate).toFixed(2)}</div>
                   ) : null}
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: 2 }}>{m.label}</div>
@@ -1043,8 +1027,8 @@ export default function WalletPage() {
                           // USD caption — usa la tasa de migración si existe, si no
                           // cae a la tasa de cambio en vivo (parity con `migrationRate ?? exchangeRate`
                           // del wallet móvil), así las wallets pre-migración igual muestran ≈ $X.
-                          const usdRate = balance.migrationRate ?? exchangeRate;
-                          return usdRate ? (
+                          const usdRate = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
+                          return isUsableUsdCupRate(usdRate) ? (
                             <span style={{ display: 'block', fontSize: '0.65rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
                               &asymp; {amount > 0 ? '+' : amount < 0 ? '-' : ''}${(Math.abs(amount) / usdRate).toFixed(2)}
                             </span>

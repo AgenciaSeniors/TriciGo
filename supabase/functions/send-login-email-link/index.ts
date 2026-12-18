@@ -40,6 +40,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit } from '../_shared/rate-limiter.ts';
 import { qpSafeUrl } from '../_shared/qp-safe-url.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
+import { BRAND_HEX } from '../_shared/brand.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 const PUBLIC_BASE_URL = Deno.env.get('PUBLIC_TRACKING_BASE_URL') ?? 'https://tricigo.com';
@@ -137,11 +138,11 @@ Deno.serve(async (req) => {
         const nombre = esc(dbUser.full_name ?? '').split(' ')[0];
         const html =
           '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">'
-          + `<h2 style="color:#ff6a00;border-bottom:2px solid #ff6a00;padding-bottom:8px">Entra a TriciGo</h2>`
+          + `<h2 style="color:${BRAND_HEX.primary};border-bottom:2px solid ${BRAND_HEX.primary};padding-bottom:8px">Entra a TriciGo</h2>`
           + `<p>${nombre ? `Hola ${nombre}. ` : ''}Toca el botón para entrar a tu cuenta sin esperar el código por SMS.</p>`
           + '<p style="margin:24px 0">'
           + `<a href="${safeLink}" `
-          + 'style="background:#ff6a00;color:#fff;padding:14px 28px;border-radius:8px;'
+          + `style="background:${BRAND_HEX.primary};color:${BRAND_HEX.onPrimary};padding:14px 28px;border-radius:8px;`
           + 'text-decoration:none;font-weight:600;display:inline-block">Entrar a mi cuenta</a>'
           + '</p>'
           + '<p style="color:#555;font-size:14px">El enlace vence en 1 hora y sirve una sola vez. '

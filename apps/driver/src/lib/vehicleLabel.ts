@@ -1,6 +1,7 @@
 import { AppError } from '@tricigo/api';
 import { NO_PLATE_TEXT, getErrorMessage } from '@tricigo/utils';
 import type { Vehicle, VehicleType } from '@tricigo/types';
+import { isMissingUploadFileError } from './documentUploadError';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -39,6 +40,9 @@ export function vehicleShortLabel(
 export function vehicleErrorText(err: unknown, t: Translate): string {
   if (err instanceof AppError && err.code === 'VEHICLES_UNAVAILABLE') {
     return t('vehicles.unavailable', { ns: 'driver', defaultValue: 'Esta función todavía no está disponible.' });
+  }
+  if (isMissingUploadFileError(err)) {
+    return t('errors.upload_file_missing', { ns: 'driver' });
   }
   return getErrorMessage(err);
 }

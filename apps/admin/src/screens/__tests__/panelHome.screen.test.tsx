@@ -6,7 +6,7 @@
 
 import type { ComponentType, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, selectOption, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 // The first render of a panel page takes seconds on a loaded machine.
@@ -38,6 +38,7 @@ import HomePage from '@/app/page';
 import ReportsPage from '@/app/reports/page';
 import RidesPage from '@/app/rides/page';
 import { NotificationBell } from '@/components/layout/NotificationBell';
+import { serve } from './pagingFixture';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
 /** Every count is different, so a number on the page names the column it came from. */
@@ -96,7 +97,7 @@ const linkText = (href: string) => link(href)?.textContent ?? '';
  */
 function readsOf(table: string): string {
   return backend.requests
-    .filter((r) => r.path.split('?')[0] === `/rest/v1/${table}`)
+    .filter((r) => r.method === 'GET' && r.path.split('?')[0] === `/rest/v1/${table}`)
     .map((r) => decodeURIComponent(r.path))
     .join(' ');
 }
@@ -250,18 +251,23 @@ describe('the lists open with the filter of the link', () => {
   });
 
   it('/drivers?status=under_review, and an unfinished sign-up is called that', async () => {
-    rows.panel_driver_profiles = [
+    serve(backend, 'panel_driver_profiles', [
       { id: 'd1', status: 'pending_verification', is_online: false, full_name: 'Ana Prueba', created_at: '2026-12-08T15:00:00Z' },
       { id: 'd2', status: 'approved', is_online: true, last_heartbeat_at: new Date().toISOString(), full_name: 'Beto', created_at: '2026-12-08T15:00:00Z' },
       { id: 'd3', status: 'approved', is_online: true, last_heartbeat_at: new Date(Date.now() - 11 * 60_000).toISOString(), full_name: 'Caro', created_at: '2026-12-08T15:00:00Z' },
-    ];
+      { id: 'd4', status: 'under_review', is_online: false, full_name: 'Sample', created_at: '2026-12-08T15:00:00Z' },
+    ]);
     await show(DriversPage, '/drivers?status=under_review');
     await waitFor(() => expect(readsOf('panel_driver_profiles')).toContain('status=eq.under_review'), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('1 por aprobar'), PATIENCE_MS);
+    expect(screenText()).toContain('0 en línea');
+    expect(screenText()).not.toContain('Ana Prueba');
+    await selectOption(document.querySelector('select')!, 'all');
     await waitFor(() => expect(screenText()).toContain('Ana Prueba'), PATIENCE_MS);
     const badges = Array.from(document.querySelectorAll('tbody span')).map((s) => s.textContent);
     expect(badges).toContain('Registro sin terminar');
     expect(screenText()).toContain('1 en línea');
-    expect(screenText()).not.toContain('por aprobar');
+    expect(screenText()).toContain('1 por aprobar');
   });
 
   it('/rides?day=today&status=canceled', async () => {
@@ -304,20 +310,20 @@ describe('online means with a signal', () => {
     expect(screenText()).toContain('Sin señal: 1');
   });
 
-  it('/reports says commission and the real queue, and no money to marketing', async () => {
+  it('/reports keeps operational cards on Home', async () => {
+    serve(backend, 'panel_rides', []);
     await show(ReportsPage);
-    await waitFor(() => expect(screenText()).toContain('Comisión hoy'), PATIENCE_MS);
-    expect(screenText()).toContain('235 CUP');
-    expect(screenText()).toContain('Conductores por aprobar');
-    expect(screenText()).toContain('Pedidos hoy');
-    expect(screenText()).not.toContain('Ingresos hoy');
+    await waitFor(() => expect(screenText()).toContain('Tendencia de ingresos'), PATIENCE_MS);
+    for (const label of ['Comisión hoy', 'Conductores por aprobar', 'Pedidos hoy', 'Viajes activos', 'Conductores en línea']) expect(screenText()).not.toContain(label);
+    expect(backend.requests.some(r => r.path.includes('get_admin_dashboard_metrics'))).toBe(false);
   });
 
-  it('/reports without the commission', async () => {
+  it('/reports never fetches the Home dashboard for marketing', async () => {
     panel.role = 'marketing';
-    rpcs.get_admin_dashboard_metrics = [{ ...METRICS, commission_today: null, total_revenue_today: 0 }];
+    serve(backend, 'panel_rides', []);
     await show(ReportsPage);
-    await waitFor(() => expect(screenText()).toContain('Conductores por aprobar'), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('Tendencia de ingresos'), PATIENCE_MS);
     expect(screenText()).not.toContain('Comisión hoy');
+    expect(backend.requests.some(r => r.path.includes('get_admin_dashboard_metrics'))).toBe(false);
   });
 });

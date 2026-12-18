@@ -15,9 +15,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001
 DIEGO=d0000000-0000-4000-8000-000000000001
@@ -46,7 +53,8 @@ PT_FAR="ST_SetSRID(ST_MakePoint(-82.3690,23.1360),4326)::geography"  # ~250 m fr
 as(){ printf "BEGIN; SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated; %s ROLLBACK;" "$1" "$2"; }
 PT(){ echo "INSERT INTO public.ride_location_events (ride_id, driver_id, location, recorded_at) VALUES ('$1', '$2', $3, $4);"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/00659/scaffold.sql" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$ROOT/supabase/migrations/00659_ride_trail_guards.sql" >/dev/null 2>&1 || return 1
   (cd "$DIR" && $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f scaffold-extra.sql >/dev/null 2>&1) || return 1
@@ -89,8 +97,9 @@ grid(){ run "$1" "
     UPDATE public.rides SET driver_arrived_at = NULL, pickup_at = NULL WHERE id = '$R_GRID';
   END \$g\$; SELECT count(*) FROM public.wait_grid;"; }
 
-fresh $DB || { echo "scaffold failed"; exit 1; }
-[ "$(grid $DB)" = "192" ] || { echo "grid failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
+GRID=$(grid $DB); check_rc "$?" grid
+[ "$GRID" = "192" ] || { echo "grid failed"; exit 1; }
 
 # The live bodies the scaffold loaded are the ones read from prod (before the migration touches any).
 LIVE_MD5=$(sed -n "s/^-- live \([a-z_]*\): md5 \([0-9a-f]*\)$/('\1','\2')/p" "$DIR/live-bodies.sql" | paste -sd, -)
@@ -283,11 +292,12 @@ lock_order(){ local a b w=0 c i out; out=$(mktemp)
   PGAPPNAME=l1b $BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1 \
     -c "$(as $ADMIN "SELECT public.admin_release_active_ride('$R_ENR', 'driver_en_route', '$DP_DIEGO', 'no responde')->>'success';")" >"$out" 2>&1 & b=$!
   for i in $(seq 1 40); do
-    [ "$(run $DB "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'l1b' AND wait_event_type = 'Lock';")" = "1" ] && { w=1; break; }
+CHECK_RESULT_3=$(run $DB "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'l1b' AND wait_event_type = 'Lock';"); check_rc "$?" "${CHECK_NAME:-query}"
+        [ "${CHECK_RESULT_3}" = "1" ] && { w=1; break; }
     sleep 0.1; done
-  c=$(run $DB "BEGIN; SELECT 'free' FROM public.rides WHERE id = '$R_ENR' FOR UPDATE NOWAIT; ROLLBACK;")
-  wait $a $b; echo "$w|$c|$(tr -d '\r' < "$out" | sed '/^$/d' | paste -sd';' -)"; rm -f "$out"; }
-L1=$(lock_order); [ "$L1" = "1|free|true" ] && ok "L1 the release locks the driver before the ride" || ko "L1 the release locks the driver before the ride" "expected [1|free|true], got [$L1]"
+  c=$(run $DB "BEGIN; SELECT 'free' FROM public.rides WHERE id = '$R_ENR' FOR UPDATE NOWAIT; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
+  wait $a; check_rc "$?" lock-holder; wait $b; check_rc "$?" lock-check; echo "$w|$c|$(tr -d '\r' < "$out" | sed '/^$/d' | paste -sd';' -)"; rm -f "$out"; }
+L1=$(lock_order); check_rc "$?" "${CHECK_NAME:-query}"; [ "$L1" = "1|free|true" ] && ok "L1 the release locks the driver before the ride" || ko "L1 the release locks the driver before the ride" "expected [1|free|true], got [$L1]"
 
 # L2: the release only runs an UPDATE that touches no key, so a session that merely checks a
 # foreign key on the driver's row (FOR KEY SHARE: what inserting a row that references
@@ -298,8 +308,8 @@ lock_weight(){ local a b i fin=0 out; out=$(mktemp)
   PGAPPNAME=l2b $BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1 \
     -c "$(as $ADMIN "SELECT public.admin_release_active_ride('$R_ENR', 'driver_en_route', '$DP_DIEGO', 'no responde')->>'success';")" >"$out" 2>&1 & b=$!
   for i in $(seq 1 20); do kill -0 $b 2>/dev/null || { fin=1; break; }; sleep 0.1; done
-  wait $a $b; echo "$fin|$(tr -d '\r' < "$out" | sed '/^$/d' | paste -sd';' -)"; rm -f "$out"; }
-L2=$(lock_weight); [ "$L2" = "1|true" ] && ok "L2 a foreign-key check on the driver's row does not hold the release back" || ko "L2 a foreign-key check on the driver's row does not hold the release back" "expected [1|true], got [$L2]"
+  wait $a; check_rc "$?" lock-holder; wait $b; check_rc "$?" lock-check; echo "$fin|$(tr -d '\r' < "$out" | sed '/^$/d' | paste -sd';' -)"; rm -f "$out"; }
+L2=$(lock_weight); check_rc "$?" "${CHECK_NAME:-query}"; [ "$L2" = "1|true" ] && ok "L2 a foreign-key check on the driver's row does not hold the release back" || ko "L2 a foreign-key check on the driver's row does not hold the release back" "expected [1|true], got [$L2]"
 
 echo "== advance =="
 val "A1 accepted -> arrived_at_pickup in exactly one transition and one status push for the ride, arrival = now" \
@@ -436,7 +446,7 @@ if [ "$MIG" != "none" ]; then
   echo "== the checks fail when their promise is broken =="
   neg(){ fresh pr660neg >/dev/null && grid pr660neg >/dev/null
          run pr660neg "$1" >/dev/null
-         local r; r=$(apply pr660neg "$MIG")
+         local r; r=$(apply pr660neg "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
          if echo "$r" | grep -q "$2"; then ok "$3"; else ko "$3" "expected [$2], got [$r]"; fi; }
   neg "CREATE OR REPLACE FUNCTION public.calculate_wait_charge(p_ride_id uuid) RETURNS record LANGUAGE plpgsql AS \$f\$ DECLARE r record; BEGIN SELECT 0 AS a INTO r; RETURN r; END \$f\$;" \
       "is not the body this migration replaces" "N1 refuses an unknown calculate_wait_charge"

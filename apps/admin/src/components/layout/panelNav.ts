@@ -23,6 +23,7 @@ import {
   Car,
   CarFront,
   ClipboardList,
+  CloudRain,
   DollarSign,
   FileText,
   Gauge,
@@ -94,6 +95,8 @@ export const PANEL_NAV: PanelNavGroup[] = [
       { href: '/lost-found', labelKey: 'sidebar.lost_found', icon: PackageSearch },
       { href: '/fraud', labelKey: 'sidebar.fraud', icon: ShieldAlert },
       { href: '/validation', labelKey: 'sidebar.validation', icon: ShieldCheck },
+      // TG-168: the operator declares rain here when the automatic surcharge misses it.
+      { href: '/settings/weather', labelKey: 'sidebar.weather', icon: CloudRain },
     ],
   },
   {
@@ -175,7 +178,6 @@ const OTHER_PAGES: Record<string, string> = {
   '/settings/zones': 'settings_hub.section_zones_title',
   '/settings/pricing': 'settings_hub.section_pricing_title',
   '/settings/exchange-rate': 'settings_hub.section_exchange_title',
-  '/settings/weather': 'settings_hub.section_weather_title',
   '/settings/automation': 'settings_hub.section_automation_title',
   '/settings/feature-flags': 'settings_hub.section_feature_flags_title',
   '/settings/experiments': 'settings_hub.section_experiments_title',

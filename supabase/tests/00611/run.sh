@@ -18,11 +18,18 @@ DB=pr611
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # customer, address not verified
 BETO=b0000000-0000-4000-8000-000000000002   # customer, address verified
@@ -35,14 +42,14 @@ as(){ printf "BEGIN; SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE %s; 
 svc(){ printf "BEGIN; SET LOCAL ROLE service_role; %s RESET ROLE;
   SELECT string_agg(full_name || ':' || (email_verified_at IS NOT NULL)::text, ',' ORDER BY full_name) FROM public.users; ROLLBACK;" "$1"; }
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 is_admin carries the live prod body (00592)" \
   "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE proname = 'is_admin'" \
   "22cb75e91980d512498034cd33e1eda2/285"
@@ -101,7 +108,7 @@ assert s.count(old) == 1
 s2 = s.replace(old, ''); assert s2 != s
 open(dst, 'w', encoding='utf-8').write(s2)
 PYEOF
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00611: trg_users_protect_email_verification is missing" && ok "G1 a migration that forgets the trigger aborts" || ko "G1 a migration that forgets the trigger aborts" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1
   rm -rf "$T"

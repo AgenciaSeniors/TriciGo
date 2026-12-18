@@ -3,7 +3,7 @@ import { maskPhone, haversineDistance, logger } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
-const mockFrom = vi.fn(() => createMockQueryChain());
+const mockFrom = vi.fn((_table?: string) => createMockQueryChain());
 const mockRpc = vi.fn();
 const mockGetUser = vi.fn();
 const mockSupabase = {
@@ -28,6 +28,7 @@ vi.mock('../../client', () => ({
 vi.mock('../exchange-rate.service', () => ({
   exchangeRateService: {
     getUsdCupRate: vi.fn().mockResolvedValue(300),
+    getConfirmedUsdCupRate: vi.fn().mockResolvedValue(970),
   },
 }));
 
@@ -72,6 +73,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 // Import after mock is set up
 import { rideService } from '../ride.service';
 import { corporateService } from '../corporate.service';
+import { exchangeRateService } from '../exchange-rate.service';
 import { AppError } from '../../errors';
 import { noteServerDate, resetServerClock, serverClockOffsetMs } from '../../serverClock';
 
@@ -204,7 +206,7 @@ describe('rideService.getLocalFareEstimate', () => {
 
     // Routes each table query: service_type_configs by slug, platform_config by key.
     function routeFrom(opts: { offset?: number | null; deportivaMin?: number | null }) {
-      (mockFrom as unknown as { mockImplementation: (fn: (table: string) => unknown) => void }).mockImplementation((table: string) => {
+      (mockFrom as unknown as { mockImplementation: (fn: (table: string) => unknown) => void }).mockImplementation((table = '') => {
         const chain = createMockQueryChain();
         const filters: Record<string, unknown> = {};
         chain.eq.mockImplementation((col: string, val: unknown) => { filters[col] = val; return chain; });
@@ -4389,5 +4391,146 @@ describe('TG-65 optional notice readers', () => {
     expect(columns).not.toContain('*');
     expect(columns).not.toContain('passenger_name');
     expect(columns).not.toContain('passenger_phone');
+  });
+});
+
+
+describe('TG-167 server-owned booking rate', () => {
+  const params = {
+    service_type: 'moto_standard' as const, payment_method: 'cash' as const,
+    pickup_latitude: 23.1352, pickup_longitude: -82.3599, pickup_address: 'Capitolio',
+    dropoff_latitude: 23.1375, dropoff_longitude: -82.3964, dropoff_address: 'Hotel Nacional',
+    estimated_fare_cup: 2000, base_fare_cup: 1000, per_km_rate_cup: 200, per_minute_rate_cup: 10,
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+  });
+  it.each([970, null])('all insert paths omit FX and snapshot the returned %s', async (rate) => {
+    const writes: Array<{ table: string; row: Record<string, unknown> }> = [];
+    const rpcRows: Record<string, unknown>[] = [];
+    const returned = { id: 'ride-fx', customer_id: 'user-1', service_type: 'moto_standard',
+      status: 'searching', exchange_rate_usd_cup: rate, estimated_fare_cup: 2000 };
+    mockFrom.mockImplementation((table = '') => {
+      const chain = createMockQueryChain();
+      chain.insert.mockImplementation((row: Record<string, unknown>) => { writes.push({ table, row }); return chain; });
+      chain.single.mockResolvedValue({ data: returned, error: null });
+      return chain;
+    });
+    mockRpc.mockImplementation(async (name: string, args: { p_ride: Record<string, unknown> }) => {
+      if (name.startsWith('create_ride_with_')) {
+        rpcRows.push(args.p_ride);
+        return { data: returned, error: null };
+      }
+      return { data: null, error: null };
+    });
+    for (const extra of [{}, { waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Parada' }] },
+      { ride_mode: 'cargo' as const, delivery_details: { package_description: 'Sobre', recipient_name: 'Prueba', recipient_phone: '+5350000100', client_accompanies: false } }]) {
+      const ride = await rideService.createRide({ ...params, ...extra });
+      expect(ride.exchange_rate_usd_cup).toBe(rate);
+    }
+    expect(rpcRows).toHaveLength(2);
+    for (const row of [...rpcRows, ...writes.filter((w) => w.table === 'rides').map((w) => w.row)]) {
+      expect(row).not.toHaveProperty('exchange_rate_usd_cup');
+    }
+    const snapshots = writes.filter((w) => w.table === 'ride_pricing_snapshots');
+    expect(snapshots).toHaveLength(3);
+    snapshots.forEach(({ row }) => expect(row).toMatchObject({ exchange_rate_usd_cup: rate, base_fare: 1000, per_km_rate: 200, per_minute_rate: 10, total: 2000 }));
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+    expect(exchangeRateService.getConfirmedUsdCupRate).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('TG-167 cold booking and compatibility retries', () => {
+  const params = { service_type: 'moto_standard' as const, payment_method: 'cash' as const,
+    pickup_latitude: 23.1352, pickup_longitude: -82.3599, pickup_address: 'Capitolio',
+    dropoff_latitude: 23.1375, dropoff_longitude: -82.3964, dropoff_address: 'Hotel Nacional', estimated_fare_cup: 2000 };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+  });
+  it('a never-resolving legacy read cannot hold a cold-start booking', async () => {
+    vi.useFakeTimers();
+    vi.mocked(exchangeRateService.getUsdCupRate).mockImplementationOnce(() => new Promise(() => {}));
+    mockFrom.mockImplementation(() => createMockQueryChain({ data: { id: 'cold', exchange_rate_usd_cup: null }, error: null }));
+    const pending = Promise.race([rideService.createRide(params), new Promise<null>((resolve) => setTimeout(() => resolve(null), 100))]);
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await pending).toMatchObject({ id: 'cold', exchange_rate_usd_cup: null });
+      expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.mocked(exchangeRateService.getUsdCupRate).mockReset().mockResolvedValue(300);
+    }
+  });
+  it('missing RPC and missing notes retries omit FX in every body', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const chain = createMockQueryChain({ data: { id: 'old', exchange_rate_usd_cup: null }, error: null });
+    chain.insert.mockImplementation((row: Record<string, unknown>) => { bodies.push(row); return chain; });
+    chain.single.mockResolvedValueOnce({ data: null, error: { code: 'PGRST204', message: "Could not find the 'pickup_notes' column of 'rides' in the schema cache" } });
+    mockFrom.mockReturnValue(chain);
+    mockRpc.mockImplementation(async (name: string, args: { p_ride?: Record<string, unknown> }) => {
+      if (args?.p_ride) bodies.push(args.p_ride);
+      return { data: null, error: name === 'create_ride_with_stops' ? { code: 'PGRST202', message: 'Could not find the function' } : null };
+    });
+    await rideService.createRide({ ...params, pickup_notes: 'Test note', waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Test stop' }] });
+    // The RPC, two direct inserts, then the stop. Each ride body must be rate-free.
+    expect(bodies.length).toBeGreaterThanOrEqual(4);
+    bodies.forEach((body) => expect(body).not.toHaveProperty('exchange_rate_usd_cup'));
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+  });
+});
+
+describe('TG-167 optional quote FX', () => {
+  const params = { service_type: 'auto_standard' as const, pickup_lat: 22.9972, pickup_lng: -82.4070,
+    dropoff_lat: 23.0017, dropoff_lng: -82.4070, waypoints: [{ lat: 23, lng: -82.41 }] };
+  let service: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    ({ rideService: service } = await import('../ride.service'));
+    const config = { ...TRICICLO_CONFIG, slug: 'auto_standard' };
+    mockFrom.mockImplementation((table = '') => createMockQueryChain({
+      data: table === 'service_type_configs' ? config : table === 'pricing_rules' ? []
+        : table === 'trip_insurance_configs' ? INSURANCE_CONFIG : null, error: null,
+    }));
+    mockRpc.mockImplementation(async (name: string) => ({ data: name === 'get_zone_fare_minimums'
+      ? [{ service_type: 'auto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto' }] : null, error: null }));
+    const route = { distance_m: 1000, duration_s: 120, geometry: [] };
+    mockFetchRoute.mockResolvedValue(route);
+    mockFetchMultiStopRoute.mockResolvedValue({ ...route, distance_m: 1500, duration_s: 180 });
+    vi.mocked(exchangeRateService.getConfirmedUsdCupRate).mockReset().mockResolvedValue(970);
+  });
+  afterEach(() => vi.useRealTimers());
+  it.each(['null', 'rejected', 'timeout'] as const)('keeps every CUP/TRC field, stops and zone with %s FX', async (failure) => {
+    const withRate = await service.getLocalFareEstimate(params);
+    vi.advanceTimersByTime(20_001);
+    let resolveLate!: (rate: number) => void;
+    const read = vi.mocked(exchangeRateService.getConfirmedUsdCupRate);
+    if (failure === 'null') read.mockResolvedValueOnce(null);
+    if (failure === 'rejected') read.mockRejectedValueOnce(new Error('offline'));
+    if (failure === 'timeout') read.mockReturnValueOnce(new Promise((resolve) => { resolveLate = resolve; }));
+    const first = service.getLocalFareEstimate(params);
+    const parallel = service.getLocalFareEstimate(params);
+    await vi.advanceTimersByTimeAsync(1000);
+    const [withoutRate, same] = await Promise.all([first, parallel]);
+    expect(withoutRate.exchange_rate_usd_cup).toBeNull();
+    expect(same).toEqual(withoutRate);
+    const { exchange_rate_usd_cup: _rate, ...amounts } = withRate;
+    expect(withoutRate).toEqual({ ...amounts, exchange_rate_usd_cup: null,
+      ...(amounts.delivery_estimate && { delivery_estimate: { ...amounts.delivery_estimate, exchange_rate_usd_cup: null } }) });
+    expect(withoutRate.insurance_available).toBe(true);
+    expect(withoutRate.insurance_premium_cup).toBeGreaterThan(0);
+    expect(withoutRate.insurance_premium_trc).toBe(withoutRate.insurance_premium_cup);
+    expect(withoutRate.stops_surcharge_cup).toBeGreaterThan(0);
+    expect(withoutRate.pricing_zone_name).toBe('Aeropuerto');
+    expect(read).toHaveBeenCalledTimes(2);
+    if (failure === 'timeout') { resolveLate(520); await vi.advanceTimersByTimeAsync(1); }
+    expect(withoutRate.exchange_rate_usd_cup).toBeNull();
+    // An unavailable answer is not retained in the 20 second dedupe cache.
+    expect((await service.getLocalFareEstimate(params)).exchange_rate_usd_cup).toBe(970);
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });

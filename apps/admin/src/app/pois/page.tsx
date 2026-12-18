@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MapPin, Plus, X, Lock, Unlock, EyeOff, Eye } from 'lucide-react';
 import { poiService, TRICIGO_CATEGORIES } from '@tricigo/api';
@@ -12,6 +13,8 @@ import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
 import { POI_CATEGORY_LABEL, POI_SOURCE_LABEL, geoInputValue, labelFor, municipalityLabel } from '@/lib/labels';
+import { usePanelRole } from '@/lib/panelRole';
+import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import { usePanelCan } from '@/lib/usePanelCan';
 
 const PAGE_SIZE = 50;
@@ -34,6 +37,7 @@ const emptyForm: PoiInput & { _editingId: number | null } = {
 
 export default function PoisAdminPage() {
   const { t } = useTranslation('admin');
+  const { role } = usePanelRole();
   const { showToast } = useToast();
   const { can } = usePanelCan();
   const canAct = can('pois.act');
@@ -314,6 +318,7 @@ export default function PoisAdminPage() {
             {total.toLocaleString()} resultados. Los lugares que edita el equipo no cambian con la actualización automática.
           </p>
         </div>
+        {role && canOpenPanelPath(role, '/pois/submissions') && <Link href="/pois/submissions" className="text-sm text-primary-700 hover:underline">{t('records.submissions')}</Link>}
         {canAct && (
           <button
             onClick={openCreate}

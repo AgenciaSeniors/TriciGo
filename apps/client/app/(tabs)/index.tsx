@@ -1,5 +1,5 @@
 import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
-import { allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
@@ -1969,7 +1969,7 @@ function WebHomeScreen() {
                   <div style={{ display: 'flex', gap: 12, fontSize: 12, color: c.textMuted, flexWrap: 'wrap' }}>
                     <span>{((selectedEstimate.estimated_distance_m || 0) / 1000).toFixed(1)} km</span>
                     <span>{Math.round((selectedEstimate.estimated_duration_s || 0) / 60)} min</span>
-                    <span style={{ color: c.textFaint }}>~${((selectedEstimate.estimated_fare_cup || 0) / (selectedEstimate.exchange_rate_usd_cup || 300)).toFixed(2)} USD</span>
+                    {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) && <span style={{ color: c.textFaint }}>~${((selectedEstimate.estimated_fare_cup || 0) / selectedEstimate.exchange_rate_usd_cup).toFixed(2)} USD</span>}
                   </div>
                   {/* Say WHY the price dropped. A promo the passenger typed
                       explains itself; a partner discount appears on its own,
@@ -5112,7 +5112,7 @@ function SelectingView({ openPicker, homePromoCode }: {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
                   <Text variant="caption" color="tertiary">{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</Text>
                   <Text variant="caption" color="tertiary">{Math.ceil(selectedEstimate.estimated_duration_s / 60)} min</Text>
-                  {selectedEstimate.exchange_rate_usd_cup ? (
+                  {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? (
                     <Text variant="caption" color="tertiary">~${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)} USD</Text>
                   ) : null}
                 </View>
@@ -5597,7 +5597,7 @@ function ReviewingView() {
             <Text variant="h2" color="accent" className="font-bold">
               {formatFare(fareEstimate.estimated_fare_cup, fareEstimate.estimated_fare_trc)}
             </Text>
-            {fareEstimate?.exchange_rate_usd_cup > 0 && (
+            {isUsableUsdCupRate(fareEstimate?.exchange_rate_usd_cup) && (
               <Text variant="caption" color="tertiary">
                 ~${(fareEstimate?.estimated_fare_cup / fareEstimate?.exchange_rate_usd_cup).toFixed(2)} USD
               </Text>
@@ -5616,7 +5616,7 @@ function ReviewingView() {
               {formatFare(fareEstimate?.per_km_rate_cup)}/km
             </Text>
           )}
-          {fareEstimate?.exchange_rate_usd_cup > 0 && (
+          {isUsableUsdCupRate(fareEstimate?.exchange_rate_usd_cup) && (
             <Text variant="caption" color="tertiary">
               1 USD = {formatCUP(fareEstimate?.exchange_rate_usd_cup)} CUP
             </Text>

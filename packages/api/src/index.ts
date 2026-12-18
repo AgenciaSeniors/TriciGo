@@ -34,7 +34,7 @@ export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-up
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
-export { notificationService, PushBatchError, rideReceiptErrorReason } from './services/notification.service';
+export { notificationService, PushBatchError, rideReceiptErrorReason, type PanelInboxNotification, type PanelInboxStats } from './services/notification.service';
 export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
 export { deviceService } from './services/device.service';
 export type {
@@ -60,7 +60,7 @@ export type {
   AcquisitionAudience,
   NewAcquisitionCode,
 } from './services/acquisition-code.service';
-export { launchPulseService, driverOutreachService } from './services/launch-pulse.service';
+export { launchPulseService, driverOutreachService, selectPushReach, type PushReachFraction, type PushReachSnapshot } from './services/launch-pulse.service';
 export type {
   LaunchPulse,
   LaunchPulseWeek,
@@ -222,3 +222,10 @@ export {
   type AdminPartnerPlace,
   type AdminPartnerPlaceInput,
 } from './services/partner-place.service';
+
+export type { PanelPageOptions, PanelPageResult } from './pagination';
+export { parsePostgisPoint } from './services/_postgis-point';
+export type { PostgisPoint } from './services/_postgis-point';
+export type { PoiSubmission } from './services/poi.service';
+
+export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';

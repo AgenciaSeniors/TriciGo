@@ -61,7 +61,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
@@ -81,7 +81,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
           height={96}
           style={{ width: 96, height: 96, objectFit: 'contain' }}
         />
-        <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, color: 'var(--text-primary)', margin: 0 }}>
+        <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, color: 'var(--text-primary)', margin: 0 }}>
           {content.h1}
         </h1>
       </div>
@@ -140,7 +140,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
           <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
             Otros servicios de TriciGo
           </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))', gap: '0.75rem' }}>
             {others.map((o) => (
               <Link
                 key={o.slug}
@@ -159,7 +159,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
                   fontSize: '0.92rem',
                 }}
               >
-                <Image src={o.img} alt={o.label} width={32} height={32} style={{ width: 32, height: 32, objectFit: 'contain' }} />
+                <Image src={o.img} alt="" width={32} height={32} style={{ width: 32, height: 32, objectFit: 'contain' }} />
                 {o.label}
               </Link>
             ))}
@@ -181,7 +181,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
       </p>
 
       {/* CTA */}
-      <div style={{ marginTop: '2.75rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
+      <div style={{ marginTop: '2.75rem', padding: '2rem min(5vw, 2rem)', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
           Pide tu {def.label.toLowerCase()} con TriciGo
         </h2>

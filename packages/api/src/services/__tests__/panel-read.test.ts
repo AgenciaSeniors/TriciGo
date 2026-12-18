@@ -10,7 +10,7 @@ const PGRST116 = { code: 'PGRST116', message: 'JSON object requested, multiple (
  * maybeSingle() gives null for no rows, single() an error; both give an error for 2+ rows.
  */
 const calls: Array<{ table: string; ops: Array<[string, unknown[]]> }> = [];
-const results: Array<{ data: unknown; error: unknown }> = [];
+const results: Array<{ data: unknown; error: unknown; count?: number | null }> = [];
 function chain(table: string) {
   const entry = { table, ops: [] as Array<[string, unknown[]]> };
   calls.push(entry);
@@ -70,7 +70,7 @@ describe('panelReadService.getRides', () => {
   it('searches addresses when the text is not a ride code, escaping LIKE characters', async () => {
     results.push({ data: [], error: null });
     await panelReadService.getRides({ search: 'Calle 23_%' });
-    expect(calls[0]!.ops).toContainEqual(['or', ['pickup_address.ilike.%Calle 23\\_\\%%,dropoff_address.ilike.%Calle 23\\_\\%%']]);
+    expect(calls[0]!.ops).toContainEqual(['or', [String.raw`pickup_address.ilike."%Calle 23\\_\\%%",dropoff_address.ilike."%Calle 23\\_\\%%"`]]);
   });
 
   it('finds a ride code by its id range alone, with no address filter', async () => {
@@ -219,7 +219,7 @@ describe('panelReadService details', () => {
     expect(calls.map((c) => c.table)).toEqual(['panel_rides', 'ride_transitions', 'ride_pricing_snapshots']);
   });
 
-  it('throws when the ride or its timeline cannot be read', async () => {
+  it('throws only when the main ride cannot be read', async () => {
     results.push({ data: null, error: new Error('ride read failed') });
     await expect(panelReadService.getRideDetail('r1')).rejects.toThrow('ride read failed');
     results.length = 0;
@@ -227,7 +227,7 @@ describe('panelReadService details', () => {
       { data: { id: 'r1', customer_id: 'c1', driver_id: null }, error: null },
       { data: null, error: new Error('timeline read failed') },
     );
-    await expect(panelReadService.getRideDetail('r1')).rejects.toThrow('timeline read failed');
+    expect(await panelReadService.getRideDetail('r1')).toMatchObject({ transitionsUnavailable: true, ride: { id: 'r1' } });
   });
 
   it('marks the price unavailable when its read fails, instead of looking like no snapshot', async () => {
@@ -299,16 +299,16 @@ describe('panelReadService details', () => {
     expect(calls.map((c) => c.table)).toEqual(['panel_driver_profiles']);
   });
 
-  it('throws when the documents or the score events cannot be read', async () => {
+  it('keeps the profile when documents or score events cannot be read', async () => {
     results.push({ data: { id: 'd1', user_id: 'u-d1' }, error: null }, { data: null, error: new Error('documents read failed') });
-    await expect(panelReadService.getDriverDetail('d1')).rejects.toThrow('documents read failed');
+    expect(await panelReadService.getDriverDetail('d1')).toMatchObject({ documentsUnavailable: true, profile: { id: 'd1' } });
     results.length = 0;
     results.push(
       { data: { id: 'd1', user_id: 'u-d1' }, error: null },
       { data: [], error: null },
       { data: null, error: new Error('score events read failed') },
     );
-    await expect(panelReadService.getDriverDetail('d1')).rejects.toThrow('score events read failed');
+    expect(await panelReadService.getDriverDetail('d1')).toMatchObject({ scoreEventsUnavailable: true, profile: { id: 'd1' } });
   });
 
   it('marks churn risk unavailable when its read fails, instead of looking like no risk row', async () => {
@@ -323,19 +323,10 @@ describe('panelReadService details', () => {
     expect(detail?.churnUnavailable).toBe(true);
   });
 
-  it('counts a user’s rides and total spent from panel_rides', async () => {
-    results.push(
-      { data: { id: 'u1', full_name: 'Carla' }, error: null },
-      { data: [
-          { status: 'completed', final_fare_cup: 1500 },
-          { status: 'completed', final_fare_cup: null },
-          { status: 'canceled', final_fare_cup: null },
-          { status: 'searching', final_fare_cup: null },
-        ], error: null },
-    );
-    const detail = await panelReadService.getUserDetail('u1');
-    expect(calls.map((c) => c.table)).toEqual(['users', 'panel_rides']);
-    expect(detail).toMatchObject({ ridesAsCustomer: 4, completedAsCustomer: 2, canceledAsCustomer: 1, totalSpentCup: 1500 });
+  it('reads exact counts without claiming a lifetime monetary total', async () => {
+    results.push({ data: { id: 'u1' }, error: null }, { data: null, error: null, count: 4 },
+      { data: null, error: null, count: 2 }, { data: null, error: null, count: 1 });
+    expect(await panelReadService.getUserDetail('u1')).toMatchObject({ ridesAsCustomer: 4, completedAsCustomer: 2, canceledAsCustomer: 1, totalSpentCup: null });
   });
 
   it('answers null for a user that does not exist or an id that is not a uuid', async () => {
@@ -344,12 +335,12 @@ describe('panelReadService details', () => {
     expect(await panelReadService.getUserDetail('abc')).toBeNull();
   });
 
-  it('throws when the user or their rides cannot be read, instead of showing 0 rides', async () => {
+  it('throws only for the main user and marks failed counts unavailable', async () => {
     results.push({ data: null, error: new Error('user read failed') });
     await expect(panelReadService.getUserDetail('u1')).rejects.toThrow('user read failed');
     results.length = 0;
     results.push({ data: { id: 'u1', full_name: 'Carla' }, error: null }, { data: null, error: new Error('rides read failed') });
-    await expect(panelReadService.getUserDetail('u1')).rejects.toThrow('rides read failed');
+    expect(await panelReadService.getUserDetail('u1')).toMatchObject({ ridesAsCustomer: null, user: { id: 'u1' } });
   });
 
   it('reads disputes and incidents from their views', async () => {
