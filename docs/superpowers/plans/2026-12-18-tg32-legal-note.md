@@ -8,11 +8,16 @@ contract acceptance. Keep the driver contract and its separate translation
 out of this guide.
 
 Both apps read the terms and privacy slugs with `cmsService.getContent`.
-The reader prefers English for English locales and Spanish otherwise.
-The rider reader can display the other language if necessary, refreshes on
-focus and ignores late requests. Driver terms and privacy have separate
-readers. Their retry logic differs. Do not promise a Portuguese legal text.
-When the embedded page fails, use Retry if shown or follow the public URL.
+The rider reader and the driver's shared `DriverLegalDocument` prefer
+English for English locales and Spanish otherwise. A blank translation
+falls back to the other language. Both readers refresh on focus and
+ignore older completions. Neither guarantees a Portuguese legal text.
+
+For the driver app at db1d03bc, a failed read or two blank bodies open
+the public page. On native devices, `onError` and `onHttpError` only
+apply to the current attempt. Retry starts another CMS read and can
+remount the WebView. Expo web uses an iframe. Check the terms and
+privacy routes with the driverLegalReads screen tests before release.
 
 Web terms and privacy start with server-rendered CMS data and revalidate
 after 600 seconds. Refunds, AML and cookies have their own pages. The cookies
