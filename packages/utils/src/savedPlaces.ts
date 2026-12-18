@@ -65,3 +65,44 @@ export function savedPlaceLabel(
   }
   return label;
 }
+
+/**
+ * The fixed slot that row `index` holds today in `saved`, by the same rule as
+ * `resolveFixedPlaces` (explicit kind, else the label; the first match keeps
+ * the slot). `null` for a row in "Otros" or an index out of range.
+ */
+export function heldFixedSlot<T extends { label: string; kind?: string | null }>(
+  saved: ReadonlyArray<T>,
+  index: number,
+): FixedPlaceKind | null {
+  let homeTaken = false;
+  let workTaken = false;
+  for (let i = 0; i < saved.length; i++) {
+    const kind = kindOf(saved[i]!);
+    let held: FixedPlaceKind | null = null;
+    if (kind === 'home' && !homeTaken) { homeTaken = true; held = 'home'; }
+    else if (kind === 'work' && !workTaken) { workTaken = true; held = 'work'; }
+    if (i === index) return held;
+  }
+  return null;
+}
+
+/**
+ * The `kind` to save after the rider edits a saved place (TG-175).
+ * - A chip the rider tapped (`chosen`) wins: picking "Otro" on a legacy
+ *   "Casa" is an intentional Otros.
+ * - Otherwise an explicit kind stays as it was, `'other'` included.
+ * - A legacy row (no kind) that holds a slot gets that slot written down, so
+ *   it keeps the shortcut whatever the label says after the edit.
+ * - A legacy row that holds no slot (a duplicate "Casa") stays without a
+ *   kind: it does not take the slot over, and keeps today's label fallback.
+ */
+export function kindAfterEdit(
+  original: { kind?: string | null },
+  held: FixedPlaceKind | null,
+  chosen: 'home' | 'work' | 'other' | null,
+): 'home' | 'work' | 'other' | undefined {
+  if (chosen) return chosen;
+  if (original.kind === 'home' || original.kind === 'work' || original.kind === 'other') return original.kind;
+  return held ?? undefined;
+}
