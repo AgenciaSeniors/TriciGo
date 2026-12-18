@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { headingId } from '@/lib/textBlocks';
 
 // One layout for the long legal pages (TG-128: F84, V11): the title, the date,
@@ -6,6 +6,14 @@ import { headingId } from '@/lib/textBlocks';
 // stands apart from the body text. /terms and /privacy fill it from the CMS
 // text (lib/textBlocks.ts); /refunds, /delivery-policy, /aml and /cookies from
 // their own JSX. No hooks, so it renders on the server.
+
+// Keep room for enlarged text and let even an unbroken reference wrap in either CMS format.
+export const legalPageStyle: CSSProperties = {
+  maxWidth: 800,
+  margin: '0 auto',
+  padding: '3rem min(5vw, 1.5rem)',
+  overflowWrap: 'anywhere',
+};
 
 export interface LegalPageSection {
   title: string;
@@ -39,7 +47,7 @@ export function LegalPage({
   const withIds = sections.map((s) => ({ ...s, id: s.id ?? headingId(s.title, used) }));
 
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={legalPageStyle}>
       <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-primary)', lineHeight: 1.2 }}>
         {title}
       </h1>
@@ -61,7 +69,7 @@ export function LegalPage({
           aria-label={tocLabel}
           style={{
             margin: '2rem 0 2.5rem',
-            padding: '1.25rem 1.5rem',
+            padding: '1.25rem min(5vw, 1.5rem)',
             border: '1px solid var(--border-light)',
             borderRadius: '1rem',
             background: 'var(--bg-card)',
