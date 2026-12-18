@@ -42,3 +42,14 @@ matrix uses server markup and local CSS, not a deployed Next build.
 | --- | --- | --- |
 | Light | [Before](../../qa/tg129/airport/284-light-before.png) | [After](../../qa/tg129/airport/284-light-after.png) |
 | Dark | [Before](../../qa/tg129/airport/284-dark-before.png) | [After](../../qa/tg129/airport/284-dark-after.png) |
+
+## TG-287 · Public airport copy
+
+Check the hub and all four pages for the same estimate, wait and
+availability disclosures as the released service pages. Remove claims
+of a guaranteed pickup or immutable total. Prefer an explicit statement
+that a driver must accept. Describe full additional minutes and the cap
+without inventing live thresholds. Keep the airport data and public
+Spanish copy convention. Do not change price calculation, metadata
+routing, any API or deployment. Check every page before the booking
+link, every route FAQ and the existing page copy and SEO tests.
