@@ -40,6 +40,7 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
 import type { VehicleType } from '@tricigo/types';
 import { workVehicle } from '@/utils/offerVehicle';
+import { firstHomeNotice } from '@/utils/homeNotice';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -341,11 +342,11 @@ function SheetContent({
     }
   }, [isOnline, isOnBreak, statusDotPulse]);
 
-  // ── Banners ──────────────────────────────────────────────────
-  const banners = (
-    <>
-      {/* First: while offline this is the reason "Conectarme", right above, is off. */}
-      {isIneligible && (
+  // ── Notices: one at a time (TG-110). Each is built here as before, and the sheet shows only
+  // the first of HOME_NOTICE_ORDER that is on (utils/homeNotice).
+  const notice = firstHomeNotice<React.ReactNode>({
+      /* First: while offline this is the reason "Conectarme", right above, is off. */
+    ineligible: isIneligible && (
         <Banner
           variant="danger"
           icon="warning-outline"
@@ -362,11 +363,11 @@ function SheetContent({
           onActionPress={() => router.push('/(tabs)/wallet')}
           palette={palette}
         />
-      )}
-      {/* Next on purpose: with notifications off, no ride offer can reach
+      ),
+      /* Next on purpose: with notifications off, no ride offer can reach
           this driver at all, so every other banner is secondary. Shown while
-          offline too — it is the thing to fix BEFORE starting a shift. */}
-      {notificationsBlocked && (
+          offline too — it is the thing to fix BEFORE starting a shift. */
+    notifications: notificationsBlocked && (
         <Banner
           variant="danger"
           icon="notifications-off-outline"
@@ -382,10 +383,10 @@ function SheetContent({
           onActionPress={onOpenNotificationSettings}
           palette={palette}
         />
-      )}
-      {/* TG-77: "En línea" without a position on the server is a driver
-          dispatch cannot see. Never leave that silent. */}
-      {isOnline && !!locationMissing && (
+      ),
+      /* TG-77: "En línea" without a position on the server is a driver
+          dispatch cannot see. Never leave that silent. */
+    location: isOnline && !!locationMissing && (
         <Banner
           variant="danger"
           icon="location-outline"
@@ -405,11 +406,11 @@ function SheetContent({
           onActionPress={onRetryLocation}
           palette={palette}
         />
-      )}
-      {/* The system took the driver offline because his location stopped arriving
+      ),
+      /* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
-          "Conectarme" button at the top is the way back, so no action here. */}
-      {!isOnline && !!systemDropTime && (
+          "Conectarme" button at the top is the way back, so no action here. */
+    systemDrop: !isOnline && !!systemDropTime && (
         <Banner
           variant="warning"
           icon="cloud-offline-outline"
@@ -424,10 +425,10 @@ function SheetContent({
           dismissLabel={t('home.system_drop_dismiss', { defaultValue: 'Ocultar' })}
           palette={palette}
         />
-      )}
-      {/* 00726 (TG-64): a counted cancellation stops offers for a while. Online or not, the
-          driver needs to know why nothing arrives. */}
-      {!!offerPauseTime && (
+      ),
+      /* 00726 (TG-64): a counted cancellation stops offers for a while. Online or not, the
+          driver needs to know why nothing arrives. */
+    offerPause: !!offerPauseTime && (
         <Banner
           variant="warning"
           icon="pause-circle-outline"
@@ -440,8 +441,8 @@ function SheetContent({
           })}
           palette={palette}
         />
-      )}
-      {(needsSelfieCheck || isSelfieProcessing) && (
+      ),
+    selfie: (needsSelfieCheck || isSelfieProcessing) && (
         <Banner
           variant="warning"
           icon="camera-outline"
@@ -455,8 +456,8 @@ function SheetContent({
           actionDisabled={selfieLoading || isSelfieProcessing}
           palette={palette}
         />
-      )}
-      {navCountdown !== null && nearestHotZone && (
+      ),
+    autoNav: navCountdown !== null && nearestHotZone && (
         <Banner
           variant="info"
           icon="navigate"
@@ -471,8 +472,8 @@ function SheetContent({
           onActionPress={onCancelAutoNav}
           palette={palette}
         />
-      )}
-      {fatigueLevel !== 'none' && isOnline && !isOnBreak && (
+      ),
+    fatigue: fatigueLevel !== 'none' && isOnline && !isOnBreak && (
         <Banner
           variant={fatigueLevel === 'firm' ? 'danger' : 'warning'}
           icon={fatigueLevel === 'firm' ? 'warning' : 'time-outline'}
@@ -500,11 +501,11 @@ function SheetContent({
           onActionPress={onToggleBreak}
           palette={palette}
         />
-      )}
-      {/* Account housekeeping: without a confirmed address no receipt, status
+      ),
+      /* Account housekeeping: without a confirmed address no receipt, status
           mail or contract reaches the driver (00635). Not while working — only
-          offline or on a break — and dismissible for 7 days by the parent. */}
-      {!!emailNotice && (!isOnline || isOnBreak) && (
+          offline or on a break — and dismissible for 7 days by the parent. */
+    email: !!emailNotice && (!isOnline || isOnBreak) && (
         <Banner
           variant="info"
           icon="mail-unread-outline"
@@ -528,10 +529,10 @@ function SheetContent({
           dismissLabel={t('email_notice.later', { ns: 'common', defaultValue: 'Ahora no' })}
           palette={palette}
         />
-      )}
-      {/* Community, not operational — last on purpose, and dismissible. Only
-          rendered when the admin has configured an invite link. */}
-      {!!whatsappGroupUrl && (
+      ),
+      /* Community, not operational — last on purpose, and dismissible. Only
+          rendered when the admin has configured an invite link. */
+    whatsapp: !!whatsappGroupUrl && (
         <Banner
           variant="info"
           icon="logo-whatsapp"
@@ -547,9 +548,9 @@ function SheetContent({
           dismissLabel={t('home.whatsapp_group_dismiss', { defaultValue: 'Ocultar' })}
           palette={palette}
         />
-      )}
-    </>
-  );
+      ),
+  });
+  const banners = notice ? <React.Fragment key={notice.key}>{notice.node}</React.Fragment> : null;
 
   // ── State 1: OFFLINE ──────────────────────────────────────────
   if (!isOnline) {
@@ -1056,7 +1057,9 @@ function Banner({
     >
       <Ionicons name={icon} size={16} color={accent} style={{ marginTop: 1 }} />
       <View style={{ flex: 1 }}>
-        <RNText style={{ fontSize: 13, fontWeight: '600', color: accent }}>
+        {/* The title and the action read in the sheet's ink: in their state color they were 1.9:1
+            (amber), 3.2:1 (red) and 3.2:1 (blue) (TG-110). The icon and the border keep the color. */}
+        <RNText style={{ fontSize: 13, fontWeight: '600', color: palette.ink.primary }}>
           {message}
         </RNText>
         {subtitle && (
@@ -1075,7 +1078,7 @@ function Banner({
             <RNText
               style={{
                 fontSize: 12,
-                color: accent,
+                color: palette.ink.primary,
                 fontWeight: '700',
                 textDecorationLine: 'underline',
                 marginTop: 4,

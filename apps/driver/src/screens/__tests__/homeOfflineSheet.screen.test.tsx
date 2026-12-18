@@ -15,6 +15,7 @@ import { Animated, AppState } from 'react-native';
 import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import * as Notifications from 'expo-notifications';
 
 vi.mock('@react-native-community/netinfo', () => ({
   default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
@@ -66,9 +67,9 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
   };
   const Sheet = (p: HomeBottomSheetProps) => <HomeBottomSheet {...p} />;
 
-  it('every notice at once comes after the button', async () => {
+  it('the notice comes after the button (one at a time since TG-110)', async () => {
     await renderScreen(Sheet, { ...props, isIneligible: true });
-    expect(notices()).toHaveLength(8);
+    expect(notices()).toHaveLength(1);
     for (const notice of notices()) {
       expect(comesBefore(goOnline(), notice), notice.textContent ?? '').toBe(true);
     }
@@ -89,6 +90,10 @@ describe('home off shift: "Te desconectamos a las…" leaves when its time is up
 
   beforeEach(async () => {
     vi.useFakeTimers({ now: NOW });
+    // Notifications allowed: "No vas a recibir avisos de viaje" would be the one notice shown.
+    vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue(
+      { status: 'granted', granted: true, canAskAgain: true } as never,
+    );
     const backend = installFakeSupabase();
     backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
     backend.onPath('/rest/v1/rpc/', () => json(null));
