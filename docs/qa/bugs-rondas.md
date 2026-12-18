@@ -1108,7 +1108,10 @@ compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
 In the passenger app, searching without diacritics drops matching
 answers in Spanish and Portuguese. Both accented controls and English
 passed. See the [reproduction and pending plan](../superpowers/plans/2026-12-18-tg18-help-search.md).
-The screen uses synthetic data. Correction and device checks are pending.
+**Status: fixed** (2026-12-18). The FAQ filter folds accents and case on the
+query, question and answer separately with `stripAccents`, as the web does
+([plan](../superpowers/plans/2026-12-18-tg266-rider-faq-controls.md)). The six
+accent variants now run in every test run. Phone keyboard checks are pending.
 
 ## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
 
