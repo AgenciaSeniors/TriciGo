@@ -133,6 +133,15 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Expected** Retrying after a confirmed registration must not create a second account.
 - **Retest** Follow the [failure sequence and controls](../superpowers/plans/2026-12-18-tg234-company-registration-retry.md). Compare the number of committed accounts after the correction.
 
+## Before round A · Offline web navigation · TG-14 item 1 (2026-12-18)
+
+- **Gravedad:** media. **Jira:** [TG-293](https://edua56621636.atlassian.net/browse/TG-293).
+- **Environment** Web 0.0.1 at `5e2bf3d3`, 22:05 UTC, Chromium on Linux. Local layout and header with simulated services.
+- **Steps** Open Home signed out at 360 or 1366 px, go offline and click a quarter of the way down the theme button. Reconnect, scroll down 450 px and repeat.
+- **Observed** The status covers the top 32 px of the navigation and receives the click. Clicking lower on the button still works.
+- **Expected** The full button remains usable. The status stays visible and leaves no gap after reconnection.
+- **Retest** The [browser checks and screenshots](../superpowers/plans/2026-12-18-tg14-offline-nav.md) cover both positions and the last link in a short mobile menu. Integrated site and physical device checks remain pending.
+
 ## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-177](https://edua56621636.atlassian.net/browse/TG-177).
