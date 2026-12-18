@@ -816,12 +816,16 @@ function WebHomeScreen() {
   const [scheduleDate, setScheduleDate] = useState('');
   // The field is Cuba's clock, not the browser's (TG-90).
   const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
-  const scheduledIsoRef = useRef(scheduledIso);
-  scheduledIsoRef.current = scheduledIso;
+  // TG-90 B3: a price or a request belongs to the switch and the field as the rider left them. A ride
+  // for now and "Programar viaje" with the field emptied both have no ISO, so the ISO alone let a
+  // quote for now book while the screen said "Programar".
+  const scheduleKey = isScheduled ? `later:${scheduleDate}` : 'now';
+  const scheduleKeyRef = useRef(scheduleKey);
+  scheduleKeyRef.current = scheduleKey;
   // Another hour, another price: a discount computed on the previous one goes.
   useEffect(() => {
     dropPromo();
-  }, [scheduledIso, dropPromo]);
+  }, [scheduleKey, dropPromo]);
   const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
 
   // Delivery details
@@ -1019,11 +1023,11 @@ function WebHomeScreen() {
       });
       // Another hour was chosen meanwhile, or another booking took the form: these are
       // the prices of the old one. An empty set asks again (the effect on allEstimates below).
-      if (estimateGeneration.current === generation) setAllEstimates(scheduledIsoRef.current === scheduledIso ? estimates : {});
+      if (estimateGeneration.current === generation) setAllEstimates(scheduleKeyRef.current === scheduleKey ? estimates : {});
     } catch { /* silent */ } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading, scheduledIso, fallbackStopPoints]);
+  }, [pickup, dropoff, estimateLoading, scheduledIso, scheduleKey, fallbackStopPoints]);
 
   useEffect(() => {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
@@ -1165,7 +1169,7 @@ function WebHomeScreen() {
         });
         // TG-90: the hour (or "Programar viaje") changed while this price was asked: it is not the
         // price of what is on screen, and the booking waits for a new confirm.
-        if (scheduledIsoRef.current !== scheduledIso) return;
+        if (scheduleKeyRef.current !== scheduleKey) return;
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
@@ -1181,7 +1185,7 @@ function WebHomeScreen() {
           return;
         }
       } catch { /* proceed with original */ }
-      if (scheduledIsoRef.current !== scheduledIso) return;
+      if (scheduleKeyRef.current !== scheduleKey) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),

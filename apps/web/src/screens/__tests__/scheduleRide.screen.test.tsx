@@ -174,6 +174,70 @@ describe('web /book, a ride for later', () => {
   });
 });
 
+// TG-90 B3: an hour for now and "for later" with the field emptied both have no hour, so the hour
+// alone could not tell them apart. The request belongs to the switch and the field as they were.
+describe('web /book, the switch changed while the final price is asked', () => {
+  beforeEach(async () => {
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+      pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
+      dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
+    }));
+    await renderScreen(BookPage);
+  });
+  const checkbox = () => waitFor(() => {
+    const label = [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Programar viaje'));
+    expect(label).toBeTruthy();
+    return label!.querySelector('input')!;
+  }, WAIT_MS);
+  /** Holds the next price request; returns its release. */
+  const holdNextPrice = () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const state = { hold: true };
+    backend.onPath('/rest/v1/pricing_rules', async (req) => {
+      if (state.hold) { state.hold = false; await held; }
+      return restRowsResponse(req, [DAWN]);
+    });
+    return { release: () => release(), asked: () => !state.hold };
+  };
+
+  it('a ride for now, then "Programar viaje" on and the hour emptied: nothing is booked', async () => {
+    await checkbox();
+    const now = await waitFor(() => {
+      const b = getButton('Solicitar viaje ahora');
+      expect(isDisabled(b)).toBe(false);
+      return b;
+    }, WAIT_MS);
+    const price = holdNextPrice();
+    await press(now);
+    await waitFor(() => expect(price.asked()).toBe(true), WAIT_MS);
+    await press(await checkbox());
+    await typeInto(field()!, '');
+    await act(async () => { price.release(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(posted()).toHaveLength(0);
+    expect(navigation.router.push).not.toHaveBeenCalled();
+  });
+
+  it('a ride for later, then the switch off: the hour is never booked as a ride for now', async () => {
+    await press(await checkbox());
+    await typeInto(field()!, `${DAY}T03:30`);
+    await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
+    const later = await waitFor(() => {
+      const b = getButton(/^Programar viaje$/);
+      expect(isDisabled(b)).toBe(false);
+      return b;
+    }, WAIT_MS);
+    const price = holdNextPrice();
+    await press(later);
+    await waitFor(() => expect(price.asked()).toBe(true), WAIT_MS);
+    await press(await checkbox());
+    await act(async () => { price.release(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(posted()).toHaveLength(0);
+  });
+});
+
 describe('web /rides/[id], a ride waiting for its hour', () => {
   let ride: Record<string, unknown>;
   let readFails: boolean;

@@ -115,3 +115,55 @@ it('the hour changed while the final price is asked: the old hour is never booke
   expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T10:30`);
   expect(body.estimated_fare_cup).toBe(1250);
 }, 60000);
+
+// TG-90 B3: a ride for now and "Programar viaje" with the field emptied both have no hour, so the
+// hour alone could not tell them apart. The request belongs to the switch and the field as they were.
+async function routeAndCheckbox() {
+  await renderScreen(HomeScreen);
+  await press(await waitFor(() => getButton('elegir Origen')));
+  await press(getButton('elegir Destino'));
+  return waitFor(() => {
+    const label = Array.from(document.querySelectorAll('label')).find((l) => l.textContent?.includes('Programar viaje'));
+    expect(label).toBeTruthy();
+    return label!.querySelector('input')!;
+  }, 15000);
+}
+/** Holds the next price request; says when it was asked and releases it. */
+function holdNextPrice() {
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const state = { hold: true };
+  backend.onPath('/rest/v1/pricing_rules', async (req) => {
+    if (state.hold) { state.hold = false; await held; }
+    return restRowsResponse(req, [DAWN]);
+  });
+  return { release: () => release(), asked: () => !state.hold };
+}
+
+it('a ride for now, then "Programar viaje" on and the hour emptied: nothing is booked', async () => {
+  const checkbox = await routeAndCheckbox();
+  const request = await waitFor(() => getButton(/^Solicitar Triciclo · 1,250 CUP/), 15000);
+  const price = holdNextPrice();
+  await press(request);
+  await waitFor(() => expect(price.asked()).toBe(true), 15000);
+  await press(checkbox);
+  await typeInto(field(), '');
+  await act(async () => { price.release(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  expect(posted()).toHaveLength(0);
+}, 60000);
+
+it('a ride for later, then the switch off: the hour is never booked as a ride for now', async () => {
+  const checkbox = await routeAndCheckbox();
+  await press(checkbox);
+  await typeInto(field(), `${DAY}T03:30`);
+  await waitFor(() => expect(screenText()).toContain('2,000'), 15000);
+  const request = await waitFor(() => getButton(/^Solicitar Triciclo · 2,000 CUP/), 15000);
+  const price = holdNextPrice();
+  await press(request);
+  await waitFor(() => expect(price.asked()).toBe(true), 15000);
+  await press(checkbox);
+  await act(async () => { price.release(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  expect(posted()).toHaveLength(0);
+}, 60000);

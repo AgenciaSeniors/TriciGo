@@ -337,8 +337,10 @@ export default function BookPage() {
   const [scheduleDate, setScheduleDate] = useState('');
   // The field is Cuba's clock, not the browser's (TG-90). The hour picks the price band.
   const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
-  const scheduledIsoRef = useRef(scheduledIso);
-  scheduledIsoRef.current = scheduledIso;
+  // TG-90 B3: what a price or a request belongs to is the switch and the field as the rider left
+  // them, counted on every edit. An hour for now and "for later" with the field emptied both give
+  // no ISO, so the ISO alone let a quote for now book while the screen said "Programar".
+  const scheduleGenRef = useRef(0);
 
   /* ─── Estimate freshness (X1.3: reject stale > FARE_ESTIMATE_TTL_MS) ─── */
   const fareEstimatedAtRef = useRef<number | null>(null);
@@ -928,6 +930,7 @@ export default function BookPage() {
     if (!pickup || !dropoff) return;
     setIsEstimating(true);
     setError(null);
+    const gen = scheduleGenRef.current;
     try {
       const result = await rideService.getLocalFareEstimate({
         service_type: serviceType,
@@ -941,6 +944,7 @@ export default function BookPage() {
         waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
         scheduled_at: scheduledIso,
       });
+      if (gen !== scheduleGenRef.current) return;
       setEstimate(result);
     } catch (err) {
       setError(t('book.error_estimate'));
@@ -956,6 +960,7 @@ export default function BookPage() {
     setAllEstimates({});
     // B09: prices for a route the rider has since changed are dropped.
     const route = routeKey(pickup, dropoff, waypoints);
+    const gen = scheduleGenRef.current;
 
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
     // Moto Deportiva is priced only while it can be requested.
@@ -985,7 +990,7 @@ export default function BookPage() {
       if (route !== routeKeyRef.current) return;
       // Another hour was chosen meanwhile: these are the prices of the old one, and
       // the effect below asks again.
-      if (scheduledIsoRef.current !== scheduledIso) return;
+      if (gen !== scheduleGenRef.current) return;
       setAllEstimates(estimates);
       fareEstimatedAtRef.current = Date.now();
     } catch {
@@ -997,6 +1002,7 @@ export default function BookPage() {
 
   /* ─── Another hour, another price band: no price of the previous one stays (TG-90) ─── */
   function handleScheduleChange(scheduled: boolean, value: string) {
+    scheduleGenRef.current++;
     setIsScheduled(scheduled);
     setScheduleDate(value);
     setEstimate(null);
@@ -1022,7 +1028,7 @@ export default function BookPage() {
     }
     // estimateLoading: a run dropped for an old route leaves the current one to price.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, scheduledIso, estimateLoading]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, isScheduled, scheduleDate, estimateLoading]);
 
   /* ─── Promo code validation ─── */
   async function handleApplyPromo(opts?: { auto?: boolean }) {
@@ -1216,13 +1222,13 @@ export default function BookPage() {
       const requestedStops = waypoints;
       // TG-90: also the hour (and whether it is for later) the rider confirmed. A change while
       // the final price is asked cancels the request until the new one is confirmed.
-      const requestedSchedule = scheduledIso;
+      const requestedSchedule = scheduleGenRef.current;
       const stillCurrent = () =>
         pickupGen === pickupGeoIdRef.current
         && dropoffGen === dropoffGeoIdRef.current
         && requestedRoute === routeKeyRef.current
         && requestedStops === waypointsRef.current
-        && requestedSchedule === scheduledIsoRef.current;
+        && requestedSchedule === scheduleGenRef.current;
       const [pickupLineNow, dropoffLineNow, stopLines] = await Promise.all([
         pickupCompletionRef.current,
         dropoffCompletionRef.current,
