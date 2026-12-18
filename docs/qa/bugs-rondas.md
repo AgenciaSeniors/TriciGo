@@ -13,6 +13,12 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 
 Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y su ficha lleva dos líneas más: **Gravedad** (grave, media o menor) y **Jira** (la clave del Error). Cómo se clasifica y se carga: `docs/qa/plan-2.0.0.md`, sección 5.
 
+## Contact sheet check before device QA (TG-116)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| TG-211 | Rider and driver | [Open the contact form at 360 × 720](../superpowers/plans/2026-12-18-tg116-contact-layout-qa.md). Save falls below the viewport in React Native Web on f2cdfe01 and with the new text. The scroll change in #1607 keeps it visible in 48 simulated checks with the new text. | Medium | Open, Android and iOS pending |
+
 ## Resumen
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -161,6 +167,8 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-201 | Lost items | [Select a report with a null photo list](../superpowers/plans/2026-12-18-tg15-lost-photos.md) on `7a138576`. All four roles hit a rendering error. Show the detail without photo links. | Medium | Plan reviewed, code review pending |
 | TG-275 | CSV downloads | [Intercept the download name at 23:59:59 in Cuba](../superpowers/plans/2026-12-18-tg15-csv-filename.md#tg-275) in jsdom on `435897fa`. It showed the next UTC day. The name should change at midnight in Cuba. | Low | Code review pending |
 | TG-174 | Announcements | [Change only a title](../superpowers/plans/2026-12-18-tg15-content-editor-qa.md). The update clears the city, making a city-specific card global on activation. Editing text should leave the audience untouched. | Medium | Open |
+| [TG-262](https://edua56621636.atlassian.net/browse/TG-262) | Fraud alerts | [Delay All and return to Unresolved](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-262) on `fa0d993e`. Old rows or an error replace the latest result. Keep only the selected tab's result. [Capture](../superpowers/plans/2026-12-18-tg-262-fraud.png) | Medium | Open |
+| [TG-263](https://edua56621636.atlassian.net/browse/TG-263) | Fraud alerts | [Return 503 at load](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-263) on `fa0d993e`. The summary still says there are no pending alerts. Report zero only after a successful read. [Capture](../superpowers/plans/2026-12-18-tg-263-fraud.png) | Medium | Open |
 | TG-178 | Segments | [Return PGRST202 for counts](../superpowers/plans/2026-12-18-tg15-segment-export-qa.md). The page shows a generic server error. It should explain that segments are temporarily unavailable. | Low | Open |
 | TG-186 | Promotions | [Activate from an outdated edit form](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). Saving replaces a newer discount and activates the old terms. The editor should preserve the newer terms and request review before activation. | Medium | Open |
 | TG-187 | Promotions | [Save after another editor deletes the promotion](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). The panel reports success when no row changed. It should explain that the record is gone and refresh the list. | Medium | Open |
@@ -1407,6 +1415,14 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** With an in-progress ride and only the first vehicle read failing, the driver name reappeared without the plate. When only the party profile read failed, the entire card was missing. Each failed read was attempted once during 11 active-ride lookups.
 - **Expected** When connectivity returns and the same driver and vehicle are still assigned, recover the missing details.
 - **Retest** Use the [local reproduction](../superpowers/plans/2026-12-18-tg13-ride-recovery-qa.md#tg-170--reproducing-partial-driver-data-loss) first. On a test device, reopen an assigned test ride under intermittent connectivity, restore connectivity, and verify the driver and plate without restarting. Add the device round ID and capture when confirmed.
+
+### TG-260 and TG-261 · Rider mobile shared ride route
+
+- **Status** Open. TG-13 item 6, rider 1.8.1 on `fa0d993e`, 2026-12-18 20:24 UTC. Isolated Expo screen, synthetic HTTP. Device confirmation pending.
+- **Severity** Low for both. The current public sharing action opens the web route. Confirm whether the older mobile route remains supported.
+- [TG-260](https://edua56621636.atlassian.net/browse/TG-260). Return HTTP 503 on lookup. The screen reports an expired or invalid link. A temporary failure should offer recovery.
+- [TG-261](https://edua56621636.atlassian.net/browse/TG-261). After an empty result, change the parameter and hold the next read. The old missing message stays visible instead of loading.
+- [Reproduction and boundaries](../superpowers/plans/2026-12-18-tg13-mobile-share-route.md) · [Vitest output](../superpowers/plans/2026-12-18-tg13-mobile-share-route.png).
 
 ### TG-171 · Trusted contacts still show an error after a successful focus refresh
 
