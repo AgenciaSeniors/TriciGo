@@ -13,7 +13,7 @@ import { colors } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
 import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
-import { startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
+import { startInboxRequest, startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
@@ -96,7 +96,9 @@ export default function NotificationsScreen() {
 
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
-    setLoading(true);
+    // Every result below is tied to this account's session: the store drops it after a switch.
+    const inbox = startInboxRequest(user.id);
+    setLoading(true, inbox);
     // The badge is optional: a failed or slow count must not hide a received page.
     const request = startUnreadCountRequest(user.id);
     void getDriverUnreadSnapshot(user.id)
@@ -109,16 +111,12 @@ export default function NotificationsScreen() {
         limit: 20,
         offset,
       });
-      if (reset) {
-        setNotifications(data);
-      } else {
-        appendNotifications(data);
-      }
-      setHasMore(data.length === 20);
+      const applied = reset ? setNotifications(data, inbox) : appendNotifications(data, inbox);
+      if (applied) setHasMore(data.length === 20);
     } catch (err) {
       console.error('Error fetching notifications:', err);
     } finally {
-      setLoading(false);
+      setLoading(false, inbox);
     }
   }, [user?.id, filter, notifications.length]);
 
@@ -139,20 +137,22 @@ export default function NotificationsScreen() {
 
   const handleMarkAllRead = async () => {
     if (!user?.id) return;
+    const inbox = startInboxRequest(user.id);
     try {
       await notificationService.markAllAsRead(user.id);
-      markAllRead();
+      markAllRead(inbox);
     } catch (err) {
       console.error('Error marking all as read:', err);
     }
   };
 
   const handleTap = async (notif: AppNotification) => {
-    if (!notif.read) {
+    if (!notif.read && user?.id) {
+      const inbox = startInboxRequest(user.id);
       try {
         await notificationService.markAsRead(notif.id);
-        markRead(notif.id);
-        decrementUnread();
+        markRead(notif.id, inbox);
+        decrementUnread(1, inbox);
       } catch { /* best effort */ }
     }
 

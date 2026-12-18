@@ -11,9 +11,20 @@ export interface UnreadCountRequest {
   owner: string | null;
 }
 
+/**
+ * Taken when an async inbox operation starts (a page, a read confirmation); see
+ * `startInboxRequest`. Its result reaches the store only while the same account's session holds.
+ */
+export interface InboxRequest {
+  owner: string;
+  session: number;
+}
+
 interface NotificationState {
   /** The account this unread state belongs to. Another account starts from nothing. */
   unreadOwner: string | null;
+  /** Bumped every time the state is emptied (sign-out, another account); see `InboxRequest`. */
+  ownerSession: number;
   unreadCount: number;
   /** Bumped by every local change to the unread state. A count started before one is stale. */
   unreadGeneration: number;
@@ -42,13 +53,17 @@ interface NotificationState {
   incrementUnread: (notification?: Pick<AppNotification, 'id' | 'created_at'>, owner?: string) => void;
   /** Ties the state to an account: another account (or none) clears it; the same one, or a first binding, keeps it. */
   bindOwner: (owner: string | null) => void;
-  decrementUnread: (by?: number) => void;
-  setNotifications: (items: AppNotification[]) => void;
-  appendNotifications: (items: AppNotification[]) => void;
+  /**
+   * The writes below take the request of the async operation they finish. With one, they apply only
+   * while its account and session are current, and return whether they did.
+   */
+  decrementUnread: (by?: number, request?: InboxRequest) => boolean;
+  setNotifications: (items: AppNotification[], request?: InboxRequest) => boolean;
+  appendNotifications: (items: AppNotification[], request?: InboxRequest) => boolean;
   prependNotification: (item: AppNotification) => void;
-  markRead: (id: string) => void;
-  markAllRead: () => void;
-  setLoading: (loading: boolean) => void;
+  markRead: (id: string, request?: InboxRequest) => boolean;
+  markAllRead: (request?: InboxRequest) => boolean;
+  setLoading: (loading: boolean, request?: InboxRequest) => boolean;
   reset: () => void;
 }
 
@@ -115,6 +130,8 @@ export function alreadyCounted(notification: AppNotification, owner?: string): b
 function emptyUnreadState(s: NotificationState, owner: string | null) {
   return {
     unreadOwner: owner,
+    // Inbox operations started before (pages, read confirmations) stop being current.
+    ownerSession: s.ownerSession + 1,
     unreadCount: 0,
     // Counts started before stop being current: an answer for the previous account is dropped.
     unreadGeneration: s.unreadGeneration + 1,
@@ -126,8 +143,31 @@ function emptyUnreadState(s: NotificationState, owner: string | null) {
   };
 }
 
-export const useNotificationStore = create<NotificationState>((set) => ({
+/** An inbox result for another account, or from a session since emptied, is dropped. */
+function inboxCurrent(s: NotificationState, request?: InboxRequest): boolean {
+  if (!request) return true;
+  if (request.session !== s.ownerSession) return false;
+  // With no account bound yet, the session alone decides (the binding keeps the session).
+  return s.unreadOwner === null || s.unreadOwner === request.owner;
+}
+
+export const useNotificationStore = create<NotificationState>((set) => {
+  /** Applies `change` only while `request` is current; tells whether it did. */
+  const apply = (
+    request: InboxRequest | undefined,
+    change: (s: NotificationState) => Partial<NotificationState>,
+  ): boolean => {
+    let applied = false;
+    set((s) => {
+      if (!inboxCurrent(s, request)) return s;
+      applied = true;
+      return change(s);
+    });
+    return applied;
+  };
+  return {
   unreadOwner: null,
+  ownerSession: 0,
   unreadCount: 0,
   unreadGeneration: 0,
   unreadAppliedTicket: 0,
@@ -171,34 +211,35 @@ export const useNotificationStore = create<NotificationState>((set) => ({
     if (s.unreadOwner === null) return { unreadOwner: owner };
     return emptyUnreadState(s, owner);
   }),
-  decrementUnread: (by = 1) =>
-    set((s) => ({
+  decrementUnread: (by = 1, request) =>
+    apply(request, (s) => ({
       unreadCount: Math.max(0, s.unreadCount - by),
       unreadGeneration: s.unreadGeneration + 1,
     })),
-  setNotifications: (items) => set({ notifications: items }),
-  appendNotifications: (items) =>
-    set((s) => ({ notifications: [...s.notifications, ...items] })),
+  setNotifications: (items, request) => apply(request, () => ({ notifications: items })),
+  appendNotifications: (items, request) =>
+    apply(request, (s) => ({ notifications: [...s.notifications, ...items] })),
   prependNotification: (item) =>
     set((s) => ({
       notifications: [item, ...s.notifications],
     })),
-  markRead: (id) =>
-    set((s) => ({
+  markRead: (id, request) =>
+    apply(request, (s) => ({
       unreadGeneration: s.unreadGeneration + 1,
       notifications: s.notifications.map((n) =>
         n.id === id ? { ...n, read: true } : n,
       ),
     })),
-  markAllRead: () =>
-    set((s) => ({
+  markAllRead: (request) =>
+    apply(request, (s) => ({
       unreadCount: 0,
       unreadGeneration: s.unreadGeneration + 1,
       notifications: s.notifications.map((n) => ({ ...n, read: true })),
     })),
-  setLoading: (loading) => set({ isLoading: loading }),
+  setLoading: (loading, request) => apply(request, () => ({ isLoading: loading })),
   reset: () => set((s) => emptyUnreadState(s, null)),
-}));
+  };
+});
 
 // The unread state follows the signed-in account, wherever it changes: a sign-out or another
 // account empties it and drops the previous account's answers still on their way.
@@ -206,6 +247,11 @@ useAuthStore.subscribe((state, previous) => {
   const owner = state.user?.id ?? null;
   if (owner !== (previous.user?.id ?? null)) useNotificationStore.getState().bindOwner(owner);
 });
+
+/** Stamp an async inbox operation of `owner` before it starts. */
+export function startInboxRequest(owner: string): InboxRequest {
+  return { owner, session: useNotificationStore.getState().ownerSession };
+}
 
 let lastUnreadTicket = 0;
 
