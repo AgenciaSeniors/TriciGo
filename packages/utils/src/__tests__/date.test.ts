@@ -299,6 +299,18 @@ describe('havanaDayRangeUtc', () => {
     expect(end.getTime() - start.getTime()).toBe(23 * 3600_000);
   });
 
+  it.each([
+    ['2026-03-07', '2026-03-08', '2026-03-07'],
+    ['2027-11-06', '2027-11-07', '2027-11-07'],
+  ])('assigns 04:30Z across %s and %s to %s only', (previous, day, expected) => {
+    const row = new Date(`${day}T04:30:00Z`);
+    const matches = [previous, day].filter((date) => {
+      const { start, end } = havanaDayRangeUtc(date);
+      return start <= row && row < end;
+    });
+    expect(matches).toEqual([expected]);
+  });
+
   it('throws on malformed input', () => {
     expect(() => havanaDayRangeUtc('15/01/2026')).toThrow();
     expect(() => havanaDayRangeUtc('')).toThrow();
