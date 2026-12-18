@@ -100,8 +100,13 @@ export default function ChatScreen() {
   const quickReplies = getQuickRepliesForRole('rider', rideStatus).map((qr) => ({
     key: qr.key,
     icon: qr.icon,
-    label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.key }),
+    message: qr.message,
+    label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.message }),
   }));
+  // The chip is translated, but the message goes out in Spanish: the driver
+  // reads Spanish whatever language the rider uses (TG-158).
+  const quickReplyMessage = (key: string) =>
+    quickReplies.find((qr) => qr.key === key)?.message ?? key;
 
   const handleSend = async () => {
     if (!text.trim()) return;
@@ -403,7 +408,7 @@ export default function ChatScreen() {
         {/* Quick replies */}
         <QuickReplyBar
           replies={quickReplies}
-          onPress={(label) => sendMessage(label)}
+          onPress={(_label, key) => sendMessage(quickReplyMessage(key))}
           variant="light"
         />
 
