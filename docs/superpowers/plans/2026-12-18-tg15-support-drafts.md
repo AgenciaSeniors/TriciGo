@@ -210,5 +210,40 @@ pnpm --filter @tricigo/admin exec vitest run switchProbe.screen
 
 ## Plan review
 
-Pending independent access and money review for `tg-204-205-support-plan`.
-The change to the application has not started.
+Independent review by Claude Code (the plan's author is Codex), 2026-12-18,
+against `apps/admin/src/app/support/page.tsx` at master `9b421fa`.
+
+Premises checked against the code, all hold:
+
+- TG-204: the page kept one `reply` string and `handleReply` paired it with
+  whatever ticket was selected. The Enter handler called `handleReply`
+  while the button was disabled, so Enter could submit twice.
+- TG-205: `openTicketDetail` accepted any history result without checking
+  the selection, and on failure kept the previous ticket's messages.
+  `handleReply` appended to whatever thread was shown.
+  `handleStatusChange` compared against the `selected` captured when the
+  click happened, so a late close of A changed B's detail. A stale-action
+  error deselected whatever ticket was on screen.
+- No server, RPC, recipient, permission or money change is needed. The
+  RPC payloads in the tests stay identical to master.
+
+Adaptations to the proposal:
+
+- Step 4 asks to refresh a reopened ticket "without duplicating replies".
+  The page reads the history again when the same ticket was reopened while
+  the reply was pending, and also skips appending a message whose id is
+  already shown. The test makes the second read include the reply and
+  checks it appears once.
+- The existing `support.messages_error` and `support.retry` keys are reused
+  for the error state. Only `support.messages_loading` is new (es, en, pt).
+- A link-selected ticket is ignored if any selection changed while it was
+  loading, not only a manual one.
+- The guard against a second submit is per ticket: a slow send for A does
+  not block sending B's own draft.
+
+Implementation in `claude/tg204-205-support-switch-n7356e`, tests in
+`apps/admin/src/screens/__tests__/supportSwitch.screen.test.tsx`. Against
+master 15 of the 18 tests fail; with the change all pass. Three mutations
+(history read ignores order, late reply ignores selection, success clears
+the draft unconditionally) each fail their own test. The code still needs the cross-review by Codex
+before the PR leaves draft.
