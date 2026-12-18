@@ -2,12 +2,10 @@
   "about",
   "account-deletion",
   "active-driver",
-  "blocked-users",
   "blog",
   "book",
   "corporate",
   "delivery",
-  "devices",
   "digest",
   "disputes",
   "driver-documents",
@@ -71,7 +69,6 @@
   "reviews",
   "ride-history",
   "ride-preferences",
-  "ride-sharing",
   "safety",
   "scheduled-rides",
   "service-options",
@@ -82,7 +79,6 @@
   "top-up",
   "transport",
   "trip-insurance",
-  "trusted-contacts",
   "vehicles",
   "wallet"
 ]

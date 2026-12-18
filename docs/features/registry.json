@@ -42,7 +42,10 @@
       "screens": [
         "apps/client/app/profile/blocked-users.tsx",
         "apps/driver/app/profile/blocked-users.tsx",
-        "apps/web/src/app/profile/blocked-users/page.tsx"
+        "apps/web/src/app/profile/blocked-users/page.tsx",
+        "apps/client/app/ride/[id].tsx",
+        "apps/driver/app/trip/[id].tsx",
+        "apps/web/src/app/rides/[id]/page.tsx"
       ],
       "articles": {
         "pasajero": "seguridad/bloqueos",
@@ -918,7 +921,10 @@
       "screens": [
         "apps/client/app/ride/share/[token].tsx",
         "apps/web/src/app/track/[id]/page.tsx",
-        "apps/web/src/app/track/share/[token]/page.tsx"
+        "apps/web/src/app/track/share/[token]/page.tsx",
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/client/app/profile/safety.tsx",
+        "apps/web/src/app/profile/safety/page.tsx"
       ],
       "articles": {
         "pasajero": "seguridad/compartir"
