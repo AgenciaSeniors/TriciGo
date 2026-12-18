@@ -3,6 +3,7 @@ import type { FlatListProps } from 'react-native';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import BlogScreen from '../../../app/profile/blog';
 
@@ -161,4 +162,31 @@ it('requests the next page once even when the list reaches its end twice', async
   await flush();
   expectPages(0, 10);
   expect(queryAllByText(post(11).title_es)).toHaveLength(1);
+});
+
+it('refreshes the loaded pages on focus without cutting off the second page', async () => {
+  const secondPage = Array.from({ length: 10 }, (_, i) => post(i + 11));
+  const updated = [post(0), ...firstPage, ...secondPage.slice(0, 9)];
+  replies.push(json(firstPage), json(secondPage), json(updated), json([post(20)]));
+  await openBlog();
+  await nextPage();
+  expect(getByText(post(20).title_es)).toBeTruthy();
+
+  await act(async () => { refocusScreens(); });
+  await flush();
+  expect(reads[2]?.get('limit')).toBe('20');
+  expect(getByText(post(0).title_es)).toBeTruthy();
+  expect(getByText(post(19).title_es)).toBeTruthy();
+  await nextPage();
+  expect(reads[3]?.get('offset')).toBe('20');
+  expect(queryAllByText(post(20).title_es)).toHaveLength(1);
+});
+
+it('does not show a boundary article twice when newer posts shift the next page', async () => {
+  replies.push(json(firstPage), json([post(10), post(11)]));
+  await openBlog();
+  await nextPage();
+  expect(queryAllByText(post(10).title_es)).toHaveLength(1);
+  expect(getByText(post(11).title_es)).toBeTruthy();
+  expectPages(0, 10);
 });
