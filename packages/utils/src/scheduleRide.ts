@@ -60,18 +60,27 @@ export function scheduleToField(at: Date): string {
 }
 
 /**
- * The native picker only knows the phone's zone. These two hand it a date whose hour on the phone
- * is the hour in Cuba, and read the answer back the same way.
+ * The zone the native picker is told to show (its `timeZoneName`). The picker holds a Date and shows
+ * it in some zone; in the phone's zone, a Cuban hour that does not exist there (the hour the phone's
+ * clock skips when its summer time starts) cannot be shown nor picked: with the phone in Madrid,
+ * 2027-03-28 02:30 in Cuba came back as 03:30 (TG-90 cross-review, R1). UTC has no such hour, so the
+ * picker gets Cuba's wall clock written as that same wall clock in UTC, and the phone's zone never
+ * takes part.
  */
+export const SCHEDULE_PICKER_TIME_ZONE = 'UTC';
+
+/** The date to give the picker (shown in SCHEDULE_PICKER_TIME_ZONE): Cuba's wall clock of `at`. */
 export function scheduleToPicker(at: Date): Date {
   const [y, mo, d, h, mi] = scheduleToField(at).split(/[-T:]/).map(Number) as [number, number, number, number, number];
-  return new Date(y, mo - 1, d, h, mi);
+  return new Date(Date.UTC(y, mo - 1, d, h, mi));
 }
 
+/** The instant the rider chose: the picker's wall clock (in SCHEDULE_PICKER_TIME_ZONE) read in Cuba. */
 export function scheduleFromPicker(picked: Date): Date | null {
+  if (!Number.isFinite(picked.getTime())) return null;
   const pad = (n: number) => String(n).padStart(2, '0');
   return scheduleFromField(
-    `${picked.getFullYear()}-${pad(picked.getMonth() + 1)}-${pad(picked.getDate())}T${pad(picked.getHours())}:${pad(picked.getMinutes())}`,
+    `${picked.getUTCFullYear()}-${pad(picked.getUTCMonth() + 1)}-${pad(picked.getUTCDate())}T${pad(picked.getUTCHours())}:${pad(picked.getUTCMinutes())}`,
   );
 }
 

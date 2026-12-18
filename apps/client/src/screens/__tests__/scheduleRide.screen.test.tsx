@@ -18,7 +18,7 @@ import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { dismissPicker, openPicker, pickDate } from '@tricigo/screen-test/datetimepicker';
+import { dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleFromField, scheduleToField } from '@tricigo/utils';
@@ -100,10 +100,12 @@ async function chooseThreeInTheMorning() {
   await press(toggle()!);
   await press(getButton(/^Día:/));
   expect(openPicker().mode).toBe('date');
-  await pickDate(new Date(year, month - 1, day, 12, 0));
+  await pickWallClock(year, month, day, 12, 0);
   await press(getButton(/^Hora:/));
   expect(openPicker().mode).toBe('time');
-  await pickDate(new Date(year, month - 1, day, 3, 30));
+  // TG-90 R1: the dialog shows Cuba's wall clock in UTC, never in the phone's zone (Madrid here).
+  expect(openPicker().timeZoneName).toBe('UTC');
+  await pickWallClock(year, month, day, 3, 30);
 }
 
 describe('rider app, "Programar viaje"', () => {
@@ -138,7 +140,7 @@ describe('rider app, "Programar viaje"', () => {
     const [d, h] = near.split('T') as [string, string];
     const [y, mo, da] = d.split('-').map(Number) as [number, number, number];
     const [hh, mm] = h.split(':').map(Number) as [number, number];
-    await pickDate(new Date(y, mo - 1, da, hh, mm));
+    await pickWallClock(y, mo, da, hh, mm);
     expect(screenText()).toContain('Programa el viaje con al menos 30 minutos');
 
     await press(await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/)));

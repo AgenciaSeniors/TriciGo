@@ -8,6 +8,8 @@ export interface PickerProps {
   mode?: 'date' | 'time';
   minimumDate?: Date;
   maximumDate?: Date;
+  /** The zone the dialog shows its date in; the phone's when absent. */
+  timeZoneName?: string;
   onChange?: (event: DateTimePickerEvent, date?: Date) => void;
 }
 
@@ -27,6 +29,18 @@ export function openPicker(): PickerProps {
 export async function pickDate(date: Date): Promise<void> {
   const { onChange } = openPicker();
   await act(async () => { onChange?.({ type: 'set' }, date); });
+}
+
+/**
+ * Chooses a day and an hour as the person reads them on the dialog: in the zone the dialog was told
+ * to show (`timeZoneName`, only UTC or none are supported), else in the phone's zone.
+ */
+export async function pickWallClock(year: number, month: number, day: number, hour: number, minute: number): Promise<void> {
+  const { timeZoneName } = openPicker();
+  if (timeZoneName && timeZoneName !== 'UTC') throw new Error(`pickWallClock does not know the zone ${timeZoneName}`);
+  await pickDate(timeZoneName === 'UTC'
+    ? new Date(Date.UTC(year, month - 1, day, hour, minute))
+    : new Date(year, month - 1, day, hour, minute));
 }
 
 export async function dismissPicker(): Promise<void> {

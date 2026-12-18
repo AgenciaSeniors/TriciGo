@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
-import { openPicker, pickDate } from '@tricigo/screen-test/datetimepicker';
+import { openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -93,10 +93,10 @@ async function chooseThreeInTheMorning() {
   await press(toggle()!);
   await press(getButton(/^Día:/));
   expect(openPicker().mode).toBe('date');
-  await pickDate(new Date(year, month - 1, day, 12, 0));
+  await pickWallClock(year, month, day, 12, 0);
   await press(getButton(/^Hora:/));
   expect(openPicker().mode).toBe('time');
-  await pickDate(new Date(year, month - 1, day, 3, 30));
+  await pickWallClock(year, month, day, 3, 30);
 }
 
 
@@ -149,9 +149,9 @@ async function turnOnAtThreeInTheMorning() {
   await waitFor(() => expect(toggle()).not.toBeNull());
   await press(toggle()!);
   await press(getButton(/^Día:/));
-  await pickDate(new Date(year, month - 1, day, 12, 0));
+  await pickWallClock(year, month, day, 12, 0);
   await press(getButton(/^Hora:/));
-  await pickDate(new Date(year, month - 1, day, 3, 30));
+  await pickWallClock(year, month, day, 3, 30);
 }
 
 const STEPS: Step[] = ['tricicoin balance', 'mixed balance', 'company budget', 'addresses'];
@@ -197,7 +197,7 @@ describe('rider app, the schedule changes while the confirmation checks (TG-90 B
 
     await press(getButton(/^Hora:/));
     expect(openPicker().mode).toBe('time');
-    await pickDate(new Date(year, month - 1, day, 9, 15));
+    await pickWallClock(year, month, day, 9, 15);
     g.release();
 
     await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text2: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })));

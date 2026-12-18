@@ -235,6 +235,7 @@ export {
   scheduleToField,
   scheduleFromPicker,
   scheduleToPicker,
+  SCHEDULE_PICKER_TIME_ZONE,
   formatScheduledAt,
   isWaitingForItsTime,
   isScheduledRideLive,

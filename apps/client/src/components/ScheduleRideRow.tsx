@@ -9,7 +9,7 @@ import { serverNowMs } from '@tricigo/api';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import {
   defaultScheduleAt, formatScheduledAt, scheduleFromPicker, scheduleLimits, scheduleProblem, scheduleToPicker,
-  SCHEDULE_PROBLEM_TEXT, triggerHaptic,
+  SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_PROBLEM_TEXT, triggerHaptic,
 } from '@tricigo/utils';
 import { useThemeStore } from '@/stores/theme.store';
 
@@ -20,7 +20,8 @@ interface Props {
 
 /**
  * "Programar viaje" on the booking sheet (TG-86). The picker is the one the app already ships, so
- * this goes out by OTA. It shows Cuba's clock whatever the phone's zone (scheduleToPicker).
+ * this goes out by OTA. It shows Cuba's clock whatever the phone's zone (scheduleToPicker, in
+ * SCHEDULE_PICKER_TIME_ZONE).
  */
 export function ScheduleRideRow({ value, onChange }: Props) {
   const { t, i18n } = useTranslation('common');
@@ -117,6 +118,8 @@ export function ScheduleRideRow({ value, onChange }: Props) {
             <DateTimePicker
               value={turning ?? scheduleToPicker(value)}
               mode={editing}
+              // Cuba's wall clock, written in UTC: an hour the phone's clock skips still exists (R1).
+              timeZoneName={SCHEDULE_PICKER_TIME_ZONE}
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               minimumDate={editing === 'date' ? scheduleToPicker(limits.min) : undefined}
               maximumDate={editing === 'date' ? scheduleToPicker(limits.max) : undefined}

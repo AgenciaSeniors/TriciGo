@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleFromField, scheduleFromPicker, scheduleLimits,
-  scheduleProblem, scheduleToField, scheduleToPicker, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
+  scheduleProblem, scheduleToField, scheduleToPicker, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
   waitStartsAt,
 } from '../scheduleRide';
 
@@ -54,9 +54,29 @@ describe("the hour is Cuba's, whatever the zone of the device", () => {
     expect(scheduleFromField('2026-12-10T20:30')!.toISOString()).toBe(instant);
     expect(scheduleToField(new Date(instant))).toBe('2026-12-10T20:30');
     const picker = scheduleToPicker(new Date(instant));
-    expect([picker.getDate(), picker.getHours(), picker.getMinutes()]).toEqual([10, 20, 30]);
+    expect([picker.getUTCDate(), picker.getUTCHours(), picker.getUTCMinutes()]).toEqual([10, 20, 30]);
     expect(scheduleFromPicker(picker)!.toISOString()).toBe(instant);
     expect(formatScheduledAt(instant)).toMatch(/jue.*10.*dic.*8:30\sp\.\sm\./);
+  });
+
+  // TG-90 cross-review R1: 02:30 does not exist on a phone in Madrid on 2027-03-28 (its clock jumps
+  // from 02:00 to 03:00), but it does in Cuba (UTC-4 that day). The phone's zone must not move it.
+  it.each(['Europe/Madrid', 'America/Sao_Paulo', 'UTC'])("an hour the phone's clock skips (%s)", (zone) => {
+    process.env.TZ = zone;
+    const instant = '2027-03-28T06:30:00.000Z';
+    expect(scheduleFromField('2027-03-28T02:30')!.toISOString()).toBe(instant);
+    // Shown in the picker as 02:30 on the 28th, and read back as the same instant.
+    const picker = scheduleToPicker(new Date(instant));
+    expect(SCHEDULE_PICKER_TIME_ZONE).toBe('UTC');
+    expect([picker.getUTCDate(), picker.getUTCHours(), picker.getUTCMinutes()]).toEqual([28, 2, 30]);
+    expect(scheduleFromPicker(picker)!.toISOString()).toBe(instant);
+    // Editing: the rider changes only the minutes (02:45), then only the day (the 29th, same hour).
+    const minutes = new Date(picker); minutes.setUTCMinutes(45);
+    expect(scheduleFromPicker(minutes)!.toISOString()).toBe('2027-03-28T06:45:00.000Z');
+    const day = scheduleToPicker(scheduleFromPicker(minutes)!); day.setUTCDate(29);
+    expect(scheduleFromPicker(day)!.toISOString()).toBe('2027-03-29T06:45:00.000Z');
+    // And each round trip keeps the hour.
+    expect(scheduleToField(scheduleFromPicker(scheduleToPicker(new Date(instant)))!)).toBe('2027-03-28T02:30');
   });
 
   it('an empty or impossible date is no date', () => {
