@@ -7,6 +7,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { CoverageNote } from '@/components/CoverageNote';
 import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
@@ -132,6 +133,8 @@ export default async function CityPage({
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
         {city.content.intro}
       </p>
+
+      <CoverageNote provinceSlug={city.provinceSlug} place={city.cityName} />
 
       <Link
         href="/book"
