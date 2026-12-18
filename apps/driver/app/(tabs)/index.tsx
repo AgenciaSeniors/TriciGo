@@ -39,7 +39,7 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { HomeHeader } from '@/components/HomeHeader';
-import { useHomeCredit } from '@/hooks/useHomeCredit';
+import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
 import { useLastRideStore } from '@/stores/lastRide.store';
 import { homeMapInsets } from '@/utils/homeSheet';
 import { tripSheetTopInset } from '@/utils/tripSheet';
@@ -617,7 +617,7 @@ function NativeDriverHomeScreen() {
   // ── The day's numbers and the sheet's height (TG-110) ──
   const lastRide = useLastRideStore((st) => st.last);
   // A closed trip took its commission out of the balance: read it again.
-  const credit = useHomeCredit(user?.id, isOnline, activeTrip?.id ?? lastRide?.rideId ?? null);
+  const credit = useHomeCredit(user?.id, isOnline, homeCreditRefreshKey(activeTrip, lastRide?.rideId));
   const lastRideEarning = lastRide && lastRide.driverId === profile?.id ? lastRide.netCup : null;
   const [containerH, setContainerH] = useState(0);
   const [homeSheetH, setHomeSheetH] = useState(0);
