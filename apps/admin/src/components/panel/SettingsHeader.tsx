@@ -50,8 +50,8 @@ export function SettingsSkeleton({ rows = 4 }: { rows?: number }) {
     <div role="status" aria-label={t('panel_settings.loading')} className="admin-card space-y-3 p-5">
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="flex items-center gap-4">
-          <div className="h-3 w-1/4 animate-pulse rounded bg-surface-sunken" />
-          <div className="h-3 flex-1 animate-pulse rounded bg-surface-sunken" />
+          <div className="h-3 w-1/4 animate-pulse rounded bg-line-strong" />
+          <div className="h-3 flex-1 animate-pulse rounded bg-line-strong" />
         </div>
       ))}
     </div>
@@ -66,7 +66,7 @@ export function SettingsSkeletonRow({ colSpan }: { colSpan: number }) {
       <td colSpan={colSpan} className="px-4 py-4">
         <div role="status" aria-label={t('panel_settings.loading')} className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-3 animate-pulse rounded bg-surface-sunken" />
+            <div key={i} className="h-3 animate-pulse rounded bg-line-strong" />
           ))}
         </div>
       </td>

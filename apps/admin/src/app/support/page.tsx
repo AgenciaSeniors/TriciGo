@@ -191,10 +191,10 @@ export default function SupportPage() {
         <div className="space-y-3 p-4">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-center gap-3 rounded-xl bg-surface-sunken p-3">
-              <div className="h-9 w-9 animate-pulse rounded-xl bg-surface-elevated" />
+              <div className="h-9 w-9 animate-pulse rounded-xl bg-line-strong" />
               <div className="flex-1 space-y-1.5">
-                <div className="h-3 w-3/4 animate-pulse rounded bg-surface-elevated" />
-                <div className="h-2.5 w-1/3 animate-pulse rounded bg-surface-elevated" />
+                <div className="h-3 w-3/4 animate-pulse rounded bg-line-strong" />
+                <div className="h-2.5 w-1/3 animate-pulse rounded bg-line-strong" />
               </div>
             </div>
           ))}

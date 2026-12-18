@@ -12,14 +12,14 @@ export function AdminTableSkeleton({ rows = 5, columns = 4 }: AdminTableSkeleton
       {/* Header */}
       <div className="flex gap-4 mb-3 px-4 py-3 bg-surface-sunken rounded-t-lg">
         {Array.from({ length: columns }).map((_, i) => (
-          <div key={i} className="h-4 bg-line rounded flex-1" />
+          <div key={i} className="h-4 bg-line-strong rounded flex-1" />
         ))}
       </div>
       {/* Rows */}
       {Array.from({ length: rows }).map((_, r) => (
         <div key={r} className="flex gap-4 px-4 py-4 border-b border-line">
           {Array.from({ length: columns }).map((_, c) => (
-            <div key={c} className={`h-3 bg-surface-sunken rounded flex-1 ${c === 0 ? 'max-w-[200px]' : ''}`} />
+            <div key={c} className={`h-3 bg-line-strong rounded flex-1 ${c === 0 ? 'max-w-[200px]' : ''}`} />
           ))}
         </div>
       ))}
