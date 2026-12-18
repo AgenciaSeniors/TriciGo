@@ -132,3 +132,35 @@ test('ordinary run keeps the small original and wordmark mode skips the coins', 
   assert.deepEqual(readFileSync(join(dir, driver, 'tricoin-small@3x.png')), originals.small);
   assert.equal(readdirSync(join(dir, driver)).length, 3);
 });
+
+test('shipped coins stay centered with transparent corners and within the previous size budget', async () => {
+  let bytes = 0;
+  for (const [name, size] of Object.entries(sizes)) {
+    for (const scale of [1, 2, 3]) {
+      const file = `tricoin-${name}${scale === 1 ? '' : '@' + scale + 'x'}.png`;
+      const data = readFileSync(join(root, client, file));
+      bytes += data.length;
+      assert.deepEqual(data, readFileSync(join(root, driver, file)));
+      if (name === 'small' && scale === 2) {
+        assert.deepEqual(data, readFileSync(join(root, web, 'tricoin-small.png')));
+      }
+      const { data: alpha, info } = await sharp(data)
+        .extractChannel('alpha')
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const width = size * scale;
+      assert.deepEqual([info.width, info.height], [width, width], file);
+      for (const i of [0, width - 1, width * (width - 1), width * width - 1])
+        assert.equal(alpha[i], 0);
+      const { info: bounds } = await sharp(data)
+        .trim({ background: '#00000000', threshold: 32 })
+        .toBuffer({ resolveWithObject: true });
+      const centerX = -bounds.trimOffsetLeft + bounds.width / 2;
+      const centerY = -bounds.trimOffsetTop + bounds.height / 2;
+      assert.ok(Math.abs(centerX - width / 2) <= width * 0.05, file);
+      assert.ok(Math.abs(centerY - width / 2) <= width * 0.05, file);
+    }
+  }
+  // The previous nine mobile PNGs occupied 261,625 bytes per app.
+  assert.ok(bytes <= 261625, `Coin assets grew to ${bytes} bytes`);
+});

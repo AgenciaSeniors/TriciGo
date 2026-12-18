@@ -53,3 +53,30 @@ Keep the stack recognizable at 80 points. Do not change app components or text.
 3. Verify decoded pixels, alpha margins, matching pairs, deterministic reruns,
    total byte change and a light/dark contact sheet at actual display sizes.
    Check the mobile build classification with the PR gate. Do not claim device QA.
+
+### Artwork results
+
+The previous three designs showed TRC. The previous 360 px logo occupied only
+226 px horizontally, starting at x=116. It failed the centered-art check. The
+new large coin reads TriciCoin. The small and stacked versions use a covered
+passenger cycle without text. The separate illustrations were generated from
+the previous designs and exported as indexed PNGs with alpha. The client 3x
+masters include transparent padding of 3 px (small) and 4 px (logo and stack).
+The generator retains their bytes and encodes lower scales with a 256-color
+palette to keep the combined files below the previous footprint.
+
+| Files | Before (bytes) | After (bytes) |
+| --- | ---: | ---: |
+| Client, all nine | 261625 | 155559 |
+| Driver, all nine | 261625 | 155559 |
+| Web | 5156 | 2787 |
+| Total | 528406 | 313905 |
+
+All 19 files decoded, kept their dimensions and transparent corners, and
+matched on two consecutive exports. The 48 px web file matches small@2x.
+The eight CLI and asset tests pass. An offline Chromium sheet on white and
+dark backgrounds covered 24, 26, 28, 32, 36, 40, 80 and 120 CSS px. The
+lettered logo is hard to read at 26 px. Prefer the small illustration there
+in a separate wallet change after area review. The sheet does not exercise
+the actual booking or wallet flows. Device and in-app checks remain open.
+No native dependency, config field, permission or app component changed.

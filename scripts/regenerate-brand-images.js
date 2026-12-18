@@ -585,7 +585,8 @@ async function regenerateCoins(families) {
       outputs.set(P(driver, file), source);
       for (const scale of [1, 2]) {
         const target = `${stem}${scale === 2 ? '@2x' : ''}.png`;
-        const data = await image.clone().resize(size * scale).png().toBuffer();
+        const data = await image.clone().resize(size * scale)
+          .png({ palette: true, effort: 10, dither: 0.65, compressionLevel: 9 }).toBuffer();
         outputs.set(P(client, target), data);
         outputs.set(P(driver, target), data);
         if (name === 'small' && scale === 2) {
