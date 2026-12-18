@@ -8,6 +8,7 @@ import type { Zone } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
+import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 const TYPE_BADGE: Record<string, string> = {
   operational: 'bg-green-100 text-green-700',
@@ -94,11 +95,7 @@ export default function ZonesPage() {
           onDismiss={() => setError(null)}
         />
       )}
-      <h1 className="text-3xl font-bold mb-6">{t('zones.title')}</h1>
-
-      <p className="text-sm text-ink-muted mb-4">
-        {t('zones.map_note')}
-      </p>
+      <SettingsHeader title={t('zones.title')} description={t('zones.map_note')} />
 
       <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-hidden">
         <table className="w-full text-sm">
@@ -111,10 +108,12 @@ export default function ZonesPage() {
             </tr>
           </thead>
           <tbody>
-            {zones.length === 0 ? (
+            {loading ? (
+              <SettingsSkeletonRow colSpan={4} />
+            ) : zones.length === 0 ? (
               <tr>
                 <td colSpan={4} className="text-center py-12 text-ink-subtle">
-                  {loading ? t('common.loading') : t('zones.no_zones')}
+                  {t('zones.no_zones')}
                 </td>
               </tr>
             ) : (

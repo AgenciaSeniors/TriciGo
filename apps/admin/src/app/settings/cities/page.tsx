@@ -7,6 +7,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
+import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 type City = {
   id: string;
@@ -150,9 +151,7 @@ export default function CitiesPage() {
           onDismiss={() => setError(null)}
         />
       )}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">{t('cities.title')}</h1>
-      </div>
+      <SettingsHeader title={t('cities.title')} />
 
       <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-x-auto">
         <table className="w-full text-sm min-w-[700px]">
@@ -168,10 +167,12 @@ export default function CitiesPage() {
             </tr>
           </thead>
           <tbody>
-            {cities.length === 0 ? (
+            {loading ? (
+              <SettingsSkeletonRow colSpan={7} />
+            ) : cities.length === 0 ? (
               <tr>
                 <td colSpan={7} className="text-center py-12 text-ink-subtle">
-                  {loading ? t('common.loading') : t('cities.no_cities', { defaultValue: 'No hay ciudades configuradas' })}
+                  {t('cities.no_cities', { defaultValue: 'No hay ciudades configuradas' })}
                 </td>
               </tr>
             ) : (

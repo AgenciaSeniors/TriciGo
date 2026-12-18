@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { notificationService, PushBatchError } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
@@ -9,6 +8,7 @@ import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } fr
 import { useToast } from '@/components/ui/AdminToast';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 // PostgREST returns the jsonb value as-is, including objects, lists and null.
 type ConfigEntry = { key: string; value: unknown };
@@ -384,11 +384,7 @@ export default function PlatformConfigPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      <h1 className="text-3xl font-bold mb-2">{t('platform_config.title')}</h1>
-      <p className="text-ink-muted mb-6">{t('platform_config.subtitle')}</p>
+      <SettingsHeader title={t('platform_config.title')} description={t('platform_config.subtitle')} />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -460,7 +456,7 @@ export default function PlatformConfigPage() {
       />
 
       {loading ? (
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+        <SettingsSkeleton />
       ) : configs.length === 0 ? (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
           <p className="text-ink-subtle">{t('platform_config.empty', { defaultValue: 'No hay ajustes para mostrar.' })}</p>

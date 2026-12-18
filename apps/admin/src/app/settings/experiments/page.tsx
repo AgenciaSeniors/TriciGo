@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n';
 import { getSupabaseClient } from '@tricigo/api';
 import { EXPERIMENT_STATUS_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 interface Experiment {
   id: string;
@@ -53,18 +53,13 @@ export default function ExperimentsPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      <h1 className="text-3xl font-bold mb-2">
-        {t('experiments.title', { defaultValue: 'Experimentos de Precios' })}
-      </h1>
-      <p className="text-ink-muted mb-6">
-        {t('experiments.subtitle', { defaultValue: 'A/B testing para optimizar tarifas y conversión' })}
-      </p>
+      <SettingsHeader
+        title={t('experiments.title', { defaultValue: 'Experimentos de Precios' })}
+        description={t('experiments.subtitle', { defaultValue: 'A/B testing para optimizar tarifas y conversión' })}
+      />
 
       {loading ? (
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+        <SettingsSkeleton />
       ) : experiments.length === 0 ? (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
           <p className="text-ink-subtle mb-2">{t('experiments.no_experiments', { defaultValue: 'Sin experimentos activos' })}</p>

@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 // Audited across apps, packages, Edge Functions and migrations. These keys only
 // have seed INSERTs. scheduled_rides_enabled has a reader in web /book (TG-132).
@@ -113,17 +114,19 @@ export default function FeatureFlagsPage() {
           onDismiss={() => setError(null)}
         />
       )}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">{t('feature_flags.title')}</h1>
-        <button
-          onClick={() => setShowCreate(!showCreate)}
-          disabled={!isSuperAdmin}
-          title={!isSuperAdmin ? t('feature_flags.requires_super_admin', { defaultValue: 'Solo super_admin puede modificar feature flags' }) : undefined}
-          className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {t('feature_flags.add_flag')}
-        </button>
-      </div>
+      <SettingsHeader
+        title={t('feature_flags.title')}
+        actions={(
+            <button
+              onClick={() => setShowCreate(!showCreate)}
+              disabled={!isSuperAdmin}
+              title={!isSuperAdmin ? t('feature_flags.requires_super_admin', { defaultValue: 'Solo super_admin puede modificar feature flags' }) : undefined}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {t('feature_flags.add_flag')}
+            </button>
+        )}
+      />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -173,7 +176,7 @@ export default function FeatureFlagsPage() {
       )}
 
       {loading ? (
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+        <SettingsSkeleton />
       ) : flags.length === 0 ? (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
           <p className="text-ink-subtle">{t('feature_flags.no_flags')}</p>

@@ -10,6 +10,7 @@ import type { ServiceTypeConfig } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 export default function ServiceTypesPage() {
   const { t } = useTranslation('admin');
@@ -137,7 +138,7 @@ export default function ServiceTypesPage() {
           onDismiss={() => setError(null)}
         />
       )}
-      <h1 className="text-3xl font-bold mb-6">{t('service_types.title')}</h1>
+      <SettingsHeader title={t('service_types.title')} />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -171,10 +172,12 @@ export default function ServiceTypesPage() {
             </tr>
           </thead>
           <tbody>
-            {configs.length === 0 ? (
+            {loading ? (
+              <SettingsSkeletonRow colSpan={9} />
+            ) : configs.length === 0 ? (
               <tr>
                 <td colSpan={9} className="text-center py-12 text-ink-subtle">
-                  {loading ? t('common.loading') : t('service_types.no_service_types')}
+                  {t('service_types.no_service_types')}
                 </td>
               </tr>
             ) : (

@@ -4264,5 +4264,10 @@
     "toast_approved": "Aprobada: lugar #{{id}}",
     "toast_rejected": "Sugerencia rechazada",
     "toast_failed": "No se pudo completar: {{reason}}"
+  },
+  "panel_settings": {
+    "back": "Volver a Ajustes",
+    "loading": "Cargando datos",
+    "refresh": "Actualizar"
   }
 }

@@ -15,6 +15,7 @@ import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
+import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 // 'mensajeria' is deliberately absent from both lists. A delivery is priced as
 // the vehicle the rider picks (#419): the ride is created with that vehicle's
@@ -321,17 +322,19 @@ export default function PricingPage() {
           onDismiss={dismissError}
         />
       )}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">{t('pricing.title')}</h1>
-        <button
-          onClick={() => setShowCreate(!showCreate)}
-          disabled={!isSuperAdmin}
-          title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
-          className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          + {t('pricing.create_rule')}
-        </button>
-      </div>
+      <SettingsHeader
+        title={t('pricing.title')}
+        actions={(
+            <button
+              onClick={() => setShowCreate(!showCreate)}
+              disabled={!isSuperAdmin}
+              title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              + {t('pricing.create_rule')}
+            </button>
+        )}
+      />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -513,10 +516,12 @@ export default function PricingPage() {
             </tr>
           </thead>
           <tbody>
-            {loading || rules.length === 0 ? (
+            {loading ? (
+              <SettingsSkeletonRow colSpan={9} />
+            ) : rules.length === 0 ? (
               <tr>
                 <td colSpan={9} className="text-center py-12 text-ink-subtle">
-                  {loading ? t('common.loading') : t('pricing.no_rules')}
+                  {t('pricing.no_rules')}
                 </td>
               </tr>
             ) : (

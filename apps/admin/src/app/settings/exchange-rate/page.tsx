@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { ExchangeRate } from '@tricigo/types';
 import { formatAdminDate } from '@/lib/formatDate';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 /** "+12.5", "-3" or "0": how much the rate moves, so that an extra digit stands out. */
 function percentChange(from: number, to: number): string {
@@ -91,14 +91,10 @@ export default function ExchangeRatePage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      <h1 className="text-3xl font-bold mb-2">{t('exchange_rate.title')}</h1>
-      <p className="text-ink-muted mb-6">{t('exchange_rate.subtitle')}</p>
+      <SettingsHeader title={t('exchange_rate.title')} description={t('exchange_rate.subtitle')} />
 
       {loading ? (
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+        <SettingsSkeleton />
       ) : (
         <>
           {/* Current Rate Card */}

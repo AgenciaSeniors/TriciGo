@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 type ConfigEntry = { key: string; value: string };
 
@@ -143,21 +143,15 @@ export default function AutomationPage() {
   if (loading) {
     return (
       <div>
-        <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-          &larr; {t('settings.back_to_settings')}
-        </Link>
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+        <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
+        <SettingsSkeleton />
       </div>
     );
   }
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      <h1 className="text-3xl font-bold mb-2">{t('automation.title')}</h1>
-      <p className="text-ink-muted mb-6">{t('automation.subtitle')}</p>
+      <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">

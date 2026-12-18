@@ -12,6 +12,7 @@ import { canOpenPanelPath, menuRole } from '@tricigo/utils/adminPanelAccess';
 import { weatherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { usePanelCan } from '@/lib/usePanelCan';
+import { SettingsHeader } from '@/components/panel/SettingsHeader';
 
 interface WeatherStatus {
   condition: string;
@@ -136,30 +137,26 @@ export default function WeatherPage() {
 
   return (
     <div>
-      {canOpenSettings && (
-        <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-          &larr; {t('settings.back_to_settings')}
-        </Link>
-      )}
-
-      <div className="flex items-center justify-between mb-2">
-        <h1 className="text-3xl font-bold">{t('weather.title', { defaultValue: 'Clima: tarifa por mal tiempo' })}</h1>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-ink-muted">
-            <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} className="rounded" />
-            {t('weather.auto_refresh', { defaultValue: 'Auto-actualizar' })}
-          </label>
-          <button
-            onClick={refresh}
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors"
-          >
-            {loading ? t('weather.refreshing', { defaultValue: 'Actualizando...' }) : '↻'}
-          </button>
-        </div>
-      </div>
-      <p className="text-sm text-ink-muted mb-6">
-        {t('weather.subtitle', { defaultValue: 'El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.' })}
-      </p>
+      <SettingsHeader
+        showBack={canOpenSettings}
+        title={t('weather.title', { defaultValue: 'Clima: tarifa por mal tiempo' })}
+        description={t('weather.subtitle', { defaultValue: 'El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.' })}
+        actions={(
+          <>
+            <label className="flex items-center gap-2 text-sm text-ink-muted">
+              <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} className="rounded" />
+              {t('weather.auto_refresh', { defaultValue: 'Auto-actualizar' })}
+            </label>
+            <button
+              onClick={refresh}
+              aria-label={t('panel_settings.refresh')}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors"
+            >
+              {loading ? t('weather.refreshing', { defaultValue: 'Actualizando...' }) : '↻'}
+            </button>
+          </>
+        )}
+      />
 
       {lastUpdated && (
         <p className="text-xs text-ink-subtle mb-4">
