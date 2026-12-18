@@ -114,8 +114,28 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     const all = Object.values(privacy).join('\n');
     expect(all).not.toContain('mínimo de 1 año');
     expect(all).not.toContain('Stripe');
-    expect(privacy.retention_text).toContain('Los viajes se anonimizan a los 2 años.');
+    expect(privacy.retention_text).toContain(
+      'borramos los documentos que subiste; si alguno quedara guardado por un error, escríbenos y lo borramos.',
+    );
+    expect(privacy.retention_text).toContain('A los 2 años, tus viajes dejan de estar asociados a tu cuenta.');
     expect(privacy.processors_text).toContain('PostHog (analítica de producto, alojada en Estados Unidos)');
+  });
+
+  // Cross-review of PR #1640: delete-account removes the documents best effort, and
+  // anonymize_old_rides unlinks the rides from the account (00792); it does not anonymize every column.
+  it.each(Object.keys(LOCALES) as (keyof typeof LOCALES)[])(
+    '%s: retention promises only what delete-account and anonymize_old_rides do',
+    (locale) => {
+      const text = legal(locale).privacy.retention_text;
+      expect(text).not.toMatch(/se borran tus documentos|your documents are deleted|seus documentos são apagados/);
+      expect(text).not.toMatch(/anonimizan|anonymized|anonimizadas/);
+    },
+  );
+
+  it('pt: the retention sentence', () => {
+    expect(legal('pt').privacy.retention_text).toBe(
+      'Guardamos seus dados enquanto sua conta estiver ativa. Você pode excluir sua conta pelo app quando quiser: suas viagens ficam sem o seu nome e apagamos os documentos que você enviou; se algum ficar guardado por um erro, escreva para nós e nós o apagamos. Após 2 anos, suas viagens deixam de estar associadas à sua conta.',
+    );
   });
 
   it('en and pt: the same rules', () => {
@@ -139,7 +159,8 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     ['es', 'privacy', 'data_location', 'En un envío entregado, quien tiene el enlace puede ver la foto de la entrega hasta 48 horas después.'],
     ['en', 'terms', 'rides_text', 'The price you see when you request is the price you pay'],
     ['en', 'terms', 'cancellations_text', 'you may stop receiving offers for a while.'],
-    ['en', 'privacy', 'retention_text', 'Rides are anonymized after 2 years.'],
+    ['en', 'privacy', 'retention_text', 'After 2 years, your rides are no longer linked to your account.'],
+    ['en', 'privacy', 'retention_text', 'if one stays stored because of an error, write to us and we will delete it.'],
   ] as const)('%s %s.%s matches 00788', (locale, section, key, sentence) => {
     expect(legal(locale)[section][key]).toContain(sentence);
   });

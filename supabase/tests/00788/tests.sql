@@ -1,5 +1,6 @@
--- Checks of the rehearsal of 00788 (TG-128). The expected md5 are those of the rehearsal run against production
--- on 2026-12-18 inside a transaction that was rolled back.
+-- Checks of the rehearsal of 00788 (TG-128). The expected md5 of terms are those of the rehearsal run against
+-- production on 2026-12-18 inside a transaction that was rolled back. Those of privacy were recomputed on this
+-- scaffold (the production bodies) after the retention sentence changed with the cross-review of PR #1640.
 DO $t$
 DECLARE
   v_terms   record;
@@ -16,10 +17,10 @@ BEGIN
   IF v_terms.en IS DISTINCT FROM 'd3687c1fb3587b213feb1e0a68b9ca63' THEN
     INSERT INTO rehearsal._t_fail VALUES ('T2 terms body_en is the new text', v_terms.en);
   END IF;
-  IF v_privacy.es IS DISTINCT FROM '5c23c905835c9e49fd570387c5126c56' THEN
+  IF v_privacy.es IS DISTINCT FROM 'd39c90611553ad07d74cc17933bc16f7' THEN
     INSERT INTO rehearsal._t_fail VALUES ('T3 privacy body_es is the new text', v_privacy.es);
   END IF;
-  IF v_privacy.en IS DISTINCT FROM '7e5215175500044448d7540c83b741c2' THEN
+  IF v_privacy.en IS DISTINCT FROM 'dfbaf06e211a445ba08ff32b8acaabef' THEN
     INSERT INTO rehearsal._t_fail VALUES ('T4 privacy body_en is the new text', v_privacy.en);
   END IF;
   IF v_terms.updated_at < timestamptz '2026-12-01' OR v_privacy.updated_at < timestamptz '2026-12-01' THEN
@@ -32,6 +33,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.cms_content WHERE slug IN ('terms', 'privacy')
              AND (position('—' IN body_es) > 0 OR position('—' IN body_en) > 0)) THEN
     INSERT INTO rehearsal._t_fail VALUES ('T7 no em dash left in terms or privacy', NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.cms_content WHERE slug = 'privacy'
+      AND position('borramos los documentos que subiste; si alguno quedara guardado por un error, escríbenos y lo borramos. A los 2 años, tus viajes dejan de estar asociados a tu cuenta.' IN body_es) > 0
+      AND position('we delete the documents you uploaded; if one stays stored because of an error, write to us and we will delete it. After 2 years, your rides are no longer linked to your account.' IN body_en) > 0
+      AND position('se borran tus documentos' IN body_es) = 0 AND position('anonimizan' IN body_es) = 0
+      AND position('your documents are deleted' IN body_en) = 0 AND position('anonymized after' IN body_en) = 0) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T8 privacy retention promises only what the system does', NULL);
   END IF;
 END
 $t$;
