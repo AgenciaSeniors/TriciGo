@@ -199,6 +199,30 @@ describe('the amount of a completed ride (TG-102)', () => {
     expect(row.textContent).toContain('Pago: 4,568 TRC.');
   });
 
+  // R1-03: only a completed ride's own body is rewritten; anything else stays as it came.
+  describe('leaves other bodies alone (R1-03)', () => {
+    const DATA = { final_fare_cup: 4568, payment_method: 'tricicoin' };
+    const OTHERS = [
+      { ...completed('wallet', 'Pago: 4,568 TRC. Recarga', DATA), type: 'wallet', data: { type: 'wallet', status: 'completed', ...DATA } },
+      { ...completed('noride', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', DATA), data: { type: 'ride', status: 'completed', ...DATA } },
+      completed('nodigits', 'Pago: ., TRC. ¡Gracias por viajar con TriciGo!', DATA),
+      completed('cupones', 'Pago: 4568 CUPONES.', { ...DATA, payment_method: 'cash' }),
+      completed('trcx', 'Pago: 4,568 TRCX.', DATA),
+      completed('otheramount', 'Pago: 100 TRC. ¡Gracias por viajar con TriciGo!', DATA),
+    ];
+
+    beforeEach(() => {
+      backend.onPath('/rest/v1/notifications', (req) => restRowsResponse(req, OTHERS));
+    });
+
+    it.each(OTHERS.map((r) => [r.id, r.body] as const))('%s keeps its text and label', async (id, body) => {
+      await renderScreen(NotificationsScreen);
+      const row = await waitFor(() => getButton(`Viaje completado ${id}: ${body}`));
+      expect(row.textContent).toContain(body);
+      expect(row.textContent).not.toContain('TriciCoin');
+    });
+  });
+
   it('reads no ride to write the amounts', async () => {
     await renderScreen(NotificationsScreen);
     await waitFor(() => getButton('Viaje completado cash: Pago: 4,568 CUP. ¡Gracias por viajar con TriciGo!'));

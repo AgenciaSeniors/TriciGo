@@ -282,7 +282,7 @@ export default function NotificationsScreen() {
       ?? { family: 'ionicons', ...(ICON_MAP[item.type] ?? FALLBACK_ICON) };
     // TG-102: the amount of a completed ride comes from the row's data (TriciCoin or CUP), shared
     // by the visible text and the accessible label.
-    const body = completedRideBody(item.body, item.data);
+    const body = completedRideBody(item.type, item.body, item.data);
     return (
       <Pressable
         onPress={() => handleTap(item)}

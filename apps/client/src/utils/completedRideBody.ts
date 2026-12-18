@@ -13,23 +13,37 @@ import { formatCUP, formatTriciCoin } from '@tricigo/utils';
  *   with the method read when the ride was settled, also in the data. Only this shape can say
  *   TriciCoin (1 TriciCoin = 1 CUP).
  *
- * Returns the body unchanged when the data is not a completed ride with a positive fare and a
- * payment method, or when the body has neither shape.
+ * Only a notification of category "ride" with a ride id and status "completed", a positive fare and
+ * a payment method is rewritten, and only when the whole amount and unit match one of the two shapes
+ * and the amount is the data's fare. Any other body comes back unchanged.
  */
-const LEGACY_RE = /^Pago: \$[\d.,]+ CUP/;
-const CURRENT_RE = /^Pago: [\d,]+ (TRC|CUP)/;
+// The unit must end the word: "CUPONES" or "TRCX" is not a unit.
+const LEGACY_RE = /^Pago: \$(\d{1,3}(?:\.\d{3})*) CUP(?![\p{L}\p{N}])/u;
+const CURRENT_RE = /^Pago: (\d{1,3}(?:,\d{3})*) (TRC|CUP)(?![\p{L}\p{N}])/u;
 
-export function completedRideBody(body: string, data: Record<string, unknown> | null | undefined): string {
-  if (!data || data.status !== 'completed') return body;
+function sameAmount(written: string, fare: number): boolean {
+  return Number(written.replace(/[.,]/g, '')) === Math.round(fare);
+}
+
+export function completedRideBody(
+  category: string,
+  body: string,
+  data: Record<string, unknown> | null | undefined,
+): string {
+  if (category !== 'ride' || !data || data.status !== 'completed') return body;
+  if (typeof data.ride_id !== 'string' || data.ride_id.length === 0) return body;
   const fare = data.final_fare_cup;
   const method = data.payment_method;
   if (typeof fare !== 'number' || !Number.isFinite(fare) || fare <= 0) return body;
   if (typeof method !== 'string' || method.length === 0) return body;
 
-  if (LEGACY_RE.test(body)) return body.replace(LEGACY_RE, `Pago: ${formatCUP(fare)}`);
+  const legacy = LEGACY_RE.exec(body);
+  if (legacy) {
+    return sameAmount(legacy[1]!, fare) ? body.replace(LEGACY_RE, `Pago: ${formatCUP(fare)}`) : body;
+  }
 
   const current = CURRENT_RE.exec(body);
-  if (!current) return body;
-  const amount = current[1] === 'TRC' && method === 'tricicoin' ? formatTriciCoin(fare) : formatCUP(fare);
+  if (!current || !sameAmount(current[1]!, fare)) return body;
+  const amount = current[2] === 'TRC' && method === 'tricicoin' ? formatTriciCoin(fare) : formatCUP(fare);
   return body.replace(CURRENT_RE, `Pago: ${amount}`);
 }
