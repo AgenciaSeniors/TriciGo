@@ -943,6 +943,18 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Repeat locally** using the [baseline and four failing cases](../superpowers/plans/2026-12-18-tg-12-approval-refresh.md#reproduction-before-implementation). The waiting screen is unchanged. The fix needs a separate review.
 - **Still to check on a device** with a QA applicant. Background the app on the waiting screen, approve the test application, return before the next poll and record the route and delay. Repeat with slow data and record any return to registration.
 
+## Before round A · Driver offer expiry · TG-12, item 5 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-185 | Driver | Incoming offer | The card still shows a second remaining after expiry and master starts an acceptance on tap | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-185](https://edua56621636.atlassian.net/browse/TG-185).
+- **Expected:** withdraw the offer at the server deadline without sending a refusal. Stop advertising time to accept and block new acceptances.
+- **Automated reproduction only** (08:50 UTC, driver 1.8.1, jsdom). With 1250 ms left at mount, tap at 1500 ms. Both master `97b084b7` and [PR 1539](https://github.com/AgenciaSeniors/TriciGo/pull/1539) at `5ad721a3` showed “Vence en 1s”. Only master called the acceptance handler. No server verdict was requested.
+- **Repeat locally** with the [two probes and nine controls](../superpowers/plans/2026-12-18-tg12-offer-expiry.md#tg-185-reproduction). Coordinate the action check with TG-113.
+- **Device check pending.** Record a QA offer that expires between two countdown updates and compare the last displayed second and tap response with the server deadline.
+
 ## Before round A · Driver deliveries · TG-12, item 7 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
