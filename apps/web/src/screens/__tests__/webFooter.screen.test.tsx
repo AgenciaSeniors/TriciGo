@@ -11,7 +11,7 @@
 //   stay).
 // ============================================================
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -39,6 +39,22 @@ function hrefs(): string[] {
 }
 
 describe('web footer', () => {
+  it('distinguishes the inline store links from surrounding text without relying on color', async () => {
+    const css = document.createElement('style');
+    css.textContent = readFileSync(join(__dirname, '../../app/globals.css'), 'utf8');
+    document.head.append(css);
+    try {
+      await render();
+      const links = document.querySelectorAll('.footer-stores a');
+      expect(links).toHaveLength(2);
+      for (const link of links) {
+        expect(getComputedStyle(link).textDecoration).toContain('underline');
+      }
+    } finally {
+      css.remove();
+    }
+  });
+
   it('links no Instagram and no Facebook account', async () => {
     await render();
     expect(hrefs().filter((h) => /instagram\.com/i.test(h))).toEqual([]);

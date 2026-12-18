@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
@@ -106,11 +107,31 @@ export default function NotificationsScreen() {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  const isLoadingMore = useRef(false);
+  // The read number of the page request in flight, or null. The lock belongs to
+  // that read only: a refresh that replaces it (a newer number) frees the next
+  // scroll, and the stale page's answer never clears a newer page's lock.
+  const pageInFlight = useRef<number | null>(null);
+  // TG-219: a failed read is not an empty inbox. Set when the last reset read
+  // failed: with no rows the screen offers a retry instead of «Sin
+  // notificaciones»; with rows it keeps them and shows a retry row above them.
+  // It never blocks pagination; the next successful read clears it.
+  const [loadError, setLoadError] = useState(false);
+  // TG-220: whether the person has any notice at all, learned from a successful
+  // read. The «No leídas» read replaces the list, so the list alone cannot tell
+  // «you are caught up» from «you have nothing».
+  const [hasAnyNotice, setHasAnyNotice] = useState(false);
+  // TG-221: only the latest read may touch the list, the loading flag or the
+  // pagination. Each read takes a number; an answer whose number is no longer
+  // the latest (the filter changed, a refresh started) is dropped.
+  const requestSeq = useRef(0);
 
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
+    const requestId = ++requestSeq.current;
+    const isCurrent = () => requestSeq.current === requestId;
+    if (!reset) pageInFlight.current = requestId;
     setLoading(true);
+    if (reset) setLoadError(false);
     try {
       const offset = reset ? 0 : notifications.length;
       const data = await notificationService.getInboxNotifications(user.id, {
@@ -118,18 +139,32 @@ export default function NotificationsScreen() {
         limit: 20,
         offset,
       });
+      if (!isCurrent()) return;
+      setLoadError(false);
       if (reset) {
         setNotifications(data);
       } else {
         appendNotifications(data);
       }
       setHasMore(data.length === 20);
+      if (data.length > 0) {
+        setHasAnyNotice(true);
+      } else if (reset && filter === 'all') {
+        setHasAnyNotice(false);
+      }
     } catch (err) {
+      if (!isCurrent()) return;
       logger.error('Error fetching notifications', { error: String(err) });
+      if (reset) {
+        setLoadError(true);
+      } else {
+        Toast.show({ type: 'error', text1: t('notifications.load_error_title') });
+      }
     } finally {
-      setLoading(false);
+      if (pageInFlight.current === requestId) pageInFlight.current = null;
+      if (isCurrent()) setLoading(false);
     }
-  }, [user?.id, filter, notifications.length]);
+  }, [user?.id, filter, notifications.length, t]);
 
   useEffect(() => {
     fetchNotifications(true);
@@ -223,13 +258,14 @@ export default function NotificationsScreen() {
   };
 
   const handleLoadMore = () => {
-    if (!isLoading && hasMore && !isLoadingMore.current) {
-      isLoadingMore.current = true;
-      fetchNotifications(false).finally(() => {
-        isLoadingMore.current = false;
-      });
+    // A page lock taken by a read that a refresh has since replaced no longer counts.
+    const pageBusy = pageInFlight.current !== null && pageInFlight.current === requestSeq.current;
+    if (!isLoading && hasMore && !pageBusy) {
+      fetchNotifications(false);
     }
   };
+
+  const retryInbox = () => { triggerHaptic('light'); fetchNotifications(true); };
 
   const filtered = filter === 'unread'
     ? notifications.filter(n => !n.read)
@@ -302,6 +338,8 @@ export default function NotificationsScreen() {
               if (filter !== f) triggerHaptic('light');
               setFilter(f);
             }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === f }}
             className={`px-3 py-1.5 rounded-full ${
               filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
             }`}
@@ -322,6 +360,13 @@ export default function NotificationsScreen() {
             <SkeletonListItem key={i} />
           ))}
         </View>
+      ) : filtered.length === 0 && loadError ? (
+        <ErrorState
+          icon="cloud-offline-outline"
+          title={t('notifications.load_error_title')}
+          description={t('notifications.load_error_desc')}
+          onRetry={retryInbox}
+        />
       ) : filtered.length === 0 && !isLoading ? (
         /* UX: the same empty state fired whether the user had zero
              notifications or had filtered to "unread" while being fully
@@ -329,7 +374,7 @@ export default function NotificationsScreen() {
              "caught up" case as a positive instead of "sin
              notificaciones". Falls back to the generic copy when
              filter='all'. */
-        filter === 'unread' && notifications.length > 0 ? (
+        filter === 'unread' && (hasAnyNotice || notifications.length > 0) ? (
           <EmptyState
             icon="checkmark-done-circle-outline"
             title={t('notifications.all_caught_up_title', { defaultValue: 'Todo al día' })}
@@ -351,6 +396,23 @@ export default function NotificationsScreen() {
           data={filtered}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
+          ListHeaderComponent={loadError ? (
+            /* A refresh failed while rows were on screen: keep them, say so and
+               offer the same retry as the full error state. */
+            <View
+              className="flex-row items-center mx-4 mb-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40"
+              accessibilityRole="alert"
+            >
+              <Text variant="caption" className="flex-1 mr-2 text-red-800 dark:text-red-200">
+                {t('notifications.load_error_title')}
+              </Text>
+              <Pressable onPress={retryInbox} accessibilityRole="button" className="px-2 py-1">
+                <Text variant="caption" color="primary" className="font-semibold">
+                  {t('retry', { ns: 'common' })}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
           }
