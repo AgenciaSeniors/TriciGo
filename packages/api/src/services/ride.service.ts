@@ -47,6 +47,7 @@ import {
   calculateCargoFare,
   applySurge,
   matchPricingRule,
+  orderPricingRules,
   pricingClock,
   calculateFareRange,
   maskPhone,
@@ -832,7 +833,7 @@ export const rideService = {
 
     if (pricingRules && pricingRules.length > 0) {
       const matchingRule = matchPricingRule(
-        pricingRules as PricingRule[],
+        orderPricingRules(pricingRules as PricingRule[]),
         currentHour,
         currentDay,
       );

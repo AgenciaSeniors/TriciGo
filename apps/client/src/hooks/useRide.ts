@@ -16,6 +16,7 @@ import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
+import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
 import { muteCancelAnnouncementFor, takeMutedCancelAnnouncement } from '@/hooks/rideStatusEffects';
 import { ACTIVE_RIDE_LOOKUP_MS, hasSavedRideReviews, startGuestRideWatcher, startRideWatcher } from '@/hooks/rideWatcher';
@@ -278,6 +279,7 @@ export function useRideActions() {
     const allSlugs: ServiceTypeSlug[] = ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort', 'mensajeria'];
     // Moto Deportiva is priced only while it can be requested (the server rejects it otherwise).
     if (isMotoDeportivaRequestable()) allSlugs.push('moto_deportiva');
+    if (isBicycleDeliveryAvailable()) allSlugs.push('bicicleta_envio');
     const otherSlugs = allSlugs.filter((s) => s !== primarySlug);
 
     // Any price still in the store is this trip's: another trip drops them
@@ -827,7 +829,8 @@ export function useRideActions() {
               package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
               package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
               package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
-              client_accompanies: d.delivery.clientAccompanies,
+              // A bicycle has no seat (TG-4): never sent with it, whatever the draft held.
+              client_accompanies: d.delivery.deliveryVehicleType === 'bicicleta' ? false : d.delivery.clientAccompanies,
               delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
             }
           : undefined,

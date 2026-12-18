@@ -15,6 +15,9 @@
  * A scheduled ride can be offered or assigned before its search opens (00739,
  * scheduled_support_early_min): the card says the hour, and both actions say first that the ride is
  * for later and holds the driver until then.
+ *
+ * A driver on "Solo mensajería" is listed on a passenger ride, marked and without actions: support
+ * can call them, and the server refuses to send them the ride (driver_cargo_only, 00781).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -28,6 +31,7 @@ import { formatAdminDate } from '@/lib/formatDate';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { isReasonValid } from '@/lib/actionReason';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { CargoOnlyBadge } from '@/components/ui/CargoOnlyBadge';
 import { assistErrorKey } from './assistErrors';
 import { agoLabel, telLink } from './supportFormat';
 import { VEHICLE_TYPE_ORDER, VehicleTypeChip } from './VehicleTypeChip';
@@ -43,6 +47,7 @@ interface Props {
   pickupAddress: string;
   /** The rider is a test account. */
   rideIsTest: boolean;
+  rideIsDelivery: boolean;
   typeOptions: ServiceTypeOption[];
   onChanged: () => void;
   /** Shows the offer and assign buttons (rides.act). */
@@ -62,7 +67,7 @@ const FILTER_BTN =
 const FILTER_ON = 'border-line-strong bg-surface text-ink shadow-elev-1';
 const FILTER_OFF = 'border-transparent text-ink-muted hover:bg-surface-sunken';
 
-export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideIsTest, typeOptions, onChanged, allowed = true, disabled = false, scheduledFor = null }: Props) {
+export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideIsTest, rideIsDelivery, typeOptions, onChanged, allowed = true, disabled = false, scheduledFor = null }: Props) {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const [serviceType, setServiceType] = useState(rideServiceType);
@@ -74,6 +79,7 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
   // An offer that needs a yes first: the driver's app gives no signal, or it crosses test and real.
   const [offerTo, setOfferTo] = useState<AssistCandidate | null>(null);
   const [testFlags, setTestFlags] = useState<Record<string, boolean>>({});
+  const [cargoOnlyFlags, setCargoOnlyFlags] = useState<Record<string, boolean>>({});
   // Null until the first list arrives: it opens on its own only when nobody is online.
   const [showOffline, setShowOffline] = useState<boolean | null>(null);
   const [reason, setReason] = useState('');
@@ -122,10 +128,15 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
         serviceType === rideServiceType ? undefined : serviceType,
       );
       if (seq !== latestLoad.current) return;
-      const flags = await rideAssistService.getTestFlags(next.map((c) => c.driver_profile_id));
+      const ids = next.map((c) => c.driver_profile_id);
+      const [flags, cargoOnly] = await Promise.all([
+        rideAssistService.getTestFlags(ids),
+        rideAssistService.getCargoOnlyFlags(ids),
+      ]);
       if (seq !== latestLoad.current) return;
       // A failed read keeps what an earlier one said.
       setTestFlags((prev) => ({ ...prev, ...flags }));
+      setCargoOnlyFlags((prev) => ({ ...prev, ...cargoOnly }));
       setRows(next);
       setShowOffline((prev) => prev ?? !next.some((c) => c.is_online));
       setLoadFailed(false);
@@ -208,7 +219,9 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
     const offerLapsed =
       c.offer_status === 'pending' && c.offer_expires_at !== null && new Date(c.offer_expires_at).getTime() <= now;
     const offerShown: RideOfferStatus | null = offerLapsed ? 'expired' : c.offer_status;
-    const canAct = !otherType && busyId === null && !disabled;
+    const cargoOnly = cargoOnlyFlags[c.driver_profile_id] === true;
+    const refusesRide = cargoOnly && !rideIsDelivery;
+    const canAct = !otherType && busyId === null && !disabled && !refusesRide;
     const noSignal = silent(c);
     return (
       <li key={c.driver_profile_id} className="flex flex-col gap-2 py-3 md:flex-row md:items-center">
@@ -217,6 +230,7 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
           <p className="truncate text-xs text-ink-muted">{c.vehicle_label}</p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <VehicleTypeChip type={c.vehicle_type} />
+            {cargoOnly && <CargoOnlyBadge />}
             {crosses(c) && (
               <span className={`${CHIP} bg-red-500/10 text-red-700 dark:text-red-400`}>
                 {t(rideIsTest ? 'ride_assist.chip_real' : 'ride_assist.chip_test')}
@@ -260,6 +274,7 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
               </span>
             )}
           </div>
+          {allowed && refusesRide && <p className="mt-1 text-xs text-ink-muted">{t('ride_assist.error_driver_cargo_only')}</p>}
           {allowed && noSignal && (
             <p className="mt-1 text-xs text-amber-800 dark:text-amber-400">{t('ride_assist.assign_no_signal')}</p>
           )}
