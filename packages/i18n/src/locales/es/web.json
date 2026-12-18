@@ -380,6 +380,7 @@
     "partner_discount_badge": "-{{pct}}% en tu viaje"
   },
   "book": {
+    "address_too_long": "Esta dirección tiene más de {{max}} caracteres. Elige el lugar de nuevo en la búsqueda o en el mapa.",
     "pickup_eta": "Llega en ~{{min}} min",
     "trip_duration": "Viaje de ~{{min}} min",
     "route_distance": "{{distance}} km de recorrido",

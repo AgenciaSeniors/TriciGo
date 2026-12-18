@@ -394,6 +394,7 @@
     "suspension_reason": "Motivo de suspensión",
     "all": "Todos",
     "under_review": "En revisión",
+    "load_error": "No pudimos cargar los conductores.",
     "no_drivers": "No hay conductores registrados aún",
     "driver_detail": "Detalle del conductor",
     "personal_info": "Información personal",

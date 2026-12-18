@@ -27,6 +27,7 @@ import { usePhotoSlots, type PhotoSlot } from '@/components/vehicle/usePhotoSlot
 import { PhotoSlotRow } from '@/components/vehicle/PhotoSlotRow';
 import { platePayload } from '@/lib/vehiclePlate';
 import { vehicleErrorText } from '@/lib/vehicleLabel';
+import { isMissingUploadFileError } from '@/lib/documentUploadError';
 import { newUuid } from '@/lib/device';
 import { newestLicenseStands } from '@/components/vehicle/licenseOnFile';
 
@@ -186,9 +187,8 @@ export default function AddVehicleScreen() {
       if (failed) {
         const message = vehicleErrorText(failed.error, t);
         setPhotos((prev) => prev.map((p) => (p.documentId === failed.slot.documentId ? { ...p, error: message } : p)));
-        Alert.alert('', t('vehicles.upload_failed', {
+        Alert.alert('', t(isMissingUploadFileError(failed.error) ? 'vehicles.upload_file_missing' : 'vehicles.upload_failed', {
           doc: docLabel(failed.slot),
-          defaultValue: 'No se pudo subir: {{doc}}. Vuelve a intentarlo.',
         }));
         return;
       }

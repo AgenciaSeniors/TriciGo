@@ -92,6 +92,21 @@ beforeEach(() => {
   ]);
 });
 
+it('asks to choose the vehicle photo again when the local upload file is missing', { timeout: 30_000 }, async () => {
+  vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+  vi.spyOn(driverService, 'uploadDocument').mockRejectedValue(new Error('ENOENT: open failed'));
+  await renderScreen(AddVehicleScreen);
+  await fillVehicle('Moto', null);
+  await press(byRole('checkbox', driver('vehicles.no_plate_checkbox')));
+  await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+  await attachPhoto(driver('vehicles.doc_registration_no_plate'), 'file:///invoice.jpg');
+  vi.mocked(Alert.alert).mockClear();
+  await press(getButton(driver('vehicles.submit')));
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+    '', 'No se pudo subir: Foto del vehículo. Vuelve a elegir la foto.',
+  ), 1000);
+});
+
 function byRole(role: 'radio' | 'checkbox', name: string): HTMLElement {
   const el = document.body.querySelector<HTMLElement>(`[role="${role}"][aria-label="${name}"]`);
   if (!el) throw new Error(`No ${role} named ${name}. Screen text: «${screenText()}»`);
