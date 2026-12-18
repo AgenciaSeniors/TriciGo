@@ -70,7 +70,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
         <Link
           href={`/track/${ride.id}`}
           style={{
-            display: 'block', padding: '0.7rem', borderRadius: '0.75rem', background: 'var(--primary)', color: '#fff',
+            display: 'block', padding: '0.7rem', borderRadius: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
             fontWeight: 600, fontSize: '0.875rem', textAlign: 'center', textDecoration: 'none',
           }}
         >
