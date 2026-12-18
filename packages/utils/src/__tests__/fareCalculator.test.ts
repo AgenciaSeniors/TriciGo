@@ -4,6 +4,7 @@ import {
   applySurge,
   calculateDiscount,
   matchPricingRule,
+  orderPricingRules,
   calculateFareRange,
   pricingClock,
   discountBaseCup,
@@ -177,9 +178,62 @@ describe('calculateDiscount', () => {
 });
 
 // ============================================================
+// orderPricingRules
+// ============================================================
+describe('orderPricingRules', () => {
+  const band = (id: string, over: Partial<PricingRuleMatch> = {}): PricingRuleMatch => ({
+    id, time_window_start: '06:00', time_window_end: '12:00', day_of_week: null,
+    base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0, min_fare_cup: 0, ...over,
+  });
+
+  // TG-4: each bicycle band is a copy of a moto band (derived_from). With two bands
+  // covering the same hour, both services have to use the same pair, in whatever
+  // order the rows arrive, or the bicycle could lose its 20 % discount.
+  it('picks the same pair of overlapping bands for a service and its copy', () => {
+    const moto = [band('a'), band('b')];
+    const bicycle = [band('z-of-a', { derived_from: 'a' }), band('c-of-b', { derived_from: 'b' })];
+    for (const m of [moto, [...moto].reverse()]) {
+      for (const b of [bicycle, [...bicycle].reverse()]) {
+        expect(matchPricingRule(orderPricingRules(m), '08:30', 1)!.id).toBe('a');
+        expect(matchPricingRule(orderPricingRules(b), '08:30', 1)!.id).toBe('z-of-a');
+      }
+    }
+  });
+
+  it('tries the more specific band first, whatever its id', () => {
+    const always = band('a', { time_window_start: null, time_window_end: null });
+    const window = band('b');
+    const sunday = band('c', { time_window_start: null, time_window_end: null, day_of_week: [0] });
+    const sundayWindow = band('d', { day_of_week: [0] });
+    expect(orderPricingRules([always, window, sunday, sundayWindow]).map((r) => r.id)).toEqual(['d', 'c', 'b', 'a']);
+  });
+
+  it('does not change the list it receives', () => {
+    const rules = [band('b'), band('a')];
+    orderPricingRules(rules);
+    expect(rules.map((r) => r.id)).toEqual(['b', 'a']);
+  });
+});
+
+// ============================================================
 // matchPricingRule
 // ============================================================
 describe('matchPricingRule', () => {
+  // The database returns "HH:MM:SS"; the caller gives "HH:MM" (Codex review of #1551, TG4-R06).
+  it('takes a band from its first minute when the database gives HH:MM:SS', () => {
+    const band = (id: string, start: string, end: string): PricingRuleMatch => ({
+      id, time_window_start: start, time_window_end: end, day_of_week: null,
+      base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1,
+    });
+    const day = [band('morning', '06:00:00', '12:00:00'), band('afternoon', '12:00:00', '18:00:00'), band('night', '18:00:00', '06:00:00')];
+    expect(matchPricingRule(day, '11:59', 1)!.id).toBe('morning');
+    expect(matchPricingRule(day, '12:00', 1)!.id).toBe('afternoon');
+    expect(matchPricingRule(day, '12:01', 1)!.id).toBe('afternoon');
+    expect(matchPricingRule(day, '18:00', 1)!.id).toBe('night');
+    expect(matchPricingRule(day, '00:00', 1)!.id).toBe('night');
+    expect(matchPricingRule(day, '06:00', 1)!.id).toBe('morning');
+  });
+
   const rules: PricingRuleMatch[] = [
     {
       id: 'rule-peak',

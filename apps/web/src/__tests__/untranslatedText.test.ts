@@ -15,6 +15,9 @@ import {
 
 /** Spanish that stays Spanish in every language, each with its reason. */
 const ALLOWED: Allowed[] = [
+  ...['Google Play', 'App Store', 'TriciGo · Google Play', 'TriciGo · App Store'].map((text) => ({
+    text, file: 'src/components/ui/StoreButtons.tsx', reason: 'app and store names are identical in every locale',
+  })),
   { text: 'Go', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'ID:', reason: 'label of the ride\'s short id; ID is the same in every language' },
   { text: 'km', reason: 'unit, the same in every language' },
@@ -32,9 +35,6 @@ const ALLOWED: Allowed[] = [
   { text: 'Espérame por favor', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: 'Código de referido inválido', file: 'src/app/complete-profile/page.tsx', reason: 'not shown: compared with the message referralService.applyInviteCode throws (REFERRAL_CODE_INVALID)' },
   { text: 'Solicita la cuenta corporativa de TriciGo para tu empresa: viajes de tus empleados con presupuesto y control.', file: 'src/app/empresas/registro/layout.tsx', reason: 'page metadata (description, Open Graph) rendered on the server in Spanish for search engines and link previews' },
-  { text: 'Algo salió mal', file: 'src/app/global-error.tsx', reason: 'global-error replaces the root layout and its I18nProvider: nothing initializes i18n there and the last-resort page must not depend on it' },
-  { text: 'Ha ocurrido un error inesperado. Nuestro equipo ha sido notificado.', file: 'src/app/global-error.tsx', reason: 'global-error replaces the root layout and its I18nProvider: nothing initializes i18n there and the last-resort page must not depend on it' },
-  { text: 'Intentar de nuevo', file: 'src/app/global-error.tsx', reason: 'global-error replaces the root layout and its I18nProvider: nothing initializes i18n there and the last-resort page must not depend on it' },
   { text: 'CUI 54552055 &middot; Nr. Reg. Com. J2026027319006', file: 'src/app/profile/about/page.tsx', reason: 'registration numbers of MACH DIGITAL TECH S.R.L. (Romania), legal identifiers' },
   { text: 'soporte@tricigo.com', file: 'src/app/profile/about/page.tsx', reason: 'an e-mail address' },
   { text: 'Str. Lungă nr. 149, Ap. P3, Brașov,', file: 'src/app/profile/about/page.tsx', reason: 'postal address of MACH DIGITAL TECH S.R.L. (Romania)' },
@@ -68,6 +68,7 @@ const ALLOWED: Allowed[] = [
   { text: 'NETOPIA Payments', file: 'src/app/web-footer.tsx', reason: 'brand: the payment processor\'s badge' },
   { text: 'TriciGo &copy;', file: 'src/app/web-footer.tsx', reason: 'brand and the copyright sign' },
   { text: 'TriciGo', file: 'src/app/web-header.tsx', reason: 'brand name' },
+  { text: 'TriciGo', file: 'src/components/ui/Wordmark.tsx', reason: 'the image alt is the brand name in every locale' },
   { text: 'MODO DEMO · ${} · NO PRODUCCIÓN', file: 'src/components/DemoBanner.tsx', reason: 'banner shown only in demo builds (NEXT_PUBLIC_DEMO_MODE), for the team' },
   { text: 'Brasília', file: 'src/config/demo.ts', reason: 'name of a city, shown only in demo builds' },
   { text: 'La Habana', file: 'src/config/demo.ts', reason: 'name of a city, shown only in demo builds' },
@@ -110,6 +111,8 @@ const IGNORED_FILES: IgnoredFile[] = [
     'src/app/transporte/aeropuerto-la-habana/page.tsx',
     'src/app/transporte/aeropuerto-la-habana/[destino]/page.tsx',
     'src/components/ServiceLanding.tsx',
+    'src/components/CoverageNote.tsx',
+    'src/lib/coverageClaim.ts',
   ].map((file) => ({ file, reason: MARKETING })),
   ...['src/app/cookies/page.tsx', 'src/app/refunds/page.tsx', 'src/app/aml/page.tsx', 'src/app/delivery-policy/page.tsx'].map(
     (file) => ({ file, reason: LEGAL }),

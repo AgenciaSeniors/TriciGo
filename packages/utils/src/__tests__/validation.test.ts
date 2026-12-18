@@ -496,6 +496,8 @@ describe('vehicleCanHaveNoPlate', () => {
     expect(vehicleCanHaveNoPlate('triciclo')).toBe(true);
     expect(vehicleCanHaveNoPlate('auto')).toBe(false);
     expect(vehicleCanHaveNoPlate('confort')).toBe(false);
+    // TG-4: a bicycle is always "Sin chapa".
+    expect(vehicleCanHaveNoPlate('bicicleta')).toBe(true);
   });
 });
 

@@ -102,9 +102,12 @@ export function isPlaceholderPlate(plate: string): boolean {
     || key === 'SINPLACA';
 }
 
-/** 00745: only a moto or a triciclo can be registered without a plate. */
+/**
+ * 00745: only a moto or a triciclo can be registered without a plate; a bicycle (TG-4, 00781) never
+ * has one.
+ */
 export function vehicleCanHaveNoPlate(type: string): boolean {
-  return type === 'moto' || type === 'triciclo';
+  return type === 'moto' || type === 'triciclo' || type === 'bicicleta';
 }
 
 /**

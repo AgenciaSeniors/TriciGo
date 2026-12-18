@@ -94,6 +94,15 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
 
+## Before round A · Company registration · TG-14 item 9 (2026-12-18)
+
+- **Jira** [TG-234](https://edua56621636.atlassian.net/browse/TG-234), related to TG-14. Open, medium severity.
+- **Environment** Web 0.0.1 on `cc2c5d23`, Linux, 16:09 UTC. Vitest and jsdom with synthetic HTTP responses. Device verification is pending.
+- **Steps** In `/empresas/registro` or `/profile/corporate`, return success for registration, fail the details update, then press Submit again.
+- **Observed** Both forms send another registration with the same payload. The two controls without a failure send one request each. No live account was created.
+- **Expected** Retrying after a confirmed registration must not create a second account.
+- **Retest** Follow the [failure sequence and controls](../superpowers/plans/2026-12-18-tg234-company-registration-retry.md). Compare the number of committed accounts after the correction.
+
 ## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-177](https://edua56621636.atlassian.net/browse/TG-177).
@@ -115,6 +124,8 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-178 | Segments | [Return PGRST202 for counts](../superpowers/plans/2026-12-18-tg15-segment-export-qa.md). The page shows a generic server error. It should explain that segments are temporarily unavailable. | Low | Open |
 | TG-186 | Promotions | [Activate from an outdated edit form](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). Saving replaces a newer discount and activates the old terms. The editor should preserve the newer terms and request review before activation. | Medium | Open |
 | TG-187 | Promotions | [Save after another editor deletes the promotion](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). The panel reports success when no row changed. It should explain that the record is gone and refresh the list. | Medium | Open |
+| TG-235 | Disputes | [Select BBB while AAA is loading](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-235). On `cc2c5d23` a late reply puts AAA's proposal under BBB. Only a proposal for the selected dispute should be actionable. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-selection.png). | Highest | Open |
+| TG-233 | Disputes | [Switch from Open to Closed](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-233). On `cc2c5d23` an older reply replaces the current rows or shows a stale error. Only the current filter should update the list. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-tray.png). | Medium | Open |
 | TG-190 | Referral amounts | [Save only the driver bonus when the passenger key is missing](../superpowers/plans/2026-12-18-tg15-referral-amounts-qa.md). The passenger field drops from 500 to 0 CUP until reload. It should keep showing the default. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-referral-amounts.png) | Low | Open |
 | TG-197 | Moto Deportiva | [Select 7 days, then 90, and return the 7-day reply last](../superpowers/plans/2026-12-18-tg15-moto-deportiva-qa.md). The older reply replaces or clears the 90-day totals. Only the latest request should update the selected period. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-moto-deportiva.png) | Medium | Open |
 | TG-199 | Fleet directory | [Load exactly 20 or 40 accounts](../superpowers/plans/2026-12-18-tg15-fleet-directory-qa.md) on `e98aee66`. Next opens an empty page. The last page should disable Next even when full. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-fleet-directory.png) | Medium | Open |
@@ -1039,6 +1050,15 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Automated reproduction only** (09:24 UTC, driver 1.8.1, base `97b084b7`). With notifications allowed, toggle off, on and off. Hold the first response until the other two succeed, then return 503. The switch and the device preference turn on. Reversing the starting state also reproduces the error.
 - **Repeat locally** with the [six controls and two separate probes](../superpowers/plans/2026-12-18-tg12-notification-order.md#tg-188-reproduction). The rider implementation has its own issue, TG-181.
 - **Still to verify** on Android and iOS with a QA account. Record the switch before and after the delayed error, then reopen settings and check what persisted. No push notification was sent or observed.
+
+## Before round A · Driver reviews · TG-12, item 13 (2026-12-18)
+
+Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with synthetic HTTP produced the same five failures and four passing controls. [Steps and probes](../superpowers/plans/2026-12-18-tg12-driver-review-refresh.md) · [Recorded output](../superpowers/plans/2026-12-18-tg12-driver-review-refresh.png). Device verification pending.
+
+| Issue | Severity | Reproduction | Expected | Status |
+| --- | --- | --- | --- | --- |
+| [TG-217](https://edua56621636.atlassian.net/browse/TG-217) | Medium | Hold the first focus read until two newer comments appear. A late list, failure or summary replaces the current comments, screen or count. | Keep the latest successful result and ignore obsolete responses. | Fixed in #1604; retry feedback and summary order in the follow-up PR |
+| [TG-218](https://edua56621636.atlassian.net/browse/TG-218) | Medium | After a 503, return with a working connection. The error persists. In a separate run, Retry restores two comments with a total of one. | Clear the old error and reload both list and total. | Fixed in #1604 |
 
 ## Before round A · Driver referrals · TG-12, item 13 (2026-12-18)
 

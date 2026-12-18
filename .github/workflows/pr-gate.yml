@@ -49,27 +49,38 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gate"
           git archive origin/master scripts/check-pr.mjs scripts/lib docs/review/areas.json | tar -x -C "$RUNNER_TEMP/gate"
 
-      # Every file of every open PR (the files endpoint pages up to 3000 per PR), so a large PR
-      # still shows the migration numbers it holds.
+      # Every file of every open PR, so a large PR still shows the migration numbers it holds.
+      # One GraphQL listing brings each open PR with its first 100 files. It used to be one REST
+      # call per open PR: with about 100 open PRs each run spent about 100 calls of the job token,
+      # and on 2026-12-18 its hourly limit ran out ("API rate limit exceeded for installation"), so
+      # this gate failed on every PR until the hour turned. Only a PR with 100 files or more is
+      # read in full over REST (the files endpoint pages up to 3000), because the listing stops at
+      # 100 files.
       - name: List the files of the open PRs (migration numbers)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number --jq '.[].number' > "$RUNNER_TEMP/open-numbers.txt"
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,files > "$RUNNER_TEMP/open-list.json"
           node -e '
             const { execFileSync } = require("node:child_process");
             const fs = require("node:fs");
-            const [numbersFile, out] = process.argv.slice(1);
+            const [listFile, out] = process.argv.slice(1);
             const repo = process.env.GITHUB_REPOSITORY;
-            const numbers = fs.readFileSync(numbersFile, "utf8").split(/\s+/).filter(Boolean).map(Number);
-            const prs = numbers.map((number) => ({
-              number,
-              files: execFileSync("gh", ["api", "--paginate", `repos/${repo}/pulls/${number}/files?per_page=100`, "--jq", ".[].filename"],
-                { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean),
-            }));
+            const listed = JSON.parse(fs.readFileSync(listFile, "utf8"));
+            let readInFull = 0;
+            const prs = listed.map(({ number, files }) => {
+              const paths = (files || []).map((file) => file.path);
+              if (paths.length < 100) return { number, files: paths };
+              readInFull += 1;
+              return {
+                number,
+                files: execFileSync("gh", ["api", "--paginate", `repos/${repo}/pulls/${number}/files?per_page=100`, "--jq", ".[].filename"],
+                  { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean),
+              };
+            });
             fs.writeFileSync(out, JSON.stringify(prs));
-            console.log(`open PRs read: ${prs.length}`);
-          ' "$RUNNER_TEMP/open-numbers.txt" "$RUNNER_TEMP/open-prs.json"
+            console.log(`open PRs read: ${prs.length} (${readInFull} read in full over REST)`);
+          ' "$RUNNER_TEMP/open-list.json" "$RUNNER_TEMP/open-prs.json"
 
       - name: Check the PR
         env:

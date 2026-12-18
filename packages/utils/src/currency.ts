@@ -121,6 +121,30 @@ export function centsToUsd(cents: number): number {
 }
 
 /**
+ * TG-122: a signed movement amount in CUP. A credit is prefixed with "+" once, a debit keeps its
+ * "-", zero has no sign. A missing or non-finite amount is "" (never shown as zero); callers hide
+ * the amount. Unlike `formatTriciCoin` it never clamps a negative.
+ *
+ *   formatSignedCUP(5000) → "+5,000 CUP"
+ *   formatSignedCUP(-1)   → "-1 CUP"
+ */
+export function formatSignedCUP(amount: number | null | undefined): string {
+  return signedWhole(amount, 'CUP');
+}
+
+/** TG-122: `formatSignedCUP` with the TriciCoin name, for screens that name the currency. */
+export function formatSignedTriciCoin(amount: number | null | undefined): string {
+  return signedWhole(amount, TRICICOIN_NAME);
+}
+
+function signedWhole(amount: number | null | undefined, unit: string): string {
+  if (amount == null || !Number.isFinite(amount)) return '';
+  const rounded = Math.round(amount);
+  const sign = rounded > 0 ? '+' : rounded < 0 ? '-' : '';
+  return `${sign}${Math.abs(rounded).toLocaleString('es-CU')} ${unit}`;
+}
+
+/**
  * Format CUP whole pesos for display.
  *
  *   formatCUP(150) → "150 CUP"
@@ -467,11 +491,12 @@ export function checkRechargeAmount(
  */
 export function serviceTypeToVehicleType(
   slug: string,
-): 'triciclo' | 'moto' | 'auto' | 'confort' | null {
+): 'triciclo' | 'moto' | 'auto' | 'confort' | 'bicicleta' | null {
   if (slug.startsWith('triciclo')) return 'triciclo';
   if (slug.startsWith('moto')) return 'moto';
   if (slug === 'auto_confort') return 'confort';
   if (slug.startsWith('auto')) return 'auto';
+  if (slug === 'bicicleta_envio') return 'bicicleta';
   return null;
 }
 
