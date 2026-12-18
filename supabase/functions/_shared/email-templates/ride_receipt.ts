@@ -156,7 +156,7 @@ function formatRideDate(iso: string): string {
   }
 }
 
-const SERVICE_LABELS: Record<string, string> = {
+export const SERVICE_LABELS: Record<string, string> = {
   triciclo_basico: 'Triciclo',
   triciclo_premium: 'Triciclo Premium',
   triciclo_cargo: 'Triciclo Cargo',

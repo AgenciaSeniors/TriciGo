@@ -155,7 +155,7 @@ Reading eligibility and writing the offer or the ride are separate steps in disp
 ## Order of release
 
 1. Cross-review of the code, then the PR.
-2. With an explicit OK for each step: 00721, 00726 and 00733 if still pending, 00779, 00780, 00781, `auto-admin` and the functions that use `ride_receipt.ts`. 00781 stops if `get_offer_package` or `create_ride_with_delivery` does not exist.
+2. With an explicit OK for each step: 00721, 00726, 00733, 00745 and 00753 (fixed) if still pending; then `auto-admin` and `send-email` (the receipts); then 00779 to 00782. `auto-admin` goes before 00781: the version on master ignores a refused approval, so after the vehicle-photo trigger it would log a driver as approved and push "Cuenta aprobada" every 5 minutes (only with `auto_approve_drivers_enabled`, which is `false` on 2026-12-18). The new one is safe before the migrations. 00781 stops if `get_offer_package` or `create_ride_with_delivery` does not exist.
 3. Merge, which deploys web and panel. `bicicleta_public` is still false, so only test accounts can order a bicycle delivery.
 4. OTA for both apps if the native fingerprint does not change.
 5. With a QA rider and a QA bicycle, create a delivery with a declared weight and check that the published driver version shows it before accepting. If it does not, stop here.

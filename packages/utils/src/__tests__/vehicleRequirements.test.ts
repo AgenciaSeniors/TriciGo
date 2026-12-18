@@ -81,4 +81,12 @@ describe('verifiedRequiredDocuments', () => {
     const license = doc('drivers_license', true, '2026-01-01T00:00:00Z');
     expect(verifiedRequiredDocuments({ type: 'bicicleta' }, [license])).toEqual([]);
   });
+
+  it('counts only the newest document of each type, so a newer pending one hides an older verified one', () => {
+    const older = doc('national_id', true, '2026-01-01T00:00:00Z');
+    const newer = doc('national_id', false, '2026-02-01T00:00:00Z');
+    expect(verifiedRequiredDocuments({ type: 'moto' }, [older, newer])).not.toContain('national_id');
+    expect(verifiedRequiredDocuments({ type: 'moto' }, [newer, older])).not.toContain('national_id');
+    expect(verifiedRequiredDocuments({ type: 'moto' }, [older])).toContain('national_id');
+  });
 });
