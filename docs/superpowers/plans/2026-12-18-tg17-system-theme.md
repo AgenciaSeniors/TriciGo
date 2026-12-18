@@ -18,3 +18,26 @@ select dark colors only when the script has set the theme attribute.
 4. Capture the home page again, measure the compiled colors and repeat the
    local browser smoke with synthetic API responses. Distinguish isolated style
    checks from signed-in navigation and device checks.
+
+## Fallback evidence
+
+The token comparison and both cascade checks failed first. All 61 focused
+checks and all 1,321 web tests then passed. Chromium compared the local
+production home page with the inline theme script alone and with scripting
+disabled. Saved preferences opposed the system setting. The 12 combinations
+now agree within each theme. See [home page crops](../../qa/tg17/fallback/README.md).
+
+Additional elements inserted into the loaded stylesheet showed the 360 px
+booking bar switching from white to the same dark card surface as with the
+script. The wallet row already used the right surface. No signed-in flows
+were exercised. Seven browser smoke routes passed with local data. The blog
+and its first article require server data.
+
+## Follow-up — Ride status text contrast
+
+In isolated ride-card samples with the compiled global styles, the 11 px
+completed badge measured 2.12:1 in light mode and the canceled badge measured
+3.39:1 in light and 4.03:1 in dark mode. Test the text against each translucent
+fill composited over the ride card, including the disputed badge as a control.
+Change only the foreground colors below 4.5:1. Check the compiled output at
+both widths and repeat the test suite. No trip logic or status mapping changes.

@@ -1141,3 +1141,45 @@ describe.each(THEMES)('web theme compatibility in %s (TG-17)', (_, theme) => {
     expect(contrast(theme['--info']!, '#' + bubble.join(''))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('dark mode before the theme script runs (TG-17)', () => {
+  it('uses the same palette, tints and shadows without a theme attribute', () => {
+    const defaults = rawTokens(':root');
+    const fallback = rawTokens(':root:not([data-theme="light"]):not([data-theme="dark"])');
+    expect({ ...defaults, ...fallback }).toEqual({ ...defaults, ...rawTokens('[data-theme="dark"]') });
+  });
+
+  // Compare the winning declarations, including hover and the phone-only bar.
+  function surfaces(env: Env) {
+    const read = (classes: string, prop = 'background', states: State[] = []) =>
+      cascaded(mount(`<div class="${classes}"></div>`, 'div', env, states), [prop], env);
+    const tip = (anchor: string, side: string) => {
+      const html = `<div class="mapboxgl-popup-anchor-${anchor}"><span class="mapboxgl-popup-tip"></span></div>`;
+      return cascaded(mount(html, 'span', env), [`border-${side}-color`], env);
+    };
+    return {
+      store: read('btn-store'),
+      storeText: read('btn-store', 'color'),
+      storeHover: read('btn-store', 'background', ['hover']),
+      whiteStore: read('btn-store btn-store--white'),
+      corporate: read('bento-tile bento-tile--dark'),
+      estimate: read('booking-estimate-card'),
+      mobileBar: env.width === 360 ? read('booking-cta-fixed') : null,
+      vehicle: read('ride-vehicle-icon'),
+      completed: read('ride-status-badge ride-status-badge--completed'),
+      canceled: read('ride-status-badge ride-status-badge--canceled'),
+      wallet: read('wallet-tx-item'),
+      popup: read('mapboxgl-popup-content'),
+      topTip: tip('top', 'bottom'),
+      bottomTip: tip('bottom', 'top'),
+    };
+  }
+
+  it.each([360, 1366])('follows the system at %i px unless a saved theme overrides it', width => {
+    const dark = surfaces({ name: 'saved dark', theme: 'dark', prefersDark: false, width });
+    const light = surfaces({ name: 'saved light', theme: 'light', prefersDark: true, width });
+    expect(dark.store).not.toBe(light.store);
+    expect(surfaces({ name: 'system light', theme: null, prefersDark: false, width })).toEqual(light);
+    expect(surfaces({ name: 'system dark', theme: null, prefersDark: true, width })).toEqual(dark);
+  });
+});
