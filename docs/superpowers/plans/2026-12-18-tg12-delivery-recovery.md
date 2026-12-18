@@ -99,3 +99,58 @@ Keep the server proof requirements intact. On a QA device force a cold
 start after each successful step, throttle the connection, then interrupt
 and restore it. Record the prompt before and after the response and check
 whether any step must be repeated.
+
+## TG-172 implementation plan
+
+**Goal.** After a cold start, show the first outstanding step only after
+reading proof for the current cargo ride. A second attempt to verify a
+code can consume a limited attempt. The five probes above demonstrate a
+visible prompt, not an actual upload or consumed attempt.
+
+1. Promote the three delayed and two failed reads to
+   `apps/driver/src/screens/__tests__/deliveryRecovery.screen.test.tsx`.
+   Assert that the primary start or arrival action cannot replace the
+   hidden photo sheet while the read is unresolved. On failure check a
+   visible retry, restore the fixture and press it once. Require exactly
+   one additional details read and no photo, OTP or ride transition calls.
+2. In `apps/driver/src/components/DriverTripView.tsx`, model the read as
+   pending, failed or ready for one ride ID. Treat an ID mismatch as
+   pending on the first render, before effects run. Keep local upload
+   flags scoped to that ID. Invalidate in-flight work on retry, unmount,
+   ride change or leaving cargo mode. Exercise a late first response
+   after the second ride has loaded.
+3. Return the loading or retry UI in the proof slot at pickup or in
+   progress. Gate the normal primary action independently. Simply
+   clearing both photo flags would expose it. Keep cancellation, contact,
+   stops and navigation available. Reuse the existing localized retry
+   action and check any new explanatory text in all three driver locales.
+4. A successful row with empty proof fields starts the normal proof
+   flow. A null row supplies no evidence about previous uploads. Show
+   the unavailable state and allow another read. Keep the legacy RPC
+   fallback inside the existing service. Pass a current row to
+   `deliveryProofProgress` and keep validated OTP separate from a delivery
+   photo. Test all three restored steps and the ordinary passenger path.
+
+No change to the server proof requirement, access checks, payment or
+dispatch. The main risks are bypassing proof, stranding a legitimate
+first upload and reusing state from another ride. Confirm the null-row
+contract with the reviewer before implementation.
+
+## Verification commands for the reviewer
+
+Run from this branch with dependencies installed. The current suite
+covers successful reads. Reproduce the failures separately as above.
+
+```sh
+pnpm --filter @tricigo/driver exec vitest run deliveryRecovery.screen deliveryProof --maxWorkers=2
+git grep -nE 'needsPickupPhoto|needsDeliveryPhoto|getDeliveryDetails|deliveryProofProgress' -- apps/driver/src/components/DriverTripView.tsx
+git grep -n -A23 'async getDeliveryDetails' -- packages/api/src/services/delivery.service.ts
+```
+
+## Plan review
+
+Work ID `tg172-driver-proof-plan`. Pending independent review of access,
+dispatch and money. No verdict recorded. This PR makes no runtime change.
+
+The reviewer commands passed locally on December 18. The plan review
+could not start because the independent runner was unavailable.

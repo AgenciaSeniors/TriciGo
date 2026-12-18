@@ -68,3 +68,52 @@ and `applyServerTrip` ignores a full row at the same version. These checks
 simulate unchanged reads at the foreground poll interval. A GPS event or
 another parent update can affect the delay on a phone. A fix should keep
 using the server clock and respect the server's preview.
+
+## TG-180 implementation plan
+
+**Goal.** Expose the existing no-show sheet at the first opportunity
+after five minutes by the corrected server clock, including when the
+trip version never changes. The server still determines whether the
+driver is close enough and the absence qualifies.
+
+1. Move the two failures above into
+   `apps/driver/src/screens/__tests__/tripCancellation.screen.test.tsx`.
+   Check 299999 ms and 300000 ms, an arrival timestamp that arrives
+   late, a suspended app resumed past the threshold, and unmounting or
+   starting a trip immediately before the deadline.
+2. In `apps/driver/src/components/DriverTripView.tsx`, isolate the
+   existing no-show control in a small child. Read the status and
+   arrival timestamp from the current trip. Reuse
+   `noShowButtonVisible` and `NO_SHOW_WAIT_MINUTES` in
+   `src/utils/cancelConsequence.ts`. Schedule a wake-up for the remaining
+   wait only for a valid arrival in the pickup state. Recheck against
+   `serverNowMs()` when it fires and on foreground return. If the clock
+   correction moved the deadline later, reschedule the remaining wait.
+   Reset on a changed ID, status or timestamp. Cancel the timer and
+   remove the foreground listener on cleanup.
+3. Recheck eligibility on press. Keep the busy guards and the existing
+   reason, preview and confirmation flow. Verify ordinary cancellation
+   remains available, a single button appears and a tap only opens the
+   sheet. Preserve the offline guard from TG-113 if present.
+
+Do not force trip store updates to advance the clock. The display timer
+in `trip/WaitTimer.tsx` updates only itself and its free billing minutes
+are unrelated to the no-show threshold. Avoid rendering the entire map
+on every tick. On device check that the button does not displace a
+different action under a finger as the countdown crosses five minutes.
+
+## Verification commands for the reviewer
+
+```sh
+pnpm --filter @tricigo/driver exec vitest run tripCancellation.screen cancelConsequence --maxWorkers=2
+git grep -nE 'noShowButtonVisible|NO_SHOW_WAIT_MINUTES|openNoShow' -- apps/driver/src/components/DriverTripView.tsx apps/driver/src/utils/cancelConsequence.ts
+git grep -n 'serverNowMs' -- apps/driver/src/components/trip/WaitTimer.tsx
+```
+
+## Plan review
+
+Work ID `tg180-driver-no-show-plan`. Independent access, dispatch and
+money review is pending. No verdict recorded or runtime change made.
+
+The reviewer commands passed locally on December 18. The plan review
+could not start because the independent runner was unavailable.

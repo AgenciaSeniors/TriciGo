@@ -75,3 +75,59 @@ offerCountdown, rideStoreOfferEvents and driverTripActions.screen. All
 also passed.
 
 The full driver suite passed all 1460 tests in 161 files with three workers.
+
+## TG-185 implementation plan
+
+**Goal.** Retire the card at its existing server deadline, even between
+two one-second updates. Preserve the distinction between an expired
+offer, a driver refusal and an acceptance already under way.
+
+1. In `apps/driver/src/screens/__tests__/offerExpiry.screen.test.tsx`,
+   promote the two probes above and add checks at 1249 and 1250 ms.
+   Separately advance the simulated clock without running timers before
+   pressing Accept. A hidden button after a timer fires does not test the
+   stale press path.
+2. In `apps/driver/src/components/IncomingRideCard.tsx`, keep the existing
+   deadline keyed by ride and server expiry, including the legacy fallback.
+   Keep the display interval. Add a deadline wake-up for the final
+   fractional second. Recompute remaining time with `serverNowMs()`
+   and delegate expiry to the existing tick and one-shot effect. A clock
+   correction can move the wake-up early. If time remains, schedule
+   the remaining delay. Cancel obsolete callbacks on offer replacement,
+   backgrounding and unmount. On resume, immediately recompute and
+   schedule again only if still live.
+3. Coordinate with TG-113 before implementation. PR #1539 already
+   checks the deadline inside `handleAccept`. Keep that check and the
+   connectivity and verification guards. Do not add a second acceptance
+   path or change the behavior of an in-flight request. A stale press
+   must never trigger an acceptance haptic or an explicit rejection.
+4. Exercise a same-ride reissue with a new expiry, suspension before
+   and after the deadline and a pending acceptance. Expect at most one
+   expiry event per window. Verify a still-mounted card after a failed
+   acceptance rechecks time before permitting a retry.
+
+**Risk and validation.** A stale timer could dismiss a fresh offer.
+A delayed JS callback cannot guarantee the exact frame displayed, so
+the press guard remains essential. No server deadline, matching, payment
+or notification change is proposed. Record the visual transition on a
+device independently of the callback check.
+
+## Verification commands for the reviewer
+
+```sh
+pnpm --filter @tricigo/driver exec vitest run offerExpiry.screen offerCountdown --maxWorkers=2
+git grep -nE 'handleAccept|setInterval|expireDoneRef|deadlineMs' -- apps/driver/src/components/IncomingRideCard.tsx
+git grep -n 'offerSecondsLeft' -- apps/driver/src/utils/offerCountdown.ts
+```
+
+The separate probes on December 18 at 10:43 UTC repeated the two
+failures on the night branch. In an isolated copy with #1539 at 5ad721a3,
+the stale-tap check passed and the countdown assertion still failed.
+
+## Plan review
+
+Work ID `tg185-driver-offer-plan`. Dispatch review pending. No verdict
+or runtime change. Confirm the current TG-113 head before reviewing.
+
+The reviewer commands passed locally on December 18. The plan review
+could not start because the independent runner was unavailable.
