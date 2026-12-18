@@ -1,0 +1,180 @@
+// TG-129: the "desde" prices of the public service pages.
+//
+// "Desde" is the band's lower bound: what calculateBaseFare gives with zero
+// distance and zero duration (the greater of the base and the band minimum).
+// It is never a route quote. A visitor sees an estimate for a real trip in the
+// app, and booking re-quotes it on the server.
+//
+// Every number comes from the input rows (service_type_configs and the
+// citywide pricing_rules). A vehicle whose rows do not describe exactly the
+// four Cuban bands, every day, with valid amounts, shows no number at all:
+// the app falls back to service_type_configs when no rule matches, but a
+// missing or overlapping band is a data error, and a guessed price is worse
+// than none (R4 of the plan review).
+
+import { calculateBaseFare } from '@tricigo/utils/fareCalculator';
+import { formatCUP } from '@tricigo/utils/currency';
+import es from '@tricigo/i18n/locales/es/web.json';
+
+export const PUBLIC_FARE_TEXT = es.public_fares;
+
+/** The four bands every vehicle has, in Cuban time, start inclusive and end exclusive. */
+export const BANDS = [
+  { start: '00:00', end: '06:00' },
+  { start: '06:00', end: '12:00' },
+  { start: '12:00', end: '18:00' },
+  { start: '18:00', end: '00:00' },
+] as const;
+
+/** The vehicles each service page prices. Delivery uses the vehicles a package can ride in. */
+const SERVICE_VEHICLES: Record<string, string[]> = {
+  moto: ['moto_standard'],
+  triciclo: ['triciclo_basico'],
+  auto: ['auto_standard', 'auto_confort'],
+  mensajeria: ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort'],
+};
+
+export function vehiclesForService(serviceSlug: string): string[] {
+  return SERVICE_VEHICLES[serviceSlug] ?? [];
+}
+
+export interface FareConfigRow {
+  slug: string;
+  min_fare_cup: number | null;
+  free_wait_minutes: number | null;
+  per_wait_minute_rate_cup: number | null;
+}
+
+export interface FareRuleRow {
+  service_type: string;
+  time_window_start: string | null;
+  time_window_end: string | null;
+  day_of_week: number[] | null;
+  base_fare_cup: number | null;
+  per_km_rate_cup: number | null;
+  per_minute_rate_cup: number | null;
+  min_fare_cup: number | null;
+  per_wait_minute_rate_cup: number | null;
+}
+
+export interface VehicleFares {
+  slug: string;
+  freeWaitMinutes: number | null;
+  bands: { start: string; end: string; fromCup: number }[];
+}
+
+export interface FareTable {
+  vehicles: VehicleFares[];
+}
+
+/** "HH:MM" from "HH:MM" or "HH:MM:00". Any other shape (seconds that are not zero, a fraction) is null. */
+function minutePrecision(time: string | null): string | null {
+  if (!time) return null;
+  const m = /^(\d{2}):(\d{2})(?::00(?:\.0+)?)?$/.exec(time.trim());
+  return m ? `${m[1]}:${m[2]}` : null;
+}
+
+function isAmount(n: unknown): n is number {
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0;
+}
+
+function allDays(days: number[] | null): boolean {
+  if (!days || days.length === 0) return true;
+  return [0, 1, 2, 3, 4, 5, 6].every((d) => days.includes(d));
+}
+
+function vehicleFares(config: FareConfigRow, rules: FareRuleRow[]): VehicleFares | null {
+  if (!isAmount(config.min_fare_cup)) return null;
+  const byBand = new Map<number, FareRuleRow>();
+  for (const rule of rules) {
+    const start = minutePrecision(rule.time_window_start);
+    const end = minutePrecision(rule.time_window_end);
+    const index = BANDS.findIndex((b) => b.start === start && b.end === end);
+    // A rule that is not exactly one band overlaps or leaves a gap.
+    if (index < 0 || byBand.has(index) || !allDays(rule.day_of_week)) return null;
+    byBand.set(index, rule);
+  }
+  if (byBand.size !== BANDS.length) return null;
+
+  const bands: VehicleFares['bands'] = [];
+  for (let i = 0; i < BANDS.length; i++) {
+    const rule = byBand.get(i)!;
+    const { base_fare_cup: base, per_km_rate_cup: km, per_minute_rate_cup: min, min_fare_cup: floor } = rule;
+    if (!isAmount(base) || !isAmount(km) || !isAmount(min) || !isAmount(floor)) return null;
+    // The server's floor is the configuration minimum. A band below it is inconsistent.
+    if (config.min_fare_cup > floor) return null;
+    const { fare } = calculateBaseFare({ baseFare: base, perKmRate: km, perMinRate: min, minimumFare: floor, distanceKm: 0, durationMin: 0 });
+    bands.push({ ...BANDS[i], fromCup: fare });
+  }
+  const free = config.free_wait_minutes;
+  return { slug: config.slug, freeWaitMinutes: isAmount(free) && Number.isInteger(free) ? free : null, bands };
+}
+
+/** The prices of `vehicles`, in that order. A vehicle without an active configuration row is left out. */
+export function buildFareTable(vehicles: string[], configs: FareConfigRow[], rules: FareRuleRow[]): FareTable {
+  const out: VehicleFares[] = [];
+  for (const slug of vehicles) {
+    const config = configs.filter((c) => c.slug === slug);
+    if (config.length !== 1) continue;
+    const fares = vehicleFares(
+      config[0],
+      rules.filter((r) => r.service_type === slug),
+    );
+    if (fares) out.push(fares);
+  }
+  return { vehicles: out };
+}
+
+/** The band (0 to 3) that a Cuban wall-clock time "HH:MM" or "HH:MM:SS" falls in. */
+export function bandIndexAt(time: string): number {
+  const hhmm = time.slice(0, 5);
+  for (let i = 0; i < BANDS.length; i++) {
+    const { start, end } = BANDS[i];
+    const inside = start < end ? hhmm >= start && hhmm < end : hhmm >= start || hhmm < end;
+    if (inside) return i;
+  }
+  return -1;
+}
+
+/** What a wait costs, as the server counts it (_wait_charge_for, 00660). Used to check the rule the page explains. */
+export function publicWaitCharge(waitSeconds: number, freeMinutes: number, ratePerMinute: number, maxBillable: number): number {
+  const minutes = Math.max(0, Math.floor(waitSeconds / 60));
+  const billable = Math.min(Math.max(0, minutes - freeMinutes), Math.max(0, maxBillable));
+  return billable * ratePerMinute;
+}
+
+const fill = (text: string, values: Record<string, string | number>) =>
+  text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(values[k] ?? ''));
+
+/**
+ * The waiting rule, never an amount. `freeMinutes` holds each shown vehicle's
+ * free minutes; when they differ or are unknown, no count is given. `cap` is
+ * max_billable_wait_minutes, or null when it could not be read (R3).
+ */
+export function waitNotice(freeMinutes: (number | null)[], cap: number | null): string {
+  const t = PUBLIC_FARE_TEXT;
+  const distinct = [...new Set(freeMinutes)];
+  const free = distinct.length === 1 ? distinct[0] : null;
+  const first =
+    free === null
+      ? t.wait_unknown
+      : free === 0
+        ? t.wait_none
+        : free === 1
+          ? t.wait_free_single_minute
+          : fill(t.wait_free_minutes, { minutes: free });
+  const tail = cap !== null && Number.isInteger(cap) && cap > 0 ? fill(t.wait_cap, { minutes: cap }) : t.wait_cap_unknown;
+  return first + tail;
+}
+
+export function bandLabel(band: { start: string; end: string }): string {
+  return fill(PUBLIC_FARE_TEXT.band, band);
+}
+
+export function fromLabel(amountCup: number): string {
+  return fill(PUBLIC_FARE_TEXT.from, { amount: formatCUP(amountCup) });
+}
+
+export function vehicleLabel(slug: string): string {
+  return (PUBLIC_FARE_TEXT as Record<string, string>)[`vehicle_${slug}`] ?? slug;
+}

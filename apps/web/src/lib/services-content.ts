@@ -1,127 +1,100 @@
-// Per-service landing-page copy, keyed by service slug. Unique, human-reviewed;
-// generated with a writer->adversarial-review workflow.
+// Per-service landing-page copy, keyed by service slug.
+//
+// TG-129: one short H1 and one intro per service, no filler paragraphs. The
+// prices come from the database (components/PublicFares.tsx), never from this
+// text. No vehicle, capacity or fixed-price claims that operations has not
+// confirmed: nothing here says a vehicle is electric, fits a group or that the
+// price shown is the final amount (waiting time and weather can add to it).
 
 import type { ServiceContent } from './services';
 
 export const SERVICE_CONTENT: Record<string, ServiceContent> = {
-  "triciclo": {
-    "metaTitle": "Triciclo eléctrico en Cuba: pídelo en la app",
-    "metaDescription": "Pedir un triciclo eléctrico en Cuba con TriciGo para tramos cortos, con el precio en CUP antes de confirmar y seguimiento en vivo.",
-    "h1": "Triciclo eléctrico: pide tu viaje corto en la app",
-    "intro": "El triciclo eléctrico es una forma cómoda y silenciosa de moverte en tramos cortos por la ciudad. Con TriciGo lo pides desde el celular, ves el precio en CUP antes de confirmar y sigues a tu conductor en el mapa hasta que llega.",
-    "bodyParagraphs": [
-      "El triciclo eléctrico es ideal para esas distancias cortas donde tomar un auto no tiene mucho sentido. Cruzar el centro, llegar al mercado, ir hasta la parada o resolver un trámite a pocas cuadras se hace más simple sobre tres ruedas. Al ser eléctrico es silencioso, no depende de la gasolina y entra por calles angostas, empedradas o de un solo sentido donde otros vehículos no maniobran bien. En TriciGo lo ofrecemos como servicio Triciclo para que pedirlo sea tan fácil como tocar un botón, sin caminar buscando quién te lleve ni esperar parado en la esquina.",
-      "Con la situación del combustible, el triciclo eléctrico es una opción que viene ganando terreno: el motor ayuda al conductor en las subidas y permite trechos un poco más largos sin depender de la gasolina. Cuando pides un triciclo en TriciGo, el viaje queda registrado: sabes quién te recoge porque los conductores están verificados, sigues el recorrido en vivo en el mapa y llevas un botón SOS a mano por si algo se sale de lo previsto.",
-      "Lo que más cambia con TriciGo es que no te claven. Antes de confirmar tu triciclo, la app te muestra el precio en CUP en pantalla, calculado según la distancia del trayecto, así sabes cuánto vas a pagar antes de subirte y no hay regateo ni sorpresas al bajarte. Pagas como te quede mejor: en efectivo o con saldo TriciCoin desde tu billetera en la app, sin necesidad de tarjeta. Pides el triciclo, ves la tarifa, confirmas, y el monto es el que viste, no uno improvisado al final del recorrido.",
-      "Pedir un triciclo en Cuba con TriciGo es directo: abres la app, marcas tu punto de recogida y tu destino, eliges el servicio Triciclo y confirmas con el precio ya a la vista. El servicio se despliega por zonas dentro de las 16 provincias, así que lo mejor es consultar la disponibilidad en la app en tu parte de la ciudad: ahí ves al momento si hay un triciclo eléctrico cerca para tu viaje. Si en ese instante no aparece uno disponible, puedes volver a consultar un rato después o elegir otro servicio según tu trayecto."
+  triciclo: {
+    metaTitle: 'Triciclo en Cuba: pídelo en la app',
+    metaDescription:
+      'Pide un triciclo en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa.',
+    h1: 'Pide un triciclo en Cuba',
+    intro:
+      'Con TriciGo pides un triciclo desde el celular para moverte por la ciudad. Ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa hasta que llega.',
+    faqs: [
+      {
+        q: '¿Cómo pido un triciclo con TriciGo?',
+        a: 'Abre la app, marca tu punto de recogida y tu destino, elige Triciclo y confirma. Antes de confirmar ves el precio estimado en CUP, y cuando un conductor acepta lo sigues en el mapa.',
+      },
+      {
+        q: '¿De qué depende el precio del triciclo?',
+        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir.',
+      },
+      {
+        q: '¿Hay triciclos en mi zona?',
+        a: 'Depende de la zona y de la hora. Abre la app y marca tu punto de recogida para ver si hay conductores disponibles antes de salir.',
+      },
     ],
-    "faqs": [
-      {
-        "q": "¿Qué es el servicio Triciclo de TriciGo?",
-        "a": "Es un triciclo eléctrico, cómodo para tramos cortos dentro de la ciudad. El motor ayuda al conductor cuando hay subidas o el trecho es un poco más largo, y al no depender de la gasolina viene creciendo por la situación del combustible. La disponibilidad se despliega por zonas, así que consulta en TriciGo qué hay disponible en tu parte de la ciudad."
-      },
-      {
-        "q": "¿Cómo pido un triciclo en Cuba con TriciGo?",
-        "a": "Abre la app de TriciGo, marca tu punto de recogida y tu destino, elige el servicio Triciclo y confirma. Antes de confirmar ves el precio en CUP en pantalla, y una vez asignado el conductor lo sigues en vivo en el mapa hasta que llega. El servicio se despliega por zonas dentro de las 16 provincias, por eso conviene consultar la disponibilidad en la app antes de pedir tu triciclo."
-      },
-      {
-        "q": "¿Cómo veo el precio del triciclo y cómo se paga?",
-        "a": "El precio aparece en CUP antes de confirmar el viaje, calculado según la distancia del trayecto, así sabes cuánto vas a pagar desde el inicio y no te claven al final del recorrido. Puedes pagar en efectivo o con saldo TriciCoin desde tu billetera en la app, sin necesidad de tarjeta. El monto que ves al pedir es el que pagas al bajarte."
-      },
-      {
-        "q": "¿Para qué viajes conviene un triciclo y no una moto o un auto?",
-        "a": "El triciclo conviene para los tramos cortos dentro de la ciudad: unas pocas cuadras, cruzar el centro, llegar al mercado o a la parada. Es una opción ecológica, no depende de combustible y entra bien por calles angostas o empedradas. Para trechos más largos o con apuro suele venir mejor una moto (motorina o mototaxi), y para ir con equipaje o en grupo, un auto. En TriciGo eliges el servicio según tu trayecto y consultas en la app qué opciones tienes activas cerca."
-      }
-    ]
   },
-  "moto": {
-    "metaTitle": "Moto y mototaxi en Cuba: pide tu motorina",
-    "metaDescription": "Pide una moto en Cuba con TriciGo: motorina y mototaxi ágiles para esquivar el tránsito. Ves el precio en CUP antes de confirmar, con seguimiento en vivo.",
-    "h1": "Moto en Cuba: pide una motorina o mototaxi con TriciGo",
-    "intro": "La moto —la motorina o el mototaxi de toda la vida— es la forma más ágil de moverte cuando andas con apuro y sin mucho equipaje. Con TriciGo pides una moto en Cuba desde el celular, ves el precio en CUP antes de confirmar y sigues a tu conductor en el mapa en vivo, sin regateos ni sorpresas al bajarte.",
-    "bodyParagraphs": [
-      "La moto conviene cuando el tiempo apremia: una motorina esquiva el tránsito, se cuela por calles donde un auto se traba y te deja en destino sin la demora de esperar en la esquina. Por eso pedir un mototaxi es de las opciones más prácticas para trayectos cortos y medianos de una sola persona —llegar a una cita, alcanzar la guagua, resolver una vuelta rápida— siempre que vayas liviano, sin jabas grandes ni equipaje voluminoso. Si vas cargado o en grupo, el auto o el triciclo te van a quedar mejor; pero para moverte solo y ligero, la moto es la opción que mejor aprovecha el tiempo. Con TriciGo eliges el servicio de moto en la app y arrancas sin tener que ponerte de acuerdo en el precio con nadie.",
-      "Pedir una moto en Cuba con TriciGo es directo: abres la app, marcas tu punto de recogida y tu destino, y eliges el servicio de moto (motorina o mototaxi). Antes de confirmar ves el precio exacto en CUP en pantalla —esa es la diferencia: no te claven, sabes cuánto vas a pagar desde el inicio y no hay monto improvisado al final del trayecto ni discusión al llegar. Una vez asignado el viaje, sigues a tu conductor en el mapa en vivo y ves cómo se acerca, así esperas con tranquilidad y no te quedas adivinando si la moto viene o no.",
-      "Con la motorina la confianza importa tanto como la rapidez, y por eso cada viaje en moto suma las mismas garantías de TriciGo. Los conductores están verificados, llevas un botón SOS a mano dentro de la app por si algo se sale de lo previsto durante el trayecto, y pagas como te quede mejor: en efectivo o con saldo TriciCoin desde tu billetera, sin tarjeta obligatoria. Es la agilidad del mototaxi de siempre, pero con el viaje registrado, el precio claro en CUP y el seguimiento en el mapa de principio a fin.",
-      "TriciGo está presente en las 16 provincias de Cuba, pero el servicio de moto se despliega por zonas, así que la disponibilidad puede variar según el barrio y el horario. Lo mejor es abrir la app, marcar tu recogida y consultar la disponibilidad en tu zona antes de pedir: ahí ves al momento si hay una motorina cerca para tu viaje. Cuando aparezca un conductor disponible, lo pides en segundos y sales con el precio en CUP ya a la vista, listo para esquivar el tránsito y llegar rápido a donde vas."
+  moto: {
+    metaTitle: 'Moto en Cuba: pide tu motorina en la app',
+    metaDescription:
+      'Pide una moto en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa.',
+    h1: 'Pide una moto en Cuba',
+    intro:
+      'La moto es la opción para moverte rápido cuando vas solo y con poca carga. Con TriciGo la pides desde el celular, ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa.',
+    faqs: [
+      {
+        q: '¿Cómo pido una moto con TriciGo?',
+        a: 'Abre la app, marca tu punto de recogida y tu destino, elige Moto y confirma. Antes de confirmar ves el precio estimado en CUP, y cuando un conductor acepta lo sigues en el mapa.',
+      },
+      {
+        q: '¿De qué depende el precio de la moto?',
+        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir.',
+      },
+      {
+        q: '¿Hay motos en mi zona?',
+        a: 'Depende de la zona y de la hora. Abre la app y marca tu punto de recogida para ver si hay conductores disponibles antes de salir.',
+      },
     ],
-    "faqs": [
-      {
-        "q": "¿Cuándo conviene pedir una moto (motorina) en vez de un auto o un triciclo?",
-        "a": "La moto conviene cuando vas con apuro, solo o con poca carga: la motorina esquiva el tránsito y se mueve ágil por las calles, ideal para trayectos cortos y medianos de una persona sin mucho equipaje. Si llevas jabas grandes, equipaje voluminoso o vas en grupo, el auto o el triciclo te van a resultar más cómodos para ese viaje."
-      },
-      {
-        "q": "¿Cómo pido una moto o mototaxi en Cuba con TriciGo?",
-        "a": "Abres la app de TriciGo, marcas tu punto de recogida y tu destino, y eliges el servicio de moto (motorina o mototaxi). Antes de confirmar ves el precio en CUP en pantalla y, una vez asignado el viaje, sigues a tu conductor en el mapa en vivo hasta que llega. El servicio se despliega por zonas, así que consulta la disponibilidad en la app antes de pedir."
-      },
-      {
-        "q": "¿Cómo sé cuánto voy a pagar por el viaje en moto antes de subirme?",
-        "a": "TriciGo te muestra el precio en CUP antes de confirmar el viaje, así sabes cuánto vas a pagar desde el inicio y no te claven al final del trayecto. Puedes pagar en efectivo o con saldo TriciCoin desde tu billetera, sin tarjeta obligatoria, lo que te resulte más cómodo en cada viaje."
-      },
-      {
-        "q": "¿Hay motos disponibles en toda Cuba?",
-        "a": "TriciGo está presente en las 16 provincias, pero el servicio de moto se despliega por zonas, así que la disponibilidad puede variar según el barrio y el horario. Lo mejor es abrir la app, marcar tu punto de recogida y consultar la disponibilidad de motorinas en tu zona antes de pedir el viaje."
-      }
-    ]
   },
-  "auto": {
-    "metaTitle": "Almendrón por app: taxi en auto en Cuba",
-    "metaDescription": "Taxi en auto por app en Cuba: la alternativa al almendrón y al botero. Ves el precio en CUP antes de subir, sigues el viaje en vivo y pagas en efectivo o TriciCoin.",
-    "h1": "Auto por app: el almendrón sin regateo",
-    "intro": "El auto por app de TriciGo es la versión moderna del almendrón, la máquina o el botero de toda la vida: viajas cómodo, en grupo o con equipaje, y ves el precio en CUP antes de confirmar. Sin discutir la tarifa en la ventanilla ni adivinar cuánto te van a cobrar al bajarte.",
-    "bodyParagraphs": [
-      "El auto conviene cuando el viaje pide más espacio del que da un triciclo o una moto: salidas en familia, traslados con maletas a la terminal o el aeropuerto, mudanzas chicas, o esos recorridos largos entre municipios donde quieres ir sentado y tranquilo. Es el mismo tipo de carro que tomarías como almendrón o botero, pero pedido desde el teléfono y con las reglas claras desde el principio. En vez de pararte en la esquina a ver qué máquina pasa y para dónde va, abres la app, pones tu destino y el auto va hacia ti.",
-      "Pedir un auto es simple: marcas de dónde sales y a dónde vas, eliges el servicio Auto y la app te muestra el estimado en CUP en pantalla. Si te sirve, confirmas; si no, no pasa nada. Una vez asignado el conductor, sigues el carro en vivo en el mapa y sabes cuánto le falta para llegar a recogerte. El servicio se despliega por zonas, así que lo mejor es consultar la disponibilidad de Auto en tu zona directamente en la app antes del viaje.",
-      "La diferencia grande con el almendrón clásico está en el precio. En la máquina de la calle el costo se arregla de palabra, cambia según el botero y muchas veces uno se entera del monto recién al bajarse. Aquí no: ves la tarifa en CUP antes de subir y esa es la que se respeta. Sin regateo en la ventanilla, sin sorpresas a mitad de camino, sin que te claven por llevar una maleta de más. El precio que aceptaste es el precio que pagas, sin letra chica.",
-      "Pagas como te quede cómodo: en efectivo al terminar el viaje o con tu saldo TriciCoin dentro de la app, sin necesidad de tarjeta. Cada conductor pasa por un proceso de verificación, el viaje queda registrado y tienes un botón SOS a mano por si algo no anda bien. TriciGo está presente en las 16 provincias de Cuba, con el servicio Auto desplegándose por zonas a medida que crece la red de conductores. Para saber si tu zona ya tiene autos disponibles, consulta la app antes de pedir el viaje."
+  auto: {
+    metaTitle: 'Auto por app en Cuba: el almendrón sin regateo',
+    metaDescription:
+      'Pide un auto en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar, sin regatear en la calle, y sigues el viaje en el mapa.',
+    h1: 'Pide un auto en Cuba',
+    intro:
+      'Con TriciGo pides un auto o un auto Confort desde el celular, sin regatear en la esquina. Ves el precio estimado en CUP antes de confirmar y sigues el viaje en el mapa.',
+    faqs: [
+      {
+        q: '¿En qué se diferencia del almendrón de siempre?',
+        a: 'En que el precio no se arregla de palabra en la calle. Pides el auto desde la app, ves el estimado en CUP antes de confirmar y sigues el viaje en el mapa.',
+      },
+      {
+        q: '¿De qué depende el precio del auto?',
+        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir. Los viajes desde o hacia el aeropuerto José Martí tienen un precio mínimo propio.',
+      },
+      {
+        q: '¿Puedo pagar en efectivo?',
+        a: 'Sí. Pagas en efectivo al terminar el viaje o con tu saldo TriciCoin en la app, sin tarjeta.',
+      },
     ],
-    "faqs": [
-      {
-        "q": "¿En qué se diferencia el auto por app del almendrón o el botero de siempre?",
-        "a": "En que ves el precio en CUP antes de subir y no se negocia en la calle. El almendrón o botero clásico se toma en la esquina y la tarifa se arregla de palabra; con TriciGo pides el carro desde el teléfono, conoces el estimado en pantalla, sigues el viaje en vivo y pagas lo que aceptaste, sin regateo ni sorpresas al bajarte."
-      },
-      {
-        "q": "¿Cuándo me conviene pedir un auto en vez de un triciclo o una moto?",
-        "a": "Cuando necesitas más espacio o comodidad: viajes en grupo o en familia, traslados con maletas o equipaje, recorridos largos entre municipios, o cuando prefieres ir sentado y tranquilo. Para trayectos cortos y sueltos un triciclo o una moto pueden alcanzar; para distancias mayores o varias personas, el auto rinde mejor."
-      },
-      {
-        "q": "¿Cómo sé cuánto voy a pagar antes de viajar?",
-        "a": "La app te muestra el estimado en CUP en pantalla apenas pones tu origen y destino y eliges el servicio Auto. Ese precio lo ves antes de confirmar el viaje, así decides con la información delante. No hay que adivinar ni discutir el monto con el conductor: lo que aceptas es lo que se cobra al terminar."
-      },
-      {
-        "q": "¿Puedo pagar en efectivo y hay auto disponible en mi zona?",
-        "a": "Sí, pagas en efectivo al terminar el viaje o con tu saldo TriciCoin dentro de la app, sin tarjeta obligatoria. La disponibilidad de autos depende de tu zona, porque el servicio se despliega por etapas en las 16 provincias; lo más seguro es consultar la disponibilidad directamente en la app antes de pedir el viaje."
-      }
-    ]
   },
-  "mensajeria": {
-    "metaTitle": "Mensajería y mandao en Cuba: envío de paquetes",
-    "metaDescription": "Mensajería a domicilio en Cuba con TriciGo: haz tu mandao y envía paquetes en moto o triciclo. Ves el precio en CUP antes de confirmar, con foto de entrega.",
-    "h1": "Mensajería (mandao): envío de paquetes a domicilio en Cuba",
-    "intro": "La mensajería de TriciGo es el clásico mandao, pero ordenado: envías paquetes, documentos o encargos de un punto a otro de la ciudad en moto o triciclo, ves el precio en CUP antes de confirmar y sigues el envío en vivo, con foto de entrega y un código de confirmación para quien recibe.",
-    "bodyParagraphs": [
-      "La mensajería a domicilio conviene cuando lo que tiene que viajar es un paquete y no tú. Esa caja que dejaste en casa de un familiar, los documentos que hay que llevar a una oficina antes de que cierre, la compra que recogiste en una tienda al otro lado de la ciudad, el encargo que un vecino espera en otro reparto: en lugar de cruzar el pueblo tú mismo o pedirle el favor a alguien, haces el mandao desde la app. Un mensajero en moto (motorina o mototaxi) o en triciclo recoge en tu punto y lo lleva al destino dentro de la misma ciudad. Importante: la mensajería de TriciGo es envío urbano, de un punto a otro de la localidad, no envío internacional ni paquetería entre provincias.",
-      "Pedir un mandao es directo: abres la app, marcas el punto de recogida y el de entrega, describes qué mandas y eliges moto o triciclo según el tamaño y el apuro. Para un sobre o un paquete chico que cruza el centro, la moto resuelve rápido; para un encargo más voluminoso en un tramo corto, el triciclo eléctrico carga sin problema. Antes de confirmar ves cuánto cuesta el envío en CUP, así sabes a qué atenerte desde el inicio. Una vez asignado el mensajero, lo sigues en el mapa en vivo mientras recoge y entrega, igual que un viaje de pasajero.",
-      "El valor de hacer tu mandao con TriciGo es la claridad: el precio del envío aparece en CUP antes de confirmar, sin regateo ni que te claven al final, lo mismo si es un documento liviano o una caja que pesa. Pagas como te quede mejor, en efectivo o con saldo TriciCoin desde tu billetera, sin tarjeta obligatoria. Los mensajeros son conductores verificados, llevas el botón SOS a mano por si algo se complica en el camino, y cada entrega queda registrada con foto: quien envía ve la prueba de que el paquete llegó a su destino, sin depender de la palabra de nadie.",
-      "La seguridad del envío se apoya en dos cosas concretas. Primero, la foto de entrega que el mensajero toma al dejar el paquete, tu comprobante visual de que el mandao se cumplió. Segundo, el código de confirmación que recibe quien va a recoger: así el paquete solo se entrega a la persona correcta, no a cualquiera que pase. Como TriciGo todavía está creciendo, el servicio de mensajería se despliega por zonas dentro de las 16 provincias del país, así que lo más práctico es abrir la app y consultar la disponibilidad para tu punto de recogida y de entrega antes de pedir el envío."
+  mensajeria: {
+    metaTitle: 'Mensajería en Cuba: envía un paquete en la app',
+    metaDescription:
+      'Envía un paquete dentro de tu ciudad en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar y sigues el envío en el mapa.',
+    h1: 'Envía un paquete',
+    intro:
+      'Con la mensajería de TriciGo mandas un paquete, un sobre o un encargo de un punto a otro de tu ciudad. Ves el precio estimado en CUP antes de confirmar y sigues el envío en el mapa hasta que se entrega.',
+    faqs: [
+      {
+        q: '¿Qué puedo enviar?',
+        a: 'Paquetes, documentos y encargos de un punto a otro de la misma ciudad. Al pedir el envío indicas qué mandas, su tamaño y su peso, y la app te muestra los vehículos que pueden llevarlo. No hacemos envíos entre provincias ni al extranjero.',
+      },
+      {
+        q: '¿De qué depende el precio del envío?',
+        a: 'Del vehículo, la hora, la distancia y la duración. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu envío antes de confirmar.',
+      },
+      {
+        q: '¿Cómo sé que el paquete llegó?',
+        a: 'Quien recibe el paquete da un código de entrega al mensajero, y el mensajero toma una foto al entregarlo. Durante el trayecto sigues el envío en el mapa.',
+      },
     ],
-    "faqs": [
-      {
-        "q": "¿Qué puedo enviar con la mensajería de TriciGo?",
-        "a": "Puedes mandar paquetes, documentos, sobres y encargos de un punto a otro de la misma ciudad: una compra, una caja, papeles para una oficina o algo que dejaste en casa de un familiar en otro reparto. Es un mandao urbano, así que el envío va de un punto a otro dentro de la localidad. No es paquetería internacional ni envío entre provincias. Al pedir, describes qué mandas y eliges moto o triciclo según el tamaño, y ves el precio en CUP antes de confirmar."
-      },
-      {
-        "q": "¿Cómo sé cuánto cuesta el envío antes de pedirlo?",
-        "a": "Apenas marcas el punto de recogida y el de entrega dentro de tu ciudad, la app te muestra el costo del mandao en CUP antes de confirmar. Ese precio lo ves de entrada, así que decides con la información delante y nadie te clava al final. Después pagas como te resulte más cómodo, en efectivo o con saldo TriciCoin desde la app, sin tarjeta obligatoria."
-      },
-      {
-        "q": "¿Cómo confirmo que el paquete llegó a su destino?",
-        "a": "Cada entrega queda registrada con una foto que el mensajero toma al dejar el paquete, tu comprobante visual de que el mandao se cumplió. Además, quien va a recoger recibe un código de confirmación, así el paquete solo se entrega a la persona correcta. Durante todo el trayecto sigues al mensajero en el mapa en vivo, desde que recoge hasta que entrega, y cuentas con el botón SOS por si necesitas ayuda."
-      },
-      {
-        "q": "¿En qué zonas está disponible la mensajería?",
-        "a": "La mensajería de TriciGo se despliega por zonas dentro de las 16 provincias del país, y la cobertura crece a medida que el servicio llega a más áreas. La forma más segura de saber si ya operamos en tu ruta es abrir la app y consultar la disponibilidad para tu punto de recogida y de entrega antes de pedir el envío. Los mensajeros son conductores verificados, lo mismo que en los viajes de pasajeros."
-      }
-    ]
-  }
+  },
 };

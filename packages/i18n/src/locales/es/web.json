@@ -1492,5 +1492,28 @@
     "consent_terms": "términos",
     "consent_and": "y la",
     "consent_privacy": "política de privacidad"
+  },
+  "public_fares": {
+    "title": "Precios desde",
+    "intro": "Este es el precio mínimo de cada vehículo según la hora en Cuba. El precio cambia según la hora, la distancia y la duración, y ves el estimado en la app antes de confirmar.",
+    "approx": "Los precios son aproximados y cambian con la hora. Los revisamos cada pocos minutos.",
+    "band": "{{start}} a {{end}}",
+    "band_header": "Horario (hora de Cuba)",
+    "from_header": "Precio",
+    "from": "Desde {{amount}}",
+    "vehicle_moto_standard": "Moto",
+    "vehicle_triciclo_basico": "Triciclo",
+    "vehicle_auto_standard": "Auto",
+    "vehicle_auto_confort": "Confort",
+    "wait_free_minutes": "Si tu conductor te espera más de {{minutes}} minutos, se cobra cada minuto completo adicional",
+    "wait_free_single_minute": "Si tu conductor te espera más de 1 minuto, se cobra cada minuto completo adicional",
+    "wait_none": "Si tu conductor te espera, se cobra cada minuto completo de espera",
+    "wait_unknown": "Si tu conductor te espera más del tiempo sin costo, se cobra cada minuto completo adicional",
+    "wait_cap": ", hasta un máximo de {{minutes}} minutos.",
+    "wait_cap_unknown": ", con un máximo de minutos cobrados.",
+    "weather": "Con mal tiempo el precio puede subir.",
+    "airport": "Los viajes en auto desde o hacia el aeropuerto José Martí tienen un precio mínimo propio.",
+    "availability": "Consulta si hay conductores disponibles antes de salir.",
+    "unavailable": "Ahora no podemos mostrarte los precios. Consulta el estimado en la app."
   }
 }
