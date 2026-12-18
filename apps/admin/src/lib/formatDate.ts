@@ -44,6 +44,17 @@ export function formatAdminDay(ymd: string | null | undefined, plusDays = 0): st
   return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', timeZone: 'UTC' });
 }
 
+/**
+ * "15 ene 2026": a YYYY-MM-DD calendar day with its year (for periods that can
+ * span years, such as a quest's dates). Read as that day, never zone-shifted.
+ */
+export function formatAdminDayYear(ymd: string | null | undefined): string {
+  if (!ymd) return DASH;
+  const d = new Date(`${ymd.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return DASH;
+  return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** "miércoles, 14 de enero de 2026": the home greeting's date, in Cuba. */
 export function formatAdminLongDay(date: Date): string {
   return date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: cubaTimeZone(date) });

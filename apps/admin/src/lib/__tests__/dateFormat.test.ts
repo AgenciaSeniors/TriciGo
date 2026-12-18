@@ -5,6 +5,7 @@ import {
   formatAdminDate,
   formatAdminDateShort,
   formatAdminDay,
+  formatAdminDayYear,
   formatAdminLongDay,
   formatAdminTime,
 } from '../formatDate';
@@ -62,6 +63,12 @@ describe('panel dates', () => {
     expect(formatAdminDay('2026-09-28')).toBe(formatAdminDateShort('2026-09-28T12:00:00Z'));
     expect(formatAdminDay('2026-09-28', 6)).toBe(formatAdminDateShort('2026-10-04T12:00:00Z'));
     expect(formatAdminDay('')).toBe('—');
+  });
+
+  it('keeps the year of a calendar day when asked, with no zone shift', () => {
+    expect(formatAdminDayYear('2025-12-31')).toBe('31 dic 2025');
+    expect(formatAdminDayYear('2026-01-01')).toBe('01 ene 2026');
+    expect(formatAdminDayYear(null)).toBe('—');
   });
 
   it('writes the long day of the home greeting in Cuba', () => {
