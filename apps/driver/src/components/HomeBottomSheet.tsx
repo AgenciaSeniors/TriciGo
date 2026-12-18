@@ -479,12 +479,12 @@ function SheetContent({
           message={
             fatigueLevel === 'firm'
               ? t('home.fatigue_firm_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: '{{hours}}h seguidas — para por seguridad',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea. Para por seguridad.',
                 })
               : t('home.fatigue_soft_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: 'Llevas {{hours}}h manejando — considera un descanso',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea',
                 })
           }
           subtitle={
@@ -493,7 +493,7 @@ function SheetContent({
                   defaultValue: 'Manejar fatigado es peligroso para ti y los pasajeros',
                 })
               : t('home.fatigue_soft_subtitle', {
-                  defaultValue: 'Un descanso de 15 min mejora reflejos y humor con los riders',
+                  defaultValue: 'Considera descansar 15 minutos antes de seguir.',
                 })
           }
           actionLabel={t('home.fatigue_take_break', { defaultValue: 'Tomar descanso' })}

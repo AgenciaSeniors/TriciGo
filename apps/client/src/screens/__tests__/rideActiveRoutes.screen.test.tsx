@@ -15,7 +15,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { AppState } from 'react-native';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { polylineLengthM, projectPointOnPolyline, type GeoPoint } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
@@ -193,6 +194,38 @@ async function open(position: GeoPoint, ride = RIDE) {
   useRideStore.getState().setFlowStep('active');
   await renderScreen(RideActiveView);
 }
+
+// TG-43 R9-01: rendering the sheet on its own did not catch the missing
+// entry point. Open it from the actual ride and let the trip start underneath.
+it.each(['accepted', 'driver_en_route', 'arrived_at_pickup'])(
+  'opens the fare split from %s and removes the invitation when the trip starts',
+  async status => {
+    const ride = { ...RIDE, status, payment_method: 'tricicoin', estimated_fare_trc: RIDE.estimated_fare_cup };
+    const title = tr('ride.split_fare', { ns: 'rider' });
+    const explanation = tr('ride.split_explanation', { ns: 'rider' });
+    await open(PICKUP, ride);
+    expect(screenText()).not.toContain(explanation);
+    await press(getButton(title));
+    await waitFor(() => expect(screenText()).toContain(explanation));
+
+    await act(async () => {
+      const store = useRideStore.getState();
+      store.setActiveRide({ ...store.activeRide!, status: 'in_progress' });
+    });
+    expect(queryAllButtons(title)).toHaveLength(0);
+    // jsdom does not finish CSS animations. Complete the slide on the
+    // React Native Web modal portal. A still-visible sheet ignores dismissal.
+    await act(async () => {
+      document.querySelectorAll('body > div > div').forEach(node => {
+        if (node.textContent?.includes(explanation)) {
+          node.dispatchEvent(new Event('animationend', { bubbles: true }));
+          node.dispatchEvent(new Event('webkitAnimationEnd', { bubbles: true }));
+        }
+      });
+    });
+    expect(screenText()).not.toContain(explanation);
+  },
+);
 
 it('keeps the split estimates in CUP visible during the ride', { timeout: 30_000 }, async () => {
   backend.onPath('/rest/v1/ride_splits', () => json([{

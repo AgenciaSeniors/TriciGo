@@ -250,7 +250,8 @@
       "growth": "Growth",
       "content": "Content",
       "system": "System"
-    }
+    },
+    "weather": "Weather and rain"
   },
   "referrals": {
     "title": "Referrals",
@@ -2102,7 +2103,9 @@
     "netopia_fee_usd_help": "Fee that was added to each top-up. No longer used: changing it has no effect.",
     "netopia_fee_type": "NETOPIA fee type",
     "netopia_fee_type_help": "How the top-up fee was calculated. No longer used: changing it has no effect.",
-    "empty": "There are no settings to show."
+    "empty": "There are no settings to show.",
+    "weather_manual_surge_multiplier": "Manual rain surcharge",
+    "weather_manual_surge_multiplier_help": "Multiplier the \"It is raining\" button of Weather and rain applies while it is on. Default 1.7. Between 1 and 3."
   },
   "exchange_rate": {
     "title": "Exchange Rate",
@@ -2583,6 +2586,7 @@
     "action_unfeature": "Remove from featured"
   },
   "segments": {
+    "unavailable": "Segments are not available yet. Try again later.",
     "title": "Segments",
     "new_users": "New Users",
     "power_users": "Power Users",
@@ -4116,7 +4120,20 @@
     "enable_title": "Turn on the bad weather surcharge",
     "disable_title": "Turn off the bad weather surcharge",
     "enable_confirm": "New rides across the country will cost more in bad weather. The surcharge starts with the next weather check, within 15 minutes.",
-    "disable_confirm": "New rides have no surcharge anywhere in the country, even in bad weather. Rides already requested keep their price."
+    "disable_confirm": "New rides have no surcharge anywhere in the country, even in bad weather. Rides already requested keep their price.",
+    "subtitle": "Bad weather (rain, storms, hurricanes, extreme cold) is the only thing that raises fares. The weather is checked at five points of Havana every 15 minutes and the surcharge applies across the country. If it rains and the surcharge did not turn on by itself, turn it on below.",
+    "tuning_note": "The manual rain surcharge, the extreme cold threshold and its surcharge are set in Platform settings. The automatic surcharges are fixed: drizzle ×1.3, rain ×1.7, heavy rain ×2, storm ×2.2.",
+    "manual_title": "Rain by hand",
+    "manual_status": "Rain declared by hand until {{time}}",
+    "manual_blocked": "The bad weather surcharge is turned off: while it stays off, rain declared by hand does not raise fares.",
+    "manual_on": "On until {{time}}: new rides cost ×{{mult}}. It turns itself off.",
+    "manual_off": "If it is raining and the surcharge did not turn on by itself, turn it on: for {{hours}} hours new rides cost at least ×{{mult}}, then it turns itself off.",
+    "manual_turn_on": "It is raining",
+    "manual_turn_off": "Turn off",
+    "manual_on_title": "Declare rain",
+    "manual_off_title": "Turn off the rain declared by hand",
+    "manual_on_confirm": "New rides across the country cost ×{{mult}} until {{time}}, then it turns itself off. If the weather already sets a higher surcharge, the higher one stays. Rides already requested keep their price.",
+    "manual_off_confirm": "New rides go back to the surcharge the weather sets. Rides already requested keep their price."
   },
   "pois": {
     "deactivate": "Deactivate"

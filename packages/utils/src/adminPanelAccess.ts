@@ -81,6 +81,9 @@ export const OPERATOR_ROUTES: readonly string[] = [
   '/vehicle-review',
   // 00726: drivers who cancel; the operator reviews and lifts pauses (drivers.review).
   '/driver-cancellations',
+  // 00775 (TG-168): the weather surcharge, and the button that declares rain (weather.rain).
+  // Only this settings page: the rest of /settings stays with admins.
+  '/settings/weather',
 ];
 
 /** Sub-pages of an allowed page that the operator still may not open: gifts move money. */
@@ -195,7 +198,9 @@ export type PanelCapability =
   /** Write to people whose ride found no driver and give them the apology coupon (00674). */
   | 'riders.outreach'
   /** The audit log and the cards that read it. */
-  | 'audit.read';
+  | 'audit.read'
+  /** Declare rain by hand for a few hours, or turn it off (00775, set_manual_rain_surge). */
+  | 'weather.rain';
 
 const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'promotions.write', 'referrals.amounts'];
 
@@ -204,7 +209,8 @@ const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'prom
  * (00671), runs driver onboarding and fleet review, including deleting an account that never
  * finished signing up (00672), and works support, cases, account blocks, moderation and a push to
  * one person (00673), writes to people whose ride found no driver (00674), and reviews each
- * driver's vehicles with drivers.review (00745).
+ * driver's vehicles with drivers.review (00745), and declares rain when the automatic weather
+ * surcharge misses it (00775).
  * Refunds stay with admins: the operator proposes one.
  */
 const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
@@ -219,6 +225,7 @@ const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
   'moderation.act',
   'push.one',
   'riders.outreach',
+  'weather.rain',
 ];
 
 /** Whether the panel offers this capability to the role. It only shapes the UI. */
