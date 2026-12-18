@@ -1039,6 +1039,10 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **TG-203** Open a closed report with `driver_found` null. “Lo encontré” and “No lo encontré” should be absent as they are for a closed report with a negative answer. Keep both actions for a pending report.
 - [Test output](../superpowers/plans/2026-12-18-tg12-lost-item-reads.png) and [reproduction](../superpowers/plans/2026-12-18-tg12-lost-item-reads.md#reproduce-the-two-failures). No response submitted. Network recovery, navigation and recordings on Android and iOS remain pending.
 
+## Before round A · Driver vehicle field hints · TG-12, item 13 (2026-12-18)
+
+[**TG-276**](https://edua56621636.atlassian.net/browse/TG-276) · Medium. Add and Edit vehicle showed validation messages for make, model, year, color and passenger capacity without an accessible hint on their inputs. The form now passes the same localized errors to those fields. [Test and device steps](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.md) · [Native prop comparison](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.png). Driver 1.8.1, Linux jsdom at 21:05 UTC. Pending TalkBack and VoiceOver checks.
+
 ## Before round A · Driver notification settings · TG-12, item 13 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1050,10 +1054,6 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Automated reproduction only** (09:24 UTC, driver 1.8.1, base `97b084b7`). With notifications allowed, toggle off, on and off. Hold the first response until the other two succeed, then return 503. The switch and the device preference turn on. Reversing the starting state also reproduces the error.
 - **Repeat locally** with the [six controls and two separate probes](../superpowers/plans/2026-12-18-tg12-notification-order.md#tg-188-reproduction). The rider implementation has its own issue, TG-181.
 - **Still to verify** on Android and iOS with a QA account. Record the switch before and after the delayed error, then reopen settings and check what persisted. No push notification was sent or observed.
-
-## Before round A · Driver vehicle field hints · TG-12, item 13 (2026-12-18)
-
-[**TG-276**](https://edua56621636.atlassian.net/browse/TG-276) · Medium. Add and Edit vehicle showed validation messages for make, model, year, color and passenger capacity without an accessible hint on their inputs. The form now passes the same localized errors to those fields. [Test and device steps](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.md) · [Native prop comparison](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.png). Driver 1.8.1, Linux jsdom at 21:05 UTC. Pending TalkBack and VoiceOver checks.
 
 ## Before round A · Driver referrals · TG-12, item 13 (2026-12-18)
 
