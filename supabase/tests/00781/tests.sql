@@ -83,11 +83,15 @@ SELECT pg_temp.login(0);
 -- ── A race that dispatch lost: the offer or the ride lands after the mode is on ──
 SELECT pg_temp.mode(1, true);
 SELECT pg_temp.ride(310), pg_temp.ride(311, 'cargo');
+DELETE FROM public.test_http_calls;
 INSERT INTO public.ride_offers (ride_id, driver_profile_id) VALUES (pg_temp.u(310), pg_temp.u(101)), (pg_temp.u(311), pg_temp.u(101));
 SELECT pg_temp.ok('L1 the passenger offer is taken back and the delivery lives', s = 'expired,pending', s)
   FROM (SELECT string_agg(status, ',' ORDER BY ride_id::text COLLATE "C") s FROM public.ride_offers WHERE ride_id IN (pg_temp.u(310), pg_temp.u(311))) x;
-UPDATE public.ride_offers SET status = 'pending', expires_at = now() + interval '1 hour' WHERE ride_id = pg_temp.u(310);
+UPDATE public.ride_offers SET status = 'pending', expires_at = now() + interval '1 hour' WHERE ride_id = pg_temp.u(310) AND status = 'expired';
 SELECT pg_temp.ok('L2 re-armed, it is taken back again', status = 'expired', status) FROM public.ride_offers WHERE ride_id = pg_temp.u(310);
+SELECT pg_temp.ok('L2b no push for the passenger offer, first or re-armed; one for the delivery', n = 1 AND bad = 0, n || '/' || bad)
+  FROM (SELECT count(*) n, count(*) FILTER (WHERE body->'data'->>'ride_id' = pg_temp.u(310)::text) bad
+          FROM public.test_http_calls WHERE label = 'net' AND body->>'category' = 'ride_offer') x;
 SELECT pg_temp.ok('L3 a passenger ride cannot get him as its driver', v = 'driver_cargo_only', v)
   FROM pg_temp.try(format('UPDATE public.rides SET driver_id = %s, status = ''accepted'' WHERE id = %s RETURNING 1', pg_temp.q(101), pg_temp.q(310))) v;
 SELECT pg_temp.ok('L4 a delivery can', v = '1', v)
@@ -167,6 +171,24 @@ SELECT pg_temp.mode(7, true);
 UPDATE public.vehicles SET accepts_cargo = false WHERE id = pg_temp.u(207);
 SELECT pg_temp.ok('C1 cargo off takes him out of the mode', to_jsonb(dp)->>'cargo_only' = 'false' AND pg_temp.found(7, 'moto_standard', false))
   FROM public.driver_profiles dp WHERE id = pg_temp.u(107);
+
+-- A released delivery comes back to a driver who now works with his bicycle only if it is a bicycle one.
+UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
+SELECT pg_temp.ride(332, 'cargo', 'mensajeria'), pg_temp.ride(333, 'cargo', 'bicicleta_envio');
+INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (pg_temp.u(332), 25), (pg_temp.u(333), 5);
+DELETE FROM public.dead_driver_releases;
+INSERT INTO public.dead_driver_releases (ride_id, driver_profile_id) VALUES (pg_temp.u(332), pg_temp.u(103));
+SELECT pg_temp.login(3);
+SELECT pg_temp.ok('R3 a mensajeria delivery of 25 kg is not given back to a bicycle', v IS NULL, v)
+  FROM pg_temp.try(format('SELECT public._reclaim_released_ride(%s)', pg_temp.q(103))) v;
+SELECT pg_temp.ok('R3b and keeps searching', status = 'searching', status::text) FROM public.rides WHERE id = pg_temp.u(332);
+DELETE FROM public.dead_driver_releases;
+INSERT INTO public.dead_driver_releases (ride_id, driver_profile_id) VALUES (pg_temp.u(333), pg_temp.u(103));
+SELECT pg_temp.ok('R4 a bicycle delivery is', v = pg_temp.u(333)::text, v)
+  FROM pg_temp.try(format('SELECT public._reclaim_released_ride(%s)', pg_temp.q(103))) v;
+SELECT pg_temp.login(0);
+UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
+DELETE FROM public.dead_driver_releases;
 
 -- ── The passenger's map ──
 INSERT INTO public.users (id, role) SELECT pg_temp.u(1000 + n), 'driver' FROM generate_series(1, 30) n;

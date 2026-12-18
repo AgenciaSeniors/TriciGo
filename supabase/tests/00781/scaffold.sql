@@ -70,7 +70,8 @@ CREATE TABLE public.rides (
   status public.ride_status NOT NULL DEFAULT 'searching', payment_method text NOT NULL DEFAULT 'cash',
   pickup_location geography, pickup_address text, estimated_fare_cup integer DEFAULT 1000, corporate_account_id uuid,
   is_scheduled boolean, scheduled_at timestamptz, accepted_at timestamptz, driver_custom_rate_cup integer,
-  proximity_pickup_notified_at timestamptz, created_at timestamptz NOT NULL DEFAULT now() - interval '5 minutes');
+  proximity_pickup_notified_at timestamptz, created_at timestamptz NOT NULL DEFAULT now() - interval '5 minutes',
+  estimated_distance_m integer);
 CREATE TABLE public.delivery_details (
   ride_id uuid PRIMARY KEY REFERENCES public.rides(id), package_category text, estimated_weight_kg numeric,
   package_length_cm integer, package_width_cm integer, package_height_cm integer);
@@ -95,6 +96,9 @@ CREATE TABLE public.test_http_calls (id bigserial PRIMARY KEY, label text, body 
 CREATE FUNCTION public.get_platform_config_numeric(p_key text, p_default numeric) RETURNS numeric LANGUAGE sql STABLE AS
 $$ SELECT COALESCE((SELECT (value #>> '{}')::numeric FROM public.platform_config WHERE key = p_key), p_default) $$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql AS $$ SELECT 'test-service-key'::text $$;
+CREATE SCHEMA IF NOT EXISTS net;
+CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', params jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 5000)
+ RETURNS bigint LANGUAGE sql AS $$ INSERT INTO public.test_http_calls (label, body) VALUES ('net', body) RETURNING id $$;
 CREATE FUNCTION public.cron_http_post(label text, url text, headers jsonb DEFAULT '{}', body jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 30000)
  RETURNS bigint LANGUAGE sql AS $$ INSERT INTO public.test_http_calls (label, body) VALUES (label, body) RETURNING id $$;
 CREATE FUNCTION public.log_rpc_attempt(text, uuid, uuid, text, jsonb) RETURNS void LANGUAGE sql AS $$ SELECT $$;
@@ -133,6 +137,9 @@ AS $function$
            OR v.type = ANY (public._vehicle_types_for_service(p_service_type))))
 $function$;
 
+CREATE TRIGGER trg_notify_driver_new_offer AFTER INSERT ON public.ride_offers FOR EACH ROW EXECUTE FUNCTION public.notify_driver_new_offer();
+CREATE TRIGGER trg_notify_driver_reoffer AFTER UPDATE OF status ON public.ride_offers FOR EACH ROW
+  WHEN (OLD.status = 'expired' AND NEW.status = 'pending') EXECUTE FUNCTION public.notify_driver_new_offer();
 CREATE TRIGGER ride_offers_increment_offered AFTER INSERT ON public.ride_offers
   FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_increment_offered();
 CREATE TRIGGER ride_offers_refresh_acceptance AFTER UPDATE OF status ON public.ride_offers
@@ -168,7 +175,8 @@ BEGIN
     ('admin_offer_ride_to_driver', '1ad34cdaf337de25bcaab755cf3b1b7d'), ('admin_assign_ride_to_driver', 'f5e0a0a60d22890ed01e7559e8d51da0'),
     ('admin_incomplete_driver_signups', '8b9c5c6014c48768b51735b199d34d81'),
     ('notify_offline_drivers_for_searching_rides', '169dbc8b959c8366565eca55a08ab6fc'),
-    ('get_cargo_vehicle_caps', 'e745bfcc0a1b490f412f4f8c8c3c01b7')) v(fn, want)
+    ('get_cargo_vehicle_caps', 'e745bfcc0a1b490f412f4f8c8c3c01b7'),
+    ('notify_driver_new_offer', 'bd7465b648e1353d52dfb3fdd86cdd76')) v(fn, want)
   LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = r.fn AND pronamespace = 'public'::regnamespace) IS DISTINCT FROM r.want THEN
       RAISE EXCEPTION 'scaffold: % is not the production body', r.fn;

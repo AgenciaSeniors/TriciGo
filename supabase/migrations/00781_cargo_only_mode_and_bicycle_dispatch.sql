@@ -57,13 +57,19 @@ COMMENT ON COLUMN public.ride_offers.withdrawn_at IS
   '00781: taken back because the driver turned on "Solo mensajería". Left out of the acceptance rate.';
 
 -- ── B. The mode ──────────────────────────────────────────────
--- A passenger ride and a driver who only does deliveries.
+-- A passenger ride and a driver who only does deliveries; or a bicycle and any ride that is not
+-- bicicleta_envio (the legacy mensajeria has no weight check). The driver's vehicle is the one he
+-- works with now (vehicles.is_active): with TG-6 he can switch from a moto to a bicycle while a
+-- released ride waits for him.
 CREATE OR REPLACE FUNCTION public._ride_refused_by_mode(p_ride public.rides, p_driver_id uuid)
  RETURNS boolean LANGUAGE sql STABLE
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  SELECT NOT (COALESCE(p_ride.ride_mode::text, '') = 'cargo' OR p_ride.service_type = 'mensajeria')
-     AND EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only)
+  SELECT (NOT (COALESCE(p_ride.ride_mode::text, '') = 'cargo' OR p_ride.service_type = 'mensajeria')
+          AND EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))
+      OR (p_ride.service_type IS DISTINCT FROM 'bicicleta_envio'
+          AND EXISTS (SELECT 1 FROM public.vehicles v
+                       WHERE v.driver_id = p_driver_id AND v.is_active AND v.type = 'bicicleta'))
 $function$;
 
 -- SECURITY INVOKER: current_user tells a client's own write from a function's.
@@ -217,7 +223,7 @@ BEGIN
   PERFORM 1 FROM public.driver_profiles WHERE id = NEW.driver_id FOR NO KEY UPDATE;
   IF public._ride_refused_by_mode(NEW, NEW.driver_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
-      MESSAGE = 'Este conductor está en «Solo mensajería» y no recibe viajes de pasajeros.',
+      MESSAGE = 'Este conductor solo hace envíos y no puede tomar este viaje.',
       DETAIL = 'driver_cargo_only';
   END IF;
   RETURN NEW;
@@ -443,6 +449,25 @@ $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NUL
   -- 00781: he turned on "Solo mensajería" since. A passenger ride keeps searching.
   IF public._ride_refused_by_mode(v_ride, p_driver_id) THEN
     RETURN NULL;
+  END IF;
+$p$]);
+
+-- The push of a new or re-armed offer: ride_offers_withdraw_check (an AFTER trigger whose name sorts
+-- first) may have taken the offer back in the same statement; the push reads the offer again and
+-- sends nothing for one that is no longer pending.
+SELECT pg_temp.m00781_patch('public.notify_driver_new_offer()', ARRAY['bd7465b648e1353d52dfb3fdd86cdd76'], ARRAY['568cb4184bc590ad7be287fcf4372b69'], ARRAY[
+$p$  SELECT * INTO v_ride FROM rides WHERE id = NEW.ride_id;
+  IF NOT FOUND THEN
+    RETURN NEW;
+  END IF;
+$p$,
+$p$  SELECT * INTO v_ride FROM rides WHERE id = NEW.ride_id;
+  IF NOT FOUND THEN
+    RETURN NEW;
+  END IF;
+  -- 00781: taken back since it was written ("Solo mensajería"): no push.
+  IF EXISTS (SELECT 1 FROM ride_offers o WHERE o.id = NEW.id AND (o.status <> 'pending' OR o.withdrawn_at IS NOT NULL)) THEN
+    RETURN NEW;
   END IF;
 $p$]);
 
