@@ -234,10 +234,11 @@ describe('the other methods', () => {
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
     await showActive(ride('accepted', { payment_method: 'tricicoin', is_split: true }));
     await waitFor(() => expect(paymentLine().textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(772) })));
-    // The split card says the same "Tu parte", and why: the pending part stays the rider's.
-    // Its row: "Tu parte" and the amount. Before, it took the pending 25 % off too: ~386.
-    const yourShareRow = elementWithText(rt('ride.split_your_share')).parentElement;
-    expect(yourShareRow?.textContent).toBe(`${rt('ride.split_your_share')}~${trc(772)}`);
+    // The split card says the same part, and why: the pending part stays the rider's.
+    // Its row: master's "Tu parte estimada" and the amount in CUP (TG-84). Before, it took the
+    // pending 25 % off too: 386.
+    const yourShareRow = elementWithText(rt('ride.split_estimated_share')).parentElement;
+    expect(yourShareRow?.textContent).toBe(`${rt('ride.split_estimated_share')}${formatCUP(772)}`);
     expect(screenText()).toContain(rt('ride.split_pending_note'));
   });
 
@@ -247,7 +248,7 @@ describe('the other methods', () => {
     ];
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
     await showActive(ride('accepted', { payment_method: 'tricicoin', is_split: true }));
-    await waitFor(() => expect(screenText()).toContain(rt('ride.split_your_share')));
+    await waitFor(() => expect(screenText()).toContain(rt('ride.split_estimated_share')));
     expect(screenText()).not.toContain(rt('ride.split_pending_note'));
   });
 });

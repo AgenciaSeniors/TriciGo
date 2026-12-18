@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { formatTRC } from '@tricigo/utils';
+import { formatCUP } from '@tricigo/utils';
 import { FareSplitSheet } from '@/components/FareSplitSheet';
 import { useRideStore } from '@/stores/ride.store';
 
@@ -31,7 +31,8 @@ beforeEach(() => {
 });
 
 const shareRow = () => {
-  const label = tr('ride.split_your_share', R);
+  // Master's label and CUP format (TG-84).
+  const label = tr('ride.split_estimated_share', R);
   const text = screenText();
   const at = text.indexOf(label);
   return at < 0 ? '' : text.slice(at, at + label.length + 20);
@@ -46,14 +47,14 @@ describe('the invite sheet says what the requester will pay', () => {
     useRideStore.setState({ activeRide: { id: RIDE_ID } as never, splits: rows as never });
     await renderScreen(() => <FareSplitSheet visible onClose={() => {}} rideId={RIDE_ID} estimatedFareTrc={3000} />);
     await waitFor(() => expect(screenText()).toContain(tr('ride.split_pending_note', R)));
-    expect(shareRow()).toContain(`~${formatTRC(2000)}`);
+    expect(shareRow()).toContain(formatCUP(2000));
   });
 
   it('everyone accepted: no note', async () => {
     rows = [split('a0000000-0000-4000-8000-00000000000a', true)];
     useRideStore.setState({ activeRide: { id: RIDE_ID } as never, splits: rows as never });
     await renderScreen(() => <FareSplitSheet visible onClose={() => {}} rideId={RIDE_ID} estimatedFareTrc={3000} />);
-    await waitFor(() => expect(shareRow()).toContain(`~${formatTRC(2000)}`));
+    await waitFor(() => expect(shareRow()).toContain(formatCUP(2000)));
     expect(screenText()).not.toContain(tr('ride.split_pending_note', R));
   });
 });
