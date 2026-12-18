@@ -1384,6 +1384,7 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 - **`DraggableSheet` a medio abrir:** gorhom traba la lista en el inicio y deshace cualquier desplazamiento (así quedaba tapado el código de entrega). La hoja se abre entera primero y muestra el campo cuando llegó. Un campo de un `Modal` dibujado dentro de la hoja (el motivo de cancelación) no cuenta: `measureLayout` también responde por él, así que se busca el `Modal` entre los padres.
 - **Hoja propia pegada abajo** (la de elegir vehículo del pasajero): `useKeyboardInset(ref)`, del mismo archivo, dice cuánto subirla. Ahí Android queda como estaba.
 - **`Modal` propio:** `KeyboardAvoidingView` con `behavior="padding"` solo en iOS, a pantalla completa, o directamente `BottomSheet`.
+- **Sección que se abre al final de una lista** (sin teclado, como «Código promocional» en la hoja de reserva, TG-84): `useRevealOnOpen` (`apps/client/src/hooks/`) corre la lista hasta mostrarla. Mide la lista y la sección, así que no depende del alto del pie. El espacio que se le pide debajo no puede pasar del `paddingBottom` de la lista: en iOS `scrollTo` no se frena en el final.
 
 **Sin revisar:** las demás pantallas con `KeyboardAvoidingView` (login, verificar teléfono, completar perfil, tickets de soporte, onboarding del conductor). Antes de cambiarlas, probar en el emulador con el teclado abierto: `uiautomator` devuelve la posición del botón aunque el teclado lo tape, así que la prueba es una captura.
 

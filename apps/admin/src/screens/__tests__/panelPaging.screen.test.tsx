@@ -163,7 +163,7 @@ it('filters pricing before paging, resetting the offset and retaining the size',
   expect(api.lastPage().get('limit')).toBe('51');
   await press(next());
   summary('51 a 51 de 51');
-  await press(getButton('Triciclo Básico'));
+  await press(getButton('Triciclo'));
   const requests = api.calls.filter(r => params(r).get('service_type') === 'eq.triciclo_basico');
   expect(requests.map(r => r.method).sort()).toEqual(['GET', 'HEAD']);
   expect(params(requests.find(r => r.method === 'GET')!).get('offset')).toBe('0');
