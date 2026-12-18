@@ -52,3 +52,13 @@ describe('reports sections', () => {
       expect(src).not.toMatch(/<h[12] className="text-(lg|xl|2xl) font-bold/);
     });
 });
+
+// Shared primitives every page draws (breadcrumb, confirm dialog, empty
+// state, table skeleton) take the panel tokens, not raw neutral-* greys.
+describe('shared panel primitives', () => {
+  it.each(['AdminBreadcrumb', 'AdminConfirmModal', 'AdminEmptyState', 'AdminTableSkeleton'])('%s uses the panel tokens', (name) => {
+    const src = readFileSync(join(APP, '..', 'components', 'ui', `${name}.tsx`), 'utf8');
+    expect(src).not.toMatch(/(bg|text|border)-(neutral|gray)-\d/);
+    expect(src).not.toMatch(/\bbg-white\b/);
+  });
+});
