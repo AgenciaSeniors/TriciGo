@@ -286,6 +286,7 @@ describe('havanaDayRangeUtc', () => {
   it('includes the first occurrence of the repeated midnight', () => {
     const { start, end } = havanaDayRangeUtc('2027-11-07');
     expect(start.toISOString()).toBe('2027-11-07T04:00:00.000Z');
+    expect(havanaDayRangeUtc('2027-11-06').end).toEqual(start);
     expect(end.toISOString()).toBe('2027-11-08T05:00:00.000Z');
     expect(Date.parse('2027-11-07T04:30:00Z')).toBeGreaterThanOrEqual(start.getTime());
     expect(end.getTime() - start.getTime()).toBe(25 * 3600_000);
@@ -294,9 +295,22 @@ describe('havanaDayRangeUtc', () => {
   it('excludes the previous date during the skipped midnight', () => {
     const { start, end } = havanaDayRangeUtc('2026-03-08');
     expect(start.toISOString()).toBe('2026-03-08T05:00:00.000Z');
+    expect(havanaDayRangeUtc('2026-03-07').end).toEqual(start);
     expect(end.toISOString()).toBe('2026-03-09T04:00:00.000Z');
     expect(Date.parse('2026-03-08T04:00:00Z')).toBeLessThan(start.getTime());
     expect(end.getTime() - start.getTime()).toBe(23 * 3600_000);
+  });
+
+  it.each([
+    ['2026-03-07', '2026-03-08', '2026-03-07'],
+    ['2027-11-06', '2027-11-07', '2027-11-07'],
+  ])('assigns 04:30Z across %s and %s to %s only', (previous, day, expected) => {
+    const row = new Date(`${day}T04:30:00Z`);
+    const matches = [previous, day].filter((date) => {
+      const { start, end } = havanaDayRangeUtc(date);
+      return start <= row && row < end;
+    });
+    expect(matches).toEqual([expected]);
   });
 
   it('throws on malformed input', () => {

@@ -872,9 +872,17 @@ $new1$    RAISE EXCEPTION 'driver_has_no_active_vehicle_for_online: register an 
 $new1$);
 
 -- 12. A released ride comes back only with a vehicle that serves it -------------------------------
+-- Edited on 2026-12-18 (TG-65 on TG-6): 00753 patches this function too, before a different line.
+-- On a database that got 00753 first the body is d831dbdf, and the same block gives 046c5e1c, the
+-- body 00753 gives after 00745. Production applied this migration before 00753.
 SELECT pg_temp.patch_00745(
   'public._reclaim_released_ride(uuid)'::regprocedure,
-  '638c90286e1a40992a3e236014a0bf24', '9d51a1b2e70d44c87c19f21c3c3591c6',
+  CASE WHEN (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._reclaim_released_ride(uuid)'::regprocedure)
+            IN ('d831dbdfdd1b190baa9c2fc8a260f963', '046c5e1c2aff7bdded4cf73b244ed575')
+       THEN 'd831dbdfdd1b190baa9c2fc8a260f963' ELSE '638c90286e1a40992a3e236014a0bf24' END,
+  CASE WHEN (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._reclaim_released_ride(uuid)'::regprocedure)
+            IN ('d831dbdfdd1b190baa9c2fc8a260f963', '046c5e1c2aff7bdded4cf73b244ed575')
+       THEN '046c5e1c2aff7bdded4cf73b244ed575' ELSE '9d51a1b2e70d44c87c19f21c3c3591c6' END,
 $old2$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
   END IF;
@@ -1369,10 +1377,10 @@ BEGIN
   FROM (VALUES
     ('public.tg_vehicles_client_guard()', '8663d6be568d64fd69976c22486ea657'),
     ('public.tg_driver_profiles_protect_admin_fields()', '2474931927c9bcea069408d40968e1f2'),
-    ('public._reclaim_released_ride(uuid)', '9d51a1b2e70d44c87c19f21c3c3591c6')
+    ('public._reclaim_released_ride(uuid)', '9d51a1b2e70d44c87c19f21c3c3591c6|046c5e1c2aff7bdded4cf73b244ed575')
   ) AS f(fn, want)
   LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.fn)
-  WHERE md5(p.prosrc) IS DISTINCT FROM f.want;
+  WHERE NOT coalesce(md5(p.prosrc) = ANY (string_to_array(f.want, '|')), false);
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00745: bodies are not the ones of git: %', v_bad;
   END IF;
