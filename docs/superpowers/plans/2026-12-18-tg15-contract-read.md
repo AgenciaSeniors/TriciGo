@@ -6,7 +6,7 @@
 2. Compare a blocked contract query with a genuine empty result. Confirm that an obsolete response cannot replace a different driver's contract.
 3. Run mutations in disposable copies, then the new tests on the original base and the branch. Run the applicable admin checks with a single worker, plus types, lint, language parity and review checks. Keep any real failures outside the passing suite and provide a replay.
 
-The page, role hook and imported services involve access, dispatch and money. Read the general checklist and those three checklists. Only a new test and documentation are in scope. They touch no sensitive paths. The review runner is unavailable. Leave product changes for independent review.
+The page, role hook and imported services involve access, dispatch and money. Read the general checklist and those three checklists. Only a new test and documentation are in scope. They touch no sensitive paths. The review runner is unavailable. The TG-271 correction below changes the service and the page; it is waiting for independent review.
 
 ## Verification
 
@@ -33,18 +33,14 @@ Chromium rendered only the two contract sections from the captured operator test
 
 Keep the rest of the profile usable if the contract read fails or the table is unavailable. Preserve explicit loading, unavailable, confirmed empty and present states. Show a retry for unavailable results. Offer generation only after a confirmed empty result and the existing capability check. Retest recovery, switching profiles during retry and the restricted marketing view. Keep the server authorization checks unchanged and review access, dispatch and money dependencies before changing the service or page.
 
-### Reproduction
+### Correction
 
-Append these cases to `apps/admin/src/screens/__tests__/driverContractRead.screen.test.tsx` in a disposable copy of this branch. Repeat the focused command above. The three refused reads failed both assertions while the ten committed controls passed. Keep the failing examples outside the passing suite until the correction is reviewed.
+`adminService.getDriverContract` resolves null only after a read that succeeded with no row. A refused read, a missing table or a client error throws `AppError` with code `CONTRACT_READ_FAILED`, and a request that never reached the server throws `NetworkError`. `generateDriverContract` still returns null when the generated row cannot be read back. It has no other callers.
 
-```tsx
-it.each(roles)('%s distinguishes a refused read from an absent contract', async role => {
-  panel.role = role;
-  backend.onPath(contracts, () => json({ code: '42501', message: 'Synthetic read failure' }, { status: 403 }));
-  await renderScreen(Page);
-  expect(reads()).toEqual(['eq.profile-a']);
-  expect(screenText()).toContain('Muestra Alfa');
-  expect.soft(screenText()).not.toContain(label('missing'));
-  expect(queryAllButtons(label('generate'))).toHaveLength(0);
-});
-```
+The full-detail page reads the contract on its own, outside the profile `Promise.all`, with four states: loading, unavailable, confirmed empty and present. Unavailable keeps the rest of the profile usable and shows a retry. Generation is offered only for a confirmed empty read and `drivers.review`. Only the newest read writes the section, and the page still remounts per profile (`key={id}`), so a late retry for one driver cannot reach another. Marketing's restricted view makes no contract read. Server authorization, RLS and migrations are unchanged. New text: `drivers.contract_loading`, `drivers.contract_unavailable` and `drivers.contract_retry` in es, en and pt.
+
+### Regression tests
+
+`driverContractRead.screen.test.tsx` adds the three refused reads (operator, admin, super admin), recovery after a retry and a profile switch while a retry is pending. `packages/api/src/services/__tests__/admin-contract.test.ts` separates an empty result from a refused read, a missing table, a network failure and a client error, and covers the read back after generation.
+
+On `dec417aa4` the five new screen cases and four of the eight service cases failed; the ten committed controls passed. With the correction, all fifteen screen cases and all eight service cases pass, as do the seven admin screen files that render the driver page (163 tests). Admin and `packages/api` type checks, lint on the touched files and `pnpm check:i18n` pass.
