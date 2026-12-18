@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -280,5 +280,67 @@ describe('TG-217 R2: an append started during a reload never uses the old cursor
     expect(listOffsets().slice(-1)).toEqual([20]);
     await waitFor(() => expect(listIds()).toHaveLength(40));
     expect(listIds().slice(19, 21)).toEqual([120, 21]);
+  });
+});
+
+describe('TG-217 R3: a manual retry shows its progress and takes one tap', () => {
+  async function failThenRetryPending() {
+    answer(1);
+    backend.onPath(list, temporal);
+    await renderScreen(DriverReviewsScreen);
+    const retry = await waitFor(() => getButton(/Reintentar/i));
+    const before = reads(list).length;
+    const slow = pending();
+    backend.onPath(list, slow.promise);
+    await press(retry);
+    return { slow, before };
+  }
+
+  it('shows a spinner on the retry while it is pending and reads the list once for two taps', async () => {
+    const { slow, before } = await failThenRetryPending();
+    const busy = getButton(/Reintentar/i);
+    expect(isDisabled(busy)).toBe(true);
+    expect(document.querySelector('[role="progressbar"]')).not.toBeNull();
+    await press(busy);
+    expect(reads(list)).toHaveLength(before + 1);
+    await act(async () => { slow.release(() => json([review(2), review(1)])); });
+    await flush();
+    await waitFor(() => expect(screenText()).toContain(review(2).comment));
+    expect(screenText()).not.toMatch(/Reintentar/i);
+  });
+
+  it('offers the retry again after the retried read fails', async () => {
+    const { slow, before } = await failThenRetryPending();
+    await act(async () => { slow.release(temporal); });
+    await flush();
+    const retry = await waitFor(() => getButton(/Reintentar/i));
+    expect(isDisabled(retry)).toBe(false);
+    expect(document.querySelector('[role="progressbar"]')).toBeNull();
+    answer(1);
+    await press(retry);
+    await waitFor(() => expect(screenText()).toContain(review(1).comment));
+    expect(reads(list)).toHaveLength(before + 2);
+  });
+});
+
+describe('TG-217 R4: a summary that answers first waits for its list', () => {
+  it('never shows the new total next to the old comments', async () => {
+    answer(1);
+    await renderScreen(DriverReviewsScreen);
+    await waitFor(() => expect(screenText()).toContain('1 reseña'));
+    const slow = pending();
+    backend.onPath(summary, () => totals(0));
+    backend.onPath(list, slow.promise);
+    await refocus();
+    await waitFor(() => expect(reads(summary).length).toBeGreaterThanOrEqual(2));
+    await flush();
+    const between = screenText();
+    expect(between).toContain(review(1).comment);
+    expect(between).not.toContain('0 reseñas');
+    await act(async () => { slow.release(() => json([])); });
+    await flush();
+    await waitFor(() => expect(screenText()).toContain(empty));
+    expect(screenText()).not.toContain(review(1).comment);
+    expect(screenText()).toContain('0 reseñas');
   });
 });
