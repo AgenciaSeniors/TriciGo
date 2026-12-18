@@ -1183,3 +1183,30 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Attach a synthetic photo and submit nine characters. The form calls the upload helper before displaying a length warning. Correcting the draft and resubmitting calls the helper again. Only the corrected dispute reaches the simulated insert endpoint. No file was transferred.
 - **Expected** The invalid draft stays editable without requesting an upload. Submitting the corrected draft requests one upload.
 - **Retest** Follow the [upload order probe](../superpowers/plans/2026-12-18-tg13-rider-report-forms.md#tg-184--dispute-evidence-upload-requested-before-validation) and verify both length boundaries with a simulated uploader.
+
+### TG-191 · Zero referral amounts still show positive offers
+
+- **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Synthetic screen tests, pending Android and iOS.
+- **Severity** Medium. The screen can promise an amount that the configuration has disabled.
+- **Jira** TG-191, related to TG-13.
+- **Observed** With both values set to zero on first load, the offer says 500 TriciCoin. After refreshing from 750 and 125 to zero, the history updates but both original amounts stay visible. No payment was tested.
+- **Expected** Explicit zero should remove the positive promise and the disabled welcome note.
+- **Retest** Run the [zero amount probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-191--zero-amounts-leave-a-positive-offer-visible) on a fresh screen and after focus with simulated configuration.
+
+### TG-192 · Referral loading error remains after a successful focus refresh
+
+- **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Synthetic screen test, pending Android and iOS.
+- **Severity** Low. Manual retry restores the screen.
+- **Jira** TG-192, related to TG-13.
+- **Observed** Fail the personal code read on mount. Return to the screen with a successful response. The error remains until the rider taps retry.
+- **Expected** The automatic refresh should display the code and history as soon as the requests succeed.
+- **Retest** Follow the [focus and manual retry comparison](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-192--a-successful-focus-refresh-leaves-the-error-visible) before retesting on a device.
+
+### TG-193 · Follow-up read failures reopen an accepted referral
+
+- **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Simulated RPC and read responses, pending Android and iOS.
+- **Severity** Medium. The rider can see contradictory feedback and submit the same code again.
+- **Jira** TG-193, related to TG-13.
+- **Observed** After the RPC returns an ID, a failed status lookup restores the Apply button despite a success notice. If the initial row lookup fails instead, the screen shows an error and allows another attempt. The simulated retry reports that a code was already used. Focus then restores the accepted state.
+- **Expected** Preserve the confirmed result or reconcile it through a read without another submission.
+- **Retest** Run both [follow-up read probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-193--failed-reads-after-a-successful-application) separately. No duplicate award was tested or observed.
