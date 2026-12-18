@@ -77,3 +77,15 @@ close and reopen        passed
 ```
 
 On a test device, let the ride load but fail only the first delivery read. Restore the response, switch away and back without closing the screen, then repeat with network recovery. Check for the proof of this shipment in both cases. Separately reopen the detail to confirm the workaround. Device rendering, live permissions and notification delivery remain unverified.
+
+## Validation
+
+The focused run passed 35 tests in four files. The full rider suite passed 1,996 tests in 204 files. Type checks and translation parity passed. Client lint reported 63 warnings in other files and no errors.
+
+```sh
+pnpm --filter @tricigo/client exec vitest run --maxWorkers=2 rideDeliveryProof.screen deliveryProof.test rideDetail.screen rideDetailOldRide.screen
+pnpm --filter @tricigo/client exec vitest run --maxWorkers=2
+pnpm --filter @tricigo/client check-types
+pnpm --filter @tricigo/client lint
+pnpm check:i18n
+```
