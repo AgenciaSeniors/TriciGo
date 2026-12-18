@@ -38,6 +38,9 @@ export function vehiclesForService(serviceSlug: string): string[] {
   return SERVICE_VEHICLES[serviceSlug] ?? [];
 }
 
+/** The vehicles a general transport page prices (hub, provinces, cities): every passenger vehicle. */
+export const PLACE_PAGE_VEHICLES: readonly string[] = ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort'];
+
 export interface FareConfigRow {
   slug: string;
   min_fare_cup: number | null;

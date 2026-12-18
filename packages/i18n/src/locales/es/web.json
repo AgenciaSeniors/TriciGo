@@ -358,7 +358,7 @@
     "services_title": "Nuestros servicios",
     "services_subtitle": "El vehículo ideal para cada necesidad",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Cómodo y económico. Ideal para distancias cortas.",
+    "service_triciclo_desc": "Abierto y ágil para distancias cortas.",
     "service_moto": "Moto",
     "service_moto_desc": "Rápido y ágil para distancias cortas.",
     "service_auto": "Auto",
@@ -402,7 +402,7 @@
     "dropoff_placeholder": "¿A dónde vas?",
     "service_type": "Tipo de servicio",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Económico",
+    "service_triciclo_desc": "Abierto",
     "service_moto": "Moto",
     "service_moto_desc": "Rápido",
     "service_auto": "Auto",
@@ -1519,5 +1519,15 @@
     "airport": "Los viajes en auto desde o hacia el aeropuerto José Martí tienen un precio mínimo propio.",
     "availability": "Consulta si hay conductores disponibles antes de salir.",
     "unavailable": "Ahora no podemos mostrarte los precios. Consulta el estimado en la app."
+  },
+  "place_page": {
+    "services_title": "Servicios de TriciGo en {{place}}",
+    "how_title": "¿Cómo funciona?",
+    "step1_title": "Elige tu destino:",
+    "step1": "escribe la recogida y el destino y ves el estimado antes de confirmar.",
+    "step2_title": "Selecciona el vehículo:",
+    "step2": "triciclo, moto o auto, según tu trayecto.",
+    "step3_title": "Viaja seguro:",
+    "step3": "sigue el viaje en el mapa, comparte tu ubicación y paga en efectivo o con TriciCoin."
   }
 }

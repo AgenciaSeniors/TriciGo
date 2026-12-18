@@ -76,3 +76,64 @@ describe('content registries', () => {
     expect(badEndings(registry, name)).toEqual([]);
   });
 });
+
+// TG-129 part 2: each of the 42 place pages shows one paragraph of its own copy,
+// the intro. Two intros that share most of their words read as the same page
+// (the Las Tunas province and city did, at 0.66 of their words).
+function words(text: string): Set<string> {
+  return new Set(text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) ?? []);
+}
+
+function similarity(a: string, b: string): number {
+  const x = words(a);
+  const y = words(b);
+  const shared = [...x].filter((w) => y.has(w)).length;
+  return shared / (x.size + y.size - shared);
+}
+
+/** Pairs of intros that share half of their words or more. */
+function lookAlike(entries: [string, string][]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    for (let j = i + 1; j < entries.length; j++) {
+      if (similarity(entries[i][1], entries[j][1]) >= 0.5) out.push(`${entries[i][0]} ~ ${entries[j][0]}`);
+    }
+  }
+  return out;
+}
+
+const PLACE_INTROS: [string, string][] = [
+  ...Object.entries(PROVINCE_CONTENT).map(([k, v]): [string, string] => [`PROVINCE_CONTENT.${k}`, v.intro]),
+  ...Object.entries(CITY_CONTENT).map(([k, v]): [string, string] => [`CITY_CONTENT.${k}`, v.intro]),
+];
+
+describe('place copy (TG-129 part 2)', () => {
+  it('the similarity check catches two intros that say the same', () => {
+    expect(lookAlike([
+      ['a', 'TriciGo acerca el transporte bajo demanda a Artemisa: pide un triciclo, una moto o un auto y conoce el precio antes de confirmar.'],
+      ['b', 'TriciGo acerca el transporte bajo demanda a Granma: pide un triciclo, una moto o un auto y conoce el precio antes de confirmar.'],
+    ])).toEqual(['a ~ b']);
+  });
+
+  it('every province and city has its own intro, the two Las Tunas included', () => {
+    expect(PLACE_INTROS).toHaveLength(42);
+    expect(lookAlike(PLACE_INTROS)).toEqual([]);
+    expect(PROVINCE_CONTENT.las_tunas.intro).not.toBe(CITY_CONTENT.las_tunas.intro);
+  });
+
+  it('no place page keeps filler paragraphs, an electric claim, a fixed price or a dash', () => {
+    const fields = (name: string, registry: Record<string, object>) =>
+      Object.entries(registry).flatMap(([slug, entry]) => strings(entry, `${name}.${slug}`));
+    const all = [...fields('PROVINCE_CONTENT', PROVINCE_CONTENT), ...fields('CITY_CONTENT', CITY_CONTENT)];
+    expect(all.filter(([path]) => path.includes('bodyParagraphs'))).toEqual([]);
+    const bad = all
+      .filter(([, text]) => /el[ée]ctric|lo que ves al confirmar es lo que pagas|—/i.test(visible(text)))
+      .map(([path]) => path);
+    expect(bad).toEqual([]);
+  });
+
+  it('a price depends on the hour, distance and vehicle, never on the zone', () => {
+    const answers = [...Object.values(PROVINCE_CONTENT), ...Object.values(CITY_CONTENT)].flatMap((c) => c.faqs.map((f) => f.a));
+    expect(answers.filter((a) => /precio depende de[^.]*\bla zona\b/i.test(a))).toEqual([]);
+  });
+});

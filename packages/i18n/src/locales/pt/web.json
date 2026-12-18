@@ -265,7 +265,7 @@
     "services_title": "Nossos serviços",
     "services_subtitle": "O veículo ideal para cada necessidade",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Confortável e econômico. Ideal para distâncias curtas.",
+    "service_triciclo_desc": "Aberto e ágil para distâncias curtas.",
     "service_moto": "Moto",
     "service_moto_desc": "Rápido e ágil para curtas distâncias.",
     "service_auto": "Carro",
@@ -402,7 +402,7 @@
     "dropoff_placeholder": "Para onde vai?",
     "service_type": "Tipo de serviço",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Econômico",
+    "service_triciclo_desc": "Aberto",
     "service_moto": "Moto",
     "service_moto_desc": "Rápido",
     "service_auto": "Carro",
@@ -1519,5 +1519,15 @@
     "airport": "As viagens de carro de ou para o aeroporto José Martí têm um preço mínimo próprio.",
     "availability": "Confira se há motoristas disponíveis antes de sair.",
     "unavailable": "Agora não podemos mostrar os preços. Confira a estimativa no app."
+  },
+  "place_page": {
+    "services_title": "Serviços da TriciGo em {{place}}",
+    "how_title": "Como funciona?",
+    "step1_title": "Escolha o destino:",
+    "step1": "digite a coleta e o destino e veja a estimativa antes de confirmar.",
+    "step2_title": "Escolha o veículo:",
+    "step2": "triciclo, moto ou carro, conforme o seu trajeto.",
+    "step3_title": "Viaje com segurança:",
+    "step3": "acompanhe a viagem no mapa, compartilhe sua localização e pague em dinheiro ou com TriciCoin."
   }
 }

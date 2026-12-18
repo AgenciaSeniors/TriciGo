@@ -17,10 +17,8 @@ export interface CityFaq {
 export interface CityContent {
   /** <meta name="description"> — 120-160 chars, includes the city name. */
   metaDescription: string;
-  /** Lead sentence(s) under the H1. */
+  /** The one paragraph under the H1, distinct across the 43 transport pages (TG-129). */
   intro: string;
-  /** 2-3 unique paragraphs specific to the city (avoids thin/duplicate content). */
-  bodyParagraphs: string[];
   /** City-tailored FAQ (rendered visibly). */
   faqs: CityFaq[];
 }
