@@ -121,4 +121,13 @@ describe('ScreenHeader back button', () => {
     expect(line.contains(getByText('Chat'))).toBe(true);
     expect(line.contains(getByText('ABC 123'))).toBe(false);
   });
+
+  it('leaves 24 pt under itself unless the screen asks for another space', async () => {
+    const outer = () => getButton('Volver').parentElement!.parentElement as HTMLElement;
+    const first = await renderScreen(ScreenHeader, { title: 'Seguridad', onBack: () => undefined });
+    expect(outer().style.marginBottom).toBe('24px');
+    await first.unmount();
+    await renderScreen(ScreenHeader, { title: 'Seguridad', onBack: () => undefined, marginBottom: 0 });
+    expect(outer().style.marginBottom).toBe('0px');
+  });
 });

@@ -124,7 +124,7 @@ export default function DriverTicketDetailScreen() {
               title={ticket?.subject ?? 'Ticket'}
               subtitle={STATUS_LABELS[ticket?.status ?? 'open'] ?? ticket?.status}
               onBack={() => router.back()}
-              className="mb-3"
+              marginBottom={12}
             />
           </View>
 

@@ -19,6 +19,11 @@ export interface ScreenHeaderProps {
   light?: boolean;
   /** Back button label for screen readers; «Volver» by default. */
   backLabel?: string;
+  /**
+   * Space under the header, 24 pt by default. Inline: a `mb-*` class passed in
+   * `className` loses to the default by NativeWind's stylesheet order.
+   */
+  marginBottom?: number;
 }
 
 /**
@@ -62,13 +67,14 @@ export function ScreenHeader({
   className,
   light,
   backLabel,
+  marginBottom = 24,
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
   return (
-    <View className={`mb-6 ${className ?? ''}`}>
+    <View className={className} style={{ marginBottom }}>
       <View style={LINE}>
         {onBack && (
           <Pressable
