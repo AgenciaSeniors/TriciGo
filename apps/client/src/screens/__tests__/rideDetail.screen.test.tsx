@@ -145,6 +145,22 @@ async function openDetail() {
   await waitFor(() => expect(backend.requests.some((r) => r.method === 'GET' && r.path.startsWith('/rest/v1/reviews'))).toBe(true));
 }
 
+describe('TG-102: a ride paid with TriciCoin', () => {
+  // final_fare_trc is in USD cents since Wallet v2 (466 = $4.66 at 980); the screen printed
+  // it as "466 TriciCoin" under a breakdown in CUP.
+  const PAID = { ...RIDE, payment_method: 'tricicoin', estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 466, exchange_rate_usd_cup: 980 };
+
+  it('shows the total in CUP, like its breakdown, on one line', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [PAID]));
+    await openDetail();
+
+    // The breakdown row and the total.
+    expect(screenText().match(/4,568 CUP/g)).toHaveLength(2);
+    expect(screenText()).not.toMatch(/466 TriciCoin/);
+    expect(screenText()).not.toMatch(/\d TriciCoin/);
+  }, 30000);
+});
+
 describe('detail of a completed ride', () => {
   it('places the text-only block action after rating, help and sharing', async () => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, share_token: 'screen-test-share' }]));

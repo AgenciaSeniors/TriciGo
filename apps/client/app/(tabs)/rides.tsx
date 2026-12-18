@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -329,20 +329,13 @@ function WebRidesScreen() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {group.rides.map((ride) => {
                     const cardIdx = globalCardIdx++;
-                    // BUG-293: pick the correct currency based on payment
-                    // method. Previously fell back to TRC fields and showed
-                    // "0 TRC" for cash rides where only *_fare_cup is set.
-                    const rShowTrc = ride.payment_method === 'tricicoin';
                     // BUG-fare-display-parity: incluir tip en "Total cobrado".
                     // El RPC no suma tip al final_fare_cup pero el wallet sí
                     // debita final + tip. Sin esto, la lista muestra menos
                     // de lo que el rider pagó cuando hay propina.
-                    const rTrc = riderChargedTotalTrc(ride);
+                    // TG-102: in CUP, also when paid with TriciCoin (final_fare_trc is USD cents).
                     const rCup = riderChargedTotal(ride);
-                    const fareLabel =
-                      rShowTrc && rTrc != null
-                        ? formatTRC(rTrc)
-                        : formatCUP(rCup ?? 0);
+                    const fareLabel = formatCUP(rCup ?? 0);
                     const serviceType = ride.service_type ?? '';
                     const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
@@ -446,7 +439,7 @@ function WebRidesScreen() {
                             </span>
                             {(ride.tip_amount ?? 0) > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', marginTop: 2 }}>
-                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc && rTrc != null ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
+                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{formatCUP(ride.tip_amount ?? 0)}
                               </span>
                             )}
                           </div>
@@ -711,21 +704,15 @@ function NativeRidesScreen() {
   }, [userId]);
 
   const renderItem = useCallback(({ item, index }: { item: Ride; index: number }) => {
-    // BUG-293: pick the right currency based on payment_method.
-    // Previously formatted all rides as TRC, even cash ones whose only
-    // populated field is estimated_fare_cup.
-    const showTrc = item.payment_method === 'tricicoin';
     // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
     // suma tip al final_fare_cup pero el wallet sí debita final + tip.
-    const iTrc = riderChargedTotalTrc(item);
     const charge = rideCharge(item);
     const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
     const isCanceled = item.status === 'canceled';
     const noCharge = charge.kind === 'not_charged';
-    const fareLabel = isCanceled ? formatCUP(charge.cup) :
-      showTrc && iTrc != null
-        ? formatTRC(iTrc)
-        : formatCUP(iCup ?? 0);
+    // TG-102: ride amounts are in CUP, also when paid with TriciCoin (1 TriciCoin = 1 CUP).
+    // final_fare_trc is in USD cents since Wallet v2: formatTRC printed it as TriciCoin.
+    const fareLabel = isCanceled ? formatCUP(charge.cup) : formatCUP(iCup ?? 0);
     // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Desde
     // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
     // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico. La
@@ -860,7 +847,7 @@ function NativeRidesScreen() {
               </Text>}
               {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc && iTrc != null ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
+                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{formatCUP(item.tip_amount ?? 0)}
                 </Text>
               )}
             </View>

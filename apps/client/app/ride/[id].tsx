@@ -17,7 +17,7 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -212,14 +212,8 @@ export default function RideDetailScreen() {
   // BUG-fare-display-parity: "Total cobrado" debe incluir el tip post-add_tip.
   // El wallet del rider fue debitado por `final_fare_cup + tip_amount` pero
   // antes la UI mostraba solo `final_fare_cup` → discrepancia visible.
-  const fareTrc = riderChargedTotalTrc(ride);
   const fareCup = riderChargedTotal(ride);
   const splitFare = settledSplitFare(ride, splitRows ?? []);
-  // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
-  // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
-  // the currency — that's why cash rides were shown as "TRC". Mirror
-  // rides.tsx and RideCompleteView.
-  const showTrc = ride.payment_method === 'tricicoin';
   const isCompleted = ride.status === 'completed';
   const duration = rideDetailDuration(ride);
 
@@ -463,8 +457,10 @@ export default function RideDetailScreen() {
             </Text>
             <View className="items-end">
               <Text variant="h3" color="accent">
-                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
-                  : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}
+                {/* TG-102: the total is in CUP like its breakdown, also when paid with
+                    TriciCoin (1 TriciCoin = 1 CUP). final_fare_trc is in USD cents since
+                    Wallet v2, so formatTRC(fareTrc) printed "466 TriciCoin" for 4,568 CUP. */}
+                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : formatCUP(fareCup)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de

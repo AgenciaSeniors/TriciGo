@@ -155,6 +155,17 @@ describe('TG-167 historical rates belong to the ride', () => {
     expect(screenText()).not.toContain('$2.00');
   });
 
+  // TG-102: final_fare_trc is in USD cents; the list printed it as TriciCoin.
+  it('a ride paid with TriciCoin shows its total and tip in CUP', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...ride, payment_method: 'tricicoin', estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 466 },
+    ]));
+    await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText()).toContain('4,608 CUP'));
+    expect(screenText()).toContain('+40 CUP');
+    expect(screenText()).not.toMatch(/\d TriciCoin/);
+  });
+
   it('the list shows no dollars while today\'s rate is unknown, not the stored ones', async () => {
     backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, exchange_rate_usd_cup: 520 }]));
