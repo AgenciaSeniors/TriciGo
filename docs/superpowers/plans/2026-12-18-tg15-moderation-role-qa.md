@@ -24,3 +24,23 @@ checks, translations and API services with synthetic identities and HTTP respons
 Only tests and this plan change. Simulated HTTP cannot establish server authorization,
 audit persistence, notifications or results on deployed desktop and mobile browsers.
 Keep those checks open for the manual round with approved test accounts.
+
+## Local evidence (2026-12-18)
+
+Run `pnpm --filter @tricigo/admin exec vitest run moderationRoles.screen`.
+The same 12 cases passed on the branch and in an archive of master at
+`97b084b7` with only the new test added. All 12 failed in a second archive
+with the following deliberate regressions applied together.
+
+| Page | Cases | Regressions detected |
+| --- | ---: | --- |
+| Reviews | 5 | Offer visibility controls to marketing, send the next visibility as the expected value, skip refreshing after a conflict, target the ride instead of the review when featuring. |
+| Fraud | 4 | Drop the resolution note, skip closing and refreshing after a concurrent resolution. |
+| Collusion | 3 | Send the driver instead of the staff member as the actor reversing a warning. |
+
+The suite also checks that cancelling the draft sends no request, an empty
+resolution note is sent as null, and neither stale response shows success.
+
+On the branch, `pnpm --filter @tricigo/admin exec vitest run --maxWorkers=2`
+passed 756 tests in 49 files. Admin type checking and `pnpm check:i18n`
+passed. Admin lint reported zero errors and 16 warnings in unchanged files.
