@@ -601,7 +601,7 @@
     "processors_title": "Data Processors",
     "processors_text": "We rely on providers that process personal data on TriciGo's behalf, under contractual instructions: Supabase (servers and database), NETOPIA Payments (card payments), Mapbox and Google (maps and address search), D7 and Digits Cloud (SMS delivery), Resend (email), Expo, Google Firebase Cloud Messaging and Apple (push notifications), Sentry (error logging and diagnostics), and PostHog (product analytics, hosted in the United States). Some of these providers may involve international data transfers, which are always subject to adequate safeguards under the GDPR.",
     "retention_title": "Data Retention",
-    "retention_text": "We keep your data while your account is active. You can delete your account from the app whenever you want: your rides stay without your name and we delete the documents you uploaded; if one stays stored because of an error, write to us and we will delete it. After 2 years, your rides are no longer linked to your account.",
+    "retention_text": "We keep your data while your account is active. You can delete your account from the app whenever you want: your rides stay without your name and we delete the documents you uploaded; if one stays stored because of an error, write to us and we will delete it. After 2 years, your rides leave your history and we remove their addresses and notes; we keep the records of payments and of the wallet in our accounting.",
     "rights_title": "Your Rights",
     "rights_intro": "You have the right to:",
     "right_access": "Access your stored personal information",

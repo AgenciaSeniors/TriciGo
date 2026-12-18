@@ -601,7 +601,7 @@
     "processors_title": "Encargados del tratamiento",
     "processors_text": "Recurrimos a proveedores que procesan datos personales por cuenta de TriciGo, bajo instrucciones contractuales: Supabase (servidores y base de datos), NETOPIA Payments (pagos con tarjeta), Mapbox y Google (mapas y búsqueda de direcciones), D7 y Digits Cloud (envío de SMS), Resend (correo electrónico), Expo, Google Firebase Cloud Messaging y Apple (notificaciones push), Sentry (registro de errores y diagnóstico) y PostHog (analítica de producto, alojada en Estados Unidos). Algunos de estos proveedores pueden implicar transferencias internacionales de datos, sujetas siempre a garantías adecuadas conforme al RGPD.",
     "retention_title": "Retención de datos",
-    "retention_text": "Guardamos tus datos mientras tu cuenta esté activa. Puedes eliminar tu cuenta desde la app cuando quieras: tus viajes quedan sin tu nombre y borramos los documentos que subiste; si alguno quedara guardado por un error, escríbenos y lo borramos. A los 2 años, tus viajes dejan de estar asociados a tu cuenta.",
+    "retention_text": "Guardamos tus datos mientras tu cuenta esté activa. Puedes eliminar tu cuenta desde la app cuando quieras: tus viajes quedan sin tu nombre y borramos los documentos que subiste; si alguno quedara guardado por un error, escríbenos y lo borramos. A los 2 años, tus viajes salen de tu historial y les quitamos las direcciones y las notas; los registros de pagos y de la billetera los guardamos en nuestra contabilidad.",
     "rights_title": "Tus derechos",
     "rights_intro": "Tienes derecho a:",
     "right_access": "Acceder a tu información personal almacenada",

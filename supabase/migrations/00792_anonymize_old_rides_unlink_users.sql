@@ -1,6 +1,9 @@
 -- 00792 (TG-128): after 2 years a ride is no longer linked to anybody's account.
 --
--- The privacy policy (00788) says: "A los 2 años, tus viajes dejan de estar asociados a tu cuenta."
+-- The privacy policy (00788) says: "A los 2 años, tus viajes salen de tu historial y les quitamos las
+-- direcciones y las notas; los registros de pagos y de la billetera los guardamos en nuestra contabilidad."
+-- (Cross-review of PR #1640, round 2: payment_intent_id and the wallet ledger keep a ride traceable to
+-- the payer on purpose, so the policy no longer says the ride stops being linked to the account.)
 -- anonymize_old_rides() (cron, latest body from 00427, live md5 fbb4851ce609f02b4f137da49a57dc0f, the
 -- 00427 text without its one inline comment) already re-points customer_id to the anonymous user
 -- ...0099 and clears driver_id, the two addresses, cancellation_reason and share_token. The

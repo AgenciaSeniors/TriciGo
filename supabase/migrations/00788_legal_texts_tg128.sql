@@ -99,7 +99,7 @@ SELECT pg_temp.m00788_swap('privacy', 'body_es',
   $t$Supabase (servidores y base de datos), NETOPIA Payments (pagos con tarjeta), Mapbox y Google (mapas y búsqueda de direcciones), D7 y Digits Cloud (envío de SMS), Resend (correo electrónico), Expo, Google Firebase Cloud Messaging y Apple (notificaciones push), Sentry (registro de errores y diagnóstico) y PostHog (analítica de producto, alojada en Estados Unidos).$t$);
 SELECT pg_temp.m00788_swap('privacy', 'body_es',
   $t$Conservamos tu información personal mientras mantengas tu cuenta activa. Puedes solicitar la eliminación de tu cuenta y datos asociados en cualquier momento contactándonos. El historial de viajes se conserva por un período mínimo de 1 año por requisitos legales y de seguridad.$t$,
-  $t$Guardamos tus datos mientras tu cuenta esté activa. Puedes eliminar tu cuenta desde la app cuando quieras: tus viajes quedan sin tu nombre y borramos los documentos que subiste; si alguno quedara guardado por un error, escríbenos y lo borramos. A los 2 años, tus viajes dejan de estar asociados a tu cuenta.$t$);
+  $t$Guardamos tus datos mientras tu cuenta esté activa. Puedes eliminar tu cuenta desde la app cuando quieras: tus viajes quedan sin tu nombre y borramos los documentos que subiste; si alguno quedara guardado por un error, escríbenos y lo borramos. A los 2 años, tus viajes salen de tu historial y les quitamos las direcciones y las notas; los registros de pagos y de la billetera los guardamos en nuestra contabilidad.$t$);
 
 -- ── privacy, English ───────────────────────────────────────────────────────────────────────────
 SELECT pg_temp.m00788_swap('privacy', 'body_en',
@@ -113,7 +113,7 @@ SELECT pg_temp.m00788_swap('privacy', 'body_en',
   $t$Supabase (servers and database), NETOPIA Payments (card payments), Mapbox and Google (maps and address search), D7 and Digits Cloud (SMS delivery), Resend (email), Expo, Google Firebase Cloud Messaging and Apple (push notifications), Sentry (error logging and diagnostics), and PostHog (product analytics, hosted in the United States).$t$);
 SELECT pg_temp.m00788_swap('privacy', 'body_en',
   $t$We retain your personal information as long as your account remains active. You may request deletion of your account and associated data at any time by contacting us. Ride history is retained for a minimum of 1 year for legal and safety requirements.$t$,
-  $t$We keep your data while your account is active. You can delete your account from the app whenever you want: your rides stay without your name and we delete the documents you uploaded; if one stays stored because of an error, write to us and we will delete it. After 2 years, your rides are no longer linked to your account.$t$);
+  $t$We keep your data while your account is active. You can delete your account from the app whenever you want: your rides stay without your name and we delete the documents you uploaded; if one stays stored because of an error, write to us and we will delete it. After 2 years, your rides leave your history and we remove their addresses and notes; we keep the records of payments and of the wallet in our accounting.$t$);
 
 -- ── checks ─────────────────────────────────────────────────────────────────────────────────────
 DO $check$
@@ -141,6 +141,9 @@ BEGIN
   -- anonymize_old_rides unlinks the rides (00792) without anonymizing every column.
   IF (SELECT position('se borran tus documentos' IN body_es) + position('se anonimizan' IN body_es)
         + position('your documents are deleted' IN body_en) + position('are anonymized after' IN body_en)
+        -- Round 2: payment_intent_id and the wallet ledger keep an old ride traceable to the payer.
+        + position('dejan de estar asociados a tu cuenta' IN body_es)
+        + position('no longer linked to your account' IN body_en)
       FROM public.cms_content WHERE slug = 'privacy') > 0 THEN
     RAISE EXCEPTION '00788 check: privacy still promises more than delete-account and anonymize_old_rides do';
   END IF;

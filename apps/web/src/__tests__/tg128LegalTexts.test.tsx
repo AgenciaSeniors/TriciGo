@@ -117,7 +117,7 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     expect(privacy.retention_text).toContain(
       'borramos los documentos que subiste; si alguno quedara guardado por un error, escríbenos y lo borramos.',
     );
-    expect(privacy.retention_text).toContain('A los 2 años, tus viajes dejan de estar asociados a tu cuenta.');
+    expect(privacy.retention_text).toContain('A los 2 años, tus viajes salen de tu historial y les quitamos las direcciones y las notas; los registros de pagos y de la billetera los guardamos en nuestra contabilidad.');
     expect(privacy.processors_text).toContain('PostHog (analítica de producto, alojada en Estados Unidos)');
   });
 
@@ -129,12 +129,16 @@ describe('terms and privacy fallbacks (TG-128)', () => {
       const text = legal(locale).privacy.retention_text;
       expect(text).not.toMatch(/se borran tus documentos|your documents are deleted|seus documentos são apagados/);
       expect(text).not.toMatch(/anonimizan|anonymized|anonimizadas/);
+      // Round 2: payment_intent_id and the wallet ledger keep an old ride traceable to the payer,
+      // so the policy cannot say the ride stops being linked to the account.
+      expect(text).not.toMatch(/dejan de estar asociados|no longer linked|deixam de estar associadas/);
+      expect(text).toMatch(/registros de pagos y de la billetera|records of payments and of the wallet|registros de pagamentos e da carteira/);
     },
   );
 
   it('pt: the retention sentence', () => {
     expect(legal('pt').privacy.retention_text).toBe(
-      'Guardamos seus dados enquanto sua conta estiver ativa. Você pode excluir sua conta pelo app quando quiser: suas viagens ficam sem o seu nome e apagamos os documentos que você enviou; se algum ficar guardado por um erro, escreva para nós e nós o apagamos. Após 2 anos, suas viagens deixam de estar associadas à sua conta.',
+      'Guardamos seus dados enquanto sua conta estiver ativa. Você pode excluir sua conta pelo app quando quiser: suas viagens ficam sem o seu nome e apagamos os documentos que você enviou; se algum ficar guardado por um erro, escreva para nós e nós o apagamos. Após 2 anos, suas viagens saem do seu histórico e removemos os endereços e as observações; os registros de pagamentos e da carteira ficam guardados na nossa contabilidade.',
     );
   });
 
@@ -159,7 +163,7 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     ['es', 'privacy', 'data_location', 'En un envío entregado, quien tiene el enlace puede ver la foto de la entrega hasta 48 horas después.'],
     ['en', 'terms', 'rides_text', 'The price you see when you request is the price you pay'],
     ['en', 'terms', 'cancellations_text', 'you may stop receiving offers for a while.'],
-    ['en', 'privacy', 'retention_text', 'After 2 years, your rides are no longer linked to your account.'],
+    ['en', 'privacy', 'retention_text', 'After 2 years, your rides leave your history and we remove their addresses and notes; we keep the records of payments and of the wallet in our accounting.'],
     ['en', 'privacy', 'retention_text', 'if one stays stored because of an error, write to us and we will delete it.'],
   ] as const)('%s %s.%s matches 00788', (locale, section, key, sentence) => {
     expect(legal(locale)[section][key]).toContain(sentence);
