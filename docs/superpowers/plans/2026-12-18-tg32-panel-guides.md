@@ -40,6 +40,21 @@ node --test --test-concurrency=1 scripts/check-docs.test.mjs
 On the pinned inventory, expect 228 screens, 87 features, 9 exceptions and a
 drop from 40 to 36 pending features. Only documentation should be staged.
 Do not apply the separate weather, audit and cancellations, or earnings
-patches alongside this combined patch. The delivery branch is a review
-vehicle. Integrate the resulting documentation changes once on the branch
-that owns the inventory. No panel actions or production changes are needed.
+patches alongside this combined patch. Keep this delivery PR in draft until
+the inventory is available. Integrate the resulting documentation changes
+once on the branch that owns the inventory. No panel actions or production
+changes are needed.
+
+## Validation results
+
+- In a disposable checkout of `77014da0`, clearing just the four pending IDs
+  failed on four missing notes and six missing Spanish articles. Applying
+  the complete patch passed coverage with 36 pending entries. The 15 checker
+  tests passed. All 23 staged paths were documentation.
+- The same patch applied to master `fa0d993e` plus the inventory changes.
+  We checked 168 uses of localized labels and 24 route references across
+  the 18 articles against both source revisions. The combined coverage and
+  i18n checks passed. On the combined tree, 80 synthetic panel cases,
+  169 API tests and 38 permission tests passed with one worker.
+- The page checks cover audit filters, sanctions, commission periods and manual
+  rain. They use local fixtures. They do not verify live roles or deployment.
