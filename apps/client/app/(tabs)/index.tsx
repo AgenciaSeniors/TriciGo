@@ -4580,7 +4580,7 @@ function SelectingView({ openPicker }: {
               <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_COLORS.pickup, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : subtleText.light }}>
                     {shownAddress(draft.pickup?.address) || (pickupMissing
                       ? choosePickupText
                       : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
@@ -4620,7 +4620,7 @@ function SelectingView({ openPicker }: {
               <Pressable onPress={() => setSearchingField('dropoff')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand.orange, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? colors.neutral[900] : colors.neutral[400] }}>
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? colors.neutral[900] : subtleText.light }}>
                     {shownAddress(draft.dropoff?.address) || t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
                   </Text>
                   {adjusting === 'dropoff' && (
