@@ -44,6 +44,12 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
   if (typeof err === 'object' && err !== null) {
     const e = err as Record<string, unknown>;
 
+    // TG-247: createRide's CITY_NOT_ACTIVE (00238) is a sentence for the
+    // rider, never the raw server reason.
+    if (e.code === 'CITY_NOT_ACTIVE') {
+      return t ? t('common:errors.city_not_active') : 'Todavía no hay viajes en esta ciudad.';
+    }
+
     // HTTP status-based errors
     const status = e.status ?? e.statusCode ?? (e.code === 'PGRST301' ? 401 : undefined);
     if (status === 401 || status === 403) {

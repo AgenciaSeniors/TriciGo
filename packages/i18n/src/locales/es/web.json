@@ -136,7 +136,7 @@
     "body": "Usamos cookies esenciales para que el sitio funcione. Si aceptas, también usamos PostHog para medir cómo se usa la web y mejorarla. Puedes cambiar tu elección cuando quieras.",
     "accept": "Aceptar",
     "essential_only": "Solo esenciales",
-    "more": "Más información",
+    "more": "Política de cookies",
     "current_all": "Aceptaste las cookies de analítica.",
     "current_essential": "Elegiste solo las cookies esenciales.",
     "current_none": "Todavía no elegiste: solo usamos las esenciales.",
@@ -358,7 +358,7 @@
     "services_title": "Nuestros servicios",
     "services_subtitle": "El vehículo ideal para cada necesidad",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Cómodo y económico. Ideal para distancias cortas.",
+    "service_triciclo_desc": "Abierto y ágil para distancias cortas.",
     "service_moto": "Moto",
     "service_moto_desc": "Rápido y ágil para distancias cortas.",
     "service_auto": "Auto",
@@ -380,6 +380,7 @@
     "partner_discount_badge": "-{{pct}}% en tu viaje"
   },
   "book": {
+    "address_too_long": "Esta dirección tiene más de {{max}} caracteres. Elige el lugar de nuevo en la búsqueda o en el mapa.",
     "pickup_eta": "Llega en ~{{min}} min",
     "trip_duration": "Viaje de ~{{min}} min",
     "route_distance": "{{distance}} km de recorrido",
@@ -401,15 +402,15 @@
     "dropoff_placeholder": "¿A dónde vas?",
     "service_type": "Tipo de servicio",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Económico",
+    "service_triciclo_desc": "Abierto",
     "service_moto": "Moto",
     "service_moto_desc": "Rápido",
     "service_auto": "Auto",
     "service_auto_desc": "Cómodo",
     "service_confort": "Confort",
     "service_confort_desc": "Premium",
-    "service_mensajeria": "Envío",
-    "service_mensajeria_desc": "Delivery",
+    "service_mensajeria": "Mensajería",
+    "service_mensajeria_desc": "Paquetes",
     "consult": "Consultar",
     "estimating": "Calculando...",
     "get_estimate": "Obtener estimación",
@@ -469,6 +470,7 @@
     "no_vehicles_nearby": "No hay vehículos cerca",
     "vehicle_triciclo": "Triciclo",
     "vehicle_moto": "Moto",
+    "vehicle_bicicleta": "Bicicleta",
     "vehicle_auto": "Auto",
     "loading_map": "Cargando mapa...",
     "select_to_configure": "Seleccionar",
@@ -617,6 +619,9 @@
     "contact_title": "Contacto",
     "contact_text": "Si tienes preguntas sobre esta Política de Privacidad o deseas ejercer tus derechos, contáctanos:",
     "contact_email": "soporte@tricigo.com"
+  },
+  "legal_page": {
+    "toc": "En esta página"
   },
   "terms": {
     "title": "Términos y Condiciones de Servicio",
@@ -1063,6 +1068,7 @@
     "gift_subtitle": "Envía saldo a un amigo"
   },
   "rides": {
+    "service_bicicleta_envio": "Bicicleta",
     "loading": "Cargando...",
     "back_home": "Volver al inicio",
     "back_home_link": "← Inicio",
@@ -1109,7 +1115,7 @@
     "service_moto_deportiva": "Moto Deportiva",
     "service_auto_standard": "Auto",
     "service_auto_confort": "Confort",
-    "service_mensajeria": "Envío",
+    "service_mensajeria": "Mensajería",
     "payment_cash": "Efectivo",
     "payment_tricicoin": "TriciCoin",
     "payment_mixed": "Mixto",
@@ -1329,7 +1335,9 @@
     "image_tagline": "Triciclos · Motos · Autos"
   },
   "corporate_request": {
-    "phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6."
+    "phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6.",
+    "session_changed": "Tu sesión cambió mientras llenabas la solicitud. No enviamos nada. Recarga la página para empezar de nuevo con tu cuenta actual.",
+    "comment_too_long": "El comentario puede tener hasta {{max}} caracteres."
   },
   "driver_landing": {
     "store_play": "TriciGo Conductor en Google Play",
@@ -1420,7 +1428,7 @@
     "email_placeholder": "tu@email.com"
   },
   "corporate": {
-    "service_triciclo_basico": "Triciclo Básico",
+    "service_triciclo_basico": "Triciclo",
     "service_triciclo_premium": "Triciclo Premium",
     "service_moto_standard": "Moto",
     "service_auto_standard": "Auto",
@@ -1492,5 +1500,39 @@
     "consent_terms": "términos",
     "consent_and": "y la",
     "consent_privacy": "política de privacidad"
+  },
+  "public_fares": {
+    "title": "Precios desde",
+    "intro": "Este es el precio mínimo de cada vehículo según la hora en Cuba. El precio cambia según la hora, la distancia y la duración, y ves el estimado en la app antes de confirmar.",
+    "approx": "Los precios son aproximados y cambian con la hora. Los revisamos cada pocos minutos.",
+    "band": "{{start}} a {{end}}",
+    "band_header": "Horario (hora de Cuba)",
+    "from_header": "Precio",
+    "from": "Desde {{amount}}",
+    "vehicle_moto_standard": "Moto",
+    "vehicle_triciclo_basico": "Triciclo",
+    "vehicle_auto_standard": "Auto",
+    "vehicle_auto_confort": "Confort",
+    "wait_free_minutes": "Si tu conductor te espera más de {{minutes}} minutos, se cobra cada minuto completo adicional",
+    "wait_free_single_minute": "Si tu conductor te espera más de 1 minuto, se cobra cada minuto completo adicional",
+    "wait_none": "Si tu conductor te espera, se cobra cada minuto completo de espera",
+    "wait_unknown": "Si tu conductor te espera más del tiempo sin costo, se cobra cada minuto completo adicional",
+    "wait_cap": ", hasta un máximo de {{minutes}} minutos.",
+    "wait_cap_unknown": ", con un máximo de minutos cobrados.",
+    "weather": "Con mal tiempo el precio puede subir.",
+    "zone_minimum": "Viajes desde o hacia {{zone}}: {{prices}}.",
+    "zone_minimum_item": "{{vehicle}} desde {{amount}}",
+    "availability": "Consulta si hay conductores disponibles antes de salir.",
+    "unavailable": "Ahora no podemos mostrarte los precios. Consulta el estimado en la app."
+  },
+  "place_page": {
+    "services_title": "Servicios de TriciGo en {{place}}",
+    "how_title": "¿Cómo funciona?",
+    "step1_title": "Elige tu destino:",
+    "step1": "escribe la recogida y el destino y ves el estimado antes de confirmar.",
+    "step2_title": "Selecciona el vehículo:",
+    "step2": "triciclo, moto o auto, según tu trayecto.",
+    "step3_title": "Viaja seguro:",
+    "step3": "sigue el viaje en el mapa, comparte tu ubicación y paga en efectivo o con TriciCoin."
   }
 }

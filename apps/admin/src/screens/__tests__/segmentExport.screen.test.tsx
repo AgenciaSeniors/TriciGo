@@ -1,0 +1,237 @@
+// TG-15 section 3. Exercise the real segment queries and CSV writer, stopping at the browser download.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  flush, getButton, getByText, getSelect, isDisabled, press, queryAllByText, renderScreen, screenText, selectOption, waitFor,
+} from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import Segments from '@/app/segments/page';
+import { AdminToastProvider } from '@/components/ui/AdminToast';
+import { deferred } from './pagingFixture';
+
+const counts = { never_rode: 1, missed_ride: 2, lapsed: 3, new_users: 4, power_users: 5, inactive: 6 };
+const users = '/rest/v1/rpc/admin_segment_users';
+const label = (key: string, opts = {}) => tr(key, { ns: 'admin', ...opts });
+const citySelect = () => getSelect(label('segments.choose_city_aria'));
+const exportButton = (n: number) => getButton(label('segments.export_all', { n }));
+const open = () => renderScreen(() => <AdminToastProvider><Segments /></AdminToastProvider>);
+
+function card(segment: string) {
+  const group = getByText(label(`segments.desc_${segment}`)).parentElement!;
+  const button = group.querySelector('button')!;
+  expect(button.textContent).toBe(label('segments.view_users'));
+  return { group, button };
+}
+
+function passenger(n: number, total = 1) {
+  return {
+    id: `person-${n}`, full_name: `Viajero ${n}`, phone: null, email: null, rides_count: 0,
+    last_ride_at: null, city_name: 'Ciudad A', marketing_opt_in: null, total_count: total,
+  };
+}
+
+type Query = { p_segment: string; p_city_id: string | null; p_limit: number; p_offset: number };
+let backend: FakeSupabase;
+const queries = () => backend.requests.filter(r => r.path === users).map(r => r.body as Query);
+
+beforeEach(() => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/cities', () => json([
+    { id: 'a', slug: 'a', name: 'Ciudad A' },
+    { id: 'b', slug: 'b', name: 'Ciudad B' },
+  ]));
+  backend.onPath('/rest/v1/rpc/admin_segment_counts', () => json(counts));
+});
+
+describe('passenger segments', () => {
+  it.each(Object.entries(counts))('%s uses its own count and drops the province filter', async (segment, count) => {
+    backend.onPath(users, req => (req.body as Query).p_segment === 'by_city'
+      ? json([passenger(99)]) : json(Array.from({ length: count }, (_, i) => passenger(i, count))));
+    await open();
+    await selectOption(citySelect(), 'a');
+    const { button, group } = card(segment);
+    expect(queryAllByText(String(count)).some(node => group.contains(node))).toBe(true);
+    await press(button);
+    expect(queries()).toEqual([
+      { p_segment: 'by_city', p_city_id: 'a', p_limit: 1, p_offset: 0 },
+      { p_segment: segment, p_city_id: null, p_limit: 20, p_offset: 0 },
+    ]);
+    expect(getByText('Viajero 0')).toBeDefined();
+    expect(isDisabled(exportButton(count))).toBe(false);
+  });
+
+  it('keeps the latest province count when the first preview response arrives last', async () => {
+    const first = deferred();
+    backend.onPath(users, req => (req.body as Query).p_city_id === 'a'
+      ? first.promise : json([{ ...passenger(2, 27), city_name: 'Ciudad B' }]));
+    await open();
+    await selectOption(citySelect(), 'a');
+    await selectOption(citySelect(), 'b');
+    expect(card('by_city').group.contains(getByText('27'))).toBe(true);
+    first.release(json([passenger(1, 41)]));
+    await flush();
+    expect(card('by_city').group.contains(getByText('27'))).toBe(true);
+    expect(queries().map(q => q.p_city_id)).toEqual(['a', 'b']);
+  });
+
+  it('ignores an older province list after switching to another group', async () => {
+    const first = deferred();
+    backend.onPath(users, req => {
+      const { p_segment, p_limit } = req.body as Query;
+      if (p_segment !== 'by_city') return json([passenger(2)]);
+      return p_limit === 1 ? json([passenger(1)]) : first.promise;
+    });
+    await open();
+    await selectOption(citySelect(), 'a');
+    await press(card('by_city').button);
+    await press(card('never_rode').button);
+    expect(getByText('Viajero 2')).toBeDefined();
+    first.release(json([passenger(1, 40)]));
+    await flush();
+    expect(screenText()).not.toContain('Viajero 1');
+    expect(isDisabled(exportButton(1))).toBe(false);
+  });
+
+  it('clearing a province drops its pending page and leaves no exportable rows', async () => {
+    const pending = deferred();
+    backend.onPath(users, req => (req.body as Query).p_city_id === 'b'
+      ? pending.promise : json([passenger(1)]));
+    await open();
+    expect(isDisabled(card('by_city').button)).toBe(true);
+    await selectOption(citySelect(), 'a');
+    await press(card('by_city').button);
+    expect(isDisabled(exportButton(1))).toBe(false);
+    await selectOption(citySelect(), 'b');
+    expect(isDisabled(exportButton(1))).toBe(true);
+    await selectOption(citySelect(), '');
+    pending.release(json([{ ...passenger(2), city_name: 'Ciudad B' }]));
+    await flush();
+    expect(screenText()).toContain(label('segments.empty_title'));
+    expect(screenText()).not.toContain('Viajero');
+    expect(isDisabled(card('by_city').button)).toBe(true);
+    expect(isDisabled(exportButton(0))).toBe(true);
+  });
+
+  it('shows the segment refusal and lets the user retry without exporting stale rows', async () => {
+    backend.onPath(users, () => json([passenger(1)]));
+    await open();
+    await press(card('never_rode').button);
+    expect(isDisabled(exportButton(1))).toBe(false);
+    const message = 'No tienes acceso a este segmento.';
+    backend.onPath(users, () => json({ code: '42501', details: 'segments_forbidden', message }, { status: 403 }));
+    await press(card('lapsed').button);
+    expect(screenText()).toContain(message);
+    expect(screenText()).not.toContain('Viajero 1');
+    expect(isDisabled(exportButton(0))).toBe(true);
+    backend.onPath(users, () => json([passenger(2)]));
+    await press(getButton(label('common.retry')));
+    expect(queries().at(-1)).toEqual({ p_segment: 'lapsed', p_city_id: null, p_limit: 20, p_offset: 0 });
+    expect(screenText()).not.toContain(message);
+    expect(getByText('Viajero 2')).toBeDefined();
+    expect(isDisabled(exportButton(1))).toBe(false);
+  });
+});
+
+// Keep the actual downloaded bytes in memory. FileReader also works on jsdom Blob versions without text().
+function csvLines(blob: Blob): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(reader.result as ArrayBuffer);
+      resolve(text.split('\n'));
+    };
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+describe('segment CSV download', () => {
+  const files: Blob[] = [];
+  const clicked: string[] = [];
+  const revoke = vi.fn();
+
+  beforeEach(() => {
+    files.length = clicked.length = 0;
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL(blob: Blob) {
+        files.push(blob);
+        return 'blob:synthetic-download';
+      }
+      static revokeObjectURL = revoke;
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('exports all pages of the selected province from page two with the seven requested columns', async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => passenger(i + 1, 1001));
+    Object.assign(rows[0]!, {
+      full_name: 'Prueba, "Ámbar"', phone: '+5300000000', email: 'test@example.com',
+      rides_count: 4, last_ride_at: '2026-01-10T14:00:00Z', marketing_opt_in: true,
+    });
+    Object.assign(rows[1]!, { full_name: '@Ejemplo', marketing_opt_in: false });
+    backend.onPath(users, req => {
+      const { p_offset, p_limit } = req.body as Query;
+      return json(rows.slice(p_offset, p_offset + p_limit));
+    });
+    await open();
+    await selectOption(citySelect(), 'a');
+    await press(card('by_city').button);
+    await press(getButton(label('pagination.next_page')));
+    expect(getByText('Viajero 21')).toBeDefined();
+    expect(screenText()).not.toContain('Ámbar');
+    await press(exportButton(1001));
+    expect(queries()).toEqual([[1, 0], [20, 0], [20, 20], [1000, 0], [1000, 1000]].map(([limit, offset]) => ({
+      p_segment: 'by_city', p_city_id: 'a', p_limit: limit, p_offset: offset,
+    })));
+    expect(screenText()).toContain(label('segments.export_done', { n: 1001 }));
+    expect(clicked).toEqual([expect.stringMatching(/^segment_by_city-\d{4}-\d{2}-\d{2}\.csv$/)]);
+    expect(revoke).toHaveBeenCalledWith('blob:synthetic-download');
+    expect(files).toHaveLength(1);
+    expect(files[0]!.type).toBe('text/csv;charset=utf-8');
+    const lines = await csvLines(files[0]!);
+    expect(lines).toHaveLength(1002);
+    const headers = ['name', 'email', 'phone', 'rides', 'last_ride', 'city', 'marketing'];
+    expect(lines[0]).toBe('\uFEFF' + headers.map(key => label(`segments.csv_${key}`)).join(','));
+    expect(lines[1]).toBe('"Prueba, ""Ámbar""",test@example.com,+5300000000,4,2026-01-10,Ciudad A,Sí');
+    expect(lines[2]).toBe("'@Ejemplo,,,0,,Ciudad A,No");
+    expect(lines.at(-1)).toBe('Viajero 1001,,,0,,Ciudad A,Sin respuesta');
+    expect(lines.join('\n')).not.toContain('person-');
+  });
+
+  it('blocks duplicate downloads, discards a partial export and retries from the start', async () => {
+    const last = deferred();
+    const rows = Array.from({ length: 1001 }, (_, i) => passenger(i + 1, 1001));
+    let retry = false;
+    backend.onPath(users, req => {
+      const { p_offset, p_limit } = req.body as Query;
+      if (p_offset === 1000 && !retry) return last.promise;
+      return json(rows.slice(p_offset, p_offset + p_limit));
+    });
+    await open();
+    await press(card('missed_ride').button);
+    await press(exportButton(1001));
+    const busy = getButton(label('segments.exporting'));
+    expect(isDisabled(busy)).toBe(true);
+    await press(busy);
+    const message = 'No se pudo leer la última página.';
+    last.release(json({ message }, { status: 400 }));
+    await waitFor(() => expect(screenText()).toContain(label('segments.export_error', { message })));
+    expect(clicked).toEqual([]);
+    expect(files).toEqual([]);
+    expect(screenText()).not.toContain(label('segments.export_done', { n: 1000 }));
+    retry = true;
+    await press(exportButton(1001));
+    expect(queries().filter(q => q.p_limit === 1000)).toEqual([0, 1000, 0, 1000].map(offset => ({
+      p_segment: 'missed_ride', p_city_id: null, p_limit: 1000, p_offset: offset,
+    })));
+    expect(clicked).toHaveLength(1);
+    expect((await csvLines(files[0]!)).at(-1)).toContain('Viajero 1001');
+  });
+});

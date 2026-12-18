@@ -5,11 +5,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
-import { AIRPORT } from '@/lib/airport-routes';
+import { TransportFares } from '@/components/TransportFares';
+import { getPublicFaresServer } from '@/lib/public-fares-server';
+import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
 import { getAllProvinces } from '@/lib/coverage';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
+
+// The prices are read every 600 s, like the service pages (TG-129).
+export const revalidate = 600;
 
 export const metadata: Metadata = {
   title: { absolute: 'Transporte en Cuba con TriciGo: cobertura por provincia' },
@@ -24,8 +29,9 @@ export const metadata: Metadata = {
   }),
 };
 
-export default function TransporteHubPage() {
+export default async function TransporteHubPage() {
   const provinces = getAllProvinces();
+  const fares = await getPublicFaresServer();
 
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -37,7 +43,7 @@ export default function TransporteHubPage() {
   };
 
   return (
-    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
@@ -46,14 +52,16 @@ export default function TransporteHubPage() {
         <span style={{ color: 'var(--text-secondary)' }}>Transporte en Cuba</span>
       </nav>
 
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Transporte en Cuba con TriciGo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2.5rem' }}>
         TriciGo es la app de movilidad urbana de Cuba: pide un triciclo, una moto o un auto, o un
-        servicio de mensajería, y sigue tu viaje en tiempo real con precio claro antes de confirmar.
+        servicio de mensajería, ves el estimado antes de confirmar y sigues tu viaje en tiempo real.
         Elige tu provincia para ver cómo funciona el servicio bajo demanda en tu zona.
       </p>
+
+      <TransportFares fares={fares} />
 
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Elige tu provincia
@@ -61,7 +69,7 @@ export default function TransporteHubPage() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr))',
           gap: '0.75rem',
         }}
       >
@@ -92,13 +100,23 @@ export default function TransporteHubPage() {
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '2.75rem 0 0.75rem', color: 'var(--text-primary)' }}>
         Rutas populares
       </h2>
-      <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6 }}>
-        ¿Llegas a La Habana? Mira cómo llegar desde el{' '}
+      <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '0.5rem' }}>
+        ¿Llegas al{' '}
         <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
-          aeropuerto José Martí al Vedado, La Habana Vieja, Miramar o las Playas del Este
-        </Link>{' '}
-        con el precio claro antes de subir.
+          aeropuerto José Martí
+        </Link>
+        ? Mira cómo llegar a:
       </p>
+      {/* One link per route, so each destination is its own target (TG-129). */}
+      <ul data-popular-routes style={{ paddingLeft: '1.25rem', margin: 0, color: 'var(--text-secondary)', lineHeight: 1.8, fontSize: '0.95rem' }}>
+        {AIRPORT_ROUTES.map((r) => (
+          <li key={r.slug}>
+            <Link href={`${AIRPORT.hubPath}/${r.slug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
+              {r.destino}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </main>
   );
 }

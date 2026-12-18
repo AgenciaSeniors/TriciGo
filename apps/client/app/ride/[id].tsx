@@ -38,6 +38,10 @@ import { useAuth } from '@/lib/useAuth';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { buildRideDetailRoute, rideDetailDuration, durationMinutes } from '@/lib/rideDetail';
 
+type LostItemRead =
+  | { state: 'idle' | 'loading' | 'failed' | 'retrying' }
+  | { state: 'loaded'; item: LostItem | null };
+
 export default function RideDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
@@ -69,7 +73,39 @@ export default function RideDetailScreen() {
   const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
-  const [lostItem, setLostItem] = useState<LostItem | null>(null);
+  // TG-214: a read that failed is not "no report". Only a successful read that
+  // found nothing offers to report a lost item.
+  const [lostRead, setLostRead] = useState<LostItemRead>({ state: 'idle' });
+  const lostItem = lostRead.state === 'loaded' ? lostRead.item : null;
+  // Every read takes a number; only the newest one may change the screen, so a
+  // late answer of an older read never replaces a newer one. A read started by
+  // a load that is no longer current (the screen moved to another ride while it
+  // waited) never takes a number at all, and is checked again after the await.
+  const lostReadSeq = useRef(0);
+  // The ride the route shows now: a read for any other ride id never lands.
+  const shownRideId = useRef(id);
+  shownRideId.current = id;
+  const readLostItem = useCallback(async (
+    rideId: string,
+    mode: 'first' | 'retry' | 'refresh',
+    isCurrent: () => boolean = () => true,
+  ) => {
+    const forShownRide = () => rideId === shownRideId.current && isCurrent();
+    if (!forShownRide()) return;
+    const seq = ++lostReadSeq.current;
+    const stillMine = () => seq === lostReadSeq.current && forShownRide();
+    if (mode === 'first') setLostRead({ state: 'loading' });
+    if (mode === 'retry') setLostRead({ state: 'retrying' });
+    try {
+      const item = await lostItemService.getLostItemByRide(rideId);
+      if (stillMine()) setLostRead({ state: 'loaded', item });
+    } catch (err) {
+      if (!stillMine()) return;
+      logger.warn('Lost item read failed', { rideId, error: String(err) });
+      // A refresh that fails keeps what the screen already knew.
+      setLostRead((held) => (mode === 'refresh' && held.state === 'loaded' ? held : { state: 'failed' }));
+    }
+  }, []);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
@@ -82,6 +118,7 @@ export default function RideDetailScreen() {
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const readSeq = lostReadSeq;
 
     async function load() {
       try {
@@ -100,13 +137,14 @@ export default function RideDetailScreen() {
               if (!cancelled) setDispute(d);
             } catch { /* no dispute */ }
           }
+          // R1: the screen may have moved to another ride while the dispute
+          // read waited; nothing below may write the state of that ride.
+          if (cancelled) return;
 
           // Fetch lost item if ride is completed
           if (rideData && rideData.status === 'completed') {
-            try {
-              const li = await lostItemService.getLostItemByRide(id);
-              if (!cancelled) setLostItem(li);
-            } catch { /* no lost item */ }
+            await readLostItem(id, 'first', () => !cancelled);
+            if (cancelled) return;
           }
 
           // Fetch delivery details when this is a cargo ride. We need
@@ -146,8 +184,12 @@ export default function RideDetailScreen() {
     }
 
     load();
-    return () => { cancelled = true; };
-  }, [id]);
+    return () => {
+      cancelled = true;
+      // An answer for the ride this screen no longer shows never lands.
+      readSeq.current++;
+    };
+  }, [id, readLostItem]);
 
   // TG-82: a rider who had the app closed when the ride ended never saw the
   // end-of-ride screen, so the detail offers the rating. The server rule
@@ -162,15 +204,19 @@ export default function RideDetailScreen() {
   // (TG-131): ask again when the screen, the app or the connection comes back.
   // Who drove is a read of its own, and the rating needs it.
   const driverMissing = rideStatus === 'completed' && !!ride?.driver_id && !driverUserId;
+  // TG-215: the lost item of this ride is read again when the screen comes
+  // back, once a first read has finished, so a return arranged meanwhile shows.
+  const lostReadDone = lostRead.state === 'loaded' || lostRead.state === 'failed';
   const readAgain = useCallback(() => {
     checkReviewAgain();
+    if (id && rideStatus === 'completed' && lostReadDone) void readLostItem(id, 'refresh');
     if (!id || !driverMissing) return;
     rideService.getRideWithDriver(id)
       .then((data) => {
         if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
       })
       .catch(() => { /* the next time it comes back */ });
-  }, [checkReviewAgain, id, driverMissing]);
+  }, [checkReviewAgain, id, driverMissing, rideStatus, lostReadDone, readLostItem]);
   useRefreshOnFocus(readAgain);
   const { isConnected } = useConnectivity();
   const wasConnected = useRef(isConnected);
@@ -221,6 +267,7 @@ export default function RideDetailScreen() {
   // rides.tsx and RideCompleteView.
   const showTrc = ride.payment_method === 'tricicoin';
   const isCompleted = ride.status === 'completed';
+  const canReportLostItem = lostRead.state === 'loaded' && !lostRead.item;
   const duration = rideDetailDuration(ride);
 
   // Both shares send the tracking link, so they store the "shared" mark the
@@ -631,8 +678,21 @@ export default function RideDetailScreen() {
           </Card>
         )}
 
+        {isCompleted && (lostRead.state === 'failed' || lostRead.state === 'retrying') && (
+          <Card variant="elevated" padding="lg" className="mb-4">
+            <Text variant="bodySmall" color="secondary" className="mb-3">{t('lost_found.read_failed')}</Text>
+            <Button
+              title={tc('retry')}
+              variant="outline"
+              size="sm"
+              onPress={() => { void readLostItem(ride.id, 'retry'); }}
+              loading={lostRead.state === 'retrying'}
+            />
+          </Card>
+        )}
+
         {/* Prominent action CTAs for completed rides */}
-        {isCompleted && (!dispute || !lostItem) && (
+        {isCompleted && (!dispute || canReportLostItem) && (
           <Card variant="elevated" padding="lg" className="mb-4 !bg-neutral-50 dark:!bg-neutral-800">
             <View className="gap-3">
               {!dispute && (
@@ -649,7 +709,7 @@ export default function RideDetailScreen() {
                   <Ionicons name="chevron-forward" size={20} color={colors.neutral[400]} />
                 </Pressable>
               )}
-              {!lostItem && (
+              {canReportLostItem && (
                 <Pressable
                   onPress={() => lostFoundEnabled && ride.driver_user_id
                     ? router.push(`/ride/lost-item/${id}?driverId=${ride.driver_user_id}`)
