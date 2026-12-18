@@ -105,6 +105,17 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 
 ## Automated panel findings awaiting a browser round
 
+**Support retest, 2026-12-18, 15:37 UTC.** TG-204 and TG-205 in the original
+table below are now closed in Jira. All 24 cross-ticket checks passed on
+`fe8bd99d` in offline Chromium 156 with simulated roles and services.
+The following issue affects a single ticket.
+
+| Jira | Screen | Reproduction and expected behavior | Severity | Status |
+| --- | --- | --- | --- | --- |
+| TG-224 | Support | [Hold a reply on a ticket already in progress](../superpowers/plans/2026-12-18-tg15-support-status-order.md#same-ticket-regression) on `fe8bd99d`. Close or resolve it. Deliver the reply last. The row and detail revert to In progress. Keep the newer state and show the message once. [Confirmed close](../superpowers/plans/2026-12-18-tg15-support-confirmed.png) · [Late reply](../superpowers/plans/2026-12-18-tg15-support-late.png) | Medium | Open |
+
+### Original observations
+
 These TG-15 findings use the real screens with synthetic HTTP on `97b084b7` unless noted.
 Device checks remain pending. No live account, delivery or payment was involved.
 
