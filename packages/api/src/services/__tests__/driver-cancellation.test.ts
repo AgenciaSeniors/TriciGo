@@ -195,3 +195,19 @@ describe('driverCancellationService', () => {
     await expect(driverCancellationService.review('dc-1', false)).rejects.toMatchObject({ code: 'forbidden' });
   });
 });
+
+// TG-65: the driver leaves a successful cancellation even while the rider searches again.
+describe('driver redispatch result', () => {
+  it('preserves the new status and the existing pause and rating fields', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { ...cancelOk, status: 'searching', redispatched: true }, error: null });
+    const result = await rideService.driverCancelRide('ride-1', 'too_far');
+    expect(result).toMatchObject({ status: 'searching', redispatched: true,
+      driverCancellation: { pause_minutes: 15 }, ratingImpact: { is_grace: true } });
+  });
+  it.each(['no_show', 'rider_asked'] as const)('keeps %s terminal without redispatch metadata', async (reason) => {
+    mockRpc.mockResolvedValueOnce({ data: cancelOk, error: null });
+    const result = await rideService.driverCancelRide('ride-1', reason);
+    expect(result.redispatched).not.toBe(true);
+    expect(result.status).not.toBe('searching');
+  });
+});

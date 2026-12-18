@@ -19,11 +19,18 @@ export PGCLIENTENCODING=UTF8
 DB=pr622
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001
 BETO=b0000000-0000-4000-8000-000000000002
@@ -41,14 +48,14 @@ ROWS="SELECT string_agg(u.full_name || ':' || o.app || ':' || left(o.device_id, 
   FROM public.app_opens o JOIN public.users u ON u.id = o.user_id"
 
 # fresh DBNAME MODE -> the 00612 scaffold; MODE 'prod' adds prod's default privileges on new tables
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00612/scaffold.sql" >/dev/null 2>&1 || return 1
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00612/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          if [ "${2:-prod}" = prod ]; then
            $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR ROLE tricigo_owner IN SCHEMA public
-             GRANT ALL ON TABLES TO anon, authenticated, service_role;" >/dev/null 2>&1 || return 1
+             GRANT ALL ON TABLES TO anon, authenticated, service_role;" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          fi; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 R1_SQL="$(as $ANA "$(report client $DEV 1.7.4 android)") $ROWS"
 R5_SQL="$(as $ANA "$(report admin $DEV 1.7.4 android) $(report client '' 1.7.4 android) $(report client "$(printf 'x%.0s' $(seq 129))" 1.7.4 android)") SELECT count(*) FROM public.app_opens"
@@ -61,7 +68,7 @@ R9_SQL="BEGIN; $(sub $EVA) SET LOCAL ROLE authenticated;
   SELECT app_version FROM public.app_opens WHERE user_id = '$EVA' AND device_id = 'eva-1'; ROLLBACK;"
 
 echo "== reset database (prod privileges) =="
-fresh $DB prod || { echo "scaffold failed"; exit 1; }
+fresh $DB prod || { echo "scaffold failed" >&2; exit 2; }
 val "S0 no app_opens table and no report_app_open yet" \
   "SELECT to_regclass('public.app_opens') IS NULL; SELECT to_regprocedure('public.report_app_open(text, text, text, text)') IS NULL" "t;t"
 
@@ -79,7 +86,7 @@ if [ "$MIG" != "none" ]; then
   val "M2 with prod's default privileges, the API roles end with nothing and service_role can write" \
     "$GRANTS" "service_role:DELETE/INSERT/REFERENCES/SELECT/TRIGGER/TRUNCATE/UPDATE"
   fresh ${DB}s strict
-  r=$(apply_err ${DB}s "$MIG")
+  r=$(apply_err ${DB}s "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   [ "$r" = applied ] && val "M3 without default privileges (after 2026-10-30), service_role still can write" \
     "$GRANTS" "service_role:DELETE/INSERT/SELECT/UPDATE" ${DB}s || ko "M3 strict mode apply" "$r"
   val "M4 RLS on, no policies; the function is SECURITY DEFINER and only signed-in users can call it" \
@@ -90,7 +97,7 @@ if [ "$MIG" != "none" ]; then
             has_function_privilege('authenticated', 'public.report_app_open(text, text, text, text)', 'EXECUTE')" \
     "t;0;t;false/true"
   fresh ${DB}m prod
-  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "migration assertion" || exit 2
   [ "$r" = '0;""' ] && ok "M5 lock_timeout and search_path do not outlive the file" \
     || ko "M5 lock_timeout and search_path do not outlive the file" "got [$r]"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}m" -c "DROP DATABASE IF EXISTS ${DB}s" >/dev/null 2>&1
@@ -153,17 +160,17 @@ variant('no_revoke', ("REVOKE ALL ON public.app_opens FROM anon, authenticated;\
 variant('no_service_grant', ("GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_opens TO service_role;\n", ""))
 variant('no_fn_revoke', ("REVOKE ALL ON FUNCTION public.report_app_open(text, text, text, text) FROM PUBLIC, anon;\n", ""))
 PYEOF
-  proof(){ local r; fresh ${DB}g "${5:-prod}"; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g "${5:-prod}"; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
-  refuses(){ local r; fresh ${DB}g "$4"; r=$(apply_err ${DB}g "$2")
+  refuses(){ local r; fresh ${DB}g "$4"; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
   proof "N1 without the cap, a 21st install is recorded (so R10 tests it)" \
     "$T/no_cap.sql" "$R9_SQL" "20;recorded;updated;recorded;21;1.7.5"
-  r=$(fresh ${DB}g prod; apply_err ${DB}g "$T/no_uid_check.sql"; run ${DB}g "$R7_SQL")
+  r=$(fresh ${DB}g prod; apply_err ${DB}g "$T/no_uid_check.sql" || { check_psql_status "$?" "apply_err" || exit 2; }; run ${DB}g "$R7_SQL" || { check_psql_status "$?" "query" || exit 2; }) || { check_psql_status "$?" "query" || exit 2; }
   echo "$r" | grep -q "23502" && ok "N2 without the signed-in check, the service role reaches the insert (so R7 tests it)" \
     || ko "N2 without the signed-in check, the service role reaches the insert (so R7 tests it)" "got [$r]"
-  r=$(fresh ${DB}g prod; apply_err ${DB}g "$T/no_app_check.sql"; run ${DB}g "$(as $ANA "$(report admin $DEV 1.7.4 android)")")
+  r=$(fresh ${DB}g prod; apply_err ${DB}g "$T/no_app_check.sql" || { check_psql_status "$?" "apply_err" || exit 2; }; run ${DB}g "$(as $ANA "$(report admin $DEV 1.7.4 android)")" || { check_psql_status "$?" "query" || exit 2; }) || { check_psql_status "$?" "query" || exit 2; }
   echo "$r" | grep -q "23514" && ok "N3 without the app check, an unknown app reaches the table's CHECK (so R5 tests it)" \
     || ko "N3 without the app check, an unknown app reaches the table's CHECK (so R5 tests it)" "got [$r]"
   refuses "N4 the migration refuses to finish if the API roles keep prod's default access" \
@@ -174,8 +181,8 @@ PYEOF
     "$T/no_fn_revoke.sql" "00622: report_app_open must be callable by signed-in users only" prod
   fresh ${DB}g prod
   run ${DB}g "$AS_OWNER; CREATE FUNCTION public.report_app_open(p_app text, p_device_id text, p_app_version text, p_platform text)
-    RETURNS text LANGUAGE plpgsql AS \$f\$ BEGIN RETURN 'other'; END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    RETURNS text LANGUAGE plpgsql AS \$f\$ BEGIN RETURN 'other'; END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00622: unexpected body of report_app_open" \
     && ok "N7 a function body it does not know is not replaced" || ko "N7 a function body it does not know is not replaced" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1

@@ -83,11 +83,13 @@ describe('searchWaitView — everything the waiting screen decides', () => {
     expect(view(300, 1, 20)).toMatchObject({ hint: null, longNotice: false });
   });
 
-  it('gives the offer countdown the progress bar whenever one is live', () => {
-    // The offer window is a REAL deadline (offer_ttl_seconds) — unlike the
-    // wait itself. It outranks both other bar modes.
-    expect(view(5, 1, 30).progress).toBe('offer');
-    expect(view(600, 1, 12).progress).toBe('offer');
+  it('keeps the bar on the search while an offer is live (TG-107)', () => {
+    // The bar sits over "Buscando hace 1:02" under the "Buscando" step. When it
+    // switched to the offer window it measured 30 s against a 60 s offer and
+    // stayed full for half of it, so it read as a finished search. The offer
+    // keeps its own clock in words ("· 49 s para responder").
+    expect(view(5, 1, 49).progress).toBe('typical');
+    expect(view(600, 1, 12).progress).toBe('sweep');
   });
 
   it('hands the bar off to an indeterminate sweep past the typical wait', () => {
@@ -111,7 +113,7 @@ describe('searchWaitView — everything the waiting screen decides', () => {
     // time at which the app may claim the search is over.
     for (const t of [0, 1, 119, 120, 121, 179, 180, 600, 601, 3600, 86400]) {
       const v = view(t);
-      expect(['typical', 'sweep', 'offer']).toContain(v.progress);
+      expect(['typical', 'sweep']).toContain(v.progress);
       expect(v).not.toHaveProperty('failed');
     }
   });
@@ -131,6 +133,14 @@ describe('searchHelpAvailable — when the searching screen offers "Pedir ayuda"
   it('appears from 45 s, the stage where the screen starts reassuring', () => {
     expect(searchHelpAvailable(45)).toBe(true);
     expect(searchHelpAvailable(600)).toBe(true);
+  });
+
+  it('stays hidden while a driver has the offer open (TG-107)', () => {
+    // "Pide ayuda" next to "1 conductor revisando tu solicitud" asked the rider
+    // to call support while a driver was deciding.
+    expect(searchHelpAvailable(600, 1)).toBe(false);
+    expect(searchHelpAvailable(600, 0)).toBe(true);
+    expect(searchHelpAvailable(600, Number.NaN)).toBe(true);
   });
 
   it('stays hidden on a nonsense clock', () => {

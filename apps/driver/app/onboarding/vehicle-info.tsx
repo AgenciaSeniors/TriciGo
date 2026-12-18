@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -19,15 +20,19 @@ import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
-import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
-import { isValidPlateNumber, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { Switch } from '@tricigo/ui/Switch';
+import { driverService } from '@tricigo/api';
+import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
+import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
+import { useBicycleSupported } from '@/hooks/useBicycleSupported';
 
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
@@ -88,9 +93,20 @@ const VEHICLE_CONFIGS = [
     maxCapacity: 16,
     image: require('../../assets/vehicles/selection/confort.png'),
   },
+  {
+    // TG-4: only deliveries. A bicimoto is registered as a moto.
+    vehicleType: 'bicicleta' as VehicleType,
+    serviceSlug: 'bicicleta_envio' as ServiceTypeSlug,
+    labelKey: 'onboarding.bicicleta',
+    descKey: 'onboarding.vehicle_bicicleta_desc',
+    defaultCapacity: 0,
+    maxCapacity: 0,
+    image: require('../../assets/vehicles/selection/bicicleta.png'),
+  },
 ];
 
 export default function VehicleInfoScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const STEPS = useSteps();
   const { isPhone } = useResponsive();
@@ -120,10 +136,21 @@ export default function VehicleInfoScreen() {
         case 'moto':     return 'moto_standard';
         case 'auto':     return 'auto_standard';
         case 'confort':  return 'auto_confort';
+        case 'bicicleta': return 'bicicleta_envio';
         default:         return null;
       }
     })(),
   );
+  // TG-4: the bicycle only once the server takes it (00781). A draft that chose it before goes back
+  // to choosing, so the driver does not upload documents for a vehicle the server refuses.
+  const bicycleSupported = useBicycleSupported();
+  const vehicleChoices = VEHICLE_CONFIGS.filter((c) => c.vehicleType !== 'bicicleta' || bicycleSupported === true);
+  useEffect(() => {
+    if (bicycleSupported !== false || selectedSlug !== 'bicicleta_envio') return;
+    setSelectedSlug(null);
+    const draft = useOnboardingStore.getState().vehicle;
+    setVehicle({ ...draft, type: null, service_type_slug: undefined });
+  }, [bicycleSupported, selectedSlug, setVehicle]);
   const selectedConfig = VEHICLE_CONFIGS.find((c) => c.serviceSlug === selectedSlug) || null;
   const vehicleType = selectedConfig?.vehicleType || null;
 
@@ -131,9 +158,14 @@ export default function VehicleInfoScreen() {
   const [model, setModel] = useState(vehicle.model);
   const [year, setYear] = useState(vehicle.year);
   const [color, setColor] = useState(vehicle.color);
-  const [plateNumber, setPlateNumber] = useState(vehicle.plate_number);
-  const [capacity, setCapacity] = useState(vehicle.capacity);
-  const [acceptsCargo, setAcceptsCargo] = useState(vehicle.accepts_cargo);
+  // 00745: "Sin chapa" comes back as an empty field with the box ticked.
+  const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
+  const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
+  const [capacity, setCapacity] = useState(vehicleType === 'moto' ? '1' : vehicle.capacity);
+  const isBicycle = vehicleType === 'bicicleta';
+  const [cargoSwitch, setAcceptsCargo] = useState(vehicle.accepts_cargo);
+  // A bicycle always takes deliveries: there is no switch for it.
+  const acceptsCargo = isBicycle || cargoSwitch;
   const [maxCargoWeight, setMaxCargoWeight] = useState(vehicle.max_cargo_weight_kg);
   const [maxCargoLength, setMaxCargoLength] = useState(vehicle.max_cargo_length_cm);
   const [maxCargoWidth, setMaxCargoWidth] = useState(vehicle.max_cargo_width_cm);
@@ -142,8 +174,26 @@ export default function VehicleInfoScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
 
+  const missingFields = [
+    !selectedSlug && t('onboarding.vehicle_type'),
+    // TG-4: a bicycle has no make, model, year, plate or seats to ask for.
+    !isBicycle && !sanitizeText(make) && t('onboarding.vehicle_make'),
+    !isBicycle && !sanitizeText(model) && t('onboarding.vehicle_model'),
+    !isBicycle && !year.trim() && t('onboarding.vehicle_year'),
+    !sanitizeText(color) && t('onboarding.vehicle_color'),
+    // "Sin chapa" (00745) leaves the field empty on purpose: only a plate the vehicle must have is missing.
+    !isBicycle && (hasPlate || !canHaveNoPlate(vehicleType)) && !plateNumber.trim() && t('onboarding.plate_number'),
+    !isBicycle && !capacity.trim() && t('onboarding.max_passengers'),
+    acceptsCargo && !maxCargoWeight.trim() && t('onboarding.max_cargo_weight'),
+    acceptsCargo && !acceptedCategories.length && t('onboarding.cargo_categories'),
+  ].filter(Boolean);
+  const nextDisabledReason = missingFields.length
+    ? t('onboarding.vehicle_missing_fields', { fields: missingFields.join(', ') })
+    : '';
+
   const handleTypeSelect = (config: typeof VEHICLE_CONFIGS[number]) => {
     setSelectedSlug(config.serviceSlug);
+    if (config.vehicleType === 'bicicleta') return;
     if (!capacity || capacity === '0') {
       setCapacity(String(config.defaultCapacity));
     }
@@ -151,22 +201,28 @@ export default function VehicleInfoScreen() {
     if (config.vehicleType === 'moto') {
       setCapacity('1');
     }
+    // An auto needs a plate: only a moto or a triciclo can go without one.
+    if (!canHaveNoPlate(config.vehicleType)) setHasPlate(true);
   };
 
   const validate = (): Record<string, string> => {
     const e: Record<string, string> = {};
     if (!selectedSlug) e.type = t('onboarding.error_vehicle_type_required');
-    if (!sanitizeText(make)) e.make = t('onboarding.error_make_required');
-    if (!sanitizeText(model)) e.model = t('onboarding.error_model_required');
-    if (!isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid');
+    // A bicycle is told apart by its color and photo: make and model are optional.
+    if (!isBicycle && !sanitizeText(make)) e.make = t('onboarding.error_make_required');
+    if (!isBicycle && !sanitizeText(model)) e.model = t('onboarding.error_model_required');
+    if (!isBicycle && !isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid');
     if (!sanitizeText(color)) e.color = t('onboarding.error_color_required');
-    if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid');
+    // A bicycle has no plate (TG-4): it is always "Sin chapa".
+    if (!isBicycle && !isPlateAcceptable(plateNumber, hasPlate, vehicleType)) e.plate = plateErrorText(vehicleType, t);
     const c = parseInt(capacity, 10);
     const maxCap = selectedConfig?.maxCapacity || 4;
-    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid');
+    if (!isBicycle && (!c || c < 1 || c > maxCap)) e.capacity = t('onboarding.error_capacity_invalid', { max: maxCap });
     if (acceptsCargo) {
       if (!maxCargoWeight || parseFloat(maxCargoWeight) <= 0 || isNaN(parseFloat(maxCargoWeight))) {
         e.cargo_weight = t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo de carga' });
+      } else if (isBicycle && parseFloat(maxCargoWeight) > BICYCLE_MAX_WEIGHT_KG) {
+        e.cargo_weight = t('onboarding.error_bicycle_weight', { max: BICYCLE_MAX_WEIGHT_KG });
       }
       if (acceptedCategories.length === 0) {
         e.cargo_categories = t('onboarding.error_cargo_categories_required', { defaultValue: 'Selecciona al menos una categoría' });
@@ -196,10 +252,10 @@ export default function VehicleInfoScreen() {
       service_type_slug: selectedSlug || undefined,
       make: sanitizeText(make),
       model: sanitizeText(model),
-      year,
+      year: isBicycle ? '' : year,
       color: sanitizeText(color),
-      plate_number: plateNumber.toUpperCase(),
-      capacity,
+      ...platePayload(plateNumber, isBicycle ? false : hasPlate, vehicleType),
+      capacity: isBicycle ? '' : capacity,
       accepts_cargo: acceptsCargo,
       max_cargo_weight_kg: acceptsCargo ? maxCargoWeight : '',
       max_cargo_length_cm: acceptsCargo ? maxCargoLength : '',
@@ -207,18 +263,24 @@ export default function VehicleInfoScreen() {
       max_cargo_height_cm: acceptsCargo ? maxCargoHeight : '',
       accepted_cargo_categories: acceptsCargo ? acceptedCategories : [],
     });
+    const profileId = useOnboardingStore.getState().driverProfileId;
+    if (profileId && vehicleType) void driverService.saveSignupVehicleType(profileId, vehicleType).catch(() => {});
     router.push('/onboarding/documents');
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
+      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
+          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
+          measures from its parent and misses the stack header, which left fields under the keyboard. */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
         className="flex-1"
       >
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
+          automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -275,7 +337,7 @@ export default function VehicleInfoScreen() {
             {/* Vehicle type cards — 2x2 grid */}
             <AnimatedCard delay={100} duration={400}>
               <View ref={fieldRef('type')} collapsable={false} className="flex-row flex-wrap gap-3 mb-5">
-                {VEHICLE_CONFIGS.map((config) => {
+                {vehicleChoices.map((config) => {
                   const isSelected = selectedSlug === config.serviceSlug;
                   return (
                     <Pressable
@@ -315,6 +377,11 @@ export default function VehicleInfoScreen() {
                   );
                 })}
               </View>
+              {isBicycle ? (
+                <Text variant="caption" className="mb-4 -mt-2" style={{ color: midnightEmber.map.text.secondary }}>
+                  {t('onboarding.bicycle_note', { max: BICYCLE_MAX_WEIGHT_KG })}
+                </Text>
+              ) : null}
               {errors.type ? (
                 <Text variant="caption" color="error" className="mb-3 -mt-2">{errors.type}</Text>
               ) : null}
@@ -339,7 +406,7 @@ export default function VehicleInfoScreen() {
                       <Ionicons name="information-circle" size={20} color={midnightEmber.accent[500]} />
                     </View>
                     <Text variant="h3" color="inverse">
-                      {t('onboarding.step_vehicle', { defaultValue: 'Detalles del vehículo' })}
+                      {t('onboarding.vehicle_details_title', { defaultValue: 'Detalles del vehículo' })}
                     </Text>
                   </View>
                 </AnimatedCard>
@@ -356,22 +423,35 @@ export default function VehicleInfoScreen() {
                       <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={errors.make} variant="dark" />
                     </View>
                     <View ref={fieldRef('model')} collapsable={false}>
-                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder="Ej: YBR 125, Piaggio, Geely..." value={model} onChangeText={setModel} error={errors.model} variant="dark" />
+                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={errors.model} variant="dark" />
                     </View>
                     <View className="flex-row gap-3">
+                      {!isBicycle && (
                       <View className="flex-1">
                         <View ref={fieldRef('year')} collapsable={false}>
                           <Input ref={inputRef('year')} label={t('onboarding.vehicle_year')} placeholder="2024" keyboardType="number-pad" value={year} onChangeText={setYear} error={errors.year} variant="dark" />
                         </View>
                       </View>
+                      )}
                       <View className="flex-1">
                         <View ref={fieldRef('color')} collapsable={false}>
-                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder="Azul" value={color} onChangeText={setColor} error={errors.color} variant="dark" />
+                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })} value={color} onChangeText={setColor} error={errors.color} variant="dark" />
                         </View>
                       </View>
                     </View>
+                    {!isBicycle && (
+                    <>
                     <View ref={fieldRef('plate')} collapsable={false}>
-                      <Input ref={inputRef('plate')} label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
+                      <PlateField
+                        inputRef={inputRef('plate')}
+                        type={vehicleType}
+                        plate={plateNumber}
+                        hasPlate={hasPlate}
+                        onChangePlate={setPlateNumber}
+                        onChangeHasPlate={setHasPlate}
+                        error={errors.plate}
+                        variant="dark"
+                      />
                     </View>
 
                     {/* Capacity + Passengers */}
@@ -395,6 +475,8 @@ export default function VehicleInfoScreen() {
                         <Ionicons name="people" size={24} color={midnightEmber.map.text.tertiary} />
                       </View>
                     </View>
+                    </>
+                    )}
                   </Card>
                 </AnimatedCard>
 
@@ -422,11 +504,13 @@ export default function VehicleInfoScreen() {
                           </Text>
                         </View>
                       </View>
-                      <OnboardingSwitch
+                      {!isBicycle && (
+                      <Switch
                         value={acceptsCargo}
                         onValueChange={setAcceptsCargo}
                         accessibilityLabel={t('onboarding.accepts_deliveries')}
                       />
+                      )}
                     </View>
 
                     {acceptsCargo && (
@@ -435,7 +519,7 @@ export default function VehicleInfoScreen() {
                         <Input
                           ref={inputRef('cargo_weight')}
                           label={t('onboarding.max_cargo_weight')}
-                          placeholder="100"
+                          placeholder={isBicycle ? String(BICYCLE_MAX_WEIGHT_KG) : '100'}
                           keyboardType="numeric"
                           value={maxCargoWeight}
                           onChangeText={setMaxCargoWeight}
@@ -449,13 +533,13 @@ export default function VehicleInfoScreen() {
                         </Text>
                         <View className="flex-row gap-2 mb-3">
                           <View className="flex-1">
-                            <Input placeholder="L (cm)" keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })} keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder="A (cm)" keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })} keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder="H (cm)" keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })} keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
                           </View>
                         </View>
 
@@ -504,13 +588,17 @@ export default function VehicleInfoScreen() {
 
             {/* ─── Next Button ─── */}
             <AnimatedCard delay={500} duration={400}>
-              <Button
-                title={t('common:next', { defaultValue: 'Siguiente' })}
-                size="lg"
-                fullWidth
-                onPress={handleNext}
-                className="mt-2 mb-8"
-              />
+              <View className="mt-2 mb-8">
+                <Button
+                  title={t('common:next', { defaultValue: 'Siguiente' })}
+                  size="lg"
+                  fullWidth
+                  onPress={handleNext}
+                  forceDark
+                  disabled={!!nextDisabledReason}
+                  disabledReason={nextDisabledReason}
+                />
+              </View>
             </AnimatedCard>
 
             {/* BUG-299: escape hatch — driver can switch accounts at any

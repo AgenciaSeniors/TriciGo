@@ -9,11 +9,11 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { ReferralCapture } from './ReferralCapture';
+import { DriverStoreButtons } from './DriverStoreButtons';
 import { pageShareMetadata } from '@/lib/siteMetadata';
+import { PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 const SITE = 'https://tricigo.com';
-const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.driver';
-const APPSTORE_DRIVER = 'https://apps.apple.com/app/id6785157051';
 
 export const metadata: Metadata = {
   title: { absolute: 'Hazte conductor de TriciGo: genera ingresos con tu vehículo' },
@@ -127,19 +127,19 @@ export default function ConductoresPage() {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '3rem' }}>
         <a
-          href={PLAY_DRIVER}
+          href={PLAY_STORE_DRIVER}
           target="_blank"
           rel="noopener noreferrer"
           style={{
             display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
-            background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: '0.95rem',
+            background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.95rem',
             textDecoration: 'none',
           }}
         >
           Descargar en Google Play
         </a>
         <a
-          href={APPSTORE_DRIVER}
+          href={APP_STORE_DRIVER}
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -168,7 +168,7 @@ export default function ConductoresPage() {
             <span
               style={{
                 width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
-                background: 'var(--primary)', color: '#fff', fontWeight: 800, fontSize: '0.95rem',
+                background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 800, fontSize: '0.95rem',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}
             >
@@ -238,7 +238,7 @@ export default function ConductoresPage() {
       <div
         style={{
           background: 'linear-gradient(135deg, var(--primary), #FB923C)',
-          borderRadius: '1rem', padding: '2rem 1.5rem', textAlign: 'center', color: '#fff',
+          borderRadius: '1rem', padding: '2rem 1.5rem', textAlign: 'center', color: 'var(--on-primary)',
         }}
       >
         <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: '0 0 0.5rem' }}>
@@ -247,18 +247,7 @@ export default function ConductoresPage() {
         <p style={{ margin: '0 0 1.25rem', fontSize: '0.95rem', opacity: 0.95 }}>
           Descarga TriciGo Conductor y completa tu registro hoy.
         </p>
-        <a
-          href={PLAY_DRIVER}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '0.8rem 1.5rem', borderRadius: '0.75rem',
-            background: '#fff', color: 'var(--primary)', fontWeight: 800, fontSize: '0.95rem',
-            textDecoration: 'none',
-          }}
-        >
-          Empezar ahora
-        </a>
+        <DriverStoreButtons playUrl={PLAY_STORE_DRIVER} appStoreUrl={APP_STORE_DRIVER} />
       </div>
     </main>
   );

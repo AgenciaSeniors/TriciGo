@@ -28,14 +28,22 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # q SQL -> the printed rows joined with ';' (psql on Windows ends its lines with \r\n: the \r is dropped)
-q(){ $P -c "$1" 2>&1 | tr -d '\r' | paste -sd';' -; }
+q(){ local out rc; out=$($P -c "$1" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-q}"; printf '%s\n' "$out" | tr -d '\r' | paste -sd';' -; }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(q "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r CHECK_NAME="$1"; r=$(q "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back; besides the rows, only errors are printed
 txn(){ printf "BEGIN; SET LOCAL client_min_messages = error; %s ROLLBACK;" "$1"; }
 # fresh DBNAME -> a new database with the scaffold, migration 00640 (prod's state) and the test helpers
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$SCAFFOLD" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M640" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 >/dev/null 2>&1 <<'SQL'
@@ -68,7 +76,7 @@ $$;
 SQL
 }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 FOUR="'check_cron_http_failures','check_exchange_rate_freshness','check_poi_sync_freshness','send_db_health_email'"
@@ -87,13 +95,13 @@ RCPT="ops@example.test,dev@example.test"
 SEND_EMAIL="/functions/v1/send-email"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 # S0 is a precondition (it passes before and after): the scaffold is what prod runs.
 val "S0 the four bodies and cron_http_post are prod's (md5/length of prosrc, md5 of pg_get_functiondef)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc) || ':' || md5(pg_get_functiondef(oid)), ',' ORDER BY proname)
    FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ($FOUR, 'cron_http_post')" \
   "check_cron_http_failures:3bcacc073b307c74b8ef7e137865de32/6414:b1660e24ad798c167a4a023da4c9bd1a,check_exchange_rate_freshness:658b8be4592ab74821ee0df845579437/6927:150ee6f9f45c06f9dfe47cbea311eef7,check_poi_sync_freshness:c9434e9e1c75a6504f84de2074369a88/6339:22ad677d573f0988badcdb923f2744ff,cron_http_post:15d9ded451c60f92a0fd0a3c4e1ee0ab/626:6db1e8de055f53d93199080dad052b62,send_db_health_email:4b9ed06fabc6d67a8f4666945fafd0a9/1468:56a0ede75e9549f042e76a9b0b4b2ac6"
-OTHERS0=$(q "$OTHERS"); META0=$(q "$META"); JOBS0=$(q "$JOBS")
+OTHERS0=$(q "$OTHERS"); check_rc "$?" "${CHECK_NAME:-query}"; META0=$(q "$META"); check_rc "$?" "${CHECK_NAME:-query}"; JOBS0=$(q "$JOBS"); check_rc "$?" "${CHECK_NAME:-query}"
 
 if [ "$MIG" != "none" ]; then
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
@@ -149,8 +157,8 @@ val "H6 the request body and headers keep their keys" \
           SELECT count(*) FROM (SELECT public.check_cron_http_failures(), public.check_exchange_rate_freshness(),
                                        public.check_poi_sync_freshness(), public.check_database_health()) x;
           SELECT count(*) || ':' || string_agg(DISTINCT
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(headers) AS k), ';')
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(headers) AS k), ';')
           FROM net.http_request_queue;")" \
   "1;8:data,recipient_email,subject,template|Authorization,Content-Type,apikey"
 
@@ -203,23 +211,23 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql")
-  b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r')
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"
+  b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$b" = "$NEW" ] && ok "G0 with CRLF line endings the migration patches the same four bodies" || ko "G0 with CRLF line endings the migration patches the same four bodies" "$r / $b"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.check_poi_sync_freshness()'::regprocedure),
       'v_sent := v_sent + 1;', 'v_sent := v_sent + 1; -- drift'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "check_poi_sync_freshness() has a body this migration does not know" && ok "G1 a body that drifted from prod aborts the migration" || ko "G1 a body that drifted from prod aborts the migration" "$r"
 
   sabotage g2 "CONTINUE WHEN v_md5 = r.md5_new;" "CONTINUE WHEN v_md5 = r.md5_new OR r.fn = 'public.check_exchange_rate_freshness()';"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "check_exchange_rate_freshness still sends through a raw net.http_post" && ok "G2 a function left unpatched aborts the migration" || ko "G2 a function left unpatched aborts the migration" "$r"
 
   sabotage g3 "'c9434e9e1c75a6504f84de2074369a88', 'fdd8db5c1cd35cb8f91dd65b2447cd67'" "'c9434e9e1c75a6504f84de2074369a88', '00000000000000000000000000000000'"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "check_poi_sync_freshness() was patched to md5 fdd8db5c1cd35cb8f91dd65b2447cd67, expected 00000000000000000000000000000000" && ok "G3 a patch that does not produce the expected body aborts the migration" || ko "G3 a patch that does not produce the expected body aborts the migration" "$r"
 
   # G4: cron_http_post sends but its bookkeeping row disappears: the probe sees no labeled call.
@@ -227,12 +235,12 @@ PYEOF
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.cron_http_post(text,text,jsonb,jsonb,integer)'::regprocedure),
       'ON CONFLICT (request_id) DO NOTHING;', 'ON CONFLICT (request_id) DO NOTHING; DELETE FROM public.cron_http_calls WHERE request_id = v_id;'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00647: probe failed" && ok "G4 alerts that do not land in cron_http_calls abort the migration" || ko "G4 alerts that do not land in cron_http_calls abort the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "DROP FUNCTION public.cron_http_post(text,text,jsonb,jsonb,integer)" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00647: public.cron_http_post(text,text,jsonb,jsonb,integer) is missing" && ok "G5 a missing cron_http_post aborts the migration" || ko "G5 a missing cron_http_post aborts the migration" "$r"
 
   # G6: another cron job that reaches net.http_post raw: the catalog sweep names it.
@@ -241,14 +249,14 @@ PYEOF
     CREATE FUNCTION public.zz_rogue_alert() RETURNS void LANGUAGE plpgsql AS \$f\$ BEGIN PERFORM net.http_post(url := 'https://x.test/functions/v1/send-email'); END \$f\$;
     CREATE FUNCTION public.zz_rogue_check() RETURNS void LANGUAGE plpgsql AS \$f\$ BEGIN PERFORM public.zz_rogue_alert(); END \$f\$;
     SELECT cron.schedule('zz-rogue', '0 * * * *', 'SELECT public.zz_rogue_check();');" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00647: cron jobs still reach a raw net.http_post: zz-rogue via zz_rogue_alert" && ok "G6 another cron path with a raw net.http_post aborts the migration" || ko "G6 another cron path with a raw net.http_post aborts the migration" "$r"
 
   # G7: a cron job whose command itself calls net.http_post: the sweep's other branch.
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     SELECT cron.schedule('zz-raw-command', '0 * * * *', \$c\$SELECT net.http_post(url := 'https://x.test/functions/v1/send-email');\$c\$);" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00647: cron jobs still reach a raw net.http_post: zz-raw-command via (its command)" && ok "G7 a cron command with a raw net.http_post aborts the migration" || ko "G7 a cron command with a raw net.http_post aborts the migration" "$r"
 
   # G8: the alerts are labeled but go out with net.http_post's 5 s timeout: the probe catches it.
@@ -256,13 +264,13 @@ PYEOF
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.cron_http_post(text,text,jsonb,jsonb,integer)'::regprocedure),
       'timeout_milliseconds := v_timeout', 'timeout_milliseconds := 5000'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00647: probe failed, the labeled calls were \[cron-http-failure-alert:5000:" && ok "G8 alerts with a 5 s timeout abort the migration" || ko "G8 alerts with a 5 s timeout abort the migration" "$r"
 
   # G9: the self-check's label assertion can fail (here it expects a label the patch does not write).
   sabotage g9 "('public.check_exchange_rate_freshness()', 'check_exchange_rate_freshness', 'fx-stale-alert')," \
                 "('public.check_exchange_rate_freshness()', 'check_exchange_rate_freshness', 'fx-alert'),"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g9.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g9.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00647: check_exchange_rate_freshness must call public.cron_http_post once, with label fx-alert" && ok "G9 a function without its label aborts the migration" || ko "G9 a function without its label aborts the migration" "$r"
 
   rm -rf "$T"

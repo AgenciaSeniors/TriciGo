@@ -1,19 +1,35 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
-import { getPostBySlugServer, getPublishedPostsServer } from '@/lib/blog-server';
+import { readBlogView, type BlogPostView } from '@/lib/blogView';
 import { sanitizeHtml } from '@/lib/sanitize';
+import { looksLikeHtml, parseTextBlocks } from '@/lib/textBlocks';
+import { TextBlocksView } from '@/components/TextBlocksView';
+import { BlogShareButton } from '@/components/BlogShareButton';
 import { cubaTimeZone } from '@tricigo/utils/date';
 import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
 
 // Server-rendered article: crawlers receive the title, body and structured data
 // in the initial HTML (previously this was a 'use client' page that fetched in
 // useEffect → empty for bots). Spanish is the canonical locale.
-export const revalidate = 3600;
+//
+// src/middleware.ts reads the post and keeps it for an hour. A slug with no post
+// does not get here, and a post that could not be read is an error (TG-16).
 
 const SITE = 'https://tricigo.com';
+
+// DOMPurify runs on jsdom here, takes several ms and gets slower with each call,
+// and this page renders on every visit: each version of a post is cleaned once.
+const cleanBodies = new Map<string, { dirty: string; clean: string }>();
+
+function cleanBody({ slug, body_es: dirty }: BlogPostView['post']): string {
+  const known = cleanBodies.get(slug);
+  if (known?.dirty === dirty) return known.clean;
+  const clean = sanitizeHtml(dirty);
+  cleanBodies.set(slug, { dirty, clean });
+  return clean;
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('es-CU', {
@@ -24,21 +40,8 @@ function formatDate(iso: string): string {
   });
 }
 
-export async function generateStaticParams() {
-  const posts = await getPublishedPostsServer(100);
-  return posts.map((post) => ({ slug: post.slug }));
-}
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Metadata> {
-  const { slug } = await params;
-  const post = await getPostBySlugServer(slug);
-  if (!post) {
-    return { title: 'Artículo no encontrado', robots: { index: false } };
-  }
+export async function generateMetadata(): Promise<Metadata> {
+  const { post } = await readBlogView<BlogPostView>();
   const url = `${SITE}/blog/${post.slug}`;
   return {
     // The blog layout adds "| TriciGo"; a title that already names TriciGo is
@@ -65,19 +68,8 @@ export async function generateMetadata({
   };
 }
 
-export default async function BlogPostPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
-  const { slug } = await params;
-  const post = await getPostBySlugServer(slug);
-  if (!post) notFound();
-
-  const related = (await getPublishedPostsServer(7))
-    .filter((r) => r.slug !== post.slug)
-    .slice(0, 3);
-
+export default async function BlogPostPage() {
+  const { post, related } = await readBlogView<BlogPostView>();
   const url = `${SITE}/blog/${post.slug}`;
 
   const articleJsonLd = {
@@ -138,10 +130,72 @@ export default async function BlogPostPage({
         </p>
       )}
 
-      <div
-        style={{ lineHeight: 1.8, color: 'var(--text-primary)', fontSize: '1rem' }}
-        dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.body_es) }}
-      />
+      {/* F82 (TG-128): a post written as plain text shows its paragraphs and
+          lists; one written in HTML stays sanitized HTML. */}
+      {looksLikeHtml(post.body_es) ? (
+        <div
+          style={{ lineHeight: 1.8, color: 'var(--text-primary)', fontSize: '1rem' }}
+          dangerouslySetInnerHTML={{ __html: cleanBody(post) }}
+        />
+      ) : (
+        <div style={{ lineHeight: 1.8, color: 'var(--text-primary)', fontSize: '1rem' }}>
+          <TextBlocksView blocks={parseTextBlocks(post.body_es)} />
+        </div>
+      )}
+
+      {/* I15 (TG-128): every post ends with a way to book and to share it. */}
+      <section
+        aria-label="Pide tu viaje"
+        style={{
+          marginTop: '2.5rem',
+          padding: '1.5rem',
+          borderRadius: '1rem',
+          border: '1px solid var(--border-light)',
+          background: 'var(--bg-card)',
+        }}
+      >
+        <p style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.4rem' }}>
+          ¿Te mueves hoy?
+        </p>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+          Pide un triciclo, una moto o un auto desde la web o desde la app de TriciGo.
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+          <Link
+            href="/book"
+            style={{
+              padding: '0.7rem 1.2rem',
+              borderRadius: '0.75rem',
+              background: 'var(--primary)',
+              color: 'var(--on-primary)',
+              fontWeight: 700,
+              fontSize: '0.9rem',
+              textDecoration: 'none',
+            }}
+          >
+            Pedir un viaje
+          </Link>
+          <a
+            href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--primary-text)', fontWeight: 700, fontSize: '0.9rem' }}
+          >
+            Descargar la app para Android
+          </a>
+          <a
+            href="https://apps.apple.com/app/id6785157005"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--primary-text)', fontWeight: 700, fontSize: '0.9rem' }}
+          >
+            Descargar la app para iPhone
+          </a>
+        </div>
+        <div style={{ marginTop: '1rem' }}>
+          <BlogShareButton url={url} title={post.title_es} />
+        </div>
+      </section>
 
       {/* Related posts — internal linking + dwell time */}
       {related.length > 0 && (
@@ -159,7 +213,7 @@ export default async function BlogPostPage({
                 <h3 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)', lineHeight: 1.35 }}>
                   {r.title_es}
                 </h3>
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary)' }}>Leer &rarr;</span>
+                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary-text)' }}>Leer &rarr;</span>
               </Link>
             ))}
           </div>

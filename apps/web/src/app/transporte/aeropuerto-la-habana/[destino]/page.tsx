@@ -15,6 +15,9 @@ const SITE = 'https://tricigo.com';
 
 // Hourly, like the list of published posts it reads (lib/blog-server.ts).
 export const revalidate = 3600;
+// The list is complete: Next answers any other address with the whole 404 page.
+// notFound() alone would send its HTML empty (src/middleware.ts).
+export const dynamicParams = false;
 
 export function generateStaticParams() {
   return getAllRouteSlugs().map((destino) => ({ destino }));
@@ -74,21 +77,21 @@ export default async function AirportRoutePage({
   };
 
   return (
-    <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <Link href={AIRPORT.hubPath} style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Aeropuerto de La Habana</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <span style={{ color: 'var(--text-secondary)' }}>{r.destino}</span>
       </nav>
 
-      <h1 style={{ fontSize: '2rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
         Del aeropuerto de La Habana a {r.destino}
       </h1>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginBottom: '1.25rem' }}>{r.distancia}</p>
@@ -101,9 +104,9 @@ export default async function AirportRoutePage({
         href="/book"
         style={{
           display: 'inline-block',
-          padding: '0.85rem 1.75rem',
+          padding: '0.85rem min(5vw, 1.75rem)',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           borderRadius: '0.75rem',
           fontSize: '0.95rem',
           fontWeight: 700,
@@ -132,7 +135,7 @@ export default async function AirportRoutePage({
         </div>
       ))}
 
-      <div style={{ marginTop: '2.5rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
+      <div style={{ marginTop: '2.5rem', padding: '2rem min(5vw, 2rem)', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
           Pide tu viaje a {r.destino}
         </h2>
@@ -141,22 +144,22 @@ export default async function AirportRoutePage({
         </p>
         <Link
           href="/book"
-          style={{ display: 'inline-block', padding: '0.85rem 1.75rem', background: 'var(--primary)', color: '#fff', borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 700, textDecoration: 'none' }}
+          style={{ display: 'inline-block', padding: '0.85rem min(5vw, 1.75rem)', background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 700, textDecoration: 'none' }}
         >
           Pedir mi viaje
         </Link>
       </div>
 
       <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)' }}>taxi del aeropuerto de La Habana</Link>
+        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary-text)' }}>taxi del aeropuerto de La Habana</Link>
         {published.includes('transporte-cuba-turistas') ? (
           <>
-            ,{' '}<Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}>transporte en La Habana</Link> y{' '}
-            <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}>transporte en Cuba para turistas</Link>
+            ,{' '}<Link href="/transporte/la-habana" style={{ color: 'var(--primary-text)' }}>transporte en La Habana</Link> y{' '}
+            <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary-text)' }}>transporte en Cuba para turistas</Link>
           </>
         ) : (
           <>
-            {' '}y <Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}>transporte en La Habana</Link>
+            {' '}y <Link href="/transporte/la-habana" style={{ color: 'var(--primary-text)' }}>transporte en La Habana</Link>
           </>
         )}
         .

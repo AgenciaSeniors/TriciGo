@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ValidationError } from './errors';
-import { isValidContactPhone, normalizeContactPhone, normalizeCubanPhone } from '@tricigo/utils';
+import { allowsGuestRide, isValidContactPhone, normalizeContactPhone, normalizeCubanPhone, normalizeGuestRideName } from '@tricigo/utils';
 import type { DisputeReason, TicketCategory } from '@tricigo/types';
 
 /**
@@ -56,7 +56,7 @@ export const cubaLngSchema = IS_DEMO
   : z.number().min(-85.0).max(-74.0);
 
 // Enums
-export const serviceTypeSchema = z.enum(['triciclo_basico', 'triciclo_premium', 'triciclo_cargo', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria']);
+export const serviceTypeSchema = z.enum(['triciclo_basico', 'triciclo_premium', 'triciclo_cargo', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'bicicleta_envio', 'mensajeria']);
 export const paymentMethodSchema = z.enum(['cash', 'tricicoin', 'mixed', 'corporate']);
 
 // Ride schemas
@@ -105,6 +105,9 @@ export const createRideSchema = z.object({
   insurance_premium_cup: z.number().nonnegative().optional(),
   rider_preferences: z.record(z.string(), z.unknown()).optional(),
   ride_mode: z.enum(['passenger', 'cargo']).optional(),
+  requester_rides_along: z.boolean().optional(),
+  passenger_name: z.string().optional(),
+  passenger_phone: z.string().optional(),
   // Ratio of fare to pay via wallet (TriciCoin) vs cash, for mixed payment.
   // 0 = all cash, 1 = all wallet. Defaults to 0 on rides without wallet split.
   wallet_ratio: z.number().min(0).max(1).optional(),
@@ -129,6 +132,27 @@ export const createRideSchema = z.object({
     client_accompanies: z.boolean().optional(),
     delivery_vehicle_type: z.string().max(50).optional().nullable(),
   }).optional(),
+}).superRefine((ride, ctx) => {
+  if (ride.requester_rides_along !== false) {
+    if (ride.passenger_name !== undefined || ride.passenger_phone !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['requester_rides_along'], message: 'Guest contact requires a guest ride' });
+    }
+    return;
+  }
+  if (!allowsGuestRide({
+    cargo: ride.ride_mode === 'cargo' || !!ride.delivery_details
+      || ride.service_type === 'mensajeria' || ride.service_type === 'triciclo_cargo',
+    scheduled: !!ride.scheduled_at,
+    shared: ride.share_ride,
+    corporate: !!ride.corporate_account_id,
+    paymentMethod: ride.payment_method,
+  })) ctx.addIssue({ code: 'custom', path: ['requester_rides_along'], message: 'Invalid guest ride options' });
+  if (!normalizeGuestRideName(ride.passenger_name ?? '')) {
+    ctx.addIssue({ code: 'custom', path: ['passenger_name'], message: 'Invalid guest name' });
+  }
+  if (!isValidContactPhone(ride.passenger_phone ?? '')) {
+    ctx.addIssue({ code: 'custom', path: ['passenger_phone'], message: 'Invalid guest phone' });
+  }
 });
 
 // Wallet schemas
@@ -274,11 +298,6 @@ export const updateProfileSchema = z.object({
     kind: z.enum(['home', 'work', 'other']).optional(),
     details: z.string().trim().max(200).optional().nullable(),
   })).max(20).optional(),
-  emergency_contact: z.object({
-    name: z.string().min(1).max(200),
-    phone: contactPhoneSchema,
-    relationship: z.string().max(50).optional(),
-  }).optional(),
 });
 
 // Referral schema

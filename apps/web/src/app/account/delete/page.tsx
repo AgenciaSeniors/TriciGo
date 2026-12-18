@@ -32,7 +32,7 @@
 // ============================================================
 
 import { useState } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { authService, isAccountDeletionRefusal } from '@tricigo/api';
 import { useAuth } from '../../providers';
 
@@ -147,7 +147,7 @@ export default function AccountDeletePage() {
               disabled={!canDelete}
               style={{
                 padding: '0.75rem 1.5rem',
-                background: canDelete ? '#EF4444' : 'rgba(239,68,68,0.4)',
+                background: canDelete ? 'var(--error-button-bg)' : 'rgba(239,68,68,0.4)',
                 color: '#fff',
                 border: 'none',
                 borderRadius: 8,
@@ -198,7 +198,7 @@ export default function AccountDeletePage() {
             display: 'inline-block',
             padding: '0.75rem 1.5rem',
             background: 'var(--primary, #FF4D00)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '8px',
             textDecoration: 'none',
             fontWeight: 600,
@@ -216,7 +216,7 @@ export default function AccountDeletePage() {
           {t('account_delete.what_deletes_title', { defaultValue: 'Qué se elimina' })}
         </h2>
         <ul style={{ color: 'var(--text-secondary)', paddingLeft: '1.5rem' }}>
-          <li>{t('account_delete.what_deletes_1', { defaultValue: 'Tu cuenta y sesiones activas (no puedes volver a iniciar sesión con el mismo número).' })}</li>
+          <li>{t('account_delete.what_deletes_1', { defaultValue: 'Tu cuenta y sesiones activas. Si vuelves a registrarte con el mismo número, empiezas con una cuenta nueva.' })}</li>
           <li>{t('account_delete.what_deletes_2', { defaultValue: 'Tu perfil: nombre, email, foto, idioma preferido.' })}</li>
           <li>{t('account_delete.what_deletes_3', { defaultValue: 'Saldo TriciCoin (no es reembolsable salvo solicitud previa por escrito).' })}</li>
           <li>{t('account_delete.what_deletes_4', { defaultValue: 'Contactos de confianza, notificaciones, preferencias.' })}</li>
@@ -255,7 +255,7 @@ export default function AccountDeletePage() {
         </p>
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>
           {t('account_delete.see_also', { defaultValue: 'Más detalles en nuestra' })}{' '}
-          <a href="/privacy" style={{ color: 'var(--primary, #FF4D00)', textDecoration: 'underline' }}>
+          <a href="/privacy" style={{ color: 'var(--primary-text)', textDecoration: 'underline' }}>
             {t('account_delete.privacy_link', { defaultValue: 'Política de privacidad' })}
           </a>
           .

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
 
 export interface QuickReplyItem {
@@ -11,7 +12,8 @@ export interface QuickReplyItem {
 
 interface QuickReplyBarProps {
   replies: QuickReplyItem[];
-  onPress: (label: string) => void;
+  /** Gets the shown label and the reply's key (to look up what it sends). */
+  onPress: (label: string, key: string) => void;
   /** Theme variant — matches the chat screen background */
   variant?: 'light' | 'dark';
 }
@@ -20,7 +22,8 @@ export function QuickReplyBar({ replies, onPress, variant = 'light' }: QuickRepl
   if (replies.length === 0) return null;
 
   const pillBg = variant === 'dark' ? 'bg-neutral-800' : 'bg-neutral-100';
-  const iconColor = variant === 'dark' ? '#f97316' : '#f97316'; // brand orange
+  // TG-103: the brand orange (#f97316 is Tailwind's orange-500, not the brand's).
+  const iconColor = colors.brand.orange;
 
   // BUG-240: explicit height and alignSelf to prevent parent flex
   // containers from vertically stretching the pills (was producing
@@ -47,7 +50,7 @@ export function QuickReplyBar({ replies, onPress, variant = 'light' }: QuickRepl
               borderWidth: 1,
               borderColor: variant === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)',
             }}
-            onPress={() => onPress(reply.label)}
+            onPress={() => onPress(reply.label, reply.key)}
             accessibilityRole="button"
             accessibilityLabel={reply.label}
           >

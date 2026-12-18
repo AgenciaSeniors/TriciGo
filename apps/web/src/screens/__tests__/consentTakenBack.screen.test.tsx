@@ -28,7 +28,7 @@ vi.mock('posthog-js', async () => {
   return { default: ph };
 });
 vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: null, isLoading: false }) }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));

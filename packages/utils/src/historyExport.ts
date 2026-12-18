@@ -58,9 +58,22 @@ const HEADERS_EN = [
   'Duration (min)',
 ];
 
+/**
+ * How a row of the ride history shows its status. A disputed ride was
+ * completed and is under review (opening a dispute moves it to 'disputed',
+ * and resolving the dispute moves it back to 'completed'): it keeps its
+ * place in the history with its own label, not as a cancelled one.
+ */
+export type RideHistoryStatus = 'completed' | 'canceled' | 'disputed';
+
+export function rideHistoryStatus(status: string): RideHistoryStatus {
+  if (status === 'completed' || status === 'disputed') return status;
+  return 'canceled';
+}
+
 const STATUS_LABELS: Record<string, Record<string, string>> = {
-  es: { completed: 'Completado', canceled: 'Cancelado' },
-  en: { completed: 'Completed', canceled: 'Canceled' },
+  es: { completed: 'Completado', canceled: 'Cancelado', disputed: 'En disputa' },
+  en: { completed: 'Completed', canceled: 'Canceled', disputed: 'Disputed' },
 };
 
 const PAYMENT_LABELS: Record<string, Record<string, string>> = {
@@ -70,19 +83,21 @@ const PAYMENT_LABELS: Record<string, Record<string, string>> = {
 
 const SERVICE_LABELS: Record<string, Record<string, string>> = {
   es: {
-    triciclo_basico: 'Triciclo Básico',
+    triciclo_basico: 'Triciclo',
     triciclo_premium: 'Triciclo Premium',
     moto_standard: 'Moto',
     moto_deportiva: 'Moto Deportiva',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicicleta',
     mensajeria: 'Mensajería',
   },
   en: {
-    triciclo_basico: 'Basic Triciclo',
+    triciclo_basico: 'Tricycle',
     triciclo_premium: 'Premium Triciclo',
     moto_standard: 'Moto',
     moto_deportiva: 'Sport Motorbike',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicycle',
     mensajeria: 'Delivery',
   },
 };

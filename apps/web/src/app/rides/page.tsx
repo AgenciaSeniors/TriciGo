@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient } from '@tricigo/api';
-import { formatTRC, formatCUP, getRelativeDay, formatTime, rideCharge, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { rideService, getSupabaseClient, useGuestRidesEnabled } from '@tricigo/api';
+import { formatTRC, formatCUP, getRelativeDay, formatTime, rideCharge, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone, rideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -36,6 +36,7 @@ function getVehicleIcon(serviceType: string): string {
   if (serviceType.startsWith('triciclo')) return '/images/vehicles/triciclo.png';
   if (serviceType.startsWith('moto')) return '/images/vehicles/moto.png';
   if (serviceType.startsWith('auto')) return '/images/vehicles/auto.png';
+  if (serviceType.startsWith('bicicleta')) return '/images/vehicles/bicicleta.png';
   if (serviceType === 'mensajeria') return '/images/vehicles/mensajeria.png';
   return '/images/vehicles/auto.png';
 }
@@ -45,6 +46,7 @@ type TabFilter = 'all' | 'completed' | 'canceled';
 /* ── Page Component ── */
 export default function RidesPage() {
   const { t } = useTranslation('web');
+  const enabled = useGuestRidesEnabled();
   const { shownAddress } = useShownAddress();
   const router = useRouter();
 
@@ -58,7 +60,8 @@ export default function RidesPage() {
     moto_deportiva: t('rides.service_moto_deportiva', { defaultValue: 'Moto Deportiva' }),
     auto_standard: t('rides.service_auto_standard', { defaultValue: 'Auto' }),
     auto_confort: t('rides.service_auto_confort', { defaultValue: 'Confort' }),
-    mensajeria: t('rides.service_mensajeria', { defaultValue: 'Envío' }),
+    mensajeria: t('rides.service_mensajeria', { defaultValue: 'Mensajería' }),
+    bicicleta_envio: t('rides.service_bicicleta_envio'),
   };
 
   const PAYMENT_LABELS: Record<string, string> = {
@@ -103,6 +106,10 @@ export default function RidesPage() {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Reads overlap: a refresh on focus next to "load more", or another filter. `query` changes
+  // with the user and the filters, and an answer to an earlier one is dropped. `page` is the last
+  // page on screen: the next one goes in only right after it.
+  const listRef = useRef({ query: 0, page: -1 });
 
   // Filters
   const [activeTab, setActiveTab] = useState<TabFilter>('all');
@@ -126,6 +133,7 @@ export default function RidesPage() {
   // rides móvil).
   type LoadOpts = { tab: TabFilter; serviceType: string; paymentMethod: string; dateFrom: string; dateTo: string };
   const loadRides = useCallback(async (uid: string, pg: number, append: boolean, opts: LoadOpts) => {
+    const query = listRef.current.query;
     if (!append) { setLoading(true); setError(null); }
     else setLoadingMore(true);
 
@@ -145,25 +153,35 @@ export default function RidesPage() {
         ...(opts.dateFrom && { dateFrom: new Date(`${opts.dateFrom}T00:00:00-04:00`).toISOString() }),
         ...(opts.dateTo && { dateTo: new Date(`${opts.dateTo}T23:59:59-04:00`).toISOString() }),
       });
-      // History (completed/canceled) comes from getRideHistoryFiltered. Upcoming
+      if (query !== listRef.current.query) return;
+      // A refresh landed meanwhile and cut the list back: the pages in between would be missing.
+      if (append && listRef.current.page !== pg - 1) return;
+      // History (completed, canceled, disputed) comes from getRideHistoryFiltered. Upcoming
       // scheduled rides are status='searching', which that query CANNOT return,
       // so fetch them via the dedicated getScheduledRides (page 0 owns the list).
       if (append) {
-        setRides((prev) => [...prev, ...data]);
+        // A ride that lands on top between two pages shifts the next one:
+        // keep the first copy (hasMore below counts the page as it came).
+        setRides((prev) => appendNewById(prev, data));
       } else {
         setRides(data);
         rideService.getScheduledRides(uid).then(setScheduledRides).catch(() => setScheduledRides([]));
       }
       setHasMore(data.length >= PAGE_SIZE);
+      listRef.current.page = pg;
       setPage(pg);
     } catch (err) {
       console.error('Failed to load rides:', err);
+      if (query !== listRef.current.query) return;
       // Surface the failure (parity con el ErrorState + retry del rides móvil)
       // en vez de mostrar un "sin viajes" engañoso.
       if (!append) setError(t('rides.error_loading', { defaultValue: 'No se pudieron cargar tus viajes. Revisa tu conexión e intenta de nuevo.' }));
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      // Each read ends its own wait: a refresh does not free "load more" with its page pending.
+      if (query === listRef.current.query) {
+        if (append) setLoadingMore(false);
+        else setLoading(false);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -172,6 +190,8 @@ export default function RidesPage() {
 
   useEffect(() => {
     if (!userId) return;
+    listRef.current = { query: listRef.current.query + 1, page: -1 };
+    setLoadingMore(false);
     loadRides(userId, 0, false, { tab: activeTab, serviceType: serviceFilter, paymentMethod: paymentFilter, dateFrom, dateTo });
   }, [userId, activeTab, serviceFilter, paymentFilter, dateFrom, dateTo, loadRides]);
 
@@ -199,7 +219,7 @@ export default function RidesPage() {
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>{t('rides.loading', { defaultValue: 'Cargando...' })}</p>
         </div>
@@ -244,7 +264,7 @@ export default function RidesPage() {
   return (
     <main className="page-main">
       <div className="page-container">
-        <Link href="/" aria-label={t('rides.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}>
+        <Link href="/" aria-label={t('rides.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
           {t('rides.back_home_link', { defaultValue: '← Inicio' })}
         </Link>
 
@@ -284,7 +304,7 @@ export default function RidesPage() {
           <button
             type="button"
             onClick={() => setShowFilters((s) => !s)}
-            style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', padding: '0.25rem 0' }}
+            style={{ background: 'none', border: 'none', color: 'var(--primary-text)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', padding: '0.25rem 0' }}
           >
             {showFilters
               ? t('rides.filters_less', { defaultValue: '− Menos filtros' })
@@ -380,7 +400,7 @@ export default function RidesPage() {
                         </span>
                       </div>
                       <span style={{
-                        flexShrink: 0, fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary)',
+                        flexShrink: 0, fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary-text)',
                         border: '1px solid var(--primary)', borderRadius: '999px', padding: '0.15rem 0.55rem',
                       }}>
                         {t('rides.scheduled_badge', { defaultValue: 'Programado' })}
@@ -435,10 +455,15 @@ export default function RidesPage() {
                 <div className="rides-list">
                   {group.rides.map((ride) => {
                     const cardIdx = globalCardIdx++;
-                    const statusClass = ride.status === 'completed' ? 'ride-status-badge--completed' : 'ride-status-badge--canceled';
-                    const statusLabel = ride.status === 'completed'
+                    // A disputed ride was completed and is under review: its
+                    // own badge, not the cancelled one.
+                    const rowStatus = rideHistoryStatus(ride.status);
+                    const statusClass = `ride-status-badge--${rowStatus}`;
+                    const statusLabel = rowStatus === 'completed'
                       ? t('rides.status_completed', { defaultValue: 'Completado' })
-                      : t('rides.status_canceled', { defaultValue: 'Cancelado' });
+                      : rowStatus === 'disputed'
+                        ? t('rides.status_disputed', { defaultValue: 'En disputa' })
+                        : t('rides.status_canceled', { defaultValue: 'Cancelado' });
                     const serviceType = (ride as any).service_type ?? '';
 
                     return (
@@ -460,7 +485,7 @@ export default function RidesPage() {
                             </div>
                             <div className="ride-card-meta-text">
                               <span className="ride-card-service-label">
-                                {SERVICE_LABELS[serviceType] ?? serviceType}
+                                {enabled && ride.requester_rides_along === false ? t('guest_ride.guest_ride') : SERVICE_LABELS[serviceType] ?? serviceType}
                               </span>
                               <span className="ride-card-time">
                                 {formatTime(ride.created_at)}

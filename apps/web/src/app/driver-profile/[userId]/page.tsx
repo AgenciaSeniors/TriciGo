@@ -15,7 +15,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { authService, driverService, reviewService, getSupabaseClient } from '@tricigo/api';
 import type { User, DriverProfile, ReviewSummary, ReviewWithReviewer } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -202,7 +202,7 @@ export default function DriverProfilePage() {
               height: 120,
               borderRadius: '50%',
               background: 'rgba(255,77,0,0.12)',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -289,7 +289,7 @@ export default function DriverProfilePage() {
                       height: 32,
                       borderRadius: '50%',
                       background: 'rgba(255,77,0,0.12)',
-                      color: 'var(--primary)',
+                      color: 'var(--primary-text)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',

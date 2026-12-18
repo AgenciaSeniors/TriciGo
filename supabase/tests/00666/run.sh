@@ -24,9 +24,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 # Seeded in scaffold.sql
 PLAT=00000000-0000-0000-0000-000000000001     # platform: owns platform_promotions
@@ -109,19 +116,20 @@ LIVE_ACL_Q="SELECT string_agg(f.proname || '=' || f.g, ',' ORDER BY f.proname CO
 LIVE_ACL="_claim_reward=service_role,_gift_wallet_type=PUBLIC+service_role,_platform_config_audit_value=service_role,_platform_config_is_telemetry=service_role,_reward_claim_status=service_role,_reward_identity_hash=service_role,admin_signup_code_stats=authenticated+service_role,apply_signup_code=authenticated+service_role,cron_http_post=service_role,cup_to_trc_centavos=PUBLIC+anon+authenticated+service_role,current_user_role=authenticated+service_role,ensure_wallet_account=authenticated+service_role,get_current_exchange_rate=PUBLIC+anon+authenticated+service_role,get_platform_config_numeric=service_role,get_service_role_key=service_role,is_admin=PUBLIC+anon+authenticated+service_role,is_marketing=anon+authenticated+service_role,is_super_admin=authenticated+service_role,log_rpc_attempt=service_role,platform_config_can_read_secrets=PUBLIC+anon+authenticated+service_role,platform_config_is_secret=PUBLIC+service_role,promotion_is_referenced=authenticated,tg_acquisition_codes_guard=service_role,tg_platform_config_audit=service_role,tg_promotions_marketing_guard=service_role,uid=PUBLIC"
 
 # fresh DB: a new database with the scaffold (and its seed). On a failure it prints what psql said and returns 1.
-fresh(){ : > "$FRESHLOG"
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ : > "$FRESHLOG"
          "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>>"$FRESHLOG" \
-           || { echo "-- create database failed:"; cat "$FRESHLOG"; return 1; }
+           || { echo "-- create database failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
          (cd "$DIR" && "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f scaffold.sql >/dev/null 2>>"$FRESHLOG") \
-           || { echo "-- scaffold.sql failed:"; cat "$FRESHLOG"; return 1; }; }
+           || { echo "-- scaffold.sql failed:" >&2; cat "$FRESHLOG" >&2; return 1; }; }
 # VIGO pays 1000 CUP to its drivers, set by an admin through RLS. The column exists only with the migration:
 # without it this fails and the bonus tests below are RED.
-set_vigo(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "BEGIN; $(client $ADMIN "$(bonus VIGO 1000)") COMMIT;" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+set_vigo(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "BEGIN; $(client $ADMIN "$(bonus VIGO 1000)") COMMIT;" >/dev/null 2>&1; check_rc "$?" set_vigo; }
+apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the scaffold carries prod's live bodies" "$LIVE" "$LIVE_MD5"
 val "S0b ... and their EXECUTE grants as read" "$LIVE_ACL_Q" "$LIVE_ACL"
 
@@ -144,7 +152,7 @@ if [ "$MIG" != "none" ]; then
      SELECT string_agg(admin_id || ':' || target_id || ':' || (old_values->>'driver_bonus_cup') || '>' || (new_values->>'driver_bonus_cup'), ',')
        FROM public.admin_actions WHERE action = 'update_signup_driver_bonus';" "1;1;1;1;1;1;1000;$ADMIN:VIGO:0>1000"
 else
-  set_vigo $DB || echo "-- RED: VIGO's driver bonus cannot be set (no column)"
+  set_vigo $DB || echo "-- RED: VIGO's driver bonus cannot be set (no column)" >&2
 fi
 
 echo "== A. promotions: marketing runs them with no approval =="
@@ -225,8 +233,8 @@ val "B4 a regular admin (not super) saves too" \
   "$(tx "$(client $ADMIN "SELECT public.set_referral_amounts('{\"referral_bonus_driver_cup\": 1500}')->>'success';")
          SELECT admin_id || ':' || target_id FROM public.admin_actions WHERE action = 'update_platform_config'; $AMOUNTS")" \
   "true;$ADMIN:referral_bonus_driver_cup;number:500|number:1500|number:0|number:0"
-r1=$(run $DB "$(tx "$(client $RIDER "$(sra '{"referral_bonus_cup": 1}')") $AUDIT $AMOUNTS")")
-r2=$(run $DB "BEGIN; SET LOCAL ROLE anon; $(sra '{"referral_bonus_cup": 1}') ROLLBACK;")
+r1=$(run $DB "$(tx "$(client $RIDER "$(sra '{"referral_bonus_cup": 1}')") $AUDIT $AMOUNTS")"); check_rc "$?" "${CHECK_NAME:-query}"
+r2=$(run $DB "BEGIN; SET LOCAL ROLE anon; $(sra '{"referral_bonus_cup": 1}') ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
 if [ "$r1" = "{\"error\": \"forbidden\"};0;$SEEDED_AMOUNTS" ] && echo "$r2" | grep -q "permission denied for function set_referral_amounts"; then
   ok "B5 a rider is refused and nothing changes; anon cannot call it"
 else ko "B5 a rider is refused and nothing changes; anon cannot call it" "rider [$r1], anon [$r2]"; fi
@@ -326,7 +334,7 @@ r=$(run $DB "$(tx "ALTER TABLE public.ledger_entries ADD CONSTRAINT t_fail CHECK
             || '|' || (SELECT string_agg(rpc_name || ':' || caller_uid || ':' || target_id || ':' || outcome || ':' || (metadata->>'sqlstate')
                                          || ':' || (metadata->>'code') || ':' || (metadata->>'amount_cup') || ':' || (metadata->>'error' LIKE '%t_fail%'), ',')
                          FROM public.rpc_attempt_log)
-       FROM public.rides WHERE id = '$R1';")")
+       FROM public.rides WHERE id = '$R1';")"); check_rc "$?" "${CHECK_NAME:-query}"
 if echo "$r" | grep -q "signup driver bonus failed for ride $R1: 23514" && echo "$r" | grep -q "$C8_WANT"; then
   ok "C8 a failing payment never blocks the ride, undoes the claim with itself and is logged"
 else ko "C8 a failing payment never blocks the ride, undoes the claim with itself and is logged" "expected a WARNING and [$C8_WANT], got [$r]"; fi
@@ -335,7 +343,7 @@ r=$(run $DB "$(tx "ALTER TABLE public.ledger_entries ADD CONSTRAINT t_fail CHECK
      CREATE OR REPLACE FUNCTION public.log_rpc_attempt(p_rpc_name text, p_caller_uid uuid, p_target_id uuid, p_outcome text, p_metadata jsonb DEFAULT NULL::jsonb)
        RETURNS void LANGUAGE plpgsql AS \$f\$ BEGIN RAISE EXCEPTION 'log down'; END \$f\$;
      $(bonus_ride $R1 $DP1 $RIDER)
-     SELECT 'ride:' || status FROM public.rides WHERE id = '$R1';")")
+     SELECT 'ride:' || status FROM public.rides WHERE id = '$R1';")"); check_rc "$?" "${CHECK_NAME:-query}"
 if ! echo "$r" | grep -q "ERROR:" && [ "${r##*;}" = "ride:completed" ]; then
   ok "C8b a failing log never blocks the ride either"
 else ko "C8b a failing log never blocks the ride either" "got [$r]"; fi
@@ -399,14 +407,14 @@ val "C15d one first approval per approved profile; DP3's approval date moved bet
 r=$(run $DB "$(tx "$DRV6_NEW ALTER TABLE public.driver_first_approvals ADD CONSTRAINT t_fail CHECK (false) NOT VALID;
      $(client $ADMIN "$(approve $DP6)")
      SELECT 'profile:' || status || '|' || (SELECT count(*) FROM public.driver_first_approvals WHERE driver_profile_id = '$DP6')
-       FROM public.driver_profiles WHERE id = '$DP6';")")
+       FROM public.driver_profiles WHERE id = '$DP6';")"); check_rc "$?" "${CHECK_NAME:-query}"
 if echo "$r" | grep -q "first approval of driver profile $DP6 not recorded: 23514" && echo "$r" | grep -q "ok:1" \
    && [ "${r##*;}" = "profile:approved|0" ]; then
   ok "C15e a failure to record the first approval never blocks the approval"
 else ko "C15e a failure to record the first approval never blocks the approval" "got [$r]"; fi
 r1=$(run $DB "$(tx "$(bonus_ride $R1 $DP1 $RIDER) $(client $MARK "SELECT code || '|' || driver_bonus_cup || '|' || drivers_bonus_paid || '|' || driver_bonus_paid_cup
-       FROM public.admin_signup_code_stats() ORDER BY code COLLATE \"C\";")")")
-r2=$(run $DB "$(tx "$(client $RIDER "SELECT count(*) FROM public.admin_signup_code_stats();")")")
+       FROM public.admin_signup_code_stats() ORDER BY code COLLATE \"C\";")")"); check_rc "$?" "${CHECK_NAME:-query}"
+r2=$(run $DB "$(tx "$(client $RIDER "SELECT count(*) FROM public.admin_signup_code_stats();")")"); check_rc "$?" "${CHECK_NAME:-query}"
 if [ "$r1" = "VIGO|1000|1|1000;ZERO|0|0|0" ] && echo "$r2" | grep -q "42501: Admin only"; then
   ok "C10 marketing sees each code's amount and what it paid; a rider is refused"
 else ko "C10 marketing sees each code's amount and what it paid; a rider is refused" "marketing [$r1], rider [$r2]"; fi
@@ -475,7 +483,7 @@ if [ "$MIG" != "none" ]; then
   # neg_mutant ID LABEL SED-SCRIPT WANT: a fresh database, the migration with one edit; it has to abort with WANT
   neg_mutant(){ local id="$1" label="$2" script="$3" want="$4" f r; f="$(mktemp)"
     if ! mutant "$f" "$script"; then ko "$id $label" "setup did not change the migration copy"; rm -f "$f"; return; fi
-    fresh_neg; r=$(apply_err $NEG "$f"); rm -f "$f"
+    fresh_neg; r=$(apply_err $NEG "$f"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$f"
     if echo "$r" | grep -q "$want"; then ok "$id $label"; else ko "$id $label" "expected an abort like [$want], got [$r]"; fi; }
 
   fresh_neg
@@ -484,7 +492,7 @@ if [ "$MIG" != "none" ]; then
             E'  RETURN NEW;\nEND;', E'  RETURN NEW; -- local edit\nEND;'); END \$x\$;" >/dev/null
   if [ "$(body_md5 $NEG tg_promotions_marketing_guard)" = "$b" ]; then ko "N1 a guard body it does not know aborts it" "setup did not change the body"
   else
-    r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "tg_promotions_marketing_guard() is not the body read from prod" \
+    r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "tg_promotions_marketing_guard() is not the body read from prod" \
       && ok "N1 a guard body it does not know aborts it" || ko "N1 a guard body it does not know aborts it" "got [$r]"
   fi
   fresh_neg
@@ -493,7 +501,7 @@ if [ "$MIG" != "none" ]; then
             'ORDER BY count(u.id) DESC', 'ORDER BY count(u.id) ASC'); END \$x\$;" >/dev/null
   if [ "$(body_md5 $NEG admin_signup_code_stats)" = "$b" ]; then ko "N2 a stats body it does not know aborts it" "setup did not change the body"
   else
-    r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "admin_signup_code_stats() is not the body read from prod" \
+    r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "admin_signup_code_stats() is not the body read from prod" \
       && ok "N2 a stats body it does not know aborts it" || ko "N2 a stats body it does not know aborts it" "got [$r]"
   fi
   neg_mutant N3 "an edited bonus trigger body aborts it" \
@@ -501,11 +509,13 @@ if [ "$MIG" != "none" ]; then
     "trg_signup_driver_bonus has an unexpected body"
   fresh_neg
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  if [ "$r" = applied ] && [ "$(run $NEG "$NEWFNS")" = "$NEW_MD5" ] \
-     && [ "$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0")" = "0" ]; then
+  r=$(apply_err $NEG "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
+CHECK_RESULT_14=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_15=$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = applied ] && [ "${CHECK_RESULT_14}" = "$NEW_MD5" ] \
+     && [ "${CHECK_RESULT_15}" = "0" ]; then
     ok "N4 pasted with CRLF line ends, the bodies match the LF ones"
-  else ko "N4 pasted with CRLF line ends, the bodies match the LF ones" "apply [$r], bodies [$(run $NEG "$NEWFNS")]"; fi
+  else CHECK_RESULT_16=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"; ko "N4 pasted with CRLF line ends, the bodies match the LF ones" "apply [$r], bodies [${CHECK_RESULT_16}]"; fi
   # the self-checks at the end of the migration, each seen to fire
   neg_mutant N5 "a SECURITY DEFINER guard aborts it" \
     '/^CREATE OR REPLACE FUNCTION public.tg_promotions_marketing_guard()$/,/^AS \$function\$$/s/^ LANGUAGE plpgsql$/ LANGUAGE plpgsql SECURITY DEFINER/' \
@@ -521,7 +531,7 @@ if [ "$MIG" != "none" ]; then
     "trg_signup_driver_bonus() is not SECURITY DEFINER with a fixed search_path"
   # a re-run meets a stats body it does not know, with the new result type: it must not replace it
   fresh_neg
-  r=$(apply_err $NEG "$MIG")
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$r" != applied ]; then ko "N9 a re-run over an unknown stats body with the new columns aborts it" "the first apply failed: [$r]"
   else
     b=$(body_md5 $NEG admin_signup_code_stats)
@@ -529,7 +539,7 @@ if [ "$MIG" != "none" ]; then
               'ORDER BY count(u.id) DESC', 'ORDER BY count(u.id) ASC'); END \$x\$;" >/dev/null
     if [ "$(body_md5 $NEG admin_signup_code_stats)" = "$b" ]; then ko "N9 a re-run over an unknown stats body with the new columns aborts it" "setup did not change the body"
     else
-      r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "admin_signup_code_stats() is not the body read from prod" \
+      r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "admin_signup_code_stats() is not the body read from prod" \
         && ok "N9 a re-run over an unknown stats body with the new columns aborts it" || ko "N9 a re-run over an unknown stats body with the new columns aborts it" "got [$r]"
     fi
   fi
@@ -539,7 +549,7 @@ if [ "$MIG" != "none" ]; then
             'THEN false', 'THEN false /* local edit */'); END \$x\$;" >/dev/null
   if [ "$(body_md5 $NEG promotion_is_referenced)" = "$b" ]; then ko "N10 a promotion_is_referenced body it does not know aborts it" "setup did not change the body"
   else
-    r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "promotion_is_referenced(uuid) is not the body read from prod" \
+    r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "promotion_is_referenced(uuid) is not the body read from prod" \
       && ok "N10 a promotion_is_referenced body it does not know aborts it" || ko "N10 a promotion_is_referenced body it does not know aborts it" "got [$r]"
   fi
   neg_mutant N11 "a bonus trigger that fires on any update aborts it" \
@@ -573,8 +583,9 @@ if [ "$MIG" != "none" ]; then
   # public on the path, it must still pass (and leave the session's path as it found it)
   fresh_neg
   r=$("$BIN/psql" $CONN -d $NEG -qAt -v ON_ERROR_STOP=1 -1 -c "SET SESSION AUTHORIZATION tricigo_owner; SET search_path = \"\$user\", public, extensions" \
-        -f "$MIG" -c "SHOW search_path" 2>&1 | tr -d '\r' | tail -1)
-  if [ "$r" = '"$user", public, extensions' ] && [ "$(run $NEG "$NEWFNS")" = "$NEW_MD5" ]; then
+        -f "$MIG" -c "SHOW search_path" 2>&1 | tr -d '\r' | tail -1; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
+CHECK_RESULT_20=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = '"$user", public, extensions' ] && [ "${CHECK_RESULT_20}" = "$NEW_MD5" ]; then
     ok "N15 applied with public on the search_path, it passes its checks and restores the path"
   else ko "N15 applied with public on the search_path, it passes its checks and restores the path" "got [$r]"; fi
   "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEG" >/dev/null 2>&1

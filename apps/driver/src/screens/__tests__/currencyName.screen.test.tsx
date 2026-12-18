@@ -21,7 +21,6 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import TabLayout from '../../../app/(tabs)/_layout';
-import DriverPricingScreen from '../../../app/profile/pricing';
 import TripDetailScreen from '../../../app/trip/[id]';
 import RechargeScreen from '../../../app/wallet/recharge';
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
@@ -115,11 +114,13 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
 
   it('a finished recharge: the amount credited in TriciCoin (cross-review R1-02)', async () => {
     await renderScreen(RechargeScreen);
-    await press(await waitFor(() => getByText('$20')));
+    await press(await waitFor(() => getByText('20 USD')));
     await press(getButton('Pagar con tarjeta'));
 
     await waitFor(() => expect(screenText()).toContain('¡Recarga exitosa!'));
     expect(screenText()).toMatch(/\+10[.,]?000 TriciCoin/);
+    expect(screenText()).toContain('20.60 USD');
+    expect(screenText()).not.toMatch(/[$↗]/);
     expect(screenText()).toContain('Tu saldo TriciCoin se actualizó.');
     expect(screenText()).not.toMatch(OLD_NAMES);
     expect(screenText()).not.toMatch(/cr[eé]dito de comisi[oó]n/i);
@@ -142,15 +143,5 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
     await renderScreen(TripDetailScreen);
     await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
     expect(screenText()).toContain('1 CUP = 1 TriciCoin');
-  }, 30000);
-
-  it('the per-km rate shows its dollar figure as USD, not "TRC"', async () => {
-    backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [{ custom_per_km_rate_cup: null }]));
-    backend.onPath('/rest/v1/platform_config', (req) =>
-      restRowsResponse(req, [{ key: 'exchange_rate_usd_cup', value: 500 }]),
-    );
-    await renderScreen(DriverPricingScreen);
-    await waitFor(() => expect(screenText()).toMatch(/USD\/km/));
-    expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
 });

@@ -239,20 +239,9 @@ describe('havanaMidnightUtc', () => {
     expect(result.toISOString()).toBe('2026-01-14T05:00:00.000Z');
   });
 
-  it('handles the DST transition day without crashing', () => {
-    // 2026-03-08 is the 2nd Sunday of March (Cuba spring-forward day).
-    // The helper resolves the offset by probing 12:00 UTC of that day,
-    // which lands AFTER the transition → CDT (UTC-4). So midnight of
-    // the day is computed as 04:00 UTC. This is off by 1h from the
-    // pure-CST interpretation (05:00) but the gap is acceptable for
-    // the daily-earnings use case (the missing 04:00-05:00 UTC slice
-    // is the wall-clock hour that doesn't exist in Havana on this day
-    // anyway, due to spring-forward).
-    const result = havanaMidnightUtc(new Date('2026-03-08T15:00:00Z'));
-    expect([4, 5]).toContain(result.getUTCHours());
-    expect(result.getUTCMinutes()).toBe(0);
-    // Same calendar day in Havana:
-    expect(result.toISOString().slice(0, 10)).toBe('2026-03-08');
+  it('starts the skipped-midnight date at its first real instant', () => {
+    expect(havanaMidnightUtc(new Date('2026-03-08T15:00:00Z')).toISOString())
+      .toBe('2026-03-08T05:00:00.000Z');
   });
 
   it('defaults `now` to current time when called without args', () => {
@@ -294,14 +283,34 @@ describe('havanaDayRangeUtc', () => {
     expect(end.toISOString()).toBe('2026-11-02T04:00:00.000Z');
   });
 
-  it('handles the fall-back day (2027-11-07) with the documented 1h transition caveat', () => {
-    // The offset probe at 12:00 UTC lands AFTER the 01:00 transition, so the
-    // day start resolves to the CST interpretation (05:00Z) - 1h after the
-    // true local midnight. Same caveat havanaMidnightUtc documents; harmless
-    // for since-midnight filters.
+  it('includes the first occurrence of the repeated midnight', () => {
     const { start, end } = havanaDayRangeUtc('2027-11-07');
-    expect(start.toISOString()).toBe('2027-11-07T05:00:00.000Z');
+    expect(start.toISOString()).toBe('2027-11-07T04:00:00.000Z');
+    expect(havanaDayRangeUtc('2027-11-06').end).toEqual(start);
     expect(end.toISOString()).toBe('2027-11-08T05:00:00.000Z');
+    expect(Date.parse('2027-11-07T04:30:00Z')).toBeGreaterThanOrEqual(start.getTime());
+    expect(end.getTime() - start.getTime()).toBe(25 * 3600_000);
+  });
+
+  it('excludes the previous date during the skipped midnight', () => {
+    const { start, end } = havanaDayRangeUtc('2026-03-08');
+    expect(start.toISOString()).toBe('2026-03-08T05:00:00.000Z');
+    expect(havanaDayRangeUtc('2026-03-07').end).toEqual(start);
+    expect(end.toISOString()).toBe('2026-03-09T04:00:00.000Z');
+    expect(Date.parse('2026-03-08T04:00:00Z')).toBeLessThan(start.getTime());
+    expect(end.getTime() - start.getTime()).toBe(23 * 3600_000);
+  });
+
+  it.each([
+    ['2026-03-07', '2026-03-08', '2026-03-07'],
+    ['2027-11-06', '2027-11-07', '2027-11-07'],
+  ])('assigns 04:30Z across %s and %s to %s only', (previous, day, expected) => {
+    const row = new Date(`${day}T04:30:00Z`);
+    const matches = [previous, day].filter((date) => {
+      const { start, end } = havanaDayRangeUtc(date);
+      return start <= row && row < end;
+    });
+    expect(matches).toEqual([expected]);
   });
 
   it('throws on malformed input', () => {

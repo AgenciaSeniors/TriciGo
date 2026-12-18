@@ -22,7 +22,7 @@
 import { useState } from 'react';
 import { rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 // Mirror of `MAX_TIP_AMOUNT` in packages/utils/src/ride-config.ts (whole TRC).
 const MAX_TIP_AMOUNT = 100_000;
@@ -210,7 +210,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
                 borderRadius: '0.5rem',
                 border: 'none',
                 background: 'var(--primary)',
-                color: 'white',
+                color: 'var(--on-primary)',
                 fontSize: '0.85rem',
                 fontWeight: 600,
                 cursor: sending || customAmount <= 0 ? 'not-allowed' : 'pointer',

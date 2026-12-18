@@ -68,6 +68,12 @@ describe('site JSON-LD', () => {
     expect(organizationJsonLd.sameAs).toEqual(expect.arrayContaining([PLAY_STORE_CLIENT, APP_STORE_CLIENT]));
   });
 
+  // TG-135 (D60, D61): the Instagram account tricigo_app does not exist and the
+  // Facebook page is abandoned, so neither is declared as an official profile.
+  it('declares no Instagram or Facebook profile', () => {
+    expect(organizationJsonLd.sameAs.filter((url) => /instagram\.com|facebook\.com/i.test(url))).toEqual([]);
+  });
+
   it('an Article has an image with or without a cover', () => {
     expect(articleImages({ slug: 'x', cover_image_url: 'https://cdn.example/cover.jpg' })).toEqual([
       'https://cdn.example/cover.jpg',

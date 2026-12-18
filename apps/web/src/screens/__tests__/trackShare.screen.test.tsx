@@ -12,7 +12,7 @@
 //   server creates the link on every accepted ride.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -33,12 +33,13 @@ const TRACK_URL = `https://tricigo.com/track/share/${TOKEN}`;
 const OTP = '4821';
 
 const navigation = vi.hoisted(() => ({
+  rideId: '33333333-3333-4333-8333-333333333333',
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
 }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => navigation.router,
-  useParams: () => ({ id: '33333333-3333-4333-8333-333333333333' }),
+  useParams: () => ({ id: navigation.rideId }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/track/33333333-3333-4333-8333-333333333333',
 }));
@@ -127,6 +128,7 @@ function rideRequests(method: string): FakeRequest[] {
 
 beforeEach(async () => {
   localStorage.clear();
+  navigation.rideId = RIDE_ID;
   rideRow = activeRide();
   contacts = [];
   revokeRows = () => [{ id: RIDE_ID }];
@@ -160,20 +162,20 @@ beforeEach(async () => {
       }
       return json(rows);
     }
-    if (holdNextRideRead && req.path.includes('select=*')) {
+    if (holdNextRideRead && req.path.includes('requester_rides_along')) {
       holdNextRideRead = false;
       const asRead = rideRow;
       return new Promise<Response>((resolve) => {
         releaseHeldRead = () => resolve(restRowsResponse(req, [asRead]));
       });
     }
-    if (holdAllRideReads && req.path.includes('select=*')) {
+    if (holdAllRideReads && req.path.includes('requester_rides_along')) {
       const asRead = rideRow;
       return new Promise<Response>((resolve) => {
         heldReads.push(() => resolve(restRowsResponse(req, [asRead])));
       });
     }
-    if (laggingRead && req.path.includes('select=*')) return restRowsResponse(req, [laggingRead]);
+    if (laggingRead && req.path.includes('requester_rides_along')) return restRowsResponse(req, [laggingRead]);
     return restRowsResponse(req, [rideRow]);
   });
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
@@ -356,7 +358,7 @@ describe('web /track/[id]: stop sharing the ride (point 7)', () => {
       const after = backend.requests.slice(before);
       const patch = after.findIndex((r) => r.method === 'PATCH' && r.path.startsWith('/rest/v1/rides'));
       expect(patch).toBeGreaterThanOrEqual(0);
-      expect(after.slice(patch + 1).some((r) => r.method === 'GET' && r.path.startsWith('/rest/v1/rides') && r.path.includes('select=*'))).toBe(true);
+      expect(after.slice(patch + 1).some((r) => r.method === 'GET' && r.path.startsWith('/rest/v1/rides') && r.path.includes('requester_rides_along'))).toBe(true);
     });
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -516,11 +518,63 @@ describe('web /track/[id]: stop sharing the ride (point 7)', () => {
     expect(localStorage.getItem(SHARED_KEY)).toBe('1');
   });
 
+  it('revokes an existing guest link without a manual share or trusted contacts', async () => {
+    rideRow = activeRide({ requester_rides_along: false });
+    await openTrack();
+    const button = await waitFor(() => getButton(STOP_SHARING));
+    expect(screenText()).not.toContain(tr('track.trip_shared', { ns: 'web' }));
+    await press(button);
+    const patch = backend.requests.find((req) => req.method === 'PATCH' && req.path.includes('id=eq.' + RIDE_ID));
+    expect(patch?.body).toEqual({ share_token: null, share_token_expires_at: null });
+    await waitFor(() => expect(screenText()).toContain(SHARE_REVOKED));
+    expect(screenText()).not.toContain(tr('track.trip_shared', { ns: 'web' }));
+  });
+
   it('is not offered once the ride is over', async () => {
     localStorage.setItem(SHARED_KEY, '1');
     rideRow = activeRide({ status: 'completed', completed_at: '2026-12-08T15:20:00Z', final_fare_cup: 1250 });
     await renderScreen(TrackRidePage);
     await waitFor(() => expect(screenText()).toContain('Capitolio, Centro Habana'));
     expect(queryAllButtons(STOP_SHARING)).toHaveLength(0);
+  });
+});
+
+describe('tracked rides from the same account', () => {
+  it('uses the new route for cancellation and does not apply the previous route response', async () => {
+    const guestId = '44444444-4444-4444-8444-444444444444';
+    let releaseOld: (() => void) | undefined;
+    const guest = activeRide({
+      id: guestId, requester_rides_along: false, status: 'searching', driver_id: null,
+      pickup_address: 'Recogida invitada', dropoff_address: 'Destino invitado',
+    });
+    backend.onPath('/rest/v1/platform_config', (req) =>
+      restRowsResponse(req, req.path.includes('key=eq.guest_rides_enabled') ? [{ value: true }] : []),
+    );
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.path.includes('id=eq.' + guestId)) return restRowsResponse(req, [guest]);
+      return new Promise<Response>((resolve) => { releaseOld = () => resolve(restRowsResponse(req, [rideRow])); });
+    });
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => {
+      guest.status = 'canceled';
+      return json({ success: true, status: 'canceled' });
+    });
+    function Routes() {
+      const [, setPath] = useState(RIDE_ID);
+      return <>
+        <button onClick={() => { navigation.rideId = guestId; setPath(guestId); }}>Open guest fixture</button>
+        <TrackRidePage />
+      </>;
+    }
+
+    await renderScreen(Routes);
+    await waitFor(() => expect(releaseOld).toBeTypeOf('function'));
+    await press(getButton('Open guest fixture'));
+    await waitFor(() => expect(screenText()).toContain('Destino invitado'));
+    releaseOld?.();
+    await press(getButton(tr('ride.cancel_ride', { ns: 'rider' })));
+    await press(getButton(tr('ride.cancel_search_confirm', { ns: 'rider' })));
+    await waitFor(() => expect(backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'))?.body)
+      .toMatchObject({ p_ride_id: guestId }));
+    expect(screenText()).not.toContain('Capitolio, Centro Habana');
   });
 });

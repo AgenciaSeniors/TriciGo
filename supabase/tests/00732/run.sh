@@ -19,6 +19,17 @@ CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB=rehearsal_00732
 psqlq() { "$BIN/psql" "${CONN[@]}" -qAt -v ON_ERROR_STOP=1 "$@"; }
 db() { psqlq -d "$DB" "$@"; }
+# Run tests.sql. psql exits 3 when a statement of it raised an error (ON_ERROR_STOP): that is a
+# result, and run_tests returns 3. Any other failure (2: the connection was lost; 1: psql could not
+# run the file) means the rehearsal could not run, so it stops the script with exit 2 and the
+# message on stderr: exit 1 with a FAIL line is what CI takes as the expected RED. Call it
+# directly, never inside $( ), where exit only leaves the subshell.
+run_tests() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 FAILS=()
 fail() { FAILS+=("$1"); }
 
@@ -58,7 +69,7 @@ if [ "$MIG" != none ]; then
   [ "$before" = "$after" ] || fail "snapshot: 00732 changed a function it does not own"
 fi
 
-db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 
 if [ "$MIG" != none ]; then
   # A wait on the rate-limit row: another transaction holds it for 6 s. The alert gives up at its

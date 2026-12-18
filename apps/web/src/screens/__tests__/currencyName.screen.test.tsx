@@ -8,6 +8,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { exchangeRateService } from '@tricigo/api';
 import { getButton, getField, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
@@ -76,6 +77,8 @@ describe('TG-81: the web says TriciCoin', () => {
 
   it('the wallet migration notice with a bonus: TriciCoin is one CUP, never one dollar', async () => {
     localStorage.removeItem('tricigo_wallet_migration_ack');
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]));
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [MIGRATED_WALLET]));
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'), 15000);
@@ -83,7 +86,9 @@ describe('TG-81: the web says TriciCoin', () => {
       'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD. Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.',
     );
     expect(screenText()).toMatch(/41[.,]?500 TriciCoin/);
-    expect(screenText()).toContain('≈ $83.00 USD');
+    // TG-111: the whole balance at today's rate, then the protected anchor separately.
+    // The historical migration rate still determines the notice's welcome bonus.
+    expect(screenText()).toContain('≈ $42.78 USD · $83.00 con valor protegido');
     expect(screenText()).not.toMatch(TRICICOIN_IS_USD);
   }, 30000);
 
@@ -122,7 +127,7 @@ describe('TG-81: the web says TriciCoin', () => {
     await renderScreen(CorporatePage);
     await waitFor(() => expect(screenText()).toMatch(/5[.,]?000 TriciCoin/), 15000);
     expect(screenText()).toContain('TriciCoin restante');
-    await waitFor(() => expect(screenText()).toMatch(/Balance corporativo12[.,]?345 TriciCoin/));
+    await waitFor(() => expect(screenText()).toMatch(/Saldo corporativo12[.,]?345 TriciCoin/));
 
     await press(getButton('Editar políticas'));
     await waitFor(() => expect(screenText()).toContain('Presupuesto mensual (TriciCoin)'));

@@ -6,6 +6,23 @@
 import { getSupabaseClient } from '../client';
 import type { PackageCategory, VehicleType } from '@tricigo/types';
 import type { VehicleCargoCapabilities } from '@tricigo/utils';
+import { AppError } from '../errors';
+
+/**
+ * The `{ error }` code an Edge Function answered with a non-2xx status. supabase-js wraps that
+ * answer in a FunctionsHttpError with the raw Response on `error.context`. Null when there is
+ * no JSON body with a string code (a network error, a gateway page).
+ */
+async function readFunctionErrorCode(error: unknown): Promise<string | null> {
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (!ctx || typeof ctx.clone !== 'function') return null;
+  try {
+    const body = (await ctx.clone().json()) as { error?: unknown } | null;
+    return typeof body?.error === 'string' && body.error ? body.error : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface DeliveryDetails {
   id: string;
@@ -298,7 +315,17 @@ export const deliveryService = {
     const { data, error } = await supabase.functions.invoke('upload-delivery-photo', {
       body: formData,
     });
-    if (error) throw error;
+    if (error) {
+      // A non-2xx answer from the function carries { error: <code> } (wrong_ride_status when
+      // the ride left the step, file_too_large…): pass the code on so the sheet can say what
+      // happened (TG-9). Without a JSON body (network, gateway) the error stays as it was.
+      const code = await readFunctionErrorCode(error);
+      if (code) {
+        const status = (error as { context?: Response }).context?.status ?? 400;
+        throw new AppError(`upload-delivery-photo: ${code}`, code, status);
+      }
+      throw error;
+    }
     if (data?.error) throw new Error(String(data.error));
 
     return (data?.publicUrl ?? '') as string;
@@ -320,6 +347,25 @@ export const deliveryService = {
       ...row,
       estimated_weight_kg: row.estimated_weight_kg == null ? null : Number(row.estimated_weight_kg),
     };
+  },
+
+  /**
+   * Whether this account can send a package by bicycle (TG-4): everyone once
+   * platform_config.bicicleta_public is true, and test accounts before that.
+   * Only decides what the pickers show: the server refuses the order itself
+   * (bicycle_not_available, 00780). False before that migration.
+   */
+  async canOrderBicycle(userId: string): Promise<boolean> {
+    const supabase = getSupabaseClient();
+    const config = await supabase.from('platform_config').select('value').eq('key', 'bicicleta_public').maybeSingle();
+    if (config.error) throw config.error;
+    // No row: the migration is not applied, and the bicycle has no price either.
+    if (!config.data) return false;
+    // The panel saves every setting as text.
+    if (String(config.data.value).trim().toLowerCase() === 'true') return true;
+    const account = await supabase.from('users').select('is_test').eq('id', userId).maybeSingle();
+    if (account.error) throw account.error;
+    return account.data?.is_test === true;
   },
 
   /**

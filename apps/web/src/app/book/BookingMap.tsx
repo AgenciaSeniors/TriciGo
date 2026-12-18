@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { useTranslation } from '@tricigo/i18n';
-import { HAVANA_CENTER, CUBA_CENTER, CUBA_DEFAULT_ZOOM, HAVANA_PRESETS, findNearestPreset, reverseGeocode, ROUTE } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
+import { HAVANA_CENTER, HAVANA_PRESETS, findNearestPreset, reverseGeocode, ROUTE } from '@tricigo/utils';
 import { DEMO_MODE, getMapFallbackCoordLngLat } from '@/config/demo';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { createWebMap } from '@/lib/createWebMap';
 import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 import type { LocationPreset } from '@tricigo/utils';
 import type { NearbyVehicle, ServiceTypeSlug } from '@tricigo/types';
@@ -27,6 +28,7 @@ export interface BookingMapProps {
   onSetDropoff: (loc: LocationPreset) => void;
   onRequestLocation: () => void;
   onConfirmLocation: (loc: LocationPreset) => void;
+  onMapUnavailable?: () => void;
   locationLoading: boolean;
   locationError: string | null;
   selectionStep: SelectionStep;
@@ -40,7 +42,12 @@ export interface BookingMapProps {
   nearbyVehicles?: NearbyVehicle[];
   selectedServiceType?: ServiceTypeSlug;
   initialCenter?: { latitude: number; longitude: number };
+  /** TG-126 (F25): the map center that `centerAddress` was looked up for (also
+   *  when the lookup failed). Confirming waits until it is the settled center. */
+  centerAddressPoint?: { latitude: number; longitude: number } | null;
   onMapCenterChange?: (center: { latitude: number; longitude: number }) => void;
+  /** The rider moved the map by hand (a gesture, not a fly): pending GPS fills stop (review round 1, B07). */
+  onUserMove?: () => void;
 }
 
 /** The vehicle images of the map. A new style starts without them. */
@@ -51,6 +58,7 @@ function addVehicleImages(map: mapboxgl.Map) {
     ['vehicle-auto', '/images/vehicles/markers/auto@2x.png'],
     ['vehicle-confort', '/images/vehicles/markers/confort@2x.png'],
     ['vehicle-mensajeria', '/images/vehicles/markers/mensajeria@2x.png'],
+    ['vehicle-bicicleta', '/images/vehicles/markers/bicicleta@2x.png'],
   ];
   images.forEach(([name, url]) => {
     if (!map.hasImage(name)) {
@@ -141,6 +149,7 @@ const VEHICLE_IMAGES: Record<string, string> = {
   auto: '/images/vehicles/markers/auto@2x.png',
   confort: '/images/vehicles/markers/confort@2x.png',
   mensajeria: '/images/vehicles/markers/mensajeria@2x.png',
+  bicicleta: '/images/vehicles/markers/bicicleta@2x.png',
 };
 
 // Cargo box marker (mensajería) has no inherent "front" — keep it upright
@@ -235,6 +244,11 @@ const PULSE_STYLES = `
 
 const NO_STOPS: LocationPreset[] = [];
 
+/** Two map centers are the same point up to floating-point roundoff. */
+function samePoint(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): boolean {
+  return Math.abs(a.latitude - b.latitude) < 1e-9 && Math.abs(a.longitude - b.longitude) < 1e-9;
+}
+
 /* ── Main component ── */
 export default function BookingMap({
   pickup,
@@ -245,6 +259,7 @@ export default function BookingMap({
   onSetDropoff,
   onRequestLocation,
   onConfirmLocation,
+  onMapUnavailable,
   locationLoading,
   locationError,
   selectionStep,
@@ -259,6 +274,8 @@ export default function BookingMap({
   selectedServiceType,
   initialCenter,
   onMapCenterChange,
+  onUserMove,
+  centerAddressPoint = null,
 }: BookingMapProps) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
@@ -272,31 +289,39 @@ export default function BookingMap({
   const presetMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const animFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   const appearanceRef = useRef<MapAppearance | null>(null);
   // Goes up when the theme changed the map style: what changed while the style
   // downloaded is drawn again.
   const [styleVersion, setStyleVersion] = useState(0);
   const [bounceKey, setBounceKey] = useState(0);
   const [isMapMoving, setIsMapMoving] = useState(false);
+  // TG-126 (F25): the center the map last settled on (load or move end).
+  const [settledCenter, setSettledCenter] = useState<{ latitude: number; longitude: number } | null>(null);
+  const onMapCenterChangeRef = useRef(onMapCenterChange);
+  onMapCenterChangeRef.current = onMapCenterChange;
+  const onUserMoveRef = useRef(onUserMove);
+  onUserMoveRef.current = onUserMove;
 
   /* ── Initialize map ── */
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    if (!mapContainerRef.current || mapRef.current || mapUnavailable) return;
 
-    // When the user gives us a starting GPS coord, use it. Otherwise:
-    //   - Demo mode → center on the chosen demo city (São Paulo / Rio /
-    //     Brasília / La Habana) so QA inside Cuba with Lockito doesn't
-    //     end up pinning a real Habana coord by accident.
-    //   - Production → center on Cuba (CUBA_CENTER) like before.
-    const fallbackCenter = DEMO_MODE
-      ? getMapFallbackCoordLngLat()
-      : [CUBA_CENTER.longitude, CUBA_CENTER.latitude] as [number, number];
+    // When the page gives a starting point, use it. Otherwise the same fallback
+    // the page uses (getMapFallbackLatLng): La Habana in production, the demo
+    // city in demo mode. TG-126 (F25): the map used to start at the middle of
+    // Cuba while the page described La Habana, so an untouched confirm sent a
+    // point the text did not name.
     const center: [number, number] = initialCenter
       ? [initialCenter.longitude, initialCenter.latitude]
-      : fallbackCenter;
-    const zoom = initialCenter ? 13 : CUBA_DEFAULT_ZOOM;
+      : getMapFallbackCoordLngLat();
+    const zoom = 13;
 
-    const map = new mapboxgl.Map({
+    const handleUnavailable = () => {
+      setMapUnavailable(true);
+      onMapUnavailable?.();
+    };
+    const created = createWebMap({
       container: mapContainerRef.current,
       style: pageMapStyle(),
       center,
@@ -306,13 +331,41 @@ export default function BookingMap({
       // the map can pan to São Paulo / Rio / Brasília / etc. without
       // snapping back into the Cuban rectangle.
       maxBounds: DEMO_MODE ? undefined : [[-85.5, 19.5], [-73.5, 23.8]],
-    });
+    }, handleUnavailable);
+    if (!created) return;
+    const { map, stopWatching } = created;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
 
+    // TG-126 (F25): report the center the camera actually settled on, at load
+    // too (maxBounds may have clamped the initial camera), not only after a move.
+    // Review round 1 (B06): the camera is followed from the start, not from load,
+    // and a center is published only once the camera is still.
+    const cameraMoving = () => typeof map.isMoving === 'function' && map.isMoving();
+    const onMoveStartTracking = (e?: { originalEvent?: unknown }) => {
+      setIsMapMoving(true);
+      if (e?.originalEvent) onUserMoveRef.current?.();
+    };
+    const onMoveEndTracking = () => {
+      if (cameraMoving()) return;
+      setIsMapMoving(false);
+      setBounceKey((k) => k + 1);
+    };
+    map.on('movestart', onMoveStartTracking);
+    map.on('moveend', onMoveEndTracking);
+
+    const publishCenter = () => {
+      if (cameraMoving()) return;
+      const c = map.getCenter();
+      const point = { latitude: c.lat, longitude: c.lng };
+      setSettledCenter(point);
+      onMapCenterChangeRef.current?.(point);
+    };
+
     map.on('load', () => {
       setMapReady(true);
+      publishCenter();
 
       // Add route source (empty initially)
       map.addSource('route', {
@@ -369,12 +422,7 @@ export default function BookingMap({
       // Preset location markers removed — always use reverse geocoding
     });
 
-    map.on('moveend', () => {
-      if (onMapCenterChange) {
-        const center = map.getCenter();
-        onMapCenterChange({ latitude: center.lat, longitude: center.lng });
-      }
-    });
+    map.on('moveend', publishCenter);
 
     appearanceRef.current = followPageAppearance(map, {
       ownSources: ['route', 'nearby-vehicles'],
@@ -386,6 +434,7 @@ export default function BookingMap({
     mapRef.current = map;
 
     return () => {
+      stopWatching();
       appearanceRef.current?.stop();
       appearanceRef.current = null;
       if (animFrameRef.current) {
@@ -395,26 +444,9 @@ export default function BookingMap({
       map.remove();
       mapRef.current = null;
     };
-  }, []);
-
-  /* ── Map move tracking for pin bounce ── */
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
-    const onMoveStart = () => setIsMapMoving(true);
-    const onMoveEndBounce = () => {
-      setIsMapMoving(false);
-      setBounceKey(k => k + 1);
-    };
-
-    map.on('movestart', onMoveStart);
-    map.on('moveend', onMoveEndBounce);
-    return () => {
-      map.off('movestart', onMoveStart);
-      map.off('moveend', onMoveEndBounce);
-    };
-  }, [mapReady]);
+    // initialCenter seeds the map once; later movement uses flyToTarget.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapUnavailable, onMapUnavailable]);
 
   /* ── Fly to target (for "Use my location" button) ── */
   useEffect(() => {
@@ -424,10 +456,23 @@ export default function BookingMap({
   }, [flyToTarget, mapReady]);
 
   /* ── Confirm location from center pin ── */
+  // TG-126 (F25): ready only when the map is loaded and still, and the address
+  // shown was looked up for the point it settled on.
+  const confirmReady = mapReady && !isMapMoving && !centerAddressLoading
+    && !!settledCenter && !!centerAddressPoint && samePoint(settledCenter, centerAddressPoint);
   const handleConfirmCenter = useCallback(() => {
     const map = mapRef.current;
-    if (!map || selectionStep === 'done') return;
-    const center = map.getCenter();
+    if (!map || selectionStep === 'done' || !confirmReady || (typeof map.isMoving === 'function' && map.isMoving())) return;
+    const c = map.getCenter();
+    const center = { lat: c.lat, lng: c.lng };
+    // The camera may have moved since the address was looked up: describe the
+    // new point first instead of confirming it with the old text.
+    if (!centerAddressPoint || !samePoint({ latitude: center.lat, longitude: center.lng }, centerAddressPoint)) {
+      const point = { latitude: center.lat, longitude: center.lng };
+      setSettledCenter(point);
+      onMapCenterChangeRef.current?.(point);
+      return;
+    }
     const loc: LocationPreset = {
       label: centerAddress || `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`,
       address: centerAddress || `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`,
@@ -435,7 +480,7 @@ export default function BookingMap({
       longitude: center.lng,
     };
     onConfirmLocation(loc);
-  }, [selectionStep, centerAddress, onConfirmLocation]);
+  }, [selectionStep, centerAddress, onConfirmLocation, confirmReady, centerAddressPoint]);
 
   /* ── Pickup marker ── */
   useEffect(() => {
@@ -605,6 +650,7 @@ export default function BookingMap({
     : 'var(--primary)';
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
+  if (mapUnavailable) return <MapUnavailable message={t('book.map_unavailable_browser')} />;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -738,18 +784,18 @@ export default function BookingMap({
             <button
               type="button"
               onClick={handleConfirmCenter}
-              disabled={centerAddressLoading}
+              disabled={!confirmReady}
               style={{
                 width: '100%',
                 padding: '0.7rem',
                 borderRadius: '0.5rem',
                 border: 'none',
-                background: selectionStep === 'pickup' ? '#22c55e' : '#FF4D00',
-                color: 'white',
+                background: selectionStep === 'pickup' ? 'var(--success-button-bg)' : '#FF4D00',
+                color: selectionStep === 'pickup' ? 'white' : 'var(--on-primary)',
                 fontSize: '0.9rem',
                 fontWeight: 700,
-                cursor: centerAddressLoading ? 'wait' : 'pointer',
-                opacity: centerAddressLoading ? 0.7 : 1,
+                cursor: confirmReady ? 'pointer' : 'wait',
+                opacity: confirmReady ? 1 : 0.7,
                 transition: 'opacity 0.2s',
               }}
             >
@@ -799,7 +845,7 @@ export default function BookingMap({
               borderRadius: '0.75rem',
               fontSize: '0.875rem',
               fontWeight: 600,
-              color: '#FF4D00',
+              color: '#fff',
             }}
           >
             {t('book.route_loading', { defaultValue: 'Calculando ruta...' })}
@@ -841,14 +887,14 @@ export default function BookingMap({
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.375rem',
         }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
-          {t('book.nearby_vehicles', { count: nearbyVehicles.length, defaultValue: '{{count}} veh\u00edculos disponibles cerca' })}
+          {t('book.nearby_vehicles', { count: nearbyVehicles.length, defaultValue: '{{count}} veh\u00edculos cerca' })}
         </p>
       )}
 
       {/* Location error */}
       {locationError && selectionStep !== 'done' && (
         <p style={{ fontSize: '0.8rem', color: '#ef4444', textAlign: 'center', margin: 0 }}>
-          {locationError === 'denied' ? t('book.map_location_denied', { defaultValue: 'Permiso de ubicaci\u00f3n denegado' }) : t('book.map_location_unavailable', { defaultValue: 'Ubicaci\u00f3n no disponible' })}
+          {locationError === 'denied' ? t('book.map_location_denied', { defaultValue: 'Acceso a ubicaci\u00f3n denegado. Selecciona un punto en el mapa.' }) : t('book.map_location_unavailable', { defaultValue: 'Ubicaci\u00f3n no disponible. Selecciona un punto en el mapa.' })}
         </p>
       )}
 

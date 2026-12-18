@@ -4,7 +4,7 @@ type OfferPayload = { new: { ride_id: string; status: string; expires_at: string
 type OfferHandler = (payload: OfferPayload) => Promise<void>;
 const handlers = new Map<string, OfferHandler>();
 const query = {
-  select: vi.fn(() => query),
+  select: vi.fn((_columns: string) => query),
   eq: vi.fn(() => query),
   maybeSingle: vi.fn(),
 };
@@ -43,7 +43,8 @@ describe('rideService.subscribeToNewRides', () => {
     rideService.subscribeToNewRides(onInsert, onUpdate, onRearm);
     await emit('UPDATE', 'pending');
     expect(supabase.from).toHaveBeenCalledWith('rides');
-    expect(query.select).toHaveBeenCalledWith('*');
+    expect(query.select).toHaveBeenCalledWith(expect.stringContaining('pickup_lat'));
+    expect(query.select.mock.calls[0]?.[0]).not.toMatch(/\*|passenger_name|passenger_phone/);
     expect(query.eq).toHaveBeenCalledWith('id', 'r1');
     expect(onRearm).toHaveBeenCalledExactlyOnceWith({
       ...rawRide,

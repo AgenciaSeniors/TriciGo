@@ -15,15 +15,13 @@ import {
   blogPageHref,
   blogPageSlice,
   parseBlogPage,
+  searchBlogPosts,
 } from '../lib/blogPagination';
 
-const posts = vi.hoisted(() => ({ list: vi.fn() }));
+// Page 1 reads its list; src/middleware.ts reads the others and hands them over.
+const posts = vi.hoisted(() => ({ list: vi.fn(), view: vi.fn() }));
 vi.mock('@/lib/blog-server', () => ({ getPublishedPostListServer: posts.list }));
-vi.mock('next/navigation', () => ({
-  notFound: () => {
-    throw new Error('NEXT_NOT_FOUND');
-  },
-}));
+vi.mock('@/lib/blogView', () => ({ readBlogView: posts.view }));
 vi.mock('next/image', () => ({
   default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} />,
 }));
@@ -59,6 +57,7 @@ function titles(html: string): number[] {
 
 beforeEach(() => {
   posts.list.mockReset();
+  posts.view.mockReset();
 });
 
 describe('parseBlogPage', () => {
@@ -77,6 +76,38 @@ describe('parseBlogPage', () => {
       expect(parseBlogPage(raw), raw).toBeNull();
     }
     expect(parseBlogPage(['2', '3'])).toBeNull();
+  });
+});
+
+// F83 (TG-128): "como pedir" found nothing because the post says "Cómo pedir",
+// and words that are only in the body were never searched.
+describe('searchBlogPosts', () => {
+  const list = [
+    { title_es: 'Cómo pedir un triciclo', excerpt_es: 'Guía rápida', body_es: '<p>Abre la app y elige el vehículo.</p>' },
+    { title_es: 'Tarifas en La Habana', excerpt_es: null, body_es: 'Pagas en efectivo o con TriciCoin.' },
+    { title_es: 'Mensajería', excerpt_es: 'Envíos', body_es: null },
+  ];
+  const found = (q: string) => searchBlogPosts(list, q).map((p) => p.title_es);
+
+  it('finds a word typed without its accent, and one typed with an accent the post lacks', () => {
+    expect(found('como pedir')).toEqual(['Cómo pedir un triciclo']);
+    expect(found('MENSAJERIA')).toEqual(['Mensajería']);
+    expect(found('habána')).toEqual(['Tarifas en La Habana']);
+  });
+
+  it('searches the body, without its HTML', () => {
+    expect(found('efectivo')).toEqual(['Tarifas en La Habana']);
+    expect(found('vehiculo')).toEqual(['Cómo pedir un triciclo']);
+    expect(found('p>')).toEqual([]);
+  });
+
+  it('finds the words in any order and place', () => {
+    expect(found('triciclo guia')).toEqual(['Cómo pedir un triciclo']);
+    expect(found('triciclo efectivo')).toEqual([]);
+  });
+
+  it('gives every post for an empty search', () => {
+    expect(found('  ')).toHaveLength(3);
   });
 });
 
@@ -120,7 +151,7 @@ describe('/blog', () => {
   });
 
   it('shows page 2 with a link back to /blog', async () => {
-    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE + 5));
+    posts.view.mockResolvedValue(blogPageSlice(fakePosts(BLOG_PAGE_SIZE + 5), 2));
     const html = await render({ page: '2' });
     expect(titles(html)).toEqual(Array.from({ length: 5 }, (_, i) => BLOG_PAGE_SIZE + i + 1));
     expect(html).toContain('href="/blog"');
@@ -133,12 +164,6 @@ describe('/blog', () => {
     expect(titles(html)).toEqual([1, 2, 3]);
     expect(html).not.toContain('Página 1 de 1');
     expect(html).not.toContain('?page=');
-  });
-
-  it('answers 404 for a page that does not exist', async () => {
-    posts.list.mockResolvedValue(fakePosts(3));
-    await expect(render({ page: '2' })).rejects.toThrow('NEXT_NOT_FOUND');
-    await expect(render({ page: 'abc' })).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
   it('searches every post, not only the first page', async () => {
@@ -155,6 +180,35 @@ describe('/blog', () => {
     const html = await render({});
     const input = html.match(/<input[^>]*type="search"[^>]*>/)?.[0] ?? '';
     expect(input).toMatch(/min-width:0/);
+  });
+
+  it('with no result, offers to clear the search and to see every post', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    const html = await render({ q: 'zzz' });
+    expect(titles(html)).toEqual([]);
+    expect(html).toContain('No encontramos publicaciones');
+    expect(html).toMatch(/<a[^>]*href="\/blog"[^>]*>Ver todas las publicaciones<\/a>/);
+  });
+
+  // R3 (TG-128 review round 1): reading 1000 bodies to show 12 titles.
+  it('reads the list without the bodies when there is no search', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    await render({});
+    await render({ q: '   ' });
+    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([false, false]);
+  });
+
+  it('reads the bodies for a search', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    await render({ q: 'moto' });
+    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([true]);
+  });
+
+  it('does not hand the post bodies to the page', async () => {
+    posts.list.mockResolvedValue(fakePosts(3).map((p) => ({ ...p, body_es: 'cuerpo secreto' })));
+    const html = await render({ q: 'secreto' });
+    expect(titles(html)).toEqual([1, 2, 3]);
+    expect(html).not.toContain('cuerpo secreto');
   });
 
   it('keeps the search in the page links', async () => {

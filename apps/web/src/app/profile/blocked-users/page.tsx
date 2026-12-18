@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { blockService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { BlockedUser } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 
@@ -36,17 +36,29 @@ export default function BlockedUsersPage() {
   // The unblocked row leaves the page with the focus in it: put the focus on
   // the title so a keyboard or screen-reader user keeps their place.
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // Every read and every unblock takes a number: a read that answers after a
+  // newer one, or after an unblock, would put back a list that is no longer true.
+  const generation = useRef(0);
+  const unblocking = useRef(false);
+  // Whether a current read supplied a usable list: a discarded response
+  // cannot turn a later failure into a refresh with a list to keep.
+  const loaded = useRef(false);
 
   const load = useCallback(async () => {
+    const mine = ++generation.current;
     setLoading(true);
     setLoadFailed(false);
     try {
-      setBlocked(await blockService.getBlockedUsers());
+      const list = await blockService.getBlockedUsers();
+      if (mine === generation.current) {
+        loaded.current = true;
+        setBlocked(list);
+      }
     } catch (err) {
       console.error('Error loading blocked users:', err);
-      setLoadFailed(true);
+      if (mine === generation.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
   }, []);
 
@@ -54,15 +66,52 @@ export default function BlockedUsersPage() {
     load();
   }, [load]);
 
+  // Read the list again when the tab comes back (TG-18): someone blocked in
+  // another tab or on the phone showed up only after a reload. Quietly, with no
+  // skeleton and no move of the focus; a failure keeps the list on screen and
+  // only shows the error when there was no list to keep.
+  const readAgain = useCallback(async () => {
+    if (unblocking.current) return;
+    const mine = ++generation.current;
+    try {
+      const list = await blockService.getBlockedUsers();
+      if (mine !== generation.current) return;
+      loaded.current = true;
+      setBlocked(list);
+      setLoadFailed(false);
+      setLoading(false);
+    } catch (err) {
+      console.error('Error reading blocked users again:', err);
+      if (mine === generation.current && !loaded.current) {
+        setLoadFailed(true);
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState !== 'hidden') void readAgain();
+    };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [readAgain]);
+
   async function handleUnblock(item: BlockedUser) {
     if (unblockingId) return;
     const name = item.full_name || t('block.this_user', { ns: 'common' });
     const question = `${t('block.unblock_title', { ns: 'common' })}\n\n${t('block.unblock_confirm', { ns: 'common', name })}`;
     if (!window.confirm(question)) return;
     setUnblockingId(item.blocked_id);
+    unblocking.current = true;
     setNotice(null);
     try {
       await blockService.unblockUser(item.blocked_id);
+      generation.current++;
       setBlocked((prev) => prev.filter((u) => u.blocked_id !== item.blocked_id));
       setNotice({ kind: 'ok', text: t('block.unblocked_ok', { ns: 'common' }) });
       titleRef.current?.focus();
@@ -70,6 +119,7 @@ export default function BlockedUsersPage() {
       console.error('Error unblocking user:', err);
       setNotice({ kind: 'error', text: t('blocked_users.unblock_failed') });
     } finally {
+      unblocking.current = false;
       setUnblockingId(null);
     }
   }
@@ -177,7 +227,7 @@ export default function BlockedUsersPage() {
                   />
                 ) : (
                   <div style={{
-                    width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-page)', color: 'var(--primary)',
+                    width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-page)', color: 'var(--primary-text)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: '0.9rem', flexShrink: 0,
                   }}>
                     <PersonIcon />

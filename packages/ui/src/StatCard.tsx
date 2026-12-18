@@ -38,7 +38,8 @@ export function StatCard({
       ? 'text-green-400'
       : trend?.direction === 'down'
         ? 'text-red-400'
-        : 'text-neutral-400';
+        : '';
+  const neutralTrendColor = isDark ? colors.neutral[400] : colors.text.tertiary;
   const trendIcon =
     trend?.direction === 'up'
       ? 'trending-up'
@@ -74,8 +75,8 @@ export function StatCard({
       </Text>
       {trend && (
         <View className="flex-row items-center mt-1.5">
-          <Ionicons name={trendIcon as any} size={12} color={trendColor === 'text-green-400' ? colors.success.DEFAULT : trendColor === 'text-red-400' ? colors.error.DEFAULT : colors.neutral[400]} />
-          <Text variant="badge" className={`ml-1 ${trendColor}`}>
+          <Ionicons name={trendIcon as any} size={12} color={trendColor === 'text-green-400' ? colors.success.DEFAULT : trendColor === 'text-red-400' ? colors.error.DEFAULT : neutralTrendColor} />
+          <Text variant="badge" className={`ml-1 ${trendColor}`} style={trend.direction === 'neutral' ? { color: neutralTrendColor } : undefined}>
             {trend.label}
           </Text>
         </View>

@@ -2,8 +2,9 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { HOME_FAQS } from '@/lib/home-faq';
+import { PLAY_STORE_CLIENT, APP_STORE_CLIENT, PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 /* ── SVG Icons for Features ── */
 
@@ -60,12 +61,12 @@ function AppStoreIcon() {
 
 /* ── Store Buttons (reusable) ── */
 
-function StoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
+function HomeStoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
   const cls = variant === 'white' ? 'btn-store btn-store--white' : 'btn-store';
   return (
     <>
       <a
-        href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+        href={PLAY_STORE_CLIENT}
         target="_blank"
         rel="noopener noreferrer"
         className={cls}
@@ -73,7 +74,7 @@ function StoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
         <GooglePlayIcon /> Google Play
       </a>
       <a
-        href="https://apps.apple.com/app/id6785157005"
+        href={APP_STORE_CLIENT}
         target="_blank"
         rel="noopener noreferrer"
         className={cls}
@@ -118,7 +119,7 @@ export default function HomeClient() {
             <div>
               <h1>
                 {t('home.hero_title_1')}<br />
-                <span style={{ color: 'var(--primary)' }}>{t('home.hero_title_2')}</span>
+                <span style={{ color: 'var(--primary-display)' }}>{t('home.hero_title_2')}</span>
               </h1>
               <p>{t('home.hero_subtitle')}</p>
               <div className="hero__buttons">
@@ -127,7 +128,7 @@ export default function HomeClient() {
                 </Link>
               </div>
               <div className="hero__store-buttons">
-                <StoreButtons />
+                <HomeStoreButtons />
               </div>
             </div>
             <div className="hero__visual">
@@ -436,7 +437,7 @@ export default function HomeClient() {
                 </p>
                 <div style={{ marginTop: '1.1rem' }}>
                   <div className="hero__store-buttons">
-                    <StoreButtons variant="white" />
+                    <HomeStoreButtons variant="white" />
                   </div>
                 </div>
               </div>
@@ -545,7 +546,7 @@ export default function HomeClient() {
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
                 <a
-                  href="https://play.google.com/store/apps/details?id=app.tricigo.driver"
+                  href={PLAY_STORE_DRIVER}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bento-btn bento-btn--white"
@@ -554,7 +555,7 @@ export default function HomeClient() {
                   <GooglePlayIcon /> Google Play
                 </a>
                 <a
-                  href="https://apps.apple.com/app/id6785157051"
+                  href={APP_STORE_DRIVER}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bento-btn bento-btn--white"
@@ -637,7 +638,7 @@ export default function HomeClient() {
               <p>{t('home.download_cta_subtitle')}</p>
             </div>
             <div className="download-cta__buttons">
-              <StoreButtons variant="white" />
+              <HomeStoreButtons variant="white" />
             </div>
           </div>
         </div>

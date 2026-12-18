@@ -72,6 +72,14 @@ export interface SplitInvite extends RideSplit {
     pickup_address: string;
     dropoff_address: string;
     estimated_fare_trc: number | null;
+    /**
+     * The net estimate, if the server sends it: what complete_ride_and_pay
+     * splits is the fare minus the discount (00537). get_my_split_invites
+     * (00616) returns neither field today, so both are absent and the card
+     * shows only the share.
+     */
+    estimated_fare_cup?: number | null;
+    discount_amount_cup?: number | null;
   };
 }
 
@@ -112,11 +120,16 @@ export interface Ride {
   // Actuals (set at completion)
   final_fare_cup: number | null;
   actual_distance_m: number | null;
+  /** 00744 (TG-82): measured on the server, from pickup_at to the first arrival at the destination
+   *  after it (or the completion). null when the server cannot know it: never the estimate. */
   actual_duration_s: number | null;
 
   // Scheduling
   scheduled_at: string | null;
   is_scheduled: boolean;
+  scheduled_notified?: boolean;
+  /** Absent on a server from before 00769. Only explicit false identifies a guest ride. */
+  requester_rides_along?: boolean;
 
   // Timestamps
   accepted_at: string | null;
@@ -220,6 +233,8 @@ export interface Ride {
   // but their GPS puts them too far from the pickup. The rider gets a modal
   // ("¿Tu conductor está acá?") and confirms via rider_confirm_driver_arrival.
   gps_override_requested_at?: string | null;
+  /** 00537: the driver marked the arrival more than 500 m from the destination pin. */
+  completed_far_from_pin?: boolean | null;
   gps_override_confirmed_at?: string | null;
   /** Distance (m) between the driver's reported GPS and the pickup point. */
   gps_check_distance_m?: number | null;
@@ -389,6 +404,9 @@ export interface CompleteRideResult {
   server_distance_m?: number | null;
   /** 00537: distance exactly as the app reported it (audit). */
   reported_distance_m?: number | null;
+  /** 00744 (TG-82): seconds from the pickup to the arrival at the destination, measured on the
+   *  server (rides.actual_duration_s). null when the server cannot know it. Missing before 00744. */
+  actual_duration_s?: number | null;
   /** The waiting at the pickup that the fare includes (calculate_wait_charge), in CUP. */
   wait_time_charge_cup?: number | null;
   /** Minutes of that waiting. complete_ride_and_pay does not return them: they are on the ride

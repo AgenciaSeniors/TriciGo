@@ -26,15 +26,22 @@ export PGCLIENTENCODING=UTF8
 DB=pr620
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # psql on DBNAME; errors show their SQLSTATE (VERBOSITY=verbose). On Windows psql ends its
 # lines with \r\n: the \r is dropped so the suite reads the same on both. Empty lines are dropped.
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME SQL EXPECTED [DBNAME] -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # err NAME SQL PATTERN [DBNAME] -> the statements must fail with an error matching PATTERN
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # customer, asks for every ride and invites
 BETO=b0000000-0000-4000-8000-000000000002   # customer, invited on R1, R3 and R4
@@ -79,7 +86,7 @@ WITHDRAW_FN(){ echo "SELECT public.withdraw_split_invite($1);"; }
 # fresh DBNAME -> a new database as prod is today: the 00612 scaffold, 00612, 00613, 00614, the
 # 00613 seed, prod's driver policies on rides (r_select_driver without the offers branch, r_update),
 # the ride and user columns 00616 reads, 00616 and 00617
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00612/scaffold.sql" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M612" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M613" >/dev/null 2>&1 &&
@@ -91,14 +98,14 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
              OR driver_id IN (SELECT dp.id FROM public.driver_profiles dp WHERE dp.user_id = (SELECT auth.uid())) OR public.is_admin());
            ALTER TABLE public.rides ADD COLUMN pickup_address text NOT NULL DEFAULT '',
              ADD COLUMN dropoff_address text NOT NULL DEFAULT '', ADD COLUMN estimated_fare_trc integer;
-           ALTER TABLE public.users ADD COLUMN is_active boolean NOT NULL DEFAULT true;" >/dev/null 2>&1 &&
+           ALTER TABLE public.users ADD COLUMN is_active boolean NOT NULL DEFAULT true;" >/dev/null 2>&1  || { echo "scaffold failed" >&2; exit 2; } &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M616" >/dev/null 2>&1 &&
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M617" >/dev/null 2>&1; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M617" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 # fresh_mig DBNAME -> fresh, plus the migration under test (if any)
-fresh_mig(){ fresh "$1" && { [ "$MIG" = none ] || [ "$(apply_err "$1" "$MIG")" = applied ]; }; }
+fresh_mig(){ local r; fresh "$1" || exit 2; if [ "$MIG" != none ]; then r=$(apply_err "$1" "$MIG") || { check_psql_status "$?" "apply_err" || exit 2; }; [ "$r" = applied ]; fi; }
 
 # race DBNAME FIRST SECOND -> FIRST runs in one session, whose transaction stays open 1.5 s;
 # 0.4 s in, SECOND runs in another session. FIRST and SECOND are "who:sql" pairs. Prints what
@@ -109,10 +116,12 @@ race(){ local a out who1 sql1 who2 sql2
     SELECT pg_sleep(1.5); COMMIT;" >/dev/null 2>&1 & a=$!
   sleep 0.4
   out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "BEGIN; $(sub "$who2") SET LOCAL ROLE authenticated; $sql2 COMMIT;" 2>&1 \
-        | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+        | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
   case "$out" in *ERROR*) out="failed: $(echo "$out" | grep -oE 'ERROR: +[0-9A-Z]{5}' | head -1)";; esac
-  wait $a
-  echo "$out|$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R3)" 2>&1 | tr -d '\r')|$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R1)" 2>&1 | tr -d '\r')"; }
+  wait $a; check_psql_status "$?" "race first session" || exit 2
+  local race_state_1; race_state_1=$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R3)" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "race state" || exit 2
+  local race_state_2; race_state_2=$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R1)" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "race state" || exit 2
+      echo "$out|${race_state_1}|${race_state_2}"; }
 
 C1_FIRST="$ANA:$(withdraw $R3 $BETO)"
 C1_SECOND="$ANA:$(invite $R3 $FEDE)"
@@ -125,7 +134,7 @@ W7_SQL="BEGIN; $(status $R1 in_progress) $(sub $ANA) SET LOCAL ROLE authenticate
 W12_SQL="BEGIN; DROP POLICY split_delete ON public.ride_splits; $(sub $ANA) SET LOCAL ROLE authenticated; $(WITHDRAW_FN "'$S1'") RESET ROLE; $(splits $R1); ROLLBACK;"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 prod's guard (00613), the requester's delete policy and the decline function (00617) are in place" \
   "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_ride_splits_guard()'::regprocedure;
    SELECT string_agg(policyname, ',' ORDER BY policyname) FROM pg_policies WHERE tablename = 'ride_splits' AND cmd = 'DELETE';
@@ -151,7 +160,7 @@ if [ "$MIG" != "none" ]; then
     "SELECT has_function_privilege('anon', 'public.withdraw_split_invite(uuid)', 'EXECUTE') || '/' ||
             has_function_privilege('authenticated', 'public.withdraw_split_invite(uuid)', 'EXECUTE')" "false/true"
   fresh ${DB}m
-  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "migration assertion" || exit 2
   [ "$r" = '0;""' ] && ok "M4 lock_timeout and search_path do not outlive the file" \
     || ko "M4 lock_timeout and search_path do not outlive the file" "got [$r]"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}m" >/dev/null 2>&1
@@ -188,17 +197,17 @@ fi
 
 echo "== a withdraw racing an invite or the start of the trip =="
 fresh_mig ${DB}r || ko "C0 race database" "setup failed"
-r=$(race ${DB}r "$C1_FIRST" "$C1_SECOND")
+r=$(race ${DB}r "$C1_FIRST" "$C1_SECOND") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "|Eva:33.33:pending:false:false,Fede:33.33:pending:false:false|Beto:50.00:pending:false:false" ] \
   && ok "C1 Ana withdraws Beto first: her invite waits for it and counts three people (33.33% each)" \
   || ko "C1 Ana withdraws Beto first: her invite waits for it and counts three people (33.33% each)" "got [$r]"
 fresh_mig ${DB}r || ko "C0 race database" "setup failed"
-r=$(race ${DB}r "$ANA:$(invite $R3 $FEDE)" "$ANA:$(withdraw $R3 $BETO)")
+r=$(race ${DB}r "$ANA:$(invite $R3 $FEDE)" "$ANA:$(withdraw $R3 $BETO)") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "withdrawn|Eva:25.00:pending:false:false,Fede:25.00:pending:false:false|Beto:50.00:pending:false:false" ] \
   && ok "C2 Ana invites first: the withdraw waits for it, and the shares end as that order leaves them" \
   || ko "C2 Ana invites first: the withdraw waits for it, and the shares end as that order leaves them" "got [$r]"
 fresh_mig ${DB}r || ko "C0 race database" "setup failed"
-r=$(race ${DB}r "$C3_FIRST" "$C3_SECOND")
+r=$(race ${DB}r "$C3_FIRST" "$C3_SECOND") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "too_late|Beto:50.00:pending:false:false,Eva:33.33:pending:false:false|Beto:50.00:pending:false:false" ] \
   && ok "C3 the driver starts the trip first: the withdraw waits for it and sees the trip started" \
   || ko "C3 the driver starts the trip first: the withdraw waits for it and sees the trip started" "got [$r]"
@@ -234,12 +243,12 @@ variant('no_uid_check', ("""  IF v_uid IS NULL THEN
 """, ""))
 PYEOF
   # proof NAME FILE SQL EXPECTED -> on a fresh database with FILE applied, SQL must print EXPECTED
-  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
   # raceproof NAME FILE FIRST SECOND EXPECTED
-  raceproof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(race ${DB}g "$3" "$4"); [ "$r" = "$5" ] && ok "$1" || ko "$1" "got [$r]"
+  raceproof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(race ${DB}g "$3" "$4") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$5" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
   raceproof "N1 without the ride lock, the invite counts the invitee being withdrawn (so C1 tests it)" \
     "$T/no_lock.sql" "$C1_FIRST" "$C1_SECOND" \
@@ -258,13 +267,13 @@ PYEOF
   proof "N7 without the signed-in check, the service role gets 'gone' instead of an error (so W10 tests it)" \
     "$T/no_uid_check.sql" "BEGIN; $(svc "$(WITHDRAW_FN "'$S1'")") ROLLBACK;" "gone"
   fresh ${DB}g
-  r=$(apply_err ${DB}g "$T/no_revoke.sql")
+  r=$(apply_err ${DB}g "$T/no_revoke.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00620: withdraw_split_invite must be callable by signed-in users only" \
     && ok "N8 the migration refuses to finish if anon can call it" || ko "N8 the migration refuses to finish if anon can call it" "$r"
   fresh ${DB}g
   run ${DB}g "$AS_OWNER; CREATE FUNCTION public.withdraw_split_invite(p_split_id uuid) RETURNS text
-    LANGUAGE plpgsql AS \$f\$ BEGIN RETURN 'other'; END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    LANGUAGE plpgsql AS \$f\$ BEGIN RETURN 'other'; END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00620: unexpected body of withdraw_split_invite" \
     && ok "N9 a function body it does not know is not replaced" || ko "N9 a function body it does not know is not replaced" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1

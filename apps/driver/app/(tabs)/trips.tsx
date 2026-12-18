@@ -24,17 +24,19 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api/services/driver';
 import {
+  isUsableUsdCupRate,
   formatTRC,
-  formatUSD,
+  formatUSDWithCode,
   formatCUP,
-  DEFAULT_EXCHANGE_RATE,
   generateHistoryCSV,
   getRelativeDay,
+  formatTime,
   riderChargedTotal,
   getErrorMessage,
 } from '@tricigo/utils';
@@ -68,6 +70,7 @@ const TRIP_STATUS_COLORS: Record<TripHistoryStatus, { tint: string; text: string
 };
 
 function NativeTripsScreen() {
+  const screenEdges = useTabScreenEdges();
   const { t } = useTranslation('driver');
   const driverProfileId = useDriverStore((s) => s.profile?.id);
 
@@ -84,12 +87,23 @@ function NativeTripsScreen() {
     elevation: 2,
   };
 
+  // TG-111: a card had no visible edge (white on cream, navy on navy; Android
+  // draws only a faint elevation shadow), so the strongest line on the list was
+  // the one between a trip's route and its earnings, and "Ganaste … · Efectivo"
+  // read as the header of the next trip. The card's own edge is now the
+  // strongest line in both modes, and the line inside the card is inset.
+  const CARD_EDGE = `${palette.ink.subtle}8C`;
+
   const [trips, setTrips] = useState<Ride[]>([]);
+  // `loading` is the first page (skeleton); `loadingMore` is the next page.
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  // TG-209: whether to offer "Cargar más" depends on the size of the last page
+  // the server returned, not on the number of cards: when a newer trip shifts
+  // the offsets, a full page can repeat a trip and still leave more after it.
+  const [hasMore, setHasMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  // BUG-trips-counter-parity: default solo completed (no canceled mezclados).
   const [filters, setFilters] = useState<HistoryFilterState>({ status: ['completed'] });
   const [commissionRate, setCommissionRate] = useState(0.15);
 
@@ -110,6 +124,7 @@ function NativeTripsScreen() {
     { value: 'moto_deportiva', label: t('trip.moto_deportiva_badge', { defaultValue: 'Moto Deportiva' }) },
     { value: 'auto_standard', label: t('onboarding.auto', { defaultValue: 'Auto' }) },
     { value: 'auto_confort', label: t('onboarding.vehicle_confort', { defaultValue: 'Confort' }) },
+    { value: 'bicicleta_envio', label: t('onboarding.bicicleta') },
   ];
 
   const paymentMethods = [
@@ -137,71 +152,118 @@ function NativeTripsScreen() {
     clearFilters: t('trips_history.clear_filters', { defaultValue: 'Limpiar filtros' }),
   }), [t]);
 
-  useEffect(() => {
-    if (!driverProfileId) { setLoading(false); return; }
-    let cancelled = false;
-    setLoading(true);
+  // TG-208: the focus refresh, the filter read, pull to refresh, Retry and
+  // "Cargar más" all go through readTrips. Each first-page read takes a new
+  // generation; only a read of the current generation writes the list, the
+  // error and the loading flags, so a slower, older read (a focus refresh that
+  // returns after a filter change, a previous filter) can no longer replace
+  // what the driver is looking at.
+  const generationRef = useRef(0);
+  // The page the next "Cargar más" asks for, and whether one is on its way.
+  // A cursor belongs to the list the first-page read of its generation wrote:
+  // while a first-page read is pending there is no valid cursor, so no page is
+  // appended (a page started then would share the generation and write the
+  // old cursor after the reload; TG-208 R1).
+  const nextPageRef = useRef(1);
+  const appendingRef = useRef(false);
+  const firstPagePendingRef = useRef(false);
 
-    async function fetchTrips() {
-      try {
-        const data = await driverService.getTripHistoryFiltered({
-          driverId: driverProfileId!,
-          page,
-          pageSize: PAGE_SIZE,
-          status: tripHistoryQueryStatuses(filters.status),
-          serviceType: filters.serviceType as any,
-          paymentMethod: filters.paymentMethod as any,
-          dateFrom: filters.dateFrom,
-          dateTo: filters.dateTo,
-        });
-        if (!cancelled) {
-          setTrips((prev) => {
-            if (page === 0) return data;
-            const seen = new Set(prev.map((trip) => trip.id));
-            return [...prev, ...data.filter((trip) => !seen.has(trip.id))];
-          });
+  const readTrips = useCallback(async (mode: 'replace' | 'refresh' | 'append') => {
+    if (!driverProfileId) return;
+    if (mode === 'append' && (appendingRef.current || firstPagePendingRef.current)) return;
+    if (mode !== 'append') {
+      generationRef.current += 1;
+      firstPagePendingRef.current = true;
+      appendingRef.current = false;
+      setLoadingMore(false);
+      setError(null);
+      if (mode === 'refresh') setRefreshing(true);
+      else setLoading(true);
+    } else {
+      appendingRef.current = true;
+      setLoadingMore(true);
+    }
+    const generation = generationRef.current;
+    const page = mode === 'append' ? nextPageRef.current : 0;
+    const isCurrent = () => generationRef.current === generation;
+
+    try {
+      const data = await driverService.getTripHistoryFiltered({
+        driverId: driverProfileId,
+        page,
+        pageSize: PAGE_SIZE,
+        status: tripHistoryQueryStatuses(filters.status),
+        serviceType: filters.serviceType as any,
+        paymentMethod: filters.paymentMethod as any,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+      });
+      if (!isCurrent()) return;
+      setTrips((prev) => {
+        if (mode !== 'append') return data;
+        // One card per trip: a page can repeat a trip when a newer one was
+        // added between pages.
+        const seen = new Set(prev.map((trip) => trip.id));
+        return [...prev, ...data.filter((trip) => !seen.has(trip.id))];
+      });
+      nextPageRef.current = page + 1;
+      setHasMore(data.length === PAGE_SIZE);
+      setError(null);
+    } catch (err) {
+      console.error('Error fetching trips:', err);
+      if (isCurrent()) setError(getErrorMessage(err));
+    } finally {
+      if (isCurrent()) {
+        if (mode === 'append') {
+          appendingRef.current = false;
+          setLoadingMore(false);
+        } else {
+          firstPagePendingRef.current = false;
+          setLoading(false);
+          setRefreshing(false);
         }
-      } catch (err) {
-        console.error('Error fetching trips:', err);
-        if (!cancelled) setError(getErrorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     }
+  }, [driverProfileId, filters]);
 
-    fetchTrips();
-    return () => { cancelled = true; };
-  }, [driverProfileId, page, filters]);
+  // A new driver or new filters: read the first page again.
+  useEffect(() => {
+    if (!driverProfileId) {
+      generationRef.current += 1;
+      appendingRef.current = false;
+      firstPagePendingRef.current = false;
+      setTrips([]);
+      setHasMore(false);
+      setLoading(false);
+      setLoadingMore(false);
+      setRefreshing(false);
+      return;
+    }
+    readTrips('replace');
+  }, [driverProfileId, readTrips]);
+
+  // Nothing that answers after the screen is gone writes to it.
+  useEffect(() => () => { generationRef.current += 1; }, []);
 
   // Stale-on-mount: this is a tab (stays mounted). Reload page 0 with the current
   // filters on focus / app foreground — a just-completed trip should appear
-  // without a full restart.
+  // without a full restart. The first focus comes with the mount, which the
+  // effect above already reads.
+  const focusedOnceRef = useRef(false);
   const refetchTrips = useCallback(() => {
-    if (!driverProfileId) return;
-    setPage(0);
-    // Clear the previous failure, otherwise a successful refetch still leaves
-    // the error banner up and the flow is one-way.
-    setError(null);
-    setLoading(true);
-    driverService.getTripHistoryFiltered({
-      driverId: driverProfileId,
-      page: 0,
-      pageSize: PAGE_SIZE,
-      status: tripHistoryQueryStatuses(filters.status),
-      serviceType: filters.serviceType as any,
-      paymentMethod: filters.paymentMethod as any,
-      dateFrom: filters.dateFrom,
-      dateTo: filters.dateTo,
-    })
-      .then((data) => setTrips(data))
-      .catch((err) => setError(getErrorMessage(err)))
-      .finally(() => setLoading(false));
-  }, [driverProfileId, filters]);
+    if (!focusedOnceRef.current) {
+      focusedOnceRef.current = true;
+      return;
+    }
+    readTrips('replace');
+  }, [readTrips]);
   useRefreshOnFocus(refetchTrips);
+
+  // Retry reads the first page right away (the focus guard does not apply).
+  const retryTrips = useCallback(() => { readTrips('replace'); }, [readTrips]);
 
   const handleFilterChange = useCallback((newFilters: HistoryFilterState) => {
     setFilters(newFilters);
-    setPage(0);
   }, []);
 
   const handleExportCSV = useCallback(async () => {
@@ -209,10 +271,16 @@ function NativeTripsScreen() {
     try {
       const csv = generateHistoryCSV(trips, 'es');
       const cacheDir = FileSystem.cacheDirectory;
-      if (!cacheDir) { Alert.alert('Error', 'No se puede acceder al almacenamiento'); return; }
+      if (!cacheDir) {
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('common.storage_unavailable', { defaultValue: 'No se puede acceder al almacenamiento' }),
+        );
+        return;
+      }
       const fileUri = cacheDir + 'historial_viajes.csv';
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('trips_history.export_dialog_title', { defaultValue: 'Exportar historial' }) });
     } catch (err) {
       console.error('Error exporting CSV:', err);
       Alert.alert(
@@ -223,34 +291,10 @@ function NativeTripsScreen() {
   }, [trips, t]);
 
   const loadMore = useCallback(() => {
-    if (trips.length >= (page + 1) * PAGE_SIZE) {
-      setPage((p) => p + 1);
-    }
-  }, [trips.length, page]);
+    if (hasMore) readTrips('append');
+  }, [hasMore, readTrips]);
 
-  const onRefresh = useCallback(async () => {
-    if (!driverProfileId) return;
-    setRefreshing(true);
-    try {
-      const data = await driverService.getTripHistoryFiltered({
-        driverId: driverProfileId,
-        page: 0,
-        pageSize: PAGE_SIZE,
-        status: tripHistoryQueryStatuses(filters.status),
-        serviceType: filters.serviceType as any,
-        paymentMethod: filters.paymentMethod as any,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-      });
-      setTrips(data);
-      setPage(0);
-    } catch (err) {
-      console.error('Error refreshing trips:', err);
-      setError(getErrorMessage(err));
-    } finally {
-      setRefreshing(false);
-    }
-  }, [driverProfileId, filters]);
+  const onRefresh = useCallback(() => { readTrips('refresh'); }, [readTrips]);
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
   const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null } }) => {
@@ -260,12 +304,14 @@ function NativeTripsScreen() {
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
-    const rate = item.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE;
-    const primaryUsd = ((isCompleted ? netEarningsCup : chargedCup)) / rate;
+    const rate = item.exchange_rate_usd_cup;
+    const primaryUsd = isUsableUsdCupRate(rate) ? (isCompleted ? netEarningsCup : chargedCup) / rate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const statusLabel = tripStatusLabel(rowStatus);
+    const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
+    const timeLabel = formatTime(item.created_at).replace(/^0(?=\d:)/, '');
 
     return (
       <Pressable
@@ -275,13 +321,15 @@ function NativeTripsScreen() {
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
             : formatCUP(chargedCup)
-        }`}
+        }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
             marginHorizontal: 16,
-            marginBottom: 12,
+            marginBottom: 16,
             backgroundColor: palette.bg.elev1,
             borderRadius: 16,
+            borderWidth: 1,
+            borderColor: CARD_EDGE,
             ...CARD_SHADOW,
           },
           pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
@@ -298,7 +346,7 @@ function NativeTripsScreen() {
           }}
         >
           <Text style={{ color: palette.ink.secondary, fontSize: 12, fontWeight: '600', flex: 1 }}>
-            {getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))}
+            {dayLabel} · {timeLabel}
           </Text>
           <View
             style={{
@@ -344,13 +392,13 @@ function NativeTripsScreen() {
           </View>
         </View>
 
-        {/* Earnings row */}
+        {/* Earnings row — its top line is inset, so it stays inside the card */}
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'flex-end',
             justifyContent: 'space-between',
-            paddingHorizontal: 14,
+            marginHorizontal: 14,
             paddingTop: 12,
             paddingBottom: 14,
             borderTopWidth: StyleSheet.hairlineWidth,
@@ -411,9 +459,9 @@ function NativeTripsScreen() {
                 >
                   {formatCUP(chargedCup)}
                 </Text>
-                <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
-                  ≈ {formatUSD(primaryUsd)}
-                </Text>
+                {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
+                  ≈ {formatUSDWithCode(primaryUsd)}
+                </Text>}
               </>
             )}
           </View>
@@ -447,7 +495,7 @@ function NativeTripsScreen() {
         </View>
       </Pressable>
     );
-  }, [t, commissionRate, palette, CARD_SHADOW, isDark, tripStatusLabel]);
+  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel]);
 
   // ── Stagger entrance — header (0) + filters (1) + list area (2) ────
   const fadeAnim = useRef([
@@ -455,23 +503,21 @@ function NativeTripsScreen() {
     new Animated.Value(0),
     new Animated.Value(0),
   ]).current;
+  // Re-trigger on every first-page read (filter change, refresh).
   useEffect(() => {
-    if (!loading || page === 0) {
-      // re-trigger on filter change
-      fadeAnim.forEach((a) => a.setValue(0));
-      Animated.stagger(
-        80,
-        fadeAnim.map((a) =>
-          Animated.timing(a, {
-            toValue: 1,
-            duration: 360,
-            useNativeDriver: true,
-            easing: Easing.out(Easing.cubic),
-          }),
-        ),
-      ).start();
-    }
-  }, [loading, page, fadeAnim]);
+    fadeAnim.forEach((a) => a.setValue(0));
+    Animated.stagger(
+      80,
+      fadeAnim.map((a) =>
+        Animated.timing(a, {
+          toValue: 1,
+          duration: 360,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        }),
+      ),
+    ).start();
+  }, [loading, fadeAnim]);
 
   const sectionStyle = (idx: number) => ({
     opacity: fadeAnim[idx]!,
@@ -486,7 +532,7 @@ function NativeTripsScreen() {
   });
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingTop: 16 }}>
         {/* Header — title + CSV export */}
         <Animated.View
@@ -551,20 +597,20 @@ function NativeTripsScreen() {
               <ErrorState
                 title={t('trips_history.error_title', { defaultValue: 'Error al cargar viajes' })}
                 description={error}
-                // `setPage(0)` was the whole retry, but `page` is already 0 on
-                // an initial-load failure, so React bailed out and the effect
-                // never re-ran. Nothing refetched: the driver was left with
+                // Retry reads the first page itself. It used to be `setPage(0)`,
+                // but `page` was already 0 on an initial-load failure, so React
+                // bailed out and the effect never re-ran. Nothing refetched: the driver was left with
                 // `error=null, loading=false, trips=[]`, which renders the
                 // empty state — and since the default filter is
                 // `{status:['completed']}` that reads "Sin resultados · No hay
                 // viajes que coincidan con los filtros", blaming their filters
                 // for a network failure. Only leaving the tab and coming back
                 // (useRefreshOnFocus) actually recovered the list.
-                onRetry={refetchTrips}
+                onRetry={retryTrips}
                 retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
               />
             </View>
-          ) : loading && page === 0 ? (
+          ) : loading ? (
             <View style={{ paddingHorizontal: 16 }}>
               {Array.from({ length: 5 }).map((_, i) => (
                 <View
@@ -606,10 +652,7 @@ function NativeTripsScreen() {
                       })}
                       action={{
                         label: t('trips_history.clear_filters', { defaultValue: 'Limpiar filtros' }),
-                        onPress: () => {
-                          setFilters({});
-                          setPage(0);
-                        },
+                        onPress: () => setFilters({}),
                       }}
                     />
                   </View>
@@ -630,14 +673,15 @@ function NativeTripsScreen() {
                 )
               }
               ListFooterComponent={
-                trips.length >= (page + 1) * PAGE_SIZE ? (
+                hasMore && trips.length > 0 ? (
                   <View style={{ paddingHorizontal: 16, marginTop: 8, marginBottom: 24 }}>
                     <Button
                       title={t('trips_history.load_more')}
                       variant="outline"
                       size="sm"
                       onPress={loadMore}
-                      loading={loading && page > 0}
+                      loading={loadingMore}
+                      disabled={refreshing}
                     />
                   </View>
                 ) : null

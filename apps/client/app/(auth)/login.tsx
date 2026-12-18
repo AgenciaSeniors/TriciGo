@@ -7,22 +7,24 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
+import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
 import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
+import { otpWaitText } from '@/lib/otpWaitText';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
   createOtpSendGate,
-  isValidCubanPhone,
-  normalizeCubanPhone,
+  isValidContactPhone,
+  normalizeContactPhone,
   otpResendWaitParam,
   triggerHaptic,
+  withoutCubanCode,
   type OtpCountdown,
-  type OtpWait,
 } from '@tricigo/utils';
 import {
   DEMO_MODE,
@@ -121,27 +123,25 @@ export default function LoginScreen() {
       params: { phone: blocked.phone, wait: otpResendWaitParam(blocked.countdown, now) },
     });
   };
-  const waitMessage = (wait: OtpWait) => {
-    return t(
-      wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes',
-      { count: wait.count },
-    );
+  const changePhone = (v: string) => {
+    setPhone(DEMO_MODE ? v : withoutCubanCode(v));
+    numberChanged();
   };
 
   const handleSendCode = async () => {
     setError('');
 
     // Demo mode: permissive validation + use picked dial code.
-    // Prod: strict Cuban format.
-    const isValid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
+    // Prod: a Cuban mobile, or a number from abroad with its country code (TG-130).
+    const isValid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!isValid) {
-      setError(t('auth.invalid_phone'));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
       return;
     }
 
     const normalized = DEMO_MODE
       ? normalizeDemoPhone(phone, dialCode)
-      : normalizeCubanPhone(phone);
+      : normalizeContactPhone(phone);
     const ticket = otpGate.send();
     setLoading(true);
     try {
@@ -154,7 +154,7 @@ export default function LoginScreen() {
         const block = otpGate.rateLimited(ticket, err.retryAfterSec, now);
         if (block) {
           setBlocked({ countdown: { untilMs: block.untilMs, seenMs: now }, phone: normalized });
-          setError(waitMessage(block.wait));
+          setError(otpWaitText(t, err));
         }
       } else {
         // While login-code SMS are paused (00705). Not "use Google or Apple": for an
@@ -168,13 +168,13 @@ export default function LoginScreen() {
   };
 
   return (
-    <Screen bg="white" padded={false}>
+    <Screen bg="white" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -233,38 +233,23 @@ export default function LoginScreen() {
             </Text>
 
             {/* Phone input with country prefix.
-                In demo mode the prefix is a picker (BR/CU); in prod
-                it stays fixed at +53 Cuba. */}
-            <View className="flex-row items-center gap-2 mb-1">
-              {DEMO_MODE ? (
-                <Pressable
-                  onPress={() => setDialPickerOpen(true)}
-                  className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-3 py-3.5 flex-row items-center gap-1"
-                  accessibilityRole="button"
-                >
-                  <Text variant="body" className="font-semibold">
-                    {DEMO_DIAL_CODES.find((d) => d.code === dialCode)?.emoji ?? '🏳️'} {dialCode}
-                  </Text>
-                  <Ionicons name="chevron-down" size={14} color="#6B7F8F" />
-                </Pressable>
-              ) : (
-                <View className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-3 py-3.5 flex-row items-center">
-                  <Text variant="body" className="font-semibold">🇨🇺 +53</Text>
-                </View>
-              )}
-              <View className="flex-1">
-                <Input
-                  placeholder={DEMO_MODE ? '999999999' : '5XXXXXXX o 6XXXXXXX'}
-                  keyboardType="phone-pad"
-                  value={phone}
-                  onChangeText={(v) => {
-                    setPhone(v);
-                    numberChanged();
-                  }}
-                  autoFocus
-                />
-              </View>
-            </View>
+                In demo mode the prefix is a picker (BR/CU); in prod it is
+                +53 until the number starts with its own country code. */}
+            <Input
+              placeholder={
+                DEMO_MODE
+                  ? '999999999'
+                  : t('rider:auth.phone_placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })
+              }
+              keyboardType="phone-pad"
+              phoneCountryCode={DEMO_MODE ? dialCode : '+53'}
+              onPhoneCountryPress={DEMO_MODE ? () => setDialPickerOpen(true) : undefined}
+              value={phone}
+              onChangeText={changePhone}
+              accessibilityLabel={t('auth.phone_input_label')}
+              autoFocus
+            />
+            {DEMO_MODE ? null : <PhoneCountrySwitch phone={phone} onSwitch={changePhone} />}
 
             {/* Dial-code picker (demo mode only) */}
             {DEMO_MODE && dialPickerOpen && (

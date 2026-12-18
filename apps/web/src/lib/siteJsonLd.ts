@@ -13,12 +13,13 @@
 // page (Article) and /empresas (Service).
 // ============================================================
 
+import { PLAY_STORE_CLIENT, APP_STORE_CLIENT } from './storeLinks';
+
+export { PLAY_STORE_CLIENT, APP_STORE_CLIENT };
+
 export const SITE = 'https://tricigo.com';
 export const ORGANIZATION_ID = `${SITE}/#organization`;
 export const WEBSITE_ID = `${SITE}/#website`;
-
-export const PLAY_STORE_CLIENT = 'https://play.google.com/store/apps/details?id=app.tricigo.client';
-export const APP_STORE_CLIENT = 'https://apps.apple.com/app/id6785157005';
 
 const ADDRESS = {
   '@type': 'PostalAddress',
@@ -39,7 +40,9 @@ export const organizationJsonLd = {
   url: SITE,
   logo: `${SITE}/logo-wordmark.png`,
   // Official brand profiles: strengthens entity recognition / knowledge panel.
-  sameAs: ['https://facebook.com/tricigoapp', 'https://www.instagram.com/tricigo_app', PLAY_STORE_CLIENT, APP_STORE_CLIENT],
+  // No Instagram or Facebook (TG-135): the account tricigo_app does not exist
+  // and the Facebook page is abandoned.
+  sameAs: [PLAY_STORE_CLIENT, APP_STORE_CLIENT],
   description: 'Plataforma de transporte urbano. Solicita triciclos, motos y autos de forma rápida y segura.',
   taxID: '54552055',
   address: ADDRESS,

@@ -22,9 +22,9 @@
 
 import { useSyncExternalStore } from 'react';
 import { changeWebLanguage, i18n, isWebLanguage, type WebLanguage } from '@tricigo/i18n/web';
+import { LANGUAGE_STORAGE_KEY, readSavedLanguage } from './webLanguageStorage';
 
-/** Where the web keeps the language the person picked. */
-export const LANGUAGE_STORAGE_KEY = 'tricigo_language';
+export { LANGUAGE_STORAGE_KEY } from './webLanguageStorage';
 
 let lastRequest = 0;
 // The language of the latest request while it has not ended. null = none pending.
@@ -33,14 +33,6 @@ const listeners = new Set<() => void>();
 
 function notify() {
   listeners.forEach((listener) => listener());
-}
-
-function readSaved(): string | null {
-  try {
-    return localStorage.getItem(LANGUAGE_STORAGE_KEY);
-  } catch {
-    return null; // storage blocked: nothing saved
-  }
 }
 
 function save(lng: string) {
@@ -109,7 +101,7 @@ export function chooseWebLanguage(lng: string, onDownloadFailed?: () => void): P
  * saved language for the next visit.
  */
 export async function restoreSavedWebLanguage(): Promise<void> {
-  const saved = readSaved();
+  const saved = readSavedLanguage();
   if (!saved || saved === 'es') return;
   if (!isWebLanguage(saved)) {
     save(i18n.language);

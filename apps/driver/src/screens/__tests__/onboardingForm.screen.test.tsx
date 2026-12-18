@@ -18,6 +18,7 @@ import { router } from 'expo-router';
 import {
   getButton,
   getField,
+  isDisabled,
   press,
   renderScreen,
   screenText,
@@ -31,7 +32,6 @@ import type { User, DriverProfile } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useDriverStore } from '@/stores/driver.store';
-import { SWITCH_OFF_THUMB } from '@/components/onboarding/OnboardingSwitch';
 import PersonalInfoScreen from '../../../app/onboarding/personal-info';
 import VehicleInfoScreen from '../../../app/onboarding/vehicle-info';
 import PendingScreen from '../../../app/onboarding/pending';
@@ -237,16 +237,16 @@ describe('personal info: texts and the criminal-record switch', () => {
     const thumb = () => input.parentElement!.children[1] as HTMLElement;
 
     expect(input.checked).toBe(false);
-    expect(thumb().style.backgroundColor).toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).toBe('rgb(82, 82, 82)');
 
     await press(input);
 
     expect(input.checked).toBe(true);
-    expect(thumb().style.backgroundColor).not.toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).not.toBe('rgb(82, 82, 82)');
   });
 });
 
-describe('vehicle info', () => {
+describe('vehicle info', { timeout: 30_000 }, () => {
   beforeEach(() => {
     useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
   });
@@ -262,22 +262,70 @@ describe('vehicle info', () => {
     expect(() => getField(tr('onboarding.vehicle_make_placeholder', { ns: 'driver' }))).not.toThrow();
   });
 
-  it('"Siguiente" with an error focuses the first field with it', async () => {
+  it('"Siguiente" focuses the first invalid field when all required fields are filled', async () => {
+    useOnboardingStore.getState().setVehicle({
+      make: 'Minerva',
+      model: 'M1',
+      year: '1899',
+      color: 'Rojo',
+      plate_number: '123456',
+    });
     await renderScreen(VehicleInfoScreen);
     await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-auto"]')!);
-    const make = getField(tr('onboarding.vehicle_make', { ns: 'driver' }));
+    const year = getField(tr('onboarding.vehicle_year', { ns: 'driver' }));
+    const next = getButton('Siguiente');
 
-    await press(getButton('Siguiente'));
+    expect(isDisabled(next)).toBe(false);
+    await press(next);
 
-    await waitFor(() => expect(document.activeElement).toBe(make));
+    expect(screenText()).toContain(tr('onboarding.error_year_invalid', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.error_plate_invalid', { ns: 'driver' }));
+    await waitFor(() => expect(document.activeElement).toBe(year));
     expect(scrolls.length).toBeGreaterThan(0);
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('a filler plate is the error: "Siguiente" focuses it, and "Mi vehículo no tiene chapa" lets a moto go on (00745)', async () => {
+    useOnboardingStore.getState().setVehicle({ make: 'Suzuki', model: 'GN 125', year: '2015', color: 'Rojo', capacity: '1' });
+    await renderScreen(VehicleInfoScreen);
+    await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-moto"]')!);
+    const plate = getField(tr('onboarding.plate_number', { ns: 'driver' }));
+    await typeInto(plate, 'P123456');
+
+    await press(getButton('Siguiente'));
+    await waitFor(() => expect(document.activeElement).toBe(plate));
+    expect(router.push).not.toHaveBeenCalled();
+
+    await press(document.querySelector<HTMLElement>('[role="checkbox"]')!); // "Mi vehículo no tiene chapa"
+    await press(getButton('Siguiente'));
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    expect(useOnboardingStore.getState().vehicle).toMatchObject({ type: 'moto', has_plate: false });
   });
 });
 
 const UNSENT = { id: 'dp-1', user_id: USER_ID, status: 'pending_verification' } as unknown as DriverProfile;
 
-describe('sending the application', () => {
+describe('reviewing the draft', { timeout: 30_000 }, () => {
+  it('shows missing sections and names the outstanding required documents', async () => {
+    useAuthStore.getState().setUser(GOOGLE_DRIVER);
+    const draft = useOnboardingStore.getState();
+    draft.setDriverProfileId('dp-1');
+    draft.setDocumentUploaded('national_id');
+    await renderScreen(ReviewScreen);
+
+    expect(screenText()).toContain(tr('onboarding.complete_personal_first', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.full_name', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.complete_vehicle_first', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.plate_number', { ns: 'driver' }));
+    expect(screenText()).toContain('1 de 5 subidos');
+    expect(screenText()).toContain(tr('onboarding.drivers_license', { ns: 'driver' }));
+    expect(screenText()).not.toContain(tr('onboarding.operating_license', { ns: 'driver' }));
+    expect(screenText()).not.toContain('()');
+    expect(isDisabled(getButton(tr('onboarding.submit', { ns: 'driver' })))).toBe(true);
+  });
+});
+
+describe('sending the application', { timeout: 30_000 }, () => {
   /** The whole form filled, and a server that takes it. Returns the reads of the driver profile. */
   async function readyToSend() {
     const user = { ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User;
@@ -305,8 +353,10 @@ describe('sending the application', () => {
     return reads;
   }
 
-  async function send() {
+  async function send(vehicleText = 'Minerva M1 (2020)') {
     await renderScreen(ReviewScreen);
+    expect(screenText()).toContain(useOnboardingStore.getState().personalInfo.full_name);
+    expect(screenText()).toContain(vehicleText);
     const terms = tr('onboarding.accept_terms', { ns: 'driver' });
     await press(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${terms}"]`)!);
     await press(getButton(tr('onboarding.submit', { ns: 'driver' })));
@@ -322,6 +372,9 @@ describe('sending the application', () => {
 
     expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
     expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+    expect(screenText()).toContain('24 horas hábiles');
+    expect(screenText()).not.toContain('menos de 24 horas');
+    expect(() => getField('Ej.: TRICI123')).toThrow();
   });
 
   it('a user that cannot be read again is not a failed application', async () => {
@@ -332,6 +385,25 @@ describe('sending the application', () => {
 
     expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
     expect(useDriverStore.getState().profile?.status).toBe('under_review');
+  });
+  // TG-4: a bicycle has no make, model, plate or year, and the review does not ask for them.
+  it('sends a bicycle and registers it', async () => {
+    await readyToSend();
+    useOnboardingStore.getState().setVehicle({
+      type: 'bicicleta', service_type_slug: 'bicicleta_envio', make: '', model: '', year: '', color: 'Roja',
+      plate_number: '', capacity: '', accepts_cargo: true, max_cargo_weight_kg: '10', accepted_cargo_categories: ['documentos'],
+    });
+    backend.onPath('/rest/v1/vehicles', (req) =>
+      restRowsResponse(req, req.method === 'POST' ? [{ id: 'v-1', ...(req.body as object) }] : []),
+    );
+
+    await send(tr('onboarding.bicicleta', { ns: 'driver' }));
+
+    const posts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/vehicles'));
+    expect(posts).toHaveLength(1);
+    // "Sin chapa", no year and no seats: the rules of 00782.
+    expect(posts[0]!.body).toMatchObject({ type: 'bicicleta', has_plate: false, plate_number: 'Sin chapa', year: 0, capacity: 0 });
+    expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
   });
 });
 

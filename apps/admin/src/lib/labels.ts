@@ -45,6 +45,7 @@ export const SERVICE_TYPE_LABEL: Record<ServiceTypeSlug, LabelEntry> = {
   auto_standard: { key: 'rides.type_auto', fallback: 'Auto' },
   auto_confort: { key: 'rides.type_auto_confort', fallback: 'Confort' },
   mensajeria: { key: 'rides.type_mensajeria', fallback: 'Mensajería' },
+  bicicleta_envio: { key: 'rides.type_bicicleta', fallback: 'Bicicleta' },
 };
 
 export const VEHICLE_TYPE_LABEL: Record<VehicleType, LabelEntry> = {
@@ -52,6 +53,7 @@ export const VEHICLE_TYPE_LABEL: Record<VehicleType, LabelEntry> = {
   moto: { key: 'drivers.type_moto', fallback: 'Moto' },
   auto: { key: 'drivers.type_auto', fallback: 'Auto' },
   confort: { key: 'drivers.type_confort', fallback: 'Confort' },
+  bicicleta: { key: 'drivers.type_bicicleta', fallback: 'Bicicleta' },
 };
 
 export const DOC_TYPE_LABEL: Record<string, LabelEntry> = {
@@ -201,6 +203,10 @@ export const CORPORATE_ROLE_LABEL = entries('labels.corporate_role_', {
 
 /** admin_actions.action: every value the migrations, the services and the Edge Functions write. */
 export const AUDIT_ACTION_LABEL = entries('audit.action_', {
+  vehicle_no_plate: 'Marcó vehículo sin chapa',
+  approve_vehicle: 'Aprobó vehículo',
+  confirm_vehicle_plate: 'Confirmó chapa del vehículo',
+  reject_vehicle: 'Rechazó vehículo',
   approve_driver: 'Aprobó conductor',
   reject_driver: 'Rechazó conductor',
   suspend_driver: 'Suspendió conductor',
@@ -289,6 +295,7 @@ export const AUDIT_ACTION_LABEL = entries('audit.action_', {
 
 /** admin_actions.target_type. */
 export const AUDIT_TARGET_LABEL = entries('audit.target_', {
+  vehicle: 'Vehículo',
   driver_profile: 'Conductor',
   driver_document: 'Documento',
   user: 'Usuario',

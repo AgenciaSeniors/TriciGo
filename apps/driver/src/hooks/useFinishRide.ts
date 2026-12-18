@@ -1,286 +1,228 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { driverService, notificationService, rideService } from '@tricigo/api';
-import { isFinishAwaitingRider, playSound, triggerHaptic } from '@tricigo/utils';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import { driverService } from '@tricigo/api';
+import { isFinishAwaitingRider } from '@tricigo/utils';
 import i18next from 'i18next';
-import Toast from 'react-native-toast-message';
+import type { Ride } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { ownsTrip, tripOwner } from '@/stores/tripOwner';
 import { useDriverStore } from '@/stores/driver.store';
 import { withServerCompletion } from '@/utils/completedTrip';
-import { unbindBgLocationFromRide } from './useDriverRide';
-import { FINISH_TIMEOUT_MS, finishRideFailure, withFinishTimeout, type FinishRidePhase } from './finishRidePhase';
-import { REREAD_TIMEOUT_MS, describeError, withActionTimeout } from '@/utils/rideActionOutcome';
+import { reconcilePendingRideCloses, settleConfirmedClose } from './useDriverRide';
+import { finishRideFailure, type FinishRidePhase } from './finishRidePhase';
+import { withActionTimeout, REREAD_TIMEOUT_MS } from '@/utils/rideActionOutcome';
+import { getDriverOnlineStatus, subscribeConnectivity } from '@/lib/connectivity';
+import {
+  clearPendingRideClose, closeCallOutstanding, closeRevision, getPendingRideCloses, loadPendingRideCloses,
+  readPendingRideClose, runRideClose, sameClose, savePendingRideClose, subscribeRideClose,
+  type PendingRideClose,
+} from '@/services/pendingRideClose';
 
 export type { FinishRidePhase } from './finishRidePhase';
 
-const POLL_MS = 5000;
-// With the sheet closed the driver is not looking: ask less often. Each call locks the ride
-// and writes a log row (seen on the emulator: 309 calls in 45 min at 5 s).
-const POLL_HIDDEN_MS = 30_000;
+/**
+ * The first GPS finish ('checking', never a continuation) asked the passenger: the server row holds an
+ * unanswered or answered request in the same step it left. Only that call can have created it.
+ */
+function isLostRiderRequest(marker: PendingRideClose, row: Ride): boolean {
+  return marker.phase === 'checking' && marker.path === 'gps' && row.status === marker.fromStatus
+    && Number.isFinite(Date.parse(row.finish_requested_at ?? ''));
+}
 const CASH_AFTER_MS = 60_000;
 
 export function useFinishRide() {
   const trip = useDriverRideStore((s) => s.activeTrip);
+  const driverId = useDriverStore((s) => s.profile?.id);
+  const claim = useDriverRideStore((s) => trip && driverId ? s.closeClaims[`${driverId}|${trip.id}`] : undefined);
+  const queued = useDriverRideStore((s) => s.queuedFinish);
+  const advancing = useDriverRideStore((s) => s.isAdvancing);
+  useSyncExternalStore(subscribeRideClose, closeRevision, closeRevision);
+  const marker = driverId ? getPendingRideCloses(driverId).find((m) => m.rideId === trip?.id) : undefined;
   const [phase, setPhase] = useState<FinishRidePhase>('idle');
   const [visible, setVisible] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [cashAvailable, setCashAvailable] = useState(false);
-  const cashAtRef = useRef<number | null>(null);
-  const serverCashAtRef = useRef(0);
-  const inFlightRef = useRef(false);
-  // Only the driver's own request: a background poll in flight must not swallow a tap on the
-  // banner (seen on the emulator, where a poll took 16 s and the first tap did nothing).
-  const tapInFlightRef = useRef(false);
-  // A tap that arrives while a background poll is in flight, or while a step travels (the automatic
-  // resend of a dropped one holds the button up to 10 s), runs right after it.
-  // Tied to the ride it was tapped on: it never runs against another ride.
-  const queuedRef = useRef<{ rideId: string; cashFallback: boolean } | null>(null);
-  const runQueuedRef = useRef<() => void>(() => {});
-  const mountedRef = useRef(true);
-  const closedRideRef = useRef<string | null>(null);
+  const inFlight = useRef(false);
+  const answeredRequests = useRef(new Set<string>());
+  const cashNotBefore = useRef(0);
+  const mounted = useRef(true);
+  const busy = !!claim || queued?.rideId === trip?.id && !!queued;
+
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { setPhase('idle'); setVisible(false); setCashAvailable(false); }, [trip?.id, driverId]);
+  useEffect(() => { if (driverId) void loadPendingRideCloses(driverId); }, [driverId]);
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  useEffect(() => {
-    setPhase('idle');
-    setVisible(false);
-    setCashAvailable(false);
-    cashAtRef.current = null;
-    serverCashAtRef.current = 0;
-    closedRideRef.current = null;
-  }, [trip?.id]);
-
-  // Restore an unanswered request after a remount, but do not reopen a sheet the driver dismissed.
-  useEffect(() => {
-    if (!trip || closedRideRef.current === trip.id) return;
-    if (['completed', 'canceled', 'disputed'].includes(trip.status)) {
-      setPhase('idle');
-      setVisible(false);
-    } else if (isFinishAwaitingRider(trip)) {
-      const asked = Date.parse(trip.finish_requested_at ?? '');
-      cashAtRef.current ??= (Number.isFinite(asked) ? asked : Date.now()) + CASH_AFTER_MS;
-      setPhase((current) => current === 'idle' ? 'awaiting_rider' : current);
+    if (!trip || trip.status === 'completed' || trip.status === 'canceled' || trip.status === 'disputed') {
+      setPhase('idle'); setVisible(false); return;
     }
-  }, [trip]);
-
-  // fromPoll: the background check while waiting for the passenger. A dropped connection there
-  // is expected (Cuba) and retried by the next tick, so it must not toast on every tick.
-  const finishWith = useCallback(async (cashFallback: boolean, fromPoll = false) => {
-    const local = useDriverRideStore.getState().activeTrip;
-    const state = useDriverRideStore.getState();
-    const driverId = useDriverStore.getState().profile?.id;
-    if (!local || !driverId || state.isDriverCanceling
-        || ['completed', 'canceled', 'disputed'].includes(local.status)) {
-      // A queued tap that finds the ride already closed must not leave the buttons busy.
-      if (!fromPoll && !inFlightRef.current) {
-        tapInFlightRef.current = false;
-        if (mountedRef.current) setBusy(false);
-      }
+    if (marker && marker.phase !== 'awaiting_rider') {
+      if (!claim && !inFlight.current) setPhase('pending');
       return;
     }
-    if (inFlightRef.current || state.isAdvancing) {
-      if (!fromPoll) {
-        queuedRef.current = { rideId: local.id, cashFallback };
-        tapInFlightRef.current = true;
-        setBusy(true);
-      }
+    if (marker?.phase === 'awaiting_rider' || isFinishAwaitingRider(trip)) setPhase('awaiting_rider');
+  }, [trip, marker, claim]);
+
+  const finishWith = useCallback(async (cashFallback: boolean, continuation?: PendingRideClose) => {
+    const store = useDriverRideStore.getState();
+    const local = store.activeTrip;
+    const profileId = useDriverStore.getState().profile?.id;
+    // A second confirm is dropped even before React can repaint either mounted copy.
+    if (!local || !profileId || inFlight.current || store.closeClaims[`${profileId}|${local.id}`]
+        || store.isDriverCanceling || !getDriverOnlineStatus() || ['completed', 'canceled', 'disputed'].includes(local.status)) return;
+    const pending = getPendingRideCloses(profileId).find((m) => m.rideId === local.id);
+    if (pending && (!continuation || pending.attemptId !== continuation.attemptId || pending.phase !== 'awaiting_rider')) return;
+    if (store.isAdvancing) {
+      // Only one intentional tap waits for a nonpayment step. An outage never creates a queued finish.
+      if (!pending && !store.queuedFinish) useDriverRideStore.setState({ queuedFinish: { driverId: profileId, rideId: local.id, cashFallback, epoch: store.tripEpoch } });
       return;
     }
-    inFlightRef.current = true;
-    // Only the driver's own taps show as busy: a background poll must not disable the buttons.
-    if (!fromPoll) {
-      tapInFlightRef.current = true;
-      setBusy(true);
-    }
-    // Who the finish is for, and what the screen had applied when it left: its answer, or the
-    // read-back, goes on screen only if it is newer (TG-96).
-    const owner = tripOwner(driverId, local.id, { kind: 'finish', n: state.beginAttempt('finish') });
-    const isCurrent = () => mountedRef.current && ownsTrip(owner);
-    // The ride is completed on the server: from the RPC's answer, or from the read-back below.
-    const showCompleted = (completed: typeof local) => {
-      useDriverRideStore.getState().applyServerTrip(completed, owner, { partial: true });
-      const shown = useDriverRideStore.getState().activeTrip;
-      // Something newer than this answer is on screen (it never moves the screen back).
-      if (shown?.id !== local.id || shown.status !== 'completed') return;
-      // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
-      unbindBgLocationFromRide(driverId);
-      notificationService.sendRideReceipt(local.id, local.customer_id)
-        .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
-      triggerHaptic('success');
-      playSound('trip_completed');
-      setPhase('idle');
-      setVisible(false);
-      closedRideRef.current = local.id;
-    };
-    /**
-     * TG-76: the call failed or had no answer in FINISH_TIMEOUT_MS, but the server may have done it
-     * (seen on 2026-12-06: "Sin conexión" with the trip already charged). Read the ride before
-     * saying so. True when the read-back explained the outcome. It never calls the server again:
-     * a second driver_finish_ride on a completed ride would answer ride_changed, never charge.
-     */
-    const settleFromServer = async (): Promise<boolean> => {
-      let row: Awaited<ReturnType<typeof driverService.getTripById>> = null;
-      try {
-        row = await withActionTimeout(driverService.getTripById(local.id), REREAD_TIMEOUT_MS);
-      } catch (rereadErr: unknown) {
-        console.warn('[FinishRide] read-back failed:', describeError(rereadErr));
-        return false;
-      }
-      if (!row || !isCurrent()) return false;
-      if (row.status === 'completed') {
-        showCompleted({
-          ...withServerCompletion(local, row),
-          finished_via: row.finished_via ?? local.finished_via,
-          version: row.version,
-        });
-        return true;
-      }
-      if (row.status === 'canceled' || row.status === 'disputed') {
-        Toast.show({
-          type: 'info',
-          text1: i18next.t('driver:trip.finish_ride_closed', { defaultValue: 'Este viaje ya se cerró' }),
-        });
-        closedRideRef.current = local.id;
-        setVisible(false);
-        setPhase('idle');
-        return true;
-      }
-      if (isFinishAwaitingRider(row)) {
-        const asked = Date.parse(row.finish_requested_at ?? '');
-        cashAtRef.current = Math.max(
-          (Number.isFinite(asked) ? asked : Date.now()) + CASH_AFTER_MS,
-          serverCashAtRef.current,
-        );
-        setCashAvailable(Date.now() >= cashAtRef.current);
-        setPhase('awaiting_rider');
-        return true;
-      }
-      return false;
-    };
+    inFlight.current = true;
+    const owner = tripOwner(profileId, local.id, { kind: 'finish', n: store.beginAttempt('finish') });
     try {
-      let expectedStatus = local.status;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const result = await withFinishTimeout(
-            driverService.finishRide(local.id, expectedStatus, { cashFallback }),
-            FINISH_TIMEOUT_MS,
-          );
-          if (!isCurrent()) return;
-          if (result.status === 'awaiting_rider') {
-            const asked = Date.parse(result.requested_at);
-            cashAtRef.current = Math.max(
-              (Number.isFinite(asked) ? asked : Date.now()) + CASH_AFTER_MS,
-              serverCashAtRef.current,
-            );
-            setCashAvailable(Date.now() >= cashAtRef.current);
-            setPhase('awaiting_rider');
-            return;
+      const outcome = await runRideClose(owner, 'gps', async (deadline, canDispatch) => {
+        if (continuation) {
+          const fresh = await withActionTimeout(driverService.getTripById(local.id), Math.min(REREAD_TIMEOUT_MS, Math.max(1, deadline - performance.now())));
+          const asked = Date.parse(continuation.requestedAt ?? '');
+          if (!fresh || fresh.id !== local.id || fresh.driver_id !== profileId || fresh.status !== local.status
+              || Date.parse(fresh.finish_requested_at ?? '') !== asked
+              || Date.parse(fresh.finish_rejected_at ?? '') >= asked
+              || (!cashFallback && !(Date.parse(fresh.finish_confirmed_at ?? '') >= asked))
+              || (typeof fresh.version === 'number' && typeof local.version === 'number' && fresh.version < local.version)) {
+            throw new Error('The finish request needs another check');
           }
-
-          // Payment fields come from the RPC even if the summary refresh fails or is stale.
-          const completedAt = new Date().toISOString();
-          showCompleted({
-            ...withServerCompletion(local, { ...result, completed_at: completedAt }),
-            finished_via: result.finished_via,
-            // driver_finish_ride_versioned reads it after the charge (00731; without it, as before).
-            version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
-          });
-          // The trip screen unmounts as soon as the trip shows completed, so this refresh
-          // checks the store's trip, not mountedRef: it brings the distance and duration
-          // the server recorded (seen on the emulator: "0.0 km" without it).
-          void rideService.getRideWithDriver(local.id).then((row) => {
-            if (!row?.completed_at || !ownsTrip(owner)) return;
-            const current = useDriverRideStore.getState().activeTrip;
-            if (current?.status !== 'completed') return;
-            useDriverRideStore.getState().updateActiveTrip(withServerCompletion(current, {
-              ...row, ...result, completed_at: row.completed_at,
-            }));
-          }).catch(() => { /* The completed RPC already supplied the charge. */ });
-          return;
-        } catch (error: unknown) {
-          if (!isCurrent()) return;
-          const failure = finishRideFailure(error, attempt > 0);
-          if (failure.action === 'retry') {
-            expectedStatus = failure.status;
-            continue;
-          }
-          if (failure.action === 'notice' && fromPoll) {
-            return;
-          }
-          if (failure.action === 'notice' && failure.key === 'trip.finish_offline') {
-            if (await settleFromServer()) return;
-            // The driver left this trip during the read-back: nothing to say about it.
-            if (!isCurrent()) return;
-          }
-          if (failure.action === 'notice' || failure.action === 'close') {
-            const defaults = {
-              'trip.finish_offline': 'Sin conexión, prueba de nuevo',
-              'trip.finish_retry': 'No se pudo terminar ahora, prueba de nuevo',
-              'trip.finish_ride_closed': 'Este viaje ya se cerró',
-            };
-            Toast.show({ type: 'info', text1: i18next.t(`driver:${failure.key}`, { defaultValue: defaults[failure.key] }) });
-            if (failure.action === 'close') {
-              closedRideRef.current = local.id;
-              setVisible(false);
-              setPhase('idle');
-            }
-          } else if (failure.action === 'wait') {
-            serverCashAtRef.current = Date.now() + failure.retryAfterS * 1000;
-            cashAtRef.current = serverCashAtRef.current;
-            setCashAvailable(failure.retryAfterS === 0);
-            setPhase('awaiting_rider');
-          } else {
-            setPhase(failure.phase);
+        }
+        if (!canDispatch() || !getDriverOnlineStatus()
+            || useDriverRideStore.getState().activeTrip?.status !== local.status) throw new Error('Close changed before dispatch');
+        const result = await driverService.finishRide(local.id, local.status, { cashFallback });
+        if (result?.status === 'awaiting_rider' && Number.isFinite(Date.parse(result.requested_at))) return result;
+        if (result?.status === 'completed' && Number.isFinite(result.final_fare_cup) && result.final_fare_cup >= 0) return result;
+        throw new Error('Unconfirmed payment result');
+      }, continuation ? { continuation, requestedAt: continuation.requestedAt } : undefined);
+      if (!ownsTrip(owner)) return;
+      if (outcome.kind === 'blocked') return;
+      if (outcome.kind === 'not_saved') {
+        useDriverRideStore.setState({ tripNotice: { rideId: local.id, message: i18next.t('driver:trip.close_not_sent') } });
+        if (mounted.current) setPhase('not_saved');
+        return;
+      }
+      if (outcome.kind === 'pending') {
+        if (mounted.current) setPhase('pending');
+        await reconcilePendingRideCloses(profileId);
+        return;
+      }
+      if (outcome.kind === 'refused') {
+        const failure = finishRideFailure(outcome.error);
+        if (failure.action === 'wait') {
+          const row = await readPendingRideClose(outcome.marker);
+          if (!ownsTrip(owner) || !sameClose(outcome.marker)) return;
+          const requestedAt = continuation?.requestedAt ?? row?.finish_requested_at;
+          if (requestedAt) {
+            await savePendingRideClose({ ...outcome.marker, phase: 'awaiting_rider', requestedAt }, outcome.marker.attemptId);
+            cashNotBefore.current = Date.now() + failure.retryAfterS * 1000;
+            if (mounted.current) { setCashAvailable(failure.retryAfterS === 0); setPhase('awaiting_rider'); }
           }
           return;
         }
+        if (continuation?.requestedAt) answeredRequests.current.add(`${local.id}|${continuation.requestedAt}`);
+        await clearPendingRideClose(outcome.marker);
+        if (mounted.current && ownsTrip(owner)) setPhase(failure.action === 'phase' ? failure.phase : 'error');
+        return;
       }
-    } finally {
-      inFlightRef.current = false;
-      if (!fromPoll) tapInFlightRef.current = false;
-      if (mountedRef.current && !fromPoll) setBusy(false);
-      runQueuedRef.current();
-    }
+      const result = outcome.value;
+      if (result.status === 'awaiting_rider') {
+        useDriverRideStore.getState().applyServerTrip({
+          ...local, finish_requested_at: result.requested_at,
+          version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
+        }, owner, { partial: true });
+        await savePendingRideClose({ ...outcome.marker, phase: 'awaiting_rider', requestedAt: result.requested_at }, outcome.marker.attemptId);
+        if (mounted.current && ownsTrip(owner)) setPhase('awaiting_rider');
+        return;
+      }
+      await settleConfirmedClose({
+        ...withServerCompletion(local, { ...result, completed_at: new Date().toISOString() }),
+        finished_via: result.finished_via,
+        version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
+      }, owner, outcome.marker, true);
+      if (mounted.current) { setPhase('idle'); setVisible(false); }
+      // A full read enriches the same summary with server distance, wait and duration.
+      void withActionTimeout(driverService.getTripById(local.id), REREAD_TIMEOUT_MS).then((row) => {
+        if (row?.completed_at && ownsTrip(owner)) return settleConfirmedClose(row, owner);
+      }).catch(() => {});
+    } finally { inFlight.current = false; }
   }, []);
-  runQueuedRef.current = () => {
-    const queued = queuedRef.current;
-    if (!queued) return;
-    queuedRef.current = null;
-    if (mountedRef.current && useDriverRideStore.getState().activeTrip?.id === queued.rideId) {
-      void finishWith(queued.cashFallback, false);
-    } else {
-      tapInFlightRef.current = false;
-      if (mountedRef.current) setBusy(false);
-    }
-  };
-
-  // The step that held the button is done: the tap that waited for it goes now.
-  const isAdvancing = useDriverRideStore((s) => s.isAdvancing);
-  useEffect(() => {
-    if (!isAdvancing && !inFlightRef.current) runQueuedRef.current();
-  }, [isAdvancing]);
 
   useEffect(() => {
-    if (phase !== 'awaiting_rider') return;
-    const updateCash = () => setCashAvailable(cashAtRef.current !== null && Date.now() >= cashAtRef.current);
-    updateCash();
-    const clock = setInterval(updateCash, 1000);
-    const poll = setInterval(() => { void finishWith(false, true); }, visible ? POLL_MS : POLL_HIDDEN_MS);
-    return () => { clearInterval(clock); clearInterval(poll); };
-  }, [phase, finishWith, visible]);
+    if (advancing) return;
+    const store = useDriverRideStore.getState();
+    const intent = store.queuedFinish;
+    if (!intent) return;
+    useDriverRideStore.setState({ queuedFinish: null });
+    if (intent.epoch === store.tripEpoch && intent.driverId === driverId && intent.rideId === store.activeTrip?.id
+        && getDriverOnlineStatus()) void finishWith(intent.cashFallback);
+  }, [advancing, driverId, finishWith]);
+
+  useEffect(() => {
+    if (!driverId || !trip || trip.status === 'completed') return;
+    let alive = true;
+    const tick = async () => {
+      if (!getDriverOnlineStatus()) return;
+      let current = getPendingRideCloses(driverId).find((m) => m.rideId === trip.id);
+      // Restore a pre-upgrade unanswered request as a check, never a payment payload.
+      if (!current && isFinishAwaitingRider(trip) && !answeredRequests.current.has(`${trip.id}|${trip.finish_requested_at}`)) {
+        await savePendingRideClose({ driverId, rideId: trip.id, attemptId: `awaiting:${trip.finish_requested_at}`,
+          path: 'gps', fromStatus: trip.status, phase: 'awaiting_rider', requestedAt: trip.finish_requested_at! }, null);
+        return;
+      }
+      if (!current) return;
+      const owner = tripOwner(driverId, trip.id);
+      const row = await readPendingRideClose(current);
+      if (!alive || !row || !ownsTrip(owner) || !sameClose(current)) return;
+      if (row.driver_id !== driverId || ['completed', 'canceled', 'disputed'].includes(row.status)) {
+        await reconcilePendingRideCloses(driverId); return;
+      }
+      if (isLostRiderRequest(current, row) && !closeCallOutstanding(current)) {
+        // The first GPS finish committed a passenger request and its reply was lost. Record that request
+        // before any continuation. A consumed continuation ('continuing') is never recovered this way.
+        const recovered: PendingRideClose = { ...current, phase: 'awaiting_rider', requestedAt: row.finish_requested_at! };
+        if (!await savePendingRideClose(recovered, current.attemptId) || !alive || !ownsTrip(owner) || !sameClose(recovered)) return;
+        current = recovered;
+      }
+      if (current.phase !== 'awaiting_rider' || !current.requestedAt
+          || Date.parse(row.finish_requested_at ?? '') !== Date.parse(current.requestedAt)) return;
+      const asked = Date.parse(current.requestedAt);
+      if (Date.parse(row.finish_rejected_at ?? '') >= asked) {
+        answeredRequests.current.add(`${row.id}|${current.requestedAt}`);
+        useDriverRideStore.getState().applyServerTrip(row, owner);
+        await clearPendingRideClose(current);
+        if (mounted.current && ownsTrip(owner)) setPhase('rider_rejected');
+        return;
+      }
+      if (alive) setCashAvailable(Date.now() >= Math.max(asked + CASH_AFTER_MS, cashNotBefore.current));
+      if (Date.parse(row.finish_confirmed_at ?? '') >= asked) {
+        // The consumed phase is persisted by runRideClose before the one continuation can leave.
+        await finishWith(false, current);
+      }
+    };
+    void tick();
+    const timer = setInterval(() => { void tick(); }, visible ? 5000 : 30_000);
+    const offNetwork = subscribeConnectivity(() => { if (getDriverOnlineStatus()) void tick(); });
+    const foreground = AppState.addEventListener('change', (state) => { if (state === 'active') void tick(); });
+    return () => { alive = false; clearInterval(timer); offNetwork(); foreground.remove(); };
+  }, [driverId, trip, visible, finishWith]);
+
+  useEffect(() => {
+    if (marker?.phase !== 'awaiting_rider' || !marker.requestedAt) return;
+    const update = () => setCashAvailable(Date.now() >= Math.max(Date.parse(marker.requestedAt!) + CASH_AFTER_MS, cashNotBefore.current));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [marker]);
 
   return {
     phase, visible, busy, cashAvailable,
-    open: () => {
-      if (tapInFlightRef.current) return;
-      setPhase((current) => current === 'awaiting_rider' ? current : 'confirm');
-      setVisible(true);
-    },
-    close: () => { if (!tapInFlightRef.current) setVisible(false); },
+    open: () => { if (busy) return; setPhase(marker ? marker.phase === 'awaiting_rider' ? 'awaiting_rider' : 'pending' : 'confirm'); setVisible(true); },
+    close: () => { if (!busy) setVisible(false); },
     confirm: () => { void finishWith(false); },
-    collectCash: () => { if (cashAvailable) void finishWith(true); },
+    collectCash: () => { if (cashAvailable && marker?.phase === 'awaiting_rider') void finishWith(true, marker); },
   };
 }

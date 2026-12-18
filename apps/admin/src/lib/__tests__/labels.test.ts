@@ -68,6 +68,21 @@ describe('label maps', () => {
     for (const event of events) expect(labels.SCORE_EVENT_LABEL).toHaveProperty(event);
   });
 
+  it('covers the full TG-147 action and target catalog in all three languages', () => {
+    const plan = readFileSync(repo('docs/superpowers/plans/2026-12-15-tg147-panel-audit.md'), 'utf8');
+    const rows = [...plan.matchAll(/^\| \x60(\w+)\x60 \| [^|]+\| [^|]+\| [^|]+\| \x60(\w+)\x60 \|/gm)];
+    expect(rows).toHaveLength(88);
+    for (const [index, map] of [[1, labels.AUDIT_ACTION_LABEL], [2, labels.AUDIT_TARGET_LABEL]] as const) {
+      const catalog = [...new Set(rows.map(row => row[index]!))];
+      for (const code of catalog) {
+        const entry = (map as Record<string, labels.LabelEntry>)[code];
+        expect(entry, code).toBeDefined();
+        for (const locale of [es, en, pt]) expect(lookup(locale, entry!.key)).toMatch(/\S/);
+      }
+    }
+    expect(labels.AUDIT_TARGET_LABEL.vehicle.fallback).toBe('Vehículo');
+  });
+
   it('names the audit actions the audit page showed as codes', () => {
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'update_platform_config')).toBe('Cambió ajuste de plataforma');
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'support_assign_ride')).toBe('Asignó viaje a un conductor');
@@ -135,11 +150,18 @@ describe('fraud details and weather', () => {
 });
 
 describe('platform settings', () => {
-  it('every setting of the page has its help text in es, en and pt', () => {
+  it('every known setting has a title and help text in es, en and pt', () => {
     const page = readFileSync(repo('apps/admin/src/app/settings/platform-config/page.tsx'), 'utf8');
-    const keys = [...page.matchAll(/helpKey: '([a-z0-9_.]+)'/g)].map((m) => m[1]!);
-    expect(keys.length).toBeGreaterThan(50);
-    const missing = keys.filter((key) => [es, en, pt].some((locale) => typeof lookup(locale, key) !== 'string'));
-    expect(missing).toEqual([]);
+    const helpKeys = [...page.matchAll(/helpKey: '(platform_config\.[a-z0-9_]+_help)'/g)].map((m) => m[1]!);
+    expect(helpKeys.length).toBeGreaterThan(50);
+    for (const [language, locale] of Object.entries({ es, en, pt })) {
+      for (const helpKey of helpKeys) {
+        const titleKey = helpKey.slice(0, -'_help'.length);
+        const fallback = titleKey.split('.')[1]!.replaceAll('_', ' ');
+        expect(lookup(locale, titleKey), `${language} ${titleKey}`).toEqual(expect.stringMatching(/^(?!.*[_—])\S.*$/));
+        expect(lookup(locale, titleKey), `${language} ${titleKey}`).not.toBe(fallback);
+        expect(lookup(locale, helpKey), `${language} ${helpKey}`).toEqual(expect.stringMatching(/\S/));
+      }
+    }
   });
 });

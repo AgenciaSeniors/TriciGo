@@ -13,7 +13,7 @@
 // data: { full_name, amount_cup, reason }
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, detailRow, greeting } from './_layout.ts';
 
 export interface PaymentFailedData {
   full_name: string;
@@ -26,7 +26,6 @@ export interface PaymentFailedData {
 export const paymentFailedSubject = 'No pudimos procesar tu pago — TriciGo';
 
 export function paymentFailedHtml(data: PaymentFailedData): string {
-  const name = data.full_name?.trim() || 'Hola';
   const reason = data.reason?.trim();
 
   const detailRows = [
@@ -40,7 +39,7 @@ export function paymentFailedHtml(data: PaymentFailedData): string {
 
   const body = `
     <p style="margin: 0 0 8px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola, <strong>${escapeHtml(name)}</strong>.
+      ${greeting(data.full_name)}
     </p>
     <p style="margin: 0 0 20px;">
       No pudimos procesar tu pago. No te preocupes: no se realizó ningún cargo.

@@ -23,9 +23,16 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r CHECK_NAME="$1"; r=$($P -c "$2" 2>&1); check_rc "$?" "$1"; r=$(printf '%s\n' "$r" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back; besides the rows, only errors are printed
 txn(){ printf "BEGIN; SET LOCAL client_min_messages = error; %s ROLLBACK;" "$1"; }
 # as UUID -> the rest of the transaction runs as that signed-in user (role authenticated + JWT subject)
@@ -34,10 +41,11 @@ as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticat
 ALL3="SELECT t.outcome('SELECT t.detect()'); SELECT t.outcome('SELECT t.peak()'); SELECT t.outcome('SELECT t.util()');"
 VAL3="SELECT t.outcome('SELECT t.accept()'); SELECT t.outcome('SELECT t.nav()'); SELECT t.outcome('SELECT t.overrides()');"
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc
@@ -53,7 +61,7 @@ UTIL="ok: 2|1|1|1"
 VALIDATION="ok: high|3|2|1|66.7,low|1|0|1|0.0;ok: 4|3|1|75.0;ok: e1|2|2|0,e2|1|0|1"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace IN ('public'::regnamespace, 'auth'::regnamespace) AND proname NOT LIKE 'pg\_%'" \
@@ -129,42 +137,42 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r')
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"; b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$b" = "$NEW" ] && ok "G0 with CRLF line endings the migration produces the same bodies" || ko "G0 with CRLF line endings the migration produces the same bodies" "$r / $b"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.detect_collusion_reviews()'::regprocedure),
       'RETURN v_count;', 'RETURN v_count; -- drift'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "detect_collusion_reviews() has a body this migration does not know" && ok "G1 a detector body that drifted from prod aborts the migration" || ko "G1 a detector body that drifted from prod aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.get_peak_hours(integer)'::regprocedure),
       'ORDER BY h.hour;', 'ORDER BY h.hour; -- drift'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "get_peak_hours(integer) has a body this migration does not know" && ok "G2 a peak-hours body that drifted from prod aborts the migration" || ko "G2 a peak-hours body that drifted from prod aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.get_override_frequency(integer,integer)'::regprocedure),
       'LIMIT p_limit', 'LIMIT p_limit + 1'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "get_override_frequency(integer,integer) has a body this migration does not know" && ok "G2b an override-frequency body that drifted from prod aborts the migration" || ko "G2b an override-frequency body that drifted from prod aborts the migration" "$r"
 
   sabotage g3 "c_md5_new CONSTANT text := '94558654ff2fdd4a0482099f2649b690';" "c_md5_new CONSTANT text := '00000000000000000000000000000000';"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "was patched to md5 94558654ff2fdd4a0482099f2649b690, expected 00000000000000000000000000000000" && ok "G3 a patch that does not produce the expected body aborts the migration" || ko "G3 a patch that does not produce the expected body aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -c "GRANT EXECUTE ON FUNCTION public.get_driver_utilization() TO anon" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "get_driver_utilization() is executable by anon" && ok "G4 a function anon can execute aborts the migration" || ko "G4 a function anon can execute aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -c "REVOKE EXECUTE ON FUNCTION public.get_peak_hours(integer) FROM authenticated" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "get_peak_hours(integer) is no longer executable by authenticated" && ok "G5 a function admins could no longer call aborts the migration" || ko "G5 a function admins could no longer call aborts the migration" "$r"
 
   # G6: a gate that lets everyone through (here, an is_admin() that always says yes) is caught
@@ -172,7 +180,7 @@ PYEOF
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "detect_collusion_reviews() answered without an admin or marketing user" && ok "G6 a gate that does not refuse aborts the migration" || ko "G6 a gate that does not refuse aborts the migration" "$r"
 
   rm -rf "$T"

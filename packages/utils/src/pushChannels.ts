@@ -4,10 +4,10 @@
  * send-push names one of these on every push (`androidChannelFor` in
  * supabase/functions/_shared/push-channels.ts, a copy of these ids: Edge
  * Functions cannot import this package). A push that names a channel the app
- * has not created is shown on expo-notifications' fallback channel
- * ("expo_notifications_fallback_notification_channel", high importance), so a
- * mismatch never loses a push, but it does lose the channel's settings.
- * push-channels.test.ts fails if the two copies differ.
+ * has not created still arrives, on a fallback channel. With the app open that
+ * is expo-notifications' own, with high importance. With the app in the
+ * background or closed it is Firebase's, with default importance: it sounds,
+ * but nothing pops up. push-channels.test.ts fails if the two copies differ.
  */
 
 /** Every notice except ride offers. Both apps create it. */

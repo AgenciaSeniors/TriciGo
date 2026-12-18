@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, referralService, REFERRAL_ERROR_MESSAGES, walletService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { formatProfileDate } from '@/lib/profileDate';
@@ -195,7 +195,7 @@ export default function ReferralPage() {
         <p style={{ color: 'var(--text-secondary)' }}>
           {t('web.referral_login_required', { defaultValue: 'Inicia sesión para ver tu código de referido' })}
         </p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -222,12 +222,12 @@ export default function ReferralPage() {
         background: 'linear-gradient(135deg, var(--primary), #FB923C)',
         borderRadius: '1rem',
         padding: '2rem 1.5rem',
-        color: '#fff',
+        color: 'var(--on-primary)',
         textAlign: 'center',
         marginBottom: '1.5rem',
       }}>
         <div style={{ marginBottom: '0.5rem' }}>
-          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'inline-block' }}>
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'inline-block' }}>
             <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
           </svg>
         </div>
@@ -283,7 +283,7 @@ export default function ReferralPage() {
               fontSize: '1.75rem',
               fontWeight: 800,
               letterSpacing: '0.15em',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               margin: 0,
               fontFamily: 'monospace',
             }}>
@@ -321,8 +321,8 @@ export default function ReferralPage() {
             disabled={!myCode}
             style={{
               padding: '0.75rem 1rem',
-              background: copied ? 'var(--success, #16A34A)' : 'var(--primary)',
-              color: '#fff',
+              background: copied ? 'var(--success-button-bg)' : 'var(--primary)',
+              color: copied ? '#fff' : 'var(--on-primary)',
               border: 'none',
               borderRadius: '0.75rem',
               fontSize: '0.85rem',
@@ -347,7 +347,7 @@ export default function ReferralPage() {
               style={{
                 padding: '0.75rem',
                 background: 'var(--bg-page)',
-                color: 'var(--primary)',
+                color: 'var(--primary-text)',
                 border: '1px solid var(--border)',
                 borderRadius: '0.75rem',
                 cursor: myCode ? 'pointer' : 'not-allowed',
@@ -401,7 +401,7 @@ export default function ReferralPage() {
               style={{
                 padding: '0.75rem 1.25rem',
                 background: 'var(--primary)',
-                color: '#fff',
+                color: 'var(--on-primary)',
                 border: 'none',
                 borderRadius: '0.75rem',
                 fontSize: '0.9rem',
@@ -539,7 +539,7 @@ export default function ReferralPage() {
               height: 32,
               borderRadius: '50%',
               background: 'var(--primary)',
-              color: '#fff',
+              color: 'var(--on-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -570,7 +570,7 @@ function StatBox({ label, value, accent = false }: { label: string; value: strin
         margin: 0,
         fontSize: '1.25rem',
         fontWeight: 700,
-        color: accent ? 'var(--primary)' : 'var(--text-primary)',
+        color: accent ? 'var(--primary-text)' : 'var(--text-primary)',
         fontVariantNumeric: 'tabular-nums',
       }}>
         {value}

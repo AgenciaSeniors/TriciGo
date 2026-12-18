@@ -33,7 +33,7 @@ vi.mock('@/lib/webAnalytics', () => ({
   setAnalyticsAccount: analytics.account,
 }));
 vi.mock('@tricigo/utils/analytics', () => shared);
-vi.mock('next/navigation', () => ({ usePathname: () => route.pathname }));
+vi.mock('next/navigation', () => ({ usePathname: () => route.pathname, useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
@@ -80,6 +80,18 @@ function Both() {
 const clicks = () => shared.trackEvent.mock.calls.filter(([name]) => name !== '$pageview');
 
 describe('cookie banner', () => {
+  it.each([
+    ['es', 'Política de cookies'],
+    ['en', 'Cookie policy'],
+    ['pt', 'Política de cookies'],
+  ])('names the policy link before a choice in %s', async (language, label) => {
+    await i18n.changeLanguage(language);
+    await renderScreen(CookieConsent);
+    expect(document.querySelector('a[href="/cookies"]')?.textContent).toBe(label);
+    expect(readConsent()).toBeNull();
+    expect(analytics.start).not.toHaveBeenCalled();
+  });
+
   it('asks without an answer, and starts nothing', async () => {
     await renderScreen(CookieConsent);
     expect(screenText()).toContain('Cookies en TriciGo');

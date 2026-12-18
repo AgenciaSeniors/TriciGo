@@ -13,13 +13,15 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { walletService, referralService } from '@tricigo/api';
 import { formatTRC, getErrorMessage, isValidContactPhone, newGiftIdempotencyKey } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../providers';
 import { redirectToLogin } from '@/lib/loginReturn';
 
 type LookupMode = 'code' | 'phone';
 type Recipient = { id: string; full_name: string };
+// A failed balance request is not a balance of 0 (TG-111).
+type BalanceState = 'loading' | 'ready' | 'error';
 
 export default function GiftPage() {
   const router = useRouter();
@@ -28,6 +30,7 @@ export default function GiftPage() {
   const { user, isLoading: authLoading, isAuthenticated } = useAuth();
 
   const [balance, setBalance] = useState(0);
+  const [balanceState, setBalanceState] = useState<BalanceState>('loading');
   const [myCode, setMyCode] = useState('');
   const [mode, setMode] = useState<LookupMode>('code');
   const [query, setQuery] = useState('');
@@ -42,6 +45,37 @@ export default function GiftPage() {
     if (!authLoading && !isAuthenticated) redirectToLogin(router);
   }, [authLoading, isAuthenticated, router]);
 
+  // Only the latest load may write the balance, and a refresh that fails after
+  // the balance was known keeps it: the error is only for "never loaded".
+  const balanceStateRef = useRef<BalanceState>('loading');
+  const balanceLoadRef = useRef(0);
+  const loadBalance = useCallback(async () => {
+    if (!user?.id) return;
+    const load = ++balanceLoadRef.current;
+    const hadBalance = balanceStateRef.current === 'ready';
+    const setState = (next: BalanceState) => {
+      balanceStateRef.current = next;
+      setBalanceState(next);
+    };
+    if (!hadBalance) setState('loading');
+    try {
+      const bal = await walletService.getBalance(user.id, 'customer_cash');
+      if (load !== balanceLoadRef.current) return;
+      setBalance(bal.available);
+      setState('ready');
+    } catch {
+      if (load !== balanceLoadRef.current) return;
+      if (!hadBalance) setState('error');
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    void loadBalance();
+  }, [loadBalance]);
+
+  // The code to receive gifts loads on its own, so a failed balance request
+  // does not hide it.
+
   // "Escanear QR" only where the browser can open a camera at all (it cannot
   // on plain http or in very old browsers). Read after mount: the server
   // render has no navigator.
@@ -52,13 +86,11 @@ export default function GiftPage() {
 
   useEffect(() => {
     if (!user?.id) return;
-    Promise.all([
-      walletService.getBalance(user.id, 'customer_cash'),
-      referralService.getOrCreateReferralCode(user.id).catch(() => ''),
-    ]).then(([bal, code]) => {
-      setBalance(bal.available);
-      setMyCode(code);
-    }).catch(() => { /* non-critical */ });
+    let alive = true;
+    referralService.getOrCreateReferralCode(user.id)
+      .catch(() => '')
+      .then((code) => { if (alive) setMyCode(code); });
+    return () => { alive = false; };
   }, [user?.id]);
 
   const applyFound = useCallback((found: Recipient | null) => {
@@ -98,15 +130,22 @@ export default function GiftPage() {
     }
   }
 
-  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving.
+  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving. Only
+  // with a session: the lookup refuses anyone else (401).
   useEffect(() => {
+    if (!isAuthenticated) return;
     const codeParam = searchParams.get('code');
     if (codeParam) {
       setMode('code');
       setQuery(codeParam);
       void resolveByCode(codeParam);
     }
-  }, [searchParams, resolveByCode]);
+  }, [isAuthenticated, searchParams, resolveByCode]);
+
+  // The send flow only with a known balance above 0. With a real 0 the page
+  // says so at the start and links to the recharge (TG-111), like the app.
+  const canGive = balanceState === 'ready' && balance > 0;
+  const noBalance = balanceState === 'ready' && balance <= 0;
 
   const numericAmount = parseInt(amount, 10);
   const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= balance;
@@ -150,8 +189,8 @@ export default function GiftPage() {
       setAmount('');
       setNote('');
       setQuery('');
-      // Refresh balance.
-      walletService.getBalance(user.id, 'customer_cash').then((b) => setBalance(b.available)).catch(() => {});
+      // Refresh balance. A failed refresh keeps the balance already shown.
+      void loadBalance();
     } catch (err) {
       setFeedback({ kind: 'error', text: getErrorMessage(err) });
     } finally {
@@ -190,7 +229,7 @@ export default function GiftPage() {
   return (
     <main className="page-main">
       <div className="page-container" style={{ maxWidth: 520 }}>
-        <Link href="/wallet" style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}>&larr; {t('back', { defaultValue: 'Volver' })}</Link>
+        <Link href="/wallet" style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>&larr; {t('back', { defaultValue: 'Volver' })}</Link>
         <h1 style={{ fontSize: 'clamp(1.4rem,4vw,1.9rem)', fontWeight: 800, margin: '1rem 0 1rem' }}>
           {t('gift.title', { defaultValue: 'Enviar regalo' })}
         </h1>
@@ -200,13 +239,38 @@ export default function GiftPage() {
         )}
 
         {/* Balance */}
-        <div style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', background: 'rgba(255,77,0,0.06)' }}>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</span>
-          <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary)' }}>{formatTRC(balance)}</span>
-        </div>
+        {balanceState === 'error' ? (
+          <div role="alert" style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })}</span>
+            <button type="button" onClick={() => { void loadBalance(); }}
+              style={{ flexShrink: 0, padding: '0.45rem 0.9rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary-text)', fontWeight: 600, cursor: 'pointer' }}>
+              {t('retry', { defaultValue: 'Reintentar' })}
+            </button>
+          </div>
+        ) : (
+          <div style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', background: 'rgba(255,77,0,0.06)' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</span>
+            <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary-text)' }}>{balanceState === 'ready' ? formatTRC(balance) : '…'}</span>
+          </div>
+        )}
 
-        {/* Recipient lookup */}
-        {!recipient ? (
+        {/* Nothing to give: say so before the lookup, and point to the recharge. */}
+        {noBalance && (
+          <div style={{ ...card, marginBottom: '1rem' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.35rem' }}>{t('gift.no_balance_title', { defaultValue: 'No tienes saldo para regalar' })}</div>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 0.85rem' }}>
+              {t('gift.no_balance_desc', { defaultValue: 'Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.' })}
+            </p>
+            <Link href="/wallet#wallet-recharge"
+              style={{ display: 'block', textAlign: 'center', padding: '0.75rem', borderRadius: '0.7rem', background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, textDecoration: 'none' }}>
+              {t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' })}
+            </Link>
+          </div>
+        )}
+
+        {/* Recipient lookup — only with a known balance to give, so an amount
+            is never checked against a balance that did not load or is 0. */}
+        {!canGive ? null : !recipient ? (
           <div style={{ ...card, marginBottom: '1rem' }}>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.75rem' }}>{t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}</div>
             <div style={{ display: 'flex', marginBottom: '0.75rem' }}>
@@ -214,7 +278,7 @@ export default function GiftPage() {
                 <button key={m} type="button" onClick={() => { setMode(m); setQuery(''); }}
                   style={{ flex: 1, padding: '0.5rem', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', border: '1px solid var(--border)',
                     borderRadius: m === 'code' ? '0.5rem 0 0 0.5rem' : '0 0.5rem 0.5rem 0',
-                    background: mode === m ? 'var(--primary)' : 'var(--bg-page)', color: mode === m ? '#fff' : 'var(--text-secondary)' }}>
+                    background: mode === m ? 'var(--primary)' : 'var(--bg-page)', color: mode === m ? 'var(--on-primary)' : 'var(--text-secondary)' }}>
                   {m === 'code' ? t('gift.by_code', { defaultValue: 'Código' }) : t('gift.by_phone', { defaultValue: 'Teléfono' })}
                 </button>
               ))}
@@ -235,7 +299,7 @@ export default function GiftPage() {
               </p>
             )}
             <button type="button" onClick={handleSearch} disabled={!query.trim() || searching}
-              style={{ width: '100%', marginTop: '0.6rem', padding: '0.7rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary)', fontWeight: 600, cursor: !query.trim() || searching ? 'not-allowed' : 'pointer', opacity: !query.trim() || searching ? 0.6 : 1 }}>
+              style={{ width: '100%', marginTop: '0.6rem', padding: '0.7rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary-text)', fontWeight: 600, cursor: !query.trim() || searching ? 'not-allowed' : 'pointer', opacity: !query.trim() || searching ? 0.6 : 1 }}>
               {searching ? t('gift.searching', { defaultValue: 'Buscando…' }) : t('gift.search', { defaultValue: 'Buscar' })}
             </button>
             {canScan ? (
@@ -256,14 +320,14 @@ export default function GiftPage() {
               <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>{t('gift.sending_to', { defaultValue: 'Le regalas a' })}</div>
               <div style={{ fontSize: '0.95rem', fontWeight: 700 }}>{recipient.full_name}</div>
             </div>
-            <button type="button" onClick={() => { setRecipient(null); setQuery(''); }} style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.85rem' }}>
+            <button type="button" onClick={() => { setRecipient(null); setQuery(''); }} style={{ background: 'none', border: 'none', color: 'var(--primary-text)', cursor: 'pointer', fontSize: '0.85rem' }}>
               {t('gift.change', { defaultValue: 'Cambiar' })}
             </button>
           </div>
         )}
 
         {/* Amount + note */}
-        {recipient && (
+        {canGive && recipient && (
           <div style={{ ...card, marginBottom: '1rem' }}>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>{t('gift.amount', { defaultValue: 'Monto del regalo' })}</div>
             <input
@@ -282,9 +346,9 @@ export default function GiftPage() {
               </p>
             )}
             <div style={{ fontSize: '0.95rem', fontWeight: 600, margin: '1rem 0 0.5rem' }}>{t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })}</div>
-            <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="¡Feliz cumple!" aria-label={t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })} className="input-base" style={{ width: '100%' }} />
+            <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={t('gift.message_placeholder', { defaultValue: '¡Feliz cumple!' })} aria-label={t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })} className="input-base" style={{ width: '100%' }} />
             <button type="button" onClick={handleSend} disabled={!amountValid || submitting}
-              style={{ width: '100%', marginTop: '1rem', padding: '0.85rem', borderRadius: '0.7rem', border: 'none', color: !amountValid || submitting ? 'var(--text-tertiary)' : '#fff', fontWeight: 700, cursor: !amountValid || submitting ? 'not-allowed' : 'pointer', background: !amountValid || submitting ? 'var(--border)' : 'var(--primary)' }}>
+              style={{ width: '100%', marginTop: '1rem', padding: '0.85rem', borderRadius: '0.7rem', border: 'none', color: !amountValid || submitting ? 'var(--text-tertiary)' : 'var(--on-primary)', fontWeight: 700, cursor: !amountValid || submitting ? 'not-allowed' : 'pointer', background: !amountValid || submitting ? 'var(--border)' : 'var(--primary)' }}>
               {submitting ? t('gift.sending', { defaultValue: 'Enviando…' }) : t('gift.send', { defaultValue: 'Enviar regalo' })}
             </button>
           </div>
@@ -295,7 +359,7 @@ export default function GiftPage() {
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>{t('gift.my_code', { defaultValue: 'Tu código para recibir regalos' })}</div>
           <button type="button" onClick={handleCopyCode} disabled={!myCode}
             aria-label={t('copy_code', { defaultValue: 'Copiar mi código' })}
-            style={{ background: 'none', border: 'none', cursor: myCode ? 'pointer' : 'default', fontSize: '1.6rem', fontWeight: 800, color: 'var(--primary)', letterSpacing: '0.15em' }}>
+            style={{ background: 'none', border: 'none', cursor: myCode ? 'pointer' : 'default', fontSize: '1.6rem', fontWeight: 800, color: 'var(--primary-text)', letterSpacing: '0.15em' }}>
             {myCode || '…'} {myCode ? <span aria-hidden="true">⧉</span> : ''}
           </button>
           {/* QR escaneable del código — un amigo lo escanea con la cámara del
@@ -310,7 +374,7 @@ export default function GiftPage() {
           ) : null}
           <div>
             <button type="button" onClick={handleShareCode} disabled={!myCode}
-              style={{ marginTop: '0.75rem', padding: '0.55rem 1rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary)', fontWeight: 600, cursor: myCode ? 'pointer' : 'not-allowed', opacity: myCode ? 1 : 0.6 }}>
+              style={{ marginTop: '0.75rem', padding: '0.55rem 1rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary-text)', fontWeight: 600, cursor: myCode ? 'pointer' : 'not-allowed', opacity: myCode ? 1 : 0.6 }}>
               {t('gift.share_my_code', { defaultValue: 'Compartir mi código' })}
             </button>
           </div>

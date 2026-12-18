@@ -78,6 +78,8 @@ describe('refusing an offer from its card', () => {
     useDriverRideStore.getState().addRequest(offer(FIRST, 2900), 'realtime');
     await renderScreen(OfferOnScreen, {});
     expect(screenText()).toContain('Hotel Nacional');
+    expect(screenText()).toContain('2,900 CUP');
+    expect(screenText()).not.toMatch(/[$↗]/);
 
     await press(getButton(tr('home.reject', { ns: 'driver' })));
 

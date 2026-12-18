@@ -44,6 +44,8 @@ export interface PendingAccountDeletability {
   summary: PendingAccountSummary;
 }
 
+import { optionalRateWithin } from './_optional-rate';
+import { RIDE_COLUMNS, readRideWithGuest, type ProjectedRide } from './_ride-projection';
 import type {
   AdminAction,
   AuditLog,
@@ -73,8 +75,11 @@ import type {
 } from '@tricigo/types';
 import type { DriverStatus } from '@tricigo/types';
 import type { UserLevel } from '@tricigo/types';
-import { havanaDayRangeUtc, logger } from '@tricigo/utils';
+import { havanaDayRangeUtc, havanaLocalToUtcIso, logger, realEmail } from '@tricigo/utils';
+import { PANEL_ROLES } from '@tricigo/utils/adminPanelAccess';
 import { getSupabaseClient } from '../client';
+import { optionalRead } from './_optional-read';
+import { parsePostgisPoint } from './_postgis-point';
 import type { DeliveryDetails } from './delivery.service';
 
 /** One line of a ride's chat as the admin panel needs it: the text, when it was
@@ -90,7 +95,9 @@ export interface AdminRideMessage {
 import { exchangeRateService } from './exchange-rate.service';
 import { onboardingService } from './onboarding.service';
 import { buildRejectionMessage } from './_driverDocRejectionPresets';
-import { applyRideListFilters, escapeLikePattern, type RideListFilters } from './_search';
+import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
+import { applyRideListFilters, escapeLikePattern, postgrestQuote, userSearchOr, type RideListFilters } from './_search';
+import { rideAssistService } from './ride-assist.service';
 import { AppError } from '../errors';
 
 /**
@@ -139,15 +146,8 @@ async function withUsdAnchors(updates: Record<string, unknown>): Promise<Record<
     (f) => typeof updates[f] === 'number',
   );
   if (cupFields.length === 0) return updates;
-  // Anchor against the live rate. If it can't be resolved, skip anchoring
-  // rather than write a wrong USD value (the recompute keeps CUP as-is).
-  let rate: number;
-  try {
-    rate = await exchangeRateService.getUsdCupRate();
-  } catch {
-    return updates;
-  }
-  if (!rate || rate <= 0) return updates;
+  const rate = await optionalRateWithin(() => exchangeRateService.getFreshUsdCupRate(), 5000);
+  if (rate === null) throw new AppError('Exchange rate could not be confirmed', 'FX_UNAVAILABLE', 503);
   const out: Record<string, unknown> = { ...updates };
   for (const f of cupFields) {
     const usdField = CUP_TO_USD_FIELD[f];
@@ -159,36 +159,588 @@ async function withUsdAnchors(updates: Record<string, unknown>): Promise<Record<
 
 /** driver_id → active vehicle (type + plate) for getOnlineFleet enrichment.
     Module-level so it survives the 30s poll + realtime refetch churn of the
-    live map; cleared only on page reload. A `null` type is a cached miss
-    (driver without an active vehicle row). */
+    live map. A `null` type is a cached miss (driver without an active vehicle
+    row). `at` is when it was read: an entry older than
+    ONLINE_FLEET_VEHICLE_TTL_MS counts as missing, because since 00745 a driver
+    can change the vehicle he works with (it used to stay until page reload). */
 const onlineFleetVehicleCache = new Map<
   string,
-  { type: OnlineFleetDriver['vehicle_type']; plate: string | null }
+  { type: OnlineFleetDriver['vehicle_type']; plate: string | null; at: number }
 >();
+const ONLINE_FLEET_VEHICLE_TTL_MS = 60_000;
+
+/**
+ * The counts of the panel home, bell and /reports (get_admin_dashboard_metrics, 00737), each with
+ * the filter of the list it links to. null: not known. Before 00737 the function only had the
+ * first four, and its "online", "revenue" and "to verify" counted something else: those are never
+ * read, so the panel shows a dash instead of a wrong number.
+ */
+export interface DashboardMetrics {
+  active_rides: number | null;
+  searching_rides: number | null;
+  /** Rides requested today (Cuba), in any state. */
+  total_rides_today: number | null;
+  open_incidents: number | null;
+  completed_today: number | null;
+  canceled_today: number | null;
+  /** Online drivers with a heartbeat in the last 3 minutes. */
+  online_with_signal: number | null;
+  /** The platform's commission of today, as in /earnings. Always null for the operator and marketing. */
+  commission_today: number | null;
+  /** Drivers who sent their request (under_review). */
+  drivers_to_review: number | null;
+  /** Drivers who started the sign-up and never sent it (pending_verification). */
+  unfinished_signups: number | null;
+  pending_businesses: number | null;
+  open_tickets: number | null;
+  pending_poi_submissions: number | null;
+  /** Vehicles waiting in /vehicle-review: in review, or approved with a plate to confirm (00745). */
+  vehicles_to_review: number | null;
+}
+
+/** A count from an RPC: PostgREST sends a bigint as a number; anything else is not known. */
+function countOrNull(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
+  if (typeof v === 'string' && /^\d+$/.test(v)) return Number(v);
+  return null;
+}
+
+export function parseDashboardMetrics(row: unknown): DashboardMetrics {
+  const r = (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>;
+  const n = (key: string): number | null => {
+    const v = r[key];
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  };
+  return {
+    active_rides: n('active_rides'),
+    searching_rides: n('searching_rides'),
+    total_rides_today: n('total_rides_today'),
+    open_incidents: n('open_incidents'),
+    completed_today: n('completed_today'),
+    canceled_today: n('canceled_today'),
+    online_with_signal: n('online_with_signal'),
+    commission_today: n('commission_today'),
+    drivers_to_review: n('drivers_to_review'),
+    unfinished_signups: n('unfinished_signups'),
+    pending_businesses: n('pending_businesses'),
+    open_tickets: n('open_tickets'),
+    pending_poi_submissions: n('pending_poi_submissions'),
+    vehicles_to_review: n('vehicles_to_review'),
+  };
+}
+
+export interface AuditFilters {
+  dateFrom?: string;
+  dateTo?: string;
+  adminId?: string;
+  action?: string;
+  targetType?: string;
+  targetId?: string;
+}
+
+export type AuditPerson = Pick<User, 'id' | 'full_name' | 'role'>;
+
+export function isAuditUuid(id: unknown): id is string {
+  return typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+}
+
+function auditBounds({ dateFrom, dateTo }: AuditFilters) {
+  if (dateFrom && dateTo && dateFrom > dateTo) throw new RangeError('Invalid audit date range');
+  const start = dateFrom && havanaLocalToUtcIso(dateFrom + 'T00:00');
+  if (!dateTo) return { start };
+  // Validate before calendar arithmetic, which would normalize an impossible day.
+  havanaLocalToUtcIso(dateTo + 'T00:00');
+  const next = new Date(dateTo + 'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate() + 1);
+  const end = havanaLocalToUtcIso(next.toISOString().slice(0, 10) + 'T00:00');
+  return { start, end };
+}
+
+export function validAuditDates(filters: AuditFilters): boolean {
+  try {
+    auditBounds(filters);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function auditQuery(filters: AuditFilters = {}, head = false) {
+  const { start, end } = auditBounds(filters);
+  const table = getSupabaseClient().from('admin_actions');
+  let query = head ? table.select('id', exactHead)
+    : table.select('*, actor:users!admin_actions_admin_id_fkey(full_name, phone, email, role)');
+  if (start) query = query.gte('created_at', start);
+  if (end) query = query.lt('created_at', end);
+  if (filters.adminId) query = query.eq('admin_id', filters.adminId);
+  if (filters.action) query = query.eq('action', filters.action);
+  if (filters.targetType) query = query.eq('target_type', filters.targetType);
+  const target = filters.targetId?.trim();
+  if (target) query = query.eq('target_id', isAuditUuid(target) ? target.toLowerCase() : target);
+  return query;
+}
+
+type AuditEvent = Pick<AdminAction, 'id' | 'action' | 'target_type' | 'target_id' | 'new_values'>
+  & Partial<Pick<AdminAction, 'admin_id'>>;
+
+export interface AuditMovementEntry {
+  amount: number;
+  before: number;
+  after: number;
+}
+
+type AuditLink = {
+  eventId: string;
+  target: string;
+  key: string;
+  // Compared with ledger_transactions.created_by after the explicit lookup, never used to search.
+  actor: string | null;
+} & (
+  | { kind: 'refund'; transaction: string; amount: number }
+  | { kind: 'gift' }
+  | { kind: 'recharge' }
+);
+
+interface AuditTransaction {
+  id: string;
+  status: string;
+  type: string;
+  idempotency_key: string;
+  created_by: string | null;
+  reference_type: string;
+  reference_id: string;
+  ledger_entries: { account_id: string; amount: number; balance_after: number }[];
+}
+interface AuditDispute {
+  id: string;
+  ride_id: string;
+  ride: { customer_id: string } | null;
+  refund_transaction_id: string;
+  refund_amount_trc: number;
+}
+interface AuditTransfer {
+  id: string;
+  amount: number;
+  from_user_id: string;
+  to_user_id: string;
+  from_user: { role: string } | null;
+  to_user: { role: string } | null;
+}
+interface AuditRecharge { id: string; user_id: string; amount: number; status: string }
+interface AuditAccount { id: string; user_id: string; account_type: string }
+
+const PLATFORM_OWNER = '00000000-0000-0000-0000-000000000001';
+const transactionFields = 'id,status,type,idempotency_key,created_by,reference_type,reference_id,' +
+  'ledger_entries!ledger_entries_transaction_id_fkey(account_id,amount,balance_after)';
+
+function auditLink(row: AuditEvent): AuditLink | null {
+  if (!isAuditUuid(row.target_id)) return null;
+  const target = row.target_id.toLowerCase();
+  const eventId = row.id;
+  const actor = isAuditUuid(row.admin_id) ? row.admin_id.toLowerCase() : null;
+  if (row.action === 'dispute_escalation_refunded' && row.target_type === 'ride_dispute') {
+    if (row.new_values?.redacted) return null;
+    const transaction = row.new_values?.refund_transaction_id;
+    const amount = row.new_values?.refund_amount_trc;
+    if (!isAuditUuid(transaction) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) return null;
+    return { kind: 'refund', target, eventId, actor, transaction: transaction.toLowerCase(), amount, key: 'dispute_refund:' + target };
+  }
+  if (row.action === 'reverse_gift' && row.target_type === 'wallet_transfer') {
+    return { kind: 'gift', target, eventId, actor, key: 'gift_reversal:' + target };
+  }
+  if (row.action === 'approve_recharge' && row.target_type === 'wallet_recharge_request') {
+    return { kind: 'recharge', target, eventId, actor, key: 'recharge:' + target };
+  }
+  return null;
+}
+
+// A failed chunk leaves its events unavailable without affecting another chunk.
+async function auditBatch<T>(table: string, select: string, field: string, ids: string[], signal?: AbortSignal): Promise<T[]> {
+  const keys = [...new Set(ids)];
+  const chunks: Promise<T[]>[] = [];
+  async function read(values: string[]): Promise<T[]> {
+    if (signal?.aborted) return [];
+    const query = getSupabaseClient().from(table).select(select).in(field, values);
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
+    return !signal?.aborted && !error && Array.isArray(data) ? data as unknown as T[] : [];
+  }
+  for (let i = 0; i < keys.length; i += 20) {
+    chunks.push(read(keys.slice(i, i + 20)).catch(() => []));
+  }
+  return (await Promise.all(chunks)).flat();
+}
+
+function unique<T>(rows: T[], matches: (row: T) => boolean) {
+  const found = rows.filter(matches);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+interface AuditSources {
+  transactions: AuditTransaction[];
+  disputes: AuditDispute[];
+  gifts: AuditTransfer[];
+  recharges: AuditRecharge[];
+  accounts: AuditAccount[];
+}
+
+function verifiedEntries(link: AuditLink, sources: AuditSources): AuditMovementEntry[] | null {
+  const { transactions, disputes, gifts, recharges, accounts } = sources;
+  const tx = unique(transactions, item => link.kind === 'refund'
+    ? item.id === link.transaction : item.idempotency_key === link.key);
+  if (!tx || !isAuditUuid(tx.id) || tx.status !== 'posted' || tx.idempotency_key !== link.key
+    || tx.type !== (link.kind === 'recharge' ? 'recharge' : 'adjustment') || !Array.isArray(tx.ledger_entries)) return null;
+  // All three writers stamp created_by with the acting admin. A second event about the same object
+  // (another admin, or an idempotent re-approval) keeps its row but never borrows this movement.
+  if (!link.actor || !isAuditUuid(tx.created_by) || tx.created_by.toLowerCase() !== link.actor) return null;
+
+  function account(owner: string, type: string) {
+    if (!isAuditUuid(owner)) return;
+    return unique(accounts, a => a.user_id === owner && a.account_type === type)?.id;
+  }
+
+  let credit: string | undefined;
+  let debit: string | undefined;
+  let amount: number;
+  if (link.kind === 'refund') {
+    // 00187 references the ride. The key and the stored refund identify the dispute.
+    const d = unique(disputes, item => item.id === link.target);
+    if (!d?.ride || !isAuditUuid(d.ride_id) || d.refund_transaction_id !== tx.id || d.refund_amount_trc !== link.amount
+      || tx.reference_type !== 'ride' || tx.reference_id !== d.ride_id) return null;
+    credit = account(d.ride.customer_id, 'customer_cash');
+    debit = account(PLATFORM_OWNER, 'platform_revenue');
+    amount = link.amount;
+  } else if (link.kind === 'gift') {
+    const gift = unique(gifts, item => item.id === link.target);
+    if (!gift?.from_user?.role || !gift.to_user?.role || gift.from_user_id === gift.to_user_id
+      || tx.reference_type !== 'wallet_transfer' || tx.reference_id !== gift.id) return null;
+    // Match _gift_wallet_type (00343). A changed role may make an old reversal unverifiable.
+    credit = account(gift.from_user_id, gift.from_user.role === 'driver' ? 'tricicoin' : 'customer_cash');
+    debit = account(gift.to_user_id, gift.to_user.role === 'driver' ? 'tricicoin' : 'customer_cash');
+    amount = gift.amount;
+  } else {
+    const request = unique(recharges, item => item.id === link.target);
+    if (!request || request.status !== 'approved' || tx.reference_type !== 'recharge_request'
+      || tx.reference_id !== request.id) return null;
+    credit = account(request.user_id, 'customer_cash');
+    amount = request.amount;
+  }
+
+  const entries = tx.ledger_entries;
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !isAuditUuid(credit)
+    || entries.length !== (link.kind === 'recharge' ? 1 : 2)
+    || !unique(entries, e => e.account_id === credit && e.amount === amount)) return null;
+  if (link.kind !== 'recharge' && (!isAuditUuid(debit) || debit === credit
+    || !unique(entries, e => e.account_id === debit && e.amount === -amount))) return null;
+  if (entries.some(e => !Number.isSafeInteger(e.balance_after) || !Number.isSafeInteger(e.balance_after - e.amount))) return null;
+  return entries.map(e => ({ amount: e.amount, before: e.balance_after - e.amount, after: e.balance_after }));
+}
+
+async function getAuditMovements(rows: AuditEvent[], signal?: AbortSignal): Promise<Map<string, AuditMovementEntry[]>> {
+  const result = new Map<string, AuditMovementEntry[]>();
+  const links = rows.map(auditLink).filter((link): link is AuditLink => !!link);
+  if (!links.length || signal?.aborted) return result;
+  const targets = (kind: AuditLink['kind']) => links.filter(link => link.kind === kind).map(link => link.target);
+  const [byId, byKey, disputes, gifts, recharges] = await Promise.all([
+    auditBatch<AuditTransaction>('ledger_transactions', transactionFields, 'id',
+      links.flatMap(link => link.kind === 'refund' ? [link.transaction] : []), signal),
+    auditBatch<AuditTransaction>('ledger_transactions', transactionFields, 'idempotency_key',
+      links.filter(link => link.kind !== 'refund').map(link => link.key), signal),
+    auditBatch<AuditDispute>('ride_disputes',
+      'id,ride_id,refund_transaction_id,refund_amount_trc,ride:rides!ride_disputes_ride_id_fkey(customer_id)',
+      'id', targets('refund'), signal),
+    auditBatch<AuditTransfer>('wallet_transfers', 'id,amount,from_user_id,to_user_id,' +
+      'from_user:users!wallet_transfers_from_user_id_fkey(role),to_user:users!wallet_transfers_to_user_id_fkey(role)',
+      'id', targets('gift'), signal),
+    auditBatch<AuditRecharge>('wallet_recharge_requests', 'id,user_id,amount,status', 'id', targets('recharge'), signal),
+  ]);
+  if (signal?.aborted) return result;
+  const owners = [
+    ...disputes.flatMap(d => [d.ride?.customer_id, PLATFORM_OWNER]),
+    ...gifts.flatMap(g => [g.from_user_id, g.to_user_id]),
+    ...recharges.map(r => r.user_id),
+  ].filter(isAuditUuid);
+  const accounts = await auditBatch<AuditAccount>('wallet_accounts', 'id,user_id,account_type', 'user_id', owners, signal);
+  if (signal?.aborted) return result;
+  for (const link of links) {
+    const entries = verifiedEntries(link, {
+      transactions: link.kind === 'refund' ? byId : byKey, disputes, gifts, recharges, accounts,
+    });
+    if (entries) result.set(link.eventId, entries);
+  }
+  return result;
+}
+
+interface UserListFilters {
+  search?: string;
+  /** A user role, 'all', or (panel list only) 'team' = the four panel roles. */
+  role?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  isActive?: boolean;
+}
+
+/**
+ * The users query. 'panel' is the paged users list: Team tab and real-email search.
+ * 'legacy' is the notification picker's lookup: one role and name or phone only.
+ */
+function usersQuery(filters: UserListFilters, head = false, scope: 'panel' | 'legacy' = 'panel') {
+  const table = getSupabaseClient().from('users');
+  let query = head ? table.select('id', exactHead) : table.select('*');
+  if (scope === 'panel' && filters.role === 'team') {
+    query = query.in('role', [...PANEL_ROLES]);
+  } else if (filters.role && filters.role !== 'all' && filters.role !== 'team') {
+    query = query.eq('role', filters.role);
+  }
+  const search = userSearchOr(filters.search ?? '', scope === 'panel');
+  if (search) query = query.or(search);
+  // Date inputs are Havana calendar days ('YYYY-MM-DD'); raw strings would
+  // be read as UTC midnight (4-5h off Cuba's day).
+  if (filters.dateFrom) {
+    query = query.gte('created_at', havanaDayRangeUtc(filters.dateFrom).start.toISOString());
+  }
+  if (filters.dateTo) {
+    query = query.lt('created_at', havanaDayRangeUtc(filters.dateTo).end.toISOString());
+  }
+  if (filters.isActive !== undefined) {
+    query = query.eq('is_active', filters.isActive);
+  }
+  return query;
+}
+
+/** A users-list row with a placeholder address (phone_<n>@tricigo.app) shown as no email. */
+function panelUserRow(row: Record<string, unknown>): User {
+  return { ...row, email: realEmail(row.email as string | null | undefined) } as unknown as User;
+}
+
+function pricingQuery(serviceType?: string, head = false) {
+  const table = getSupabaseClient().from('pricing_rules');
+  const query = head ? table.select('id', exactHead) : table.select('*');
+  return serviceType ? query.eq('service_type', serviceType) : query;
+}
+
+type GiftTab = 'all' | 'gift' | 'reversed';
+type ReceiptFilters = { search?: string };
+type ReceiptRow = {
+  id: string;
+  receipt_no: string;
+  payment_intent_id: string;
+  user_id: string;
+  usd_charged: string;
+  fee_usd: string;
+  net_usd: string;
+  tc_credited: string;
+  exchange_rate: string;
+  cup_equivalent: string;
+  card_brand: string | null;
+  card_last4: string | null;
+  pdf_storage_path: string | null;
+  pdf_generated_at: string | null;
+  email_sent_at_user: string | null;
+  email_sent_at_admin: string | null;
+  created_at: string;
+  user: { full_name: string | null; email: string | null; phone: string | null; is_test?: boolean } | null;
+};
+
+const GIFT_COLUMNS = 'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
+  'reversed_at, reversed_by, reversal_of, created_at, ' +
+  'from_user:users!wallet_transfers_from_user_id_fkey(id, full_name, phone), ' +
+  'to_user:users!wallet_transfers_to_user_id_fkey(id, full_name, phone)';
+const RECEIPT_COLUMNS = 'id, receipt_no, payment_intent_id, user_id, usd_charged, fee_usd, net_usd, ' +
+  'tc_credited, exchange_rate, cup_equivalent, card_brand, card_last4, ' +
+  'pdf_storage_path, pdf_generated_at, email_sent_at_user, email_sent_at_admin, ' +
+  'created_at, ' +
+  'user:users!wallet_receipts_user_id_fkey(full_name, email, phone, is_test)';
+
+function giftsQuery(tab: GiftTab = 'all', head = false) {
+  const table = getSupabaseClient().from('wallet_transfers');
+  const query = head ? table.select('id', exactHead) : table.select(GIFT_COLUMNS);
+  if (tab === 'gift') return query.eq('kind', 'gift').is('reversed_at', null);
+  if (tab === 'reversed') return query.or('reversed_at.not.is.null,kind.eq.gift_reversal');
+  return query;
+}
+
+function receiptsQuery(filters: ReceiptFilters, mode: 'rows' | 'head' | 'money') {
+  const table = getSupabaseClient().from('wallet_receipts');
+  const query = mode === 'rows' ? table.select(RECEIPT_COLUMNS)
+    : mode === 'head' ? table.select('id', exactHead)
+    // TG-143 (decision E3, default): the sums leave out test accounts; the list shows them marked.
+    : table.select('usd_charged,tc_credited,user:users!wallet_receipts_user_id_fkey!inner(is_test)', { count: 'exact' })
+      .eq('user.is_test', false);
+  const term = filters.search?.trim();
+  if (!term) return query;
+  const value = postgrestQuote('%' + escapeLikePattern(term) + '%');
+  return query.or('receipt_no.ilike.' + value + ',stripe_payment_intent_id.ilike.' + value);
+}
+
+// numeric(10,2) fits in safe integer cents even across 1,000 receipts.
+function receiptCents(value: unknown) {
+  const match = /^(-?)(\d{1,8})(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (!match) return NaN;
+  return (match[1] ? -1 : 1) * (Number(match[2]) * 100 + Number((match[3] ?? '').padEnd(2, '0')));
+}
+
+export interface LedgerFilters {
+  type?: LedgerTransaction['type'];
+  status?: LedgerTransaction['status'];
+  dateFrom?: string;
+  dateTo?: string;
+  reference?: string;
+}
+
+export function validLedgerReference(value: string) {
+  return !value || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+// Each entry's wallet owner, so the ledger can say whose money moved (TG-145 part A).
+const LEDGER_WITH_OWNERS =
+  '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))';
+
+function ledgerQuery(filters: LedgerFilters, head = false) {
+  if (filters.reference && !validLedgerReference(filters.reference)) throw new Error('invalid_reference');
+  const table = getSupabaseClient().from('ledger_transactions');
+  let query = head ? table.select('id', exactHead) : table.select(LEDGER_WITH_OWNERS);
+  if (filters.type) query = query.eq('type', filters.type);
+  if (filters.status) query = query.eq('status', filters.status);
+  if (filters.reference) query = query.eq('reference_id', filters.reference);
+  if (filters.dateFrom) query = query.gte('created_at', havanaDayRangeUtc(filters.dateFrom).start.toISOString());
+  if (filters.dateTo) query = query.lt('created_at', havanaDayRangeUtc(filters.dateTo).end.toISOString());
+  return query;
+}
+
+function pendingQuery(head = false) {
+  const table = getSupabaseClient().from('wallet_recharge_requests');
+  const requester = 'users!wallet_recharge_requests_user_id_fkey!inner(full_name)';
+  const query = head ? table.select('id, ' + requester, exactHead) : table.select('*, ' + requester);
+  return query.eq('status', 'pending');
+}
+
+function ledgerRow(tx: Record<string, unknown>) {
+  type Participant = NonNullable<LedgerTransaction['participants']>[number];
+  const entries = Array.isArray(tx.ledger_entries)
+    ? (tx.ledger_entries as Array<{ amount: number | string; account?: Participant | null }>)
+    : [];
+  // The creator can be a staff member. A transfer can involve several wallets per person.
+  const participants = new Map<string, Participant>();
+  for (const { account } of entries) {
+    if (account?.user_id) participants.set(account.user_id, account);
+  }
+  // Gross magnitude moved = sum of the positive (credit) legs. For a
+  // balanced double-entry txn this equals one leg's magnitude; for a
+  // multi-leg txn (e.g. transfer + commission split) it reflects the full
+  // amount instead of just the largest single leg (max-abs hid that).
+  const amount = entries.reduce((sum, e) => {
+    const a = Number(e.amount) || 0;
+    return a > 0 ? sum + a : sum;
+  }, 0);
+  const { ledger_entries: _entries, ...rest } = tx;
+  return { ...rest, amount, participants: [...participants.values()] } as LedgerTransaction;
+}
+
+function rechargeRow(row: Record<string, unknown>) {
+  const usr = row.users as Record<string, string> | undefined;
+  return {
+    ...(row as unknown as WalletRechargeRequest),
+    user_name: usr?.full_name ?? 'Desconocido',
+  };
+}
+
+export interface RecordWalletEntry {
+  id: string;
+  account_id: string;
+  transaction_id: string;
+  amount: number;
+  balance_after: number;
+  created_at: string;
+  transaction: { id: string; type: string; status: string; reference_type: string | null; reference_id: string | null; description: string | null; created_at: string } | null;
+}
 
 export const adminService = {
+  async getAdminTransactionsPage(options: PanelPageOptions<LedgerFilters>) {
+    return readPage(ledgerQuery(options.filters ?? {}), options, ['created_at'], ledgerRow);
+  },
+
+  getAdminTransactionsTotal(filters: LedgerFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => ledgerQuery(filters, true), signal);
+  },
+
+  getPendingRechargesPage(options: PanelPageOptions<unknown>) {
+    return readPage(pendingQuery(), options, ['created_at', 'amount'], rechargeRow);
+  },
+
+  getPendingRechargesTotal(_filters: unknown = {}, signal?: AbortSignal) {
+    return exactTotal(() => pendingQuery(true), signal);
+  },
+
+  getGiftsPage(options: PanelPageOptions<{ tab?: GiftTab }>) {
+    return readPage<WalletTransfer>(giftsQuery(options.filters?.tab), options, ['created_at']);
+  },
+
+  getGiftsTotal(filters: { tab?: GiftTab } = {}, signal?: AbortSignal) {
+    return exactTotal(() => giftsQuery(filters.tab, true), signal);
+  },
+
+  getReceiptsPage(options: PanelPageOptions<ReceiptFilters>) {
+    return readPage<ReceiptRow>(receiptsQuery(options.filters ?? {}, 'rows'), options, ['created_at'], undefined, 50);
+  },
+
+  getReceiptsTotal(filters: ReceiptFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => receiptsQuery(filters, 'head'), signal);
+  },
+
+  getReceiptPdfTotal(filters: ReceiptFilters, signal?: AbortSignal) {
+    return exactTotal(() => receiptsQuery(filters, 'head').not('pdf_storage_path', 'is', null), signal);
+  },
+
+  async getReceiptSums(filters: ReceiptFilters, signal?: AbortSignal) {
+    try {
+      const query = receiptsQuery(filters, 'money').range(0, 999);
+      const { data, count, error } = await (signal ? query.abortSignal(signal) : query);
+      // Only this GET's count proves completeness. The separate HEAD may be older.
+      if (signal?.aborted || error || !Array.isArray(data) || count == null || count > 1000 || count !== data.length) return null;
+      let usd = 0;
+      let tc = 0;
+      for (const row of data as unknown as Pick<ReceiptRow, 'usd_charged' | 'tc_credited'>[]) {
+        usd += receiptCents(row.usd_charged);
+        tc += receiptCents(row.tc_credited);
+      }
+      return Number.isSafeInteger(usd) && Number.isSafeInteger(tc) ? { usd: usd / 100, tc: tc / 100 } : null;
+    } catch {
+      return null;
+    }
+  },
+
+  getPricingRulesPage(options: PanelPageOptions<{ serviceType?: string }>) {
+    return readPage<PricingRule>(pricingQuery(options.filters?.serviceType), options, ['service_type']);
+  },
+
+  getPricingRulesTotal(filters: { serviceType?: string } = {}, signal?: AbortSignal) {
+    return exactTotal(() => pricingQuery(filters.serviceType, true), signal);
+  },
+
+  getUsersPage(options: PanelPageOptions<UserListFilters>) {
+    return readPage<User>(usersQuery(options.filters ?? {}), options, ['created_at', 'full_name'], panelUserRow);
+  },
+
+  getUsersTotal(filters: UserListFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => usersQuery(filters, true), signal);
+  },
+
   /**
    * Get dashboard metrics.
    */
-  async getDashboardMetrics() {
+  async getDashboardMetrics(): Promise<DashboardMetrics> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_admin_dashboard_metrics');
-    if (error) throw error;
-    const row = Array.isArray(data) ? data[0] : data;
-    return (row ?? {
-      active_rides: 0,
-      total_rides_today: 0,
-      online_drivers: 0,
-      total_revenue_today: 0,
-      pending_verifications: 0,
-      open_incidents: 0,
-    }) as {
-      active_rides: number;
-      total_rides_today: number;
-      online_drivers: number;
-      total_revenue_today: number;
-      pending_verifications: number;
-      open_incidents: number;
+    // The vehicle queue's number comes from 00745 (ops_vehicles_to_review), read at the same time.
+    // Before 00745 is applied (PGRST202), or when that read fails, it is not known and the rest of
+    // the metrics still show.
+    const [metrics, vehicles] = await Promise.all([
+      supabase.rpc('get_admin_dashboard_metrics'),
+      supabase.rpc('ops_vehicles_to_review'),
+    ]);
+    if (metrics.error) throw metrics.error;
+    return {
+      ...parseDashboardMetrics(Array.isArray(metrics.data) ? metrics.data[0] : metrics.data),
+      vehicles_to_review: vehicles?.error ? null : countOrNull(vehicles?.data),
     };
   },
 
@@ -234,8 +786,7 @@ export const adminService = {
 
   /**
    * Get all drivers awaiting admin review.
-   * Matches the same criteria as the pending_verifications count in
-   * get_admin_dashboard_metrics (status IN pending_verification, under_review).
+   * Includes sign-ups nobody finished (pending_verification); the approval queue is under_review.
    */
   async getPendingDrivers(
     page = 0,
@@ -314,7 +865,7 @@ export const adminService = {
   async getDriverDetail(driverId: string) {
     const supabase = getSupabaseClient();
 
-    const [profileRes, vehiclesRes, documentsRes, scoreEventsRes] = await Promise.all([
+    const [profileRes, vehiclesRes, documentsRes] = await Promise.all([
       // The work wallet comes in the same request (it used to be a second one,
       // after this one returned). wallet_accounts has two keys to users (user_id
       // and frozen_by), so the embed names the one to follow.
@@ -327,24 +878,19 @@ export const adminService = {
         // Only the work wallet comes back; the embed filter does not drop the profile.
         .eq('users.wallet_accounts.account_type', 'tricicoin')
         .single(),
-      supabase
+      optionalRead(supabase
         .from('vehicles')
         .select('*')
         .eq('driver_id', driverId)
         .eq('is_active', true)
-        .limit(1),
-      supabase
+        .limit(1)),
+      optionalRead(supabase
         .from('driver_documents')
-        .select('*')
+        .select('*', { count: 'exact' })
         .eq('driver_id', driverId)
         .order('uploaded_at', { ascending: false })
-        .limit(100),
-      supabase
-        .from('driver_score_events')
-        .select('*')
-        .eq('driver_id', driverId)
-        .order('created_at', { ascending: false })
-        .limit(20),
+        .order('id', { ascending: false })
+        .limit(100)),
     ]);
 
     if (profileRes.error) throw profileRes.error;
@@ -365,6 +911,8 @@ export const adminService = {
         wallet_accounts?: (DriverWallet & { account_type: string })[] | null;
       };
     };
+    const scoreEventsRes = await optionalRead(supabase.from('driver_score_events').select('*')
+      .eq('driver_id', raw.user_id).order('created_at', { ascending: false }).limit(20));
     const { wallet_accounts: wallets, ...userFields } = raw.users ?? ({} as typeof raw.users);
     const profile = { ...raw, users: userFields } as DriverProfile & {
       users: { full_name: string; phone: string; email: string | null; is_active?: boolean };
@@ -403,6 +951,9 @@ export const adminService = {
       vehicle: (vehiclesRes.data?.[0] as Vehicle) ?? null,
       wallet,
       documents: Array.from(latestByType.values()),
+      documentsUnavailable: !!documentsRes.error,
+      documentsIncomplete: !!documentsRes.error || documentsRes.count == null || documentsRes.count > allDocs.length,
+      scoreEventsUnavailable: !!scoreEventsRes.error,
       scoreEvents: (scoreEventsRes.data as DriverScoreEvent[]) ?? [],
     };
   },
@@ -507,42 +1058,12 @@ export const adminService = {
   async getUsers(
     page = 0,
     pageSize = 20,
-    filters: {
-      search?: string;
-      role?: string;
-      dateFrom?: string;
-      dateTo?: string;
-      isActive?: boolean;
-    } = {},
+    filters: UserListFilters = {},
   ): Promise<User[]> {
-    const supabase = getSupabaseClient();
     const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('users')
-      .select('*')
+    const query = usersQuery(filters, false, 'legacy')
       .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (filters.role && filters.role !== 'all') {
-      query = query.eq('role', filters.role);
-    }
-    if (filters.search) {
-      const escaped = escapeLikePattern(filters.search);
-      query = query.or(`full_name.ilike.%${escaped}%,phone.ilike.%${escaped}%`);
-    }
-    // Date inputs are Havana calendar days ('YYYY-MM-DD'); raw strings would
-    // be read as UTC midnight (4-5h off Cuba's day).
-    if (filters.dateFrom) {
-      query = query.gte('created_at', havanaDayRangeUtc(filters.dateFrom).start.toISOString());
-    }
-    if (filters.dateTo) {
-      query = query.lt('created_at', havanaDayRangeUtc(filters.dateTo).end.toISOString());
-    }
-    if (filters.isActive !== undefined) {
-      query = query.eq('is_active', filters.isActive);
-    }
+      .range(from, from + pageSize - 1);
 
     const { data, error } = await query;
     if (error) throw error;
@@ -564,7 +1085,7 @@ export const adminService = {
     const query = applyRideListFilters(
       supabase
         .from('rides')
-        .select('*')
+        .select<string, ProjectedRide>(RIDE_COLUMNS)
         .order('created_at', { ascending: false })
         .range(from, to),
       filters,
@@ -572,7 +1093,7 @@ export const adminService = {
 
     const { data, error } = await query;
     if (error) throw error;
-    return data as Ride[];
+    return data as unknown as Ride[];
   },
 
   /**
@@ -592,47 +1113,50 @@ export const adminService = {
     return data as AuditLog[];
   },
 
-  /**
-   * Get admin action history with optional date range filter.
-   */
-  async getAdminActions(
-    page = 0,
-    pageSize = 50,
-    filters: { dateFrom?: string; dateTo?: string } = {},
-  ): Promise<AdminAction[]> {
-    const supabase = getSupabaseClient();
+  async getAdminActions(page = 0, pageSize = 50, filters: AuditFilters = {}): Promise<AdminAction[]> {
     const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('admin_actions')
-      .select('*')
+    const { data, error } = await auditQuery(filters)
       .order('created_at', { ascending: false })
-      .limit(pageSize);
-
-    if (filters.dateFrom) {
-      query = query.gte('created_at', filters.dateFrom);
-    }
-    if (filters.dateTo) {
-      // Add one day so the "to" date is inclusive
-      const toDate = new Date(filters.dateTo);
-      toDate.setDate(toDate.getDate() + 1);
-      query = query.lt('created_at', toDate.toISOString().split('T')[0]);
-    }
-
-    const { data, error } = await query.range(from, to);
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
     if (error) throw error;
-    return data as AdminAction[];
+    return (data ?? []) as AdminAction[];
+  },
+
+  getAuditMovements,
+
+  getAdminActionsPage(options: PanelPageOptions<AuditFilters>) {
+    return readPage<AdminAction>(auditQuery(options.filters), options, ['created_at']);
+  },
+
+  getAdminActionsTotal(filters: AuditFilters, signal?: AbortSignal) {
+    return exactTotal(() => auditQuery(filters, true), signal);
+  },
+
+  async searchAuditPeople(input: string, signal?: AbortSignal): Promise<AuditPerson[]> {
+    const name = input.trim();
+    // PostgREST converts stars to LIKE wildcards even inside escaped patterns.
+    if (name.length < 2 || name.includes('*') || signal?.aborted) return [];
+    const query = getSupabaseClient().from('users').select('id,full_name,role')
+      .ilike('full_name', '%' + escapeLikePattern(name) + '%')
+      .order('full_name').order('id').limit(11);
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
+    if (error) throw error;
+    return (data ?? []) as AuditPerson[];
   },
 
   /**
    * Get wallet system stats for admin overview.
    */
-  async getWalletStats() {
+  async getWalletStats(signal?: AbortSignal) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_admin_wallet_stats');
+    const query = supabase.rpc('get_admin_wallet_stats');
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
+    if (signal && (row?.total_in_circulation == null || !Number.isFinite(Number(row.total_in_circulation)))) {
+      throw new Error('Missing circulation');
+    }
     return (row ?? {
       total_in_circulation: 0,
       pending_redemptions_count: 0,
@@ -664,11 +1188,18 @@ export const adminService = {
     const { data, error } = await supabase.rpc('get_platform_earnings');
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
+    const amount = (key: string): number => {
+      const value = row?.[key];
+      if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
+        throw new Error(`Platform earnings unavailable: ${key}`);
+      }
+      return Number(value);
+    };
     return {
-      platform_balance: Number(row?.platform_balance ?? 0),
-      earnings_today: Number(row?.earnings_today ?? 0),
-      earnings_this_week: Number(row?.earnings_this_week ?? 0),
-      earnings_this_month: Number(row?.earnings_this_month ?? 0),
+      platform_balance: amount('platform_balance'),
+      earnings_today: amount('earnings_today'),
+      earnings_this_week: amount('earnings_this_week'),
+      earnings_this_month: amount('earnings_this_month'),
       commission_rate: Number(row?.commission_rate ?? 0.15),
     };
   },
@@ -690,25 +1221,11 @@ export const adminService = {
     // ledger shows a "Monto" and the CSV export is not blank.
     const { data, error } = await supabase
       .from('ledger_transactions')
-      .select('*, ledger_entries(amount)')
+      .select(LEDGER_WITH_OWNERS)
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
-    return (data ?? []).map((tx: Record<string, unknown>) => {
-      const entries = Array.isArray(tx.ledger_entries)
-        ? (tx.ledger_entries as Array<{ amount: number | string }>)
-        : [];
-      // Gross magnitude moved = sum of the positive (credit) legs. For a
-      // balanced double-entry txn this equals one leg's magnitude; for a
-      // multi-leg txn (e.g. transfer + commission split) it reflects the full
-      // amount instead of just the largest single leg (max-abs hid that).
-      const amount = entries.reduce((sum, e) => {
-        const a = Number(e.amount) || 0;
-        return a > 0 ? sum + a : sum;
-      }, 0);
-      const { ledger_entries: _entries, ...rest } = tx;
-      return { ...rest, amount } as LedgerTransaction;
-    });
+    return (data ?? []).map(ledgerRow);
   },
 
   // ==================== SERVICE TYPE CONFIGS ====================
@@ -743,15 +1260,20 @@ export const adminService = {
 
   // ==================== PRICING RULES ====================
 
-  async getPricingRules(page = 0, pageSize = 20): Promise<PricingRule[]> {
+  async getPricingRules(page = 0, pageSize = 20, serviceType?: string): Promise<PricingRule[]> {
     const supabase = getSupabaseClient();
     const from = page * pageSize;
     const to = from + pageSize - 1;
-    const { data, error } = await supabase
+    let query = supabase
       .from('pricing_rules')
       .select('*')
       .order('service_type')
+      // Rules of one service share the first key; the id keeps pages from overlapping.
+      .order('id')
       .range(from, to);
+    // Filter before paginating, so a service tab never shows a page of another service's rules.
+    if (serviceType) query = query.eq('service_type', serviceType);
+    const { data, error } = await query;
     if (error) throw error;
     return data as PricingRule[];
   },
@@ -811,27 +1333,42 @@ export const adminService = {
     multiplier: number;
     lastCheck: string | null;
     surgeActive: boolean;
+    /** When the rain declared by hand ends (00775); null when it is off or already over. */
+    manualUntil: string | null;
+    /** What the rain declared by hand charges (weather_manual_surge_multiplier, 1.7 by default). */
+    manualMultiplier: number;
+    /** False until 00775 is applied (its key is not there yet): the panel then hides the button. */
+    manualAvailable: boolean;
   }> {
     const supabase = getSupabaseClient();
 
     // Weather surge is global now: the current multiplier + the last check
-    // both live in platform_config (written by the sync-weather EF).
+    // both live in platform_config (written by the sync-weather EF). The rain
+    // declared by hand has its own two keys (00775, set_manual_rain_surge).
     const { data: rows } = await supabase
       .from('platform_config')
       .select('key, value')
-      .in('key', ['weather_last_check', 'weather_surge_multiplier']);
+      .in('key', ['weather_last_check', 'weather_surge_multiplier', 'weather_manual_surge_until', 'weather_manual_surge_multiplier']);
     const map = new Map((rows ?? []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
 
-    const rawMult = map.get('weather_surge_multiplier');
-    const parsedMult = typeof rawMult === 'number'
-      ? rawMult
-      : parseFloat(String(rawMult ?? '').replace(/"/g, ''));
-    const multiplier = Number.isFinite(parsedMult) && parsedMult > 0 ? parsedMult : 1.0;
+    const readNumber = (raw: unknown, fallback: number) => {
+      const parsed = typeof raw === 'number' ? raw : parseFloat(String(raw ?? '').replace(/"/g, ''));
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+    };
+    const multiplier = readNumber(map.get('weather_surge_multiplier'), 1.0);
     const surgeActive = multiplier > 1.0;
+    const manualMultiplier = readNumber(map.get('weather_manual_surge_multiplier'), 1.7);
+    const rawUntil = map.get('weather_manual_surge_until');
+    // Postgres writes microseconds; JavaScript dates are only sure to parse milliseconds.
+    const untilMs = typeof rawUntil === 'string' ? Date.parse(rawUntil.replace(/(\.\d{3})\d+/, '$1')) : NaN;
+    const manualUntil = Number.isFinite(untilMs) && untilMs > Date.now() ? new Date(untilMs).toISOString() : null;
+    // 00775 inserts weather_manual_surge_until (as JSON null) together with set_manual_rain_surge.
+    const manualAvailable = map.has('weather_manual_surge_until');
+    const manual = { manualUntil, manualMultiplier, manualAvailable };
 
     const rawCheck = map.get('weather_last_check');
     if (rawCheck == null || rawCheck === 'null') {
-      return { condition: 'unknown', description: 'No data', temp: 0, multiplier, lastCheck: null, surgeActive };
+      return { condition: 'unknown', description: 'No data', temp: 0, multiplier, lastCheck: null, surgeActive, ...manual };
     }
 
     try {
@@ -843,28 +1380,29 @@ export const adminService = {
         multiplier,
         lastCheck: parsed.checked_at ?? null,
         surgeActive,
+        ...manual,
       };
     } catch {
-      return { condition: 'unknown', description: 'Parse error', temp: 0, multiplier, lastCheck: null, surgeActive };
+      return { condition: 'unknown', description: 'Parse error', temp: 0, multiplier, lastCheck: null, surgeActive, ...manual };
     }
   },
 
-  // ==================== AUTO-ADMIN ====================
-
   /**
-   * Get recent automated actions (system user).
+   * TG-168 (00775): the panel's "Está lloviendo" button. Declares rain for `hours` (1 to 6), or
+   * turns it off with 0. The server lets only admins, super admins and operators do it, and
+   * records who did in admin_actions. Returns when it ends (null when off).
    */
-  async getRecentAutoActions(limit = 10): Promise<AdminAction[]> {
+  async setManualRainSurge(hours: number): Promise<{ until: string | null; multiplier: number }> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('admin_actions')
-      .select('*')
-      .eq('admin_id', '00000000-0000-0000-0000-000000000001')
-      .order('created_at', { ascending: false })
-      .limit(limit);
-    if (error) throw error;
-    return (data ?? []) as AdminAction[];
+    const { data, error } = await supabase.rpc('set_manual_rain_surge', { p_hours: hours });
+    // RPC_MISSING (PGRST202) tells the panel that 00775 is not applied yet.
+    if (error) throw adminRpcError(error, 'set_manual_rain_surge');
+    const result = (data ?? {}) as { until?: string | null; multiplier?: number | string };
+    const multiplier = Number(result.multiplier);
+    return { until: result.until ?? null, multiplier: Number.isFinite(multiplier) ? multiplier : 1.7 };
   },
+
+  // ==================== AUTO-ADMIN ====================
 
   async getLiveMetrics(): Promise<{
     searching_rides: number;
@@ -903,8 +1441,8 @@ export const adminService = {
       .from('driver_churn_risk')
       .select('*')
       .eq('driver_profile_id', driverProfileId)
-      .single();
-    if (error) return null;
+      .maybeSingle();
+    if (error) throw error;
     return data;
   },
 
@@ -1309,12 +1847,29 @@ export const adminService = {
   // ==================== USER DETAIL ====================
 
   /**
-   * Get full user detail: user + wallet + transfers.
+   * Read signed ledger entries belonging to this person and account only.
    */
+  async getRecordWalletEntries(userId: string, accountType: 'customer_cash' | 'tricicoin', page = 0): Promise<{
+    account: { id: string; account_type: string } | null; entries: RecordWalletEntry[];
+  }> {
+    const supabase = getSupabaseClient();
+    const { data: account, error: walletError } = await supabase.from('wallet_accounts').select('id,account_type')
+      .eq('user_id', userId).eq('account_type', accountType).maybeSingle();
+    if (walletError) throw walletError;
+    if (!account) return { account: null, entries: [] };
+    const offset = Math.max(0, Math.floor(page)) * 20;
+    const { data, error } = await supabase.from('ledger_entries')
+      .select('id,account_id,transaction_id,amount,balance_after,created_at,transaction:ledger_transactions!ledger_entries_transaction_id_fkey(id,type,status,reference_type,reference_id,description,created_at)')
+      .eq('account_id', account.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 19);
+    if (error) throw error;
+    return { account, entries: (data ?? []) as unknown as RecordWalletEntry[] };
+  },
+
+  /** Full user record. Lifetime ride spend is unavailable without a complete server aggregate. */
   async getUserDetail(userId: string) {
     const supabase = getSupabaseClient();
 
-    const [userRes, walletRes, transfersRes, penaltiesRes, completedRidesRes] = await Promise.all([
+    const [userRes, walletRes, transfersRes, penaltiesRes] = await Promise.all([
       supabase
         .from('users')
         .select('*')
@@ -1338,23 +1893,13 @@ export const adminService = {
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
         .limit(10),
-      // Total spent = sum of completed-ride fares the user paid as a customer.
-      // users.total_spent is a dead cache (the tier system maintains only
-      // total_rides), so we derive it live instead of showing a stale figure.
-      supabase
-        .from('rides')
-        .select('final_fare_cup')
-        .eq('customer_id', userId)
-        .eq('status', 'completed')
-        .limit(10000),
     ]);
 
     if (userRes.error) throw userRes.error;
 
     const user = userRes.data as User;
 
-    const totalSpentCup = ((completedRidesRes.data ?? []) as Array<{ final_fare_cup: number | null }>)
-      .reduce((sum, r) => sum + (r.final_fare_cup ?? 0), 0);
+    const totalSpentCup = null;
 
     // Drivers also hold a LIVE work wallet ('tricicoin'). The adjust modal on
     // this page offers it for drivers, so fetch it too — otherwise a tricicoin
@@ -1490,27 +2035,27 @@ export const adminService = {
     const supabase = getSupabaseClient();
 
     const [rideRes, transitionsRes, pricingRes] = await Promise.all([
-      supabase
+      readRideWithGuest((columns) => supabase
         .from('rides')
-        .select('*')
+        .select<string, ProjectedRide>(columns)
         .eq('id', rideId)
-        .single(),
-      supabase
+        .single()),
+      optionalRead(supabase
         .from('ride_transitions')
         .select('*')
         .eq('ride_id', rideId)
-        .order('created_at', { ascending: true }),
-      supabase
+        .order('created_at', { ascending: true })),
+      optionalRead(supabase
         .from('ride_pricing_snapshots')
         .select('*')
         .eq('ride_id', rideId)
         .order('created_at', { ascending: false })
         .limit(1)
-        .maybeSingle(),
+        .maybeSingle()),
     ]);
 
     if (rideRes.error) throw rideRes.error;
-    const ride = rideRes.data as Ride;
+    const ride = rideRes.data as unknown as Ride;
 
     // Fetch driver info if assigned
     let driverInfo: { name: string; phone: string } | null = null;
@@ -1603,8 +2148,11 @@ export const adminService = {
 
     return {
       ride,
+      mapPoints: { pickup: parsePostgisPoint(ride.pickup_location), dropoff: parsePostgisPoint(ride.dropoff_location) },
+      transitionsUnavailable: !!transitionsRes.error,
+      pricingUnavailable: !!pricingRes.error,
       transitions: (transitionsRes.data as RideTransition[]) ?? [],
-      pricing: (pricingRes.data as RidePricingSnapshot) ?? null,
+      pricing: (pricingRes.data as RidePricingSnapshot | null) ?? null,
       driverInfo,
       customerInfo,
       delivery,
@@ -1657,13 +2205,7 @@ export const adminService = {
       .range(from, to);
     if (error) throw error;
 
-    return (data ?? []).map((row: Record<string, unknown>) => {
-      const usr = row.users as Record<string, string> | undefined;
-      return {
-        ...(row as unknown as WalletRechargeRequest),
-        user_name: usr?.full_name ?? 'Desconocido',
-      };
-    });
+    return (data ?? []).map(rechargeRow);
   },
 
   async processRecharge(
@@ -1737,10 +2279,16 @@ export const adminService = {
   },
 
   /**
-   * Update a platform config value (upsert). A string is stored as a jsonb string; a list (the
-   * steps of fare_raise_steps_pct) as a jsonb array.
+   * Update a scalar or finite numeric list (upsert). Other JSON is edited in the database.
    */
-  async updatePlatformConfig(key: string, value: string | number[]): Promise<void> {
+  async updatePlatformConfig(key: string, value: string | number | boolean | number[]): Promise<void> {
+    const numericList = Array.isArray(value)
+      && Array.from(value).every((item) => typeof item === 'number' && Number.isFinite(item));
+    // JSON has no NaN or Infinity: supabase-js would send them as null.
+    const finiteNumber = typeof value === 'number' && Number.isFinite(value);
+    if (typeof value !== 'string' && !finiteNumber && typeof value !== 'boolean' && !numericList) {
+      throw new TypeError('Platform config values must be text, a finite number, a boolean or a finite numeric list');
+    }
     const supabase = getSupabaseClient();
     const { error } = await supabase
       .from('platform_config')
@@ -1939,42 +2487,50 @@ export const adminService = {
     // The RPC does not return vehicle info; admin RLS can read `vehicles`
     // directly (same embed the drivers list uses). Cached per driver_id
     // because fetchFleet re-runs on every realtime driver_profiles UPDATE
-    // (~1/s during active trips) and a vehicle swap is a rare event.
+    // (~1/s during active trips); an entry lasts a minute, so a driver who
+    // chose another vehicle (00745) shows it within a minute.
     // Non-fatal: on any failure the map falls back to plain dot markers.
+    const now = Date.now();
     const missing = fleet
       .map((d) => d.driver_id)
-      .filter((id) => !onlineFleetVehicleCache.has(id));
+      .filter((id) => {
+        const hit = onlineFleetVehicleCache.get(id);
+        return !hit || now - hit.at >= ONLINE_FLEET_VEHICLE_TTL_MS;
+      });
     if (missing.length > 0) {
       try {
-        const { data: vehicles } = await supabase
+        const { data: vehicles, error } = await supabase
           .from('vehicles')
           .select('driver_id, type, plate_number')
           .in('driver_id', missing)
           .eq('is_active', true);
+        const found = new Map<string, { type: OnlineFleetDriver['vehicle_type']; plate: string | null }>();
         for (const v of (vehicles ?? []) as {
           driver_id: string;
           type: OnlineFleetDriver['vehicle_type'];
           plate_number: string;
         }[]) {
-          onlineFleetVehicleCache.set(v.driver_id, {
-            type: v.type ?? null,
-            plate: v.plate_number ?? null,
-          });
+          found.set(v.driver_id, { type: v.type ?? null, plate: v.plate_number ?? null });
         }
-        // Drivers with no active vehicle row: cache the miss so we don't
-        // re-query them on every poll.
+        // Drivers with no active vehicle row are cached as a miss, so they are not
+        // read on every poll. A failed read keeps what was there (an older vehicle,
+        // or a miss) and is tried again a minute later, not on every refetch.
         for (const id of missing) {
-          if (!onlineFleetVehicleCache.has(id)) {
-            onlineFleetVehicleCache.set(id, { type: null, plate: null });
-          }
+          const previous = onlineFleetVehicleCache.get(id);
+          const next = error
+            ? { type: previous?.type ?? null, plate: previous?.plate ?? null }
+            : (found.get(id) ?? { type: null, plate: null });
+          onlineFleetVehicleCache.set(id, { ...next, at: now });
         }
       } catch {
         // Enrichment is cosmetic — never break the fleet layer over it.
       }
     }
+    const cargoOnly = await rideAssistService.getCargoOnlyFlags(fleet.map((d) => d.driver_id));
     return fleet.map((d) => {
       const v = onlineFleetVehicleCache.get(d.driver_id);
-      return v ? { ...d, vehicle_type: v.type, vehicle_plate: v.plate } : d;
+      const row = { ...d, cargo_only: cargoOnly[d.driver_id] };
+      return v ? { ...row, vehicle_type: v.type, vehicle_plate: v.plate } : row;
     });
   },
 
@@ -2028,12 +2584,21 @@ export const adminService = {
   /**
    * Get driver utilization snapshot.
    */
-  async getDriverUtilization() {
+  async getDriverUtilization(signal?: AbortSignal) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_driver_utilization');
+    let query = supabase.rpc('get_driver_utilization');
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query;
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
-    return (row ?? { online: 0, busy: 0, idle: 0, offline: 0 }) as { online: number; busy: number; idle: number; offline: number };
+    const count = (key: string): number => {
+      const value: unknown = row?.[key];
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+        throw new Error(`Driver utilization unavailable: ${key}`);
+      }
+      return value;
+    };
+    return { online: count('online'), busy: count('busy'), idle: count('idle'), offline: count('offline') };
   },
 
   // ==================== WALLET OPS (admin adjustments) ====================
@@ -2132,18 +2697,15 @@ export const adminService = {
    * List gifts for the admin audit view (newest first). Admin RLS on
    * wallet_transfers grants full read access (00009).
    */
-  async listGifts(limit = 100, offset = 0): Promise<WalletTransfer[]> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('wallet_transfers')
-      .select(
-        'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
-        'reversed_at, reversed_by, reversal_of, created_at, ' +
-        'from_user:users!wallet_transfers_from_user_id_fkey(id, full_name, phone), ' +
-        'to_user:users!wallet_transfers_to_user_id_fkey(id, full_name, phone)',
-      )
+  async listGifts(
+    limit = 100,
+    offset = 0,
+    filter: 'all' | 'gift' | 'reversed' = 'all',
+  ): Promise<WalletTransfer[]> {
+    const query = giftsQuery(filter)
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
+    const { data, error } = await query;
     if (error) throw error;
     return (data ?? []) as unknown as WalletTransfer[];
   },
@@ -2151,7 +2713,7 @@ export const adminService = {
   /**
    * Global gift KPIs for the admin Regalos panel (00346 get_gift_stats).
    */
-  async getGiftStats(): Promise<{
+  async getGiftStats(signal?: AbortSignal): Promise<{
     total_gifts: number;
     reversed: number;
     volume_cup: number;
@@ -2159,9 +2721,12 @@ export const adminService = {
     distinct_senders: number;
   }> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_gift_stats');
+    const query = supabase.rpc('get_gift_stats');
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
     if (error) throw error;
     const r = (data ?? {}) as Record<string, unknown>;
+    if (signal && ['total_gifts', 'reversed', 'volume_cup', 'gifts_7d'].some(key =>
+      r[key] == null || !Number.isFinite(Number(r[key])))) throw new Error('Missing gift stats');
     return {
       total_gifts: Number(r.total_gifts ?? 0),
       reversed: Number(r.reversed ?? 0),
@@ -2300,45 +2865,12 @@ export const adminService = {
    * Joined with the user's email/full_name for display.
    */
   async getRecentReceipts(page = 0, pageSize = 50, search?: string) {
-    const supabase = getSupabaseClient();
     const from = page * pageSize;
-    const to = from + pageSize - 1;
-    let query = supabase
-      .from('wallet_receipts')
-      .select(
-        'id, receipt_no, payment_intent_id, user_id, usd_charged, fee_usd, net_usd, ' +
-        'tc_credited, exchange_rate, cup_equivalent, card_brand, card_last4, ' +
-        'pdf_storage_path, pdf_generated_at, email_sent_at_user, email_sent_at_admin, ' +
-        'created_at, ' +
-        'user:users!wallet_receipts_user_id_fkey(full_name, email, phone)',
-      )
+    const { data, error } = await receiptsQuery({ search }, 'rows')
       .order('created_at', { ascending: false })
-      .range(from, to);
-    if (search && search.trim().length > 0) {
-      query = query.or(`receipt_no.ilike.%${search.trim()}%,stripe_payment_intent_id.ilike.%${search.trim()}%`);
-    }
-    const { data, error } = await query;
+      .range(from, from + pageSize - 1);
     if (error) throw error;
-    return (data ?? [] as unknown[]) as unknown as Array<{
-      id: string;
-      receipt_no: string;
-      payment_intent_id: string;
-      user_id: string;
-      usd_charged: string;
-      fee_usd: string;
-      net_usd: string;
-      tc_credited: string;
-      exchange_rate: string;
-      cup_equivalent: string;
-      card_brand: string | null;
-      card_last4: string | null;
-      pdf_storage_path: string | null;
-      pdf_generated_at: string | null;
-      email_sent_at_user: string | null;
-      email_sent_at_admin: string | null;
-      created_at: string;
-      user: { full_name: string | null; email: string | null; phone: string | null } | null;
-    }>;
+    return (data ?? []) as unknown as ReceiptRow[];
   },
 
   /**

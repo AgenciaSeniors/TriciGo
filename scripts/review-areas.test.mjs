@@ -248,6 +248,18 @@ describe('helper inheritance', () => {
 });
 
 describe('the real map', () => {
+  test('R2 driver recharge credit conversion is money on its own', () => {
+    assert.deepEqual(ids(['apps/driver/src/lib/rechargeCredit.ts']), ['money']);
+  });
+
+  test('the wallet exchange-rate hook is money on its own', () => {
+    assert.deepEqual(ids(['packages/utils/src/useWalletExchangeRate.ts']), ['money']);
+  });
+
+  test('panel metrics read panel_rides, so they are access', () => {
+    assert.deepEqual(ids(['packages/api/src/services/panel-metrics.service.ts']), ['access']);
+  });
+
   test('wallet code is money', () => {
     assert.deepEqual(ids(['packages/api/src/services/wallet.service.ts']), ['money']);
   });
@@ -458,7 +470,9 @@ describe('CLI', () => {
     const admin = areasOf('apps/admin/src/app/drivers/[id]/page.tsx\n');
     assert.ok(admin.includes('access') && admin.includes('money'), admin.join());
     assert.ok(areasOf('apps/web/src/app/profile/corporate/page.tsx\n').includes('money'));
-    assert.ok(areasOf('apps/driver/app/profile/pricing.tsx\n').includes('money'));
+    // A driver screen that calls driverService (profile/pricing.tsx was removed in TG-93).
+    assert.ok(areasOf('apps/driver/app/profile/settings.tsx\n').includes('money'));
+    assert.ok(areasOf('apps/driver/app/profile/edit-vehicle.tsx\n').includes('money'));
   });
 
   test('review checklists and AGENTS.md are access', () => {

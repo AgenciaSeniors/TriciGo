@@ -6,6 +6,7 @@ const fake = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   writes: [] as { table: string; op: string; values: Row; filters: [string, unknown][] }[],
   reads: [] as string[],
+  rideColumns: [] as string[],
   unexpected: [] as string[],
   user: { id: 'caller', email: 'caller@example.test' } as Row | null,
   authError: null as { message: string } | null,
@@ -46,7 +47,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
         return { data: single ? (rows[0] ? { ...rows[0] } : null) : rows.map(r => ({ ...r })), error: null };
       };
       const q = {
-        select: () => q,
+        select: (columns = '*') => {
+          if (table === 'rides') fake.rideColumns.push(columns);
+          return q;
+        },
         eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
         in: (k: string, v: unknown[]) => { filters.push([k, v]); return q; },
         limit: () => q,
@@ -80,6 +84,7 @@ beforeEach(() => {
     payment_intents: [], wallet_accounts: [], corporate_accounts: [], corporate_employees: [], rides: [],
   };
   fake.writes = []; fake.reads = []; fake.unexpected = [];
+  fake.rideColumns = [];
   fake.user = { id: 'caller', email: 'caller@example.test' }; fake.authError = null;
   fake.getUser.mockImplementation(async () => ({ data: { user: fake.user }, error: fake.authError }));
   fake.rateLimit.mockResolvedValue({ allowed: true, remaining: 4, retryAfterMs: 0 });
@@ -117,6 +122,12 @@ describe('create-ride-payment-link handler', () => {
   it('rejects another customer', async () => {
     fake.tables.rides[0].customer_id = 'other';
     await rejected(await call(), 403, 'Forbidden: only the ride customer can create the payment link');
+  });
+  it('reads only ride ownership and billing fields', async () => {
+    await rejected(await call(), 503, 'not_configured');
+    expect(fake.rideColumns).toEqual([
+      'customer_id, payment_method, status, payment_status, payment_intent_id, final_fare_cup, exchange_rate_usd_cup',
+    ]);
   });
   it('rejects an unknown ride', async () => {
     fake.tables.rides = [];

@@ -23,10 +23,17 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # denied NAME SQL -> the read is refused with a privilege error
-denied(){ local r; r=$(run "${3:-$DB}" "$2")
+denied(){ local r CHECK_NAME="$1"; r=$(run "${3:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -Eq "permission denied|42501"; then ok "$1"; else ko "$1" "not refused: [$r]"; fi; }
 
 ADMIN=a0000000-0000-4000-8000-0000000000aa
@@ -103,16 +110,17 @@ as(){ local who
   printf "BEGIN; %s %s ROLLBACK;" "$who" "$2"; }
 fnv(){ printf "public.find_nearby_vehicles(%s)" "$1"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "SET ROLE tricigo_owner; $SEED" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc
         WHERE pronamespace = 'public'::regnamespace
         AND proname IN ('find_nearby_vehicles', 'get_demand_hotspots', 'get_destination_suggestions', 'review_is_public')"
 
-fresh $DB || { echo "scaffold or seed failed"; exit 2; }
+fresh $DB || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname IN ('can_review_ride', 'find_nearby_vehicles',
@@ -126,18 +134,19 @@ if [ "$MIG" != none ]; then
   # A fresh environment (local stack, branch) has no rows: the migration must apply there too.
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
   $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
-  r=$(apply_err ${DB}e "$MIG"); [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
+  r=$(apply_err ${DB}e "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" >/dev/null 2>&1
   for i in 1 2; do
-    r=$(apply_err $DB "$MIG"); [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
+    r=$(apply_err $DB "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
   done
   ok "M1 migration applies twice (idempotent)"
   # Pasted from Windows into the SQL Editor: the same text with CRLF line endings.
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh ${DB}w || { echo "scaffold failed"; exit 2; }
-  r=$(apply_err ${DB}w "$CRLF"); rm -f "$CRLF"
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}w "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
   if [ "$r" = applied ]; then
-    val "M2 a CRLF copy applies and leaves the bodies of git" "$BODIES" "$(run $DB "$BODIES")" ${DB}w
+CHECK_RESULT_6=$(run $DB "$BODIES"); check_rc "$?" "${CHECK_NAME:-query}"
+        val "M2 a CRLF copy applies and leaves the bodies of git" "$BODIES" "${CHECK_RESULT_6}" ${DB}w
   else ko "M2 a CRLF copy applies" "$r"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}w" >/dev/null 2>&1
 fi
@@ -232,23 +241,23 @@ val "V10 a rider still reviews the driver of a completed ride and tags it" \
 
 # --- Negative proofs of the migration's guards ---------------------------------------------------
 if [ "$MIG" != none ]; then
-  fresh ${DB}g || { echo "scaffold failed"; exit 2; }
+  fresh ${DB}g || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}g "SET ROLE tricigo_owner; CREATE OR REPLACE FUNCTION public.find_nearby_vehicles(p_lat double precision, p_lng double precision,
      p_vehicle_type text DEFAULT NULL::text, p_radius_m integer DEFAULT 5000, p_limit integer DEFAULT 50)
      RETURNS TABLE(driver_profile_id uuid, latitude double precision, longitude double precision, heading double precision,
      vehicle_type text, custom_per_km_rate_cup integer) LANGUAGE sql AS 'SELECT NULL::uuid, 0::float8, 0::float8, 0::float8, NULL::text, NULL::int';" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "unexpected body of find_nearby_vehicles" && ok "G1 refuses to replace an unknown find_nearby_vehicles" || ko "G1 refuses an unknown find_nearby_vehicles" "$r"
-  fresh ${DB}g || { echo "scaffold failed"; exit 2; }
+  fresh ${DB}g || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}g "SET ROLE tricigo_owner; DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.get_destination_suggestions(uuid,double precision,double precision,integer,integer)'::regprocedure),
      'LIMIT v_limit;', 'LIMIT v_limit; -- local edit'); END \$x\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "unexpected body of get_destination_suggestions" && ok "G2 refuses to patch an unknown get_destination_suggestions" || ko "G2 refuses an unknown get_destination_suggestions" "$r"
-  fresh ${DB}g || { echo "scaffold failed"; exit 2; }
+  fresh ${DB}g || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}g "SET ROLE tricigo_owner; CREATE OR REPLACE FUNCTION public.get_demand_hotspots(p_lat double precision, p_lng double precision, p_radius_m integer DEFAULT 5000)
      RETURNS TABLE(id text, lat double precision, lng double precision, intensity double precision, live_rides_count integer,
      historical_rides_count integer) LANGUAGE sql AS 'SELECT NULL::text, 0::float8, 0::float8, 0::float8, 0, 0';" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "unexpected body of get_demand_hotspots" && ok "G3 refuses to replace an unknown get_demand_hotspots" || ko "G3 refuses an unknown get_demand_hotspots" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1
 fi

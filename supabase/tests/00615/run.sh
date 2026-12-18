@@ -17,12 +17,19 @@ export PGCLIENTENCODING=UTF8
 DB=pr615
 AS_OWNER="SET ROLE tricigo_owner"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=terse -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | grep -v '^WARNING' | paste -sd';' -; }
-val(){ local r; r=$(run $DB "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=terse -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | grep -v '^WARNING' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 PLAT=00000000-0000-0000-0000-000000000001
 REF=a1000000-0000-4000-8000-000000000001    # customer; refers DRV and RIDER
@@ -72,58 +79,58 @@ ref(){ echo "SELECT r.status || ':' || r.bonus_amount || ':' || (SELECT count(*)
   FROM referrals r WHERE r.referee_id = '$1';"; }
 bal(){ echo "SELECT COALESCE((SELECT balance FROM wallet_accounts WHERE user_id = '$1' AND account_type = '$2'), 0);"; }
 
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1
-$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed" >&2; exit 2; }
 
 val "scaffold: live payers are byte-exact with prod" \
   "SELECT string_agg(proname || '=' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('trg_referral_reward_on_complete','trg_referral_reward_on_driver_approved')" \
   "trg_referral_reward_on_complete=7f5dcb0663accaf345f2e16374a0545c,trg_referral_reward_on_driver_approved=18ba26bd32bd10f5f9ce43aab8cb9849"
 
 if [ "$MIG" != none ]; then
-  r1=$(apply_err $DB "$MIG"); r2=$(apply_err $DB "$MIG")
+  r1=$(apply_err $DB "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; r2=$(apply_err $DB "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   [ "$r1" = applied ] && [ "$r2" = applied ] && ok "migration applies twice" || ko "migration applies twice" "[$r1] [$r2]"
 fi
 
-run $DB "$SEED" >/dev/null
+run $DB "$SEED" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 
 # --- driver referral -------------------------------------------------------------------
-run $DB "UPDATE driver_profiles SET status = 'approved' WHERE id = '$DP_DRV';" >/dev/null
+run $DB "UPDATE driver_profiles SET status = 'approved' WHERE id = '$DP_DRV';" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D1 approving the referred driver pays nothing"            "$(ref $DRV)" "pending:500:0"
 
-run $DB "$(ride $REF $DP_DRV)" >/dev/null
+run $DB "$(ride $REF $DP_DRV)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D2 a ride requested by the referrer does not pay"         "$(ref $DRV)" "pending:500:0"
 
-run $DB "$(ride $PAS $DP_DRV)" >/dev/null
+run $DB "$(ride $PAS $DP_DRV)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D4 his first ride with another customer pays the driver bonus" "$(ref $DRV)" "rewarded:1000:1"
 val "D4 the referrer's wallet got it"                          "$(bal $REF customer_cash)" "1000"
 val "D4 with the driver-referral idempotency key" \
   "SELECT count(*) FROM ledger_transactions WHERE idempotency_key LIKE 'referral_bonus_driver:%'" "1"
 val "D4 the platform paid it" "$(bal $PLAT platform_promotions)" "-1000"
 
-run $DB "$(ride $PAS $DP_DRV)" >/dev/null
+run $DB "$(ride $PAS $DP_DRV)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D5 his second ride pays nothing more"                     "$(bal $REF customer_cash)" "1000"
 
-run $DB "$(ride $PAS $DP_VET)" >/dev/null
+run $DB "$(ride $PAS $DP_VET)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D6 a code applied after the driver already drove never pays" "$(ref $VET)" "pending:500:0"
 
-run $DB "$(ride $PAS $DP_DRV3)" >/dev/null
+run $DB "$(ride $PAS $DP_DRV3)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D7 a failing payout leaves the ride completed" \
   "SELECT count(*) FROM rides WHERE driver_id = '$DP_DRV3' AND status = 'completed'" "1"
 val "D7 and the referral pending, with no money moved"        "$(ref $DRV3)" "pending:500:0"
 
 run $DB "UPDATE feature_flags SET value = false WHERE key = 'referral_program_enabled'; $(ride $PAS $DP_DRV4)
-         UPDATE feature_flags SET value = true WHERE key = 'referral_program_enabled';" >/dev/null
+         UPDATE feature_flags SET value = true WHERE key = 'referral_program_enabled';" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D8 with the program off, nothing is paid"                 "$(ref $DRV4)" "pending:500:0"
 
-run $DB "UPDATE rides SET status = 'completed' WHERE driver_id = '$DP_DRV' AND status = 'completed';" >/dev/null
+run $DB "UPDATE rides SET status = 'completed' WHERE driver_id = '$DP_DRV' AND status = 'completed';" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "D9 re-saving a completed ride pays nothing"               "$(bal $REF customer_cash)" "1000"
 
 # --- rider referral stays as it was ------------------------------------------------------
-run $DB "$(ride $RIDER $DP_DRV)" >/dev/null
+run $DB "$(ride $RIDER $DP_DRV)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "R1 a referred rider's first ride still pays the rider bonus" "$(ref $RIDER)" "rewarded:500:1"
 val "R1 the referrer now holds both bonuses"                   "$(bal $REF customer_cash)" "1500"
 
-run $DB "$(ride $RIDER2 $DP_DRV5)" >/dev/null
+run $DB "$(ride $RIDER2 $DP_DRV5)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 val "R2 one ride, referred rider and referred driver: both get paid" \
   "SELECT ($(ref $RIDER2 | sed 's/;$//')) || ',' || ($(ref $DRV5 | sed 's/;$//'))" "rewarded:500:1,rewarded:1000:1"
 val "R2 each referrer got its own bonus" \
@@ -133,12 +140,12 @@ val "R2 each referrer got its own bonus" \
 if [ "$MIG" != none ]; then
   ASSERT=$(sed -n '/^DO \$assert\$/,/^END \$assert\$;/p' "$MIG")
   run $DB "CREATE TRIGGER trg_referral_reward_on_driver_approved AFTER UPDATE ON driver_profiles FOR EACH ROW
-           EXECUTE FUNCTION trg_referral_reward_on_driver_approved();" >/dev/null
-  out=$(run $DB "$ASSERT")
+           EXECUTE FUNCTION trg_referral_reward_on_driver_approved();" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  out=$(run $DB "$ASSERT") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   case "$out" in *"still pays the driver-referral bonus on approval"*) ok "N1 the assertion catches a leftover approval trigger";;
        *) ko "N1 the assertion catches a leftover approval trigger" "got [$out]";; esac
-  run $DB "DROP TRIGGER trg_referral_reward_on_driver_approved ON driver_profiles; DROP TRIGGER trg_referral_reward_on_driver_first_ride ON rides;" >/dev/null
-  out=$(run $DB "$ASSERT")
+  run $DB "DROP TRIGGER trg_referral_reward_on_driver_approved ON driver_profiles; DROP TRIGGER trg_referral_reward_on_driver_first_ride ON rides;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  out=$(run $DB "$ASSERT") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   case "$out" in *"is missing on rides"*) ok "N2 the assertion catches a missing first-ride trigger";;
        *) ko "N2 the assertion catches a missing first-ride trigger" "got [$out]";; esac
 fi

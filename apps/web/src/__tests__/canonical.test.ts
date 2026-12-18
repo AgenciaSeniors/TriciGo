@@ -12,12 +12,19 @@
 // ============================================================
 
 import { describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Metadata } from 'next';
+import nextConfig from '../../next.config';
 import { siteMetadata } from '../lib/siteMetadata';
 import { metadata as termsMetadata } from '../app/terms/layout';
 import { metadata as supportMetadata } from '../app/support/layout';
+
+const require = createRequire(import.meta.url);
+const { shouldServeStreamingMetadata } = require('next/dist/server/lib/streaming-metadata.js') as {
+  shouldServeStreamingMetadata: (userAgent: string, htmlLimitedBots?: string) => boolean;
+};
 
 const SITE = 'https://tricigo.com';
 
@@ -59,6 +66,15 @@ describe('canonical URLs', () => {
   it('terms and support declare their own URL', () => {
     expect(termsMetadata.alternates?.canonical).toBe(`${SITE}/terms`);
     expect(supportMetadata.alternates?.canonical).toBe(`${SITE}/support`);
+  });
+
+  // Google only takes a canonical from the <head>. Next streams the metadata of a
+  // page it renders per request, such as a blog post, into the <body>.
+  it.each([
+    ['Googlebot', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'],
+    ['a browser', 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'],
+  ])('the canonical is in the <head> for %s', (_name, userAgent) => {
+    expect(shouldServeStreamingMetadata(userAgent, nextConfig.htmlLimitedBots?.source)).toBe(false);
   });
 
   it('every literal canonical is the URL of the page that declares it', () => {

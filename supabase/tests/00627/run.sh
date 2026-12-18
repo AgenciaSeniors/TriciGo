@@ -19,12 +19,19 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr627
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # blocked NAME SQL -> the write is refused: a privilege/RLS error, or 0 rows touched
-blocked(){ local r; r=$(run "${3:-$DB}" "$2")
+blocked(){ local r; local CHECK_NAME="$1"; r=$(run "${3:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   if [ "$r" = 0 ] || echo "$r" | grep -Eq "permission denied|row-level security|42501|Forbidden"; then ok "$1"; else ko "$1" "not blocked: [$r]"; fi; }
 
 ADA=a0000000-0000-4000-8000-0000000000ad     # admin
@@ -58,11 +65,11 @@ as(){ local who
   printf "BEGIN; %s %s ROLLBACK;" "$who" "$2"; }
 n(){ printf "WITH x AS (%s RETURNING 1) SELECT count(*) FROM x;" "$1"; }   # rows touched by a DML statement
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 fresh $DB || { echo "scaffold or seed failed"; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
@@ -72,12 +79,12 @@ val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
 
 if [ "$MIG" != none ]; then
   # A fresh environment (local stack, branch) has no rows: the migration must apply there too.
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
   $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
-  r=$(apply_err ${DB}e "$MIG"); [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
+  r=$(apply_err ${DB}e "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" >/dev/null 2>&1
   for i in 1 2; do
-    r=$(apply_err $DB "$MIG"); [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
+    r=$(apply_err $DB "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
   done
   echo "migration applied twice"
 fi
@@ -139,16 +146,16 @@ variant('keeps_truncate', ("REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON\n", "REVO
 variant('reject_any_status', ("USING ((SELECT public.is_admin()) AND status = 'pending')\n  WITH CHECK ((SELECT public.is_admin()) AND status = 'rejected' AND processed_by = (SELECT auth.uid()));",
                               "USING ((SELECT public.is_admin()))\n  WITH CHECK ((SELECT public.is_admin()));"))
 PYEOF
-  refuses(){ local r; fresh ${DB}g; [ -n "${4:-}" ] && run ${DB}g "$4" >/dev/null; r=$(apply_err ${DB}g "$2")
+  refuses(){ local r; fresh ${DB}g; [ -n "${4:-}" ] && run ${DB}g "$4" >/dev/null || { check_psql_status "$?" "query" || exit 2; }; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
   refuses "N1 the migration refuses to finish with an admin write policy left" "$T/keeps_wa_admin.sql" "write policies left on money tables"
   refuses "N2 the migration refuses to finish with TRUNCATE still granted" "$T/keeps_truncate.sql" "clients can still write money tables"
   refuses "N3 the migration refuses an approve_wallet_recharge it does not know" "$MIG" "not the body this migration knows" \
     "CREATE OR REPLACE FUNCTION public.approve_wallet_recharge(p_request_id uuid, p_admin_id uuid) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'"
   # The end-state check does not inspect the reject policy's expression: A10/A15/K7 do. Prove they would see it.
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/reject_any_status.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/reject_any_status.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   if [ "$r" = applied ]; then
-    r=$(run ${DB}g "$(as $ADA "$(n "UPDATE public.wallet_recharge_requests SET amount = 999999 WHERE id = '$RQ_CARL'")")")
+    r=$(run ${DB}g "$(as $ADA "$(n "UPDATE public.wallet_recharge_requests SET amount = 999999 WHERE id = '$RQ_CARL'")")") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     [ "$r" = 1 ] && ok "N4 a loose reject policy fails A10 (so A10 tests it)" || ko "N4 a loose reject policy fails A10" "got [$r]"
   else ko "N4" "apply: $r"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1

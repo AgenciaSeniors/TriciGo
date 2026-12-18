@@ -1,3 +1,4 @@
+import { __forgetPendingRideCloses } from '@/services/pendingRideClose';
 // ============================================================
 // The driver always sees how his trip ended, with the amount to collect (TG-76).
 //
@@ -24,7 +25,7 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: { configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true })), addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
 vi.mock('@/services/locationBackgroundTask', () => ({
   demoteBgLocationToOnline: vi.fn(async () => undefined),
@@ -42,7 +43,7 @@ vi.mock('@tricigo/api', async (importOriginal) => {
 });
 
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
-import { __forgetTripNotices, useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
+import { __forgetTripNotices, requestTripSync, useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
 import { __resetPendingTripStep } from '@/services/pendingTripStep';
@@ -186,6 +187,7 @@ async function finishWithLostAnswer(charged: Partial<Ride> = CHARGED as Partial<
 }
 
 beforeEach(async () => {
+  __forgetPendingRideCloses();
   vi.useFakeTimers();
   summaries = 0;
   lastSeen = null;
@@ -476,10 +478,11 @@ describe('a trip that did not end in a charge says its own notice, once', () => 
     await profileChanged();
     await advance(10_000);
     expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_ID);
+    expect(Toast.show).not.toHaveBeenCalled();
     answer(json({ success: true }));
     await settle();
     expect(useDriverRideStore.getState().activeTrip).toBeNull();
-    expect(Toast.show).not.toHaveBeenCalled();
+    expect(notices()).toEqual([tr('trip.cancel_success', D)]);
   });
 
   it('his own cancellation, answered, says nothing when the app opens again', async () => {
@@ -670,5 +673,31 @@ describe('a charged trip stays pending until its summary is closed (cross-review
     await reopen(second);
     expect(Toast.show).not.toHaveBeenCalled();
     expect(summaries).toBe(1);
+  });
+});
+
+// TG-9: the package photo was refused because the ride already left that step. The sheet asks
+// for the trip right away (requestTripSync) instead of leaving the old step on screen until the
+// next 5 s tick.
+describe('requestTripSync', () => {
+  it('reads the trip now and shows the step the server has, without waiting for the poll', async () => {
+    await openTrip({ status: 'arrived_at_pickup' } as Partial<Ride>);
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('arrived_at_pickup');
+    server = ride({ status: 'in_progress', version: 6 });
+
+    await act(async () => { requestTripSync(); });
+    await settle();
+
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('in_progress');
+  });
+
+  it('a trip that ended while the sheet was open goes off the screen at once', async () => {
+    await openTrip({ status: 'arrived_at_pickup' } as Partial<Ride>);
+    server = ride({ status: 'canceled', canceled_at: new Date().toISOString(), version: 6 } as Partial<Ride>);
+
+    await act(async () => { requestTripSync(); });
+    await settle();
+
+    expect(notices()).toContain(PASSENGER_CANCELED);
   });
 });

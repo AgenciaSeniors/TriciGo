@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { ServiceTypeConfig } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+
+/** The server writes the bicycle's prices from the moto's (00780). */
+const followsMoto = (config: ServiceTypeConfig) => config.slug === 'bicicleta_envio';
 
 export default function ServiceTypesPage() {
   const { t } = useTranslation('admin');
@@ -53,10 +57,12 @@ export default function ServiceTypesPage() {
     setEditForm({
       name_es: config.name_es,
       name_en: config.name_en,
-      base_fare_cup: config.base_fare_cup,
-      per_km_rate_cup: config.per_km_rate_cup,
-      per_minute_rate_cup: config.per_minute_rate_cup,
-      min_fare_cup: config.min_fare_cup,
+      ...(followsMoto(config) ? {} : {
+        base_fare_cup: config.base_fare_cup,
+        per_km_rate_cup: config.per_km_rate_cup,
+        per_minute_rate_cup: config.per_minute_rate_cup,
+        min_fare_cup: config.min_fare_cup,
+      }),
       max_passengers: config.max_passengers,
     });
   }
@@ -75,7 +81,12 @@ export default function ServiceTypesPage() {
     }
     setSaving(true);
     try {
-      await adminService.updateServiceTypeConfig(editingId, editForm);
+      const updates = { ...editForm };
+      const original = configs.find((row) => row.id === editingId);
+      for (const field of fareFields) {
+        if (original && updates[field] === original[field]) delete updates[field];
+      }
+      await adminService.updateServiceTypeConfig(editingId, updates);
       // Refetch through the shared loader so the 'mensajeria' filter is
       // applied. This used to call the service directly and assign the raw
       // list, so the deliberately-hidden row reappeared after any save —
@@ -83,8 +94,8 @@ export default function ServiceTypesPage() {
       await fetchConfigs();
       setEditingId(null);
     } catch (err) {
-      // Error handled by UI
-      showToast('error', 'Error al guardar');
+      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
+        ? t('pricing.rate_unavailable') : getErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -184,18 +195,19 @@ export default function ServiceTypesPage() {
                         onChange={(e) => setEditForm((f) => ({ ...f, name_es: e.target.value }))}
                       />
                     ) : c.name_es}
+                    {followsMoto(c) && <p className="text-xs text-ink-muted">{t('pricing.follows_moto')}</p>}
                   </td>
                   <td className="px-4 py-3">
-                    {editingId === c.id ? cupInput('base_fare_cup') : formatCUP(c.base_fare_cup)}
+                    {editingId === c.id && !followsMoto(c) ? cupInput('base_fare_cup') : formatCUP(c.base_fare_cup)}
                   </td>
                   <td className="px-4 py-3">
-                    {editingId === c.id ? cupInput('per_km_rate_cup') : formatCUP(c.per_km_rate_cup)}
+                    {editingId === c.id && !followsMoto(c) ? cupInput('per_km_rate_cup') : formatCUP(c.per_km_rate_cup)}
                   </td>
                   <td className="px-4 py-3">
-                    {editingId === c.id ? cupInput('per_minute_rate_cup') : formatCUP(c.per_minute_rate_cup)}
+                    {editingId === c.id && !followsMoto(c) ? cupInput('per_minute_rate_cup') : formatCUP(c.per_minute_rate_cup)}
                   </td>
                   <td className="px-4 py-3">
-                    {editingId === c.id ? cupInput('min_fare_cup') : formatCUP(c.min_fare_cup)}
+                    {editingId === c.id && !followsMoto(c) ? cupInput('min_fare_cup') : formatCUP(c.min_fare_cup)}
                   </td>
                   <td className="px-4 py-3">
                     {editingId === c.id ? (
@@ -204,8 +216,8 @@ export default function ServiceTypesPage() {
                         aria-label={t('service_types.col_passengers')}
                         className="w-14 px-2 py-1 border border-line bg-surface text-ink rounded text-sm"
                         value={editForm.max_passengers ?? 1}
-                        onChange={(e) => setEditForm((f) => ({ ...f, max_passengers: parseInt(e.target.value) || 1 }))}
-                        min={1}
+                        onChange={(e) => setEditForm((f) => ({ ...f, max_passengers: Math.max(0, parseInt(e.target.value, 10) || 0) }))}
+                        min={0}
                         max={10}
                       />
                     ) : c.max_passengers}

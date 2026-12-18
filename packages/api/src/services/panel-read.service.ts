@@ -20,11 +20,27 @@ import type {
   User,
   VehicleType,
 } from '@tricigo/types';
+import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
-import { applyRideListFilters, driverSearch, type RideListFilters } from './_search';
+import { optionalRead } from './_optional-read';
+import { DRIVER_SIGNAL_MAX_AGE_MS } from '@tricigo/utils';
+import { applyRideListFilters, driverSearch, panelRideSearch, type RideListFilters } from './_search';
+import { AppError } from '../errors';
+import { missingTestAccountColumn, testAccountsExcluded } from './_test-accounts';
 
 /** Who canceled a ride: unknown is a canceler who is none of the others (00663). */
 export type CanceledByRole = 'customer' | 'driver' | 'staff' | 'system' | 'unknown';
+
+/** Deliberately excludes money, GPS and privileged fields. */
+export type RecordRide = Pick<PanelRide, 'id' | 'created_at' | 'status' | 'customer_id' | 'driver_id' | 'service_type' | 'ride_mode' | 'pickup_address' | 'dropoff_address'>;
+const RECORD_RIDE_COLUMNS = 'id,created_at,status,customer_id,driver_id,service_type,ride_mode,pickup_address,dropoff_address';
+async function recentRecordRides(field: 'customer_id' | 'driver_id', id: string, page: number): Promise<RecordRide[]> {
+  const offset = Math.max(0, Math.floor(page)) * 20;
+  const { data, error } = await getSupabaseClient().from('panel_rides').select(RECORD_RIDE_COLUMNS)
+    .eq(field, id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 19);
+  if (error) throw error;
+  return (data ?? []) as RecordRide[];
+}
 
 /** One row of panel_rides. */
 export interface PanelRide {
@@ -76,6 +92,10 @@ export interface PanelRide {
   searching_seen_at: string | null;
   last_dispatched_at: string | null;
   payment_status: string | null;
+  /** 00777: the customer is a test account (the ride does not count). Absent before 00777. */
+  customer_is_test?: boolean;
+  /** 00777: the driver is a test account (marked, but the ride counts if the customer is real). */
+  driver_is_test?: boolean;
 }
 
 /** One row of panel_driver_profiles. */
@@ -111,6 +131,10 @@ export interface PanelDriverRow {
   vehicle_model: string | null;
   vehicle_color: string | null;
   vehicle_year: number | null;
+  /** 00777: the driver's user is a test account. Absent before 00777. */
+  is_test?: boolean;
+  /** "Solo mensajería". Absent before 00781. */
+  cargo_only?: boolean;
 }
 
 /** A drivers-list row, shaped like the admin list it replaces. */
@@ -119,8 +143,11 @@ export interface PanelDriverListItem extends PanelDriverRow {
   vehicles: { type: VehicleType; plate_number: string }[];
 }
 
-/** The rides-list filters, the same as the admin list's. */
-export type PanelRideFilters = RideListFilters;
+/** The list filter of TG-143: 'hide' leaves out test accounts (needs 00777). */
+export type TestAccountsFilter = 'hide';
+
+/** The rides-list filters, the same as the admin list's, plus the test-account filter. */
+export type PanelRideFilters = RideListFilters & { tests?: TestAccountsFilter };
 
 /** Whether the driver has the app connected: now, in the last 7 days, or not for 7 days. */
 export type DriverConnectionFilter = 'online' | 'active_7d' | 'inactive_7d';
@@ -141,6 +168,9 @@ export interface PanelDriverFilters {
   connection?: DriverConnectionFilter;
   trips?: DriverTripsFilter;
   registered?: DriverRegisteredFilter;
+  tests?: TestAccountsFilter;
+  /** Only the drivers on "Solo mensajería" (00781). */
+  cargoOnly?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -148,6 +178,7 @@ const DAY_MS = 86_400_000;
 export interface PanelRideDetail {
   ride: PanelRide;
   transitions: RideTransition[];
+  transitionsUnavailable: boolean;
   /** The latest snapshot (final when there is one, else the estimate); null when there is none. */
   pricing: RidePricingSnapshot | null;
   /** The snapshot read failed: pricing is null, and the page says "No disponible". */
@@ -183,6 +214,9 @@ export interface PanelDriverDetail {
   profile: PanelDriverRow;
   documents: PanelDriverDocument[];
   scoreEvents: DriverScoreEvent[];
+  documentsUnavailable: boolean;
+  documentsIncomplete: boolean;
+  scoreEventsUnavailable: boolean;
   /** null when the driver has no churn row, or when the read failed (see churnUnavailable). */
   churn: PanelChurnRisk | null;
   /** The churn read failed: the page says "No disponible". */
@@ -191,10 +225,10 @@ export interface PanelDriverDetail {
 
 export interface PanelUserDetail {
   user: User;
-  ridesAsCustomer: number;
-  completedAsCustomer: number;
-  canceledAsCustomer: number;
-  totalSpentCup: number;
+  ridesAsCustomer: number | null;
+  completedAsCustomer: number | null;
+  canceledAsCustomer: number | null;
+  totalSpentCup: number | null;
 }
 
 /** A type with some fields that a panel view leaves out. */
@@ -243,8 +277,9 @@ function toListItem(row: PanelDriverRow): PanelDriverListItem {
   return {
     ...row,
     users: { full_name: row.full_name, phone: row.phone ?? '', email: row.email },
-    vehicles: row.vehicle_type && row.plate_number
-      ? [{ type: row.vehicle_type, plate_number: row.plate_number }]
+    // A bicycle has no plate.
+    vehicles: row.vehicle_type
+      ? [{ type: row.vehicle_type, plate_number: row.plate_number ?? '' }]
       : [],
   };
 }
@@ -296,7 +331,155 @@ export function parseProductFailures(raw: unknown): ProductFailures {
   };
 }
 
+/**
+ * Every PanelRide field, in panel_rides' order: what a panel_ride_search GET selects, so the four
+ * search columns (passenger_name/phone, driver_name/phone) never reach the response. The last two
+ * (TG-143) exist on panel_ride_search from 00784 on.
+ */
+const PANEL_RIDE_FIELDS = [
+  'id', 'created_at', 'status', 'customer_id', 'driver_id', 'service_type', 'city_id',
+  'estimated_fare_cup', 'final_fare_cup', 'final_fare_trc', 'payment_method', 'pickup_address',
+  'dropoff_address', 'promo_code_id', 'discount_amount_cup', 'shared_ride_discount_cup', 'dispatch_round',
+  'ride_mode', 'is_scheduled', 'scheduled_at', 'accepted_at', 'driver_arrived_at', 'pickup_at',
+  'arrived_at_destination_at', 'completed_at', 'canceled_at', 'canceled_by', 'canceled_by_role',
+  'cancellation_reason', 'cancellation_reason_code', 'estimated_distance_m', 'actual_distance_m',
+  'estimated_duration_s', 'actual_duration_s', 'wait_time_minutes', 'wait_time_charge_cup',
+  'passenger_count', 'shared_ride', 'is_split', 'corporate_account_id', 'partner_place_id',
+  'partner_discount_cup', 'tip_amount', 'surge_multiplier', 'driver_gps_status', 'searching_seen_at',
+  'last_dispatched_at', 'payment_status', 'customer_is_test', 'driver_is_test',
+] as const satisfies readonly (keyof PanelRide)[];
+// tsc fails here when PanelRide gains a field the list above does not have.
+type MissingRideField = Exclude<keyof PanelRide, (typeof PANEL_RIDE_FIELDS)[number]>;
+const PANEL_RIDE_FIELDS_COMPLETE: [MissingRideField] extends [never] ? true : MissingRideField = true;
+void PANEL_RIDE_FIELDS_COMPLETE;
+const TEST_MARK_FIELDS: readonly string[] = ['customer_is_test', 'driver_is_test'];
+const PANEL_RIDE_COLUMNS = PANEL_RIDE_FIELDS.join(',');
+/** panel_ride_search before 00784: everything but the two test-account marks. */
+const PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS = PANEL_RIDE_FIELDS.filter(f => !TEST_MARK_FIELDS.includes(f)).join(',');
+
+const RIDE_SORT_KEYS = ['created_at', 'status', 'estimated_fare_cup'] as const;
+
+/** Whether this search reads panel_ride_search (00776): any text but a blank or a #code. */
+function usesRideSearchView(filters: PanelRideFilters): boolean {
+  return panelRideSearch(filters.search).kind === 'text';
+}
+
+/** The TG-143 list filter, applied here and not in applyRideListFilters (it also serves the rides table). */
+function hideTests<Q extends { eq(column: string, value: boolean): Q }>(query: Q, filters: PanelRideFilters): Q {
+  return filters.tests === 'hide' ? query.eq('customer_is_test', false) : query;
+}
+
+/** panel_rides with a blank search or an explicit #code; 'legacy' is the address/code fallback. */
+function ridesQuery(filters: PanelRideFilters, head = false, mode: 'legacy' | 'panel' = 'panel') {
+  const table = getSupabaseClient().from('panel_rides');
+  if (head) return hideTests(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, mode), filters);
+  return hideTests(applyRideListFilters(table.select<string, PanelRide>('*'), filters, mode), filters);
+}
+
+/** panel_ride_search (00776): the same rows as panel_rides, searchable by either party. */
+function rideSearchQuery(filters: PanelRideFilters, head = false, withTestMarks = true) {
+  const table = getSupabaseClient().from('panel_ride_search');
+  if (head) return hideTests(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, 'panel'), filters);
+  const columns = withTestMarks ? PANEL_RIDE_COLUMNS : PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS;
+  return hideTests(applyRideListFilters(table.select<string, PanelRide>(columns), filters, 'panel'), filters);
+}
+
+/** Only the new relation missing (00776 not applied yet, or the schema cache not reloaded). */
+function isMissingRideSearchView(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  if (!e || (e.code !== 'PGRST205' && e.code !== '42P01')) return false;
+  return typeof e.message !== 'string' || e.message.includes('panel_ride_search');
+}
+
+function testFilterUnavailable(): AppError {
+  return new AppError('The filter without test accounts is not available yet', 'TEST_FILTER_UNAVAILABLE', 409);
+}
+
+/** A list read with the test-account filter on the schema before 00777: the page says it is not available. */
+async function withTestFilter<T>(read: Promise<T>): Promise<T> {
+  try {
+    return await read;
+  } catch (error) {
+    if (missingTestAccountColumn(error as { code?: string; message?: string })) throw testFilterUnavailable();
+    throw error;
+  }
+}
+
+function driversQuery(filters: PanelDriverFilters, now: number, head = false, subset?: 'online' | 'pending') {
+  const table = getSupabaseClient().from('panel_driver_profiles');
+  let query = head ? table.select('id', exactHead) : table.select('*');
+  if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
+  const search = filters.search ? driverSearch(filters.search) : null;
+  if (search?.kind === 'phone') query = query.ilike('phone', search.pattern);
+  if (search?.kind === 'text') query = query.or(search.or);
+  if (filters.ratingMin !== undefined && filters.ratingMin > 0) query = query.gte('rating_avg', filters.ratingMin);
+  if (filters.cityId) query = query.eq('city_id', filters.cityId);
+  if (filters.province) query = query.eq('province', filters.province);
+  if (filters.vehicleType) query = query.eq('vehicle_type', filters.vehicleType);
+  if (filters.cargoOnly) query = query.eq('cargo_only', true);
+
+  const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
+  // "Online now" needs a recent heartbeat too, as the home's count (get_admin_dashboard_metrics, 00737).
+  if (filters.connection === 'online' || subset === 'online') {
+    query = query
+      .eq('is_online', true)
+      .gte('last_heartbeat_at', new Date(now - DRIVER_SIGNAL_MAX_AGE_MS).toISOString());
+  }
+  // last_heartbeat_at is never null on driver_profiles (measured 2026-11-27), so lt() misses nobody.
+  if (filters.connection === 'active_7d') query = query.gte('last_heartbeat_at', sevenDaysAgo);
+  if (filters.connection === 'inactive_7d') query = query.lt('last_heartbeat_at', sevenDaysAgo);
+  // total_rides_completed is the maintained counter (NOT NULL DEFAULT 0); total_rides is legacy.
+  if (filters.trips === 'none') query = query.eq('total_rides_completed', 0);
+  if (filters.trips === 'some') query = query.gt('total_rides_completed', 0);
+  if (filters.registered === 'last_7d') query = query.gte('created_at', sevenDaysAgo);
+  if (filters.registered === 'last_30d') {
+    query = query.gte('created_at', new Date(now - 30 * DAY_MS).toISOString());
+  }
+  if (subset === 'pending') query = query.eq('status', 'under_review');
+  if (filters.tests === 'hide') query = query.eq('is_test', false);
+  return query;
+}
+
 export const panelReadService = {
+  getDriversPage(options: PanelPageOptions<PanelDriverFilters>) {
+    return withTestFilter(readPage(driversQuery(options.filters ?? {}, options.now ?? Date.now()), options,
+      ['created_at', 'status', 'rating_avg'], row => toListItem(row as unknown as PanelDriverRow)));
+  },
+
+  getDriversTotal(filters: PanelDriverFilters = {}, signal?: AbortSignal, now = Date.now(), subset?: 'online' | 'pending') {
+    return exactTotal(() => driversQuery(filters, now, true, subset), signal);
+  },
+
+  /**
+   * A text search reads panel_ride_search. While 00776 is missing it reads panel_rides by address
+   * or code once more and says so (limitedSearch): its count stays unknown. While 00784 is missing
+   * the view has no test-account marks: results come without them, and tests=hide is unavailable.
+   */
+  async getRidesPage(options: PanelPageOptions<PanelRideFilters>): Promise<PanelPageResult<PanelRide>> {
+    const filters = options.filters ?? {};
+    if (!usesRideSearchView(filters)) return withTestFilter(readPage<PanelRide>(ridesQuery(filters), options, RIDE_SORT_KEYS));
+    try {
+      return await readPage<PanelRide>(rideSearchQuery(filters), options, RIDE_SORT_KEYS);
+    } catch (error) {
+      if (missingTestAccountColumn(error as { code?: string; message?: string })) {
+        if (filters.tests === 'hide') throw testFilterUnavailable();
+        return readPage<PanelRide>(rideSearchQuery(filters, false, false), options, RIDE_SORT_KEYS);
+      }
+      if (!isMissingRideSearchView(error)) throw error;
+      const page = await withTestFilter(readPage<PanelRide>(ridesQuery(filters, false, 'legacy'), options, RIDE_SORT_KEYS));
+      return { ...page, limitedSearch: true };
+    }
+  },
+
+  getRidesTotal(filters: PanelRideFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => (usesRideSearchView(filters) ? rideSearchQuery(filters, true) : ridesQuery(filters, true)), signal);
+  },
+
+  /** Whether the panel numbers already leave out test accounts (00777 applied); null when unknown. */
+  testAccountsExcluded(signal?: AbortSignal) {
+    return testAccountsExcluded(signal);
+  },
+
   /** The rides list: panel_rides, with the admin list's filters. */
   async getRides(filters: PanelRideFilters = {}, page = 0, pageSize = 20): Promise<PanelRide[]> {
     const supabase = getSupabaseClient();
@@ -317,40 +500,23 @@ export const panelReadService = {
 
   /** The drivers list: panel_driver_profiles, with the admin list's filters. */
   async getDrivers(page = 0, pageSize = 20, filters: PanelDriverFilters = {}): Promise<PanelDriverListItem[]> {
-    const supabase = getSupabaseClient();
     const from = page * pageSize;
-    let query = supabase
-      .from('panel_driver_profiles')
-      .select('*')
+    const query = driversQuery(filters, Date.now())
       .order('created_at', { ascending: false })
       .range(from, from + pageSize - 1);
-
-    if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
-    const search = filters.search ? driverSearch(filters.search) : null;
-    if (search?.kind === 'phone') query = query.ilike('phone', search.pattern);
-    if (search?.kind === 'text') query = query.or(search.or);
-    if (filters.ratingMin !== undefined && filters.ratingMin > 0) query = query.gte('rating_avg', filters.ratingMin);
-    if (filters.cityId) query = query.eq('city_id', filters.cityId);
-    if (filters.province) query = query.eq('province', filters.province);
-    if (filters.vehicleType) query = query.eq('vehicle_type', filters.vehicleType);
-
-    const now = Date.now();
-    const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
-    if (filters.connection === 'online') query = query.eq('is_online', true);
-    // last_heartbeat_at is never null on driver_profiles (measured 2026-11-27), so lt() misses nobody.
-    if (filters.connection === 'active_7d') query = query.gte('last_heartbeat_at', sevenDaysAgo);
-    if (filters.connection === 'inactive_7d') query = query.lt('last_heartbeat_at', sevenDaysAgo);
-    // total_rides_completed is the maintained counter (NOT NULL DEFAULT 0); total_rides is legacy.
-    if (filters.trips === 'none') query = query.eq('total_rides_completed', 0);
-    if (filters.trips === 'some') query = query.gt('total_rides_completed', 0);
-    if (filters.registered === 'last_7d') query = query.gte('created_at', sevenDaysAgo);
-    if (filters.registered === 'last_30d') {
-      query = query.gte('created_at', new Date(now - 30 * DAY_MS).toISOString());
-    }
-
     const { data, error } = await query;
     if (error) throw error;
     return (data as PanelDriverRow[]).map(toListItem);
+  },
+
+  /** How many approved drivers are on "Solo mensajería", or null when it cannot be read (before 00781). */
+  async countCargoOnlyDrivers(): Promise<number | null> {
+    const { count, error } = await getSupabaseClient()
+      .from('panel_driver_profiles')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'approved')
+      .eq('cargo_only', true);
+    return error ? null : count;
   },
 
   /**
@@ -362,25 +528,25 @@ export const panelReadService = {
     const supabase = getSupabaseClient();
     const [rideRes, transitionsRes, pricingRes] = await Promise.all([
       supabase.from('panel_rides').select('*').eq('id', rideId).maybeSingle(),
-      supabase.from('ride_transitions').select('*').eq('ride_id', rideId).order('created_at', { ascending: true }),
-      supabase.from('ride_pricing_snapshots').select('*').eq('ride_id', rideId)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      optionalRead(supabase.from('ride_transitions').select('*').eq('ride_id', rideId).order('created_at', { ascending: true }).order('id', { ascending: true })),
+      optionalRead(supabase.from('ride_pricing_snapshots').select('*').eq('ride_id', rideId)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()),
     ]);
     const ride = mainRow<PanelRide>(rideRes);
     if (!ride) return null;
-    if (transitionsRes.error) throw transitionsRes.error;
 
     const [custRes, driverRes] = await Promise.all([
-      supabase.from('users').select('full_name, phone').eq('id', ride.customer_id).maybeSingle(),
+      optionalRead(supabase.from('users').select('full_name, phone').eq('id', ride.customer_id).maybeSingle()),
       ride.driver_id
-        ? supabase.from('panel_driver_profiles').select('id, full_name, phone').eq('id', ride.driver_id).maybeSingle()
+        ? optionalRead(supabase.from('panel_driver_profiles').select('id, full_name, phone').eq('id', ride.driver_id).maybeSingle())
         : Promise.resolve({ data: null, error: null }),
     ]);
     const cust = custRes.data as { full_name: string; phone: string | null } | null;
     const drv = driverRes.data as { id: string; full_name: string; phone: string | null } | null;
     return {
       ride,
-      transitions: (transitionsRes.data as RideTransition[]) ?? [],
+      transitions: transitionsRes.error ? [] : (transitionsRes.data as RideTransition[]) ?? [],
+      transitionsUnavailable: !!transitionsRes.error,
       pricing: pricingRes.error ? null : ((pricingRes.data as RidePricingSnapshot | null) ?? null),
       pricingUnavailable: pricingRes.error != null,
       customerInfo: cust ? { name: cust.full_name, phone: cust.phone } : null,
@@ -390,8 +556,8 @@ export const panelReadService = {
 
   /**
    * A driver for marketing: no wallet, files, selfies, contract, identity or earnings. null when
-   * there is no such driver. Documents and score events must load (an empty list would claim the
-   * driver has none); churn risk is an extra the page can do without.
+   * there is no such driver. Auxiliary failures carry availability flags, so an unread section never
+   * claims there are no documents, score events or churn data.
    */
   async getDriverDetail(driverId: string): Promise<PanelDriverDetail | null> {
     const supabase = getSupabaseClient();
@@ -401,15 +567,13 @@ export const panelReadService = {
     if (!profile) return null;
 
     const [docsRes, eventsRes, churnRes] = await Promise.all([
-      supabase.from('panel_driver_documents').select('*').eq('driver_id', driverId)
-        .order('uploaded_at', { ascending: false }).limit(100),
+      optionalRead(supabase.from('panel_driver_documents').select('*', { count: 'exact' }).eq('driver_id', driverId)
+        .order('uploaded_at', { ascending: false }).order('id', { ascending: false }).limit(100)),
       // driver_score_events.driver_id references users(id): it is the profile's user_id, not its id.
-      supabase.from('driver_score_events').select('*').eq('driver_id', profile.user_id)
-        .order('created_at', { ascending: false }).limit(20),
-      supabase.from('panel_driver_churn_risk').select('*').eq('driver_profile_id', driverId).maybeSingle(),
+      optionalRead(supabase.from('driver_score_events').select('*').eq('driver_id', profile.user_id)
+        .order('created_at', { ascending: false }).limit(20)),
+      optionalRead(supabase.from('panel_driver_churn_risk').select('*').eq('driver_profile_id', driverId).maybeSingle()),
     ]);
-    if (docsRes.error) throw docsRes.error;
-    if (eventsRes.error) throw eventsRes.error;
     // The most recent document per type, as the admin page shows (re-uploads leave old rows).
     const latest = new Map<string, PanelDriverDocument>();
     for (const doc of (docsRes.data as PanelDriverDocument[]) ?? []) {
@@ -418,6 +582,9 @@ export const panelReadService = {
     return {
       profile,
       documents: Array.from(latest.values()),
+      documentsUnavailable: !!docsRes.error,
+      documentsIncomplete: !!docsRes.error || docsRes.count == null || docsRes.count > (docsRes.data?.length ?? 0),
+      scoreEventsUnavailable: !!eventsRes.error,
       scoreEvents: (eventsRes.data as DriverScoreEvent[]) ?? [],
       churn: churnRes.error ? null : ((churnRes.data as PanelChurnRisk | null) ?? null),
       churnUnavailable: churnRes.error != null,
@@ -425,27 +592,33 @@ export const panelReadService = {
   },
 
   /**
-   * A user for marketing: no wallet, transfers or penalties. null when there is no such user. The
-   * rides read must load: without it the page would show 0 rides as if that were true.
+   * A user for marketing: no wallet, transfers or penalties. null when there is no such user. Exact counts fail independently without claiming zero rides.
    */
   async getUserDetail(userId: string): Promise<PanelUserDetail | null> {
     const supabase = getSupabaseClient();
-    const [userRes, ridesRes] = await Promise.all([
-      supabase.from('users').select('*').eq('id', userId).maybeSingle(),
-      supabase.from('panel_rides').select('status, final_fare_cup').eq('customer_id', userId).limit(10000),
-    ]);
-    const user = mainRow<User>(userRes);
+    const user = mainRow<User>(await supabase.from('users').select('*').eq('id', userId).maybeSingle());
     if (!user) return null;
-    if (ridesRes.error) throw ridesRes.error;
-    const rides = (ridesRes.data ?? []) as Array<{ status: RideStatus; final_fare_cup: number | null }>;
-    const completed = rides.filter((r) => r.status === 'completed');
-    return {
-      user,
-      ridesAsCustomer: rides.length,
-      completedAsCustomer: completed.length,
-      canceledAsCustomer: rides.filter((r) => r.status === 'canceled').length,
-      totalSpentCup: completed.reduce((sum, r) => sum + (r.final_fare_cup ?? 0), 0),
+    const count = async (status?: string) => {
+      let query = supabase.from('panel_rides').select('id', { count: 'exact', head: true }).eq('customer_id', userId);
+      if (status) query = query.eq('status', status);
+      const result = await optionalRead(query);
+      return result.error ? null : result.count ?? null;
     };
+    const [ridesAsCustomer, completedAsCustomer, canceledAsCustomer] = await Promise.all([count(), count('completed'), count('canceled')]);
+    return { user, ridesAsCustomer, completedAsCustomer, canceledAsCustomer, totalSpentCup: null };
+  },
+
+  getRecentRidesForUser(userId: string, page = 0) { return recentRecordRides('customer_id', userId, page); },
+  getRecentRidesForDriver(driverProfileId: string, page = 0) { return recentRecordRides('driver_id', driverProfileId, page); },
+
+  /** Independent of churn's sentinel and of recent-history pagination. */
+  async getLastCompletedRideForDriver(driverProfileId: string): Promise<{ id: string; completed_at: string | null } | null> {
+    const { data, error } = await getSupabaseClient().from('panel_rides').select('id,completed_at')
+      .eq('driver_id', driverProfileId).eq('status', 'completed')
+      .order('completed_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false })
+      .limit(1).maybeSingle();
+    if (error) throw error;
+    return data;
   },
 
   /** Disputes without evidence, refunds or admin notes. */

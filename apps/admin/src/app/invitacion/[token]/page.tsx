@@ -1,15 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { MailX } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { teamService, type PublicInvitation } from '@tricigo/api';
 import { isInvitationToken } from '@tricigo/utils/teamInvitation';
 import { createBrowserClient } from '@/lib/supabase-server';
+import { signedInPanelHome } from '@/lib/panelAccountHome';
 import { formatAdminDate } from '@/lib/formatDate';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
-import { AuthAlert, AuthDivider, AuthShell, BUTTON_GOOGLE, Spinner } from '@/components/auth/AuthShell';
+import {
+  AuthAlert,
+  AuthDivider,
+  AuthShell,
+  BUTTON_GOOGLE,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  Spinner,
+} from '@/components/auth/AuthShell';
 import { authErrorKey } from '@/components/auth/authErrors';
 import { InvitationCodeForm } from './InvitationCodeForm';
 
@@ -29,6 +39,8 @@ export default function InvitationPage() {
   const startingRef = useRef(false);
   /** The code form accepted the invitation, or found it over: Google is no use any more. */
   const [googleOff, setGoogleOff] = useState(false);
+  /** Where "Ir al panel" goes, when the signed-in account has a panel role. */
+  const [panelHomePath, setPanelHomePath] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isInvitationToken(token)) {
@@ -72,6 +84,20 @@ export default function InvitationPage() {
   const roleLabel = (role?: string) => t(`team.role_${role ?? 'admin'}`, { defaultValue: role ?? '' });
 
   const pending = invitation?.status === 'pending';
+  const over = invitation !== null && !pending;
+
+  // An invitation that no longer works still leaves a way in (TG-121): sign in, or go
+  // to the panel if this browser already has an account of the panel.
+  useEffect(() => {
+    if (!over) return;
+    let cancelled = false;
+    void signedInPanelHome(createBrowserClient()).then((home) => {
+      if (!cancelled) setPanelHomePath(home);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [over]);
 
   return (
     <AuthShell
@@ -141,6 +167,19 @@ export default function InvitationPage() {
                 ? t('invitation.accepted', { defaultValue: 'Esta invitación ya se usó. Entra desde la página de inicio de sesión.' })
                 : t('invitation.not_found', { defaultValue: 'No encontramos esa invitación. Revisa el enlace o pide uno nuevo.' })}
         </p>
+      )}
+
+      {over && (
+        <div className="space-y-3">
+          {panelHomePath && (
+            <Link href={panelHomePath} className={BUTTON_PRIMARY}>
+              {t('invitation.go_panel', { defaultValue: 'Ir al panel' })}
+            </Link>
+          )}
+          <Link href="/login" className={panelHomePath ? BUTTON_QUIET : BUTTON_PRIMARY}>
+            {t('invitation.go_login', { defaultValue: 'Iniciar sesión' })}
+          </Link>
+        </div>
       )}
 
       {error && <AuthAlert>{error}</AuthAlert>}

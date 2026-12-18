@@ -7,11 +7,11 @@
 // requestHelp never throws, so the WhatsApp link still works.
 
 import { useCallback, useEffect, useState, type MouseEvent } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { isProposalGone, rideAssistService, useSupportPhones, type ServiceProposal } from '@tricigo/api';
 import {
   formatCUP,
-  formatSupportPhone,
+  formatPhoneForDisplay,
   rideShortCode,
   searchHelpAvailable,
   supportHelpPhone,
@@ -136,7 +136,7 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
         return;
       }
       if (tab && !tab.closed) tab.close();
-      setNotice(t('track.support_help_no_whatsapp', { code, phone: formatSupportPhone(target) }));
+      setNotice(t('track.support_help_no_whatsapp', { code, phone: formatPhoneForDisplay(target) }));
     })();
   };
 
@@ -209,7 +209,7 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
                 borderRadius: '0.6rem',
                 border: 'none',
                 background: 'var(--primary, #FF4D00)',
-                color: '#fff',
+                color: 'var(--on-primary)',
                 cursor: busy ? 'default' : 'pointer',
                 opacity: busy ? 0.6 : 1,
                 fontSize: '0.82rem',

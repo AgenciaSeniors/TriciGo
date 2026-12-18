@@ -18,15 +18,22 @@ PY="${PYTHON:-python3}"
 DB=pr613
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # psql on DBNAME; errors show their SQLSTATE (VERBOSITY=verbose). On Windows psql ends its
 # lines with \r\n: the \r is dropped so the suite reads the same on both. Empty lines are dropped.
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(run $DB "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # err NAME SQL REGEX -> the statements must fail with an error matching REGEX (extended)
-err(){ local r; r=$(run $DB "$2"); if echo "$r" | grep -q '^ERROR\|;ERROR' && echo "$r" | grep -qE "$3"; then ok "$1"; else ko "$1" "expected an error matching [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q '^ERROR\|;ERROR' && echo "$r" | grep -qE "$3"; then ok "$1"; else ko "$1" "expected an error matching [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # customer, asks for the rides and invites
 BETO=b0000000-0000-4000-8000-000000000002   # customer, invited on R1, R3 and R4
@@ -54,13 +61,13 @@ svc(){ printf "BEGIN; SET LOCAL ROLE service_role; %s RESET ROLE; %s; ROLLBACK;"
 # sub UID -> switch the JWT subject inside a transaction
 sub(){ printf "SET LOCAL request.jwt.claim.sub = '%s';" "$1"; }
 # fresh DBNAME -> a new database as prod is today: the 00612 scaffold, 00612 itself, and seed.sql
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00612/scaffold.sql" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M612" >/dev/null 2>&1 &&
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 # race DBNAME -> the requester invites Eva and Beto on R2 from two sessions at the same time (the
 # app sends 60% and 50%); the first holds its transaction open while the second runs. Prints the
 # second session's outcome and the splits R2 kept, then deletes them.
@@ -69,10 +76,11 @@ race(){ local a b
     SELECT pg_sleep(1.5); COMMIT;" >/dev/null 2>&1 & a=$!
   sleep 0.5
   if $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "BEGIN; $(sub $ANA) SET LOCAL ROLE authenticated; $(invite $R2 $BETO 50) COMMIT;" >/dev/null 2>&1
-  then b=committed; else b=rejected; fi
-  wait $a
-  echo "$b|$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R2)" 2>&1 | tr -d '\r')"
-  $BIN/psql $CONN -d "$1" -qAt -c "DELETE FROM public.ride_splits WHERE ride_id = '$R2'" >/dev/null 2>&1; }
+  then b=committed; else check_psql_status "$?" "race second session" || exit 2; b=rejected; fi
+  wait $a; check_psql_status "$?" "race first session" || exit 2
+  local race_state_1; race_state_1=$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R2)" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "race state" || exit 2
+  echo "$b|${race_state_1}"
+  $BIN/psql $CONN -d "$1" -qAt -c "DELETE FROM public.ride_splits WHERE ride_id = '$R2'" >/dev/null 2>&1 || { check_psql_status "$?" "query setup" || exit 2; }; }
 
 # Statements reused by the negative proofs
 E2_SQL="$(as $ANA "$(invite $R2 $EVA 50) $(invite $R2 $BETO 33.33)" "$(splits $R2)")"
@@ -83,7 +91,7 @@ E10_SQL="$(as $ANA "$(invite $R2 $EVA 50)
   "SELECT coalesce(current_setting('app.ride_splits_rebalance', true), 'unset') || '|' || ($(splits $R2))")"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the guard carries the live prod body (00612)" \
   "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE oid = 'public.tg_ride_splits_guard()'::regprocedure" \
   "36862c0b2e4bf9a2d505c6d4de288efa/1966"
@@ -168,7 +176,7 @@ val "H4 end to end: three people split 1000 TRC, 333 and 333 for the invitees (t
   "Beto:33.33:paid:true:true:333:Ana,Eva:33.33:paid:true:true:333:Ana"
 
 echo "== two invites at the same time =="
-r=$(race $DB)
+r=$(race $DB) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "committed|Beto:33.33:pending:false:false:-:Ana,Eva:33.33:pending:false:false:-:Ana" ] \
   && ok "C1 the second invite waits for the first, and both end at a third" \
   || ko "C1 the second invite waits for the first, and both end at a third" "got [$r]"
@@ -191,12 +199,12 @@ cut('no_restore', "        PERFORM set_config('app.ride_splits_rebalance', coale
 cut('no_paid_check', "(payment_status <> 'pending' OR paid_at IS NOT NULL)", "false")
 PYEOF
   # proof NAME FILE SQL EXPECTED -> on a fresh database with FILE applied, SQL must print EXPECTED
-  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_lock.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_lock.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   if [ "$r" = applied ]; then
-    r=$(race ${DB}g)
+    r=$(race ${DB}g) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     [ "$r" = "committed|Beto:50.00:pending:false:false:-:Ana,Eva:50.00:pending:false:false:-:Ana" ] \
       && ok "N1 without the lock, two invites at once both take half and the requester pays nothing (so C1 tests it)" \
       || ko "N1 without the lock, two invites at once both take half and the requester pays nothing (so C1 tests it)" "got [$r]"
@@ -211,8 +219,8 @@ PYEOF
     "$E8_SQL" "Beto:33.33:paid:true:true:2500:Ana,Eva:33.33:pending:false:false:-:Ana"
   fresh ${DB}g
   run ${DB}g "$AS_OWNER; DO \$e\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_ride_splits_guard()'::regprocedure),
-    '-- For everyone', '-- Edited elsewhere. For everyone'); END \$e\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    '-- For everyone', '-- Edited elsewhere. For everyone'); END \$e\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00613: unexpected body of tg_ride_splits_guard" \
     && ok "N6 a guard body it does not know is not replaced" || ko "N6 a guard body it does not know is not replaced" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1

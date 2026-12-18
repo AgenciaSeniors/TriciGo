@@ -40,9 +40,12 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSD, walletUsdBreakdown, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
+import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
+import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 import type { LedgerTransaction, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -53,8 +56,13 @@ const PAGE_SIZE = 20;
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
 export default function WalletScreen() {
-  const { t } = useTranslation('driver');
   const userId = useAuthStore((s) => s.user?.id);
+  return <WalletView key={userId} userId={userId} />;
+}
+
+function WalletView({ userId }: { userId?: string }) {
+  const { t } = useTranslation('driver');
+  const averageCommission = useRecentCommission();
 
   // Cuban Modern palette — warm cream light / navy profundo dark
   const colorScheme = useColorScheme();
@@ -94,8 +102,12 @@ export default function WalletScreen() {
   };
 
   const [summary, setSummary] = useState<WalletSummary | null>(null);
-  const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
-  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
+  const [{ accountId: transactionAccountId, rows: transactions }, setTransactionPage] = useState<{
+    accountId: string | null;
+    rows: LedgerTransaction[];
+  }>({ accountId: null, rows: [] });
+  const rides = useDriverWalletRides(userId, transactionAccountId, transactions);
+  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
   // 00444: USD anchor (cents) for the tricicoin wallet — the part of the balance
   // with a protected dollar value. Null until the anchor is set. unbacked_cup
   // (00446) is the rest of the balance: promos, bonuses, admin credits (TG-97).
@@ -126,17 +138,16 @@ export default function WalletScreen() {
 
   const fetchData = useCallback(async (reset = false) => {
     if (!userId) return;
+    refreshUsdRate();
     try {
       const p = reset ? 0 : pageRef.current;
       // 00300: single-wallet driver model → tricicoin es la única fuente.
       // 00444: also read the USD anchor to show the protected dollar value.
-      const [summaryData, rateData, balanceData] = await Promise.all([
+      const [summaryData, balanceData] = await Promise.all([
         walletService.getSummary(userId, 'tricicoin'),
-        exchangeRateService.getUsdCupRate().catch(() => DEFAULT_EXCHANGE_RATE),
         walletService.getBalance(userId, 'tricicoin').catch(() => null),
       ]);
       setSummary(summaryData);
-      setExchangeRate(rateData);
       setAnchorUsdCents(balanceData?.anchorUsdCents ?? null);
       setUnbackedCup(balanceData?.unbackedCup ?? null);
 
@@ -146,15 +157,18 @@ export default function WalletScreen() {
       }
 
       if (reset) {
-        setTransactions(txData);
+        setTransactionPage({ accountId: summaryData.account_id, rows: txData });
         pageRef.current = 1;
       } else {
         // Dedup by id when appending: a focus-refetch or page overlap can
         // re-deliver rows already in state, which would collide on the
         // FlatList key (item.id) → "two children with the same key".
-        setTransactions((prev) => {
-          const seen = new Set(prev.map((tx) => tx.id));
-          return [...prev, ...txData.filter((tx) => !seen.has(tx.id))];
+        setTransactionPage((prev) => {
+          if (prev.accountId !== summaryData.account_id) {
+            return { accountId: summaryData.account_id, rows: txData };
+          }
+          const seen = new Set(prev.rows.map((tx) => tx.id));
+          return { ...prev, rows: [...prev.rows, ...txData.filter((tx) => !seen.has(tx.id))] };
         });
         pageRef.current += 1;
       }
@@ -189,7 +203,7 @@ export default function WalletScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId, t]);
+  }, [userId, t, refreshUsdRate]);
 
   useEffect(() => {
     fetchData(true);
@@ -256,13 +270,16 @@ export default function WalletScreen() {
       );
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
-        Alert.alert('Error', 'No se puede acceder al almacenamiento');
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('common.storage_unavailable', { defaultValue: 'No se puede acceder al almacenamiento' }),
+        );
         return;
       }
       const today = new Date().toISOString().slice(0, 10);
       const fileUri = `${cacheDir}tricigo-wallet-${today}.csv`;
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar wallet' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('wallet.export_dialog_title', { defaultValue: 'Exportar movimientos' }) });
     } catch (err) {
       console.error('Error exporting wallet CSV:', err);
       Alert.alert(
@@ -317,7 +334,7 @@ export default function WalletScreen() {
     // entry — e.g. a received tip rendered as "Ajuste −778" instead of
     // "Propina +778", and a mixed ride showed "+0". Sum the signed entries
     // that belong to THIS account.
-    const view = classifyWalletTxn(item, summary?.account_id);
+    const view = classifyWalletTxn(item, transactionAccountId);
     const { signedAmount, isCredit } = view;
     const txColor = isCredit ? colors.success.DEFAULT : colors.error.DEFAULT;
     const txLabel = driverTxLabel(view);
@@ -327,9 +344,19 @@ export default function WalletScreen() {
       ? receiptByPiId.get(item.reference_id)
       : null;
     const canDownload = !!receipt?.pdf_storage_path;
+    const ride = view.kind === 'commission' && item.reference_type === 'ride' && item.reference_id
+      ? rides?.get(item.reference_id)
+      : undefined;
+    const date = formatWalletMovementDate(item.created_at);
+    const details = ride ? walletRidePresentation(ride, date, t) : undefined;
+    const title = details ? `${txLabel} · ${details.label}` : txLabel;
+    const amount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`;
+    const Row = ride ? Pressable : View;
 
     return (
-      <View
+      <Row
+        onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
+        accessibilityRole={ride ? 'button' : undefined}
         style={{
           marginHorizontal: 16,
           marginBottom: 8,
@@ -338,7 +365,7 @@ export default function WalletScreen() {
           ...CARD_SHADOW,
         }}
         accessible
-        accessibilityLabel={`${txLabel}: ${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`}
+        accessibilityLabel={details ? [title, details.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}>
           <View
@@ -356,14 +383,16 @@ export default function WalletScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
-              {txLabel}
+              {title}
             </Text>
-            <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
-              {new Date(item.created_at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(item.created_at) })}
-            </Text>
+            {(!details || details.cashLabel) && (
+              <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
+                {details?.cashLabel ?? date}
+              </Text>
+            )}
           </View>
           <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
-            {view.isZero ? '' : isCredit ? '+' : '−'}{formatCUP(Math.abs(signedAmount))}
+            {amount}
           </Text>
         </View>
         {canDownload && receipt && (
@@ -406,7 +435,7 @@ export default function WalletScreen() {
             </View>
           </Pressable>
         )}
-      </View>
+      </Row>
     );
   };
 
@@ -468,18 +497,20 @@ export default function WalletScreen() {
   }
 
   const balance = summary?.available_balance ?? 0;
+  const tripsCovered = balance > 0 ? coveredTrips(balance, averageCommission) : null;
   const held = summary?.held_balance ?? 0;
   const totalEarned = summary?.total_earned ?? 0;
   const totalSpent = summary?.total_spent ?? 0;
   // TG-97 (approved 2026-12-06): the dollars of the whole balance at the day's rate and, apart,
   // the part with a protected value. The anchor alone next to the balance read as if 5,371 CUP
   // were worth $1.48, when only 1,446 of them were anchored.
-  const usd = walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup });
-  const balanceUsdLine = `≈ ${formatUSD(usd.equivalentUsd)}${
+  const usd = isUsableUsdCupRate(exchangeRate)
+    ? walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup }) : null;
+  const balanceUsdLine = usd && `≈ ${formatUSDWithCode(usd.equivalentUsd)}${
     usd.allProtected
       ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
       : usd.protectedUsd != null
-        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSDWithCode(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
         : ''
   }`;
 
@@ -577,7 +608,7 @@ export default function WalletScreen() {
                   >
                     {formatCUP(balance)}
                   </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                  {balanceUsdLine && <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
                     <View
                       style={{
                         width: 6,
@@ -597,7 +628,14 @@ export default function WalletScreen() {
                     >
                       {balanceUsdLine}
                     </Text>
-                  </View>
+                  </View>}
+                  {tripsCovered != null && (
+                    <Text style={{ color: palette.ink.secondary, marginTop: 8 }}>
+                      {tripsCovered === 0
+                        ? t('wallet.coverage_top_up')
+                        : t('wallet.coverage_trips', { count: tripsCovered })}
+                    </Text>
+                  )}
                   {held > 0 && (
                     <View
                       style={{
@@ -712,8 +750,8 @@ export default function WalletScreen() {
               {/* ── Stats row ──────────────────────────────────────── */}
               <Animated.View style={[sectionStyle(2), { flexDirection: 'row', gap: 12, marginBottom: 24 }]}>
                 {[
-                  { label: t('wallet.total_earned', { defaultValue: 'Total ganado' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
-                  { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
+                  { label: t('wallet.total_earned', { defaultValue: 'Entró' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
+                  { label: t('wallet.total_spent', { defaultValue: 'Salió' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
                 ].map((stat) => (
                   <View
                     key={stat.label}

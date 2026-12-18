@@ -100,7 +100,7 @@ export function BalanceHeroCard({
         </View>
         {balanceTc !== null && balanceUsd !== null && (
           <RNText style={[styles.usd, { color: tokens.accent.warm }]} numberOfLines={1}>
-            ↗ {formatUsd(balanceUsd)} USD
+            {formatUsd(balanceUsd)} USD
           </RNText>
         )}
       </View>

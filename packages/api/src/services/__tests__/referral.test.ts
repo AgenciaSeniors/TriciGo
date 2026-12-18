@@ -24,6 +24,16 @@ describe('referralService', () => {
     vi.clearAllMocks();
   });
 
+  it('selects both people by their own referral foreign key', async () => {
+    const range = vi.fn().mockResolvedValue({ data: [], error: null, count: 0 });
+    mockSelect.mockReturnValueOnce({ eq: mockEq, ilike: mockIlike, order: vi.fn(() => ({ data: [], error: null, range })) });
+    await referralService.getAllReferrals();
+    expect(mockSelect).toHaveBeenCalledWith(
+      '*, referrer:users!referrals_referrer_id_fkey(full_name, phone, email), referee:users!referrals_referee_id_fkey(full_name, phone, email)',
+      { count: 'exact' },
+    );
+  });
+
   describe('getInvitedNames', () => {
     it('asks for each person once, 50 ids per call', async () => {
       const ids = Array.from({ length: 51 }, (_, i) => `u-${i}`);

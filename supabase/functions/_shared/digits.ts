@@ -122,7 +122,8 @@ export async function sendSmsViaDigits(
     });
   } catch (err) {
     const aborted = opts.signal?.aborted === true;
-    console.error(`[digits] ${aborted ? 'timed out' : 'network error'}:`, (err as Error).message);
+    console.error(`[digits] ${aborted ? 'timed out' : 'network error'}:`,
+      message.eventType === 'guest_ride_accepted' ? 'guest acceptance' : (err as Error).message);
     return { ok: false, status: 0, error: aborted ? 'timeout' : (err as Error).message };
   }
 
@@ -138,8 +139,9 @@ export async function sendSmsViaDigits(
     path,
     status: res.status,
     success: json?.success ?? null,
-    id: id ?? null,
-    message: answer,
+    ...(message.eventType === 'guest_ride_accepted'
+      ? { event: 'guest_ride_accepted' }
+      : { id: id ?? null, message: answer }),
   }));
 
   if (accepted && opts.tracker) {
