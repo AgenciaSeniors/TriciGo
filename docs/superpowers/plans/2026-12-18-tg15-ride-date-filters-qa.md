@@ -23,3 +23,62 @@ The route imports access and dispatch code. Only tests and evidence change.
 Use synthetic roles and intercepted reads with the real screen and service.
 No active trips, live data, exports, ride actions, prices or account changes.
 Browser sessions and database authorization are outside this check.
+
+## [TG-222](https://edua56621636.atlassian.net/browse/TG-222) · Failed list announced as empty
+
+Low priority, open. Linux, admin 0.0.1, Vitest and jsdom on `f9456756`,
+2026-12-18 at 15:12 UTC. Set **Desde** to December 31, 2026 and select
+the synthetic city North. Return one match for the count and HTTP 400
+for the page. The table reports a load error while the pagination live
+region says there are no results. Restore the row response and retry.
+The same filter now shows one trip.
+
+![Synthetic operator snapshots of the failed page and successful retry](2026-12-18-tg15-ride-date-filters.png)
+
+Chromium rendered the two test DOM snapshots offline using the panel
+stylesheet. The selected city was restored from the test because the
+HTML snapshot omits the live select value.
+
+### Reusable regression
+
+In `apps/admin/src/screens/__tests__/rideDateFilters.screen.test.tsx`,
+apply the following assertion to the retry case in a disposable copy.
+Run `pnpm --filter @tricigo/admin exec vitest run --maxWorkers=2 rideDateFilters.screen`.
+Keep the existing successful empty cases as controls.
+
+```diff
+   expect(screenText()).toContain(tr('admin:common.load_error'));
+   expect(screenText()).not.toContain(tr('admin:rides.empty_filtered_title'));
++  expect.soft(summary()).not.toBe(tr('admin:pagination.empty'));
+   fail = false;
+```
+
+A separate run repeated the failure and the successful empty control with
+operator, marketing, admin and super admin roles supplied by the test.
+The soft assertion allows the same case to check recovery.
+
+```text
+AssertionError: expected 'Sin resultados' not to be 'Sin resultados'
+Tests  4 failed | 4 passed (8)
+```
+
+### Correction proposal for review
+
+`usePanelList` supplies zero rows and an error after a rejected page
+request. `DataTable` already withholds the empty panel, but still passes
+zero to `DataTablePagination`. TG-216 addressed the separate driver
+directory. The rides route imports access code and the shared table
+also serves other lists. Coordinate with the panel empty-state work
+in TG-155 before changing the component.
+
+1. Test a change in a disposable copy of `apps/admin/src/components/data/DataTable.tsx`.
+   Pass `summaryLabel={error ? () => '' : undefined}` to `DataTablePagination`.
+   This suppresses the incorrect announcement and keeps Previous available
+   on later pages. Leave counts, query identity and retry logic untouched.
+2. Require a visible error and a working retry for each role. Check that
+   a successful empty response still announces no results and the first
+   successful retry restores the count. Check Previous after a later page
+   fails and normal paging after recovery.
+3. Before shipping, check the other paginated tables, rerun the admin suite,
+   verify the live region in a browser and review the chosen paths. Keep
+   this PR limited to tests and evidence.
