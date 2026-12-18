@@ -730,6 +730,7 @@
     "set_goal_hint": "Choose how much you want to earn today",
     "daily_goal": "Today's goal",
     "goal_input": "Daily goal amount",
+    "goal_invalid": "Enter 1 to 999999 CUP using digits only.",
     "save_goal": "Save goal",
     "save_goal_short": "Save",
     "cancel": "Cancel",

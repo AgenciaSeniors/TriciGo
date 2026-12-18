@@ -1122,6 +1122,17 @@ The screen uses synthetic data. Correction and device checks are pending.
 - **TG-203** Open a closed report with `driver_found` null. “Lo encontré” and “No lo encontré” should be absent as they are for a closed report with a negative answer. Keep both actions for a pending report.
 - [Test output](../superpowers/plans/2026-12-18-tg12-lost-item-reads.png) and [reproduction](../superpowers/plans/2026-12-18-tg12-lost-item-reads.md#reproduce-the-two-failures). No response submitted. Network recovery, navigation and recordings on Android and iOS remain pending.
 
+## Before round A · Driver daily goal · TG-12, item 10 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-302 | Driver | Earnings → Today → Change goal | Invalid text silently changes a personal goal or closes the editor | en arreglo |
+
+- **Gravedad:** media. **Jira:** [TG-302](https://edua56621636.atlassian.net/browse/TG-302). Branch `codex/tg-12-daily-goal-validation`.
+- **Observed:** set a goal of 750 CUP and save `-50`, `12,5` or `1e3`. The saved values are 50, 125 and 13 respectively. Zero and 1000000 close the editor.
+- **Expected:** keep 750, show the permitted range, and allow correction or cancellation. This preference never changes the driver's actual earnings.
+- **Retest:** [synthetic storage comparison and device checks](../superpowers/plans/2026-12-18-tg12-daily-goal.md). Physical keyboards and screen readers remain unverified.
+
 ## Before round A · Driver vehicle field hints · TG-12, item 13 (2026-12-18)
 
 [**TG-276**](https://edua56621636.atlassian.net/browse/TG-276) · Medium. Add and Edit vehicle showed validation messages for make, model, year, color and passenger capacity without an accessible hint on their inputs. The form now passes the same localized errors to those fields. [Test and device steps](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.md) · [Native prop comparison](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.png). Driver 1.8.1, Linux jsdom at 21:05 UTC. Pending TalkBack and VoiceOver checks.

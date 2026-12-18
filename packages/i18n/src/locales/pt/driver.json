@@ -730,6 +730,7 @@
     "set_goal_hint": "Defina quanto você quer ganhar hoje",
     "daily_goal": "Meta do dia",
     "goal_input": "Valor da meta diária",
+    "goal_invalid": "Digite um valor de 1 a 999999 CUP usando apenas números.",
     "save_goal": "Salvar meta",
     "save_goal_short": "Salvar",
     "cancel": "Cancelar",
