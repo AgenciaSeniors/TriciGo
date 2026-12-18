@@ -21,3 +21,98 @@ The route and read service fall under access review. Change tests and
 evidence only. Use the real screen, list hooks and services, a synthetic
 panel role and intercepted HTTP. No real profiles, exports, account actions,
 live authorization checks or database access.
+
+## Verification
+
+Run `pnpm --filter @tricigo/admin exec vitest run --maxWorkers=2 driverDirectory.screen`.
+
+All 12 cases failed in an isolated copy of `f2cdfe01` with regressions
+introduced together. That copy ignored province, connection, trips and
+registration filters, left the search in place after clearing, replaced a
+failed pending count with zero and dismissed the error on retry.
+
+In a separate mutation, the page remained intact and the metadata hook lost
+its cancellation and query identity checks. Both late province tests failed.
+A delayed count and a delayed failure could each replace the current zero.
+
+The same 12 cases passed on a second copy of `f2cdfe01` with the original
+source and on the branch. The clock is fixed to test the 7 and 30 day
+boundaries and the first millisecond outside each range. All requests in
+the suite must be GET or HEAD reads of `panel_driver_profiles`.
+
+The full panel suite passed 866 tests across 60 files with two workers.
+Type and translation checks passed. Lint reported 16 warnings in unchanged
+files and no errors. The branch has no sensitive area changes. The patches
+to the shared QA register from PRs #1584 and #1594 and this change produced
+the same document in all six application orders in disposable copies.
+
+## [TG-216](https://edua56621636.atlassian.net/browse/TG-216) · Failed read presented as an empty directory
+
+Open, medium priority. On `/drivers`, let the count requests succeed with
+one driver pending review and none online. Return HTTP 400 for the row
+request. The page reports the error and still claims there are no registered
+drivers. Pagination also says there are no results. Retrying with a successful
+response shows the pending driver without changing the filters.
+
+The independent reproduction ran on Linux in Vitest and jsdom at 13:42 UTC
+on 2026-12-18, on `f2cdfe01`. The same assertion failed for operator,
+marketing, admin and super admin. All four controls with a successful empty
+response passed. The role provider was simulated. No live accounts were used.
+
+![Synthetic operator test showing an error and an empty state together, then one driver after retry](2026-12-18-tg15-driver-directory.png)
+
+Chromium rendered two snapshots of the test DOM offline with the panel
+stylesheet. The table and compact cards in `apps/admin/src/app/drivers/page.tsx`
+both check for zero rows once loading ends. In `apps/admin/src/hooks/usePanelList.ts`
+a rejected page read supplies an empty array alongside the error. The
+pagination receives a row count of zero. A follow-up should retain the
+failure state until a successful read, including if the alert is dismissed.
+Only a successful empty response should produce an empty list message.
+
+### Standalone reproduction
+
+Save the following file as `apps/admin/src/screens/__tests__/tg15DriverDoc.screen.test.tsx`
+in a disposable copy of `f2cdfe01`. Run
+`pnpm --filter @tricigo/admin exec vitest run --maxWorkers=2 tg15DriverDoc.screen`.
+The last assertion fails with `expected true to be false` for each failed
+GET. It checks the empty message captured before retry.
+
+```tsx
+import type { ComponentProps } from 'react';
+import { expect, it, vi } from 'vitest';
+import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import Drivers from '@/app/drivers/page';
+import { countResponse, params } from './pagingFixture';
+
+const panel = vi.hoisted(() => ({ role: 'operator' }));
+vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
+vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...props} /> }));
+
+for (const role of ['operator', 'marketing', 'admin', 'super_admin']) {
+  it.each(['empty', 'failed'])('driver list ' + role + ' %s', async state => {
+    panel.role = role;
+    const backend = installFakeSupabase();
+    const path = '/rest/v1/panel_driver_profiles';
+    const empty = 'No hay conductores registrados aún';
+    backend.onPath(path, req => {
+      if (req.method === 'HEAD') return countResponse(state === 'empty' || params(req).has('is_online') ? 0 : 1);
+      return state === 'empty' ? json([]) : json({ message: 'No se pudo consultar la lista' }, { status: 400 });
+    });
+    await renderScreen(Drivers);
+    if (state === 'empty') {
+      expect(document.querySelector('[role=alert]')).toBeNull();
+      expect(screenText()).toContain(empty);
+      return;
+    }
+    expect(document.querySelector('[role=alert]')).not.toBeNull();
+    expect(screenText()).toContain('1 por aprobar');
+    const message = screenText().includes(empty);
+    backend.onPath(path, req => req.method === 'HEAD' ? countResponse(params(req).has('is_online') ? 0 : 1)
+      : json([{ id: 'sample', full_name: 'Sample One', status: 'under_review', created_at: '2026-12-18T12:00:00Z' }]));
+    await press(getButton('Reintentar'));
+    expect(screenText()).toContain('Sample One');
+    expect(message).toBe(false);
+  });
+}
+```
