@@ -1370,6 +1370,15 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 - **Un campo de texto nuevo** lleva `input-base`, o fondo y color propios; lo exige `webTheme.test.tsx`. Un interruptor apagado usa `--switch-off` y un botón deshabilitado, `--border` con `--text-tertiary`.
 - **Un mapa nuevo** usa `pageMapStyle()` y `followPageAppearance()` (`mapAppearance.ts`): siguen el tema y el idioma, y vuelven a dibujar las fuentes propias (`ownSources`) cuando cambia el estilo. Mientras baja el estilo nuevo el mapa no tiene fuentes: un dato que llega por su cuenta (una ruta pedida) se escribe con `setSourceData`, nunca con `getSource().setData`, o se pierde.
 
+### Placeholders de carga: 3:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
+
+Las barras de `Skeleton` (`@tricigo/ui/Skeleton`) eran `#E2E8F0` y `#262626` al 40–80 % de opacidad: entre 1,03 y 1,27:1 contra su fondo en todas las pantallas de las dos apps, o sea invisibles (captura `pas/01`, el inicio del pasajero).
+- **El color es `colors.skeleton`** (`packages/theme/src/colors.ts`): `#7A726B` en claro y `#6B7F8F` en oscuro. El pulso va de `SKELETON_OPACITY.max` (1) a `.min` (0,85), y en ese punto todavía llega a 3:1 (la regla para lo que no es texto) contra cada fondo donde se dibuja: las páginas de `Screen`, el papel y las tarjetas cubanas (`elev2` incluido) y las cajas de `SkeletonCard` y `SkeletonBalance`. Lo mide `apps/client/src/screens/__tests__/skeletonContrast.screen.test.tsx`; un fondo nuevo se suma ahí.
+- **No pisar el color con `style={{ backgroundColor }}`.** Así lo hace todavía la lista de notificaciones del conductor (`neutral-200` sobre `#F8FAFC`, ~1,2:1). Bajar `.min` o aclarar el color vuelve a dejar las barras por debajo de 3:1.
+- **`Skeleton` lee el tema de NativeWind salvo que reciba `mode`.** Una pantalla que pinta con los tokens del store de tema (`cubanLight`/`cubanDark`) le pasa `mode`, así la barra y su fondo salen del mismo tema; en las pruebas de pantalla el stub de NativeWind es siempre claro.
+- **El estado de carga tiene la forma de la pantalla que reemplaza.** El del inicio del pasajero (`HomeLoadingState`) dibuja la barra de arriba, la tarjeta del saldo, «¿A dónde vamos hoy?» con su buscador y la fila de servicios, sobre el papel y las tarjetas `elev1` del inicio. Antes dibujaba el diseño viejo de mapa a pantalla completa (un bloque `elev2` y una hoja abajo), un mapa que el inicio ya no tiene. Lo comprueba `homeLoading.screen.test.tsx`.
+- **Sin arreglar:** el esqueleto propio de la búsqueda de direcciones (`SkeletonRows` en `AddressSearchInput.tsx`, `#e5e5e5`/`#f0f0f0` y `#252540`/`#1a1a2e`) y la lista de notificaciones del conductor.
+
 ### `KeyboardAvoidingView` no sirve dentro de `Screen` (Android 2026-11-20, QA R2-07; iPhone 2026-12-10, TG-150)
 
 **Síntoma:** al tocar el campo de texto, el teclado tapa el campo, el botón Enviar y lo que hay arriba. Pasaba en el chat de las dos apps, que usaba `behavior={undefined}` en Android.
