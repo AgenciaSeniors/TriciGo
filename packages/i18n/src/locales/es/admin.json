@@ -3647,7 +3647,17 @@
   },
   "admin_ops": {
     "adjust_success": "Saldo ajustado. Nuevo balance: {{balance}}",
-    "adjust_wallet_btn": "Ajustar saldo TriciCoin"
+    "adjust_wallet_btn": "Ajustar saldo TriciCoin",
+    "account_customer": "Pasajero",
+    "account_driver": "Conductor",
+    "amount_label": "Monto (TriciCoin)",
+    "reason_hint": "Este motivo queda en el historial de auditoría y se envía al correo de administración.",
+    "preview_driver": "saldo de trabajo del conductor",
+    "preview_customer": "saldo del pasajero"
+  },
+  "receipts": {
+    "kpi_total_tc": "TriciCoin acreditados",
+    "col_tc": "TriciCoin"
   },
   "panel_view": {
     "breadcrumb_ride_detail": "Detalle del viaje",

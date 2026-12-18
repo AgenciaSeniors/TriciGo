@@ -3647,7 +3647,17 @@
   },
   "admin_ops": {
     "adjust_success": "Balance adjusted. New balance: {{balance}}",
-    "adjust_wallet_btn": "Adjust TriciCoin balance"
+    "adjust_wallet_btn": "Adjust TriciCoin balance",
+    "account_customer": "Passenger",
+    "account_driver": "Driver",
+    "amount_label": "Amount (TriciCoin)",
+    "reason_hint": "This reason stays in the audit history and is sent to the admin email.",
+    "preview_driver": "driver's work balance",
+    "preview_customer": "passenger's balance"
+  },
+  "receipts": {
+    "kpi_total_tc": "TriciCoin credited",
+    "col_tc": "TriciCoin"
   },
   "panel_view": {
     "breadcrumb_ride_detail": "Ride details",
