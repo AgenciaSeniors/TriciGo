@@ -27,7 +27,7 @@
   admin tests (supportRoles, panelPeople, panelLabels). Counts overlap.
   These are local fixtures with no live messages or case changes.
 
-## Separate finding
+## Separate finding (TG-204)
 
 A temporary screen test on that archive failed a draft isolation
 assertion. As operator, select ticket A, type a synthetic draft, select B
