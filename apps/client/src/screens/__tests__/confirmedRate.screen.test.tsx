@@ -173,17 +173,30 @@ describe('TG-167 historical rates belong to the ride', () => {
     expect(screenText()).not.toContain('$2.00');
   });
 
-  // TG-102: a legacy ride (before 00379) holds USD cents in final_fare_trc and the list printed it
-  // as TriciCoin. A current ride holds the CUP number in both fields (R1-05): same total.
-  it('a ride paid with TriciCoin shows its total and tip in CUP, legacy or current', async () => {
+  // TG-102 R1-02: the list follows the app's rule (booking, active ride, completion, the driver's
+  // summary): a ride paid with TriciCoin in TriciCoin, any other in CUP. The number comes from the CUP
+  // field: a legacy ride (before 00379) holds USD cents in final_fare_trc (466), which the list printed
+  // as "466 TriciCoin". A current ride holds the CUP number in both fields (R1-05): same total.
+  it.each(['ios', 'web'])('a ride paid with TriciCoin shows its total and tip in TriciCoin, legacy or current, on %s', async (os) => {
+    (Platform as { OS: string }).OS = os;
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
       { ...ride, payment_method: 'tricicoin', estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 466 },
       { ...ride, id: '44444444-4444-4444-8444-444444444444', payment_method: 'tricicoin',
         estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 4568 },
     ]));
     await renderScreen(RidesScreen);
-    await waitFor(() => expect(screenText().match(/4,608 CUP/g)).toHaveLength(2));
-    expect(screenText().match(/\+40 CUP/g)).toHaveLength(2);
+    await waitFor(() => expect(screenText().match(/4,608 TriciCoin/g)).toHaveLength(2));
+    expect(screenText().match(/\+40 TriciCoin/g)).toHaveLength(2);
+    expect(screenText()).not.toMatch(/\d CUP|506 TriciCoin/);
+  });
+
+  it.each(['cash', 'mixed'])('a %s ride keeps CUP in the list', async (method) => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...ride, payment_method: method, estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 4568 },
+    ]));
+    await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText()).toContain('4,608 CUP'));
+    expect(screenText()).toContain('+40 CUP');
     expect(screenText()).not.toMatch(/\d TriciCoin/);
   });
 

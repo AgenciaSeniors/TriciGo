@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -102,6 +102,15 @@ function webGroupRidesByDate(
 
 /** Services the history filter offers, in the order the booking screen shows them. */
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
+
+/**
+ * TG-102 R1-02: the app's rule for a ride's amounts (booking, active ride, completion, the driver's
+ * summary, the detail): a ride paid with TriciCoin in TriciCoin, any other (cash, mixed, corporate,
+ * split) in CUP. The amount passed is always the CUP number (1 TriciCoin = 1 CUP).
+ */
+function rideAmountFormatter(ride: Pick<Ride, 'payment_method' | 'is_split'>): (cup: number) => string {
+  return ride.payment_method === 'tricicoin' && !ride.is_split ? formatTRC : formatCUP;
+}
 
 function WebRidesScreen() {
   const guestRidesEnabled = useGuestRidesEnabled();
@@ -334,10 +343,12 @@ function WebRidesScreen() {
                     // El RPC no suma tip al final_fare_cup pero el wallet sí
                     // debita final + tip. Sin esto, la lista muestra menos
                     // de lo que el rider pagó cuando hay propina.
-                    // TG-102: in CUP, also when paid with TriciCoin (1 TriciCoin = 1 CUP), from the
-                    // CUP field the server keeps: legacy rides hold USD cents in final_fare_trc.
+                    // TG-102: the number comes from the CUP field (legacy rides hold USD cents in
+                    // final_fare_trc); R1-02: shown in TriciCoin for a ride paid with TriciCoin, as
+                    // every other screen of the ride (1 TriciCoin = 1 CUP).
                     const rCup = riderChargedTotal(ride);
-                    const fareLabel = formatCUP(rCup ?? 0);
+                    const rFmt = rideAmountFormatter(ride);
+                    const fareLabel = rFmt(rCup ?? 0);
                     const serviceType = ride.service_type ?? '';
                     const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
@@ -441,7 +452,7 @@ function WebRidesScreen() {
                             </span>
                             {(ride.tip_amount ?? 0) > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', marginTop: 2 }}>
-                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{formatCUP(ride.tip_amount ?? 0)}
+                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rFmt(ride.tip_amount ?? 0)}
                               </span>
                             )}
                           </div>
@@ -718,7 +729,9 @@ function NativeRidesScreen() {
     // read from the CUP field the server keeps. final_fare_trc equals it since 00379 restored
     // 1:1, but legacy rides completed before it hold USD cents there (466 for 4,568 CUP), so
     // formatTRC(final_fare_trc) printed "466 TriciCoin" for them.
-    const fareLabel = isCanceled ? formatCUP(charge.cup) : formatCUP(iCup ?? 0);
+    // R1-02: in TriciCoin for a ride paid with TriciCoin, as every other screen of the ride.
+    const iFmt = rideAmountFormatter(item);
+    const fareLabel = isCanceled ? formatCUP(charge.cup) : iFmt(iCup ?? 0);
     // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Los viajes
     // legados (antes de 00379) tienen `rides.final_fare_trc` en USD-cents →
     // dividirlo por la rate daba ~5.5× chico. La helper
@@ -853,7 +866,7 @@ function NativeRidesScreen() {
               </Text>}
               {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{formatCUP(item.tip_amount ?? 0)}
+                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{iFmt(item.tip_amount ?? 0)}
                 </Text>
               )}
             </View>

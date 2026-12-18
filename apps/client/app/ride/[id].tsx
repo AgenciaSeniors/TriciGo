@@ -260,6 +260,11 @@ export default function RideDetailScreen() {
   // antes la UI mostraba solo `final_fare_cup` → discrepancia visible.
   const fareCup = riderChargedTotal(ride);
   const splitFare = settledSplitFare(ride, splitRows ?? []);
+  // TG-102 R1-02: the app's rule, as the booking, the active ride and the completion: a ride paid
+  // with TriciCoin shows its amounts in TriciCoin, any other (cash, mixed, corporate, split) in CUP.
+  // The number is always the CUP field (1 TriciCoin = 1 CUP): legacy rides (before 00379) hold USD
+  // cents in final_fare_trc, so formatTRC(final_fare_trc) printed "466 TriciCoin" for 4,568 CUP.
+  const fmtAmount = ride.payment_method === 'tricicoin' && !ride.is_split ? formatTRC : formatCUP;
   const isCompleted = ride.status === 'completed';
   const canReportLostItem = lostRead.state === 'loaded' && !lostRead.item;
   const duration = rideDetailDuration(ride);
@@ -470,13 +475,13 @@ export default function RideDetailScreen() {
               duración se muestran en "Estadísticas" abajo. */}
           <View className="flex-row justify-between mb-2">
             <Text variant="bodySmall" color="secondary">{t('ride.trip_fare', { defaultValue: 'Tarifa del viaje' })}</Text>
-            <Text variant="bodySmall">{formatCUP(pricing?.subtotal ?? ride.estimated_fare_cup)}</Text>
+            <Text variant="bodySmall">{fmtAmount(pricing?.subtotal ?? ride.estimated_fare_cup)}</Text>
           </View>
 
           {ride.discount_amount_cup > 0 && (
             <View className="flex-row justify-between mb-2">
               <Text variant="bodySmall" className="text-green-600">{t('ride.discount')}</Text>
-              <Text variant="bodySmall" className="text-green-600">-{formatCUP(ride.discount_amount_cup)}</Text>
+              <Text variant="bodySmall" className="text-green-600">-{fmtAmount(ride.discount_amount_cup)}</Text>
             </View>
           )}
 
@@ -485,13 +490,13 @@ export default function RideDetailScreen() {
           {(ride.wait_time_charge_cup ?? 0) > 0 && (
             <View className="flex-row justify-between mb-1">
               <Text variant="caption" color="secondary">{t('ride.wait_charge', { defaultValue: 'Cargo por espera' })}</Text>
-              <Text variant="caption">+{formatCUP(ride.wait_time_charge_cup)}</Text>
+              <Text variant="caption">+{fmtAmount(ride.wait_time_charge_cup ?? 0)}</Text>
             </View>
           )}
           {(ride.tip_amount ?? 0) > 0 && (
             <View className="flex-row justify-between mb-1">
               <Text variant="caption" color="secondary">{t('ride.tip', { defaultValue: 'Propina' })}</Text>
-              <Text variant="caption">+{formatCUP(ride.tip_amount)}</Text>
+              <Text variant="caption">+{fmtAmount(ride.tip_amount ?? 0)}</Text>
             </View>
           )}
 
@@ -507,11 +512,8 @@ export default function RideDetailScreen() {
               {/* R1-04: one line; on a narrow phone or with large text it shrinks to fit
                   instead of breaking the value from its unit. */}
               <Text variant="h3" color="accent" testID="ride-detail-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                {/* TG-102: the total is in CUP like its breakdown, also when paid with
-                    TriciCoin (1 TriciCoin = 1 CUP), from the CUP field the server keeps.
-                    final_fare_trc equals it since 00379 restored 1:1, but legacy rides hold
-                    USD cents there: formatTRC(fareTrc) printed "466 TriciCoin" for 4,568 CUP. */}
-                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : formatCUP(fareCup)}
+                {/* TG-102: the total in the unit of its breakdown (fmtAmount), from the CUP field. */}
+                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : fmtAmount(fareCup)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
