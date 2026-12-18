@@ -78,3 +78,38 @@ export function textElement(text: string): HTMLElement {
 }
 
 export { toHex };
+
+/**
+ * For a text drawn over sibling gradients (a hero card: an opaque gradient and
+ * a translucent glow on top, both absolute-fill), the lowest contrast the text
+ * has over any stop of the opaque gradient, alone and under the glow at its
+ * strongest. Needs the gradients rendered as `div[data-gradient]` (a local
+ * mock of expo-linear-gradient that writes the `colors` it received).
+ */
+export function overGradients(el: Element): { ratio: number; detail: string; gradients: string[][] } {
+  let card: Element | null = el.parentElement;
+  while (card && !card.querySelector(':scope > [data-gradient]')) card = card.parentElement;
+  if (!card) throw new Error('no gradient behind the text');
+  const gradients = Array.from(card.querySelectorAll(':scope > [data-gradient]')).map(
+    (g) => JSON.parse(g.getAttribute('data-gradient')!) as string[],
+  );
+  const opaque = gradients.filter((g) => g.every((c) => parse(c)?.[3] === 1));
+  const glows = gradients.filter((g) => !g.every((c) => parse(c)?.[3] === 1));
+  if (!opaque.length) throw new Error(`no opaque gradient behind the text: ${JSON.stringify(gradients)}`);
+  const fg = parse(getComputedStyle(el).color)!;
+  const fgHex = hex([fg[0], fg[1], fg[2]]);
+  let worst = { ratio: Infinity, detail: '' };
+  for (const stop of opaque.flat()) {
+    const base = parse(stop)!;
+    const backs = [hex([base[0], base[1], base[2]])];
+    for (const glow of glows.flat()) {
+      const g = parse(glow);
+      if (g && g[3] > 0) backs.push(hex(mix([g[0], g[1], g[2]], g[3], [base[0], base[1], base[2]])));
+    }
+    for (const back of backs) {
+      const ratio = contrast(fgHex, back);
+      if (ratio < worst.ratio) worst = { ratio, detail: `${fgHex} on ${back}` };
+    }
+  }
+  return { ...worst, gradients };
+}

@@ -16,17 +16,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { colors, cubanDark, cubanLight, subtleText } from '@tricigo/theme';
-import { blend, contrast, toHex } from './contrast';
+import { contrast } from './contrast';
 
 const AA = 4.5;
 const REPO = join(__dirname, '..', '..', '..', '..');
 const read = (path: string) => readFileSync(join(REPO, path), 'utf8');
-
-/** The worst-case orange glow: the glow colour at full strength over the card. */
-function withGlow(bg: string, glow: string): string {
-  const alpha = Number(/,\s*([\d.]+)\)$/.exec(glow)![1]);
-  return blend(toHex(glow), alpha, bg);
-}
 
 describe('subtleText token', () => {
   const light = ['#FFFFFF', '#FAFAFA', '#F5F5F5', '#F9FAFB', '#F3F4F6', '#F0F0F0', cubanLight.bg.paper, cubanLight.bg.elev2];
@@ -114,36 +108,5 @@ describe('Expo-web panel palettes', () => {
   });
 });
 
-// ---------- the amber dollar on the wallet hero ----------
-
-const tokenSets = { light: cubanLight, dark: cubanDark } as const;
-/** The hero gradient of the two wallets, from top-left to bottom-right, per theme. */
-const HERO = { light: ['#FFFFFF', '#FFFBF5'], dark: ['#11172A', '#18203A'] } as const;
-
-function tokenPath(expr: string, theme: 'light' | 'dark'): string {
-  const path = /^(?:tokens|palette)\.(.+)$/.exec(expr);
-  if (!path) throw new Error(`Not a palette token: ${expr}`);
-  let value: unknown = tokenSets[theme];
-  for (const part of path[1]!.split('.')) value = (value as Record<string, unknown>)[part];
-  if (typeof value !== 'string') throw new Error(`${expr} is not a colour in ${theme}`);
-  return value;
-}
-
-describe.each([
-  ['rider', 'apps/client/app/(tabs)/wallet.tsx', /\{heroSubtitle\}/],
-  ['driver', 'apps/driver/app/(tabs)/wallet.tsx', /\{balanceUsdLine\}/],
-])('%s wallet hero: the dollar line', (_who, file, content) => {
-  const source = read(file);
-  const textOpen = source.slice(0, content.exec(source)!.index);
-  const lastText = textOpen.slice(textOpen.lastIndexOf('<Text'));
-  const expr = /\bcolor: ([\w.]+)/.exec(lastText)![1]!;
-
-  it.each(['light', 'dark'] as const)('reaches 4.5:1 on the %s card, glow included', (theme) => {
-    const fg = tokenPath(expr, theme);
-    for (const bg of HERO[theme]) {
-      expect(contrast(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(AA);
-      const glowed = withGlow(bg, tokenSets[theme].accent.orangeGlow);
-      expect(contrast(fg, glowed), `${fg} on ${glowed}`).toBeGreaterThanOrEqual(AA);
-    }
-  });
-});
+// The amber dollar on the two wallet heroes is measured on the rendered screens:
+// walletTab.screen.test.tsx (rider) and wallet.screen.test.tsx (driver), TG-100 round 2.

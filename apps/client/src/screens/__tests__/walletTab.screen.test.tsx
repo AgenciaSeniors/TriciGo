@@ -19,6 +19,18 @@ import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { themeStore } from '@/stores/theme.store';
+import { overGradients, textElement } from './renderedContrast';
+
+// TG-100 round 2 (R3): each gradient writes the colours it received, so the
+// hero test measures the text on the gradients the screen really draws.
+vi.mock('expo-linear-gradient', async () => {
+  const { createElement: h } = await import('react');
+  return {
+    LinearGradient: ({ colors, children }: { colors: string[]; children?: ReactNode }) =>
+      h('div', { 'data-gradient': JSON.stringify(colors) }, children),
+  };
+});
 
 // The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
 // react-native-web needs a layout for that, and jsdom has none, so the test calls it.
@@ -433,5 +445,32 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     await renderScreen(WalletScreen);
     await waitFor(() => getByText('≈ 740 CUP'));
     expect(screenText()).not.toContain('con valor protegido');
+  });
+});
+
+// TG-100 round 2 (R3): the dollar line on the hero, measured on what renders:
+// its painted colour over every stop of the card's gradient, alone and under
+// the orange glow at its strongest.
+describe.each(['light', 'dark'] as const)('the hero dollar line, %s theme', (mode) => {
+  beforeEach(() => {
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance: 5371, anchor_usd_cents: 148, unbacked_cup: 3925,
+    }]));
+  });
+
+  it('reads at 4.5:1 or more on the card and under its glow', async () => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    try {
+      await renderScreen(WalletScreen);
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      const line = await waitFor(() => textElement('≈ $5.48 · $1.48 con valor protegido'));
+      const { ratio, detail, gradients } = overGradients(line);
+      expect(gradients.length, JSON.stringify(gradients)).toBe(2);
+      expect(ratio, `${mode}: ${detail}`).toBeGreaterThanOrEqual(4.5);
+    } finally {
+      themeStore.setState({ resolvedScheme: 'light' } as never);
+    }
   });
 });
