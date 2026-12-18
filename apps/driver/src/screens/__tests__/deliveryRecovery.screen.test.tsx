@@ -14,9 +14,6 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
-vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: () => () => {}, fetch: async () => ({ isConnected: true }) },
-}));
 vi.mock('@/components/trip/TripSheetViewport', () => ({ TripSheetViewport: () => null }));
 vi.mock('@/hooks/useDriverRide', () => ({
   requestTripSync: vi.fn(),

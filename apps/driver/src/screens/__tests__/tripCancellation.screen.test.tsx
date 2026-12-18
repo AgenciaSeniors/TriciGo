@@ -18,9 +18,6 @@ import { useOfferPauseStore } from '@/stores/offerPause.store';
 
 vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
-vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: () => () => {}, fetch: async () => ({ isConnected: true }) },
-}));
 vi.mock('@/components/trip/TripSheetViewport', () => ({ TripSheetViewport: () => null }));
 vi.mock('@/services/locationBackgroundTask', () => ({
   demoteBgLocationToOnline: vi.fn(async () => undefined),
