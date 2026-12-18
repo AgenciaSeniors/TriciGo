@@ -27,6 +27,11 @@ describe('settings pages', () => {
   it.each(pages)('/settings/%s shows a skeleton, not a loading line', (_name, src) => {
     expect(src).not.toContain("t('common.loading')");
   });
+
+  // TG-155 review (R5): the absence of the old line is not enough; a page that loads draws a skeleton.
+  it.each(pages)('/settings/%s draws a skeleton while it loads', (_name, src) => {
+    if (/\bloading\b/.test(src)) expect(src).toMatch(/<(SettingsSkeleton|SettingsSkeletonRow|AdminTableSkeleton)\b/);
+  });
 });
 
 describe('SettingsHeader', () => {

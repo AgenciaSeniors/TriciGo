@@ -12,7 +12,7 @@ import { canOpenPanelPath, menuRole } from '@tricigo/utils/adminPanelAccess';
 import { weatherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { usePanelCan } from '@/lib/usePanelCan';
-import { SettingsHeader } from '@/components/panel/SettingsHeader';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 interface WeatherStatus {
   condition: string;
@@ -164,12 +164,15 @@ export default function WeatherPage() {
         </p>
       )}
 
+      {/* TG-155: a skeleton on the first load only; later refreshes keep what is shown. */}
+      {loading && !lastUpdated && <SettingsSkeleton rows={3} />}
+
       {/* Weather status card */}
       {weather && (
-        <div className={`rounded-xl border-2 p-5 mb-6 ${active ? 'bg-blue-50 border-blue-200' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
+        <div data-testid="weather-card" className={`rounded-xl border-2 p-5 mb-6 ${active ? 'bg-surface-elevated border-sky-500/40' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <span className="text-4xl">{emoji}</span>
+              <span className="text-4xl" aria-hidden="true">{emoji}</span>
               <div>
                 <h3 className="font-semibold text-ink">{t('weather.current', { defaultValue: 'Clima actual' })}</h3>
                 <p className="text-sm text-ink-muted">{weatherLabel(t, weather.condition, weather.description)}</p>
@@ -179,16 +182,16 @@ export default function WeatherPage() {
               </div>
             </div>
             <div className="text-right">
-              <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-bold ${active ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>
+              <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-bold ${active ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400' : 'bg-green-100 text-green-700'}`}>
                 {effective.toFixed(2)}x
               </span>
-              <p className={`text-xs mt-1 ${active ? 'text-blue-600' : 'text-green-700 dark:text-green-600'}`}>
+              <p className={`text-xs mt-1 ${active ? 'text-sky-700 dark:text-sky-400' : 'text-green-700 dark:text-green-600'}`}>
                 {active
                   ? t('weather.surge_active', { defaultValue: 'Recargo por mal tiempo activo' })
                   : t('weather.surge_inactive', { defaultValue: 'Sin recargo (tiempo normal)' })}
               </p>
               {enabled && manualOn && weather.manualUntil && (
-                <p className="text-xs text-blue-600 mt-1">
+                <p className="text-xs text-sky-700 dark:text-sky-400 mt-1">
                   {t('weather.manual_status', {
                     defaultValue: 'Lluvia declarada a mano hasta las {{time}}',
                     time: formatAdminClock12(weather.manualUntil),
@@ -206,7 +209,7 @@ export default function WeatherPage() {
       )}
 
       {/* Rain declared by hand (TG-168, 00775) */}
-      {canDeclareRain && (
+      {canDeclareRain && lastUpdated && (
         <div className="admin-card p-4 mb-4">
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -275,6 +278,7 @@ export default function WeatherPage() {
       />
 
       {/* Enable / disable */}
+      {lastUpdated && (
       <div className="admin-card p-4 mb-4">
         <div className="flex items-center justify-between">
           <div>
@@ -299,6 +303,7 @@ export default function WeatherPage() {
           </button>
         </div>
       </div>
+      )}
 
       <AdminConfirmModal
         open={pendingEnabled !== null}
