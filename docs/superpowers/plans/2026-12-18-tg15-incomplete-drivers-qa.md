@@ -27,3 +27,27 @@ The launch-pulse service calls onboarding, which requires access review.
 Only the test and this plan change. Use no dialable numbers, external links,
 clipboard actions, deliveries, deployed API or real records. These local checks
 cannot establish live authorization, database persistence or device behavior.
+
+## Local evidence
+
+Run `pnpm --filter @tricigo/admin exec vitest run incompleteDrivers.screen`.
+The same file passed all 11 cases in an archive of `97b084b7` and failed all
+11 in a second archive with these deliberate regressions applied together.
+
+| Cases | Regression detected |
+| ---: | --- |
+| 2 | Count a rejected upload as no upload, or match a phone on only two digits. |
+| 2 | Reverse the missing-function and general load error classifications. |
+| 1 | Offer the logging action to marketing. |
+| 3 | Ignore the selected channel when recording a note for an operator or either admin role. |
+| 2 | Hide a specific refusal or omit the warning after a saved note fails to refresh. |
+| 1 | Keep showing an empty last page after a signup leaves the uncontacted list. |
+
+The successful save cases hold the response until a second click. Each observes
+one simulated log request between two reads. The screen refuses an extra click
+and displays the server-provided note on the refreshed history tab.
+
+On the branch, all 11 new cases passed. The complete admin suite passed 787
+tests in 52 files with `pnpm --filter @tricigo/admin exec vitest run --maxWorkers=2`.
+Admin type checking and `pnpm check:i18n` passed. Admin lint reported zero
+errors and 16 warnings in unchanged files.
