@@ -291,6 +291,20 @@ BEGIN
     RETURN NULL;
   END IF;
 
+  -- 00745: only with a vehicle that serves this ride. While it was searching he could choose
+  -- another vehicle (offline, no ride in progress).
+  IF NOT EXISTS (SELECT 1 FROM public.vehicles v
+                 WHERE v.driver_id = p_driver_id AND v.is_active
+                   AND public._vehicle_serves_ride(v.id, p_driver_id, v_ride.service_type)) THEN
+    RETURN NULL;
+  END IF;
+
+  -- 00753: re-read only AFTER acquiring the ride lock, also for a previously selected release.
+  IF EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
+              WHERE x.ride_id=v_ride.id AND x.driver_profile_id=p_driver_id) THEN
+    RETURN NULL;
+  END IF;
+
   -- The columns accept_ride_v2 writes, with the values he had when he lost it.
   UPDATE public.rides
   SET status                       = 'accepted',
@@ -327,7 +341,6 @@ DECLARE
   v_total    integer;
   v_accepted integer;
 BEGIN
-  -- Only act on terminal-state transitions
   IF NEW.status = OLD.status THEN
     RETURN NEW;
   END IF;
@@ -477,6 +490,11 @@ BEGIN
   IF v_own IS NOT NULL THEN
     RETURN jsonb_build_object('error', v_own);
   END IF;
+  -- 00753: support cannot revive a driver who canceled this same ride.
+  IF EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
+              WHERE x.ride_id=p_ride_id AND x.driver_profile_id=v_dp.id) THEN
+    RETURN jsonb_build_object('error','offer_not_found_or_expired');
+  END IF;
   IF v_dp.status <> 'approved' THEN
     RETURN jsonb_build_object('error', 'driver_not_approved', 'driver_status', v_dp.status);
   END IF;
@@ -612,6 +630,11 @@ BEGIN
     RETURN jsonb_build_object('error', v_own);
   END IF;
   PERFORM public._ops_allow(ARRAY[p_ride_id]);
+  -- 00753: support cannot revive a driver who canceled this same ride.
+  IF EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
+              WHERE x.ride_id=p_ride_id AND x.driver_profile_id=v_dp.id) THEN
+    RETURN jsonb_build_object('error','offer_not_found_or_expired');
+  END IF;
   IF v_dp.status <> 'approved' THEN
     RETURN jsonb_build_object('error', 'driver_not_approved', 'driver_status', v_dp.status);
   END IF;

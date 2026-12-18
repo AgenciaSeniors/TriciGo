@@ -112,7 +112,26 @@ CREATE FUNCTION public._ops_allow(uuid[]) RETURNS void LANGUAGE sql AS $$ SELECT
 CREATE FUNCTION public.driver_can_afford_commission(uuid, integer) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"ok": true}'::jsonb $$;
 CREATE FUNCTION public.get_offer_package(p_ride_id uuid) RETURNS TABLE (estimated_weight_kg numeric) LANGUAGE sql AS $$ SELECT NULL::numeric WHERE false $$;
 
+-- 00753: a driver who canceled a ride is never offered it again (read by the bodies below).
+CREATE TABLE public.ride_driver_exclusions (
+  ride_id uuid NOT NULL, driver_profile_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ride_id, driver_profile_id));
 \ir live-bodies.sql
+-- 00713, as in production (md5 fd1d451a191f074d12a0d0de0bc81f6c): _reclaim_released_ride (00745) calls it.
+CREATE OR REPLACE FUNCTION public._vehicle_serves_ride(p_vehicle_id uuid, p_driver_id uuid, p_service_type text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  -- 00713: an active vehicle of this driver whose type serves the service
+  -- (_vehicle_types_for_service; NULL, as for mensajeria, means any type).
+  SELECT EXISTS (
+    SELECT 1 FROM public.vehicles v
+    WHERE v.id = p_vehicle_id AND v.driver_id = p_driver_id AND v.is_active
+      AND (public._vehicle_types_for_service(p_service_type) IS NULL
+           OR v.type = ANY (public._vehicle_types_for_service(p_service_type))))
+$function$;
 
 CREATE TRIGGER ride_offers_increment_offered AFTER INSERT ON public.ride_offers
   FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_increment_offered();
@@ -144,9 +163,9 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('find_best_drivers', 'f64ea326afba4021f716970f2b3f92fc'), ('_vehicle_types_for_service', '5299ab645064c495257109e7e53c6e4e'),
     ('_driver_can_serve_ride', '770b020e687a712eb87d29237bcf0b4f'), ('_md_driver_allowed', 'f8e411514956d0ccaf0484363a4154f9'),
-    ('_moto_deportiva_raw_status', '25ff0c6437d67c9e1a933859216a229b'), ('_reclaim_released_ride', '638c90286e1a40992a3e236014a0bf24'),
-    ('tg_ride_offer_refresh_acceptance', '3643ec69ce31c4bef3081e52fde629c4'), ('find_nearby_vehicles', '84b198263456992160212f951b8419d3'),
-    ('admin_offer_ride_to_driver', 'acb8692ca5d6ea8cfe0211646996a9a7'), ('admin_assign_ride_to_driver', 'b74ff9ea6ab17c6aa64148297e64bcf3'),
+    ('_moto_deportiva_raw_status', '25ff0c6437d67c9e1a933859216a229b'), ('_reclaim_released_ride', '046c5e1c2aff7bdded4cf73b244ed575'),
+    ('tg_ride_offer_refresh_acceptance', 'f9c2c0652ab23eb08f1b2b571a2d8ee6'), ('find_nearby_vehicles', '84b198263456992160212f951b8419d3'),
+    ('admin_offer_ride_to_driver', '1ad34cdaf337de25bcaab755cf3b1b7d'), ('admin_assign_ride_to_driver', 'f5e0a0a60d22890ed01e7559e8d51da0'),
     ('admin_incomplete_driver_signups', '8b9c5c6014c48768b51735b199d34d81'),
     ('notify_offline_drivers_for_searching_rides', '169dbc8b959c8366565eca55a08ab6fc'),
     ('get_cargo_vehicle_caps', 'e745bfcc0a1b490f412f4f8c8c3c01b7')) v(fn, want)

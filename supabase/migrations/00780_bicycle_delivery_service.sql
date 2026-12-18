@@ -204,8 +204,8 @@ $o$, chr(13), '');
 $n$, chr(13), '');
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public._write_ride_estimate_snapshot(public.rides,boolean)', '73b01d2c08c3df99ce319a203d380b55', 'bfbd65394289124231afe99a610896e9'),
-    ('public._wait_charge_for(text,timestamp with time zone,timestamp with time zone)', 'cd7a8577019dd8945d6e5575639e63ea', '856197670bd02bfe4edf8e7c859283c2')
+    ('public._write_ride_estimate_snapshot(public.rides,boolean)', '73b01d2c08c3df99ce319a203d380b55', '905f31df5ec0eaab9024d9dda088d407'),
+    ('public._wait_charge_for(text,timestamp with time zone,timestamp with time zone)', 'cd7a8577019dd8945d6e5575639e63ea', '92a37a823809263cd70bdb7781a1296c')
   ) AS t(sig, base_md5, new_md5)
   LOOP
     SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = r.sig::regprocedure;

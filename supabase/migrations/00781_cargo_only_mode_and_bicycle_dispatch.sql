@@ -341,17 +341,22 @@ REVOKE ALL ON FUNCTION public._ride_refused_by_mode(public.rides, uuid), public.
 -- ── F. Patches of live bodies ────────────────────────────────
 -- p_pairs: old text, new text, ... Each old text has to be there exactly once. The texts lose any
 -- carriage return, so a copy pasted from Windows installs the same body.
-CREATE OR REPLACE FUNCTION pg_temp.m00748_patch(p_fn text, p_base text, p_new text, p_pairs text[])
+CREATE OR REPLACE FUNCTION pg_temp.m00781_patch(p_fn text, p_bases text[], p_news text[], p_pairs text[])
  RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE
   v_oid regprocedure := p_fn::regprocedure;
   v_md5 text;
   v_def text;
   v_old text;
+  v_k   integer;
 BEGIN
+  -- p_bases[k] is a known body and p_news[k] what this patch makes of it: more than one when a
+  -- migration before this one may or may not have patched the function (00753 on
+  -- _reclaim_released_ride).
   SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = v_oid;
-  IF v_md5 = p_new THEN RETURN; END IF;
-  IF v_md5 IS DISTINCT FROM p_base THEN
+  IF v_md5 = ANY (p_news) THEN RETURN; END IF;
+  v_k := array_position(p_bases, v_md5);
+  IF v_k IS NULL THEN
     RAISE EXCEPTION '00781: % has an unknown body (md5 %): re-read it from production and redo the patch', p_fn, v_md5;
   END IF;
   FOR i IN 1 .. array_length(p_pairs, 1) / 2 LOOP
@@ -363,13 +368,13 @@ BEGIN
   END LOOP;
   EXECUTE v_def;
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
-  IF v_md5 IS DISTINCT FROM p_new THEN
-    RAISE EXCEPTION '00781: % patched to md5 %, expected %', p_fn, v_md5, p_new;
+  IF v_md5 IS DISTINCT FROM p_news[v_k] THEN
+    RAISE EXCEPTION '00781: % patched to md5 %, expected %', p_fn, v_md5, p_news[v_k];
   END IF;
 END
 $fn$;
 
-SELECT pg_temp.m00748_patch('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)', 'f64ea326afba4021f716970f2b3f92fc', 'b11ab9e2f502b25c65c548493c23959e', ARRAY[
+SELECT pg_temp.m00781_patch('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)', ARRAY['f64ea326afba4021f716970f2b3f92fc'], ARRAY['f4abe7a5cb6db92d05af35ce78b50afb'], ARRAY[
 $p$    WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$,
 $p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::vehicle_type]  -- 00781
@@ -382,21 +387,21 @@ $p$      AND (NOT p_is_delivery OR v.accepts_cargo = true)
       AND (v.type <> 'bicicleta' OR p_service_type = 'bicicleta_envio')  -- 00781: 15 kg is checked only there
 $p$]);
 
-SELECT pg_temp.m00748_patch('public._vehicle_types_for_service(text)', '5299ab645064c495257109e7e53c6e4e', '165c328be67a84eb165db01c93e3ed3c', ARRAY[
+SELECT pg_temp.m00781_patch('public._vehicle_types_for_service(text)', ARRAY['5299ab645064c495257109e7e53c6e4e'], ARRAY['ad83eb63bb375786412e724ce12dc4a8'], ARRAY[
 $p$    WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$,
 $p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::public.vehicle_type]  -- 00781
     WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$]);
 
-SELECT pg_temp.m00748_patch('public._driver_can_serve_ride(uuid,text,boolean)', '770b020e687a712eb87d29237bcf0b4f', 'f373e46c21e5d3e9e32c1724aa09c401', ARRAY[
+SELECT pg_temp.m00781_patch('public._driver_can_serve_ride(uuid,text,boolean)', ARRAY['770b020e687a712eb87d29237bcf0b4f'], ARRAY['b6d3c997d5c13ed8dc52f8d6976be4fd'], ARRAY[
 $p$      AND public._md_driver_allowed(p_driver_id, p_service_type)  -- 00679$p$,
 $p$      AND public._md_driver_allowed(p_driver_id, p_service_type)  -- 00679
       AND (p_is_delivery OR NOT EXISTS (
         SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))  -- 00781
       AND (v.type <> 'bicicleta' OR p_service_type = 'bicicleta_envio')  -- 00781: 15 kg is checked only there$p$]);
 
-SELECT pg_temp.m00748_patch('public.notify_offline_drivers_for_searching_rides()', '169dbc8b959c8366565eca55a08ab6fc', 'b3985db7f695ceebad7742df9bddb73f', ARRAY[
+SELECT pg_temp.m00781_patch('public.notify_offline_drivers_for_searching_rides()', ARRAY['169dbc8b959c8366565eca55a08ab6fc'], ARRAY['c5af3ecbb9eb15cc1e1eae38ab0d0d03'], ARRAY[
 $p$        WHEN r.service_type = 'mensajeria'   THEN 'mensajeria'
 $p$,
 $p$        WHEN r.service_type = 'bicicleta_envio' THEN 'bicicleta'  -- 00781
@@ -421,13 +426,13 @@ $p$]);
 -- What the delivery picker counts: the drivers dispatch can pair with the caller (00685: test with
 -- test, real with real). A rider with a test account sees the test bicycles, so the bicycle can be
 -- tried before it opens to everyone; a real rider sees what he saw before.
-SELECT pg_temp.m00748_patch('public.get_cargo_vehicle_caps()', 'e745bfcc0a1b490f412f4f8c8c3c01b7', 'ddfe192637272c9df483cdf663eff991', ARRAY[
+SELECT pg_temp.m00781_patch('public.get_cargo_vehicle_caps()', ARRAY['e745bfcc0a1b490f412f4f8c8c3c01b7'], ARRAY['fb24842a0dfdb8df6164fda16f6523a2'], ARRAY[
 $p$      AND NOT u.is_test
 $p$,
 $p$      AND u.is_test = COALESCE((SELECT cu.is_test FROM users cu WHERE cu.id = auth.uid()), false)  -- 00781
 $p$]);
 
-SELECT pg_temp.m00748_patch('public._reclaim_released_ride(uuid)', '638c90286e1a40992a3e236014a0bf24', '70f08ee34eeab040a53524c41b66a55a', ARRAY[
+SELECT pg_temp.m00781_patch('public._reclaim_released_ride(uuid)', ARRAY['046c5e1c2aff7bdded4cf73b244ed575', '9d51a1b2e70d44c87c19f21c3c3591c6'], ARRAY['4b06f3585d15e1a45b8d9c11faa40fd2', 'bf2bf394a68eb36001a4badb39b8b1db'], ARRAY[
 $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
   END IF;
@@ -441,7 +446,7 @@ $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NUL
   END IF;
 $p$]);
 
-SELECT pg_temp.m00748_patch('public._md_driver_allowed(uuid,text)', 'f8e411514956d0ccaf0484363a4154f9', 'cc76a9a709b75d6b60c9f7bf4433b9ba', ARRAY[
+SELECT pg_temp.m00781_patch('public._md_driver_allowed(uuid,text)', ARRAY['f8e411514956d0ccaf0484363a4154f9'], ARRAY['05d838b86f232c27e1009a24400ee503'], ARRAY[
 $p$    ELSE NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = p_driver_profile_id)
 $p$,
 $p$    -- 00781: a pilot in "Solo mensajería" gets deliveries. Every caller also refuses him passenger rides.
@@ -449,7 +454,7 @@ $p$    -- 00781: a pilot in "Solo mensajería" gets deliveries. Every caller als
       OR EXISTS (SELECT 1 FROM public.driver_profiles WHERE id = p_driver_profile_id AND cargo_only)
 $p$]);
 
-SELECT pg_temp.m00748_patch('public._moto_deportiva_raw_status()', '25ff0c6437d67c9e1a933859216a229b', '4db47cd90d219b2c89bfa8ace041b0a3', ARRAY[
+SELECT pg_temp.m00781_patch('public._moto_deportiva_raw_status()', ARRAY['25ff0c6437d67c9e1a933859216a229b'], ARRAY['581e11222b5ec618940afe99845abbc8'], ARRAY[
 $p$      AND NOT public._driver_offers_paused(dp.id)  -- 00726
 $p$,
 $p$      AND NOT public._driver_offers_paused(dp.id)  -- 00726
@@ -460,7 +465,7 @@ $p$,
 $p$    WHERE dp.is_online AND dp.status = 'approved' AND NOT dp.cargo_only  -- 00781
 $p$]);
 
-SELECT pg_temp.m00748_patch('public.tg_ride_offer_refresh_acceptance()', '3643ec69ce31c4bef3081e52fde629c4', 'c4471fc22614cd386bfee4d88badbbe3', ARRAY[
+SELECT pg_temp.m00781_patch('public.tg_ride_offer_refresh_acceptance()', ARRAY['f9c2c0652ab23eb08f1b2b571a2d8ee6'], ARRAY['8e41f4bab75a8ca29c6a4c9b6b4a96cd'], ARRAY[
 $p$  SELECT COUNT(*) INTO v_total
   FROM ride_offers
   WHERE driver_profile_id = NEW.driver_profile_id;
@@ -471,7 +476,7 @@ $p$  SELECT COUNT(*) INTO v_total
     AND withdrawn_at IS NULL;  -- 00781: taken back when he turned on "Solo mensajería"
 $p$]);
 
-SELECT pg_temp.m00748_patch('public.admin_offer_ride_to_driver(uuid,uuid)', 'acb8692ca5d6ea8cfe0211646996a9a7', 'b1a00a26f85904027109beed4875233d', ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_offer_ride_to_driver(uuid,uuid)', ARRAY['1ad34cdaf337de25bcaab755cf3b1b7d'], ARRAY['2e0bbf44c8ddd10df6a784a22cac5080'], ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
 $p$    -- 00781: say when the reason is "Solo mensajería".
@@ -489,7 +494,7 @@ $p$  -- 00781: the driver turned on "Solo mensajería" meanwhile and the offer w
   INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values)
 $p$]);
 
-SELECT pg_temp.m00748_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', 'b74ff9ea6ab17c6aa64148297e64bcf3', 'e1a8d60a47c17a94bfd31567894861e9', ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', ARRAY['f5e0a0a60d22890ed01e7559e8d51da0'], ARRAY['16c1399ea2fb4eaf5c1830fd9304161f'], ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
 $p$    -- 00781: say when the reason is "Solo mensajería".
@@ -504,14 +509,14 @@ $p$  -- 00781: his offer before his profile, the order of accept_ride_v2 and set
   SELECT * INTO v_dp FROM public.driver_profiles WHERE id = p_driver_profile_id;
 $p$]);
 
-SELECT pg_temp.m00748_patch('public.find_nearby_vehicles(double precision,double precision,text,integer,integer)', '84b198263456992160212f951b8419d3', 'aaab8853bf9c1c4e677ac89e37165fa8', ARRAY[
+SELECT pg_temp.m00781_patch('public.find_nearby_vehicles(double precision,double precision,text,integer,integer)', ARRAY['84b198263456992160212f951b8419d3'], ARRAY['064e79e74d8373ca4c77f08ea3dbd90a'], ARRAY[
 $p$      AND (p_vehicle_type IS NULL OR v.type::text = p_vehicle_type)
 $p$,
 $p$      -- 00781: without a type this is the passenger's map, and a bicycle takes no passengers.
       AND CASE WHEN p_vehicle_type IS NULL THEN v.type::text <> 'bicicleta' ELSE v.type::text = p_vehicle_type END
 $p$]);
 
-SELECT pg_temp.m00748_patch('public.admin_incomplete_driver_signups()', '8b9c5c6014c48768b51735b199d34d81', '8aa341979272652a69f734524ce77f4d', ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_incomplete_driver_signups()', ARRAY['8b9c5c6014c48768b51735b199d34d81'], ARRAY['1ca062fe75493f3ce1ea155b6897e6cb'], ARRAY[
 $p$    SELECT dp.id, dp.user_id, u.full_name, u.phone, dp.created_at, au.last_sign_in_at
 $p$,
 $p$    SELECT dp.id, dp.user_id, u.full_name, u.phone, dp.created_at, au.last_sign_in_at,
