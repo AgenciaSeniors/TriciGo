@@ -13,3 +13,10 @@ runtime, CMS and the registry branch untouched.
    the English technical notes in plans until the registry is available.
 4. Check the resulting headers, role routes, translations, related tests
    and combined inventory. Never run a live operation for a help article.
+
+## Extension under reservation 12505
+
+The initial ten topics reduced the rehearsal to 17 pending entries.
+Apply the same checks to the remaining eight panel topics. Account for
+restricted detail pages, read-only views and super-admin actions. Treat
+sign-in as an entry flow. Keep all checks offline.
