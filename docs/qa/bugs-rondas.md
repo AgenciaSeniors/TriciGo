@@ -1252,6 +1252,24 @@ No son bugs todavía. Quedan anotadas para decidir.
 
 ## Automated findings awaiting a device round
 
+### TG-214 · A failed report lookup offers the rider a new lost item action
+
+- **Status** Open. TG-13 item 7, rider 1.8.1 on master `f2cdfe01`, 2026-12-18 at 13:42 UTC. Simulated HTTP, pending Android and iOS.
+- **Severity** Medium. The rider can reopen the detail to recover a previously submitted report.
+- **Jira** [TG-214](https://edua56621636.atlassian.net/browse/TG-214), related to TG-13.
+- **Observed** Open a completed passenger ride and return 503 only for the report read. “Objeto perdido” appears just as it does after a successful empty lookup.
+- **Expected** Indicate that the report could not be checked and allow a retry. Offer a new report after a confirmed empty read.
+- **Retest** Compare [the failed lookup](../superpowers/plans/2026-12-18-tg13-rider-lost-item-status.md#reproducing-tg-214-and-tg-215) with successful empty and populated responses on the same ride.
+
+### TG-215 · The rider misses an arranged return when the detail regains focus
+
+- **Status** Open. TG-13 item 7, rider 1.8.1 on master `f2cdfe01`, 2026-12-18 at 13:42 UTC. Simulated HTTP, pending Android and iOS.
+- **Severity** Medium. Reopening with the current report shows the agreed location.
+- **Jira** [TG-215](https://edua56621636.atlassian.net/browse/TG-215), related to TG-13.
+- **Observed** Load a report marked “Conductor notificado”. Supply a confirmed return with a location while the detail stays mounted. Refocus the detail. It makes no new request, retains the old status and omits the location.
+- **Expected** Read the current report on focus and show “Devolución coordinada” with the agreed location.
+- **Retest** Repeat the [focus probe](../superpowers/plans/2026-12-18-tg13-rider-lost-item-status.md#reproducing-tg-214-and-tg-215) and compare it with a fresh detail read.
+
 ### TG-170 · Driver or plate missing after an interrupted secondary read
 
 - **Status** Open. TG-13 item 15, rider 1.8.1 on master `97b084b7`, 2026-12-18 at 05:28 UTC. Local screen harness only. No device round number assigned.
