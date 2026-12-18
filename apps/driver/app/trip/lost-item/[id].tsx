@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, TextInput, ActivityIndicator, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -27,13 +27,51 @@ const CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   other: 'help-circle-outline',
 };
 
+// A ride id is a uuid. Anything else is a broken link: nothing is read.
+const RIDE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// A report the support team closed, or one already returned, takes no answer,
+// even if the driver never answered it (00673 closes without one).
+const NO_ANSWER_STATUSES: ReadonlySet<LostItem['status']> = new Set(['returned', 'closed']);
+
+function canAnswer(item: LostItem): boolean {
+  return item.driver_found === null && !NO_ANSWER_STATUSES.has(item.status);
+}
+
+type ReadState = 'loading' | 'failed' | 'ready';
+
 export default function DriverLostItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { t } = useTranslation('driver');
+  const rideId = typeof id === 'string' && RIDE_ID_RE.test(id) ? id : null;
+
+  if (!rideId) {
+    return (
+      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
+        <View className="pt-4">
+          <ScreenHeader title="" onBack={() => router.back()} />
+          <Text variant="body" color="primary" className="opacity-50">
+            {t('lost_found.invalid_trip')}
+          </Text>
+        </View>
+      </Screen>
+    );
+  }
+
+  // Keyed by trip: a screen kept mounted while the trip changes starts empty,
+  // without the previous report, draft or return details.
+  return <LostItemDetail key={rideId} rideId={rideId} />;
+}
+
+function LostItemDetail({ rideId }: { rideId: string }) {
   const { t } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
 
   const [item, setItem] = useState<LostItem | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [readState, setReadState] = useState<ReadState>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const reading = useRef(true);
+  const mounted = useRef(true);
 
   // Response form
   const [response, setResponse] = useState('');
@@ -45,26 +83,42 @@ export default function DriverLostItemScreen() {
   const [returnNotes, setReturnNotes] = useState('');
 
   useEffect(() => {
-    if (!id) return;
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
+    reading.current = true;
 
     async function load() {
       try {
-        const data = await lostItemService.getLostItemByRide(id);
-        if (!cancelled) setItem(data);
+        const data = await lostItemService.getLostItemByRide(rideId);
+        if (cancelled) return;
+        setItem(data);
+        setReadState('ready');
       } catch (err) {
-        console.error('Error loading lost item:', err);
+        console.error('Error loading lost item for ride', rideId, err);
+        if (!cancelled) setReadState('failed');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) reading.current = false;
       }
     }
 
     load();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [rideId, attempt]);
+
+  // Reads the same trip again. Only one read at a time, and never a write.
+  const retry = useCallback(() => {
+    if (reading.current) return;
+    reading.current = true;
+    setReadState('loading');
+    setAttempt((n) => n + 1);
+  }, []);
 
   const handleRespond = async (found: boolean) => {
-    if (!item || !user?.id) return;
+    if (!item || !user?.id || !canAnswer(item)) return;
     setSubmitting(true);
     try {
       const updated = await lostItemService.driverRespond(
@@ -73,11 +127,11 @@ export default function DriverLostItemScreen() {
         found,
         response.trim() || undefined,
       );
-      setItem(updated);
+      if (mounted.current) setItem(updated);
     } catch (err: any) {
       Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
-      setSubmitting(false);
+      if (mounted.current) setSubmitting(false);
     }
   };
 
@@ -90,11 +144,11 @@ export default function DriverLostItemScreen() {
         return_location: returnLocation.trim() || undefined,
         return_notes: returnNotes.trim() || undefined,
       });
-      setItem(updated);
+      if (mounted.current) setItem(updated);
     } catch (err: any) {
       Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
-      setSubmitting(false);
+      if (mounted.current) setSubmitting(false);
     }
   };
 
@@ -103,19 +157,39 @@ export default function DriverLostItemScreen() {
     setSubmitting(true);
     try {
       const updated = await lostItemService.markReturned(item.id, user.id);
-      setItem(updated);
+      if (mounted.current) setItem(updated);
     } catch (err: any) {
       Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
-      setSubmitting(false);
+      if (mounted.current) setSubmitting(false);
     }
   };
 
-  if (loading) {
+  if (readState === 'loading') {
     return (
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
         <View className="flex-1 items-center justify-center py-20">
           <ActivityIndicator size="large" color={colors.brand.orange} />
+        </View>
+      </Screen>
+    );
+  }
+
+  if (readState === 'failed') {
+    return (
+      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
+        <View className="pt-4">
+          <ScreenHeader title="" onBack={() => router.back()} />
+          <Text variant="body" color="primary" className="opacity-50 mb-4">
+            {t('lost_found.load_error')}
+          </Text>
+          <Button
+            title={t('common:retry')}
+            variant="primary"
+            size="md"
+            fullWidth
+            onPress={retry}
+          />
         </View>
       </Screen>
     );
@@ -134,7 +208,7 @@ export default function DriverLostItemScreen() {
     );
   }
 
-  const hasResponded = item.driver_found !== null;
+  const showAnswerForm = canAnswer(item);
   const isFound = item.driver_found === true;
   const canArrangeReturn = isFound && item.status === 'found';
   const canMarkReturned = item.status === 'return_arranged';
@@ -173,7 +247,7 @@ export default function DriverLostItemScreen() {
         </Card>
 
         {/* Driver response section (not yet responded) */}
-        {!hasResponded && (
+        {showAnswerForm && (
           <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
             <Text variant="label" color="primary" className="mb-3">
               {t('lost_found.respond')}

@@ -1080,6 +1080,8 @@
     "mark_returned": "Marcar como devuelto",
     "your_items": "Objetos reportados",
     "no_items": "No hay objetos reportados",
+    "load_error": "No pudimos cargar el reporte. Revisa tu conexión e inténtalo de nuevo.",
+    "invalid_trip": "No encontramos este viaje. Vuelve e inténtalo desde tu historial.",
     "status_reported": "Reportado",
     "status_found": "Encontrado",
     "status_not_found": "No encontrado",
