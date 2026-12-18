@@ -1114,3 +1114,30 @@ describe('every orange fill of the CSS files keeps its text at 4.5:1 (TG-57, sec
     expect(seen.size).toBeGreaterThan(10);
   }, 30_000);
 });
+
+describe.each(THEMES)('web theme compatibility in %s (TG-17)', (_, theme) => {
+  it('paints booking cards, tracking actions and address dividers with the current surfaces', () => {
+    for (const [alias, token] of Object.entries({
+      '--card-bg': '--bg-card', '--bg-primary': '--bg', '--border-subtle': '--border-light',
+    })) {
+      expect(colorStops(theme[alias], theme), alias).toEqual(colorStops(theme[token], theme));
+    }
+  });
+
+  it('keeps the address highlight and booking tint in step with the theme', () => {
+    expect(colorStops(`rgb(${theme['--primary-rgb']})`, theme)).toEqual(colorStops(theme['--primary'], theme));
+    expect(theme['--bg-accent']).toMatch(/^rgba\(var\(--primary-rgb\), 0\.05\)$/);
+    expect(colorStops(theme['--success-alpha-10'], theme)?.[0]?.alpha).toBe(0.1);
+  });
+
+  it('keeps the support label legible over the tinted reply bubble', () => {
+    // Support replies overlay the page with rgba(59,130,246,0.12).
+    const page = theme['--bg']!;
+    const bubble = [59, 130, 246].map((c, i) => {
+      const base = parseInt(page.slice(1 + i * 2, 3 + i * 2), 16);
+      return Math.round(0.12 * c + 0.88 * base).toString(16).padStart(2, '0');
+    });
+    expect(theme['--info']).toBeDefined();
+    expect(contrast(theme['--info']!, '#' + bubble.join(''))).toBeGreaterThanOrEqual(4.5);
+  });
+});

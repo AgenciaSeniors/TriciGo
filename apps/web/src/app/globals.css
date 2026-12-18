@@ -72,6 +72,14 @@
 :root {
   color-scheme: light;
   --primary: #FF4D00;
+  --primary-rgb: 255, 77, 0;
+  --bg-accent: rgba(var(--primary-rgb), 0.05);
+  --success-alpha-10: rgba(26, 127, 85, 0.1);
+  --info: #1e40af;
+  /* Older booking, tracking and address controls use these names. */
+  --card-bg: var(--bg-card);
+  --bg-primary: var(--bg);
+  --border-subtle: var(--border-light);
   --primary-light: #FF6B2C;
   --primary-dark: #e04400;
   /* TG-57: orange as text (links, labels) and the text on an orange button.
@@ -174,6 +182,8 @@
   /* Native controls too: selects, date pickers, autofill, scrollbars. */
   color-scheme: dark;
   --primary: #FF6D38;
+  --primary-rgb: 255, 109, 56;
+  --info: #93c5fd;
   --primary-light: #FF8A5C;
   --primary-dark: #FF4D00;
   --primary-text: #FF6D38;  /* TG-57: already 5.3:1 or more on the dark backgrounds */
@@ -222,6 +232,8 @@
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;
     --primary: #FF6D38;
+    --primary-rgb: 255, 109, 56;
+    --info: #93c5fd;
     --primary-light: #FF8A5C;
     --primary-dark: #FF4D00;
     --primary-text: #FF6D38;  /* TG-57, as [data-theme="dark"] */

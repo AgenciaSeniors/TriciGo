@@ -2,6 +2,7 @@
 
 import * as Sentry from '@sentry/nextjs';
 import { useEffect } from 'react';
+import { montserrat } from './webFonts';
 
 export default function GlobalError({
   error,
@@ -16,7 +17,7 @@ export default function GlobalError({
 
   return (
     <html lang="es">
-      <body style={{ fontFamily: 'Montserrat, system-ui, sans-serif' }}>
+      <body className={montserrat.className}>
         <div
           style={{
             minHeight: '100vh',
@@ -35,10 +36,11 @@ export default function GlobalError({
             Ha ocurrido un error inesperado. Nuestro equipo ha sido notificado.
           </p>
           <button
+            className={montserrat.className}
             onClick={reset}
             style={{
               background: '#FF4D00',
-              color: 'var(--on-primary)',
+              color: 'var(--on-primary, #000)',
               border: 'none',
               padding: '0.75rem 2rem',
               borderRadius: '0.5rem',
