@@ -79,3 +79,29 @@ The personal cross-review runner was unavailable. This is a proposal.
 No application or service changes are included. With the supplied controls,
 all three summary tests pass. Keeping the simulated outage active breaks
 all three. The related contrast and locale suites bring the total to 14.
+
+## Correction implemented (2026-12-18)
+
+Applied on the branch of draft PR #1660 without the independent plan review,
+which is still pending. Only `apps/driver/app/profile/performance.tsx` and the
+driver locale files changed. Rates, thresholds, the trend query and the backend
+are untouched.
+
+- The screen keeps one read state for the current profile: loading, ready
+  (with or without a summary) or error. A failed read with no figures for the
+  driver shows `performance.load_error` and a `performance.retry` button.
+  "Sin datos disponibles" appears only after a successful answer without a
+  summary. A failed refresh keeps the figures already shown for that driver.
+- Each read takes a number; only the newest one writes the screen. A profile
+  change and the unmount move the number on, so pending reads write nothing.
+  A summary of another profile is never shown, not even while the new one loads.
+  Focus and foreground refresh are kept.
+- The probes above are now regressions in
+  `src/screens/__tests__/driverPerformanceReads.screen.test.tsx`, with delayed
+  failure, manual retry (successful and failing), confirmed empty answer,
+  missing profile, switching profiles in both orders, late older success and
+  failure, and unmount. 14 tests: 8 red on `4965319` with the screen unchanged,
+  14 green after (commits f3f4d67 and 44ca0b1 carry the outputs).
+
+Still open: verification on Android and iOS under intermittent connectivity,
+and the independent review of this plan and code.
