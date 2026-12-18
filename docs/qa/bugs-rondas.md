@@ -1081,6 +1081,15 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Repeat locally** with the [six controls and two separate probes](../superpowers/plans/2026-12-18-tg12-notification-order.md#tg-188-reproduction). The rider implementation has its own issue, TG-181.
 - **Still to verify** on Android and iOS with a QA account. Record the switch before and after the delayed error, then reopen settings and check what persisted. No push notification was sent or observed.
 
+## Before round A · Driver reviews · TG-12, item 13 (2026-12-18)
+
+Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with synthetic HTTP produced the same five failures and four passing controls. [Steps and probes](../superpowers/plans/2026-12-18-tg12-driver-review-refresh.md) · [Recorded output](../superpowers/plans/2026-12-18-tg12-driver-review-refresh.png). Device verification pending.
+
+| Issue | Severity | Reproduction | Expected | Status |
+| --- | --- | --- | --- | --- |
+| [TG-217](https://edua56621636.atlassian.net/browse/TG-217) | Medium | Hold the first focus read until two newer comments appear. A late list, failure or summary replaces the current comments, screen or count. | Keep the latest successful result and ignore obsolete responses. | Fixed in #1604; retry feedback and summary order in the follow-up PR |
+| [TG-218](https://edua56621636.atlassian.net/browse/TG-218) | Medium | After a 503, return with a working connection. The error persists. In a separate run, Retry restores two comments with a total of one. | Clear the old error and reload both list and total. | Fixed in #1604 |
+
 ## Before round A · Driver referrals · TG-12, item 13 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |

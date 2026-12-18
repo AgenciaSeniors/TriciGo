@@ -15,7 +15,7 @@ import { redirectToLogin } from '@/lib/loginReturn';
 
 // Keys of the web namespace, translated where the services render (serviceLabel).
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
-  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
   triciclo_premium: { labelKey: 'corporate.service_triciclo_premium', defaultLabel: 'Triciclo Premium' },
   moto_standard: { labelKey: 'corporate.service_moto_standard', defaultLabel: 'Moto' },
   auto_standard: { labelKey: 'corporate.service_auto_standard', defaultLabel: 'Auto' },
