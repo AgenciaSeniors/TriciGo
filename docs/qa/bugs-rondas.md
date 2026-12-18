@@ -1341,3 +1341,12 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Start two focus reads. Return the newer tablet list, then the older phone list or a 503. The phone or error replaces the tablet. An older failure arriving before the newer success also leaves the error visible.
 - **Expected** The most recent refresh determines the displayed list or error. A failure of the most recent read should still offer Retry.
 - **Retest** Run the [response ordering probe](../superpowers/plans/2026-12-18-tg13-rider-devices.md#tg-198--overlapping-device-reads-can-hide-a-newer-list). Compare all four sequences with simulated data. No device management action is needed.
+
+### TG-200 · An older startup read overrides the theme selected in Profile
+
+- **Status** Fix proposed in [#1582](https://github.com/AgenciaSeniors/TriciGo/pull/1582). TG-13 item 12, rider 1.8.1 on master `e98aee66`, 2026-12-18 at 10:57 UTC. Simulated storage timing, pending Android and iOS.
+- **Severity** Low. The visible selection and the saved appearance disagree.
+- **Jira** [TG-200](https://edua56621636.atlassian.net/browse/TG-200), related to TG-13.
+- **Observed** Hold the initial dark preference read. Choose light in Profile and verify that it is saved. Complete the earlier read. The selector switches to dark while storage still contains light.
+- **Expected** The newer choice stays selected. With no intervening choice, the saved mode should be restored.
+- **Retest** Run the [delayed preference probe](../superpowers/plans/2026-12-18-tg13-profile-appearance.md#tg-200--a-delayed-restore-can-replace-a-newer-profile-choice). On a test device, establish whether Profile can become interactive before the preference read finishes.
