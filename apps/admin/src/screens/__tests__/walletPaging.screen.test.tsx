@@ -2,7 +2,7 @@ import WalletPage from '@/app/wallet/page';
 import GiftsPage from '@/app/wallet/gifts/page';
 import ReceiptsPage from '@/app/wallet/receipts/page';
 import { advance, getField, typeInto } from '@tricigo/screen-test/dom';
-import { formatUSD } from '@tricigo/utils';
+import { formatTriciCoin, formatUSD } from '@tricigo/utils';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import type { ComponentProps, ComponentType } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -95,7 +95,7 @@ it('uses operator-visible receipts, submitted search and complete PDF and money 
   await render(ReceiptsPage);
   summary('1 a 50 de 51');
   expect(screenText()).toContain(formatUSD(52.65));
-  expect(screenText()).toContain('11.11 TC');
+  expect(screenText()).toContain('11.11 TriciCoin');
   expect(screenText()).toContain('6/51');
   expect(api.lastPage().get('limit')).toBe('51');
   await press(next());
@@ -108,10 +108,10 @@ it('uses operator-visible receipts, submitted search and complete PDF and money 
   await press(getButton('Buscar'));
   summary('1 a 1 de 1');
   expect(screenText()).toContain('1/1');
-  expect(screenText()).not.toContain('11.11 TC');
+  expect(screenText()).not.toContain('11.11 TriciCoin');
   const cards = document.querySelectorAll('p.font-editorial');
   expect(cards[1]?.textContent).toBe(formatUSD(2.15));
-  expect(cards[2]?.textContent).toBe('1.11 TC');
+  expect(cards[2]?.textContent).toBe('1.11 TriciCoin');
   const filtered = api.calls.filter(r => params(r).get('or')?.includes('Special'));
   expect(filtered.filter(r => r.method === 'HEAD')).toHaveLength(2);
   expect(filtered.filter(r => r.method === 'GET')).toHaveLength(2);
@@ -234,6 +234,19 @@ it('finds an active gift beyond an initial page of legacy transfers', async () =
   expect(rows()).toHaveLength(1);
 });
 
+// TG-120: tc_credited is whole CUP since Recarga V2 (1 TriciCoin = 1 CUP). The page showed it as
+// "13600.00 TC" next to "13,600 CUP": no thousands separator, two decimals and the old unit.
+it('shows whole TriciCoin amounts the way the rest of the panel does', async () => {
+  const whole = [{ ...receipts[0], tc_credited: '13600.00', usd_charged: '14.21' }];
+  serve(backend, 'wallet_receipts', whole);
+  await render(ReceiptsPage);
+  const cards = document.querySelectorAll('p.font-editorial');
+  expect(cards[2]?.textContent).toBe(formatTriciCoin(13600));
+  expect(rows()[0]?.textContent).toContain(formatTriciCoin(13600));
+  expect(screenText()).not.toContain('13600.00');
+  expect(screenText()).not.toMatch(/\bTC\b/);
+});
+
 it('keeps a complete receipt sum and PDF count when the independent total fails', async () => {
   serve(backend, 'wallet_receipts', receipts, req =>
     req.method === 'HEAD' && !params(req).has('pdf_storage_path') ? new Response(null, { status: 403 }) : undefined);
@@ -242,7 +255,7 @@ it('keeps a complete receipt sum and PDF count when the independent total fails'
   const cards = document.querySelectorAll('p.font-editorial');
   expect(cards[0]?.textContent).toBe('Total no disponible');
   expect(cards[1]?.textContent).toBe(formatUSD(52.65));
-  expect(cards[2]?.textContent).toBe('11.11 TC');
+  expect(cards[2]?.textContent).toBe('11.11 TriciCoin');
   expect(cards[3]?.textContent).toBe('6');
   expect(isDisabled(next())).toBe(false);
 });

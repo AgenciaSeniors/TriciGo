@@ -52,8 +52,19 @@ function codeFiles(dir: string, out: string[]): void {
     else if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path);
   }
 }
-const NAMESPACES = ['rider', 'common', 'web', 'driver'];
+// TG-120: the admin panel says TriciCoin too (the apps' name; Eduardo has not
+// decided otherwise).
+const NAMESPACES = ['rider', 'common', 'web', 'driver', 'admin'];
+
+/** The panel's code, where most texts are still `defaultValue`s with no JSON entry. */
+const ADMIN_CODE_DIRS = ['apps/admin/src'];
+
+/** A quoted text that names the old unit: "TRC", 'Ajustar saldo TC', `${n} TRC`. */
+const OLD_UNIT_IN_TEXT = /(['"`])(?:(?!\1).)*\b(?:TC|TRC)\b(?:(?!\1).)*\1|>[^<>{}]*\b(?:TC|TRC)\b[^<>{}]*</;
 const LANGUAGES = ['es', 'en', 'pt'];
+
+/** A quoted text or JSX text with the plural name: defaultValue: '¿Qué son los TriciCoins?'. */
+const PLURAL_IN_TEXT = /(['"`])(?:(?!\1).)*\bTriciCoins\b(?:(?!\1).)*\1|>[^<>{}]*\bTriciCoins\b[^<>{}]*</;
 
 /** Texts that keep "créditos" on purpose: the legal definition of TriciCoin. */
 const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/];
@@ -61,10 +72,13 @@ const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/];
 const OLD_UNITS = /\bTRC\b|\bTC\b/;
 const OLD_WORDS = /cr[eé]ditos? de viaje|cr[eé]ditos? de viagem|\btrip credits?\b/i;
 
+/** TG-120 (R1-03): the name has no plural, "TriciCoin" for one or many. The web said "gana TriciCoins". */
+const PLURAL_NAME = /\bTriciCoins\b/i;
+
 /** The text without its {{placeholders}}: `{{tc}}` is a variable, not a name people read. */
 function usesAnotherName(text: string): boolean {
   const visible = text.replace(/\{\{[^}]*\}\}/g, '');
-  return OLD_UNITS.test(visible) || OLD_WORDS.test(visible);
+  return OLD_UNITS.test(visible) || OLD_WORDS.test(visible) || PLURAL_NAME.test(visible);
 }
 
 function flatten(value: unknown, prefix: string, out: Map<string, string>): void {
@@ -108,6 +122,29 @@ describe('TG-81: one name for the currency', () => {
     });
   }
 
+  it('no quoted text in the apps\' code says TriciCoins (TG-120, R1-03)', () => {
+    const offenders: string[] = [];
+    for (const dir of CODE_DIRS) {
+      const files: string[] = [];
+      codeFiles(join(REPO, dir), files);
+      for (const file of files) {
+        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+          if (PLURAL_IN_TEXT.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the plural guard sees a quoted plural and not an identifier', () => {
+    for (const line of ["t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' })", '<p>Gana TriciCoins</p>']) {
+      expect(PLURAL_IN_TEXT.test(line)).toBe(true);
+    }
+    for (const line of ["defaultValue: 'Gana TriciCoin'", 'const tricicoins = 3;', "account_type: 'tricicoin'"]) {
+      expect(PLURAL_IN_TEXT.test(line)).toBe(false);
+    }
+  });
+
   it('no amount is written with the old unit in code', () => {
     const offenders: string[] = [];
     for (const dir of CODE_DIRS) {
@@ -120,6 +157,43 @@ describe('TG-81: one name for the currency', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('the panel code names no amount or label with the old unit or "créditos de viaje"', () => {
+    const offenders: string[] = [];
+    for (const dir of ADMIN_CODE_DIRS) {
+      const files: string[] = [];
+      codeFiles(join(REPO, dir), files);
+      for (const file of files) {
+        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+          if (OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  // TG-120: the browser tab of /wallet said "Mis créditos de viaje".
+  it('no web page title uses another name', () => {
+    const offenders: string[] = [];
+    const files: string[] = [];
+    codeFiles(join(REPO, 'apps/web/src/app'), files);
+    for (const file of files) {
+      withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+        const title = /(?:privatePageMetadata|pageMetadata)\(\s*(['"`])((?:(?!\1).)*)\1/.exec(line);
+        if (title && usesAnotherName(title[2] ?? '')) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the panel code guard sees a quoted old unit and not an identifier', () => {
+    for (const line of ["defaultValue: 'Ajustar saldo TC'", 'unit={stats ? "TRC" : undefined}', '`${n} TRC`', "defaultValue: 'Créditos de viaje'", '<p className="text-sm">1 TRC = 1 CUP</p>']) {
+      expect(OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)).toBe(true);
+    }
+    for (const line of ["accountType === 'tricicoin'", 'r.fare_trc', "t('receipts.col_tc')", "abbr: 'TCX'"]) {
+      expect(OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)).toBe(false);
+    }
   });
 
   it('no text or default text says a TriciCoin is a dollar', () => {
@@ -162,10 +236,10 @@ describe('TG-81: one name for the currency', () => {
   });
 
   it('the guard still sees the old names', () => {
-    for (const text of ['500 TRC', 'Saldo: 4,150 TC', '(= {{tc}} TC)', 'Créditos de viaje', 'Trip credits', 'Créditos de viagem']) {
+    for (const text of ['500 TRC', 'Saldo: 4,150 TC', '(= {{tc}} TC)', 'Créditos de viaje', 'Trip credits', 'Créditos de viagem', 'Invita amigos y gana TriciCoins', 'What are TriciCoins?']) {
       expect(usesAnotherName(text)).toBe(true);
     }
-    for (const text of ['500 TriciCoin', '(= {{tc}} TriciCoin)', 'Crédito de comisión', 'Crédito promocional', 'TriciCoins']) {
+    for (const text of ['500 TriciCoin', '(= {{tc}} TriciCoin)', 'Crédito de comisión', 'Crédito promocional', 'gana TriciCoin', '{{tricicoins}}']) {
       expect(usesAnotherName(text)).toBe(false);
     }
   });

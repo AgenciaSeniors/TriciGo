@@ -484,7 +484,7 @@ async function buildReceiptPdf(args: PdfArgs): Promise<Uint8Array> {
     x: left, y: y - 22, size: 10, font: helvBold, color: rgb(1, 1, 1),
   });
   // RECARGA V2: TC = CUP (no decimals). Format with es grouping so
-  // 10500 reads as "10.500 TC". 1 TC == 1 CUP, so the wallet "TriciCoin"
+  // 10500 reads as "10.500 TriciCoin". 1 TriciCoin == 1 CUP, so the wallet "TriciCoin"
   // figure equals the CUP equivalent at the snapshot rate.
   const tcLabel = `${formatTcAmount(amounts.tcCredited)} TriciCoin acreditados`;
   page.drawText(tcLabel, {
@@ -521,7 +521,7 @@ async function buildReceiptPdf(args: PdfArgs): Promise<Uint8Array> {
   // and no fixed "(3%)" (the fee has a $0.50 minimum, or the intent's own fee_usd).
   y = drawRow(page, helv, helvBold, 'Comisión de servicio', fmtUsd(amounts.feeUsd), left, right, y, text, muted);
   y = drawRow(page, helv, helvBold, 'Cargo total a la tarjeta', fmtUsd(amounts.usdCharged), left, right, y, ink, muted, true);
-  y = drawTotalRow(page, helvBold, 'TriciCoin acreditados', `${formatTcAmount(amounts.tcCredited)} TC`, left, right, y, primary, ink);
+  y = drawTotalRow(page, helvBold, 'TriciCoin acreditados', `${formatTcAmount(amounts.tcCredited)} TriciCoin`, left, right, y, primary, ink);
   if (amounts.exchangeRate > 0) {
     y = drawHelperLine(
       page,

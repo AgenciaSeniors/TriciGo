@@ -169,7 +169,7 @@ export default function ReferralLandingPage() {
               ? (errorMsg ?? t('refer.failed_desc', { defaultValue: 'Inténtalo de nuevo más tarde.' }))
               : status === 'applying'
                 ? t('refer.applying', { defaultValue: 'Aplicando código...' })
-                : t('refer.invited_desc', { defaultValue: 'Cuando completes tu primer viaje, tu invitador recibirá un bono en TriciCoins.' })}
+                : t('refer.invited_desc', { defaultValue: 'Cuando completes tu primer viaje, tu invitador recibirá un bono en TriciCoin.' })}
         </p>
 
         {/* Code chip — always visible so the rider can copy it

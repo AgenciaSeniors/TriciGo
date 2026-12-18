@@ -4,11 +4,11 @@ import { useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api';
 import type { PendingAccountDeletability } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { getErrorMessage } from '@tricigo/utils';
+import { formatTRC, getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 
 function formatCurrency(amount: number): string {
-  return `${Math.round(amount).toLocaleString('es-CU')} TRC`;
+  return formatTRC(amount);
 }
 
 interface DeletePendingAccountModalProps {

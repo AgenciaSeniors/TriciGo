@@ -15,7 +15,7 @@ import { useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Download, RefreshCcw, Search, FileText } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
-import { formatCUP, formatUSD } from '@tricigo/utils';
+import { TRICICOIN_NAME, formatCUP, formatTriciCoin, formatUSD } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
@@ -41,12 +41,15 @@ function formatCup(value: string | number) {
   return formatCUP(Number.isFinite(n) ? n : 0);
 }
 
-// TC on receipts is the USD-pegged TriciCoin unit shown with 2 decimals
-// (e.g. "19.41 TC"); the canonical formatTriciCoin rounds to whole units,
-// so it does NOT apply here. Kept local on purpose.
+// tc_credited is whole TriciCoin (1 TriciCoin = 1 CUP) stored as numeric with
+// ".00", so it reads like the rest of the panel: formatTriciCoin (TG-120). A
+// row with a fraction (an old receipt) keeps its two decimals instead of
+// being rounded away.
 function formatTc(value: string | number) {
   const n = typeof value === 'string' ? parseFloat(value) : value;
-  return (Number.isFinite(n) ? n.toFixed(2) : '0.00') + ' TC';
+  const amount = Number.isFinite(n) ? n : 0;
+  if (Number.isInteger(amount)) return formatTriciCoin(amount);
+  return `${amount.toLocaleString('es-CU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${TRICICOIN_NAME}`;
 }
 
 function capitalize(s: string | null) {
@@ -118,7 +121,7 @@ export default function AdminReceiptsPage() {
           <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatUsd(sums.usd) : unavailable}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_tc', { defaultValue: 'TC acreditados' })}</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_tc', { defaultValue: 'TriciCoin acreditados' })}</p>
           <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatTc(sums.tc) : unavailable}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
@@ -172,7 +175,7 @@ export default function AdminReceiptsPage() {
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_user', { defaultValue: 'Usuario' })}</th>
               <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_charged', { defaultValue: 'Cobrado' })}</th>
               <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_fee', { defaultValue: 'Fee' })}</th>
-              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_tc', { defaultValue: 'TC' })}</th>
+              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_tc', { defaultValue: 'TriciCoin' })}</th>
               <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_cup_eq', { defaultValue: 'CUP eq.' })}</th>
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_card', { defaultValue: 'Tarjeta' })}</th>
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_date', { defaultValue: 'Fecha' })}</th>

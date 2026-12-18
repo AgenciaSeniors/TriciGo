@@ -232,11 +232,11 @@ export default function ReferralPage() {
           </svg>
         </div>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 0.5rem' }}>
-          {t('web.referral_banner_title', { defaultValue: 'Invita amigos y gana TriciCoins' })}
+          {t('web.referral_banner_title', { defaultValue: 'Invita amigos y gana TriciCoin' })}
         </h2>
         <p style={{ fontSize: '0.9rem', opacity: 0.95, margin: 0, lineHeight: 1.5 }}>
           {t('web.referral_banner_desc', {
-            defaultValue: 'Comparte tu código. Cuando tu amigo complete su primer viaje, recibes {{bonus}} CUP en TriciCoins.',
+            defaultValue: 'Comparte tu código. Cuando tu amigo complete su primer viaje, recibes {{bonus}} CUP en TriciCoin.',
             bonus: bonusCup,
           })}
         </p>

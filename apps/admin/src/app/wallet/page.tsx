@@ -275,7 +275,6 @@ export default function WalletPage() {
         <KpiCard
           label={t('wallet_admin.kpi_circulation', { defaultValue: 'TriciCoin en circulación' })}
           value={stats ? formatTriciCoinNumber(stats.total_in_circulation) : t('pagination.total_unavailable')}
-          unit={stats ? "TRC" : undefined}
           tone="primary"
         />
       </div>

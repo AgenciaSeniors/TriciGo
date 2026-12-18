@@ -19,7 +19,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, formatTRC, getErrorMessage } from '@tricigo/utils';
 import type {
   DriverProfile,
   DriverContract,
@@ -417,8 +417,8 @@ function AdminDriverDetailPage() {
     try {
       const result = await adminService.adjustWallet(profile.user_id, args.accountType, args.amountCup, args.reason);
       showToast('success', t('admin_ops.adjust_success', {
-        balance: formatCUP(result.new_balance),
-        defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
+        balance: formatTRC(result.new_balance),
+        defaultValue: 'Saldo ajustado. Nuevo saldo: {{balance}}',
       }));
       setWalletModalOpen(false);
       await refreshDriver();
@@ -631,7 +631,7 @@ function AdminDriverDetailPage() {
                   className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface-elevated px-3 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-40 transition-colors"
                 >
                   <span className="text-base leading-none">±</span>
-                  {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
+                  {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TriciCoin' })}
                 </button>
               )}
               <ActionsMenu
@@ -1273,18 +1273,18 @@ function AdminDriverDetailPage() {
               button tops up. Surfaced so the admin doesn't adjust blind. */}
           <section className="bg-surface-elevated rounded-xl border border-line p-5">
             <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
-              {t('drivers.work_wallet', { defaultValue: 'Saldo de trabajo (TC)' })}
+              {t('drivers.work_wallet', { defaultValue: 'Saldo de trabajo (TriciCoin)' })}
             </h2>
             {wallet ? (
               <div className="space-y-3">
                 <div className="flex items-baseline justify-between">
                   <span className="text-xs text-ink-muted">{t('drivers.wallet_balance', { defaultValue: 'Disponible' })}</span>
-                  <span className="text-xl font-bold text-primary-500 tabular-nums">{formatCUP(wallet.balance)}</span>
+                  <span className="text-xl font-bold text-primary-500 tabular-nums">{formatTRC(wallet.balance)}</span>
                 </div>
                 {wallet.held_balance > 0 && (
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs text-ink-muted">{t('drivers.wallet_held', { defaultValue: 'Retenido' })}</span>
-                    <span className="text-sm font-semibold text-ink tabular-nums">{formatCUP(wallet.held_balance)}</span>
+                    <span className="text-sm font-semibold text-ink tabular-nums">{formatTRC(wallet.held_balance)}</span>
                   </div>
                 )}
                 {wallet.is_frozen && (

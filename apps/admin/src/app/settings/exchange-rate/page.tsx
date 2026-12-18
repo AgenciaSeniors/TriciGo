@@ -122,7 +122,7 @@ export default function ExchangeRatePage() {
                 </div>
                 <div className="text-ink-muted">
                   <p className="text-sm">1 USD = {Number(currentRate.usd_cup_rate).toLocaleString('es-CU')} CUP</p>
-                  <p className="text-sm">1 TRC = 1 CUP</p>
+                  <p className="text-sm">1 TriciCoin = 1 CUP</p>
                   <p className="text-xs text-ink-subtle mt-1">
                     {t('exchange_rate.source')}: {currentRate.source === 'eltoque_api' ? 'ElToque API' : t('exchange_rate.manual')}
                   </p>
