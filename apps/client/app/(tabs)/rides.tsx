@@ -35,7 +35,7 @@ import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import Toast from 'react-native-toast-message';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
-import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
+import { useConfirmedUsdCupRateWithRefresh } from '@/hooks/useConfirmedUsdCupRate';
 
 import { Platform, useColorScheme } from 'react-native';
 
@@ -492,7 +492,8 @@ function NativeRidesScreen() {
   const userId = useAuthStore((s) => s.user?.id);
   // TG-102: one rate per screen. Every row's dollar figure uses this one read of
   // today's rate, not each ride's stored rate; with no rate read, no dollars.
-  const usdCupRate = useConfirmedUsdCupRate();
+  // R1-03: "Reintentar" and pull to refresh read it again with the rides.
+  const [usdCupRate, refreshUsdCupRate] = useConfirmedUsdCupRateWithRefresh();
 
   // Dynamic card shadow (mirrors driver trips.tsx): stronger in dark, soft in light.
   // One object per theme, so renderItem below is not rebuilt on every render.
@@ -701,7 +702,8 @@ function NativeRidesScreen() {
     setRefreshing(true);
     quietReloadRef.current = true;
     setReloadTick((n) => n + 1);
-  }, [userId]);
+    refreshUsdCupRate();
+  }, [userId, refreshUsdCupRate]);
 
   const renderItem = useCallback(({ item, index }: { item: Ride; index: number }) => {
     // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
@@ -1003,6 +1005,7 @@ function NativeRidesScreen() {
               // The scheduled rides are read with page 0: a page change brings
               // them back, but at page 0 nothing would re-read them.
               if (page === 0) void fetchScheduledRides();
+              refreshUsdCupRate();
             }}
             retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
           />

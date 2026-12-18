@@ -184,6 +184,20 @@ describe('TG-167 historical rates belong to the ride', () => {
     expect(screenText()).not.toMatch(/\d TriciCoin/);
   });
 
+  // TG-102 R1-03: "Reintentar" read the rides again but not the rate, so the dollars stayed away
+  // until the screen regained focus.
+  it('"Reintentar" reads today\'s rate again with the rides', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/rides', () => json({ message: 'unavailable' }, { status: 503 }));
+    await renderScreen(RidesScreen);
+    const retry = await waitFor(() => getButton('Reintentar'));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, exchange_rate_usd_cup: null }]));
+    await press(retry);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ $1.07'));
+  });
+
   it('the list shows no dollars while today\'s rate is unknown, not the stored ones', async () => {
     backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, exchange_rate_usd_cup: 520 }]));

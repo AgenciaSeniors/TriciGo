@@ -214,6 +214,19 @@ function NativeTripsScreen() {
   // today's confirmed rate (the wallet's source), never each ride's stored rate.
   const [usdCupRate, refreshUsdCupRate] = useWalletExchangeRate(driverProfileId, exchangeRateService.getConfirmedUsdCupRate);
   useRefreshOnFocus(refreshUsdCupRate);
+  // R1-03: a profile that arrives after the screen mounted loads the trips (effect above) but the
+  // focus already ran with no profile: read the rate when the profile id changes, not on mount.
+  const rateProfileRef = useRef(driverProfileId);
+  useEffect(() => {
+    if (rateProfileRef.current === driverProfileId) return;
+    rateProfileRef.current = driverProfileId;
+    refreshUsdCupRate();
+  }, [driverProfileId, refreshUsdCupRate]);
+  // "Reintentar" reloads the trips and reads the rate again with them.
+  const retryTrips = useCallback(() => {
+    refetchTrips();
+    refreshUsdCupRate();
+  }, [refetchTrips, refreshUsdCupRate]);
 
   const handleFilterChange = useCallback((newFilters: HistoryFilterState) => {
     setFilters(newFilters);
@@ -253,6 +266,7 @@ function NativeTripsScreen() {
   const onRefresh = useCallback(async () => {
     if (!driverProfileId) return;
     setRefreshing(true);
+    refreshUsdCupRate();
     try {
       const data = await driverService.getTripHistoryFiltered({
         driverId: driverProfileId,
@@ -272,7 +286,7 @@ function NativeTripsScreen() {
     } finally {
       setRefreshing(false);
     }
-  }, [driverProfileId, filters]);
+  }, [driverProfileId, filters, refreshUsdCupRate]);
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
   const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null } }) => {
@@ -585,7 +599,7 @@ function NativeTripsScreen() {
                 // viajes que coincidan con los filtros", blaming their filters
                 // for a network failure. Only leaving the tab and coming back
                 // (useRefreshOnFocus) actually recovered the list.
-                onRetry={refetchTrips}
+                onRetry={retryTrips}
                 retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
               />
             </View>

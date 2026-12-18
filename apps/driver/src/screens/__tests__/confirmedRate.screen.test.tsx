@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService } from '@tricigo/api';
@@ -102,6 +102,29 @@ describe('TG-102 driver trips list: one rate', () => {
     await waitFor(() => expect(screenText().match(/≈ 1\.07 USD/g)).toHaveLength(2));
     expect(screenText()).not.toContain('2.00 USD');
     expect(screenText()).not.toContain('0.78 USD');
+  });
+
+  // TG-102 R1-03: "Reintentar" and a profile that arrives late read the trips but not the rate.
+  it('"Reintentar" reads today\'s rate again with the trips', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/rides', () => json({ message: 'unavailable' }, { status: 503 }));
+    await renderScreen(TripsScreen);
+    const retry = await waitFor(() => getButton('Reintentar'));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [trip('44444444-4444-4444-8444-444444444444', 520)]));
+    await press(retry);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 1.07 USD'));
+  });
+
+  it('a profile that arrives after the screen mounts reads the rate too', async () => {
+    useDriverStore.setState({ profile: null });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [trip('44444444-4444-4444-8444-444444444444', 520)]));
+    await renderScreen(TripsScreen);
+    await act(async () => useDriverStore.setState({ profile: { id: PROFILE, user_id: DRIVER } as never }));
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 1.07 USD'));
   });
 
   it('shows no dollars while today\'s rate is unknown, even with a stored one', async () => {
