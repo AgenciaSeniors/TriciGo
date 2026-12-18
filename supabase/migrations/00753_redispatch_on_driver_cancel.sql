@@ -157,9 +157,16 @@ SELECT pg_temp.tg65_patch('public._reopen_ride_offers(uuid,uuid)'::regprocedure,
      AND NOT EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
                       WHERE x.ride_id=p_ride_id AND x.driver_profile_id=ride_offers.driver_profile_id) -- 00753$new$]);
 
--- _reclaim_released_ride: 638c90286e1a40992a3e236014a0bf24 -> d831dbdfdd1b190baa9c2fc8a260f963
+-- _reclaim_released_ride: 638c90286e1a40992a3e236014a0bf24 -> d831dbdfdd1b190baa9c2fc8a260f963, or
+-- after 00745 (which runs first and patches it too): 9d51a1b2e70d44c87c19f21c3c3591c6 ->
+-- 046c5e1c2aff7bdded4cf73b244ed575. Without the second pair 00753 aborted after 00745.
 SELECT pg_temp.tg65_patch('public._reclaim_released_ride(uuid)'::regprocedure,
- '638c90286e1a40992a3e236014a0bf24','d831dbdfdd1b190baa9c2fc8a260f963',
+ CASE WHEN (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid='public._reclaim_released_ride(uuid)'::regprocedure)
+           IN ('9d51a1b2e70d44c87c19f21c3c3591c6','046c5e1c2aff7bdded4cf73b244ed575')
+      THEN '9d51a1b2e70d44c87c19f21c3c3591c6' ELSE '638c90286e1a40992a3e236014a0bf24' END,
+ CASE WHEN (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid='public._reclaim_released_ride(uuid)'::regprocedure)
+           IN ('9d51a1b2e70d44c87c19f21c3c3591c6','046c5e1c2aff7bdded4cf73b244ed575')
+      THEN '046c5e1c2aff7bdded4cf73b244ed575' ELSE 'd831dbdfdd1b190baa9c2fc8a260f963' END,
  ARRAY[$old$  -- The columns accept_ride_v2 writes, with the values he had when he lost it.$old$],
  ARRAY[$new$  -- 00753: re-read only AFTER acquiring the ride lock, also for a previously selected release.
   IF EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
@@ -331,7 +338,7 @@ BEGIN
  ('public.cancel_ride(uuid,text)','8556a6474d9be344070b1ef4df06022d'),
  ('public.dispatch_ride(uuid,integer)','6ac19b4d0e78d2d52ea6dce74d4665f9'),
  ('public._reopen_ride_offers(uuid,uuid)','b3c929242d1d033321c1f613748f52e6'),
- ('public._reclaim_released_ride(uuid)','d831dbdfdd1b190baa9c2fc8a260f963'),
+ ('public._reclaim_released_ride(uuid)','d831dbdfdd1b190baa9c2fc8a260f963|046c5e1c2aff7bdded4cf73b244ed575'),
  ('public.admin_driver_cancellation_summary(integer)','12a3966912b546f3c73ea6fe10e95f9b'),
  ('public.accept_ride_v2(uuid,uuid)','e40e452424b7a8d8118bda121256c169'),
  ('public.enforce_ride_update_columns()','4b08ffa8e2df4e03e991cd0f888bb2d6'),
@@ -340,7 +347,7 @@ BEGIN
  ('public.admin_ride_assist_candidates(uuid,text)','354022e10fbd7fe8a3d2417c791e264b'),
  ('public.cancel_ride(uuid,text,public.ride_status,uuid,timestamptz)','030ef9f5781c0c30399208c26f76f055'),
  ('public.tg_rides_redispatch_notice()','ca311ce9ff05857889c7dc619b664bef')) f(sig,h) LOOP
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=r.sig::regprocedure) IS DISTINCT FROM r.h THEN
+  IF NOT COALESCE((SELECT md5(prosrc) FROM pg_proc WHERE oid=r.sig::regprocedure) = ANY(string_to_array(r.h,'|')),false) THEN
    RAISE EXCEPTION '00753: % final md5 verification failed',r.sig;
   END IF;
  END LOOP;

@@ -70,6 +70,8 @@ export function serviceMarkerType(serviceType: string | null | undefined): strin
   if (slug.startsWith('auto_')) return 'auto';
   if (slug.startsWith('moto_')) return 'moto';
   if (slug.startsWith('triciclo_')) return 'triciclo';
+  // TG-4: a bicycle delivery is drawn as a bicycle, not as the default auto.
+  if (slug.startsWith('bicicleta')) return 'bicicleta';
   return 'auto';
 }
 

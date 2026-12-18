@@ -160,13 +160,16 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[], t
    * one picked while another was uploading (or whose compression finished after "Guardar") is
    * uploaded in the same save. A finished upload marks its slot only if the slot still holds that
    * photo (its documentId); a slot changed meanwhile stays to upload. Stops at the first failure.
+   * `include` leaves out the slots the form does not show for the vehicle chosen now (TG-4: a moto's
+   * license and circulación picked before switching to a bicycle are not uploaded).
    */
-  const uploadMissing = useCallback(async (upload: (slot: T, index: number) => Promise<unknown>):
+  const uploadMissing = useCallback(async (upload: (slot: T, index: number) => Promise<unknown>,
+    include: (slot: T) => boolean = () => true):
     Promise<{ slot: T; index: number; error: unknown } | null> => {
     const done = new Set<string>();
     for (;;) {
       const index = current.current.findIndex(
-        (p) => !!p.uri && !!p.documentId && !p.uploaded && !done.has(p.documentId),
+        (p) => !!p.uri && !!p.documentId && !p.uploaded && !done.has(p.documentId) && include(p),
       );
       if (index < 0) {
         // Nothing left to upload; a photo still being chosen goes in this save too.

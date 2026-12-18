@@ -2,6 +2,7 @@ export * from './currency';
 export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
+export * from './vehicleRequirements';
 export * from './ride-config';
 export * from './cuba-geo';
 export * from './geo';
@@ -146,7 +147,7 @@ export {
 } from './announcementCta';
 export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcementCta';
 export { translateNetopiaError } from './netopia-errors';
-export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
+export { deliveryVehicleToSlug, isCargoRide, isDeliveryForCargoOnly, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, BICYCLE_MAX_WEIGHT_KG, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
 export { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from './contactPhone';
 export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuestRideName } from './guestRide';
