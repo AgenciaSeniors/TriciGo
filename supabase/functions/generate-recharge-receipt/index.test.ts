@@ -124,6 +124,12 @@ describe('generate-recharge-receipt handler', () => {
     expect(db.drawn).toContain('Cargo total a la tarjeta');
     expect(db.drawn).not.toContain('Cargo total a tu tarjeta');
   });
+  // TG-120: the unit is "TriciCoin" everywhere a person reads it, the PDF included.
+  it('the PDF names the credited amount in TriciCoin, never "TC" or "TRC"', async () => {
+    await call();
+    expect(db.drawn.filter((text) => /\bTRC\b|\bTC\b/.test(text))).toEqual([]);
+    expect(db.drawn.some((text) => /\d TriciCoin$/.test(text))).toBe(true);
+  });
   /** The text of an e-mail: no tags, numeric entities decoded (wrapHtml writes accents as &#NNN;). */
   const plain = (html: string) =>
     html.replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ');
