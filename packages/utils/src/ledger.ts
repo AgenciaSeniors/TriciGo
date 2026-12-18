@@ -2,6 +2,8 @@
  * Ledger display helpers.
  */
 
+import type { WalletMovementKind, WalletMovementFilter } from '@tricigo/types';
+
 export interface LedgerEntryAmount {
   account_id?: string | null;
   amount: number;
@@ -172,6 +174,97 @@ export function walletTxnIcon(view: Pick<WalletTxnView, 'kind' | 'direction'>): 
     default:
       return 'swap-horizontal';
   }
+}
+
+// ──────────────────────────────────────────────
+// TG-122: the server's movement kinds (00778)
+// ──────────────────────────────────────────────
+
+/**
+ * Kind of one movement as `get_my_wallet_movements` (00778) returns it. The server classifies
+ * with `_wallet_movement_kind`; this mirror classifies rows read through the older 00729 reader
+ * and keeps both in step (supabase/tests/00778/kinds.psv is read by both test suites).
+ */
+export type { WalletMovementKind, WalletMovementFilter };
+
+/** The history filters, in screen order. "all" shows every nonzero movement. */
+export const WALLET_MOVEMENT_FILTERS: readonly WalletMovementFilter[] = ['all', 'rides', 'recharges', 'gifts', 'bonuses', 'adjustments'];
+
+/** Mirror of 00778 `_wallet_movement_kind`. Verified gifts and gift reversals come first. */
+export function classifyWalletMovement(
+  type: string,
+  referenceType: string | null | undefined,
+  metaKind: string | null | undefined,
+): WalletMovementKind {
+  if (metaKind === 'gift_reversal') return 'gift_reversal';
+  if (metaKind === 'gift') return 'gift';
+  if (referenceType === 'tip') return 'tip';
+  if (referenceType === 'cancellation_penalty') return 'penalty';
+  if (type === 'recharge' || type === 'quota_recharge') return 'recharge';
+  if (type === 'ride_payment' || type === 'ride_hold' || type === 'ride_hold_release' || type === 'redemption') return 'ride';
+  if (type === 'commission') return 'commission';
+  if (type === 'promo_credit' || referenceType === 'referral') return 'bonus';
+  if (type === 'insurance_premium') return 'insurance';
+  if (type === 'refund') return 'refund';
+  if (type === 'fx_revaluation') return 'fx';
+  if (type === 'adjustment' || type === 'quota_purchase' || type === 'quota_deduction') return 'adjustment';
+  if (type === 'transfer_in' || type === 'transfer_out') return 'transfer';
+  return 'other';
+}
+
+/** Mirror of 00778 `_wallet_movement_group`: the filter that shows a kind besides "all". */
+export function walletMovementGroup(kind: WalletMovementKind): Exclude<WalletMovementFilter, 'all'> | null {
+  switch (kind) {
+    case 'ride': return 'rides';
+    case 'recharge': return 'recharges';
+    case 'gift':
+    case 'gift_reversal': return 'gifts';
+    case 'bonus': return 'bonuses';
+    case 'adjustment':
+    case 'fx': return 'adjustments';
+    default: return null;
+  }
+}
+
+export function movementMatchesFilter(kind: WalletMovementKind, filter: WalletMovementFilter): boolean {
+  return filter === 'all' || walletMovementGroup(kind) === filter;
+}
+
+/** The sender name notifications fall back to (00468); it says nothing about who sent. */
+const PLACEHOLDER_NAMES = new Set(['alguien']);
+
+/** Lower case, no accents, single spaces. */
+export function normalizePersonName(name: string | null | undefined): string {
+  return (name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// TG-122: no flag by amount. Eduardo, 2026-12-18: the launch gifts were 10,000 CUP, so a large
+// amount says nothing on its own.
+export type GiftReviewReason = 'same_name';
+
+/**
+ * Review flags for an ORIGINAL peer gift in the panel. A flag only labels the row for a person to
+ * look at: it never infers fraud, never blocks and never reverses anything. Reversals and gifts
+ * from the platform get no flags; empty and placeholder names never match.
+ */
+export function giftReviewReasons(gift: {
+  amount: number;
+  senderName: string | null | undefined;
+  recipientName: string | null | undefined;
+  isReversal?: boolean;
+  fromPlatform?: boolean;
+}): GiftReviewReason[] {
+  if (gift.isReversal || gift.fromPlatform) return [];
+  const reasons: GiftReviewReason[] = [];
+  const from = normalizePersonName(gift.senderName);
+  const to = normalizePersonName(gift.recipientName);
+  if (from !== '' && from === to && !PLACEHOLDER_NAMES.has(from)) reasons.push('same_name');
+  return reasons;
 }
 
 // ──────────────────────────────────────────────

@@ -13,12 +13,13 @@
 // page (Article) and /empresas (Service).
 // ============================================================
 
+import { PLAY_STORE_CLIENT, APP_STORE_CLIENT } from './storeLinks';
+
+export { PLAY_STORE_CLIENT, APP_STORE_CLIENT };
+
 export const SITE = 'https://tricigo.com';
 export const ORGANIZATION_ID = `${SITE}/#organization`;
 export const WEBSITE_ID = `${SITE}/#website`;
-
-export const PLAY_STORE_CLIENT = 'https://play.google.com/store/apps/details?id=app.tricigo.client';
-export const APP_STORE_CLIENT = 'https://apps.apple.com/app/id6785157005';
 
 const ADDRESS = {
   '@type': 'PostalAddress',
