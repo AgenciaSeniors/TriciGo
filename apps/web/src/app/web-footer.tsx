@@ -2,6 +2,7 @@
 
 import { useTranslation } from '@tricigo/i18n/web';
 import { useFeatureFlag } from '@tricigo/api';
+import { PLAY_STORE_CLIENT, APP_STORE_CLIENT } from '@/lib/storeLinks';
 
 export function WebFooter() {
   const { t } = useTranslation('web');
@@ -116,7 +117,7 @@ export function WebFooter() {
             lines on a phone (TG-135, V40). */}
         <span className="footer-stores">
           <a
-            href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+            href={PLAY_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
             className="footer-link"
@@ -127,7 +128,7 @@ export function WebFooter() {
           {/* iPhone users need a direct link: App Store search autocorrects
               "TriciGo" to "trivago" in many storefronts. */}
           <a
-            href="https://apps.apple.com/app/id6785157005"
+            href={APP_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
             className="footer-link"

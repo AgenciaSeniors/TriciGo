@@ -5,10 +5,9 @@
 // in Spanish, so no JavaScript is needed to read it.
 
 import { useTranslation } from '@tricigo/i18n/web';
+import { PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 const OPEN_DOCUMENTS_IN_APP = 'tricigo-driver://profile/documents';
-const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.driver';
-const APPSTORE_DRIVER = 'https://apps.apple.com/app/id6785157051';
 
 export function DriverDocumentsContent() {
   const { t } = useTranslation('web');
@@ -95,10 +94,10 @@ export function DriverDocumentsContent() {
             {t('app_bridge.no_app_on_phone', { defaultValue: '¿No tienes la app en este celular?' })}
           </p>
           <div style={{ display: 'flex', gap: '0.625rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <a href={PLAY_DRIVER} target="_blank" rel="noopener noreferrer" className="btn-base btn-secondary-outline">
+            <a href={PLAY_STORE_DRIVER} target="_blank" rel="noopener noreferrer" className="btn-base btn-secondary-outline">
               Google Play
             </a>
-            <a href={APPSTORE_DRIVER} target="_blank" rel="noopener noreferrer" className="btn-base btn-secondary-outline">
+            <a href={APP_STORE_DRIVER} target="_blank" rel="noopener noreferrer" className="btn-base btn-secondary-outline">
               App Store
             </a>
           </div>

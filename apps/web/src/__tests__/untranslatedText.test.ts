@@ -15,6 +15,9 @@ import {
 
 /** Spanish that stays Spanish in every language, each with its reason. */
 const ALLOWED: Allowed[] = [
+  ...['Google Play', 'App Store', 'TriciGo · Google Play', 'TriciGo · App Store'].map((text) => ({
+    text, file: 'src/components/ui/StoreButtons.tsx', reason: 'app and store names are identical in every locale',
+  })),
   { text: 'Go', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'ID:', reason: 'label of the ride\'s short id; ID is the same in every language' },
   { text: 'km', reason: 'unit, the same in every language' },
