@@ -219,4 +219,39 @@ describe('B6: the auto-navigation countdown runs only while "Quedarme aquí" can
     await seconds(1);
     expect(openNavigation).toHaveBeenCalledTimes(1);
   });
+
+  // m2 round 1, B4: the "Sugerir lugar nuevo" form is a Modal over the whole home. It keeps the
+  // notice, the focus and the app state as they were, but "Quedarme aquí" cannot be pressed.
+  const suggest = () => getButton(tr('home.suggest_poi', D));
+  const formCancel = () => getButton(tr('cancel', { ns: 'common' }));
+  const formOpen = () => !!document.querySelector('[aria-modal="true"]');
+
+  it('m2 B4: the suggest-a-place form open before the countdown: nothing fires until it closes, then ten full seconds', async () => {
+    await showIdleOnline();
+    await press(suggest());
+    expect(formOpen()).toBe(true);
+    await idleTenMinutes();
+    await seconds(30);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await press(formCancel());
+    await seconds(9);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await seconds(1);
+    expect(openNavigation).toHaveBeenCalledTimes(1);
+  });
+
+  it('m2 B4: the form opened during the countdown stops it; closed, ten full seconds again', async () => {
+    await showIdleOnline();
+    await idleTenMinutes();
+    await seconds(4);
+    await press(suggest());
+    await seconds(15);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await press(formCancel());
+    expect(inFooter(countdownText(10))).toBe(true);
+    await seconds(9);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await seconds(1);
+    expect(openNavigation).toHaveBeenCalledTimes(1);
+  });
 });

@@ -956,7 +956,11 @@ function NativeDriverHomeScreen() {
     const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
     return () => sub.remove();
   }, []);
-  const autoNavShown = shownNotice === 'autoNav' && homeFocused && appActive;
+  // m2 round 1, B4: a surface over the whole home hides "Quedarme aquí" while the notice, the focus
+  // and the app state stay as they were: the suggest-a-place form and the location-permission
+  // sheet (both Modals) and an incoming ride's card over the map. While any is up, nothing counts.
+  const homeCovered = submitPoiOpen || showLocationSheet || incomingRequests.length > 0;
+  const autoNavShown = shownNotice === 'autoNav' && homeFocused && appActive && !homeCovered;
   useEffect(() => {
     if (navCountdown === null) return;
     if (!autoNavShown) {
