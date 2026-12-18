@@ -3681,7 +3681,7 @@ const SERVICE_META: Record<string, { defaultLabel: string; defaultDesc: string; 
   triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Hasta 3 personas', maxPax: 3, slug: 'triciclo_basico' },
   auto_standard: { defaultLabel: 'Auto', defaultDesc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
   auto_confort: { defaultLabel: 'Confort', defaultDesc: 'Premium', maxPax: 4, slug: 'auto_confort' },
-  mensajeria: { defaultLabel: 'Envío', defaultDesc: 'Delivery', maxPax: 0, slug: 'mensajeria' },
+  mensajeria: { defaultLabel: 'Mensajería', defaultDesc: 'Paquetes', maxPax: 0, slug: 'mensajeria' },
 };
 
 // Vehicle selection icons (used in service cards)

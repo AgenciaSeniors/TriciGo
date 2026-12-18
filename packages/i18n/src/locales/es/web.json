@@ -409,8 +409,8 @@
     "service_auto_desc": "Cómodo",
     "service_confort": "Confort",
     "service_confort_desc": "Premium",
-    "service_mensajeria": "Envío",
-    "service_mensajeria_desc": "Delivery",
+    "service_mensajeria": "Mensajería",
+    "service_mensajeria_desc": "Paquetes",
     "consult": "Consultar",
     "estimating": "Calculando...",
     "get_estimate": "Obtener estimación",
@@ -1113,7 +1113,7 @@
     "service_moto_deportiva": "Moto Deportiva",
     "service_auto_standard": "Auto",
     "service_auto_confort": "Confort",
-    "service_mensajeria": "Envío",
+    "service_mensajeria": "Mensajería",
     "payment_cash": "Efectivo",
     "payment_tricicoin": "TriciCoin",
     "payment_mixed": "Mixto",
@@ -1424,7 +1424,7 @@
     "email_placeholder": "tu@email.com"
   },
   "corporate": {
-    "service_triciclo_basico": "Triciclo Básico",
+    "service_triciclo_basico": "Triciclo",
     "service_triciclo_premium": "Triciclo Premium",
     "service_moto_standard": "Moto",
     "service_auto_standard": "Auto",
