@@ -37,11 +37,8 @@
 //     apps/client/assets/icon.png (full-bleed since #723; the web
 //     manifest declares it as a plain "any" icon, so full-bleed is right).
 //
-//  6. coins/tricoin-small*.png (client/driver/web) — the current small
-//     coin is a blurry, tiny-in-canvas blob (content only ~39% of the
-//     canvas). Re-derived from tricoin-logo@3x.png: crop the coin's
-//     bounding box and fit it at ~88% of the canvas → sharper and larger
-//     at the same display size.
+//  6. Small coins from the client's dedicated 3x illustration. To include
+//     the separate logo and stack originals, run with --only=coins.
 //
 // The admin wordmarks are regenerated at 2x (400x96 instead of 200x48):
 // the admin pages render them with `h-10 w-auto`, so the doubled
@@ -568,24 +565,39 @@ async function regenerateIcon512() {
   await writePng(img, 192, 192, P('apps/web/public/icon-192.png'));
 }
 
-// ---------- 6) tricoin-small from tricoin-logo@3x ----------
+// ---------- 6) independent TriciCoin illustrations ----------
 
-async function regenerateTricoinSmall() {
-  console.log('6) tricoin-small from tricoin-logo@3x.png (crop coin bbox, ~88% fill)');
-  const logo = await loadRaw(P('apps/client/assets/coins/tricoin-logo@3x.png'));
-  const coin = crop(logo, bbox(logo));
-  const targets = [
-    ['apps/client/assets/coins/tricoin-small.png', 24],
-    ['apps/client/assets/coins/tricoin-small@2x.png', 48],
-    ['apps/client/assets/coins/tricoin-small@3x.png', 72],
-    ['apps/driver/assets/coins/tricoin-small.png', 24],
-    ['apps/driver/assets/coins/tricoin-small@2x.png', 48],
-    ['apps/driver/assets/coins/tricoin-small@3x.png', 72],
-    ['apps/web/public/images/coins/tricoin-small.png', 48],
-  ];
-  for (const [file, size] of targets) {
-    await writePng(coin, size, size, P(file), { pad: Math.max(1, Math.round(size * 0.06)) });
+async function regenerateCoins(families) {
+  const client = 'apps/client/assets/coins';
+  const driver = 'apps/driver/assets/coins';
+  const outputs = new Map();
+  // Finish decoding every requested master before replacing any existing coin.
+  for (const [name, size] of Object.entries(families)) {
+    const stem = `tricoin-${name}`;
+    const file = `${stem}@3x.png`;
+    try {
+      const source = fs.readFileSync(P(client, file));
+      const image = sharp(source);
+      const { format, width, height, hasAlpha } = await image.metadata();
+      if (format !== 'png' || width !== size * 3 || height !== size * 3 || !hasAlpha) {
+        throw new Error(`expected a ${size * 3}px square PNG with alpha`);
+      }
+      outputs.set(P(driver, file), source);
+      for (const scale of [1, 2]) {
+        const target = `${stem}${scale === 2 ? '@2x' : ''}.png`;
+        const data = await image.clone().resize(size * scale).png().toBuffer();
+        outputs.set(P(client, target), data);
+        outputs.set(P(driver, target), data);
+        if (name === 'small' && scale === 2) {
+          outputs.set(P('apps/web/public/images/coins/tricoin-small.png'), data);
+        }
+      }
+    } catch (error) {
+      throw new Error(`${file}: ${error.message}`, { cause: error });
+    }
   }
+  for (const [file, data] of outputs) fs.writeFileSync(file, data);
+  console.log(`6) Exported ${outputs.size} coins from client 3x masters.`);
 }
 
 // ---------- 7) defringe web line-icon assets ----------
@@ -604,10 +616,18 @@ async function defringeWebIcons() {
 }
 
 (async () => {
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length && !['--only=wordmarks', '--only=coins'].includes(args[0]))) {
+    throw new Error('Usage: node scripts/regenerate-brand-images.js [--only=wordmarks|--only=coins]');
+  }
+  if (args[0] === '--only=coins') {
+    await regenerateCoins({ small: 24, logo: 120, stack: 80 });
+    return;
+  }
   await regenerateWordmarks();
   // `--only=wordmarks` stops here, so adding a wordmark variant does not
   // re-run the icon and sprite fixes below.
-  if (process.argv.includes('--only=wordmarks')) {
+  if (args[0] === '--only=wordmarks') {
     console.log('Done (wordmarks only).');
     return;
   }
@@ -617,7 +637,7 @@ async function defringeWebIcons() {
   await fixDriverIcon(); // must run BEFORE fixDriverNotificationIcon (silhouette derives from icon.png)
   await fixDriverNotificationIcon();
   await regenerateIcon512();
-  await regenerateTricoinSmall();
+  await regenerateCoins({ small: 24 });
   await defringeWebIcons();
   console.log('Done.');
 })().catch((e) => {
