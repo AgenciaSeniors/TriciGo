@@ -1153,7 +1153,7 @@
   "wallet": {
     "usd_protected_part": "{{amount}} with protected value",
     "usd_protected_all": "with protected value",
-    "title": "Commission credit",
+    "title": "TriciCoin",
     "recharge_success_hint": "Your TriciCoin balance was updated.",
     "view_receipt": "View receipt",
     "receipt_generating": "Generating PDF receipt…",
@@ -1166,7 +1166,7 @@
     "pay_with_card": "Pay by card",
     "recharge_inapp_hint": "You pay securely without leaving the app.",
     "available_balance": "Available balance",
-    "commission_credit": "Commission credit",
+    "commission_credit": "TriciCoin balance",
     "commission_credit_hint": "This balance is used only to pay platform commissions. It is not withdrawable or refundable.",
     "hold_balance": "On hold",
     "earning_goals": "Earning goals",
