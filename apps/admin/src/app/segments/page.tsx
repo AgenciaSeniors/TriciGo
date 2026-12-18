@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { campaignService, cityService, type SegmentCountKey, type SegmentUser } from '@tricigo/api';
+import { AppError, campaignService, cityService, type SegmentCountKey, type SegmentUser } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
@@ -121,6 +121,14 @@ export default function SegmentsPage() {
     cityService.getAllCities().then(setCities).catch(() => {});
   }, []);
 
+  // A missing segment RPC carries a specific code even though its status is 503.
+  const segmentErrorMessage = useCallback((err: unknown) => {
+    if (err instanceof AppError && err.code === 'SEGMENTS_UNAVAILABLE') {
+      return t('segments.unavailable', { defaultValue: err.message });
+    }
+    return getErrorMessage(err);
+  }, [t]);
+
   const loadCounts = useCallback(async () => {
     setCountsLoading(true);
     setError(null);
@@ -128,11 +136,11 @@ export default function SegmentsPage() {
       const c = await campaignService.segmentCounts();
       setCounts((prev) => ({ ...prev, ...c }));
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(segmentErrorMessage(err));
     } finally {
       setCountsLoading(false);
     }
-  }, []);
+  }, [segmentErrorMessage]);
 
   useEffect(() => {
     void loadCounts();
@@ -158,11 +166,11 @@ export default function SegmentsPage() {
       if (request !== requestRef.current) return;
       setUsers([]);
       setTotal(0);
-      setUsersError(getErrorMessage(err));
+      setUsersError(segmentErrorMessage(err));
     } finally {
       if (request === requestRef.current) setUsersLoading(false);
     }
-  }, []);
+  }, [segmentErrorMessage]);
 
   const handleViewUsers = (segment: SegmentType) => {
     setActiveSegment(segment);
@@ -250,7 +258,7 @@ export default function SegmentsPage() {
       showToast('success', t('segments.export_done', { n: all.length, defaultValue: 'Se exportaron {{n}} personas.' }));
     } catch (err) {
       showToast('error', t('segments.export_error', {
-        message: getErrorMessage(err),
+        message: segmentErrorMessage(err),
         defaultValue: 'No se pudo exportar: {{message}}',
       }));
     } finally {

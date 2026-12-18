@@ -120,8 +120,9 @@ describe('web /book keeps the picked house in the box (TG-105)', () => {
     getField('¿A dónde vas?').focus();
     await flush();
     await press(await waitFor(() => getByText('212 Cafe')));
+    // TG-126 (plan step 3): the field keeps the name picked, with its house and block.
     await waitFor(() => expect((getField('¿A dónde vas?') as HTMLInputElement).value)
-      .toBe('Calle Obispo #55, Obispo e/ Cuba y San Ignacio, La Habana Vieja, La Habana'), 8000);
+      .toBe('212 Cafe, Calle Obispo #55, Obispo e/ Cuba y San Ignacio, La Habana Vieja, La Habana'), 8000);
     expect(screenText()).toContain('212 Cafe');
   }, 30000);
 });

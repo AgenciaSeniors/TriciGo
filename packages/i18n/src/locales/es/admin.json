@@ -11,7 +11,7 @@
   },
   "guest_ride": {
     "title": "Viaje para otra persona",
-    "requester": "Quien pidi? el viaje"
+    "requester": "Quien pidió el viaje"
   },
   "moto_deportiva": {
     "show_card_title": "Poner la tarjeta en la app",
@@ -389,6 +389,7 @@
     "suspension_reason": "Motivo de suspensión",
     "all": "Todos",
     "under_review": "En revisión",
+    "load_error": "No pudimos cargar los conductores.",
     "no_drivers": "No hay conductores registrados aún",
     "driver_detail": "Detalle del conductor",
     "personal_info": "Información personal",
@@ -583,6 +584,8 @@
     "col_status": "Estado",
     "col_fare": "Tarifa",
     "col_distance": "Distancia",
+    "distance_warning": "Revisa la distancia",
+    "distance_reason": "La velocidad media supera los 180 km/h.",
     "col_payment": "Pago",
     "col_date": "Fecha",
     "filter_all": "Todos",
@@ -656,7 +659,8 @@
     "filter_by_city_aria": "Filtrar por ciudad",
     "all_cities": "Todas las ciudades",
     "export_csv": "Exportar CSV",
-    "search_address_placeholder": "Buscar por dirección o código del viaje…",
+    "search_address_placeholder": "Busca por dirección, código, nombre o teléfono",
+    "search_limited": "Por ahora solo puedes buscar por dirección o código del viaje.",
     "csv_col_origin": "Origen",
     "csv_col_destination": "Destino",
     "csv_col_status": "Estado",
@@ -775,7 +779,7 @@
     "filter_all": "Todos",
     "filter_customer": "Pasajeros",
     "filter_driver": "Conductores",
-    "filter_admin": "Administradores",
+    "filter_team": "Equipo",
     "no_users": "No hay usuarios",
     "user_not_found": "Usuario no encontrado",
     "personal_info": "Información personal",
@@ -817,7 +821,7 @@
     "col_type": "Tipo",
     "col_note": "Nota",
     "page_eyebrow": "Gente · pasajeros",
-    "page_description": "Todas las personas registradas en TriciGo — pasajeros, conductores y equipo.",
+    "page_description": "Aquí aparecen los pasajeros, los conductores y el equipo de TriciGo.",
     "load_error": "No pudimos cargar los pasajeros.",
     "export_csv": "Exportar CSV",
     "csv_marketing": "Acepta novedades",
@@ -826,7 +830,7 @@
     "role_driver": "Conductor",
     "role_admin": "Administrador",
     "role_super_admin": "Superadministrador",
-    "search_placeholder": "Buscar por nombre, teléfono o email…",
+    "search_placeholder": "Busca por nombre, teléfono o correo",
     "col_email": "Email",
     "col_active": "Activo",
     "status_active": "Activo",
@@ -972,6 +976,7 @@
     "priority_high": "Alta",
     "priority_urgent": "Urgente",
     "load_error": "No pudimos cargar los tickets.",
+    "messages_loading": "Cargando mensajes…",
     "messages_error": "No pudimos cargar los mensajes.",
     "toast_sent": "Respuesta enviada",
     "send_error": "No pudimos enviar la respuesta.",
@@ -2586,6 +2591,7 @@
     "action_unfeature": "Quitar de destacadas"
   },
   "segments": {
+    "unavailable": "Los segmentos todavía no están disponibles. Intenta de nuevo más tarde.",
     "title": "Segmentos",
     "new_users": "Nuevos",
     "power_users": "Power Users",

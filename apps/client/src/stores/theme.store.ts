@@ -14,8 +14,11 @@ const THEME_STORAGE_KEY = '@tricigo/theme_mode';
 const themeStore = createThemeStore('system');
 themeStore.getState().setSystemScheme(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
 
-// Load what the person chose, if they did.
+// A choice made while the single startup read is pending takes precedence,
+// even when the rider switches back to the initial 'system' mode.
+let hasChosenMode = false;
 AsyncStorage.getItem(THEME_STORAGE_KEY).then((stored) => {
+  if (hasChosenMode) return;
   if (stored === 'light' || stored === 'dark' || stored === 'system') {
     themeStore.getState().setMode(stored);
   }
@@ -32,6 +35,7 @@ export function useThemeStore<T>(selector: (state: ReturnType<typeof themeStore.
  * Set theme mode and persist to AsyncStorage.
  */
 export function setThemeMode(mode: ThemeMode) {
+  hasChosenMode = true;
   themeStore.getState().setMode(mode);
   AsyncStorage.setItem(THEME_STORAGE_KEY, mode).catch(() => {});
 }

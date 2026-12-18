@@ -20,11 +20,11 @@ import type {
   User,
   VehicleType,
 } from '@tricigo/types';
-import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
+import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { optionalRead } from './_optional-read';
 import { DRIVER_SIGNAL_MAX_AGE_MS } from '@tricigo/utils';
-import { applyRideListFilters, driverSearch, type RideListFilters } from './_search';
+import { applyRideListFilters, driverSearch, panelRideSearch, type RideListFilters } from './_search';
 import { AppError } from '../errors';
 import { missingTestAccountColumn, testAccountsExcluded } from './_test-accounts';
 
@@ -327,17 +327,67 @@ export function parseProductFailures(raw: unknown): ProductFailures {
 }
 
 /**
- * The list filter is applied here, not in applyRideListFilters (_search.ts), which also serves the
- * rides table, where the column does not exist.
+ * Every PanelRide field, in panel_rides' order: what a panel_ride_search GET selects, so the four
+ * search columns (passenger_name/phone, driver_name/phone) never reach the response. The last two
+ * (TG-143) exist on panel_ride_search from 00784 on.
  */
-function ridesQuery(filters: PanelRideFilters, head = false) {
+const PANEL_RIDE_FIELDS = [
+  'id', 'created_at', 'status', 'customer_id', 'driver_id', 'service_type', 'city_id',
+  'estimated_fare_cup', 'final_fare_cup', 'final_fare_trc', 'payment_method', 'pickup_address',
+  'dropoff_address', 'promo_code_id', 'discount_amount_cup', 'shared_ride_discount_cup', 'dispatch_round',
+  'ride_mode', 'is_scheduled', 'scheduled_at', 'accepted_at', 'driver_arrived_at', 'pickup_at',
+  'arrived_at_destination_at', 'completed_at', 'canceled_at', 'canceled_by', 'canceled_by_role',
+  'cancellation_reason', 'cancellation_reason_code', 'estimated_distance_m', 'actual_distance_m',
+  'estimated_duration_s', 'actual_duration_s', 'wait_time_minutes', 'wait_time_charge_cup',
+  'passenger_count', 'shared_ride', 'is_split', 'corporate_account_id', 'partner_place_id',
+  'partner_discount_cup', 'tip_amount', 'surge_multiplier', 'driver_gps_status', 'searching_seen_at',
+  'last_dispatched_at', 'payment_status', 'customer_is_test', 'driver_is_test',
+] as const satisfies readonly (keyof PanelRide)[];
+// tsc fails here when PanelRide gains a field the list above does not have.
+type MissingRideField = Exclude<keyof PanelRide, (typeof PANEL_RIDE_FIELDS)[number]>;
+const PANEL_RIDE_FIELDS_COMPLETE: [MissingRideField] extends [never] ? true : MissingRideField = true;
+void PANEL_RIDE_FIELDS_COMPLETE;
+const TEST_MARK_FIELDS: readonly string[] = ['customer_is_test', 'driver_is_test'];
+const PANEL_RIDE_COLUMNS = PANEL_RIDE_FIELDS.join(',');
+/** panel_ride_search before 00784: everything but the two test-account marks. */
+const PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS = PANEL_RIDE_FIELDS.filter(f => !TEST_MARK_FIELDS.includes(f)).join(',');
+
+const RIDE_SORT_KEYS = ['created_at', 'status', 'estimated_fare_cup'] as const;
+
+/** Whether this search reads panel_ride_search (00776): any text but a blank or a #code. */
+function usesRideSearchView(filters: PanelRideFilters): boolean {
+  return panelRideSearch(filters.search).kind === 'text';
+}
+
+/** The TG-143 list filter, applied here and not in applyRideListFilters (it also serves the rides table). */
+function hideTests<Q extends { eq(column: string, value: boolean): Q }>(query: Q, filters: PanelRideFilters): Q {
+  return filters.tests === 'hide' ? query.eq('customer_is_test', false) : query;
+}
+
+/** panel_rides with a blank search or an explicit #code; 'legacy' is the address/code fallback. */
+function ridesQuery(filters: PanelRideFilters, head = false, mode: 'legacy' | 'panel' = 'panel') {
   const table = getSupabaseClient().from('panel_rides');
-  if (head) {
-    const q = applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters);
-    return filters.tests === 'hide' ? q.eq('customer_is_test', false) : q;
-  }
-  const q = applyRideListFilters(table.select<string, PanelRide>('*'), filters);
-  return filters.tests === 'hide' ? q.eq('customer_is_test', false) : q;
+  if (head) return hideTests(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, mode), filters);
+  return hideTests(applyRideListFilters(table.select<string, PanelRide>('*'), filters, mode), filters);
+}
+
+/** panel_ride_search (00776): the same rows as panel_rides, searchable by either party. */
+function rideSearchQuery(filters: PanelRideFilters, head = false, withTestMarks = true) {
+  const table = getSupabaseClient().from('panel_ride_search');
+  if (head) return hideTests(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, 'panel'), filters);
+  const columns = withTestMarks ? PANEL_RIDE_COLUMNS : PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS;
+  return hideTests(applyRideListFilters(table.select<string, PanelRide>(columns), filters, 'panel'), filters);
+}
+
+/** Only the new relation missing (00776 not applied yet, or the schema cache not reloaded). */
+function isMissingRideSearchView(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  if (!e || (e.code !== 'PGRST205' && e.code !== '42P01')) return false;
+  return typeof e.message !== 'string' || e.message.includes('panel_ride_search');
+}
+
+function testFilterUnavailable(): AppError {
+  return new AppError('The filter without test accounts is not available yet', 'TEST_FILTER_UNAVAILABLE', 409);
 }
 
 /** A list read with the test-account filter on the schema before 00777: the page says it is not available. */
@@ -345,9 +395,7 @@ async function withTestFilter<T>(read: Promise<T>): Promise<T> {
   try {
     return await read;
   } catch (error) {
-    if (missingTestAccountColumn(error as { code?: string; message?: string })) {
-      throw new AppError('The filter without test accounts is not available yet', 'TEST_FILTER_UNAVAILABLE', 409);
-    }
+    if (missingTestAccountColumn(error as { code?: string; message?: string })) throw testFilterUnavailable();
     throw error;
   }
 }
@@ -396,12 +444,29 @@ export const panelReadService = {
     return exactTotal(() => driversQuery(filters, now, true, subset), signal);
   },
 
-  getRidesPage(options: PanelPageOptions<PanelRideFilters>) {
-    return withTestFilter(readPage<PanelRide>(ridesQuery(options.filters ?? {}), options, ['created_at', 'status', 'estimated_fare_cup']));
+  /**
+   * A text search reads panel_ride_search. While 00776 is missing it reads panel_rides by address
+   * or code once more and says so (limitedSearch): its count stays unknown. While 00784 is missing
+   * the view has no test-account marks: results come without them, and tests=hide is unavailable.
+   */
+  async getRidesPage(options: PanelPageOptions<PanelRideFilters>): Promise<PanelPageResult<PanelRide>> {
+    const filters = options.filters ?? {};
+    if (!usesRideSearchView(filters)) return withTestFilter(readPage<PanelRide>(ridesQuery(filters), options, RIDE_SORT_KEYS));
+    try {
+      return await readPage<PanelRide>(rideSearchQuery(filters), options, RIDE_SORT_KEYS);
+    } catch (error) {
+      if (missingTestAccountColumn(error as { code?: string; message?: string })) {
+        if (filters.tests === 'hide') throw testFilterUnavailable();
+        return readPage<PanelRide>(rideSearchQuery(filters, false, false), options, RIDE_SORT_KEYS);
+      }
+      if (!isMissingRideSearchView(error)) throw error;
+      const page = await withTestFilter(readPage<PanelRide>(ridesQuery(filters, false, 'legacy'), options, RIDE_SORT_KEYS));
+      return { ...page, limitedSearch: true };
+    }
   },
 
   getRidesTotal(filters: PanelRideFilters = {}, signal?: AbortSignal) {
-    return exactTotal(() => ridesQuery(filters, true), signal);
+    return exactTotal(() => (usesRideSearchView(filters) ? rideSearchQuery(filters, true) : ridesQuery(filters, true)), signal);
   },
 
   /** Whether the panel numbers already leave out test accounts (00777 applied); null when unknown. */

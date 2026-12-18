@@ -162,20 +162,21 @@ describe('web address search, cross-review round 5 (TG-105)', () => {
     });
   }, 20000);
 
-  it('a Google row without a street, with no street line, is picked as something the server resolves', async () => {
+  // TG-126 (F28/F63) supersedes the TG-105 expectation here: a fresh row whose
+  // address was only a Plus code, alone or with a town, has no name of its own
+  // and is no longer an option at all. A stored point keeps its own path above.
+  it('a Google row that was only a Plus code, with or without a town, is not an option', async () => {
     backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
-    for (const [address, shown, sent] of [
-      ['4JG2+X45, Baracoa, Cuba', 'Cerca de Baracoa', 'Cerca de Baracoa'],
-      ['4JG2+X45, Cuba', 'Punto en el mapa', '20.35000, -74.50000'],
-    ] as const) {
+    for (const address of ['4JG2+X45, Baracoa, Cuba', '4JG2+X45, Cuba']) {
       google([{ address, place_name: '4JG2+X45', matchedCategory: 'plus_code', latitude: 20.35, longitude: -74.5 }]);
       const { onSelect, screen } = await render();
       await typeInto(getField('Buscar'), 'baracoa');
-      await press(await waitFor(() => getByText(shown), 8000));
-      await flush();
-      expect(onSelect.mock.calls[0]![0]).toMatchObject({ address: sent, place_name: shown, latitude: 20.35, longitude: -74.5 });
-      expect((getField('Buscar') as HTMLInputElement).value).toBe(shown);
+      await waitFor(() => expect(screenText()).toContain('No se encontraron direcciones'), 8000);
+      expect(document.querySelectorAll('[role="option"]')).toHaveLength(0);
+      expect(screenText()).not.toContain('Cerca de Baracoa');
       expect(screenText()).not.toContain('20.35');
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(localStorage.getItem('tricigo_recent_addresses')).toBeNull();
       await screen.unmount();
     }
   }, 30000);

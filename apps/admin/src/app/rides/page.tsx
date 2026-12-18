@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download, Route, Search } from 'lucide-react';
-import { panelReadService, type PanelRide } from '@tricigo/api';
+import { AppError, panelReadService, type PanelPageOptions, type PanelRide, type PanelRideFilters } from '@tricigo/api';
+import type { PaymentMethod } from '@tricigo/types';
 import { formatCUP, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
@@ -11,7 +12,7 @@ import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
-import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
+import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
 import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
@@ -31,18 +32,40 @@ const STATUS_IDS = ['searching', 'accepted', 'in_progress', 'completed', 'cancel
 type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
 
 const EMPTY_FILTERS = {
+  // 'mensajeria' means every shipment: a delivery is stored with the chosen vehicle's slug and
+  // ride_mode cargo, so the service builds ride_mode=cargo OR the legacy 'mensajeria' slug.
   serviceType: '',
-  // Shipments cannot be isolated by service_type: a delivery is stored with the
-  // chosen vehicle's slug, so it is indistinguishable from a normal moto/auto
-  // ride there. ride_mode is the only discriminator.
   rideMode: undefined as 'cargo' | 'passenger' | undefined,
   paymentMethod: '',
+  // Set instead of paymentMethod when the chosen option groups several stored methods (Tarjeta).
+  paymentMethods: undefined as PaymentMethod[] | undefined,
   dateFrom: '',
   dateTo: '',
   search: '',
   // TG-143: 'hide' leaves out test accounts (the home links its business counts with it).
   tests: undefined as 'hide' | undefined,
 };
+
+/** One payment option per label: stripe and tropipay are both "Tarjeta". The value lists its methods. */
+const PAYMENT_OPTIONS = Object.values(
+  (Object.entries(PAYMENT_LABEL) as [PaymentMethod, (typeof PAYMENT_LABEL)[PaymentMethod]][]).reduce<
+    Record<string, { methods: PaymentMethod[] }>
+  >((groups, [method, label]) => {
+    (groups[label.key] ??= { methods: [] }).methods.push(method);
+    return groups;
+  }, {}),
+).map(({ methods }) => ({ value: methods.join(','), methods }));
+
+/**
+ * A completed ride whose real distance means an average above 180 km/h: worth a look (a GPS jump,
+ * a trip left open). Only real values, never an estimate, never a zero duration.
+ */
+function suspectDistance(r: Pick<PanelRide, 'status' | 'actual_distance_m' | 'actual_duration_s'>): boolean {
+  const meters = r.actual_distance_m;
+  const seconds = r.actual_duration_s;
+  return r.status === 'completed' && meters != null && seconds != null && Number.isFinite(meters)
+    && Number.isFinite(seconds) && meters > 0 && seconds > 0 && meters * 3.6 > 180 * seconds;
+}
 
 type AdvancedFilters = typeof EMPTY_FILTERS;
 
@@ -66,8 +89,20 @@ export default function RidesPage() {
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
-  const { filters: query, filter, rows: rides, loading, error, refresh, sort, setSort, pagination, paginate } =
-    usePanelList({ ...EMPTY_FILTERS, status: '', cityId: '' }, panelReadService.getRidesPage, panelReadService.getRidesTotal);
+  // A text search with tests=hide needs 00784 (the marks on panel_ride_search) even with 00777 applied.
+  const [searchTestFilterUnavailable, setSearchTestFilterUnavailable] = useState(false);
+  const getRidesPage = useCallback(async (options: PanelPageOptions<PanelRideFilters>) => {
+    try {
+      const page = await panelReadService.getRidesPage(options);
+      setSearchTestFilterUnavailable(false);
+      return page;
+    } catch (e) {
+      if (e instanceof AppError && e.code === 'TEST_FILTER_UNAVAILABLE') setSearchTestFilterUnavailable(true);
+      throw e;
+    }
+  }, []);
+  const { filters: query, filter, rows: rides, loading, error, refresh, sort, setSort, pagination, paginate, limitedSearch } =
+    usePanelList({ ...EMPTY_FILTERS, status: '', cityId: '' }, getRidesPage, panelReadService.getRidesTotal);
   const { status, cityId: selectedCity, ...advanced } = query;
   const statusFilter = (status || 'all') as StatusFilter;
   const filters = { ...advanced, search };
@@ -82,7 +117,7 @@ export default function RidesPage() {
   useUrlFilter('tests', ['hide'], tests => filter({ tests }));
   // Before 00777 the view has no test marks: the filter cannot run, and the page says so.
   const testAccountsExcluded = useTestAccountsExcluded();
-  const testFilterUnavailable = query.tests === 'hide' && testAccountsExcluded === false;
+  const testFilterUnavailable = query.tests === 'hide' && (testAccountsExcluded === false || searchTestFilterUnavailable);
   const [fullListHref, setFullListHref] = useState('/rides');
   useEffect(() => {
     if (!testFilterUnavailable) return;
@@ -113,7 +148,18 @@ export default function RidesPage() {
 
   function updateFilter(key: keyof AdvancedFilters, value: string) {
     if (key === 'search') setSearch(value);
-    else filter({ [key]: value });
+    else if (key === 'serviceType') {
+      // Mensajería already means every shipment: a ride mode beside it would contradict it.
+      filter(value === 'mensajeria' ? { serviceType: value, rideMode: undefined } : { serviceType: value });
+    } else if (key === 'rideMode') {
+      const rideMode = value === 'cargo' || value === 'passenger' ? value : undefined;
+      filter(rideMode && advanced.serviceType === 'mensajeria' ? { rideMode, serviceType: '' } : { rideMode });
+    } else if (key === 'paymentMethod') {
+      const option = PAYMENT_OPTIONS.find((o) => o.value === value);
+      if (!option) filter({ paymentMethod: '', paymentMethods: undefined });
+      else if (option.methods.length > 1) filter({ paymentMethod: '', paymentMethods: option.methods });
+      else filter({ paymentMethod: option.methods[0], paymentMethods: undefined });
+    } else filter({ [key]: value });
   }
 
   function clearFilters() {
@@ -164,6 +210,12 @@ export default function RidesPage() {
           <span className="truncate text-[11.5px] text-ink-muted">
             → {r.dropoff_address || '-'}
           </span>
+          {/* Between md and lg the table hides the distance column: the warning shows here instead. */}
+          {suspectDistance(r) && (
+            <span className="hidden md:block lg:hidden" data-testid="distance-warning-route">
+              <DistanceWarning warning={t('rides.distance_warning')} reason={t('rides.distance_reason')} />
+            </span>
+          )}
         </span>
       ),
       primary: true,
@@ -236,7 +288,16 @@ export default function RidesPage() {
       id: 'distance',
       header: t('rides.col_distance', { defaultValue: 'Distancia' }),
       cell: (r) => {
-        if (r.actual_distance_m != null) return `${(r.actual_distance_m / 1000).toFixed(1)} km`;
+        if (r.actual_distance_m != null) {
+          const km = `${(r.actual_distance_m / 1000).toFixed(1)} km`;
+          if (!suspectDistance(r)) return km;
+          return (
+            <span className="flex flex-col items-end" data-testid="distance-warning">
+              <span>{km}</span>
+              <DistanceWarning warning={t('rides.distance_warning')} reason={t('rides.distance_reason')} />
+            </span>
+          );
+        }
         if (r.estimated_distance_m != null && r.estimated_distance_m > 0)
           return (
             <span className="text-ink-muted">
@@ -321,7 +382,7 @@ export default function RidesPage() {
         search={{
           value: filters.search,
           onChange: (v) => updateFilter('search', v),
-          placeholder: t('rides.search_address_placeholder', { defaultValue: 'Buscar por dirección o código del viaje…' }),
+          placeholder: t('rides.search_address_placeholder'),
         }}
         activeFilterCount={activeFilterCount - (filters.search ? 1 : 0)}
       >
@@ -336,15 +397,11 @@ export default function RidesPage() {
               className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
             >
               <option value="">{t('rides.type_all', { defaultValue: 'Todos' })}</option>
-              <option value="triciclo_basico">{t('rides.type_triciclo', { defaultValue: 'Triciclo' })}</option>
-              <option value="moto_standard">{t('rides.type_moto', { defaultValue: 'Moto' })}</option>
-              <option value="moto_deportiva">{t('rides.type_moto_deportiva', { defaultValue: 'Moto Deportiva' })}</option>
-              <option value="auto_standard">{t('rides.type_auto', { defaultValue: 'Auto' })}</option>
-              <option value="auto_confort">{t('rides.type_auto_confort', { defaultValue: 'Confort' })}</option>
+              {Object.keys(SERVICE_TYPE_LABEL).map((slug) => (
+                <option key={slug} value={slug}>{labelFor(t, SERVICE_TYPE_LABEL, slug)}</option>
+              ))}
             </select>
           </label>
-          {/* Replaces the old service_type='mensajeria' option, which matched
-              zero rows: no ride is ever stored with that service_type. */}
           <label className="flex flex-col gap-1">
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
               {t('filters.ride_mode', { defaultValue: 'Modo' })}
@@ -364,13 +421,14 @@ export default function RidesPage() {
               {t('filters.payment_method', { defaultValue: 'Método de pago' })}
             </span>
             <select
-              value={filters.paymentMethod}
+              value={filters.paymentMethods?.join(',') ?? filters.paymentMethod}
               onChange={(e) => updateFilter('paymentMethod', e.target.value)}
               className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
             >
               <option value="">{t('rides.type_all', { defaultValue: 'Todos' })}</option>
-              <option value="cash">{t('rides.payment_cash', { defaultValue: 'Efectivo' })}</option>
-              <option value="tricicoin">{t('rides.payment_tricicoin', { defaultValue: 'TriciCoin' })}</option>
+              {PAYMENT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{labelFor(t, PAYMENT_LABEL, o.methods[0])}</option>
+              ))}
             </select>
           </label>
           <label className="flex flex-col gap-1">
@@ -421,6 +479,12 @@ export default function RidesPage() {
           </div>
         )}
       </FilterBar>
+
+      {limitedSearch && (
+        <p role="status" className="rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[12.5px] text-ink-muted">
+          {t('rides.search_limited')}
+        </p>
+      )}
 
       {testFilterUnavailable ? (
         <div role="status" data-testid="test-filter-unavailable" className="rounded-xl border border-line bg-surface p-5 text-[13px] text-ink">
@@ -475,5 +539,15 @@ export default function RidesPage() {
       />
       )}
     </div>
+  );
+}
+
+/** The visible warning beside a suspect distance, with its reason in words (not only in a tooltip). */
+function DistanceWarning({ warning, reason }: { warning: string; reason: string }) {
+  return (
+    <span className="mt-0.5 inline-flex flex-col items-end text-right font-sans text-[10.5px] text-amber-800 dark:text-amber-400">
+      <span className="font-semibold">⚠ {warning}</span>
+      <span className="text-ink-muted">{reason}</span>
+    </span>
   );
 }

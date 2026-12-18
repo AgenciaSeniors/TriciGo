@@ -96,6 +96,46 @@ describe('legal pages render the CMS text on the server', () => {
   });
 });
 
+// F84 and V11 (TG-128): the CMS text is plain text with titles in capitals.
+// It used to come out as one block with <br />; now each title is an h2 with
+// an anchor, listed in a table of contents, and "- " lines are a list.
+describe('legal pages read the CMS text into sections', () => {
+  const BODY = [
+    'Última actualización: 11 de marzo de 2026',
+    '',
+    'ACEPTACIÓN DE LOS TÉRMINOS',
+    'Al usar TriciGo aceptas estos términos.',
+    '',
+    'CÓDIGO DE CONDUCTA',
+    'Todos los usuarios deben:',
+    '- Tratar a todos con respeto',
+    '- Cumplir las leyes',
+    '',
+    'CONTACTO',
+    'Escríbenos a soporte@tricigo.com.',
+  ].join('\n');
+
+  it('renders real headings, a table of contents with anchors, lists and links', () => {
+    const html = renderToString(<TermsContent initialContent={{ ...TERMS, body_es: BODY }} />);
+    expect(html).toMatch(/<section[^>]*id="codigo-de-conducta"[^>]*>\s*<h2[^>]*>CÓDIGO DE CONDUCTA<\/h2>/);
+    expect(html).toMatch(/<nav[^>]*aria-label="En esta página"/);
+    for (const id of ['aceptacion-de-los-terminos', 'codigo-de-conducta', 'contacto']) {
+      expect(html).toContain(`href="#${id}"`);
+    }
+    expect(html).toMatch(/<ul[^>]*><li[^>]*>.*Tratar a todos con respeto.*<\/li><li[^>]*>.*Cumplir las leyes/);
+    expect(html).toContain('href="mailto:soporte@tricigo.com"');
+    expect(html).not.toContain('&lt;br');
+  });
+
+  it('keeps a body written in HTML as sanitized HTML', () => {
+    const html = renderToString(
+      <TermsContent initialContent={{ ...TERMS, body_es: '<h2>Uno</h2><p>Texto</p><script>alert(1)</script>' }} />,
+    );
+    expect(html).toContain('<h2>Uno</h2><p>Texto</p>');
+    expect(html).not.toContain('<script>');
+  });
+});
+
 describe('lib/cms-server', () => {
   it('reads one page with the anon key, and gives null on an error or a missing env', async () => {
     vi.resetModules();

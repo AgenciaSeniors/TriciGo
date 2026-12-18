@@ -5,7 +5,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
-import { HAVANA_CENTER, escapeHtml, reverseGeocode } from '@tricigo/utils';
+import { HAVANA_CENTER, escapeHtml } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MapUnavailable } from '@/components/MapUnavailable';
@@ -24,7 +24,12 @@ interface SavedLocation {
 
 interface SavedLocationsMapProps {
   locations: SavedLocation[];
-  onMapClick?: (lat: number, lng: number, address: string) => void;
+  /**
+   * A click in select mode, reported at once. Review round 2 (B11): the page
+   * looks the address up under the generation of the click, so an answer that
+   * comes after a newer choice is dropped.
+   */
+  onMapClick?: (lat: number, lng: number) => void;
   selectedIndex?: number | null;
   selectMode?: boolean;
 }
@@ -148,7 +153,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
   }, [mapUnavailable]);
 
   // Handle map clicks in select mode
-  const handleMapClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
+  const handleMapClick = useCallback((e: mapboxgl.MapMouseEvent) => {
     if (!onMapClick || !mapRef.current) return;
     const { lat, lng } = e.lngLat;
 
@@ -158,9 +163,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
       .setLngLat([lng, lat])
       .addTo(mapRef.current);
 
-    // Reverse geocode
-    const address = await reverseGeocode(lat, lng) || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    onMapClick(lat, lng, address);
+    onMapClick(lat, lng);
   }, [onMapClick]);
 
   useEffect(() => {
