@@ -5,19 +5,22 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService } from '@tricigo/api';
-import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { RechargePending } from '@/components/RechargePending';
+import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 
-const SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo Básico',
-  triciclo_premium: 'Triciclo Premium',
-  moto_standard: 'Moto',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Mensajería',
+// Keys of the web namespace, translated where the services render (serviceLabel).
+const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_premium: { labelKey: 'corporate.service_triciclo_premium', defaultLabel: 'Triciclo Premium' },
+  moto_standard: { labelKey: 'corporate.service_moto_standard', defaultLabel: 'Moto' },
+  auto_standard: { labelKey: 'corporate.service_auto_standard', defaultLabel: 'Auto' },
+  auto_confort: { labelKey: 'corporate.service_auto_confort', defaultLabel: 'Confort' },
+  mensajeria: { labelKey: 'corporate.service_mensajeria', defaultLabel: 'Mensajería' },
 };
 
 type AccountWithMeta = CorporateAccount & {
@@ -27,6 +30,10 @@ type AccountWithMeta = CorporateAccount & {
 export default function CorporatePage() {
   const router = useRouter();
   const { t } = useTranslation('web');
+  const serviceLabel = (svc: string) => {
+    const label = SERVICE_LABELS[svc];
+    return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
+  };
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
@@ -319,33 +326,32 @@ export default function CorporatePage() {
     }
   };
 
-  // PR-CORP-2: handle NETOPIA return — when ?intent=<id> is present on
-  // mount, poll the intent status and refresh balances on completion.
+  // Back from the provider with ?intent=<id>: the same result, and the same wait
+  // after a decline, as the other recharge pages (TG-133).
   const searchParams = useSearchParams();
-  const returnIntentId = searchParams?.get('intent');
+  const returnIntentId = (userId && searchParams?.get('intent')) || '';
+  const recharge = useRechargeResult(returnIntentId);
+  const returnResult = recharge.result;
   useEffect(() => {
-    if (!returnIntentId || !userId) return;
+    if (!returnIntentId) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const final = await paymentService.pollIntentStatus(returnIntentId, 20, 2000);
+    if (returnResult === 'credited') {
+      setError(null);
+      (async () => {
+        const accountId = (await paymentService.getPaymentIntent(returnIntentId))?.corporate_account_id;
+        if (!accountId) return;
+        const newBalance = await corporateService.getCorporateBalance(accountId);
         if (cancelled) return;
-        if (final.status === 'completed' && final.corporate_account_id) {
-          // Refresh balance for the recharged account
-          const newBalance = await corporateService.getCorporateBalance(final.corporate_account_id);
-          setCorporateBalances((prev) => ({ ...prev, [final.corporate_account_id!]: newBalance }));
-          setRechargeSuccess(final.corporate_account_id);
-          setRechargeAmount('');
-        } else if (final.status === 'failed') {
-          setError(t('corporate_recharge_failed', { defaultValue: 'El pago no se procesó.' }));
-        }
-      } catch {
-        // silent on return-url poll failure
-      }
-    })();
+        setCorporateBalances((prev) => ({ ...prev, [accountId]: newBalance }));
+        setRechargeSuccess(accountId);
+        setRechargeAmount('');
+      })().catch(() => { /* the balance shows on the next load */ });
+    } else if (returnResult === 'canceled' || returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded') {
+      setError(t(`recharge.${returnResult}`));
+    }
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returnIntentId, userId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t is not a reason to ask again
+  }, [returnIntentId, returnResult]);
 
   const loadReports = async (accountId: string, monthStr: string) => {
     setLoadingReports(true);
@@ -378,8 +384,8 @@ export default function CorporatePage() {
       // Company info
       doc.setFontSize(11);
       doc.text(data.account_name, 14, 40);
-      if (data.tax_id) doc.text(`RUC/NIT: ${data.tax_id}`, 14, 46);
-      doc.text(`Contacto: ${data.contact_phone}`, 14, data.tax_id ? 52 : 46);
+      if (data.tax_id) doc.text(`NIT: ${data.tax_id}`, 14, 46);
+      doc.text(`Contacto: ${formatPhoneForDisplay(data.contact_phone)}`, 14, data.tax_id ? 52 : 46);
 
       // Period
       doc.setFontSize(12);
@@ -408,7 +414,7 @@ export default function CorporatePage() {
         }
         doc.text(new Date(item.date).toLocaleDateString('es-CU', { day: '2-digit', month: 'short', timeZone: cubaTimeZone(item.date) }), 16, rowY);
         doc.text(item.employee_name.substring(0, 30), 50, rowY);
-        doc.text(item.employee_phone, 110, rowY);
+        doc.text(formatPhoneForDisplay(item.employee_phone), 110, rowY);
         doc.text(Math.round(item.fare_trc).toLocaleString('es-CU'), 160, rowY);
         rowY += 7;
       }
@@ -503,6 +509,16 @@ export default function CorporatePage() {
         </div>
       )}
 
+      {/* No new link while the last payment can still be charged (TG-133). */}
+      {(recharge.pending || recharge.unprocessed) && (
+        <div role="status" style={{ border: '1px solid var(--border)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1.5rem' }}>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.9rem' }}>
+            {t(recharge.unprocessed ? 'recharge_check.not_started' : `recharge.${returnResult}`)}
+          </p>
+          {recharge.pending && <RechargePending intentId={returnIntentId} recharge={recharge} />}
+        </div>
+      )}
+
       {loading ? (
         <WebSkeletonList count={2} />
       ) : accounts.length === 0 ? (
@@ -523,7 +539,7 @@ export default function CorporatePage() {
             </p>
             <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: '0.75rem' }}>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', margin: 0, fontWeight: 600 }}>{t('corporate_request_contact', { defaultValue: 'Contacto registrado' })}</p>
-              <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{requestStatus.contact_phone}</p>
+              <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{formatPhoneForDisplay(requestStatus.contact_phone)}</p>
               {requestStatus.contact_email && (
                 <p style={{ margin: '0.1rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{requestStatus.contact_email}</p>
               )}
@@ -601,7 +617,7 @@ export default function CorporatePage() {
                 {/* Contact */}
                 <div style={{ marginBottom: '0.75rem' }}>
                   <p style={labelStyle}>{t('corporate_contact', { defaultValue: 'Contacto' })}</p>
-                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{acc.contact_phone}</p>
+                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{formatPhoneForDisplay(acc.contact_phone)}</p>
                   {acc.contact_email && (
                     <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{acc.contact_email}</p>
                   )}
@@ -631,7 +647,7 @@ export default function CorporatePage() {
                       <button
                         onClick={() => setRechargeAccountId(rechargeAccountId === acc.id ? null : acc.id)}
                         style={{
-                          padding: '0.35rem 0.75rem', background: '#16a34a', color: '#fff',
+                          padding: '0.35rem 0.75rem', background: 'var(--success-button-bg)', color: '#fff',
                           border: 'none', borderRadius: '0.4rem', fontSize: '0.78rem',
                           fontWeight: 600, cursor: 'pointer',
                         }}
@@ -653,9 +669,9 @@ export default function CorporatePage() {
                         />
                         <button
                           onClick={() => handleRecharge(acc.id)}
-                          disabled={recharging || !rechargeAmount}
+                          disabled={recharging || !rechargeAmount || recharge.pending}
                           style={{
-                            padding: '0.6rem 1rem', background: 'var(--primary)', color: '#fff',
+                            padding: '0.6rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)',
                             border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem',
                             fontWeight: 600, cursor: recharging ? 'not-allowed' : 'pointer',
                             opacity: recharging ? 0.7 : 1, whiteSpace: 'nowrap',
@@ -677,7 +693,7 @@ export default function CorporatePage() {
                     <button
                       onClick={() => handleToggleBilling(acc.id)}
                       style={{
-                        padding: '0.35rem 0.75rem', background: 'transparent', color: 'var(--primary)',
+                        padding: '0.35rem 0.75rem', background: 'transparent', color: 'var(--primary-text)',
                         border: '1px solid var(--primary)', borderRadius: '0.4rem', fontSize: '0.78rem',
                         fontWeight: 600, cursor: 'pointer',
                       }}
@@ -703,7 +719,7 @@ export default function CorporatePage() {
                                   </div>
                                   <div style={{ textAlign: 'right' }}>
                                     <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_total_spent', { defaultValue: 'Total gastado' })}</p>
-                                    <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--primary)' }}>{formatTRC(billingSummary.total_spent_trc)}</p>
+                                    <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--primary-text)' }}>{formatTRC(billingSummary.total_spent_trc)}</p>
                                   </div>
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -764,7 +780,7 @@ export default function CorporatePage() {
                             <span key={svc} style={{
                               fontSize: '0.78rem', padding: '0.2rem 0.5rem', borderRadius: '0.35rem',
                               background: 'var(--border-light)', color: 'var(--text-secondary)',
-                            }}>{SERVICE_LABELS[svc] || svc}</span>
+                            }}>{serviceLabel(svc)}</span>
                           ))}
                         </div>
                       </div>
@@ -858,13 +874,13 @@ export default function CorporatePage() {
                                 borderRadius: '0.4rem',
                                 border: checked ? '1.5px solid var(--primary)' : '1px solid var(--border-light)',
                                 background: checked ? 'var(--primary)' : 'var(--bg-card)',
-                                color: checked ? '#fff' : 'var(--text-secondary)',
+                                color: checked ? 'var(--on-primary)' : 'var(--text-secondary)',
                                 fontSize: '0.8rem',
                                 fontWeight: 500,
                                 cursor: 'pointer',
                               }}
                             >
-                              {SERVICE_LABELS[svc] || svc}
+                              {serviceLabel(svc)}
                             </button>
                           );
                         })}
@@ -903,7 +919,7 @@ export default function CorporatePage() {
                         onClick={() => savePolicies(acc.id)}
                         disabled={saving}
                         style={{
-                          flex: 1, padding: '0.65rem', background: 'var(--primary)', color: '#fff',
+                          flex: 1, padding: '0.65rem', background: 'var(--primary)', color: 'var(--on-primary)',
                           border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
                           cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.7 : 1,
                         }}
@@ -931,7 +947,7 @@ export default function CorporatePage() {
                     onClick={() => startEditing(acc)}
                     style={{
                       width: '100%', padding: '0.65rem', marginTop: '0.5rem',
-                      background: 'transparent', color: 'var(--primary)',
+                      background: 'transparent', color: 'var(--primary-text)',
                       border: '1px solid var(--primary)', borderRadius: '0.5rem',
                       fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                     }}
@@ -977,10 +993,10 @@ export default function CorporatePage() {
                           }}>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 500, color: 'var(--text-primary)' }}>
-                                {emp.users?.full_name || emp.users?.phone || '—'}
+                                {emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone) || '—'}
                               </p>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.15rem' }}>
-                                <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{emp.users?.phone}</span>
+                                <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{formatPhoneForDisplay(emp.users?.phone)}</span>
                                 <span style={{
                                   fontSize: '0.68rem', fontWeight: 600, padding: '0.1rem 0.45rem', borderRadius: '999px',
                                   background: emp.role === 'admin' ? '#eff6ff' : 'var(--border-light)',
@@ -1013,7 +1029,7 @@ export default function CorporatePage() {
                               type="tel"
                               value={newEmpPhone}
                               onChange={(e) => setNewEmpPhone(e.target.value)}
-                              placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                              placeholder={t('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                               style={inputStyle}
                             />
                             <p style={{ ...labelStyle, marginTop: '0.6rem' }}>{t('corporate_employee_role', { defaultValue: 'Rol' })}</p>
@@ -1029,7 +1045,7 @@ export default function CorporatePage() {
                                       flex: 1, padding: '0.5rem', borderRadius: '0.4rem',
                                       border: on ? '1.5px solid var(--primary)' : '1px solid var(--border-light)',
                                       background: on ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                                      color: on ? 'var(--primary)' : 'var(--text-secondary)',
+                                      color: on ? 'var(--primary-text)' : 'var(--text-secondary)',
                                       fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
                                     }}
                                   >
@@ -1045,7 +1061,7 @@ export default function CorporatePage() {
                                 onClick={() => handleAddEmployee(acc.id)}
                                 disabled={addingEmployee || !newEmpPhone.trim()}
                                 style={{
-                                  flex: 1, padding: '0.6rem', background: 'var(--primary)', color: '#fff',
+                                  flex: 1, padding: '0.6rem', background: 'var(--primary)', color: 'var(--on-primary)',
                                   border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600,
                                   cursor: addingEmployee || !newEmpPhone.trim() ? 'not-allowed' : 'pointer',
                                   opacity: addingEmployee || !newEmpPhone.trim() ? 0.6 : 1,
@@ -1069,7 +1085,7 @@ export default function CorporatePage() {
                             onClick={() => setShowAddEmployee(true)}
                             style={{
                               width: '100%', padding: '0.6rem', marginTop: '0.6rem',
-                              background: 'transparent', color: 'var(--primary)',
+                              background: 'transparent', color: 'var(--primary-text)',
                               border: '1px solid var(--primary)', borderRadius: '0.5rem',
                               fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                             }}
@@ -1150,7 +1166,7 @@ export default function CorporatePage() {
                                     <td style={{ padding: '0.5rem 0.4rem' }}>
                                       <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{r.name}</span>
                                       <br />
-                                      <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>{r.phone}</span>
+                                      <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>{formatPhoneForDisplay(r.phone)}</span>
                                     </td>
                                     <td style={{ textAlign: 'right', padding: '0.5rem 0.4rem', color: 'var(--text-primary)' }}>{r.total_rides}</td>
                                     <td style={{ textAlign: 'right', padding: '0.5rem 0.4rem', color: 'var(--text-primary)', fontWeight: 500 }}>{Math.round(r.total_spent_trc).toLocaleString('es-CU')}</td>
@@ -1186,7 +1202,7 @@ export default function CorporatePage() {
                         onClick={() => handleDownloadInvoice(acc.id)}
                         disabled={generatingInvoice}
                         style={{
-                          padding: '0.5rem 1rem', background: 'var(--primary)', color: '#fff',
+                          padding: '0.5rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)',
                           border: 'none', borderRadius: '0.5rem', fontSize: '0.82rem',
                           fontWeight: 600, cursor: generatingInvoice ? 'not-allowed' : 'pointer',
                           opacity: generatingInvoice ? 0.7 : 1,

@@ -1,9 +1,11 @@
 import React from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
+import { darkBackButton } from './headerColors';
 
 export interface ScreenHeaderProps {
   title: string;
@@ -16,6 +18,41 @@ export interface ScreenHeaderProps {
   light?: boolean;
 }
 
+/**
+ * Back button colors. Light keeps the look it always had; dark is the navy
+ * button of headerColors.ts (TG-101). `onDark` is the `light` prop: a header
+ * drawn over a fixed dark background, whatever the theme.
+ */
+const backButtonColors = {
+  light: { face: colors.neutral[100], pressed: colors.neutral[200], icon: colors.neutral[900] },
+  dark: darkBackButton,
+  onDark: { face: 'rgba(255,255,255,0.2)', pressed: 'rgba(255,255,255,0.3)', icon: colors.brand.white },
+} as const;
+
+// The back button is a 40 pt circle in a 44 pt touch target that takes the room
+// the circle alone had (40 pt and a 12 pt gap), so neither the circle nor the
+// title moves. The 4 extra points go into the gap and below the row: the row
+// centers its children, so a taller one would push a one-line title down, and
+// above the row a ScrollView would cut them off on the screens that start with
+// the header. Layout lives in plain style objects and the pressed color in the
+// children function, as CLAUDE.md recommends for Pressable.
+const BACK_SIZE = 40;
+const BACK_TOUCH = 44;
+const TITLE_INSET = 52;
+const BACK_BOX: ViewStyle = {
+  width: BACK_TOUCH,
+  height: BACK_TOUCH,
+  marginBottom: BACK_SIZE - BACK_TOUCH,
+  marginRight: TITLE_INSET - BACK_TOUCH,
+};
+const BACK_FACE: ViewStyle = {
+  width: BACK_SIZE,
+  height: BACK_SIZE,
+  borderRadius: BACK_SIZE / 2,
+  alignItems: 'center',
+  justifyContent: 'center',
+};
+
 export function ScreenHeader({
   title,
   subtitle,
@@ -25,16 +62,23 @@ export function ScreenHeader({
   light,
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
+  const { colorScheme } = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
   return (
     <View className={`flex-row items-center mb-6 ${className ?? ''}`}>
       {onBack && (
         <Pressable
           onPress={onBack}
-          className={`w-10 h-10 rounded-full items-center justify-center mr-3 ${light ? 'bg-white/20 active:bg-white/30' : 'bg-neutral-100 active:bg-neutral-200'}`}
+          style={BACK_BOX}
           accessibilityLabel={t('back', { defaultValue: 'Volver' })}
           accessibilityRole="button"
         >
-          <Ionicons name="arrow-back" size={20} color={light ? 'white' : colors.neutral[900]} />
+          {({ pressed }) => (
+            <View style={[BACK_FACE, { backgroundColor: pressed ? tone.pressed : tone.face }]}>
+              <Ionicons name="arrow-back" size={20} color={tone.icon} />
+            </View>
+          )}
         </Pressable>
       )}
       <View className="flex-1">

@@ -108,12 +108,15 @@ export interface SearchWaitView {
   /** The "this is taking longer than usual" panel, with what dispatch is doing. */
   longNotice: boolean;
   /**
-   * Which progress bar to draw.
-   *   offer    a live offer window draining — the only REAL deadline on screen
+   * Which progress bar to draw. The bar measures the search, as the "Buscando" step above it
+   * and the "Buscando hace 1:02" under it do.
    *   typical  filling over the typical wait
    *   sweep    indeterminate, because the wait has no end to fill toward
+   * A live offer is not drawn here (TG-107): the bar used to switch to the offer window, measured
+   * it over 30 s when an offer lasts 60 (offer_ttl_seconds) and stayed full for half of it, so it
+   * read as a finished search. The offer keeps its own clock in words ("· 49 s para responder").
    */
-  progress: 'offer' | 'typical' | 'sweep';
+  progress: 'typical' | 'sweep';
 }
 
 export function searchWaitView(input: SearchWaitInput): SearchWaitView {
@@ -128,14 +131,9 @@ export function searchWaitView(input: SearchWaitInput): SearchWaitView {
     : stage === 'extended' ? 'still_searching' as const
     : null;
 
-  // `offerSecondsLeft` ticks to 0 a moment before the poll clears it; 0 is not
-  // a live window, and a 0 %-wide bar reads as a frozen screen.
-  const offerLive = input.offerSecondsLeft !== null && input.offerSecondsLeft > 0;
-  const progress = offerLive
-    ? 'offer' as const
-    : Number.isFinite(input.elapsedSeconds) && input.elapsedSeconds >= SEARCH_TYPICAL_WAIT_S
-      ? 'sweep' as const
-      : 'typical' as const;
+  const progress = Number.isFinite(input.elapsedSeconds) && input.elapsedSeconds >= SEARCH_TYPICAL_WAIT_S
+    ? 'sweep' as const
+    : 'typical' as const;
 
   return { stage, hint, longNotice: !quiet && stage === 'long', progress };
 }
@@ -143,9 +141,13 @@ export function searchWaitView(input: SearchWaitInput): SearchWaitView {
 /**
  * Whether the searching screen offers "Pedir ayuda" (support helps the rider find a driver).
  * From 45 s, the stage where the screen starts reassuring: before that most rides are still
- * being accepted, and a help button would only add work for support.
+ * being accepted, and a help button would only add work for support. Not while a driver has the
+ * offer open on screen (`reviewingDriverCount`, the ride-search presence): "Pide ayuda" next to
+ * "1 conductor revisando tu solicitud" asked the rider to call support while a driver was
+ * deciding (TG-107). It comes back when the driver closes the offer.
  */
-export function searchHelpAvailable(elapsedSeconds: number): boolean {
+export function searchHelpAvailable(elapsedSeconds: number, reviewingDriverCount = 0): boolean {
+  if (Number.isFinite(reviewingDriverCount) && reviewingDriverCount > 0) return false;
   const stage = searchWaitStage(elapsedSeconds);
   return stage === 'extended' || stage === 'long';
 }

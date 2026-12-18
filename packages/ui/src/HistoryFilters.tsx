@@ -34,7 +34,7 @@ export interface HistoryFiltersProps {
     paymentMethod: string;
     clearFilters: string;
   };
-  /** Dark mode (driver app) */
+  /** Dark mode: the navy page and, for the chips, elev2 (TG-101). Only the passenger app passes it. */
   dark?: boolean;
 }
 
@@ -50,7 +50,7 @@ function Chip({
   dark?: boolean;
 }) {
   const bgActive = dark ? 'bg-primary-600' : 'bg-primary-500';
-  const bgInactive = dark ? 'bg-neutral-800' : 'bg-neutral-100';
+  const bgInactive = dark ? 'bg-cuban-dark-elev2' : 'bg-neutral-100';
   const textColor = active ? 'white' : dark ? 'secondary' : 'primary';
 
   return (
@@ -108,7 +108,7 @@ function DropdownChip({
               ? 'bg-primary-600'
               : 'bg-primary-500'
             : dark
-              ? 'bg-neutral-800'
+              ? 'bg-cuban-dark-elev2'
               : 'bg-neutral-100'
         }`}
       >
@@ -165,7 +165,7 @@ export function HistoryFilters({
     currentStatuses?.length === 1 && currentStatuses[0] === 'canceled';
 
   return (
-    <View className={`px-4 py-2 ${dark ? 'bg-neutral-900' : 'bg-white'}`}>
+    <View className={`px-4 py-2 ${dark ? 'bg-cuban-dark-paper' : 'bg-white'}`}>
       {/* Header row */}
       <Pressable
         onPress={() => setExpanded(!expanded)}

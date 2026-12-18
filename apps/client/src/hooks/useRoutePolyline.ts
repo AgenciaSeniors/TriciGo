@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { fetchRoute, fetchMultiStopRoute } from '@tricigo/utils';
+import { fetchRoute, fetchMultiStopRoute, plausibleRoute } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 
 export interface RoutePolylineResult {
@@ -71,8 +71,12 @@ export function useRoutePolyline(
         setCoordinates(
           result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
         );
-        setDistanceM(result.distance_m);
-        setDurationS(result.duration_s);
+        // TG-106: the same rule as the fare (rideService.getLocalFareEstimate):
+        // a route shorter than the straight line through its points is lifted,
+        // so the sheet never reads "0.0 km" next to the quote's distance.
+        const shown = plausibleRoute(result, [pickup, ...(waypoints ?? []), dropoff]);
+        setDistanceM(shown.distance_m);
+        setDurationS(shown.duration_s);
         setStops(waypoints ?? NO_STOPS);
       } else {
         setCoordinates(null);

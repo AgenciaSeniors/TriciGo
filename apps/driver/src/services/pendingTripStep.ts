@@ -52,6 +52,7 @@ export interface PendingTripStep {
 /** One account's step and what is known about it. */
 interface AccountStep {
   driverId: string;
+  storageError: boolean;
   step: PendingTripStep | null;
   /** The step that is in AsyncStorage: written by this run, or read from it after a restart. */
   storedId: string | null;
@@ -65,13 +66,19 @@ interface AccountStep {
   lastSendAt: number;
 }
 
+let revision = 0;
+const listeners = new Set<() => void>();
+export const tripStepRevision = () => revision;
+export const subscribeTripStep = (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify); }; };
+function changed() { revision++; listeners.forEach((notify) => notify()); }
+
 const accounts = new Map<string, AccountStep>();
 
 function of(driverId: string): AccountStep {
   let account = accounts.get(driverId);
   if (!account) {
     account = {
-      driverId, step: null, storedId: null, unsavedOkId: null,
+      driverId, storageError: false, step: null, storedId: null, unsavedOkId: null,
       running: null, writes: Promise.resolve(), loading: null, lastSendAt: 0,
     };
     accounts.set(driverId, account);
@@ -96,9 +103,13 @@ function persist(account: AccountStep): Promise<boolean> {
     try {
       if (step) await AsyncStorage.setItem(storageKey(account.driverId), JSON.stringify(step));
       else await AsyncStorage.removeItem(storageKey(account.driverId));
+      account.storageError = false;
       account.storedId = step?.id ?? null;
+      changed();
       return true;
     } catch {
+      account.storageError = true;
+      changed();
       return false;
     }
   });
@@ -124,9 +135,12 @@ export function loadPendingTripStep(driverId: string): Promise<void> {
         void persist(account);
       }
     } catch {
+      account.storageError = true;
+      changed();
       // An unreadable entry is dropped on the next write.
     }
   })();
+  void account.loading.then(changed);
   return account.loading;
 }
 
@@ -151,6 +165,7 @@ export function setPendingTripStep(
   const at = Date.now();
   const id = `${at.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   account.step = { ...step, id, at };
+  changed();
   return { id, stored: persist(account).then(() => account.storedId === id) };
 }
 
@@ -185,6 +200,7 @@ export function clearPendingTripStep(driverId: string, stepId?: string): void {
   if (!account.step) return;
   if (stepId !== undefined && account.step.id !== stepId) return;
   account.step = null;
+  changed();
   void persist(account);
 }
 
@@ -202,6 +218,7 @@ export function markTripStepSent(driverId: string): void {
  */
 export function __forgetPendingTripStepInMemory(): void {
   accounts.clear();
+  changed();
 }
 
 /** Test seam: forget everything, AsyncStorage included. */
@@ -214,3 +231,5 @@ export async function __resetPendingTripStep(): Promise<void> {
     // ignore
   }
 }
+
+export const tripStepStorageError = (driverId: string) => of(driverId).storageError;

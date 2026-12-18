@@ -773,6 +773,7 @@ export default function CodePerformancePage() {
     () => [
       {
         id: 'code',
+        truncate: { maxWidth: '10rem', text: (p) => p.code },
         header: t('code_performance.col_code', { defaultValue: 'Código' }),
         cell: (p) => <span className="font-mono font-medium tracking-wider text-ink">{p.code}</span>,
         primary: true,
@@ -858,6 +859,7 @@ export default function CodePerformancePage() {
     () => [
       {
         id: 'code',
+        truncate: { maxWidth: '10rem', text: (r) => r.code },
         header: t('code_performance.col_code', { defaultValue: 'Código' }),
         cell: (r) => <span className="font-mono font-medium tracking-wider text-ink">{r.code || '—'}</span>,
         primary: true,
@@ -912,6 +914,7 @@ export default function CodePerformancePage() {
     () => [
       {
         id: 'code',
+        truncate: { maxWidth: '10rem', text: (c) => c.code },
         header: t('code_performance.col_code', { defaultValue: 'Código' }),
         cell: (c) => <span className="font-mono font-medium tracking-wider text-ink">{c.code}</span>,
         primary: true,
@@ -920,6 +923,7 @@ export default function CodePerformancePage() {
       },
       {
         id: 'label',
+        truncate: { maxWidth: '12rem', text: (c) => c.label },
         header: t('code_performance.col_label', { defaultValue: 'Nombre' }),
         cell: (c) => <span className="text-ink">{c.label}</span>,
         secondary: true,
@@ -1020,7 +1024,7 @@ export default function CodePerformancePage() {
                 }}
                 disabled={promotionsError || linking}
                 aria-label={noteText ? `${promotionAria}. ${noteText}` : promotionAria}
-                className={`${inputCls} h-8 min-w-0 text-[12px] md:min-w-[11rem]`}
+                className={`${inputCls} h-8 min-w-0 text-[12px] md:w-44`}
               >
                 <option value="">{t('code_performance.no_promotion', { defaultValue: 'Sin promoción' })}</option>
                 {c.promotion_id && !linked && (
@@ -1069,7 +1073,6 @@ export default function CodePerformancePage() {
             </span>
           );
         },
-        hideBelow: 'lg',
       },
       {
         id: 'promo_rides',
@@ -1094,7 +1097,6 @@ export default function CodePerformancePage() {
           />
         ),
         sortKey: 'driver_bonus_cup',
-        hideBelow: 'lg',
       },
       {
         id: 'drivers_bonus_paid',
@@ -1112,6 +1114,7 @@ export default function CodePerformancePage() {
       },
       {
         id: 'is_active',
+        stickyRight: true,
         header: t('code_performance.col_active', { defaultValue: 'Activo' }),
         cell: (c) => (
           <ActiveSwitch
@@ -1176,7 +1179,6 @@ export default function CodePerformancePage() {
       </div>
 
       <FilterBar<Tab>
-        sticky
         tabs={TABS}
         activeTab={tab}
         onTabChange={setTab}

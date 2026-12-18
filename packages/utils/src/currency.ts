@@ -243,6 +243,20 @@ export function formatUSD(usd: number): string {
 }
 
 /**
+ * Format a dollar amount with an explicit USD suffix and the same es-CU separators
+ * formatCUP uses, so a peso amount and its dollar equivalent on one line read alike.
+ */
+export function formatUSDWithCode(usd: number, { omitWholeDecimals = false } = {}): string {
+  const amount = safeNum(usd);
+  const formatted = amount.toLocaleString('es-CU', {
+    useGrouping: true,
+    minimumFractionDigits: omitWholeDecimals && Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} USD`;
+}
+
+/**
  * Format TRC amount as its USD equivalent.
  *
  * @param trc - amount in TRC whole units
@@ -419,26 +433,25 @@ export function computeRechargeChargeUsd(amountUsd: number): number {
   return Number((safeNum(amountUsd) + fee).toFixed(2));
 }
 
-// ──────────────────────────────────────────────
-// Driver Rate Validation
-// ──────────────────────────────────────────────
+export type RechargeAmountProblem = 'empty' | 'invalid' | 'too_low' | 'too_high';
 
 /**
- * Validate a driver's custom per-km rate (CUP/TRC whole units) against the default and max multiplier.
+ * Reads the amount a person typed for a recharge. `amountUsd` is set only when
+ * the server would take it, so a fee or a total is never shown for an amount
+ * that cannot be paid. "25,50" is 25.50; "25.5.5", "1,000" and "1e3" are not
+ * amounts, and are never turned into another number.
  */
-export function validateDriverRate(
-  customRate: number,
-  defaultRate: number,
-  maxMultiplier: number,
-): { valid: boolean; clampedRate: number; error?: string } {
-  if (customRate < defaultRate) {
-    return { valid: false, clampedRate: defaultRate, error: 'below_minimum' };
-  }
-  const maxRate = Math.round(defaultRate * maxMultiplier);
-  if (customRate > maxRate) {
-    return { valid: false, clampedRate: maxRate, error: 'above_maximum' };
-  }
-  return { valid: true, clampedRate: customRate };
+export function checkRechargeAmount(
+  raw: string,
+  limits: { min: number; max: number } = RECHARGE_LIMITS.customer,
+): { amountUsd: number; problem: null } | { amountUsd: null; problem: RechargeAmountProblem } {
+  const text = raw.trim();
+  if (!text) return { amountUsd: null, problem: 'empty' };
+  if (!/^\d+([.,]\d{0,2})?$/.test(text)) return { amountUsd: null, problem: 'invalid' };
+  const amountUsd = Number(text.replace(',', '.'));
+  if (amountUsd < limits.min) return { amountUsd: null, problem: 'too_low' };
+  if (amountUsd > limits.max) return { amountUsd: null, problem: 'too_high' };
+  return { amountUsd, problem: null };
 }
 
 // ──────────────────────────────────────────────
@@ -460,4 +473,9 @@ export function serviceTypeToVehicleType(
   if (slug === 'auto_confort') return 'confort';
   if (slug.startsWith('auto')) return 'auto';
   return null;
+}
+
+/** Optional USD captions require a real, positive finite rate before formatting. */
+export function isUsableUsdCupRate(rate: unknown): rate is number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
 }

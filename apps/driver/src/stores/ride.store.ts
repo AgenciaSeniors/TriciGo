@@ -2,6 +2,7 @@ import { AppState } from 'react-native';
 import { offerReceivedProps, reportOfferReceived, type OfferSource } from '@/utils/offerEvents';
 import { create } from 'zustand';
 import * as Notifications from 'expo-notifications';
+import i18next from 'i18next';
 import type { Ride } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { serverNowMs } from '@tricigo/api/serverClock';
@@ -32,7 +33,22 @@ export type ApplyOutcome = 'applied' | 'current' | 'stale';
 /** What a driver can start with a tap on a trip. Each kind counts its attempts (see stores/tripOwner). */
 export type TripActionKind = 'step' | 'finish' | 'cancel' | 'accept';
 
+const STEP_LABELS: Record<string, string> = {
+  accepted: 'step_accepted', driver_en_route: 'step_en_route', arrived_at_pickup: 'step_arrived',
+  in_progress: 'step_in_progress', arrived_at_destination: 'step_at_destination',
+};
+
+export const offerAttemptKey = (driverId: string, rideId: string, expires: string | null | undefined) => `${driverId}|${rideId}|${expires ?? ''}`;
+
 interface DriverRideState {
+  offerNotices: Record<string, { message: string; verified: boolean; at: number }>;
+  offerFailure: { driverId: string; message: string } | null;
+  setOfferNotice: (key: string, message: string, verified?: boolean) => void;
+  acceptingOffer: string | null;
+  queuedFinish: { driverId: string; rideId: string; cashFallback: boolean; epoch: number } | null;
+  closeClaims: Record<string, string>;
+  claimClose: (driverId: string, rideId: string) => string | null;
+  releaseClose: (driverId: string, rideId: string, id: string) => void;
   incomingRequests: TimestampedRide[];
   /** Rides refused this session, with the fare refused (see dismissRequest). */
   dismissedRequests: Record<string, number | null>;
@@ -60,6 +76,7 @@ interface DriverRideState {
   /** Goes up each time the app takes the trip off the screen itself (reset, a closed summary). */
   tripEpoch: number;
   isAdvancing: boolean;
+  tripNotice: { rideId: string; message: string } | null;
   /**
    * The last attempt of each action. An earlier one has nothing left to say (stores/tripOwner).
    * `step` is also who holds the step button: every mounted copy of the trip actions (the home
@@ -159,6 +176,7 @@ function activeMark(current: number, trip: Ride | null | undefined): number {
 function rideLeft(s: DriverRideState) {
   return {
     isAdvancing: false,
+    tripNotice: null,
     attempts: { ...s.attempts, step: s.attempts.step + 1 },
     isDriverCanceling: false,
     farPinPrompt: null,
@@ -166,6 +184,26 @@ function rideLeft(s: DriverRideState) {
 }
 
 export const useDriverRideStore = create<DriverRideState>((set, get) => ({
+  acceptingOffer: null,
+  queuedFinish: null,
+  closeClaims: {},
+  claimClose: (driverId, rideId) => {
+    const key = `${driverId}|${rideId}`;
+    if (get().closeClaims[key] || get().isDriverCanceling) return null;
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    set((s) => ({ closeClaims: { ...s.closeClaims, [key]: id } }));
+    return id;
+  },
+  releaseClose: (driverId, rideId, id) => {
+    const key = `${driverId}|${rideId}`;
+    if (get().closeClaims[key] !== id) return;
+    set((s) => ({ closeClaims: Object.fromEntries(Object.entries(s.closeClaims).filter(([k]) => k !== key)) }));
+  },
+  offerNotices: {},
+  offerFailure: null,
+  setOfferNotice: (key, message, verified = false) => set((s) => ({
+    offerNotices: { ...s.offerNotices, [key]: { message, verified, at: s.offerNotices[key]?.at ?? serverNowMs() } },
+  })),
   incomingRequests: [],
   /** Offers the driver explicitly turned down this session. */
   dismissedRequests: {},
@@ -175,6 +213,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   applySeq: 0,
   tripEpoch: 0,
   isAdvancing: false,
+  tripNotice: null,
   attempts: { step: 0, finish: 0, cancel: 0, accept: 0 },
   isDriverCanceling: false,
   farPinPrompt: null,
@@ -210,7 +249,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
       Notifications.scheduleNotificationAsync({
         content: {
           title: 'TriciGo',
-          body: 'Nueva solicitud de viaje',
+          body: i18next.t('driver:notifications.new_ride_request_body', { defaultValue: 'Nueva solicitud de viaje' }),
         },
         trigger: null,
       }).catch(() => { /* best-effort: local notification */ });
@@ -242,6 +281,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
         ...Object.entries(s.dismissedRequests).filter(([id]) => id !== rideId),
       ];
       return {
+        offerNotices: Object.fromEntries(Object.entries(s.offerNotices).filter(([key]) => !key.includes(`|${rideId}|`))),
         incomingRequests: s.incomingRequests.filter((r) => r.id !== rideId),
         dismissedRequests: Object.fromEntries(entries.slice(0, 50)),
       };
@@ -267,8 +307,12 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
         }
         return now - r._receivedAt < 30_000;
       });
-      if (fresh.length === s.incomingRequests.length) return s;
-      return { incomingRequests: fresh };
+      const offerNotices = Object.fromEntries(Object.entries(s.offerNotices).filter(([key, notice]) => {
+        const expires = key.split('|')[2];
+        return expires ? Date.parse(expires) > serverNow : serverNow - notice.at < 30_000;
+      }));
+      if (fresh.length === s.incomingRequests.length && Object.keys(offerNotices).length === Object.keys(s.offerNotices).length) return s;
+      return { incomingRequests: fresh, offerNotices };
     }),
 
   clearRequests: () => set({ incomingRequests: [] }),
@@ -335,7 +379,12 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
       });
       return 'stale';
     }
+    const backward = screen?.id === trip.id && isStatusAhead(screen.status, trip.status);
     set({
+      ...(backward ? { tripNotice: {
+        rideId: trip.id,
+        message: i18next.t('driver:trip.confirmed_step', { step: i18next.t(`driver:trip.${STEP_LABELS[trip.status]}`) }),
+      } } : {}),
       activeTrip: trip,
       lastActiveVersion: activeMark(s.lastActiveVersion, trip),
       tripIsPartial: partial,

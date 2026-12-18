@@ -24,7 +24,10 @@ interface ProximityAlertState {
   dismissDropoffBanner: () => void;
 }
 
-/** Pickup copy for the notification ("a ~2 minutos", the moment it fires). */
+/**
+ * Pickup copy for the notification. No minutes (TG-107): it fires at 2 minutes or less, and a
+ * fixed "a ~2 minutos" stayed in the tray while the screen counted down to "~1 min".
+ */
 export function getDriverApproachingMessage(driverName: string | null | undefined) {
   const name = driverName?.trim();
   return name

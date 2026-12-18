@@ -12,10 +12,12 @@
 // "no internet" is a fake backend whose requests fail like a dead network.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -23,14 +25,20 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
-import { setOnlineStatus } from '@tricigo/api';
+import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
 import { clearLastBalances } from '@/hooks/useHomeBalance';
+import { OfflineBanner } from '@/components/OfflineBanner';
+import { SupportHelpButton } from '@/components/SupportHelpButton';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+vi.mock('react-native-safe-area-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-native-safe-area-context')>()),
+  useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 0, left: 0 }),
+}));
 
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -69,6 +77,7 @@ function goOffline(): void {
 
 beforeEach(async () => {
   setOnlineStatus(true);
+  exchangeRateService.invalidateCache();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -80,10 +89,14 @@ beforeEach(async () => {
   );
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
+
+afterEach(() => setOnlineStatus(true));
 
 /** Home → search → "Hotel Nacional" → the price for a triciclo. */
 async function reviewTripToHotelNacional() {
@@ -132,7 +145,110 @@ describe('TG-91: searching for a driver without internet', () => {
   }, 30000);
 });
 
-describe('TG-91: the home balance without internet', () => {
+describe('TG-111: home dollars represent the whole balance', { timeout: 30_000 }, () => {
+  it('values promo-only TriciCoin at the rate read, even with a zero anchor', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      balance: 2251, held_balance: 0, anchor_usd_cents: 0, unbacked_cup: 2251,
+    }]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain('$2.32 USD'));
+    expect(screenText()).not.toContain('$0.00');
+  });
+
+  it('hides dollars until the rate arrives instead of using the initial 500', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      balance: 2251, held_balance: 0, anchor_usd_cents: null,
+    }]));
+    let answer: () => void = () => undefined;
+    backend.onPath('/rest/v1/exchange_rates', (req) => new Promise<Response>((resolve) => {
+      const previous = answer;
+      answer = () => { previous(); resolve(restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }])); };
+    }));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251/));
+    // Resolve even if the assertion fails, so pending reads cannot leak into another test.
+    try {
+      expect(screenText()).not.toMatch(/↗.*USD/);
+    } finally {
+      await act(async () => answer());
+    }
+    await waitFor(() => expect(screenText()).toContain('$2.32 USD'));
+  });
+});
+
+describe('TG-111: home dollars come from a rate read, kept current with the balance', { timeout: 30_000 }, () => {
+  it('reads the rate again with the balance when the rider comes back (review v1, R1)', async () => {
+    let row = { balance: 9700, held_balance: 0, anchor_usd_cents: 1000, unbacked_cup: 0 };
+    let rate = 970;
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [row]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: rate, is_current: true }]));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+
+    // The rate moves to 1000 and a credit lands while the rider is elsewhere.
+    rate = 1000;
+    row = { ...row, balance: 10000 };
+    exchangeRateService.invalidateCache();
+    await act(async () => refocusScreens());
+
+    await waitFor(() => expect(screenText()).toMatch(/10[.,]?000\s*TriciCoin/));
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+    expect(screenText()).not.toContain('$10.31');
+  });
+
+  it('shows the rate another screen already read when the rider comes back (review v1, R1)', async () => {
+    let row = { balance: 9700, held_balance: 0, anchor_usd_cents: 1000, unbacked_cup: 0 };
+    let rate = 970;
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [row]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: rate, is_current: true }]));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+
+    rate = 1000;
+    row = { ...row, balance: 10000 };
+    // The TriciCoin tab read the new rate first; the home reads the same cache.
+    exchangeRateService.invalidateCache();
+    expect(await exchangeRateService.getConfirmedUsdCupRate()).toBe(1000);
+    await act(async () => refocusScreens());
+
+    await waitFor(() => expect(screenText()).toMatch(/10[.,]?000\s*TriciCoin/));
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+  });
+
+  it('shows no dollars when no rate could be read, not the built-in 520 (review v1, R2)', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      balance: 9700, held_balance: 0, anchor_usd_cents: 1000, unbacked_cup: 0,
+    }]));
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toMatch(/9[.,]?700\s*TriciCoin/));
+    // Both rate reads have answered by the time the balance shows; give any late one a turn.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toContain('$18.65');
+    expect(screenText()).not.toMatch(/↗.*USD/);
+  });
+});
+
+describe('the home balance', { timeout: 30_000 }, () => {
+  it('explains a zero TriciCoin balance and shows its dollar equivalent without an arrow', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ balance: 0, held_balance: 0, anchor_usd_cents: null }]),
+    );
+    backend.onPath('/rest/v1/exchange_rates', (req) =>
+      restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]),
+    );
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('El saldo en TriciCoin te sirve para pagar viajes en TriciGo.'));
+    await waitFor(() => expect(screenText()).toContain('$0.00 USD'));
+    expect(screenText()).not.toContain('↗');
+  });
+
   it('shows the last balance read on this phone, and says so', async () => {
     await AsyncStorage.setItem(
       `@tricigo/last_balance:${RIDER.id}`,
@@ -201,6 +317,96 @@ describe('TG-91: the stored balance does not outlive the session', () => {
 const NO_CONNECTION = 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
 const WALLET_SHORT = 'No tienes saldo suficiente. Recarga o paga en efectivo.';
 const ENOUGH_BALANCE = { balance: 5000, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null };
+
+describe('TG-113: losing and regaining the connection', { timeout: 30_000 }, () => {
+  it('reserves the status-bar inset once, then removes the banner and restores home padding', async () => {
+    setOnlineStatus(false);
+    await renderScreen(() => (
+      <>
+        <OfflineBanner />
+        <HomeScreen />
+      </>
+    ));
+
+    const banner = getByText('Sin conexión · reintentando').closest('[aria-live="polite"]') as HTMLElement;
+    expect(banner.style.paddingTop).toBe('47px');
+    const homeContent = document.querySelector('[data-testid="home-scroll"]')!.firstElementChild!;
+    expect(getComputedStyle(homeContent).paddingTop).toBe('8px');
+
+    setOnlineStatus(true);
+    await waitFor(() => {
+      expect(screenText()).not.toContain('Sin conexión · reintentando');
+      expect(getComputedStyle(homeContent).paddingTop).toBe('55px');
+    });
+  });
+
+  it('disables requesting a ride and removes the prior red network error on reconnect', async () => {
+    let answers = false;
+    backend.onPath('/auth/v1/user', () => {
+      if (!answers) throw new TypeError('Network request failed');
+      return json({ id: RIDER.id });
+    });
+    await reviewTripToHotelNacional();
+    const request = () => getButton('Solicitar viaje Triciclo · 1,250 CUP');
+    await press(request());
+    await waitFor(() => expect(screenText()).toContain(NO_CONNECTION));
+
+    setOnlineStatus(false);
+    await waitFor(() => expect(isDisabled(request())).toBe(true));
+    expect(screenText()).toContain('Necesitas conexión para solicitar un viaje.');
+
+    answers = true;
+    setOnlineStatus(true);
+    await waitFor(() => {
+      expect(isDisabled(request())).toBe(false);
+      expect(screenText()).not.toContain('Necesitas conexión para solicitar un viaje.');
+      expect(screenText()).not.toContain(NO_CONNECTION);
+    });
+    expect(backend.requests.filter((req) => req.method === 'POST' && req.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
+  });
+
+  it('shows the time of the saved balance offline and refreshes it as soon as the connection returns', async () => {
+    await AsyncStorage.setItem(
+      `@tricigo/last_balance:${RIDER.id}`,
+      JSON.stringify({ available: 4150, anchorUsdCents: 830, readAt: Date.parse('2026-12-10T18:05:00Z') }),
+    );
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ENOUGH_BALANCE]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]));
+    setOnlineStatus(false);
+    await renderScreen(HomeScreen);
+
+    await waitFor(() => getByText('Último saldo conocido a las 14:05.'));
+    expect(screenText()).toMatch(/4[.,\s]?150/);
+    // TG-111: the rate read values the whole cached balance, not just its $8.30 anchor.
+    expect(screenText()).toContain('$4.28 USD');
+    // Home also looks up the wallet account itself. Count the card's balance
+    // query, which selects explicit columns, rather than the account lookup.
+    const balanceWasRequested = () => backend.requests.some(({ path }) => {
+      const { pathname, searchParams } = new URL(path, 'https://screen.test');
+      return pathname === '/rest/v1/wallet_accounts' && searchParams.get('select')?.split(',').includes('balance');
+    });
+    expect(balanceWasRequested()).toBe(false);
+
+    setOnlineStatus(true);
+    await waitFor(() => {
+      expect(screenText()).toMatch(/5[.,\s]?000/);
+      expect(screenText()).not.toContain('Último saldo conocido');
+      expect(balanceWasRequested()).toBe(true);
+    });
+  });
+
+  it('hides WhatsApp during the outage and offers it again when online', async () => {
+    await renderScreen(() => <SupportHelpButton ride={{ id: 'ride-test' }} elapsedSeconds={46} />);
+    const help = '¿No aparece conductor? Pide ayuda';
+    expect(getButton(help)).toBeTruthy();
+
+    setOnlineStatus(false);
+    await waitFor(() => expect(screenText()).not.toContain(help));
+
+    setOnlineStatus(true);
+    await waitFor(() => getButton(help));
+  });
+});
 
 /** From now on the balance read never gets an answer: our 30 s timeout aborts it. */
 function balanceReadTimesOut(): void {

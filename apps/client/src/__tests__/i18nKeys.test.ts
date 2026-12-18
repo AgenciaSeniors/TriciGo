@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { resources } from '@tricigo/i18n/config';
-import { checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
+import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
 
 /**
  * Modules that hold keys for a screen in another file, with the namespace that
@@ -35,7 +35,7 @@ describe('passenger app translation keys (TG-92)', () => {
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/support.tsx', ns: 'common', key: 'support.title' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/support.tsx', ns: 'common', key: 'support.faq_q1' }));
     // A key picked with ?:, a call outside a component and a @tricigo/ui screen.
-    expect(uses).toContainEqual(expect.objectContaining({ file: 'app/(auth)/login.tsx', key: 'auth.otp_rate_limited_wait_hours' }));
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/otpWaitText.ts', ns: 'common', key: 'auth.otp_rate_limited_wait_hours' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/authLink.ts', ns: 'common', key: 'auth.link_signin_body' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'packages/ui/src/fleet/FleetDashboard.tsx', ns: 'driver' }));
   });
@@ -46,6 +46,11 @@ describe('passenger app translation keys (TG-92)', () => {
 
   it('has every key in es, en and pt, with the same {{values}}, and every call passes them', () => {
     expect(checkUses(uses, resources as unknown as Resources)).toEqual([]);
+  });
+
+  it('passes as each defaultValue the Spanish of its key', () => {
+    // The default never shows once the key is in es; a different one misleads whoever reads the code.
+    expect(checkDefaults(uses, resources as unknown as Resources)).toEqual([]);
   });
 
   it('reports a sign-in link message that loses its translation', () => {

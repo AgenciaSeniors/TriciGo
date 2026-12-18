@@ -13,7 +13,8 @@ import { View, Pressable, ActivityIndicator, ScrollView, Platform, useColorSchem
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { WebView } from 'react-native-webview';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
@@ -23,6 +24,7 @@ import { cmsService } from '@tricigo/api/services/cms';
 const FALLBACK_URL = 'https://tricigo.com/privacy';
 
 export default function PrivacyScreen() {
+  const insets = useSafeAreaInsets();
   const { t, i18n } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -61,8 +63,8 @@ export default function PrivacyScreen() {
   }, [loadCms]);
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: cmsBody && !loading ? 0 : insets.bottom }}>
       <View className="pt-4 px-4">
         <ProfileScreenHeader
           title={cmsTitle ?? t('profile.privacy', { defaultValue: 'Política de privacidad' })}
@@ -79,7 +81,7 @@ export default function PrivacyScreen() {
       ) : cmsBody ? (
         <ScrollView
           className="flex-1 px-5"
-          contentContainerStyle={{ paddingBottom: 48 }}
+          contentContainerStyle={{ paddingBottom: 48 + insets.bottom }}
           showsVerticalScrollIndicator={false}
         >
           {cmsBody.split(/\n\s*\n/).map((paragraph, idx) => (

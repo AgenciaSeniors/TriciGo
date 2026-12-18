@@ -12,7 +12,7 @@ const buttonStyle: React.CSSProperties = {
   padding: '0.8rem 1.5rem',
   borderRadius: '0.75rem',
   background: '#fff',
-  color: 'var(--primary)',
+  color: 'var(--primary-on-white)',
   fontWeight: 800,
   fontSize: '0.95rem',
   textDecoration: 'none',

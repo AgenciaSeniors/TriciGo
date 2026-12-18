@@ -6,6 +6,7 @@ import {
   formatTriciCoin,
   formatCUP,
   formatUSD,
+  formatUSDWithCode,
   formatTRCasUSD,
   formatMultiCurrency,
   getMultiCurrencyValues,
@@ -19,13 +20,13 @@ import {
   centavosToUnits,
   unitsToCentavos,
   formatCurrency,
-  validateDriverRate,
   serviceTypeToVehicleType,
   RECHARGE_FEE_PCT,
   RECHARGE_FEE_MIN_USD,
   RECHARGE_LIMITS,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  checkRechargeAmount,
   walletUsdBreakdown,
 } from '../currency';
 
@@ -212,6 +213,23 @@ describe('formatUSD', () => {
   });
 });
 
+describe('formatUSDWithCode', () => {
+  it.each([
+    [1234.567, '1,234.57 USD'],
+    [7.69, '7.69 USD'],
+    [0, '0.00 USD'],
+    [-12.5, '-12.50 USD'],
+  ])('formats %s in dollars with an explicit currency code', (amount, expected) => {
+    expect(formatUSDWithCode(amount)).toBe(expected);
+  });
+
+  it('can omit cents from whole amounts while keeping fractional amounts at two digits', () => {
+    const options = { omitWholeDecimals: true };
+    expect(formatUSDWithCode(20, options)).toBe('20 USD');
+    expect(formatUSDWithCode(20.5, options)).toBe('20.50 USD');
+  });
+});
+
 describe('formatTRCasUSD', () => {
   it('formats TRC amount as USD equivalent', () => {
     // 500 TRC / 520 = $0.96
@@ -317,60 +335,6 @@ describe('formatCurrency (deprecated)', () => {
 });
 
 // ============================================================
-// validateDriverRate (whole CUP/TRC units)
-// ============================================================
-describe('validateDriverRate', () => {
-  const defaultRate = 100; // 100 CUP/km
-  const maxMultiplier = 2; // max 2x
-
-  it('accepts rate within valid range', () => {
-    const result = validateDriverRate(150, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(150);
-    expect(result.error).toBeUndefined();
-  });
-
-  it('accepts rate equal to default', () => {
-    const result = validateDriverRate(100, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(100);
-  });
-
-  it('accepts rate equal to max', () => {
-    const result = validateDriverRate(200, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(200);
-  });
-
-  it('rejects and clamps rate below minimum', () => {
-    const result = validateDriverRate(50, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(false);
-    expect(result.clampedRate).toBe(100);
-    expect(result.error).toBe('below_minimum');
-  });
-
-  it('rejects and clamps rate above maximum', () => {
-    const result = validateDriverRate(300, defaultRate, maxMultiplier);
-    expect(result.valid).toBe(false);
-    expect(result.clampedRate).toBe(200);
-    expect(result.error).toBe('above_maximum');
-  });
-
-  it('works with different multipliers', () => {
-    const result = validateDriverRate(250, 100, 3);
-    expect(result.valid).toBe(true);
-    expect(result.clampedRate).toBe(250);
-  });
-
-  it('rejects rate above max with 3x multiplier', () => {
-    const result = validateDriverRate(350, 100, 3);
-    expect(result.valid).toBe(false);
-    expect(result.clampedRate).toBe(300);
-    expect(result.error).toBe('above_maximum');
-  });
-});
-
-// ============================================================
 // serviceTypeToVehicleType
 // ============================================================
 describe('serviceTypeToVehicleType', () => {
@@ -446,6 +410,23 @@ describe('computeRechargeFeeUsd (additive)', () => {
     expect(computeRechargeFeeUsd(-5)).toBe(0);
     expect(computeRechargeFeeUsd(Number.NaN)).toBe(0);
     expect(computeRechargeFeeUsd(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+describe('checkRechargeAmount (TG-133)', () => {
+  it.each([
+    ['20', 20], ['500', 500], ['25.5', 25.5], ['25,50', 25.5], [' 100 ', 100], ['30.', 30],
+  ])('takes %j', (raw, amountUsd) => {
+    expect(checkRechargeAmount(raw)).toEqual({ amountUsd, problem: null });
+  });
+
+  it.each([
+    ['', 'empty'], ['   ', 'empty'],
+    ['25.5.5', 'invalid'], ['1,000', 'invalid'], ['1.000', 'invalid'], ['1e2', 'invalid'], ['-50', 'invalid'], ['.', 'invalid'],
+    ['0', 'too_low'], ['19.99', 'too_low'],
+    ['500.01', 'too_high'], ['1000000', 'too_high'],
+  ])('refuses %j as %s, with no amount', (raw, problem) => {
+    expect(checkRechargeAmount(raw)).toEqual({ amountUsd: null, problem });
   });
 });
 

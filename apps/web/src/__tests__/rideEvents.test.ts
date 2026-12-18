@@ -94,8 +94,8 @@ describe('the pages send them where the app does', () => {
   // The rider's own cancel and the rating are covered by driving the pages:
   // screens/__tests__/trackRide.screen.test.tsx.
   it('/track: ride_canceled when a Moto Deportiva search becomes a normal one', () => {
-    const at = track.indexOf("await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback')");
+    const at = track.indexOf("await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback', {");
     expect(at).toBeGreaterThan(-1);
-    expect(track.slice(at, at + 300)).toContain("trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);");
+    expect(track.slice(at, at + 500)).toContain("trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);");
   });
 });

@@ -4,19 +4,31 @@
 // ride request on the native Mapbox map.
 // ============================================================
 
-import React, { useEffect, useRef } from 'react';
-import { View, Image, Animated, StyleSheet } from 'react-native';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { View, Animated, StyleSheet } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
-import { getInitials, formatRating } from '@tricigo/utils';
+import { Avatar } from '@tricigo/ui/Avatar';
+import { formatRating, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import type { SearchingDriverPresence } from '@tricigo/types';
 import { getMapboxGL, toLngLat as toCoord } from '@/lib/mapbox';
+import { MOTO_DEPORTIVA_GLOW_IMAGE, markerVehicleImage } from './mapMarkerImages';
 
 interface SearchingDriverMarkersProps {
   drivers: SearchingDriverPresence[];
   acceptedDriverId: string | null;
+  /** The ride's driver marker type. A Moto Deportiva ride shows its pilots
+   *  as the moto over the orange glow instead of avatars (TG-66). */
+  markerType?: string;
+  /** The map style finished loading; layers mounted earlier lose their
+   *  paint (see RideMapView). Only the Moto Deportiva markers need it. */
+  styleReady?: boolean;
 }
+
+/** Same size as RideMapView's driver marker, so the pilot does not change
+ *  size when the ride is accepted. */
+const DRIVER_ICON_SIZE = 0.85;
 
 /** Individual driver marker with entry/exit animations */
 function DriverMarker({
@@ -138,16 +150,7 @@ function DriverMarker({
         }}
       >
         <View style={[styles.markerContainer, { borderColor }]}>
-          {driver.avatarUrl ? (
-            <Image
-              source={{ uri: driver.avatarUrl }}
-              style={styles.avatar}
-            />
-          ) : (
-            <View style={styles.initialsContainer}>
-              <Text style={styles.initials}>{getInitials(driver.name)}</Text>
-            </View>
-          )}
+          <Avatar uri={driver.avatarUrl} name={driver.name} size={31} decorative />
         </View>
         {/* Small rating badge below */}
         <View style={styles.ratingBadge}>
@@ -160,12 +163,88 @@ function DriverMarker({
   );
 }
 
+/**
+ * Moto Deportiva pilots reviewing the ride: the moto over the soft orange
+ * glow, the marker the rider then follows (TG-66). Drawn with layers, not
+ * PointAnnotation views: a view sits above the whole map, and the glow has
+ * to sit under the street labels and the route. Once a pilot accepts, only
+ * that one stays. Presence carries no heading, so the moto points north.
+ */
+function MotoDeportivaSearchMarkers({
+  drivers,
+  acceptedDriverId,
+  styleReady,
+}: {
+  drivers: SearchingDriverPresence[];
+  acceptedDriverId: string | null;
+  styleReady: boolean;
+}) {
+  const MapboxGL = getMapboxGL();
+  const look = driverMarkerLook('moto_deportiva');
+  const shape = useMemo(() => ({
+    type: 'FeatureCollection' as const,
+    features: drivers
+      .filter((d) => acceptedDriverId === null || d.driverId === acceptedDriverId)
+      .map((d) => toCoord(d.location))
+      .filter((coordinate) => Number.isFinite(coordinate[0]) && Number.isFinite(coordinate[1]))
+      .map((coordinate) => ({
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: coordinate },
+        properties: {},
+      })),
+  }), [drivers, acceptedDriverId]);
+
+  if (!MapboxGL || !styleReady || shape.features.length === 0) return null;
+  const iconSize = DRIVER_ICON_SIZE * look.scale;
+
+  return (
+    <MapboxGL.ShapeSource id="searching-moto-deportiva" shape={shape}>
+      <MapboxGL.SymbolLayer
+        id="searching-moto-deportiva-glow"
+        belowLayerID={MAP_STYLE_FIRST_LABEL_LAYER_ID}
+        style={{
+          iconImage: MOTO_DEPORTIVA_GLOW_IMAGE,
+          iconSize,
+          iconAllowOverlap: true,
+          iconIgnorePlacement: true,
+          iconAnchor: 'center',
+          iconRotationAlignment: 'map',
+          iconPitchAlignment: 'map',
+        }}
+      />
+      <MapboxGL.SymbolLayer
+        id="searching-moto-deportiva-icon"
+        style={{
+          iconImage: markerVehicleImage('moto_deportiva'),
+          iconSize,
+          iconAllowOverlap: true,
+          iconAnchor: 'center',
+          iconRotationAlignment: 'map',
+          iconPitchAlignment: 'map',
+        }}
+      />
+    </MapboxGL.ShapeSource>
+  );
+}
+
 export function SearchingDriverMarkers({
   drivers,
   acceptedDriverId,
+  markerType,
+  styleReady = false,
 }: SearchingDriverMarkersProps) {
   const MapboxGL = getMapboxGL();
   if (!MapboxGL || drivers.length === 0) return null;
+
+  if (driverMarkerLook(markerType).glow) {
+    return (
+      <MotoDeportivaSearchMarkers
+        drivers={drivers}
+        acceptedDriverId={acceptedDriverId}
+        styleReady={styleReady}
+      />
+    );
+  }
 
   return (
     <>
@@ -196,24 +275,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 4,
     elevation: 4,
-  },
-  avatar: {
-    width: 31,
-    height: 31,
-    borderRadius: 16,
-  },
-  initialsContainer: {
-    width: 31,
-    height: 31,
-    borderRadius: 16,
-    backgroundColor: colors.brand.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initials: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '700',
   },
   ratingBadge: {
     position: 'absolute',

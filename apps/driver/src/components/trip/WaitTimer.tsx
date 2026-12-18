@@ -1,74 +1,84 @@
 /**
  * WaitTimer — Midnight Ember edition (PR-B).
  *
- * Renders the elapsed wait time once the driver has marked "arrived at
- * pickup". The first `freeMinutes` are shown as gratis; after that the
- * driver is "cobrando espera". 1-second tick on the server's clock, guard
- * against an invalid `startsAt`.
+ * The wait at the pickup: the first `freeMinutes` are free, then each minute is charged.
  *
- * `startsAt` is when the wait starts as the server charges it (waitStartsAt,
- * 00740): the arrival, or the agreed hour of a scheduled ride the driver
- * reached early. Until then the timer stays at 00:00 and says from when it
- * counts.
+ * TG-96 point 13 (from Lucía's TG-108 branch):
+ *   - The box shows as soon as the step is arrived_at_pickup. The answer to «Llegué» carries the
+ *     status but not driver_arrived_at, which comes with the next read of the trip: the box used to
+ *     appear seconds later and push the sheet down under the driver's finger (on 6/12 a tap meant
+ *     for another button opened the chat). It now says the arrival time is on its way.
+ *   - It keeps the same three rows (counter, status, rule) in every state, so the count starting,
+ *     or the free time running out, moves nothing below it.
+ *   - The count runs on the server's clock (serverNowMs): driver_arrived_at is a server time and the
+ *     server charges the wait with its own clock. A phone running ahead showed minutes that the
+ *     server does not count.
+ *   - «Gratis (3 min)» said neither that 3 minutes were left nor what came after: it says the free
+ *     time left (m:ss) and the server's rule after it: each minute charged, up to the most the
+ *     server charges (max_billable_wait_minutes), and when that is reached; or that the wait is not
+ *     charged when the rate of the band it started in is 0 (a 0 rate charges 0). While the rate is
+ *     not known, it only says the wait may be charged. The free minutes, the cap and the rate are
+ *     the ones the server uses (useWaitRules, waitRateAt), formatted in CUP per minute.
  *
- * v2 tokenization:
- *   - Container bg follows `state.success` / `state.danger` family
- *     instead of raw `bg-green-900/30` / `bg-red-900/30` Tailwind
- *     literals.
- *   - Border consumes `midnightEmber.map.line.hairline`.
- *   - Free / charging text colors use `state.success` / `state.danger`
- *     directly so the semantic intent is explicit.
- *   - Numeric counter font uses `midnightEmber.text.dataLg` for the
- *     tabular monospace style consistent with the IncomingRideCard.
+ * TG-90 (00740): a scheduled ride opens its search 20 minutes early, so a driver can reach it before
+ * the agreed hour. The server counts the wait (charge, rate band and verified no-show) from the later
+ * of the arrival and the hour (_ride_wait_starts_at). Until the hour the box shows 00:00 and says
+ * from when the wait counts; from then on it counts from the hour.
+ *
+ * v2 tokenization: container bg follows the `state.success` / `state.danger` family, the border
+ * `midnightEmber.map.line.hairline`, the counter `midnightEmber.text.dataLg`.
  */
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { serverNowMs } from '@tricigo/api';
-import { formatTime } from '@tricigo/utils';
+import { serverNowMs } from '@tricigo/api/serverClock';
+import { waitStartsAt } from '@tricigo/utils';
+import { waitBoxText, waitRateAt, waitReadingFrom, type WaitRules } from '@/utils/waitReading';
 
 interface WaitTimerProps {
-  startsAt: string;
-  freeMinutes: number;
+  /** rides.driver_arrived_at, or null until the trip row that carries it arrives. */
+  arrivedAt: string | null | undefined;
+  /** rides.scheduled_at of a scheduled ride; null or absent for a ride asked for now. */
+  scheduledAt?: string | null;
+  /** The server's wait rules for the ride's service (useWaitRules). */
+  rules: WaitRules;
 }
 
-export function WaitTimer({ startsAt, freeMinutes }: WaitTimerProps) {
+export function WaitTimer({ arrivedAt, scheduledAt, rules }: WaitTimerProps) {
   const { t } = useTranslation('driver');
-  const [elapsed, setElapsed] = useState(0);
-  const [started, setStarted] = useState(true);
+  const [now, setNow] = useState(() => serverNowMs());
 
   useEffect(() => {
-    const start = new Date(startsAt).getTime();
-    if (isNaN(start)) return;
-    const update = () => {
-      const seconds = Math.floor((serverNowMs() - start) / 1000);
-      setStarted(seconds >= 0);
-      setElapsed(Math.max(0, seconds));
-    };
-    update();
-    const interval = setInterval(update, 1000);
+    setNow(serverNowMs());
+    const interval = setInterval(() => setNow(serverNowMs()), 1000);
     return () => clearInterval(interval);
-  }, [startsAt]);
+  }, [arrivedAt, scheduledAt]);
 
-  // HF-3: Guard against an invalid date
-  const startTime = new Date(startsAt).getTime();
-  if (isNaN(startTime)) return null;
-
-  const elapsedMin = Math.floor(elapsed / 60);
-  const elapsedSec = elapsed % 60;
-  const isFree = elapsedMin < freeMinutes;
-  const billableMin = Math.max(0, elapsedMin - freeMinutes);
+  // When the server starts the wait: the arrival, or the agreed hour of a scheduled ride reached early.
+  const startsAt = waitStartsAt({ driver_arrived_at: arrivedAt, is_scheduled: !!scheduledAt, scheduled_at: scheduledAt });
+  const reading = waitReadingFrom(arrivedAt, startsAt, rules.freeMinutes, now, rules.maxBillableMinutes);
+  // The rate of the band the wait started in, as the server picks it: 0 charges nothing; null is not known yet.
+  const box = waitBoxText(reading, rules, waitRateAt(rules, startsAt));
+  const charging = box.tone === 'charging';
 
   // 12% alpha on the family color is enough to read as a tinted card on
   // the dark map surface without competing with the timer numbers.
-  const containerBg = isFree
-    ? `${midnightEmber.state.success}1F` // ~12%
-    : `${midnightEmber.state.danger}1F`;
+  const containerBg = charging
+    ? `${midnightEmber.state.danger}1F`
+    : `${midnightEmber.state.success}1F`; // ~12%
+  const statusColor = box.tone === 'neutral'
+    ? midnightEmber.map.text.secondary
+    : charging ? midnightEmber.state.danger : midnightEmber.state.success;
+
+  const time = box.time;
+  const status = t(box.status.key, box.status.params);
+  const rule = t(box.rule.key, box.rule.params);
 
   return (
     <View
+      testID="trip-wait-timer"
       style={{
         backgroundColor: containerBg,
         borderColor: midnightEmber.map.line.hairline,
@@ -83,33 +93,30 @@ export function WaitTimer({ startsAt, freeMinutes }: WaitTimerProps) {
         {t('trip.waiting_passenger', { defaultValue: 'Esperando' })}
       </Text>
       <Text
+        testID="wait-row-time"
         style={{
           ...midnightEmber.text.dataLg,
           color: midnightEmber.map.text.primary,
         }}
       >
-        {String(elapsedMin).padStart(2, '0')}:{String(elapsedSec).padStart(2, '0')}
+        {time}
       </Text>
-      {!started ? (
-        <Text variant="caption" style={{ color: midnightEmber.state.success, marginTop: 4 }}>
-          {t('trip.wait_starts_at', { time: formatTime(startsAt), defaultValue: 'La espera cuenta desde las {{time}}' })}
-        </Text>
-      ) : isFree ? (
-        <Text variant="caption" style={{ color: midnightEmber.state.success, marginTop: 4 }}>
-          {t('trip.wait_free', { defaultValue: 'Gratis' })} ({freeMinutes - elapsedMin} min)
-        </Text>
-      ) : (
-        <Text
-          variant="caption"
-          style={{
-            color: midnightEmber.state.danger,
-            marginTop: 4,
-            fontWeight: '600',
-          }}
-        >
-          {t('trip.wait_charging', { defaultValue: 'Cobrando' })} +{billableMin} min
-        </Text>
-      )}
+      <Text
+        testID="wait-row-status"
+        variant="caption"
+        numberOfLines={1}
+        style={{ color: statusColor, marginTop: 4, fontWeight: '600' }}
+      >
+        {status}
+      </Text>
+      <Text
+        testID="wait-row-rule"
+        variant="caption"
+        numberOfLines={2}
+        style={{ color: midnightEmber.map.text.secondary, marginTop: 2, minHeight: 32, lineHeight: 16, textAlign: 'center' }}
+      >
+        {rule}
+      </Text>
     </View>
   );
 }

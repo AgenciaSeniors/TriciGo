@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, FlatList, Pressable, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
@@ -11,11 +12,13 @@ import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
-import { useNotificationStore } from '@/stores/notification.store';
+import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
+import { inboxRequestCurrent, startInboxRequest, startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
 
 // Keyed by the real notification categories send-push writes to
@@ -53,25 +56,11 @@ const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
   color: '#6b7280',
 };
 
-function timeAgo(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t('notifications.now', { defaultValue: 'Ahora' });
-  if (mins < 60) return `${mins}${t('notifications.minutes_short', { defaultValue: 'm' })}`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}${t('notifications.hours_short', { defaultValue: 'h' })}`;
-  const days = Math.floor(hours / 24);
-  return `${days}${t('notifications.days_short', { defaultValue: 'd' })}`;
-}
-
+// The day headers follow the calendar day in Cuba, not the phone's (TG-102).
 function getDateGroup(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today.getTime() - 86400000);
-
-  if (d >= today) return t('notifications.today', { defaultValue: 'Hoy' });
-  if (d >= yesterday) return t('notifications.yesterday', { defaultValue: 'Ayer' });
+  const group = notificationDayGroup(dateStr);
+  if (group === 'today') return t('notifications.today', { defaultValue: 'Hoy' });
+  if (group === 'yesterday') return t('notifications.yesterday', { defaultValue: 'Ayer' });
   return t('notifications.older', { defaultValue: 'Anteriores' });
 }
 
@@ -93,10 +82,14 @@ function SkeletonNotification() {
 }
 
 export default function NotificationsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
+  // A new session generation (another account, or the same one back: A → B pending → A) empties
+  // the inbox; it reloads without leaving the screen (TG-164, B2).
+  const sessionGeneration = useAuthStore((s) => s.sessionGeneration);
   const {
-    notifications, isLoading, setNotifications, appendNotifications,
+    notifications, unreadCount, isLoading, setNotifications, appendNotifications,
     markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
   } = useNotificationStore();
 
@@ -106,7 +99,17 @@ export default function NotificationsScreen() {
 
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
-    setLoading(true);
+    // The session is another account's whose row still loads: nothing of this user is asked.
+    const { sessionUserId } = useAuthStore.getState();
+    if (sessionUserId !== undefined && sessionUserId !== user.id) return;
+    // Every result below is tied to this account's session: the store drops it after a switch.
+    const inbox = startInboxRequest(user.id);
+    setLoading(true, inbox);
+    // The badge is optional: a failed or slow count must not hide a received page.
+    const request = startUnreadCountRequest(user.id);
+    void getDriverUnreadSnapshot(user.id)
+      .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
+      .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;
       const data = await notificationService.getInboxNotifications(user.id, {
@@ -114,22 +117,18 @@ export default function NotificationsScreen() {
         limit: 20,
         offset,
       });
-      if (reset) {
-        setNotifications(data);
-      } else {
-        appendNotifications(data);
-      }
-      setHasMore(data.length === 20);
+      const applied = reset ? setNotifications(data, inbox) : appendNotifications(data, inbox);
+      if (applied) setHasMore(data.length === 20);
     } catch (err) {
       console.error('Error fetching notifications:', err);
     } finally {
-      setLoading(false);
+      setLoading(false, inbox);
     }
   }, [user?.id, filter, notifications.length]);
 
   useEffect(() => {
     fetchNotifications(true);
-  }, [user?.id, filter]);
+  }, [user?.id, filter, sessionGeneration]);
 
   // Stale-on-mount: reload the inbox on focus / app foreground (loop-safe — the
   // hook holds the unstable fetchNotifications in a ref).
@@ -139,30 +138,31 @@ export default function NotificationsScreen() {
   const handleRefresh = async () => {
     setRefreshing(true);
     await fetchNotifications(true);
-    if (user?.id) {
-      const count = await notificationService.getUnreadCount(user.id);
-      setUnreadCount(count);
-    }
     setRefreshing(false);
   };
 
   const handleMarkAllRead = async () => {
     if (!user?.id) return;
+    const inbox = startInboxRequest(user.id);
     try {
       await notificationService.markAllAsRead(user.id);
-      markAllRead();
+      markAllRead(inbox);
     } catch (err) {
       console.error('Error marking all as read:', err);
     }
   };
 
   const handleTap = async (notif: AppNotification) => {
-    if (!notif.read) {
+    if (!notif.read && user?.id) {
+      const inbox = startInboxRequest(user.id);
       try {
         await notificationService.markAsRead(notif.id);
-        markRead(notif.id);
-        decrementUnread();
+        markRead(notif.id, inbox);
+        decrementUnread(1, inbox);
       } catch { /* best effort */ }
+      // Another account may have signed in while the confirmation was on its way: whatever it
+      // says, this notification no longer opens anything (review cycle 2, R1).
+      if (!inboxRequestCurrent(inbox)) return;
     }
 
     // Deep link based on notification data / category.
@@ -231,7 +231,11 @@ export default function NotificationsScreen() {
     return groups;
   }, [notifications, t]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  // The bell and this badge use the account total, not just the loaded page.
+  const remainingUnread = Math.max(0, unreadCount - notifications.filter((n) => !n.read).length);
+  // A failed count leaves the total at zero: an unread notification on the page still offers the
+  // action (review v5, R2).
+  const hasUnread = unreadCount > 0 || notifications.some((n) => !n.read);
 
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
@@ -283,7 +287,7 @@ export default function NotificationsScreen() {
         </View>
         <View className="items-end pt-0.5">
           <Text variant="caption" style={{ color: colors.neutral[600] }}>
-            {timeAgo(notif.created_at, t)}
+            {notificationTimeAgo(notif.created_at, t)}
           </Text>
           {!notif.read && (
             <View
@@ -314,12 +318,12 @@ export default function NotificationsScreen() {
   }
 
   return (
-    <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false}>
+    <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('notifications.title')}
         onBack={() => router.back()}
         rightAction={
-          unreadCount > 0 ? (
+          hasUnread ? (
             <Pressable onPress={handleMarkAllRead} className="px-2" hitSlop={8}>
               <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold">
                 {t('notifications.mark_all_read')}
@@ -365,27 +369,33 @@ export default function NotificationsScreen() {
         })}
       </View>
 
-      {notifications.length === 0 && !isLoading ? (
-        <EmptyState
-          icon="notifications-off-outline"
-          title={t('notifications.empty')}
-          description={t('notifications.empty_desc')}
-        />
-      ) : (
-        <FlatList
-          data={groupedData}
-          keyExtractor={(item, index) =>
-            item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
-          }
-          renderItem={renderItem}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
-          }
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.3}
-          contentContainerStyle={{ paddingBottom: 40 }}
-        />
+      {!isLoading && remainingUnread > 0 && (
+        <Text variant="caption" color="secondary" className="px-4 pb-3">
+          {t('notifications.more_unread', { count: remainingUnread })}
+        </Text>
       )}
+
+      <FlatList
+        data={groupedData}
+        keyExtractor={(item, index) =>
+          item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
+        }
+        renderItem={renderItem}
+        ListEmptyComponent={!isLoading ? (
+          <EmptyState
+            icon="notifications-off-outline"
+            title={t('notifications.empty')}
+            description={t('notifications.empty_desc')}
+          />
+        ) : null}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
+        }
+        alwaysBounceVertical
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.3}
+        contentContainerStyle={{ paddingBottom: 40 + insets.bottom, flexGrow: 1 }}
+      />
     </Screen>
   );
 }

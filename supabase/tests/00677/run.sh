@@ -17,16 +17,24 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-mkdb(){
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+mkdb(){ _mkdb "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_mkdb(){
   $BIN/psql $CONN -d postgres -q -c "DROP DATABASE IF EXISTS $1" >/dev/null 2>&1
-  $BIN/psql $CONN -d postgres -q -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "cannot create $1"; exit 1; }
+  $BIN/psql $CONN -d postgres -q -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "cannot create $1" >&2; exit 2; }
   if ! cat "$DIR/scaffold.sql" "$DIR/live-bodies.sql" "$DIR/live-ops.sql" | $BIN/psql $CONN -d "$1" -q -v ON_ERROR_STOP=1 -1 -f - >/dev/null 2>&1; then
-    echo "scaffold failed for $1"; exit 1
+    echo "scaffold failed for $1" >&2; exit 2
   fi
 }
-apply(){ local out; if out=$({ echo "$AS_OWNER;"; cat "$2"; } | $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -f - 2>&1); then echo applied;
+apply(){ local out; if out=$({ echo "$AS_OWNER;"; cat "$2"; } | $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -f - 2>&1); check_rc "$?" apply_err; then echo applied;
          else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 ADM=a6770000-0000-4000-8000-000000000001   # admin
@@ -72,8 +80,8 @@ run $DB "$SEED" >/dev/null
 val "F0 the scaffold has prod's bodies" "$BODIES" "$OLD_BODIES"
 
 if [ "$MIG" != none ]; then
-  r=$(apply $DB "$ROOT/$MIG"); [ "$r" = applied ] && ok "M1 00677 applies (1st)" || ko "M1 00677 applies (1st)" "$r"
-  r=$(apply $DB "$ROOT/$MIG"); [ "$r" = applied ] && ok "M2 00677 applies again" || ko "M2 00677 applies again" "$r"
+  r=$(apply $DB "$ROOT/$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M1 00677 applies (1st)" || ko "M1 00677 applies (1st)" "$r"
+  r=$(apply $DB "$ROOT/$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M2 00677 applies again" || ko "M2 00677 applies again" "$r"
   val "M3 the patched bodies are 00677's" "$BODIES" "$NEW_BODIES"
 fi
 
@@ -103,7 +111,7 @@ val "K4 company payment without account: cannot afford" "$(tx "$(cand $RN $DP)")
 if [ "$MIG" != none ]; then
   CRLF=$(mktemp); sed 's/$/\r/' "$ROOT/$MIG" > "$CRLF"
   mkdb ${DB}crlf
-  r=$(apply ${DB}crlf "$CRLF"); [ "$r" = applied ] && ok "R1 a CRLF copy applies" || ko "R1 a CRLF copy applies" "$r"
+  r=$(apply ${DB}crlf "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "R1 a CRLF copy applies" || ko "R1 a CRLF copy applies" "$r"
   val "R2 the CRLF copy leaves the same bodies, without carriage returns" \
       "$BODIES; SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0" \
       "$NEW_BODIES;0" ${DB}crlf
@@ -112,7 +120,7 @@ if [ "$MIG" != none ]; then
   neg(){ # neg NAME SETUP_SQL EXPECTED_ERROR [FILE]
     mkdb ${DB}neg
     run ${DB}neg "SET ROLE postgres; $2" >/dev/null
-    local r; r=$(apply ${DB}neg "${4:-$ROOT/$MIG}")
+    local r; r=$(apply ${DB}neg "${4:-$ROOT/$MIG}"); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi
   }
   neg "N1 an unknown accept_ride_v2 body stops it" \

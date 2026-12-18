@@ -18,9 +18,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001     # customer of ACTIVE, DONE and NODRIVER
 RIDER2=a0000000-0000-4000-8000-000000000002    # customer of FOREIGN
@@ -42,7 +49,8 @@ asanon(){ printf "BEGIN; SET LOCAL request.jwt.claims = '{\"role\":\"anon\"}'; S
 asservice(){ printf "BEGIN; SET LOCAL request.jwt.claims = '{\"role\":\"service_role\"}'; SET LOCAL ROLE service_role; %s ROLLBACK;" "$1"; }
 CHAT(){ echo "INSERT INTO public.ride_messages (ride_id, sender_id, body) VALUES ('$1', '$2', '${3:-hola}');"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name) VALUES
@@ -60,7 +68,7 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
     ('$LIF', '$DONE', '$RIDER', '$DIEGO', 'llaves', 'found');" >/dev/null 2>&1; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 
 if [ "$MIG" != "none" ]; then
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="
@@ -228,12 +236,12 @@ assert s.count(block) == 1
 open(sys.argv[2], 'w').write(s.replace(block, ''))
 PY
   fresh pr653n >/dev/null
-  r=$($BIN/psql $CONN -d pr653n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n3.sql" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr653n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n3.sql" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "triggers missing or disabled: trg_ticket_messages_client_guard"; then ok "N3 the verification block refuses a missing trigger"; else ko "N3" "got [$r]"; fi
   # N4: a CRLF copy (SQL Editor pasted from Windows) applies and behaves.
   sed 's/$/\r/' "$MIG" > "$TMP/n4.sql"
   fresh pr653n >/dev/null
-  if $BIN/psql $CONN -d pr653n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n4.sql" >/dev/null 2>&1; then
+  if $BIN/psql $CONN -d pr653n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n4.sql" >/dev/null 2>&1; check_rc "$?" CRLF; then
     err "N4 a CRLF copy applies and still closes the chat" "$(as $RIDER "$(CHAT $DONE $RIDER)")" "chat_closed" pr653n
   else ko "N4" "CRLF copy did not apply"; fi
   rm -rf "$TMP"

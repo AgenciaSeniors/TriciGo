@@ -44,10 +44,15 @@ export default function LostItemReportScreen() {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4">
-          <ScreenHeader title="" onBack={() => router.back()} />
+          <ScreenHeader title={t('ride.lost_item')} onBack={() => router.back()} />
           <Text variant="body" color="tertiary">
             {t('common:errors.feature_unavailable', { defaultValue: 'Esta función todavía no está disponible.' })}
           </Text>
+          <Button
+            title={t('ride.after_ride_support')}
+            onPress={() => router.push({ pathname: '/profile/help', params: { newTicket: 'lost_item', rideId } })}
+            className="mt-4"
+          />
         </View>
       </Screen>
     );
@@ -70,7 +75,7 @@ export default function LostItemReportScreen() {
     } catch (err: unknown) {
       const errObj = err as Record<string, unknown> | null;
       if (typeof errObj?.message === 'string' && (errObj.message.includes('duplicate') || errObj?.code === '23505')) {
-        Alert.alert(t('common.error'), t('lost_found.already_reported', { defaultValue: 'Ya reportaste un objeto perdido para este viaje.' }));
+        Alert.alert(t('common.error'), t('lost_found.already_reported', { defaultValue: 'Ya existe un reporte activo para este viaje' }));
       } else {
         Alert.alert(t('common.error'), getErrorMessage(err));
       }
@@ -101,6 +106,18 @@ export default function LostItemReportScreen() {
       </Screen>
     );
   }
+
+  // What the person still has to fill in, shown under the disabled button.
+  const missingCategory = !category;
+  const missingDescription = !description.trim();
+  const missingReason =
+    missingCategory && missingDescription
+      ? t('lost_found.missing_category_and_description')
+      : missingCategory
+        ? t('lost_found.missing_category')
+        : missingDescription
+          ? t('lost_found.missing_description')
+          : '';
 
   return (
     <Screen scroll bg="cuban" padded>
@@ -159,7 +176,8 @@ export default function LostItemReportScreen() {
           size="lg"
           fullWidth
           onPress={handleSubmit}
-          disabled={!category || !description.trim() || submitting}
+          disabled={missingCategory || missingDescription || submitting}
+          disabledReason={missingReason}
         />
       </View>
     </Screen>

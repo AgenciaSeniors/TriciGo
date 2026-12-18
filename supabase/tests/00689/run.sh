@@ -19,11 +19,15 @@ export PGCLIENTENCODING=UTF8
 DB=pr689
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local out rc=0; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # a customer: no driver profile
 DANI=d0000000-0000-4000-8000-000000000004   # a driver (has a driver_profiles row in the scaffold)
@@ -42,7 +46,8 @@ ROW="SELECT overlay_granted || ':' || xiaomi_ok || ':' || launches_foreground ||
   WHERE user_id = '$DANI' AND device_id = '$DEV'"
 
 # fresh DBNAME MODE -> the 00612 scaffold + a driver profile for Eva; MODE 'prod' adds prod's default privileges
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00612/scaffold.sql" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "INSERT INTO public.driver_profiles (id, user_id)
            VALUES ('e1000000-0000-4000-8000-000000000005', '$EVA')" >/dev/null 2>&1 || return 1
@@ -51,7 +56,7 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
              GRANT ALL ON TABLES TO anon, authenticated, service_role;" >/dev/null 2>&1 || return 1
          fi; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
 
 R4_SQL="$(as $ANA "$(report $DEV true false NULL)") SELECT count(*) FROM public.driver_overlay_status"
 R5_SQL="$(as $DANI "$(report $DEV true false "'weird'") $(report '' true false NULL) $(report "$(printf 'x%.0s' $(seq 129))" true false NULL)") SELECT count(*) FROM public.driver_overlay_status"
@@ -65,7 +70,7 @@ R9_SQL="BEGIN; $(sub $EVA) SET LOCAL ROLE authenticated;
   SELECT launches_foreground FROM public.driver_overlay_status WHERE user_id = '$EVA' AND device_id = 'eva-1'; ROLLBACK;"
 
 echo "== reset database (prod privileges) =="
-fresh $DB prod || { echo "scaffold failed"; exit 1; }
+fresh $DB prod || { echo "scaffold failed" >&2; exit 2; }
 val "S0 no driver_overlay_status table and no report_driver_overlay yet" \
   "SELECT to_regclass('public.driver_overlay_status') IS NULL; SELECT to_regprocedure('$SIG') IS NULL" "t;t"
 
@@ -83,7 +88,7 @@ if [ "$MIG" != "none" ]; then
   val "M2 with prod's default privileges, the API roles end with nothing and service_role can write" \
     "$GRANTS" "service_role:DELETE/INSERT/REFERENCES/SELECT/TRIGGER/TRUNCATE/UPDATE"
   fresh ${DB}s strict
-  r=$(apply_err ${DB}s "$MIG")
+  r=$(apply_err ${DB}s "$MIG") || exit 2
   [ "$r" = applied ] && val "M3 without default privileges (after 2026-10-30), service_role still can write" \
     "$GRANTS" "service_role:DELETE/INSERT/SELECT/UPDATE" ${DB}s || ko "M3 strict mode apply" "$r"
   val "M4 RLS on, no policies; the function is SECURITY DEFINER and only signed-in users can call it" \
@@ -94,12 +99,12 @@ if [ "$MIG" != "none" ]; then
             has_function_privilege('authenticated', '$SIG', 'EXECUTE')" \
     "t;0;t;false/true"
   fresh ${DB}m prod
-  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   [ "$r" = '0;""' ] && ok "M5 lock_timeout and search_path do not outlive the file" \
     || ko "M5 lock_timeout and search_path do not outlive the file" "got [$r]"
   fresh ${DB}c prod
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err ${DB}c "$CRLF")
+  r=$(apply_err ${DB}c "$CRLF") || exit 2
   [ "$r" = applied ] && val "M6 a copy with Windows line endings applies and installs the same body" \
     "SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc WHERE oid = '$SIG'::regprocedure" "$OWN" ${DB}c \
     || ko "M6 a copy with Windows line endings applies" "$r"
@@ -177,10 +182,10 @@ variant('no_revoke', ("REVOKE ALL ON public.driver_overlay_status FROM anon, aut
 variant('no_service_grant', ("GRANT SELECT, INSERT, UPDATE, DELETE ON public.driver_overlay_status TO service_role;\n", ""))
 variant('no_fn_revoke', ("REVOKE ALL ON FUNCTION public.report_driver_overlay(text, text, text, text, text, boolean, boolean, boolean, text) FROM PUBLIC, anon;\n", ""))
 PYEOF
-  proof(){ local r; fresh ${DB}g "${5:-prod}"; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g "${5:-prod}"; r=$(apply_err ${DB}g "$2") || exit 2
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3") || exit 2; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
-  refuses(){ local r; fresh ${DB}g "$4"; r=$(apply_err ${DB}g "$2")
+  refuses(){ local r; fresh ${DB}g "$4"; r=$(apply_err ${DB}g "$2") || exit 2
     echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
   proof "N1 without the cap, a 21st install is recorded (so R9 tests it)" \
     "$T/no_cap.sql" "$R9_SQL" "20;recorded;updated;21;1"
@@ -200,7 +205,7 @@ PYEOF
   fresh ${DB}g prod
   run ${DB}g "$AS_OWNER; CREATE FUNCTION $SIG
     RETURNS text LANGUAGE plpgsql AS \$f\$ BEGIN RETURN 'other'; END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG") || exit 2
   echo "$r" | grep -q "00689: unexpected body of report_driver_overlay" \
     && ok "N8 a function body it does not know is not replaced" || ko "N8 a function body it does not know is not replaced" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1

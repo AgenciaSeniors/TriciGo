@@ -21,6 +21,8 @@ interface VehicleDraft {
   year: string;
   color: string;
   plate_number: string;
+  /** 00745: false for a moto or triciclo without a plate (plate_number is then "Sin chapa"). */
+  has_plate: boolean;
   capacity: string;
   accepts_cargo: boolean;
   max_cargo_weight_kg: string;
@@ -120,7 +122,7 @@ const INITIAL_STATE = {
   vehicle: {
     type: null as VehicleType | null,
     service_type_slug: undefined as ServiceTypeSlug | undefined,
-    make: '', model: '', year: '', color: '', plate_number: '', capacity: '',
+    make: '', model: '', year: '', color: '', plate_number: '', has_plate: true, capacity: '',
     accepts_cargo: false, max_cargo_weight_kg: '',
     max_cargo_length_cm: '', max_cargo_width_cm: '', max_cargo_height_cm: '',
     accepted_cargo_categories: [] as PackageCategory[],
@@ -223,7 +225,7 @@ export const useOnboardingStore = create<OnboardingState>((set) => ({
         criminal_record_details: '',
       },
       vehicle: {
-        type: null, make: '', model: '', year: '', color: '', plate_number: '', capacity: '',
+        type: null, make: '', model: '', year: '', color: '', plate_number: '', has_plate: true, capacity: '',
         accepts_cargo: false, max_cargo_weight_kg: '',
         max_cargo_length_cm: '', max_cargo_width_cm: '', max_cargo_height_cm: '',
         accepted_cargo_categories: [],

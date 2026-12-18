@@ -3,11 +3,14 @@
 // Authenticated edge function que dispara una alerta SOS:
 //   1. Verifica que el caller está autenticado (Supabase JWT en
 //      Authorization: Bearer).
-//   2. Lee `trusted_contacts` con `auto_share=true` del usuario.
+//   2. Lee los `trusted_contacts` del usuario con `auto_share` o `is_emergency`:
+//      la misma regla que el trigger del SOS en la base (TG-93).
 //   3. Por cada contacto, llama internamente a `send-sms` (que es
 //      service-role only) con un mensaje preformateado que incluye:
 //        · Nombre e inicial del que pidió ayuda (de users, no del request)
-//        · Maps URL con la ubicación reportada
+//        · Maps URL con la ubicación reportada, o «Ubicación: no disponible»
+//          si la app no tenía posición (o mandó 0,0, donde cae una posición
+//          que falta)
 //        · Conductor y placa, solo si el que pide ayuda es el pasajero del
 //          viaje (de la base, no del request)
 //        · Ride ID para referencia, solo si el que pide ayuda es parte del viaje
@@ -44,9 +47,11 @@ function getCorsHeaders(req: Request) {
 
 interface BroadcastBody {
   ride_id?: string;
-  /** Reported location (rider's GPS). Both lat AND lng required. */
-  latitude: number;
-  longitude: number;
+  /** Reported location (the caller's GPS). Optional since 2026-12-09: an SOS is not
+   *  refused for lack of a position; without a usable one (none, out of range, or 0,0)
+   *  the SMS says it is not known. */
+  latitude?: number | null;
+  longitude?: number | null;
   /** IGNORED since 2026-10-06: the SMS takes names and plate from the database.
    *  Still accepted so installed apps that send them keep working. */
   driver_name?: string | null;
@@ -55,6 +60,15 @@ interface BroadcastBody {
   /** UI locale for the SMS body. Defaults to 'es' (Cuba). */
   locale?: 'es' | 'en' | 'pt';
 }
+
+interface RideContext {
+  id: string;
+  customer_id: string;
+  driver_id: string | null;
+  requester_rides_along?: boolean;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -89,21 +103,40 @@ Deno.serve(async (req) => {
     const rl = await rateLimit(`broadcast-emergency:${user.id}`, 1, 60 * 1000);
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
 
-    // ─── Validate body ───
+    // ─── Body ───
+    // A missing position used to refuse the SOS (400), and installed apps that fell back
+    // to `?? 0` got a map link to 0,0 instead. Neither: the SOS goes out, and without a
+    // usable position the SMS says it is not known.
     const body = (await req.json()) as BroadcastBody;
-    if (!validCoordinates(body.latitude, body.longitude)) {
-      return new Response(JSON.stringify({ error: 'latitude and longitude are required' }),
-        { status: 400, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
-    }
+    const hasPosition = validCoordinates(body.latitude, body.longitude);
     const locale = (body.locale === 'en' || body.locale === 'pt') ? body.locale : 'es';
 
-    // ─── Get trusted contacts (auto_share = true) ───
+    // ─── Get trusted contacts (auto_share or is_emergency) ───
     const admin = createClient(supabaseUrl, serviceRoleKey);
+    let ride: RideContext | null = null;
+    if (typeof body.ride_id === 'string' && UUID_RE.test(body.ride_id)) {
+      let lookup = await admin.from('rides').select('id, customer_id, driver_id, requester_rides_along')
+        .eq('id', body.ride_id).maybeSingle<RideContext>();
+      if (lookup.error?.code === '42703') {
+        // Deploying the Edge Function first still supports the older ride schema.
+        lookup = await admin.from('rides').select('id, customer_id, driver_id')
+          .eq('id', body.ride_id).maybeSingle<RideContext>();
+      }
+      if (lookup.error) {
+        return new Response(JSON.stringify({ error: 'Ride lookup failed' }),
+          { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+      }
+      ride = lookup.data;
+      if (ride?.customer_id === user.id && ride.requester_rides_along === false) {
+        return new Response(JSON.stringify({ success: true, contacts_notified: 0 }),
+          { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+      }
+    }
     const { data: contacts, error: contactsErr } = await admin
       .from('trusted_contacts')
-      .select('id, name, phone, auto_share')
+      .select('id, name, phone')
       .eq('user_id', user.id)
-      .eq('auto_share', true);
+      .or('auto_share.eq.true,is_emergency.eq.true');
     if (contactsErr) {
       return new Response(JSON.stringify({ error: contactsErr.message }),
         { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
@@ -112,7 +145,7 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({
         success: true,
         contacts_notified: 0,
-        message: 'No trusted contacts configured for auto-share',
+        message: 'No trusted contacts to alert',
       }), { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
     }
 
@@ -129,19 +162,16 @@ Deno.serve(async (req) => {
     let vehiclePlate: string | null = null;
     let rideRef: string | null = null;
     let rideId: string | undefined;
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (typeof body.ride_id === 'string' && UUID_RE.test(body.ride_id)) {
-      const { data: ride } = await admin
-        .from('rides').select('id, customer_id, driver_id').eq('id', body.ride_id).maybeSingle();
+    if (ride) {
       let driverUserId: string | null = null;
-      if (ride?.driver_id) {
+      if (ride.driver_id) {
         const { data: dp } = await admin
           .from('driver_profiles').select('user_id').eq('id', ride.driver_id).maybeSingle();
         driverUserId = dp?.user_id ?? null;
       }
-      const isPassenger = !!ride && ride.customer_id === user.id;
+      const isPassenger = ride.customer_id === user.id;
       const isDriver = !!driverUserId && driverUserId === user.id;
-      if (ride && (isPassenger || isDriver)) {
+      if (isPassenger || isDriver) {
         rideId = ride.id;
         rideRef = ride.id.slice(0, 8);
         // The passenger's contacts need to know who is driving. The driver's
@@ -162,8 +192,8 @@ Deno.serve(async (req) => {
 
     // ─── Build SMS body once and broadcast in parallel ───
     const smsBody = buildSosSmsBody({
-      latitude: body.latitude,
-      longitude: body.longitude,
+      latitude: hasPosition ? (body.latitude as number) : null,
+      longitude: hasPosition ? (body.longitude as number) : null,
       riderName: smsPersonName(caller?.full_name),
       driverName,
       vehiclePlate,

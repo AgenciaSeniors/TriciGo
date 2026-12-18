@@ -133,7 +133,7 @@ export default function ConductoresPage() {
           rel="noopener noreferrer"
           style={{
             display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
-            background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: '0.95rem',
+            background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.95rem',
             textDecoration: 'none',
           }}
         >
@@ -169,7 +169,7 @@ export default function ConductoresPage() {
             <span
               style={{
                 width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
-                background: 'var(--primary)', color: '#fff', fontWeight: 800, fontSize: '0.95rem',
+                background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 800, fontSize: '0.95rem',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}
             >
@@ -239,7 +239,7 @@ export default function ConductoresPage() {
       <div
         style={{
           background: 'linear-gradient(135deg, var(--primary), #FB923C)',
-          borderRadius: '1rem', padding: '2rem 1.5rem', textAlign: 'center', color: '#fff',
+          borderRadius: '1rem', padding: '2rem 1.5rem', textAlign: 'center', color: 'var(--on-primary)',
         }}
       >
         <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: '0 0 0.5rem' }}>

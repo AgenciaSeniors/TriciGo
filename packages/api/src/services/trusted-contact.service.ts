@@ -52,7 +52,8 @@ export const trustedContactService = {
       user_id: params.user_id,
       name: params.name,
       phone: params.phone,
-      relationship: params.relationship || null,
+      // NOT NULL in the table: with null, a contact without a relationship was never saved (23502).
+      relationship: params.relationship ?? '',
       auto_share: params.auto_share ?? true,
       is_emergency: params.is_emergency ?? false,
     };
@@ -127,7 +128,7 @@ export const trustedContactService = {
 
   /**
    * Broadcast an emergency SOS to every trusted contact with
-   * `auto_share = true`. Calls the `broadcast-emergency` edge function
+   * `auto_share` or `is_emergency`. Calls the `broadcast-emergency` edge function
    * which proxies to `send-sms` (service-role only) on the server side
    * — the client never touches the service key directly.
    *
@@ -136,8 +137,10 @@ export const trustedContactService = {
    */
   async broadcastEmergency(params: {
     rideId?: string;
-    latitude: number;
-    longitude: number;
+    /** Null when the app has no position: the SOS still goes out, and the SMS says the
+     *  position is not known. Never 0,0 (see usablePosition). */
+    latitude: number | null;
+    longitude: number | null;
     driverName?: string | null;
     vehiclePlate?: string | null;
     riderName?: string | null;

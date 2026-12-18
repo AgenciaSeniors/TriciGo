@@ -5,13 +5,14 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import { codeFromParam } from '@/lib/codeParam';
 
 // Shared with /book so the code survives the guest → login round-trip.
 const PENDING_PROMO_KEY = 'tricigo_pending_promo';
 
 const storeLinkStyle = {
   fontSize: 'var(--text-sm)',
-  color: 'var(--primary)',
+  color: 'var(--primary-text)',
   fontWeight: 600,
   textDecoration: 'none',
 } as const;
@@ -31,9 +32,9 @@ export default function PromoLandingPage() {
   const params = useParams();
   const router = useRouter();
   const { t } = useTranslation('web');
-  const code = ((params.code as string) ?? '').trim();
+  const code = codeFromParam(params.code);
 
-  const appDeepLink = `tricigo://promo/${code}`;
+  const appDeepLink = `tricigo://promo/${encodeURIComponent(code)}`;
   const [isGuest, setIsGuest] = useState(false);
   // Guard against React StrictMode's dev double-invoke.
   const ranRef = useRef(false);
@@ -81,7 +82,7 @@ export default function PromoLandingPage() {
         {/* Logo */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
           <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
           </div>
         </div>
 
@@ -165,7 +166,7 @@ export default function PromoLandingPage() {
             borderRadius: 'var(--radius-lg)',
             fontSize: 'var(--text-lg)',
             marginBottom: 'var(--space-sm)',
-            ...(isGuest ? { background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)' } : {}),
+            ...(isGuest ? { background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)' } : {}),
           }}
         >
           {t('promo.open_app', { defaultValue: 'Abrir en TriciGo' })}
@@ -209,7 +210,7 @@ export default function PromoLandingPage() {
           href="/"
           style={{
             fontSize: 'var(--text-sm)',
-            color: 'var(--primary)',
+            color: 'var(--primary-text)',
             textDecoration: 'none',
             marginTop: 'var(--space-md)',
             display: 'inline-block',

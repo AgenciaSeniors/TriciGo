@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient, referralService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import { codeFromParam } from '@/lib/codeParam';
 
 // Mirror of the key used by /login and /auth/callback so the code
 // survives an OAuth round-trip.
@@ -34,9 +35,8 @@ export default function ReferralLandingPage() {
   const params = useParams();
   const router = useRouter();
   const { t } = useTranslation('web');
-  const rawCode = (params.code as string) ?? '';
-  const code = rawCode.trim().toUpperCase();
-  const appDeepLink = `tricigo://refer/${code}`;
+  const code = codeFromParam(params.code).toUpperCase();
+  const appDeepLink = `tricigo://refer/${encodeURIComponent(code)}`;
 
   const [status, setStatus] = useState<Status>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -127,7 +127,7 @@ export default function ReferralLandingPage() {
         {/* Brand */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
           <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
           </div>
         </div>
 
@@ -191,7 +191,7 @@ export default function ReferralLandingPage() {
               fontSize: 'var(--text-2xl)',
               fontWeight: 800,
               letterSpacing: '0.15em',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               fontFamily: 'monospace',
               margin: 0,
             }}
@@ -212,7 +212,7 @@ export default function ReferralLandingPage() {
 
         {status === 'guest' && (
           <>
-            <Link href={`/login?ref=${code}`} className="btn-base btn-primary-solid" style={primaryCtaStyle}>
+            <Link href={`/login?ref=${encodeURIComponent(code)}`} className="btn-base btn-primary-solid" style={primaryCtaStyle}>
               {t('refer.cta_login', { defaultValue: 'Iniciar sesión y aplicar' })}
             </Link>
             <a href={appDeepLink} className="btn-base btn-secondary-outline" style={primaryCtaStyle}>
@@ -264,7 +264,7 @@ export default function ReferralLandingPage() {
           href="/"
           style={{
             fontSize: 'var(--text-sm)',
-            color: 'var(--primary)',
+            color: 'var(--primary-text)',
             textDecoration: 'none',
             marginTop: 'var(--space-md)',
             display: 'inline-block',
@@ -295,7 +295,7 @@ const primaryCtaStyle: CSSProperties = {
 /** Text-style store links under the "no app?" note. */
 const storeLinkStyle: CSSProperties = {
   fontSize: 'var(--text-sm)',
-  color: 'var(--primary)',
+  color: 'var(--primary-text)',
   fontWeight: 600,
   textDecoration: 'none',
 };

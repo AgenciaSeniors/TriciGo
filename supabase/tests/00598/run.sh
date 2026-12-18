@@ -23,12 +23,22 @@ P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$($P -c "$2" </dev/null 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; check_sql "$1" $P -c "$2" </dev/null; r=$(printf '%s' "$CHECK_OUT" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # tcase NAME SQL EXPECTED -> val on fresh fixtures. The reset commits on its own: the signup trigger leaves
 # app.trusted_fleet_update = '1' for the rest of its transaction, and in prod that transaction is GoTrue's,
 # never the one of a later request. Sharing it here would let the owner's writes skip the protect trigger.
-tcase(){ if $P -c "$RESET" </dev/null >/dev/null 2>&1; then val "$1" "$2" "$3"; else ko "$1" "reset failed"; fi; }
+tcase(){ check_sql "$1 reset" $P -c "$RESET" </dev/null; if [ "$CHECK_RC" -eq 0 ]; then val "$1" "$2" "$3"; else ko "$1" "reset failed"; fi; }
 
 # People. auth.users holds phones the way GoTrue does (E.164 digits, no '+'); handle_new_user copies
 # them into public.users, where tg_users_normalize_phone adds the '+' to Cuban numbers.
@@ -124,9 +134,9 @@ ROWS="SELECT md5(coalesce((SELECT string_agg(id::text || coalesce(driver_id::tex
           || coalesce((SELECT string_agg(id::text || coalesce(phone, '-') || coalesce(phone_confirmed_at::text, '-'), ',' ORDER BY id) FROM auth.users), ''))"
 
 echo "== reset database =="
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || exit 1
-$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed"; exit 1; }
-$P -c "$PEOPLE" >/dev/null || { echo "seed failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+check_sql "check setup" $P -c "$PEOPLE"; [ "$CHECK_RC" -eq 0 ] || { echo "seed failed" >&2; exit 2; }
 bodies S "$LIVE_SIGNUP
 $UNTOUCHED"
 
@@ -134,10 +144,10 @@ if [ "$MIG" != "none" ]; then
   # State before the migration. The backfill must link the invitation approved for DRV's confirmed number
   # and leave alone: a number only in users.phone, a number never confirmed, an unreviewed invitation for
   # DRV's number, and an approved one that already names someone else.
-  $P -c "$RESET" >/dev/null || exit 1
-  $P -c "$(invite $FA '+5355551234' 'approved') $(invite $FA '+5355556666' 'approved') $(invite $FB '+5355557777' 'pending_signup')
-         $(invite $FB '5355551234' 'pending_review') $(held $FB '55551234' $PAX)" >/dev/null || exit 1
-  BEFORE=$($P -c "$ROWS" | tr -d '\r')
+  check_sql "check setup" $P -c "$RESET"; [ "$CHECK_RC" -eq 0 ] || exit 1
+  check_sql "check setup" $P -c "$(invite $FA '+5355551234' 'approved') $(invite $FA '+5355556666' 'approved') $(invite $FB '+5355557777' 'pending_signup')
+         $(invite $FB '5355551234' 'pending_review') $(held $FB '55551234' $PAX)"; [ "$CHECK_RC" -eq 0 ] || exit 1
+  check_sql "snapshot before migration" $P -c "$ROWS"; BEFORE=$(printf '%s' "$CHECK_OUT" | tr -d '\r')
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, search_path = '') =="; $P -1 -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
   echo "== apply migration (2nd, idempotency, autocommit, search_path = '') =="; $P -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration NOT idempotent"; exit 1; }
@@ -304,10 +314,11 @@ PYEOF
 # negative NAME OLD NEW ERROR -> the defective copy, applied to a fresh scaffold, must fail with ERROR
 negative(){ local buggy out
   if ! buggy="$(mutate "$2" "$3")"; then ko "$1" "the anchor was not found; proof skipped"; return; fi
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n" -c "CREATE DATABASE ${DB}n" >/dev/null 2>&1
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n" -c "CREATE DATABASE ${DB}n" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
   local N="$BIN/psql $CONN -d ${DB}n -qAt -v ON_ERROR_STOP=1"
-  $N -f "$DIR/scaffold.sql" >/dev/null 2>&1 && $N -c "$PEOPLE" >/dev/null 2>&1
-  if out=$($N -1 -c "SET search_path = ''" -f "$buggy" 2>&1); then
+  $N -f "$DIR/scaffold.sql" >/dev/null 2>&1 && $N -c "$PEOPLE" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+  check_sql "negative proof" $N -1 -c "SET search_path = ''" -f "$buggy"; out=$CHECK_OUT
+  if [ "$CHECK_RC" -eq 0 ]; then
     ko "$1" "the migration applied with the defect in place"
   elif echo "$out" | grep -q "$4"; then
     ok "$1"

@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { RecordRides } from '@/components/panel/RecordRides';
+import { RecordWalletEntries } from '@/components/panel/RecordWalletEntries';
 import { adminService, reviewService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
+import { personLabel } from '@/components/data/PersonCell';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -15,11 +18,13 @@ import { USER_LEVEL_LABEL, USER_ROLE_LABEL, labelFor } from '@/lib/labels';
 import { notifySupportRidesChanged } from '@/lib/supportRides';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { isPanelRole } from '@tricigo/utils/adminPanelAccess';
-import { UserDetailReadOnly } from '@/components/panel/UserDetailReadOnly';
+import { DriverProfileLink, UserDetailReadOnly } from '@/components/panel/UserDetailReadOnly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
+import { Ban, Trash2 } from 'lucide-react';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
 
@@ -231,17 +236,19 @@ function AdminUserDetailPage() {
     );
   }
 
-  const { user, totalSpentCup, wallet, driverWallet, transfers, penalties } = detail;
+  const { user, wallet, driverWallet, transfers, penalties } = detail;
   const blockedBy = lastDecision(history.entries, 'block_user');
   const currentLevel = (user.level ?? 'bronce') as UserLevel;
+  const canBlock = can('users.block') && (!isPanelRole(user.role) || isSuperAdmin);
 
   return (
     <div className="max-w-4xl">
-      <AdminBreadcrumb items={[{ label: 'Usuarios', href: '/users' }, { label: user.full_name || user.email || user.phone || 'Usuario' }]} />
+      <AdminBreadcrumb items={[{ label: 'Usuarios', href: '/users' }, { label: personLabel(user.id, user) }]} />
 
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-3xl font-bold">{user.full_name || '—'}</h1>
+          <h1 className="text-3xl font-bold">{personLabel(user.id, user)}</h1>
+          <DriverProfileLink userId={user.id} />
           <div className="flex items-center gap-2 mt-2">
             <span
               className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${
@@ -266,7 +273,7 @@ function AdminUserDetailPage() {
             </span>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           {can('money.act') && (
             <button
               onClick={() => setWalletModalOpen(true)}
@@ -275,32 +282,28 @@ function AdminUserDetailPage() {
               {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
             </button>
           )}
-          {/* Passengers and drivers; a team account needs a super admin (00673, as the server checks). */}
-          {can('users.block') && (!isPanelRole(user.role) || isSuperAdmin) && (
-            user.is_active ? (
-              <button
-                onClick={openBlockModal}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition-colors"
-              >
-                {t('users.block_user')}
-              </button>
-            ) : (
-              <button
-                onClick={openBlockModal}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-green-700 text-white hover:bg-green-800 transition-colors"
-              >
-                {t('users.unblock_user')}
-              </button>
-            )
-          )}
-          {can('accounts.delete_pending') && !isPanelRole(user.role) && (
+          {/* Passengers and drivers; a team account needs a super admin (00673, as the server checks).
+              Unblocking destroys nothing, so it stays visible; blocking and deleting live in their
+              own menu, apart from the wallet button (TG-140). */}
+          {canBlock && !user.is_active && (
             <button
-              onClick={() => setDeleteModalOpen(true)}
-              className="px-4 py-2 rounded-lg text-sm font-medium border border-red-500 text-red-700 dark:text-red-600 hover:bg-red-50 transition-colors"
+              onClick={openBlockModal}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-green-700 text-white hover:bg-green-800 transition-colors"
             >
-              {t('users.delete_account_btn')}
+              {t('users.unblock_user')}
             </button>
           )}
+          <ActionsMenu
+            label={t('common.more_actions')}
+            items={[
+              ...(canBlock && user.is_active
+                ? [{ key: 'block', label: t('users.block_user'), icon: <Ban size={14} />, tone: 'danger' as const, onSelect: openBlockModal }]
+                : []),
+              ...(can('accounts.delete_pending') && !isPanelRole(user.role)
+                ? [{ key: 'delete', label: t('users.delete_account_btn'), icon: <Trash2 size={14} />, tone: 'danger' as const, onSelect: () => setDeleteModalOpen(true) }]
+                : []),
+            ]}
+          />
         </div>
       </div>
 
@@ -320,7 +323,7 @@ function AdminUserDetailPage() {
           <dl className="space-y-3">
             <div>
               <dt className="text-sm text-ink-muted">{t('users.label_name')}</dt>
-              <dd className="text-sm font-medium">{user.full_name || '—'}</dd>
+              <dd className="text-sm font-medium">{personLabel(user.id, user)}</dd>
             </div>
             <div>
               <dt className="text-sm text-ink-muted">{t('users.label_phone')}</dt>
@@ -359,7 +362,7 @@ function AdminUserDetailPage() {
             </div>
             <div>
               <dt className="text-sm text-ink-muted">{t('users.label_total_spent')}</dt>
-              <dd className="text-sm font-medium">{formatCurrency(totalSpentCup ?? 0)}</dd>
+              <dd className="text-sm font-medium">{t('panel_view.not_available')}</dd>
             </div>
             <div>
               <dt className="text-sm text-ink-muted">{t('users.label_cancellations')}</dt>
@@ -554,6 +557,9 @@ function AdminUserDetailPage() {
 
       <AccountHistoryCard entries={history.entries} className="mt-8" />
 
+      <RecordRides id={user.id} refreshKey={detail} />
+      <RecordWalletEntries userId={user.id} driver={user.role === 'driver'} refreshKey={detail} />
+
       <AdminConfirmModal
         open={confirmModal.open}
         title={confirmModal.title}
@@ -565,7 +571,7 @@ function AdminUserDetailPage() {
       {/* Adjust Wallet Modal */}
       <AdjustWalletModal
         open={walletModalOpen}
-        userName={user.full_name || user.email || user.phone || 'Usuario'}
+        userName={personLabel(user.id, user)}
         isDriver={user.role === 'driver'}
         loading={walletAdjusting}
         onCancel={() => setWalletModalOpen(false)}
@@ -576,7 +582,7 @@ function AdminUserDetailPage() {
       <DeletePendingAccountModal
         open={deleteModalOpen}
         userId={id}
-        userName={user.full_name || user.email || user.phone || 'Usuario'}
+        userName={personLabel(user.id, user)}
         onClose={() => setDeleteModalOpen(false)}
         onDeleted={() => { setDeleteModalOpen(false); router.push('/users'); }}
       />
@@ -640,5 +646,5 @@ export default function UserDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { can, ready } = usePanelCan();
   if (!ready) return null;
-  return can('detail.full') ? <AdminUserDetailPage /> : <UserDetailReadOnly userId={id} />;
+  return can('detail.full') ? <AdminUserDetailPage key={id} /> : <UserDetailReadOnly key={id} userId={id} />;
 }

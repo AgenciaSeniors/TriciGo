@@ -21,13 +21,21 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r CHECK_NAME="$1"; r=$($P -c "$2" 2>&1); check_rc "$?" "$1"; r=$(printf '%s\n' "$r" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 LIVE="_team_digest_totals:a7b5c96c51cc27b0567d12e26ed826cd,_wait_charge_for:caf3762b1dc87fce94e0b1f79bf39231,_write_ride_estimate_snapshot:3158ab50b99457c52815b1bb75c1a008,admin_deliveries_by_day:283a77a52d989b77022b00cd85a8f766,admin_launch_pulse:8a1937bbe51baf3772cfd067f7d3df2e,check_cron_sql_failures:f6ef567f3d9a6ff9050bcf862d9a3344,check_team_digest_overdue:b2fd3012af81b5e981e7c44473685eae,create_rides_for_recurring:5ace384a2e19b75c2f340162d46e957a,dispatch_team_digest:f0a895ebe2b6d4cf472882cc853c1078,get_admin_dashboard_metrics:8b5f98c002141541b6837511ccee100c,get_destination_suggestions:d4841a72cef0980810b10f4a3df37664,get_peak_hours:9cc7e8ba4a44a026e5c7a02c939ad466,get_platform_earnings:1580da05501f4f2f0f683fec822d7bfd,get_rides_by_day:339b0f0dbf075ea8c470097be5495bb1,get_rides_by_payment_method:beb36eb41b576ec41e81430e9f6e8308,get_rides_by_service_type:1cd2058668e150fb7ce5d228cb9ab389,refresh_corporate_month_spend:868268ee2d6988b4f6493e6ed4305779,team_daily_metrics:36ab1a68217774f5264ef60db40bdbc4,tg_recurring_rides_client_guard:a2b28d015540a64ac5b388b0228c1132,tg_rides_validate_corporate:17bd1b28f1cf42550da942a102f008ba"
@@ -45,7 +53,7 @@ WAIT_JAN=$(printf "$WAIT" "'2026-01-15 23:30:00+00'" "'2026-01-15 23:40:00+00'")
 WAIT_DEC_AFTERNOON=$(printf "$WAIT" "'2026-12-01 21:30:00+00'" "'2026-12-01 21:40:00+00'")   # 17:30 in Cuba
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold carries the 20 live prod bodies" "$BODIES" "$LIVE"
 val "S1 like prod, postgres owns them and is not a superuser" \
   "SELECT string_agg(DISTINCT pg_get_userbyid(proowner), ',') || '|' || (SELECT rolsuper FROM pg_roles WHERE rolname = 'postgres')
@@ -90,11 +98,11 @@ if [ "$MIG" != "none" ]; then
   echo "== a CRLF copy (pasted from Windows into the SQL Editor) =="
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
   fresh pr670_crlf
-  r=$(apply_err pr670_crlf "$CRLF")
+  r=$(apply_err pr670_crlf "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$r" = "applied" ]; then ok "X1 the CRLF copy applies"; else ko "X1 the CRLF copy applies" "$r"; fi
-  r=$($BIN/psql $CONN -d pr670_crlf -qAt -c "$BODIES" | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr670_crlf -qAt -c "$BODIES" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$r" = "$NEW" ]; then ok "X2 and leaves the same 20 bodies"; else ko "X2 and leaves the same 20 bodies" "got $r"; fi
-  r=$($BIN/psql $CONN -d pr670_crlf -qAt -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosrc LIKE '%' || chr(13) || '%'" | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr670_crlf -qAt -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosrc LIKE '%' || chr(13) || '%'" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$r" = "0" ]; then ok "X3 with no carriage return in any body"; else ko "X3 with no carriage return in any body" "$r bodies with CR"; fi
   rm -f "$CRLF"
 
@@ -103,20 +111,20 @@ if [ "$MIG" != "none" ]; then
   $BIN/psql $CONN -d pr670_neg -qAt -c "SET SESSION AUTHORIZATION postgres;
     CREATE OR REPLACE FUNCTION public.get_peak_hours(p_days_back integer DEFAULT 30) RETURNS TABLE(hour integer, avg_rides numeric)
     LANGUAGE plpgsql AS \$f\$ BEGIN RETURN QUERY SELECT 1, 1::numeric WHERE now() AT TIME ZONE 'America/Havana' IS NOT NULL; END \$f\$;" >/dev/null 2>&1
-  r=$(apply_err pr670_neg "$MIG")
+  r=$(apply_err pr670_neg "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   case "$r" in *"get_peak_hours(integer) has an unknown body"*) ok "N1 an unknown body aborts the migration";; *) ko "N1 an unknown body aborts the migration" "$r";; esac
-  r=$($BIN/psql $CONN -d pr670_neg -qAt -c "SELECT count(*) FROM pg_proc WHERE proname = 'cuba_tz'" | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr670_neg -qAt -c "SELECT count(*) FROM pg_proc WHERE proname = 'cuba_tz'" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$r" = "0" ]; then ok "N2 and leaves nothing behind"; else ko "N2 and leaves nothing behind" "cuba_tz exists"; fi
 
   fresh pr670_neg
   $BIN/psql $CONN -d pr670_neg -qAt -c "SET SESSION AUTHORIZATION postgres;
     CREATE FUNCTION public.some_new_report() RETURNS date LANGUAGE plpgsql AS \$f\$ BEGIN RETURN (now() AT TIME ZONE 'America/Havana')::date; END \$f\$;" >/dev/null 2>&1
-  r=$(apply_err pr670_neg "$MIG")
+  r=$(apply_err pr670_neg "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   case "$r" in *"still using 'America/Havana': public.some_new_report()"*) ok "N3 a function the migration does not know about aborts it";; *) ko "N3 a function the migration does not know about aborts it" "$r";; esac
 
   fresh pr670_neg
   BROKEN=$(mktemp); sed "s/'2027-11-07 05:00:00+00' THEN 'America\/Santo_Domingo'/'2027-11-08 05:00:00+00' THEN 'America\/Santo_Domingo'/" "$MIG" > "$BROKEN"
-  r=$(apply_err pr670_neg "$BROKEN")
+  r=$(apply_err pr670_neg "$BROKEN"); check_rc "$?" "${CHECK_NAME:-query}"
   case "$r" in *"cuba_tz boundaries are wrong"*) ok "N4 a wrong boundary in cuba_tz aborts it";; *) ko "N4 a wrong boundary in cuba_tz aborts it" "$r";; esac
   rm -f "$BROKEN"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS pr670_neg" -c "DROP DATABASE IF EXISTS pr670_crlf" >/dev/null 2>&1

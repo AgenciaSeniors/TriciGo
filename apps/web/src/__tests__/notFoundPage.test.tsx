@@ -58,6 +58,16 @@ function waysOut(html: HTMLElement): (string | null)[][] {
 }
 
 describe('the 404 page', () => {
+  it('leaves room for long words on narrow screens without hiding overflow', () => {
+    const page = serverPage().querySelector('main')!;
+    const title = page.querySelector('h1')!;
+    // jsdom cannot measure font metrics. See docs/qa/tg17/not-found for the browser checks.
+    expect(declared(page, 'padding')).toBe('4rem min(5vw, 1.5rem)');
+    expect(declared(page, 'overflow-wrap')).toBe('anywhere');
+    expect(declared(title, 'font-size')).toBe('clamp(1.25rem, 0.5rem + 7.5vw, 2rem)');
+    expect(declared(title, 'white-space')).not.toBe('nowrap');
+  });
+
   it('titles the tab in Spanish', () => {
     expect(metadata.title).toBe('Página no encontrada');
   });

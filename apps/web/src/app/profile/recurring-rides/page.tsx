@@ -248,7 +248,7 @@ export default function RecurringRidesPage() {
           {error && (
             <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
               <p style={{ color: '#c53030', margin: 0, fontSize: '0.9rem' }}>{error}</p>
-              <button onClick={() => { setError(null); setLoading(true); loadRides(); }} style={{ marginTop: '0.5rem', color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
+              <button onClick={() => { setError(null); setLoading(true); loadRides(); }} style={{ marginTop: '0.5rem', color: 'var(--primary-text)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
                 {t('retry', { defaultValue: 'Reintentar' })}
               </button>
             </div>
@@ -261,7 +261,7 @@ export default function RecurringRidesPage() {
             <WebEmptyState
               icon="🔁"
               title={t('web.recurring_empty', { defaultValue: 'No tienes viajes recurrentes' })}
-              description={t('web.recurring_empty_desc', { defaultValue: 'Crea uno para automatizar tu trayecto al trabajo, la escuela o donde quieras.' })}
+              description={t('web.recurring_empty_desc', { defaultValue: 'Configura viajes que se repiten para ahorrar tiempo.' })}
               action={{ label: t('web.recurring_create', { defaultValue: 'Crear viaje recurrente' }), onClick: openCreate }}
             />
           ) : (
@@ -301,7 +301,7 @@ export default function RecurringRidesPage() {
                           width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                           fontSize: '0.7rem', fontWeight: 600,
                           background: active ? 'var(--primary)' : 'var(--bg-light)',
-                          color: active ? '#fff' : 'var(--text-tertiary)',
+                          color: active ? 'var(--on-primary)' : 'var(--text-tertiary)',
                         }}>
                           {label}
                         </span>
@@ -318,7 +318,7 @@ export default function RecurringRidesPage() {
                     {' · '}
                     {paymentLabel(ride.payment_method)}
                     {ride.next_occurrence_at && (
-                      <> · {t('web.recurring_next', { defaultValue: 'Próximo:' })} {formatProfileDate(ride.next_occurrence_at, i18n.language, {
+                      <> · {t('web.recurring_next', { defaultValue: 'Próximo' })} {formatProfileDate(ride.next_occurrence_at, i18n.language, {
                         weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
                       })}</>
                     )}
@@ -336,8 +336,8 @@ export default function RecurringRidesPage() {
                       }}
                     >
                       {ride.status === 'active'
-                        ? t('web.recurring_pause', { defaultValue: '⏸ Pausar' })
-                        : t('web.recurring_resume', { defaultValue: '▶ Reanudar' })}
+                        ? t('web.recurring_pause', { defaultValue: 'Pausar' })
+                        : t('web.recurring_resume', { defaultValue: 'Reanudar' })}
                     </button>
                     <button
                       onClick={() => openEdit(ride)}
@@ -371,7 +371,7 @@ export default function RecurringRidesPage() {
               onClick={openCreate}
               style={{
                 display: 'block', width: '100%', marginTop: '1.5rem', padding: '0.875rem',
-                background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)',
+                background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)',
                 borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
@@ -440,7 +440,7 @@ export default function RecurringRidesPage() {
                           width: 36, height: 36, borderRadius: '50%', border: 'none',
                           fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                           background: active ? 'var(--primary)' : 'var(--bg-light)',
-                          color: active ? '#fff' : 'var(--text-secondary)',
+                          color: active ? 'var(--on-primary)' : 'var(--text-secondary)',
                         }}
                       >
                         {label}
@@ -477,7 +477,7 @@ export default function RecurringRidesPage() {
                           flex: 1, padding: '0.6rem 0.5rem', borderRadius: '0.75rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                           border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                           background: active ? 'rgba(255,77,0,0.08)' : 'transparent',
-                          color: active ? 'var(--primary)' : 'var(--text-secondary)',
+                          color: active ? 'var(--primary-text)' : 'var(--text-secondary)',
                         }}
                       >
                         {icon} {t(labelKey)}
@@ -503,7 +503,7 @@ export default function RecurringRidesPage() {
                           flex: 1, padding: '0.6rem 0.5rem', borderRadius: '0.75rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                           border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                           background: active ? 'rgba(255,77,0,0.08)' : 'transparent',
-                          color: active ? 'var(--primary)' : 'var(--text-secondary)',
+                          color: active ? 'var(--primary-text)' : 'var(--text-secondary)',
                         }}
                       >
                         {icon} {t(labelKey)}
@@ -529,7 +529,7 @@ export default function RecurringRidesPage() {
                   onClick={handleSave}
                   disabled={saving || !canSave}
                   style={{
-                    flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
+                    flex: 1, padding: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
                     border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
                     cursor: saving ? 'not-allowed' : 'pointer', opacity: saving || !canSave ? 0.6 : 1,
                   }}

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MapPin, Plus, X, Lock, Unlock, EyeOff, Eye } from 'lucide-react';
 import { poiService, TRICIGO_CATEGORIES } from '@tricigo/api';
@@ -8,9 +9,12 @@ import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
 import { POI_CATEGORY_LABEL, POI_SOURCE_LABEL, geoInputValue, labelFor, municipalityLabel } from '@/lib/labels';
+import { usePanelRole } from '@/lib/panelRole';
+import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import { usePanelCan } from '@/lib/usePanelCan';
 
 const PAGE_SIZE = 50;
@@ -33,6 +37,7 @@ const emptyForm: PoiInput & { _editingId: number | null } = {
 
 export default function PoisAdminPage() {
   const { t } = useTranslation('admin');
+  const { role } = usePanelRole();
   const { showToast } = useToast();
   const { can } = usePanelCan();
   const canAct = can('pois.act');
@@ -261,15 +266,7 @@ export default function PoisAdminPage() {
               >
                 Editar
               </button>
-              {p.is_active ? (
-                <button
-                  onClick={() => setDeactivateTarget(p)}
-                  title="Desactivar"
-                  className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400"
-                >
-                  <EyeOff size={14} />
-                </button>
-              ) : (
+              {!p.is_active && (
                 <button
                   onClick={() => handleActivate(p)}
                   title="Reactivar"
@@ -287,6 +284,14 @@ export default function PoisAdminPage() {
                   <Unlock size={14} />
                 </button>
               )}
+              {/* Deactivating hides the place from every search: named, and apart from "Editar" (TG-140). */}
+              <ActionsMenu
+                compact
+                label={t('common.more_actions')}
+                items={p.is_active
+                  ? [{ key: 'deactivate', label: t('pois.deactivate'), icon: <EyeOff size={14} />, tone: 'danger' as const, onSelect: () => setDeactivateTarget(p) }]
+                  : []}
+              />
             </>
           )}
           {!p.is_admin && (
@@ -313,6 +318,7 @@ export default function PoisAdminPage() {
             {total.toLocaleString()} resultados. Los lugares que edita el equipo no cambian con la actualización automática.
           </p>
         </div>
+        {role && canOpenPanelPath(role, '/pois/submissions') && <Link href="/pois/submissions" className="text-sm text-primary-700 hover:underline">{t('records.submissions')}</Link>}
         {canAct && (
           <button
             onClick={openCreate}

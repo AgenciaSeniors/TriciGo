@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import i18next from 'i18next';
 import { driverService, locationService, getOnlineStatus } from '@tricigo/api';
 import { smoothHeading, mapLogger } from '@tricigo/utils';
 import {
@@ -15,6 +17,7 @@ import {
   stopBgLocationTracking,
 } from '@/services/locationBackgroundTask';
 import { acquirePosition } from '@/services/currentPosition';
+import { settingsDialogRefused, takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
 import NetInfo from '@react-native-community/netinfo';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -252,6 +255,98 @@ export function resetPositionWriterForTests(): void {
  */
 const WATCHER_SAMPLE_FRESH_MS = 90_000;
 
+const BACKGROUND_LOCATION_DISCLOSURE_KEY = 'driver_background_location_disclosure_seen';
+// Alert has no presentation acknowledgement: a missing Activity can silently drop it.
+const BACKGROUND_LOCATION_DISCLOSURE_WAIT_MS = 30_000;
+let backgroundLocationRequest: Promise<void> | undefined;
+
+/** The driver answered the disclosure: remember it, and open the system flow if they allowed it. */
+async function recordBackgroundLocationChoice(accepted: boolean): Promise<void> {
+  // Save the decision before sending the driver to system settings, which
+  // can leave the app in the background long enough for its process to die.
+  await AsyncStorage.setItem(BACKGROUND_LOCATION_DISCLOSURE_KEY, '1').catch((err) => {
+    console.warn('[Location] Failed to save background location disclosure:', err);
+  });
+  if (accepted) await Location.requestBackgroundPermissionsAsync();
+}
+
+async function showBackgroundLocationDisclosure(): Promise<void> {
+  if (await AsyncStorage.getItem(BACKGROUND_LOCATION_DISCLOSURE_KEY) === '1') return;
+  const { status } = await Location.getBackgroundPermissionsAsync();
+  if (status === 'granted') return;
+
+  // BUG-Store-Readiness-Driver (W8): explain background use and its purpose
+  // before opening the system permission flow, with an explicit opt-in.
+  const decision = await new Promise<{ accepted: boolean; seen: boolean }>((resolve) => {
+    let settled = false;
+    const finish = (accepted: boolean, seen: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      subscription.remove();
+      resolve({ accepted, seen });
+    };
+    // The shift change stops waiting after 30 s or when the app leaves the screen, but an alert
+    // that stayed visible can still be answered: that answer is the driver's and it counts.
+    const choose = (accepted: boolean) => {
+      if (!settled) {
+        finish(accepted, true);
+        return;
+      }
+      recordBackgroundLocationChoice(accepted).catch((err) => {
+        console.warn('[Location] Late background location answer failed:', err);
+      });
+    };
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') finish(false, false);
+    });
+    const timer = setTimeout(
+      () => finish(false, false),
+      BACKGROUND_LOCATION_DISCLOSURE_WAIT_MS,
+    );
+    // Recheck after the async reads: there may no longer be an Activity to show it.
+    if (AppState.currentState !== 'active') {
+      finish(false, false);
+      return;
+    }
+    try {
+      Alert.alert(
+        i18next.t('driver:location_permission.background_title'),
+        i18next.t('driver:location_permission.background_body'),
+        [
+          {
+            text: i18next.t('driver:location_permission.background_later'),
+            style: 'cancel',
+            onPress: () => choose(false),
+          },
+          {
+            text: i18next.t('driver:location_permission.background_allow'),
+            onPress: () => choose(true),
+          },
+        ],
+        { cancelable: true, onDismiss: () => choose(false) },
+      );
+    } catch (err) {
+      finish(false, false);
+      console.warn('[Location] Failed to show background location disclosure:', err);
+    }
+  });
+  // Neither a lifecycle event nor a timeout proves that the driver saw the alert.
+  if (!decision.seen) return;
+  await recordBackgroundLocationChoice(decision.accepted);
+}
+
+/** Manual shift changes only. The caller has already checked foreground permission. */
+export async function setDriverAvailability(driverId: string, isOnline: boolean): Promise<void> {
+  if (isOnline && Platform.OS !== 'web') {
+    backgroundLocationRequest ??= showBackgroundLocationDisclosure()
+      .catch((err) => console.warn('[Location] Background location permission flow failed:', err))
+      .finally(() => { backgroundLocationRequest = undefined; });
+    await backgroundLocationRequest;
+  }
+  await driverService.setOnlineStatus(driverId, isOnline, undefined);
+}
+
 export function useDriverLocationTracking(
   driverId: string | null,
   isOnline: boolean,
@@ -284,12 +379,6 @@ export function useDriverLocationTracking(
   // lat/lng with heading=0 between segments → without this we'd snap back
   // to north each pause).
   const smoothedHeadingRef = useRef<number | null>(null);
-  // BUG-Store-Readiness-Driver (W8): track whether we've already shown the
-  // background-location prominent disclosure this session so we don't spam
-  // it on every effect re-run. Google's policy is that the disclosure must
-  // appear at least once before the system prompt; re-asking on the same
-  // session would be annoying without adding compliance value.
-  const bgDisclosureShownRef = useRef(false);
   // TG-77: whether the server has a position for this shift, and whether a
   // send is in flight (one at a time: retries and the foreground listener can
   // overlap).
@@ -466,7 +555,7 @@ export function useDriverLocationTracking(
       });
       if (outcome !== 'sent' || !sameShift()) return;
       lastUploadRef.current = Date.now();
-      console.log('[GPS upload] current position posted', {
+      if (__DEV__) console.log('[GPS upload] current position posted', {
         lat: chosen.pos.latitude.toFixed(5),
         lng: chosen.pos.longitude.toFixed(5),
       });
@@ -568,9 +657,12 @@ export function useDriverLocationTracking(
           setError('location_denied');
           if (!cancelled && !positionSentRef.current) setPositionStatus('no_fix');
           Alert.alert(
-            'Ubicación requerida',
-            'Debes permitir el acceso a tu ubicación para recibir viajes. Activa la ubicación en la configuración de tu dispositivo.',
-            [{ text: 'Entendido' }],
+            i18next.t('driver:location_permission.required_title', { defaultValue: 'Ubicación requerida' }),
+            i18next.t('driver:location_permission.required_body', {
+              defaultValue:
+                'Debes permitir el acceso a tu ubicación para recibir viajes. Activa la ubicación en la configuración de tu dispositivo.',
+            }),
+            [{ text: i18next.t('driver:location_permission.required_ok', { defaultValue: 'Entendido' }) }],
           );
           return;
         }
@@ -592,7 +684,7 @@ export function useDriverLocationTracking(
         // service while online keeps the JS runtime alive so heartbeats keep
         // flowing, and the background task refreshes the heartbeat directly.
         //
-        // BUG-FGS-NEVER-STARTED: the "Siempre" permission is an OPTIONAL
+        // BUG-FGS-NEVER-STARTED: background location permission is an OPTIONAL
         // enhancement here — it is NOT required to run the foreground
         // service, and we must never gate the FGS on it.
         //
@@ -622,138 +714,66 @@ export function useDriverLocationTracking(
         // FOREGROUND_SERVICE + FOREGROUND_SERVICE_LOCATION entries — declared
         // in app.json.
         //
-        // We still ASK for "Siempre" because it is the only way to (re)start
+        // The manual connection flow still asks for it as it allows (re)starting
         // the service from the background, e.g. after a headless process
         // relaunch. Declining it costs that edge case and nothing else.
         //
-        // BUG-Store-Readiness-Driver (W8): Google Play User Data Policy
-        // requires a "prominent disclosure" — an in-app explanation
-        // shown BEFORE the OS permission prompt — for apps requesting
-        // ACCESS_BACKGROUND_LOCATION. The disclosure must:
-        //   1. Appear before the system prompt (not after, not behind a
-        //      settings menu).
-        //   2. Use the words "ubicación" (location) and "background" /
-        //      "siempre" (always).
-        //   3. Name the specific feature that needs background access.
-        //   4. Have an explicit "Allow" CTA that triggers the prompt.
+        // FD1: start the real background TaskManager task. It runs inside an
+        // Android foreground service / iOS UIBackgroundModes=location and
+        // keeps the app process alive even when the driver minimizes the
+        // app, switches to another app, or turns the screen off.
         //
-        // If we skip this and just call requestBackgroundPermissionsAsync
-        // directly, Play Console rejects the AAB during the Background
-        // Location declaration review.
+        //  - 'online' mode (no active ride): low-frequency; keeps the
+        //    heartbeat alive so the driver stays matchable in background.
+        //  - 'ride' mode (active ride): high-frequency; the passenger
+        //    sees the marker move in real time.
         //
-        // Implementation: first check if we already have the permission
-        // (no disclosure needed if already granted). If not, show an
-        // Alert.alert as the disclosure (Alert is OK — Google's policy
-        // is about content + ordering, not chrome). User taps "Permitir"
-        // → we trigger the system prompt; "Más tarde" → we skip only the
-        // prompt. The foreground service still starts either way, so the
-        // driver stays online in the background and the rider keeps seeing
-        // the marker move.
-        {
-          const current = await Location.getBackgroundPermissionsAsync().catch(
-            () => ({ status: 'undetermined' as const }),
-          );
-          if (current.status === 'granted') {
-            console.log('[Location] Background permission already granted');
-          } else if (!bgDisclosureShownRef.current) {
-            bgDisclosureShownRef.current = true;
-            const accepted = await new Promise<boolean>((resolve) => {
-              Alert.alert(
-                'Mantenerte en línea en segundo plano',
-                'TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que sigas recibiendo viajes y el pasajero pueda verte llegar en tiempo real aunque la app esté minimizada o la pantalla apagada. Con la opción "Siempre" / "Always" tu conexión también puede restablecerse sola si el sistema cierra la app.',
-                [
-                  {
-                    text: 'Más tarde',
-                    style: 'cancel',
-                    onPress: () => resolve(false),
-                  },
-                  {
-                    text: 'Permitir',
-                    onPress: () => resolve(true),
-                  },
-                ],
-                { cancelable: false },
-              );
+        // Without this, the foreground-only watchPositionAsync + heartbeat
+        // timers freeze the moment the app loses focus on Android — which
+        // suspends the driver's "online" state after a few minutes and
+        // breaks live tracking during a trip.
+        //
+        // startBgLocationTracking is idempotent within a mode and restarts
+        // the task when the mode changes (online ⇄ ride).
+        //
+        // NOTE: this is deliberately NOT gated on background permission —
+        // see the long comment above. `foregroundService` is always set in
+        // updateOptionsForMode, so expo-location skips its background check.
+        // Gating here is what kept the FGS from ever running (0 background
+        // GPS points fleet-wide over 90 days).
+        //
+        // Two guards remain, and both are load-bearing:
+        //  - `!cancelled && isOnlineRef.current`: startTracking awaits
+        //    a native foreground permission check. If the driver
+        //    toggled OFFLINE during those awaits, the effect cleanup set
+        //    `cancelled` and the wasTrackingRef effect already stopped the
+        //    FGS — starting it here would re-launch it for an off-shift
+        //    driver with nothing to stop it.
+        //  - `AppState === 'active'`: Android refuses to start a location
+        //    foreground service from the background unless
+        //    ACCESS_BACKGROUND_LOCATION is granted
+        //    (ForegroundServiceStartNotAllowedException). Since we no longer
+        //    require that permission, we must only start while visible. The
+        //    AppState listener below re-attempts on the next foreground.
+        const canStartFgs =
+          driverId && !cancelled && isOnlineRef.current && AppState.currentState === 'active';
+        if (canStartFgs) {
+          try {
+            await startBgLocationTracking({
+              driverId,
+              rideId: activeRideId,
+              mode: activeRideId ? 'ride' : 'online',
             });
-            if (accepted) {
-              const { status: bgStatus } = await Location.requestBackgroundPermissionsAsync().catch(
-                () => ({ status: 'denied' as const }),
-              );
-              if (bgStatus === 'granted') {
-                console.log('[Location] Background permission granted after disclosure');
-              } else {
-                console.log('[Location] Background permission denied at system prompt');
-                // Previously this raised a modal telling the driver their
-                // "en línea" status would be suspended. That was false, and
-                // it is the reason this alert is gone: the foreground service
-                // starts regardless (see the block below), so a denial here
-                // costs only the headless-relaunch edge case. Interrupting a
-                // working shift with a scary modal over an optional
-                // enhancement is pure noise — the same reasoning the overlay
-                // pitch uses ("never blocks going online, don't nag").
-              }
-            } else {
-              console.log('[Location] Driver dismissed background disclosure');
-            }
-          }
-
-          // FD1: start the real background TaskManager task. It runs inside an
-          // Android foreground service / iOS UIBackgroundModes=location and
-          // keeps the app process alive even when the driver minimizes the
-          // app, switches to another app, or turns the screen off.
-          //
-          //  - 'online' mode (no active ride): low-frequency; keeps the
-          //    heartbeat alive so the driver stays matchable in background.
-          //  - 'ride' mode (active ride): high-frequency; the passenger
-          //    sees the marker move in real time.
-          //
-          // Without this, the foreground-only watchPositionAsync + heartbeat
-          // timers freeze the moment the app loses focus on Android — which
-          // suspends the driver's "online" state after a few minutes and
-          // breaks live tracking during a trip.
-          //
-          // startBgLocationTracking is idempotent within a mode and restarts
-          // the task when the mode changes (online ⇄ ride).
-          //
-          // NOTE: this is deliberately NOT gated on background permission —
-          // see the long comment above. `foregroundService` is always set in
-          // updateOptionsForMode, so expo-location skips its background check.
-          // Gating here is what kept the FGS from ever running (0 background
-          // GPS points fleet-wide over 90 days).
-          //
-          // Two guards remain, and both are load-bearing:
-          //  - `!cancelled && isOnlineRef.current`: startTracking awaits several
-          //    native round-trips (permissions, disclosure). If the driver
-          //    toggled OFFLINE during those awaits, the effect cleanup set
-          //    `cancelled` and the wasTrackingRef effect already stopped the
-          //    FGS — starting it here would re-launch it for an off-shift
-          //    driver with nothing to stop it.
-          //  - `AppState === 'active'`: Android refuses to start a location
-          //    foreground service from the background unless
-          //    ACCESS_BACKGROUND_LOCATION is granted
-          //    (ForegroundServiceStartNotAllowedException). Since we no longer
-          //    require that permission, we must only start while visible. The
-          //    AppState listener below re-attempts on the next foreground.
-          const canStartFgs =
-            driverId && !cancelled && isOnlineRef.current && AppState.currentState === 'active';
-          if (canStartFgs) {
-            try {
-              await startBgLocationTracking({
-                driverId,
-                rideId: activeRideId,
-                mode: activeRideId ? 'ride' : 'online',
-              });
-              console.log('[Location] Started background task', {
-                mode: activeRideId ? 'ride' : 'online',
-                rideId: activeRideId,
-              });
-            } catch (bgStartErr) {
-              // Safety net: if this build's expo-location DOES demand the
-              // background permission, or Android rejects the start, we land
-              // here and simply behave like before this fix — the foreground
-              // watchPositionAsync below still runs. No regression is possible.
-              console.warn('[Location] Failed to start background task:', bgStartErr);
-            }
+            if (__DEV__) console.log('[Location] Started background task', {
+              mode: activeRideId ? 'ride' : 'online',
+              rideId: activeRideId,
+            });
+          } catch (bgStartErr) {
+            // Safety net: if this build's expo-location DOES demand the
+            // background permission, or Android rejects the start, we land
+            // here and simply behave like before this fix — the foreground
+            // watchPositionAsync below still runs. No regression is possible.
+            console.warn('[Location] Failed to start background task:', bgStartErr);
           }
         }
 
@@ -767,200 +787,219 @@ export function useDriverLocationTracking(
         // The seed position for a driver who does not move is sent by
         // sendCurrentPosition (called above, right after the permission).
 
-        subscriptionRef.current = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.BestForNavigation,
-            // 3m / 1s during active trip — perceptually instant.
-            distanceInterval: isActiveTrip ? 3 : 30,
-            timeInterval: isActiveTrip ? 1000 : 10000,
-          },
-          (loc) => {
-            if (cancelled) return;
-            // Ignore stale locations older than 90s (30s was too aggressive for slow traffic)
-            const locationAge = Date.now() - loc.timestamp;
-            if (locationAge > 90000) return;
+        if (cancelled) return;
+        const watchOptions = {
+          accuracy: Location.Accuracy.BestForNavigation,
+          // 3m / 1s during active trip — perceptually instant.
+          distanceInterval: isActiveTrip ? 3 : 30,
+          timeInterval: isActiveTrip ? 1000 : 10000,
+        };
+        function onLocation(loc: Location.LocationObject) {
+          if (cancelled) return;
+          // Ignore stale locations older than 90s (30s was too aggressive for slow traffic)
+          const locationAge = Date.now() - loc.timestamp;
+          if (locationAge > 90000) return;
 
-            // BUG-267 v3: heading source hierarchy with EMA smoothing +
-            // mock-provider awareness.
-            //
-            // History:
-            //  - v1 used coords.heading directly → 0° during pickup waits.
-            //  - v2 added bearing-from-deltas fallback with 5m threshold →
-            //    fixed real-GPS driving but broke for Lockito Journey paused
-            //    on a coord (moveDist=0 → fallback skipped → 0° again).
-            //  - v3 (this version): drop threshold to 2m (1m if mocked),
-            //    detect loc.mocked on Android, preserve the previously
-            //    smoothed heading when mocked-and-stationary, and EMA-smooth
-            //    the final value to dampen short-distance bearing noise.
-            const rawHeading = loc.coords.heading;
-            // expo-location surfaces loc.mocked on Android when GPS came from
-            // a mock provider (Lockito, joystick apps). iOS has no equivalent
-            // and the property is undefined — defaults to "not mocked".
-            const isMocked =
-              (loc as unknown as { mocked?: boolean }).mocked === true;
-            const previousHeading =
-              smoothedHeadingRef.current ?? useLocationStore.getState().heading;
-            const isValidRaw =
-              typeof rawHeading === 'number' &&
-              Number.isFinite(rawHeading) &&
-              rawHeading > 0 && // exclude 0 (Lockito) and negatives (Android)
-              rawHeading <= 360;
+          // BUG-267 v3: heading source hierarchy with EMA smoothing +
+          // mock-provider awareness.
+          //
+          // History:
+          //  - v1 used coords.heading directly → 0° during pickup waits.
+          //  - v2 added bearing-from-deltas fallback with 5m threshold →
+          //    fixed real-GPS driving but broke for Lockito Journey paused
+          //    on a coord (moveDist=0 → fallback skipped → 0° again).
+          //  - v3 (this version): drop threshold to 2m (1m if mocked),
+          //    detect loc.mocked on Android, preserve the previously
+          //    smoothed heading when mocked-and-stationary, and EMA-smooth
+          //    the final value to dampen short-distance bearing noise.
+          const rawHeading = loc.coords.heading;
+          // expo-location surfaces loc.mocked on Android when GPS came from
+          // a mock provider (Lockito, joystick apps). iOS has no equivalent
+          // and the property is undefined — defaults to "not mocked".
+          const isMocked =
+            (loc as unknown as { mocked?: boolean }).mocked === true;
+          const previousHeading =
+            smoothedHeadingRef.current ?? useLocationStore.getState().heading;
+          const isValidRaw =
+            typeof rawHeading === 'number' &&
+            Number.isFinite(rawHeading) &&
+            rawHeading > 0 && // exclude 0 (Lockito) and negatives (Android)
+            rawHeading <= 360;
 
-            const last = lastCoordRef.current;
-            const moveDist = last
-              ? distanceMeters(
-                  last.lat,
-                  last.lng,
-                  loc.coords.latitude,
-                  loc.coords.longitude,
-                )
-              : 0;
-            const moveThreshold = isMocked ? 1 : 2; // metres
-
-            let nextHeading: number | null;
-            if (isValidRaw) {
-              nextHeading = rawHeading;
-            } else if (last && moveDist >= moveThreshold) {
-              nextHeading = bearingBetween(
+          const last = lastCoordRef.current;
+          const moveDist = last
+            ? distanceMeters(
                 last.lat,
                 last.lng,
                 loc.coords.latitude,
                 loc.coords.longitude,
-              );
-            } else {
-              // Preserve the previously smoothed bearing. Critical for
-              // mock providers like Lockito Journey that pause on the
-              // same coord (moveDist=0) — without this we'd snap to 0/north
-              // every pause and the marker would visibly "jump" upright.
-              nextHeading = previousHeading;
-            }
+              )
+            : 0;
+          const moveThreshold = isMocked ? 1 : 2; // metres
 
-            const heading =
-              nextHeading != null
-                ? smoothHeading(nextHeading, smoothedHeadingRef.current)
-                : null;
-            if (heading != null) {
-              smoothedHeadingRef.current = heading;
-            }
-            lastCoordRef.current = {
-              lat: loc.coords.latitude,
-              lng: loc.coords.longitude,
-            };
+          let nextHeading: number | null;
+          if (isValidRaw) {
+            nextHeading = rawHeading;
+          } else if (last && moveDist >= moveThreshold) {
+            nextHeading = bearingBetween(
+              last.lat,
+              last.lng,
+              loc.coords.latitude,
+              loc.coords.longitude,
+            );
+          } else {
+            // Preserve the previously smoothed bearing. Critical for
+            // mock providers like Lockito Journey that pause on the
+            // same coord (moveDist=0) — without this we'd snap to 0/north
+            // every pause and the marker would visibly "jump" upright.
+            nextHeading = previousHeading;
+          }
 
-            const pos: LocationState = {
-              latitude: loc.coords.latitude,
-              longitude: loc.coords.longitude,
-              heading,
-            };
-            setLocation(pos);
-            // TG-77: the latest arrival of this shift, so a late first position
-            // does not replace it (see sendCurrentPosition).
-            const sampleSeq = nextPositionArrival();
-            watcherFixRef.current = {
+          const heading =
+            nextHeading != null
+              ? smoothHeading(nextHeading, smoothedHeadingRef.current)
+              : null;
+          if (heading != null) {
+            smoothedHeadingRef.current = heading;
+          }
+          lastCoordRef.current = {
+            lat: loc.coords.latitude,
+            lng: loc.coords.longitude,
+          };
+
+          const pos: LocationState = {
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude,
+            heading,
+          };
+          setLocation(pos);
+          // TG-77: the latest arrival of this shift, so a late first position
+          // does not replace it (see sendCurrentPosition).
+          const sampleSeq = nextPositionArrival();
+          watcherFixRef.current = {
+            pos,
+            speed: loc.coords.speed ?? null,
+            seq: sampleSeq,
+            receivedAt: Date.now(),
+          };
+
+          // Share location globally for in-app navigation
+          useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
+
+          const online = getOnlineStatus();
+
+          if (online) {
+            // BUG-273 — Throttle GPS uploads to AT MOST 1 per second.
+            //
+            // Root cause confirmed in Foz network test: every GPS callback
+            // (which fires every ~0.2 s at highway speed because of
+            // distanceInterval:3m) was firing 2 POSTs in parallel — 10
+            // POSTs/sec. React Native's fetch concurrency saturates and
+            // most calls die with "Network request failed". Throttling
+            // to 1/sec drops the load 10x and matches the rider's poll
+            // cadence (no need to send more often than the rider can read).
+            const nowMs = Date.now();
+            const sinceLastUpload = nowMs - (lastUploadRef.current ?? 0);
+            if (sinceLastUpload < 1000) {
+              return; // skip this callback — we already uploaded recently
+            }
+            lastUploadRef.current = nowMs;
+
+            // BUG-275: ONE atomic RPC instead of TWO separate POSTs.
+            // Halves the per-second request rate seen by Cloudflare/
+            // Supabase, eliminates the "every other sample fails" pattern.
+            //
+            // TG-77: through the app's writer, one write at a time. If a write
+            // is still on its way, this sample waits, and a later arrival
+            // replaces it (it is then not written at all).
+            void writePosition({
+              driverId: driverId!,
               pos,
               speed: loc.coords.speed ?? null,
               seq: sampleSeq,
-              receivedAt: Date.now(),
-            };
-
-            // Share location globally for in-app navigation
-            useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
-
-            const online = getOnlineStatus();
-
-            if (online) {
-              // BUG-273 — Throttle GPS uploads to AT MOST 1 per second.
-              //
-              // Root cause confirmed in Foz network test: every GPS callback
-              // (which fires every ~0.2 s at highway speed because of
-              // distanceInterval:3m) was firing 2 POSTs in parallel — 10
-              // POSTs/sec. React Native's fetch concurrency saturates and
-              // most calls die with "Network request failed". Throttling
-              // to 1/sec drops the load 10x and matches the rider's poll
-              // cadence (no need to send more often than the rider can read).
-              const nowMs = Date.now();
-              const sinceLastUpload = nowMs - (lastUploadRef.current ?? 0);
-              if (sinceLastUpload < 1000) {
-                return; // skip this callback — we already uploaded recently
-              }
-              lastUploadRef.current = nowMs;
-
-              // BUG-275: ONE atomic RPC instead of TWO separate POSTs.
-              // Halves the per-second request rate seen by Cloudflare/
-              // Supabase, eliminates the "every other sample fails" pattern.
-              //
-              // TG-77: through the app's writer, one write at a time. If a write
-              // is still on its way, this sample waits, and a later arrival
-              // replaces it (it is then not written at all).
-              void writePosition({
-                driverId: driverId!,
-                pos,
-                speed: loc.coords.speed ?? null,
-                seq: sampleSeq,
-                rideId: activeRideId,
-                onSent: () => {
-                  mapLogger.gps({
-                    event: 'upload_ok',
-                    lat: pos.latitude,
-                    lng: pos.longitude,
-                    heading: pos.heading ?? null,
-                    speed: loc.coords.speed ?? null,
-                    has_ride: !!activeRideId,
-                    app: 'driver',
-                  });
-                },
-                onFailed: (err) => {
-                  mapLogger.gps({
-                    event: 'upload_fail',
-                    lat: pos.latitude,
-                    lng: pos.longitude,
-                    heading: pos.heading ?? null,
-                    has_ride: !!activeRideId,
-                    app: 'driver',
-                    error: String((err as { message?: string })?.message ?? err),
-                  });
-                  if (activeRideId) {
-                    // Buffer the sample for later flush via 5-second
-                    // periodic retry (BUG-273 v2). The bulk endpoint will
-                    // re-insert into ride_location_events when network recovers.
-                    bufferLocation({
-                      latitude: pos.latitude,
-                      longitude: pos.longitude,
-                      heading: pos.heading,
-                      speed: loc.coords.speed ?? null,
-                      accuracy: loc.coords.accuracy ?? null,
-                      timestamp: Date.now(),
-                      rideId: activeRideId,
-                      driverId: driverId!,
-                      clientEventId: newClientEventId(),
-                    });
-                  }
-                },
-              });
-
-              // F604: Send heartbeat every 60s (throttled by lastHeartbeat ref)
-              if (!lastHeartbeatRef.current || nowMs - lastHeartbeatRef.current > 60_000) {
-                lastHeartbeatRef.current = nowMs;
-                driverService.sendHeartbeat(driverId!).catch((err) => {
-                  console.warn('[GPS upload] sendHeartbeat failed', String((err as { message?: string })?.message ?? err));
+              rideId: activeRideId,
+              onSent: () => {
+                mapLogger.gps({
+                  event: 'upload_ok',
+                  lat: pos.latitude,
+                  lng: pos.longitude,
+                  heading: pos.heading ?? null,
+                  speed: loc.coords.speed ?? null,
+                  has_ride: !!activeRideId,
+                  app: 'driver',
                 });
-              }
-            } else {
-              // Offline — buffer the location for later flush
-              bufferLocation({
-                latitude: pos.latitude,
-                longitude: pos.longitude,
-                heading: pos.heading,
-                speed: loc.coords.speed ?? null,
-                accuracy: loc.coords.accuracy ?? null,
-                timestamp: Date.now(),
-                rideId: activeRideId,
-                driverId: driverId!,
-                clientEventId: newClientEventId(),
+              },
+              onFailed: (err) => {
+                mapLogger.gps({
+                  event: 'upload_fail',
+                  lat: pos.latitude,
+                  lng: pos.longitude,
+                  heading: pos.heading ?? null,
+                  has_ride: !!activeRideId,
+                  app: 'driver',
+                  error: String((err as { message?: string })?.message ?? err),
+                });
+                if (activeRideId) {
+                  // Buffer the sample for later flush via 5-second
+                  // periodic retry (BUG-273 v2). The bulk endpoint will
+                  // re-insert into ride_location_events when network recovers.
+                  bufferLocation({
+                    latitude: pos.latitude,
+                    longitude: pos.longitude,
+                    heading: pos.heading,
+                    speed: loc.coords.speed ?? null,
+                    accuracy: loc.coords.accuracy ?? null,
+                    timestamp: Date.now(),
+                    rideId: activeRideId,
+                    driverId: driverId!,
+                    clientEventId: newClientEventId(),
+                  });
+                }
+              },
+            });
+
+            // F604: Send heartbeat every 60s (throttled by lastHeartbeat ref)
+            if (!lastHeartbeatRef.current || nowMs - lastHeartbeatRef.current > 60_000) {
+              lastHeartbeatRef.current = nowMs;
+              driverService.sendHeartbeat(driverId!).catch((err) => {
+                console.warn('[GPS upload] sendHeartbeat failed', String((err as { message?: string })?.message ?? err));
               });
             }
-          },
-        );
+          } else {
+            // Offline — buffer the location for later flush
+            bufferLocation({
+              latitude: pos.latitude,
+              longitude: pos.longitude,
+              heading: pos.heading,
+              speed: loc.coords.speed ?? null,
+              accuracy: loc.coords.accuracy ?? null,
+              timestamp: Date.now(),
+              rideId: activeRideId,
+              driverId: driverId!,
+              clientEventId: newClientEventId(),
+            });
+          }
+        }
+
+        let subscription: Location.LocationSubscription;
+        try {
+          subscription = await Location.watchPositionAsync({
+            ...watchOptions,
+            mayShowUserSettingsDialog: takeSettingsDialogTurn(),
+          }, onLocation);
+        } catch (err) {
+          if (cancelled) return;
+          if (!settingsDialogRefused(err)) throw err;
+          subscription = await Location.watchPositionAsync({
+            ...watchOptions,
+            mayShowUserSettingsDialog: false,
+          }, onLocation);
+        }
+        if (cancelled) {
+          subscription.remove();
+          return;
+        }
+        subscriptionRef.current = subscription;
       } catch {
         if (!cancelled) setError('location_error');
       }
