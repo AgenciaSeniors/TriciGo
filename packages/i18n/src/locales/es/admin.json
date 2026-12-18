@@ -340,7 +340,10 @@
   "live_map": {
     "driver_no_signal": "Sin señal",
     "layer_online": "Conductores en línea",
-    "last_signal": "Última señal"
+    "last_signal": "Última señal",
+    "no_active_rides": "No hay viajes activos",
+    "no_rides_for_filter": "Ningún viaje en estado {{status}} ahora.",
+    "show_all_rides": "Ver todos los viajes"
   },
   "dashboard": {
     "title": "Panel de control",

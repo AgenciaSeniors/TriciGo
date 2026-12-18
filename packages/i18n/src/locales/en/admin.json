@@ -340,7 +340,10 @@
   "live_map": {
     "driver_no_signal": "No signal",
     "layer_online": "Online drivers",
-    "last_signal": "Last signal"
+    "last_signal": "Last signal",
+    "no_active_rides": "No active rides",
+    "no_rides_for_filter": "No rides with status {{status}} right now.",
+    "show_all_rides": "Show all rides"
   },
   "dashboard": {
     "title": "Dashboard",

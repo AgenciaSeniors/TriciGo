@@ -423,9 +423,7 @@ export default function LiveMapPage() {
           />
         )}
         {loading ? (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-ink-subtle">{t('common.loading')}</p>
-          </div>
+          <div aria-hidden="true" className="h-full w-full animate-pulse bg-line-strong/40" />
         ) : (
           <>
           <button type="button" onClick={() => setFitAttempt(value => value + 1)} className="absolute right-3 top-3 z-[1000] rounded border border-line bg-surface-elevated px-3 py-2 text-sm text-ink">{t('records.fit_points')}</button>
@@ -496,7 +494,16 @@ export default function LiveMapPage() {
       </div>
 
       {/* Bottom panel — rides table (when rides layer on) / driver count */}
-      <div className="h-40 border-t border-line overflow-y-auto bg-surface-elevated md:h-48">
+      <div data-testid="live-rides-panel" className="h-40 border-t border-line overflow-y-auto bg-surface-elevated md:h-48">
+        {loading ? (
+          // TG-155: the first read is out; no count and no "no rides" until it answers.
+          <div role="status" aria-label={t('panel_settings.loading')} className="space-y-2.5 px-4 py-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-3 animate-pulse rounded bg-line-strong" style={{ width: `${80 - i * 15}%` }} />
+            ))}
+          </div>
+        ) : (
+        <>
         <div className="px-4 py-2">
           <p className="text-xs font-semibold text-ink-muted">
             {showRides
@@ -505,10 +512,21 @@ export default function LiveMapPage() {
           </p>
         </div>
         {showRides ? (
-          filteredRides.length === 0 ? (
+          rides.length === 0 ? (
             <p className="px-4 py-2 text-sm text-ink-subtle">
-              {t('live_map.no_active_rides', { defaultValue: 'No hay viajes activos' })}
+              {t('live_map.no_active_rides')}
             </p>
+          ) : filteredRides.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-ink-subtle">
+              <p>{t('live_map.no_rides_for_filter', { status: statusLabels[rideFilter] ?? otherLabel(t) })}</p>
+              <button
+                type="button"
+                onClick={() => setRideFilter('all')}
+                className="font-medium text-primary-700 hover:underline dark:text-primary-400"
+              >
+                {t('live_map.show_all_rides')}
+              </button>
+            </div>
           ) : (
             <>
             <ul data-testid="live-rides-cards" className="divide-y divide-line md:hidden">
@@ -556,6 +574,8 @@ export default function LiveMapPage() {
           <p className="px-4 py-2 text-sm text-ink-subtle">
             {t('live_map.rides_layer_hidden', { defaultValue: 'Capa de viajes oculta' })}
           </p>
+        )}
+        </>
         )}
       </div>
     </div>
