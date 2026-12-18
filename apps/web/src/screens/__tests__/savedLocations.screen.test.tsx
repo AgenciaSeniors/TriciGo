@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { clearPoiCaches } from '@tricigo/utils';
+import { clearPoiCaches, resolveFixedPlaces } from '@tricigo/utils';
 
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
@@ -63,6 +63,26 @@ async function typeDetails(text: string) {
 }
 
 describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
+  it.each([
+    ['Casa de prueba', 'home', 'home'],
+    ['Local', 'work', 'work'],
+    ['Casa', 'other', 'others'],
+  ] as const)('keeps the shortcut on a details-only edit of %s (%s)', async (label, kind, slot) => {
+    const place = { label, address: A_FULL, latitude: A.latitude, longitude: A.longitude, ...(kind ? { kind } : {}) };
+    saved = [place];
+    await renderScreen(SavedLocationsPage);
+    await waitFor(() => expect(screenText()).toContain(A_FULL), 8000);
+    const edit = [...document.querySelectorAll('button')].find(b => b.querySelector('svg') && b.parentElement?.textContent?.includes(A_FULL));
+    await press(edit as HTMLElement);
+    await flush();
+    await typeDetails('Puerta azul');
+    await press(getButton(tr('save', { ns: 'common' })));
+    await waitFor(() => expect(patches()).toHaveLength(1), 8000);
+    expect(saved).toEqual([expect.objectContaining({ ...place, details: 'Puerta azul' })]);
+    const slots = resolveFixedPlaces(saved as (typeof place)[]);
+    expect(slots[slot]).toEqual(slot === 'others' ? saved : saved[0]);
+  });
+
   it('B11: saving Capitolio as Museo keeps the public place, its street and its point, the nickname apart', async () => {
     await renderScreen(SavedLocationsPage);
     await press(await waitFor(() => getButton(tr('web.add_location', { ns: 'common' })), 8000));
