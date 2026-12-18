@@ -197,7 +197,9 @@ it('quotes receipt search on every read, including the bounded, exact sum GET', 
   }
   expect(pdf.select).toHaveBeenCalledWith('id', head);
   expect(pdf.not).toHaveBeenCalledWith('pdf_storage_path', 'is', null);
-  expect(sum.select).toHaveBeenCalledWith('usd_charged,tc_credited', { count: 'exact' });
+  // TG-143: the sums leave out test accounts.
+  expect(sum.select).toHaveBeenCalledWith('usd_charged,tc_credited,user:users!wallet_receipts_user_id_fkey!inner(is_test)', { count: 'exact' });
+  expect(sum.eq).toHaveBeenCalledWith('user.is_test', false);
   expect(sum.range).toHaveBeenCalledWith(0, 999);
 });
 

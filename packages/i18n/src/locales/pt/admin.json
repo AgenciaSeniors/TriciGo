@@ -1312,7 +1312,7 @@
     "health_db": "Banco de dados",
     "health_ok": "Operativa",
     "csv_type": "Tipo de serviço",
-    "cohort_hint": "Pedidos por data de criação, incluindo contas de teste. Tarifas finais dos pedidos concluídos em CUP.",
+    "cohort_hint": "Pedidos por data de criação. Tarifas finais dos pedidos concluídos em CUP.",
     "limited": "Os resultados excedem o limite de {{cap}} viagens. Reduza o período para ver dados completos.",
     "snapshots": "Estado atual",
     "snapshot_hint": "Estes números não dependem do período selecionado.",
@@ -1350,7 +1350,7 @@
     "total_suffix": "total",
     "empty_title": "Sem dados",
     "empty_body": "Não há pedidos nem aceitações registradas no período escolhido.",
-    "cohort_description": "Pedidos por data de criação e aceitações registradas por data de aceitação. Inclui contas de teste.",
+    "cohort_description": "Pedidos por data de criação e aceitações registradas por data de aceitação.",
     "recorded_acceptances": "Aceitações registradas",
     "completed_accepted": "Concluídas entre as aceitas",
     "of_requests": "dos pedidos criados",
@@ -4254,5 +4254,20 @@
     "commission_window": "De {{start}} a {{end}}, horário de Havana",
     "commission_basis": "Comissão final de viagens concluídas",
     "lifetime_scope": "Dez motoristas atualmente aprovados, classificados pelo faturamento bruto histórico. Valores em CUP."
+  },
+  "test_accounts": {
+    "chip": "Teste",
+    "excluded": "Sem contas de teste",
+    "included": "Inclui contas de teste",
+    "filter_label": "Contas de teste",
+    "filter_show": "Mostrar marcadas",
+    "filter_hide": "Sem contas de teste",
+    "unavailable": "O funil sem contas de teste ainda não está disponível.",
+    "filter_unavailable": "O filtro sem contas de teste ainda não está disponível.",
+    "filter_unavailable_link": "Ver a lista completa",
+    "csv_column": "Teste",
+    "csv_yes": "Sim",
+    "csv_no": "Não",
+    "csv_unknown": "sem dado"
   }
 }
