@@ -1,0 +1,1128 @@
+{
+  "features": {
+    "about": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/about.tsx",
+        "apps/driver/app/profile/about.tsx",
+        "apps/web/src/app/profile/about/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/acerca-de",
+        "conductor": "cuenta/acerca-de"
+      }
+    },
+    "account-deletion": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/settings.tsx",
+        "apps/driver/app/profile/settings.tsx",
+        "apps/web/src/app/account/delete/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/eliminar",
+        "conductor": "cuenta/eliminar"
+      }
+    },
+    "active-driver": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/driver/app/(tabs)/index.tsx"
+      ],
+      "articles": {
+        "conductor": "viajes/conectarse"
+      }
+    },
+    "blocked-users": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/blocked-users.tsx",
+        "apps/driver/app/profile/blocked-users.tsx",
+        "apps/web/src/app/profile/blocked-users/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "seguridad/bloqueos",
+        "conductor": "seguridad/bloqueos"
+      }
+    },
+    "blog": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/blog.tsx",
+        "apps/driver/app/profile/blog.tsx",
+        "apps/web/src/app/blog/page.tsx",
+        "apps/web/src/app/blog/[slug]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/noticias",
+        "conductor": "cuenta/noticias"
+      }
+    },
+    "book": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/web/src/app/book/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/pedir"
+      }
+    },
+    "corporate": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/corporate.tsx",
+        "apps/driver/app/profile/corporate.tsx",
+        "apps/web/src/app/profile/corporate/page.tsx",
+        "apps/web/src/app/empresas/page.tsx",
+        "apps/web/src/app/empresas/registro/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "empresas/viajes",
+        "conductor": "empresas/viajes"
+      }
+    },
+    "delivery": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/driver/app/profile/cargo-settings.tsx",
+        "apps/web/src/app/mensajeria/page.tsx",
+        "apps/web/src/app/delivery-policy/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/envios",
+        "conductor": "viajes/envios"
+      }
+    },
+    "devices": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/devices.tsx",
+        "apps/driver/app/profile/devices.tsx",
+        "apps/web/src/app/profile/devices/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/dispositivos",
+        "conductor": "cuenta/dispositivos"
+      }
+    },
+    "digest": {
+      "state": "flag",
+      "flags": [
+        "team_digest_enabled"
+      ],
+      "screens": [
+        "apps/web/src/app/resumen-diario/baja/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "cuenta/resumen",
+        "panel/marketing": "cuenta/resumen"
+      }
+    },
+    "disputes": {
+      "state": "flag",
+      "flags": [
+        "formal_disputes_enabled"
+      ],
+      "screens": [
+        "apps/client/app/ride/dispute/[rideId].tsx",
+        "apps/driver/app/trip/dispute-respond/[disputeId].tsx",
+        "apps/web/src/app/rides/[id]/dispute/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "ayuda/reclamos",
+        "conductor": "ayuda/reclamos"
+      }
+    },
+    "driver-documents": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/driver/app/profile/documents.tsx",
+        "apps/web/src/app/app/driver/profile/documents/page.tsx"
+      ],
+      "articles": {
+        "conductor": "cuenta/documentos-del-conductor"
+      }
+    },
+    "driver-profile": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/driver-profile/[userId].tsx",
+        "apps/web/src/app/driver-profile/[userId]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/perfil-del-conductor"
+      }
+    },
+    "driver-sign-up": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/driver/app/onboarding/personal-info.tsx",
+        "apps/driver/app/onboarding/vehicle-info.tsx",
+        "apps/driver/app/onboarding/documents.tsx",
+        "apps/driver/app/onboarding/review.tsx",
+        "apps/driver/app/onboarding/pending.tsx",
+        "apps/web/src/app/conductores/page.tsx"
+      ],
+      "articles": {
+        "conductor": "cuenta/registro"
+      }
+    },
+    "earnings": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/driver/app/(tabs)/earnings.tsx"
+      ],
+      "articles": {
+        "conductor": "viajes/ganancias"
+      }
+    },
+    "fleet": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/fleet.tsx",
+        "apps/client/app/profile/add-fleet-driver.tsx",
+        "apps/client/app/profile/edit-fleet.tsx",
+        "apps/driver/app/profile/add-fleet-driver.tsx",
+        "apps/driver/app/profile/edit-fleet.tsx"
+      ],
+      "articles": {
+        "pasajero": "empresas/flotas",
+        "conductor": "empresas/flotas"
+      }
+    },
+    "gifts": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/gift/[code].tsx",
+        "apps/client/app/wallet/gift.tsx",
+        "apps/driver/app/gift/[code].tsx",
+        "apps/driver/app/wallet/gift.tsx",
+        "apps/web/src/app/gift/[code]/page.tsx",
+        "apps/web/src/app/wallet/gift/page.tsx",
+        "apps/web/src/app/wallet/gift/scan/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "saldo/regalar",
+        "conductor": "saldo/regalar"
+      }
+    },
+    "guest-rides": {
+      "state": "flag",
+      "flags": [
+        "guest_rides_enabled"
+      ],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/driver/app/trip/[id].tsx",
+        "apps/web/src/app/book/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/para-otra-persona",
+        "conductor": "viajes/para-otra-persona"
+      }
+    },
+    "help": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/help.tsx",
+        "apps/client/app/profile/ticket-detail.tsx",
+        "apps/client/app/support.tsx",
+        "apps/driver/app/profile/help.tsx",
+        "apps/driver/app/profile/ticket-detail.tsx",
+        "apps/web/src/app/profile/help/page.tsx",
+        "apps/web/src/app/support/page.tsx",
+        "apps/web/src/app/support/[ticketId]/page.tsx",
+        "apps/web/src/app/contact/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "ayuda/contacto",
+        "conductor": "ayuda/contacto"
+      }
+    },
+    "home": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/web/src/app/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "inicio/presentacion",
+        "conductor": "inicio/presentacion"
+      }
+    },
+    "international-top-up": {
+      "state": "flag",
+      "flags": [
+        "diaspora_recharge_enabled"
+      ],
+      "screens": [
+        "apps/web/src/app/recargar/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "saldo/recargar-desde-fuera"
+      }
+    },
+    "legal": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/privacy.tsx",
+        "apps/client/app/profile/terms.tsx",
+        "apps/driver/app/profile/privacy.tsx",
+        "apps/driver/app/profile/terms.tsx",
+        "apps/web/src/app/privacy/page.tsx",
+        "apps/web/src/app/terms/page.tsx",
+        "apps/web/src/app/refunds/page.tsx",
+        "apps/web/src/app/aml/page.tsx",
+        "apps/web/src/app/cookies/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/documentos",
+        "conductor": "cuenta/documentos"
+      }
+    },
+    "levels": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/profile.tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
+        "apps/web/src/app/profile/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/niveles",
+        "conductor": "cuenta/niveles"
+      }
+    },
+    "lost-items": {
+      "state": "flag",
+      "flags": [
+        "lost_and_found_enabled"
+      ],
+      "screens": [
+        "apps/client/app/ride/lost-item/[rideId].tsx",
+        "apps/driver/app/trip/lost-item/[id].tsx",
+        "apps/web/src/app/rides/[id]/lost-item/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "ayuda/objetos-perdidos",
+        "conductor": "ayuda/objetos-perdidos"
+      }
+    },
+    "messages": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/chat/[rideId].tsx",
+        "apps/driver/app/chat/[rideId].tsx",
+        "apps/web/src/app/chat/[rideId]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/chat",
+        "conductor": "viajes/chat"
+      }
+    },
+    "moto-deportiva": {
+      "state": "flag",
+      "flags": [
+        "moto_deportiva_show_when_unavailable"
+      ],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/web/src/app/book/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/moto-deportiva"
+      }
+    },
+    "notifications": {
+      "state": "flag",
+      "flags": [
+        "notification_center_enabled"
+      ],
+      "screens": [
+        "apps/client/app/notifications/index.tsx",
+        "apps/driver/app/notifications/index.tsx",
+        "apps/web/src/app/notifications/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/avisos",
+        "conductor": "cuenta/avisos"
+      }
+    },
+    "panel-assist": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/rides/[id]/assist/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/asistencia",
+        "panel/operador": "operacion/asistencia"
+      }
+    },
+    "panel-audit": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/audit/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "cuenta/auditoria"
+      }
+    },
+    "panel-businesses": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/businesses/page.tsx",
+        "apps/admin/src/app/businesses/[id]/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/empresas",
+        "panel/operador": "operacion/empresas"
+      }
+    },
+    "panel-campaigns": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/campaigns/page.tsx",
+        "apps/admin/src/app/segments/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/campanas",
+        "panel/marketing": "difusion/campanas"
+      }
+    },
+    "panel-cancellations": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/cancellations/page.tsx",
+        "apps/admin/src/app/cancellations/[id]/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/cancelaciones",
+        "panel/operador": "operacion/cancelaciones"
+      }
+    },
+    "panel-competitors": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/competitors/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/competencia"
+      }
+    },
+    "panel-content": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/content/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/contenido"
+      }
+    },
+    "panel-customers": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/users/page.tsx",
+        "apps/admin/src/app/users/[id]/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/pasajeros",
+        "panel/operador": "operacion/pasajeros",
+        "panel/marketing": "operacion/pasajeros"
+      }
+    },
+    "panel-dashboard": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/page.tsx",
+        "apps/admin/src/app/live-map/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/inicio",
+        "panel/operador": "operacion/inicio"
+      }
+    },
+    "panel-disputes": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/disputes/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ayuda/reclamos",
+        "panel/operador": "ayuda/reclamos",
+        "panel/marketing": "ayuda/reclamos"
+      }
+    },
+    "panel-drivers": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/drivers/page.tsx",
+        "apps/admin/src/app/drivers/[id]/page.tsx",
+        "apps/admin/src/app/incomplete-drivers/page.tsx",
+        "apps/admin/src/app/driver-cancellations/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/conductores",
+        "panel/operador": "operacion/conductores",
+        "panel/marketing": "operacion/conductores"
+      }
+    },
+    "panel-earnings": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/earnings/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "saldo/ganancias"
+      }
+    },
+    "panel-fraud": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/fraud/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/fraude",
+        "panel/operador": "operacion/fraude"
+      }
+    },
+    "panel-gifts": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/wallet/gifts/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "saldo/regalos"
+      }
+    },
+    "panel-incidents": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/incidents/page.tsx",
+        "apps/admin/src/app/incidents/[id]/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ayuda/incidentes",
+        "panel/operador": "ayuda/incidentes",
+        "panel/marketing": "ayuda/incidentes"
+      }
+    },
+    "panel-lost": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/lost-found/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ayuda/objetos-perdidos",
+        "panel/operador": "ayuda/objetos-perdidos",
+        "panel/marketing": "ayuda/objetos-perdidos"
+      }
+    },
+    "panel-marketing": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/funnel/page.tsx",
+        "apps/admin/src/app/code-performance/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/estadisticas",
+        "panel/marketing": "difusion/estadisticas"
+      }
+    },
+    "panel-metrics": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/launch-pulse/page.tsx",
+        "apps/admin/src/app/reports/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/informes",
+        "panel/operador": "operacion/informes",
+        "panel/marketing": "operacion/informes"
+      }
+    },
+    "panel-missed": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/missed-rides/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/sin-conductor",
+        "panel/operador": "operacion/sin-conductor"
+      }
+    },
+    "panel-notifications": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/notifications/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/avisos",
+        "panel/operador": "difusion/avisos"
+      }
+    },
+    "panel-offers": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/referrals/page.tsx",
+        "apps/admin/src/app/promotions/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/promociones",
+        "panel/operador": "difusion/promociones",
+        "panel/marketing": "difusion/promociones"
+      }
+    },
+    "panel-partners": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/partners/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/socios"
+      }
+    },
+    "panel-places": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/pois/page.tsx",
+        "apps/admin/src/app/pois/submissions/page.tsx",
+        "apps/admin/src/app/validation/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/lugares",
+        "panel/marketing": "operacion/lugares"
+      }
+    },
+    "panel-posts": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/blog/page.tsx",
+        "apps/admin/src/app/announcements/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/publicaciones",
+        "panel/marketing": "difusion/publicaciones"
+      }
+    },
+    "panel-pricing": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/settings/exchange-rate/page.tsx",
+        "apps/admin/src/app/settings/pricing/page.tsx",
+        "apps/admin/src/app/settings/service-types/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ajustes/precios"
+      }
+    },
+    "panel-quests": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/quests/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/misiones"
+      }
+    },
+    "panel-reviews": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/reviews/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ayuda/opiniones",
+        "panel/operador": "ayuda/opiniones",
+        "panel/marketing": "ayuda/opiniones"
+      }
+    },
+    "panel-rides": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/rides/page.tsx",
+        "apps/admin/src/app/rides/[id]/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/viajes",
+        "panel/operador": "operacion/viajes",
+        "panel/marketing": "operacion/viajes"
+      }
+    },
+    "panel-settings": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/settings/page.tsx",
+        "apps/admin/src/app/settings/automation/page.tsx",
+        "apps/admin/src/app/settings/experiments/page.tsx",
+        "apps/admin/src/app/settings/feature-flags/page.tsx",
+        "apps/admin/src/app/settings/platform-config/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ajustes/configuracion"
+      }
+    },
+    "panel-sign-in": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/login/page.tsx",
+        "apps/admin/src/app/forgot-password/page.tsx",
+        "apps/admin/src/app/reset-password/page.tsx",
+        "apps/admin/src/app/invitacion/[token]/page.tsx",
+        "apps/admin/src/app/sin-acceso/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "cuenta/entrar",
+        "panel/operador": "cuenta/entrar",
+        "panel/marketing": "cuenta/entrar"
+      }
+    },
+    "panel-sport": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/moto-deportiva/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/moto-deportiva"
+      }
+    },
+    "panel-support": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/support/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ayuda/contacto",
+        "panel/operador": "ayuda/contacto",
+        "panel/marketing": "ayuda/contacto"
+      }
+    },
+    "panel-team": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/equipo/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "cuenta/equipo"
+      }
+    },
+    "panel-vehicles": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/vehicle-review/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "operacion/vehiculos",
+        "panel/operador": "operacion/vehiculos"
+      }
+    },
+    "panel-wallet": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/wallet/page.tsx",
+        "apps/admin/src/app/wallet/receipts/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "saldo/billeteras",
+        "panel/operador": "saldo/billeteras"
+      }
+    },
+    "panel-weather": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/settings/weather/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ajustes/clima",
+        "panel/operador": "ajustes/clima"
+      }
+    },
+    "panel-zones": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/settings/cities/page.tsx",
+        "apps/admin/src/app/settings/zones/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "ajustes/zonas"
+      }
+    },
+    "performance": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/driver/app/profile/performance.tsx",
+        "apps/driver/app/profile/penalties.tsx"
+      ],
+      "articles": {
+        "conductor": "viajes/rendimiento"
+      }
+    },
+    "profile": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/profile.tsx",
+        "apps/client/app/profile/edit.tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
+        "apps/driver/app/profile/edit.tsx",
+        "apps/web/src/app/profile/page.tsx",
+        "apps/web/src/app/profile/edit/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/perfil",
+        "conductor": "cuenta/perfil"
+      }
+    },
+    "promos": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/promo/[code].tsx",
+        "apps/web/src/app/promo/[code]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "saldo/promociones"
+      }
+    },
+    "recurring-rides": {
+      "state": "flag",
+      "flags": [
+        "recurring_rides_enabled"
+      ],
+      "screens": [
+        "apps/client/app/profile/recurring-rides.tsx",
+        "apps/web/src/app/profile/recurring-rides/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/frecuentes"
+      }
+    },
+    "referral": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/referral.tsx",
+        "apps/client/app/refer/[code].tsx",
+        "apps/driver/app/profile/referral.tsx",
+        "apps/driver/app/refer/[code].tsx",
+        "apps/web/src/app/profile/referral/page.tsx",
+        "apps/web/src/app/refer/[code]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/invitar",
+        "conductor": "cuenta/invitar"
+      }
+    },
+    "reviews": {
+      "state": "flag",
+      "flags": [
+        "categorized_ratings_enabled"
+      ],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/driver/app/profile/reviews.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/opiniones",
+        "conductor": "viajes/opiniones"
+      }
+    },
+    "ride-history": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/rides.tsx",
+        "apps/client/app/ride/[id].tsx",
+        "apps/driver/app/(tabs)/trips.tsx",
+        "apps/driver/app/trip/[id].tsx",
+        "apps/web/src/app/rides/page.tsx",
+        "apps/web/src/app/rides/[id]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/historial",
+        "conductor": "viajes/historial"
+      }
+    },
+    "ride-preferences": {
+      "state": "flag",
+      "flags": [
+        "ride_preferences_enabled"
+      ],
+      "screens": [
+        "apps/client/app/profile/ride-preferences.tsx",
+        "apps/web/src/app/profile/ride-preferences/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/preferencias"
+      }
+    },
+    "ride-sharing": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/ride/share/[token].tsx",
+        "apps/web/src/app/track/[id]/page.tsx",
+        "apps/web/src/app/track/share/[token]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "seguridad/compartir"
+      }
+    },
+    "safety": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/safety.tsx",
+        "apps/driver/app/profile/safety.tsx",
+        "apps/web/src/app/profile/safety/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "seguridad/ayuda",
+        "conductor": "seguridad/ayuda"
+      }
+    },
+    "saved-locations": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/saved-locations.tsx",
+        "apps/web/src/app/profile/saved-locations/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "perfil/lugares"
+      }
+    },
+    "scheduled-rides": {
+      "state": "flag",
+      "flags": [
+        "scheduled_rides_enabled"
+      ],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/web/src/app/book/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/programar"
+      }
+    },
+    "service-options": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/web/src/app/auto/page.tsx",
+        "apps/web/src/app/moto/page.tsx",
+        "apps/web/src/app/triciclo/page.tsx",
+        "apps/web/src/app/uber-cuba/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/vehiculos"
+      }
+    },
+    "settings": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/settings.tsx",
+        "apps/driver/app/profile/settings.tsx",
+        "apps/web/src/app/profile/settings/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/ajustes",
+        "conductor": "cuenta/ajustes"
+      }
+    },
+    "sign-in": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(auth)/login.tsx",
+        "apps/client/app/(auth)/verify-otp.tsx",
+        "apps/client/app/(auth)/verify-phone.tsx",
+        "apps/client/app/(auth)/complete-profile.tsx",
+        "apps/driver/app/(auth)/login.tsx",
+        "apps/driver/app/(auth)/verify-otp.tsx",
+        "apps/driver/app/(auth)/email-login.tsx",
+        "apps/web/src/app/login/page.tsx",
+        "apps/web/src/app/verify-phone/page.tsx",
+        "apps/web/src/app/complete-profile/page.tsx",
+        "apps/web/src/app/auth/callback/page.tsx",
+        "apps/web/src/app/auth/email-confirmed/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "cuenta/entrar",
+        "conductor": "cuenta/entrar"
+      }
+    },
+    "sos": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/safety.tsx",
+        "apps/driver/app/profile/safety.tsx",
+        "apps/web/src/app/profile/safety/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "seguridad/sos",
+        "conductor": "seguridad/sos"
+      }
+    },
+    "split-fare": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/dividir"
+      }
+    },
+    "top-up": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/wallet.tsx",
+        "apps/driver/app/wallet/recharge.tsx",
+        "apps/web/src/app/app/client/wallet/page.tsx",
+        "apps/web/src/app/app/driver/wallet/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "saldo/recargar",
+        "conductor": "saldo/recargar"
+      }
+    },
+    "transport": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/web/src/app/transporte/page.tsx",
+        "apps/web/src/app/transporte/[provincia]/page.tsx",
+        "apps/web/src/app/transporte/[provincia]/[ciudad]/page.tsx",
+        "apps/web/src/app/transporte/aeropuerto-la-habana/page.tsx",
+        "apps/web/src/app/transporte/aeropuerto-la-habana/[destino]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/transporte"
+      }
+    },
+    "trip-insurance": {
+      "state": "flag",
+      "flags": [
+        "trip_insurance_enabled"
+      ],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/seguro"
+      }
+    },
+    "trusted-contacts": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/profile/trusted-contacts.tsx",
+        "apps/driver/app/profile/trusted-contacts.tsx",
+        "apps/web/src/app/profile/trusted-contacts/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "seguridad/contactos",
+        "conductor": "seguridad/contactos"
+      }
+    },
+    "vehicles": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/driver/app/profile/vehicle.tsx",
+        "apps/driver/app/profile/vehicles.tsx",
+        "apps/driver/app/profile/add-vehicle.tsx",
+        "apps/driver/app/profile/edit-vehicle.tsx"
+      ],
+      "articles": {
+        "conductor": "cuenta/vehiculos"
+      }
+    },
+    "wallet": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/client/app/(tabs)/wallet.tsx",
+        "apps/driver/app/(tabs)/wallet.tsx",
+        "apps/web/src/app/wallet/page.tsx",
+        "apps/web/src/app/wallet/receipts/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "saldo/billetera",
+        "conductor": "saldo/billetera"
+      }
+    }
+  },
+  "exceptions": {
+    "apps/admin/src/app/preview/data/page.tsx": "Development preview of panel components using fixtures.",
+    "apps/client/app/+not-found.tsx": "Fallback when a link cannot resolve to a screen.",
+    "apps/client/app/app/client/profile/corporate.tsx": "Universal link forwarding to the corporate profile.",
+    "apps/client/app/app/client/wallet.tsx": "Universal link forwarding to the wallet tab.",
+    "apps/client/app/dev/proxy-test.tsx": "Development tool for testing the proxy.",
+    "apps/driver/app/+not-found.tsx": "Fallback when a link cannot resolve to a screen.",
+    "apps/driver/app/app/driver/profile/documents.tsx": "Universal link forwarding to driver documents.",
+    "apps/driver/app/app/driver/wallet.tsx": "Universal link forwarding to the wallet tab.",
+    "apps/web/src/app/profile/emergency-contact/page.tsx": "Legacy redirect to trusted contacts."
+  }
+}
