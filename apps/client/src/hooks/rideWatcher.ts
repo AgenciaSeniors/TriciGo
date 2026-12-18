@@ -176,6 +176,8 @@ export function startRideWatcher(userId: string): () => void {
   const detail = createDriverDetailRetry(userId, () => !mounted);
   /** Still running for this account: every answer that can change the screen checks it after its await (B3). */
   const stillWatching = () => mounted && useAuthStore.getState().user?.id === userId;
+  // The acceptance read goes through the shared detail read, with its session and selection checks (B3).
+  const effects = { loadDriverDetail: (ride: Ride) => { void detail.load(ride, true); } };
 
   /**
    * Ask the server for the rider's active ride and show it. Runs at startup
@@ -192,7 +194,7 @@ export function startRideWatcher(userId: string): () => void {
     try {
       const active = await rideService.getActiveRide(userId);
       lastLookupFailed = false;
-      if (!mounted) return;
+      if (!stillWatching()) return;
       const now = useRideStore.getState();
       if ((now.activeRide?.id ?? null) !== startedWith || (!startedWith && now.isLoading)) return;
       // BUG-220: clear stale local activeRide if server says no active ride.
@@ -308,7 +310,8 @@ export function startRideWatcher(userId: string): () => void {
       const pendingReviewId = await AsyncStorage.getItem('@tricigo/pending_review_ride_id');
       if (pendingReviewId && mounted) {
         const rwd = await rideService.getRideWithDriver(pendingReviewId);
-        if (rwd && rwd.status === 'completed' && mounted) {
+        if (!stillWatching()) return;
+        if (rwd && rwd.status === 'completed') {
           useRideStore.getState().setActiveRide(rwd);
           useRideStore.getState().setRideWithDriver(rwd);
           useRideStore.getState().setFlowStep('completed');
@@ -392,8 +395,9 @@ export function startRideWatcher(userId: string): () => void {
       const fresh = await rideService.getActiveRide(userId);
       // The ride changed while this poll was in flight (cancelled by the
       // rider, e.g. "Cambiar a Moto" restoring the draft): its answer is
-      // about a ride that is no longer on screen, so drop it.
-      if (useRideStore.getState().activeRide?.id !== pinned.id) return;
+      // about a ride that is no longer on screen, so drop it. Same after a
+      // logout, an account switch or a stopped watcher (B3).
+      if (!stillWatching() || useRideStore.getState().activeRide?.id !== pinned.id) return;
       if (!fresh) {
         // BUG-257: getActiveRide filters by ACTIVE statuses only
         // (searching/accepted/.../in_progress/arrived_at_destination).
@@ -421,7 +425,7 @@ export function startRideWatcher(userId: string): () => void {
           // Fire while pinned.status is still the PREVIOUS status — the
           // store update below overwrites it.
           if (!useRideStore.getState().updateRideFromRealtime(final)) return;
-          if (pinned.status !== 'completed') fireRideStatusEffects(pinned.status, final);
+          if (pinned.status !== 'completed') fireRideStatusEffects(pinned.status, final, effects);
           useRideStore.getState().setRideWithDriver(final);
           return;
         }
@@ -438,7 +442,7 @@ export function startRideWatcher(userId: string): () => void {
         // `ride_already_closed` back.
         if (final?.status === 'canceled' && pinned.status !== 'canceled') {
           if (!useRideStore.getState().updateRideFromRealtime(final)) return;
-          fireRideStatusEffects(pinned.status, final);
+          fireRideStatusEffects(pinned.status, final, effects);
         } else if (useRideStore.getState().activeRide !== pinned) {
           return;
         }
@@ -543,7 +547,7 @@ export function startRideWatcher(userId: string): () => void {
           // statuses (completed / canceled) never reach here — getActiveRide
           // filters them out — they are handled in the `!fresh` branch above.
           if (fresh.status !== prevStatus) {
-            fireRideStatusEffects(prevStatus, fresh);
+            fireRideStatusEffects(prevStatus, fresh, effects);
           } else {
             // TG-170: an unrelated column change is still a tick for a missing or partial card.
             loadDriverDetailsIfMissing(fresh, foreground);
@@ -646,6 +650,15 @@ export function startGuestRideWatcher(userId: string): () => void {
   let lastLookupFailed = false;
   let reviewIdsRestored = false;
   const detail = createDriverDetailRetry(userId, () => stopped);
+  /** Still running for this account: checked after every await that can change the screen (B3). */
+  const stillWatching = () => !stopped && useAuthStore.getState().user?.id === userId;
+  // The acceptance read shares the detail read (B3): one read in flight per ride, never for a ride
+  // that is not on screen, dropped after a logout or an account switch.
+  const effects = {
+    loadDriverDetail: (ride: Ride) => {
+      if (useRideStore.getState().activeRide?.id === ride.id) void detail.load(ride, true);
+    },
+  };
   // A foreground request (a ride selected, the app back in front) that arrives while a check is
   // in flight. Dropping it lost the one read a finished ride gets (TG-170 review P1-01, round 2):
   // the check in flight ends with a periodic read, which a review already read never repeats.
@@ -656,7 +669,7 @@ export function startGuestRideWatcher(userId: string): () => void {
   const announce = (previousStatus: string, ride: Ride) => {
     if (ride.status === previousStatus || announced.get(ride.id) === ride.status) return;
     announced.set(ride.id, ride.status);
-    fireRideStatusEffects(previousStatus, ride);
+    fireRideStatusEffects(previousStatus, ride, effects);
   };
   const reviewKey = pendingRideReviewsKey(userId);
   let reviewWrites = Promise.resolve();
@@ -692,7 +705,7 @@ export function startGuestRideWatcher(userId: string): () => void {
     }
     try {
       const rows = await rideService.getActiveRides(userId);
-      if (stopped) return;
+      if (!stillWatching()) return;
       lastLookupFailed = false;
       const incoming = Object.fromEntries(rows.map((ride) => [ride.id, ride]));
       const current = useRideStore.getState();
@@ -727,7 +740,7 @@ export function startGuestRideWatcher(userId: string): () => void {
       const checked = Object.values(previous).filter((ride) => !incoming[ride.id] && merged[ride.id]);
       await Promise.all(checked.map(async (ride) => {
         const exact = await rideService.getRideWithDriver(ride.id).catch(() => undefined);
-        if (stopped || exact === undefined) return;
+        if (!stillWatching() || exact === undefined) return;
         const state = useRideStore.getState();
         const local = state.activeRidesById[ride.id];
         if (!local || (exact?.version != null && exact.version < (local.version ?? 0))) return;
@@ -759,7 +772,7 @@ export function startGuestRideWatcher(userId: string): () => void {
         const reviewIds = new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
         if (legacy) reviewIds.add(legacy);
         const results = await Promise.all([...reviewIds].map((id) => rideService.getRideById(id, userId)));
-        if (stopped) return;
+        if (!stillWatching()) return;
         reviewIdsRestored = true;
         for (const review of results) {
           if (review?.status === 'completed') useRideStore.getState().queueRideReview(review);
