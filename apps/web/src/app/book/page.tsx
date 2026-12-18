@@ -1179,11 +1179,15 @@ export default function BookPage() {
       const dropoffGen = dropoffGeoIdRef.current;
       const requestedRoute = routeKeyRef.current;
       const requestedStops = waypoints;
+      // TG-90: also the hour (and whether it is for later) the rider confirmed. A change while
+      // the final price is asked cancels the request until the new one is confirmed.
+      const requestedSchedule = scheduledIso;
       const stillCurrent = () =>
         pickupGen === pickupGeoIdRef.current
         && dropoffGen === dropoffGeoIdRef.current
         && requestedRoute === routeKeyRef.current
-        && requestedStops === waypointsRef.current;
+        && requestedStops === waypointsRef.current
+        && requestedSchedule === scheduledIsoRef.current;
       const [pickupLineNow, dropoffLineNow, stopLines] = await Promise.all([
         pickupCompletionRef.current,
         dropoffCompletionRef.current,

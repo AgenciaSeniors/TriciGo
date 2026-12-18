@@ -1162,6 +1162,9 @@ function WebHomeScreen() {
           scheduled_at: scheduledIso,
           waypoints: fallbackStopPoints,
         });
+        // TG-90: the hour (or "Programar viaje") changed while this price was asked: it is not the
+        // price of what is on screen, and the booking waits for a new confirm.
+        if (scheduledIsoRef.current !== scheduledIso) return;
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
@@ -1177,6 +1180,7 @@ function WebHomeScreen() {
           return;
         }
       } catch { /* proceed with original */ }
+      if (scheduledIsoRef.current !== scheduledIso) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),

@@ -121,6 +121,35 @@ describe('web /book, a ride for later', () => {
     expect(body.estimated_fare_cup).toBe(2000);
   });
 
+  it('the hour changed while the final price is asked: the old hour is never booked, the new one needs a confirm', async () => {
+    await typeInto(field()!, `${DAY}T03:30`);
+    await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
+    const button = await bookButton();
+    // Hold the next price request (the final quote of the confirm).
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let hold = true;
+    const before = backend.requests.length;
+    backend.onPath('/rest/v1/pricing_rules', async (req) => {
+      if (hold) { hold = false; await held; }
+      return restRowsResponse(req, [DAWN]);
+    });
+    await press(button);
+    await waitFor(() => expect(hold).toBe(false), WAIT_MS);
+    expect(backend.requests.length).toBeGreaterThan(before);
+    await typeInto(field()!, `${DAY}T10:30`);
+    await act(async () => { release(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(posted()).toHaveLength(0);
+    // The new hour books only from a new confirm, with its own price.
+    await waitFor(() => expect(screenText()).toContain('1,250'), WAIT_MS);
+    await press(await bookButton());
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    const body = posted()[0]!.body as { scheduled_at: string; estimated_fare_cup: number };
+    expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T10:30`);
+    expect(body.estimated_fare_cup).toBe(1250);
+  });
+
   it('a discount computed on the price of the previous hour goes', async () => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
       json({ valid: true, promotion_id: '6f1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6f', code: 'DIEZ', type: 'percentage_discount', discount_amount: 125 }));
