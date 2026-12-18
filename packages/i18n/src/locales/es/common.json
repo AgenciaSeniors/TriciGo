@@ -9,6 +9,7 @@
     "price_note": "El precio es el de esa hora y no cambia.",
     "confirm": "Programar",
     "check_hour": "Revisa la hora del viaje",
+    "changed_confirm_again": "Cambiaste la hora del viaje. Revisa y confirma de nuevo.",
     "invalid": "Elige una fecha y una hora.",
     "too_soon": "Programa el viaje con al menos 30 minutos de anticipación.",
     "too_far": "Puedes programar un viaje hasta con 7 días de anticipación.",

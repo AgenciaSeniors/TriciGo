@@ -9,6 +9,7 @@
     "price_note": "The price is for that time and does not change.",
     "confirm": "Schedule",
     "check_hour": "Check the ride time",
+    "changed_confirm_again": "You changed the ride time. Check it and confirm again.",
     "invalid": "Choose a date and a time.",
     "too_soon": "Schedule the ride at least 30 minutes ahead.",
     "too_far": "You can schedule a ride up to 7 days ahead.",

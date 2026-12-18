@@ -543,6 +543,27 @@ export function useRideActions() {
     // persistida/cobrada sale de su estimado. Alinea con la web
     // (apps/web book/page: isMensajeria ? allEstimates[vehicle] : ...).
     const effectiveServiceType = selectedFareSlug(d);
+    // TG-90 B2: the confirmation is for the draft the rider saw, scheduling included.
+    // The sheet stays editable during the checks below (balance, company budget,
+    // addresses): turning "Programar" on or off, or changing the hour, while one of
+    // them is pending sent the copy captured here (a ride now for a ride for later, or
+    // the old hour). Each await is followed by this check, and so is the request: a
+    // changed schedule sends nothing and the rider confirms again.
+    const scheduleIdentity = d.scheduledAt ? d.scheduledAt.getTime() : null;
+    const scheduleChanged = () => {
+      const now = useRideStore.getState().draft.scheduledAt;
+      if ((now ? now.getTime() : null) === scheduleIdentity) return false;
+      isSubmittingRef.current = false;
+      pendingRequestIdRef.current = null;
+      const message = i18next.t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' });
+      setError(message);
+      Toast.show({
+        type: 'info',
+        text1: i18next.t('common:schedule.check_hour', { defaultValue: 'Revisa la hora del viaje' }),
+        text2: message,
+      });
+      return true;
+    };
     if (!d.pickup || !d.dropoff) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
@@ -583,6 +604,7 @@ export function useRideActions() {
         const userId = useAuthStore.getState().user?.id;
         if (userId) {
           const bal = await walletService.getBalance(userId);
+          if (scheduleChanged()) return;
           // Bug 26 / TG-81: the 20 % margin lives in walletCoversFare, shared with the booking card.
           if (!walletCoversFare(bal.available, selectedFare.estimated_fare_trc ?? 0)) {
             isSubmittingRef.current = false;
@@ -622,6 +644,7 @@ export function useRideActions() {
         if (userId) {
           const walletPart = selectedFare.estimated_fare_cup * (d.walletRatio ?? 0.5);
           const bal = await walletService.getBalance(userId);
+          if (scheduleChanged()) return;
           if (bal.available < walletPart * 1.2) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
@@ -658,6 +681,7 @@ export function useRideActions() {
         // Bugfix: method is `getAccount`, not `getAccountDetails` —
         // same return shape (CorporateAccount).
         const freshAccount = await corporateService.getAccount(d.corporateAccountId);
+        if (scheduleChanged()) return;
         // AUD-013 / BUG-073: monthly_budget_trc = 0 means UNLIMITED — the server trigger
         // (tg_rides_validate_corporate) only enforces budget when > 0, and web book/page.tsx
         // already guards with the same > 0 check. Without it, a default (0) budget computes a
@@ -679,6 +703,7 @@ export function useRideActions() {
       } catch (corpErr) {
         logger.warn('Corporate budget re-check failed', { error: String(corpErr) });
         // Allow ride to proceed — server will enforce budget limits
+        if (scheduleChanged()) return;
       }
     }
 
@@ -746,6 +771,7 @@ export function useRideActions() {
         resolveAddress(d.pickup.address, d.pickup.location),
         resolveAddress(d.dropoff.address, d.dropoff.location),
       ]);
+      if (scheduleChanged()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),

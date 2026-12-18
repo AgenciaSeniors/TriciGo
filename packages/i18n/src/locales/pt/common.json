@@ -9,6 +9,7 @@
     "price_note": "O preço é o desse horário e não muda.",
     "confirm": "Agendar",
     "check_hour": "Confira a hora da viagem",
+    "changed_confirm_again": "Você mudou a hora da viagem. Confira e confirme de novo.",
     "invalid": "Escolha uma data e uma hora.",
     "too_soon": "Agende a viagem com pelo menos 30 minutos de antecedência.",
     "too_far": "Você pode agendar uma viagem com até 7 dias de antecedência.",
