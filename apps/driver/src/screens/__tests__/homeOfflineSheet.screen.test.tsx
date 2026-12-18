@@ -12,10 +12,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Animated, AppState } from 'react-native';
-import { advance, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { i18n } from '@tricigo/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
   default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
@@ -165,57 +164,5 @@ describe('home: selected vehicle drawing (TG-104)', { timeout: 30_000 }, () => {
     await renderScreen(HomeScreen);
     await waitFor(() => expect(document.querySelector(`[aria-label="${tr(`home.offer_vehicle_${type}`, { ns: 'driver' })}"]`)).not.toBeNull());
     expect(document.body.innerHTML).toContain(`vehicles/selection/${type}.png`);
-  });
-});
-
-describe('home: a shift waiting for rides counts as online time (TG-12)', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it.each([
-    ['es', 'Llevas 6 h en línea', 'Llevas 10 h en línea. Para por seguridad', 'Tomar descanso'],
-    ['en', '6 hours online', '10 hours online. Stop for safety', 'Take a break'],
-    ['pt', 'Você está online há 6 h', 'Você está online há 10 h. Pare por segurança', 'Fazer uma pausa'],
-  ])('%s: both reminders name time online, even with zero trips', async (lng, soft, firm, action) => {
-    const now = Date.parse('2026-12-18T13:00:00Z');
-    const minute = 60_000;
-    vi.useFakeTimers({ now });
-    await i18n.changeLanguage(lng);
-    const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
-    const profile = {
-      id: '22222222-2222-4222-8222-222222222222', user_id: user.id, status: 'approved', is_online: true,
-    };
-    const backend = installFakeSupabase();
-    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
-    backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [profile]));
-    backend.onPath('/rest/v1/rpc/', () => json(null));
-    backend.onPath('/rest/v1/rpc/get_active_work_session', () => json([{
-      started_at: new Date(now - 359 * minute).toISOString(), minutes_online: 359,
-    }]));
-    await backend.signIn(user);
-    useAuthStore.getState().setUser(user as never);
-    useDriverStore.setState({ profile: profile as never, isOnline: true, isProfileLoaded: true });
-    await renderScreen(HomeScreen);
-    expect(screenText()).not.toContain(action);
-
-    await advance(minute);
-    expect(screenText()).toContain(soft);
-    expect(screenText()).toContain(action);
-
-    // Skip four hours of polling and check the ticks on either side of ten hours.
-    vi.setSystemTime(now + 239 * minute);
-    await advance(minute);
-    expect(screenText()).not.toContain(firm);
-    expect(screenText()).toContain(action);
-
-    await advance(minute);
-    expect(screenText()).toContain(firm);
-    expect(screenText()).toContain(action);
-    expect(screenText()).not.toContain(soft);
-
-    await press(getButton(action));
-    expect(screenText()).not.toContain(firm);
-    expect(screenText()).not.toContain(action);
   });
 });

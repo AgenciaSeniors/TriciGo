@@ -16,3 +16,30 @@ suite. Their native mocks serve different purposes.
 
 No merges, changes to the other branch, runtime changes or real accounts.
 A clean patch check alone cannot establish behavior after integration.
+
+## Local results on December 18
+
+The initial check failed at the import near line 12 on 9641f513. The
+off-shift file now matches master. The five paths involved in the original
+overlap pass this check on the updated TG-12 worktree:
+
+```sh
+git diff 97b084b7 5ad721a3 -- apps/driver/src/screens/__tests__/homeOfflineSheet.screen.test.tsx apps/driver/src/components/HomeBottomSheet.tsx 'packages/i18n/src/locales/*/driver.json' | git apply --check -
+pnpm --filter @tricigo/driver exec vitest run homeOnlineHours.screen homeOfflineSheet.screen --maxWorkers=2
+```
+
+For each comparison, copy just the online-hours test into an isolated
+archive of the target revision with its dependencies installed. Run the
+second command in that archive. No production code needs to be copied.
+
+| Source | Off-shift suite | Online-hours suite |
+|---|---:|---:|
+| master 97b084b7 | 6 passed | 4 failed on the old wording |
+| PR 1539 at 5ad721a3 | 10 passed | 4 failed on the old wording |
+| TG-12 with the wording change | 6 passed | 4 passed |
+
+The first isolated test used the old file's local NetInfo mock, which
+lacked configure on the PR 1539 snapshot. The test now uses the existing
+screen-test stub. All four cases reach their text assertions in both
+archives. The full driver run passed 1461 tests in 162 files. These were
+jsdom runs with simulated time and HTTP responses, without a device.
