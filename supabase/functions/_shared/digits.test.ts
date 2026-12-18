@@ -133,7 +133,7 @@ describe('sendSmsViaDigits', () => {
     fetchMock.mockResolvedValue(accepted('msg-9'));
     const tracker = fakeTracker();
     const res = await sendSmsViaDigits({ phone: PHONE, body: 'x', code: '482915', eventType: 'otp' }, { tracker: tracker as never });
-    expect(res).toEqual({ ok: true, status: 200, requestId: 'msg-9', error: undefined });
+    expect(res).toEqual({ ok: true, status: 200, requestId: 'msg-9', error: undefined, tracking: { result: 'legacy', status: 'sent' } });
     expect(tracker.rows).toEqual([
       expect.objectContaining({
         table: 'sms_deliveries',

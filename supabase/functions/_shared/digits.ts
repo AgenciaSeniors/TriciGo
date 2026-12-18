@@ -30,6 +30,8 @@
 // ============================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { digitsSignature } from './digits-auth.ts';
+import type { SmsTrack, SmsTrackingResult } from './sms.ts';
+import { recordSmsSend } from './sms-receipts.ts';
 
 // The signer lives in digits-auth.ts, which the balance reader (digits-balance.ts) shares.
 export { digitsSignature };
@@ -41,6 +43,7 @@ export interface DigitsSendResult {
   status: number;
   requestId?: string;
   error?: unknown;
+  tracking?: SmsTrackingResult;
 }
 
 export interface DigitsMessage {
@@ -85,6 +88,8 @@ export async function sendSmsViaDigits(
     signal?: AbortSignal;
     /** Called as soon as Digits accepted, before the sms_deliveries row is written (sms.ts stops its clock here). */
     onAccepted?: (result: DigitsSendResult) => void;
+    /** A login code's otp_codes id and attempt kind (TG-152), recorded with the acceptance. */
+    track?: SmsTrack;
   } = {},
 ): Promise<DigitsSendResult> {
   const publicKey = Deno.env.get('DIGITS_PUBLIC_KEY');
@@ -144,34 +149,26 @@ export async function sendSmsViaDigits(
       : { id: id ?? null, message: answer }),
   }));
 
-  if (accepted && opts.tracker) {
-    try {
-      // supabase-js answers a failed insert with { error } instead of throwing.
-      const tracked = await opts.tracker.from('sms_deliveries').insert({
-        request_id: id,
-        recipient: message.phone,
-        originator: null,
-        provider: 'digits',
-        status: 'sent',
-        sent_at: new Date().toISOString(),
-        raw_dlr: {
-          initial_send_response: {
-            reference,
-            path,
-            status: json?.data?.status ?? null,
-            segments: json?.data?.segments ?? null,
-            price: json?.data?.price ?? null,
-          },
-          event_type: message.eventType ?? null,
-        },
-      });
-      const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
-      if (trackError) {
-        console.error('[digits] sms_deliveries insert failed (non-fatal):', trackError.code ?? '', trackError.message ?? '');
-      }
-    } catch (trackErr) {
-      console.error('[digits] sms_deliveries insert failed (non-fatal):', (trackErr as Error).message);
-    }
+  // The original opaque reference goes with the record: B1 matches Digits' receipt by message id
+  // AND reference (TG-152).
+  let tracking: SmsTrackingResult | undefined;
+  if (accepted && opts.tracker && id) {
+    tracking = await recordSmsSend(opts.tracker, {
+      provider: 'digits',
+      requestId: id,
+      recipient: message.phone,
+      originator: null,
+      eventType: message.eventType ?? null,
+      track: opts.track,
+      digitsReference: reference,
+      initial: {
+        reference,
+        path,
+        status: json?.data?.status ?? null,
+        segments: json?.data?.segments ?? null,
+        price: json?.data?.price ?? null,
+      },
+    }, 'digits');
   }
 
   return {
@@ -179,5 +176,6 @@ export async function sendSmsViaDigits(
     status: res.status,
     requestId: id,
     error: accepted ? undefined : { success: json?.success ?? null, message: answer },
+    ...(tracking ? { tracking } : {}),
   };
 }

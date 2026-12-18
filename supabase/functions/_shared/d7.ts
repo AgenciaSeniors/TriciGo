@@ -15,12 +15,15 @@
 // delivered / un_delivered.
 // ============================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import type { SmsTrack, SmsTrackingResult } from './sms.ts';
+import { recordSmsSend } from './sms-receipts.ts';
 
 export interface D7SendResult {
   ok: boolean;
   status: number;
   requestId?: string;
   error?: unknown;
+  tracking?: SmsTrackingResult;
 }
 
 const D7_URL = 'https://api.d7networks.com/messages/v1/send';
@@ -54,6 +57,8 @@ export async function sendSmsViaD7(
     signal?: AbortSignal;
     /** Called as soon as D7 accepted, before the sms_deliveries row is written (sms.ts stops its clock here). */
     onAccepted?: (result: D7SendResult) => void;
+    /** A login code's otp_codes id and attempt kind (TG-152), recorded with the acceptance. */
+    track?: SmsTrack;
   },
 ): Promise<D7SendResult> {
   const token = Deno.env.get('D7_API_TOKEN');
@@ -110,27 +115,26 @@ export async function sendSmsViaD7(
   const accepted = res.ok && !!requestId && !hasErrors;
   if (accepted) opts?.onAccepted?.({ ok: true, status: res.status, requestId });
 
-  // Best-effort delivery tracking — process-sms-dlr updates the status later.
-  if (accepted && opts?.tracker) {
-    try {
-      // supabase-js answers a failed insert with { error } instead of throwing.
-      const tracked = await opts.tracker.from('sms_deliveries').insert({
-        request_id: requestId,
-        recipient: phone,
-        originator: sender,
-        provider: 'd7',
-        status: 'sent',
-        sent_at: new Date().toISOString(),
-        raw_dlr: { initial_send_response: result, event_type: opts?.eventType ?? null },
-      });
-      const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
-      if (trackError) {
-        console.error('[d7] sms_deliveries insert failed (non-fatal):', trackError.code ?? '', trackError.message ?? '');
-      }
-    } catch (trackErr) {
-      console.error('[d7] sms_deliveries insert failed (non-fatal):', (trackErr as Error).message);
-    }
+  // Best-effort delivery tracking (sms_delivery_record_send, 00786) — process-sms-dlr updates
+  // the status later. A receipt that arrived first is bound to this send, once.
+  let tracking: SmsTrackingResult | undefined;
+  if (accepted && opts?.tracker && requestId) {
+    tracking = await recordSmsSend(opts.tracker, {
+      provider: 'd7',
+      requestId,
+      recipient: phone,
+      originator: sender,
+      eventType: opts?.eventType ?? null,
+      track: opts?.track,
+      initial: result as Record<string, unknown>,
+    }, 'd7');
   }
 
-  return { ok: accepted, status: res.status, requestId, error: accepted ? undefined : (errors ?? result) };
+  return {
+    ok: accepted,
+    status: res.status,
+    requestId,
+    error: accepted ? undefined : (errors ?? result),
+    ...(tracking ? { tracking } : {}),
+  };
 }

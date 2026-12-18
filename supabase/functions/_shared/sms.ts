@@ -100,12 +100,33 @@ export interface SmsMessage {
   dataCoding?: 'text' | 'unicode';
 }
 
+/** Which kind of submission of a login code an attempt is (sms_deliveries.attempt_kind, 00786). */
+export type SmsAttemptKind = 'first' | 'fallback' | 'manual_repeat' | 'auto_repeat';
+
+/**
+ * Internal context of a tracked login-code attempt (TG-152). The adapters record it with the
+ * accepted message (sms_delivery_record_send); it never goes on the wire.
+ */
+export interface SmsTrack {
+  otpId: string;
+  attemptKind: SmsAttemptKind;
+}
+
+/** What the adapter's sms_deliveries record said (sms_delivery_record_send, 00786), when it ran. */
+export interface SmsTrackingResult {
+  /** inserted, bound, duplicate, provider_conflict, binding_conflict, recipient_mismatch, legacy, failed. */
+  result: string;
+  /** The row's status after the merge: a receipt that came first can already be a failure. */
+  status?: string;
+}
+
 /** `ok` means the provider ACCEPTED the message; delivery comes later in a DLR. */
 export interface SmsProviderResult {
   ok: boolean;
   status: number;
   requestId?: string;
   error?: unknown;
+  tracking?: SmsTrackingResult;
 }
 
 export interface SmsProvider {
@@ -119,12 +140,14 @@ export interface SmsProvider {
    * `signal` is aborted when the provider's time limit passes (sendSms).
    * `onAccepted` must be called as soon as the provider accepted, before any slow
    * bookkeeping (the sms_deliveries insert): the time limit only covers the acceptance.
+   * `track` links an accepted login-code attempt to its otp_codes row (00786).
    */
   send(
     message: SmsMessage,
     db?: SupabaseClient,
     signal?: AbortSignal,
     onAccepted?: (result: SmsProviderResult) => void,
+    track?: SmsTrack,
   ): Promise<SmsProviderResult>;
 }
 
@@ -134,6 +157,7 @@ export interface SmsAttempt {
   status: number;
   requestId?: string;
   error?: unknown;
+  tracking?: SmsTrackingResult;
 }
 
 export interface SmsSendResult extends SmsProviderResult {
@@ -168,13 +192,14 @@ export const DIGITS_SEND_TIMEOUT_MS = 20_000;
 export const d7Provider: SmsProvider = {
   name: 'd7',
   configured: () => !!Deno.env.get('D7_API_TOKEN'),
-  send: (message, db, signal, onAccepted) =>
+  send: (message, db, signal, onAccepted, track) =>
     sendSmsViaD7(message.phone, message.body, {
       tracker: db,
       eventType: message.eventType,
       ...(message.dataCoding ? { dataCoding: message.dataCoding } : {}),
       ...(signal ? { signal } : {}),
       ...(onAccepted ? { onAccepted } : {}),
+      ...(track ? { track } : {}),
     }),
 };
 
@@ -186,14 +211,24 @@ export const digitsProvider: SmsProvider = {
   name: 'digits',
   configured: digitsConfigured,
   sendTimeoutMs: DIGITS_SEND_TIMEOUT_MS,
-  send: (message, db, signal, onAccepted) =>
+  send: (message, db, signal, onAccepted, track) =>
     sendSmsViaDigits(
       { phone: message.phone, body: message.body, code: message.code, eventType: message.eventType },
-      { tracker: db, signal, ...(onAccepted ? { onAccepted } : {}) },
+      { tracker: db, signal, ...(onAccepted ? { onAccepted } : {}), ...(track ? { track } : {}) },
     ),
 };
 
 export const SMS_PROVIDERS: Readonly<Record<string, SmsProvider>> = { d7: d7Provider, digits: digitsProvider };
+
+/**
+ * The countries the Digits account can text (TG-37): Cuba, United States, Mexico, Brazil, Spain,
+ * Uruguay, Greece and Paraguay. Any other number is refused by Digits, so a resend never picks it.
+ * "+1" also covers Canada and the Caribbean, which Digits refuses at once (a definite refusal).
+ */
+const DIGITS_COUNTRY_PREFIXES = ['+53', '+1', '+52', '+55', '+34', '+598', '+30', '+595'] as const;
+export function digitsServes(phone: string): boolean {
+  return DIGITS_COUNTRY_PREFIXES.some((p) => phone.startsWith(p));
+}
 
 /** How long the route table read may take before every number goes to DEFAULT_CHAIN. */
 export const ROUTES_READ_TIMEOUT_MS = 1500;
@@ -202,6 +237,9 @@ export const ROUTES_READ_TIMEOUT_MS = 1500;
 export const SMS_BALANCE_STATUS_KEY = 'sms_balance_status';
 /** When check-sms-balance last read D7's balance (ISO time). A failed read changes neither row. */
 export const SMS_BALANCE_AT_KEY = 'sms_balance_at';
+/** The same pair for Digits, written by check-digits-balance at :20 and :50 (00730). */
+export const SMS_DIGITS_BALANCE_STATUS_KEY = 'sms_digits_balance_status';
+export const SMS_DIGITS_BALANCE_AT_KEY = 'sms_digits_balance_at';
 /** An 'empty' status older than this is ignored: D7 may have been topped up while its balance API failed. */
 export const BALANCE_STATUS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
@@ -226,6 +264,11 @@ type ConfigRead = { data: unknown; error: unknown };
  * at most BALANCE_STATUS_MAX_AGE_MS old. Anything missing, unreadable or stale is "not known".
  */
 export function isD7BalanceEmpty(status: ConfigRead, at: ConfigRead, nowMs: number): boolean {
+  return isBalanceEmpty(status, at, nowMs);
+}
+
+/** The same rule for any provider's pair of rows (TG-152 R1 applies it to Digits). */
+export function isBalanceEmpty(status: ConfigRead, at: ConfigRead, nowMs: number): boolean {
   if (status.error || at.error) return false;
   if (configText((status.data as { value?: unknown } | null)?.value) !== 'empty') return false;
   const atMs = Date.parse(configText((at.data as { value?: unknown } | null)?.value) ?? '');
@@ -243,7 +286,29 @@ export async function loadSmsRoutes(
   known: readonly string[] = Object.keys(SMS_PROVIDERS),
   timeoutMs: number = ROUTES_READ_TIMEOUT_MS,
 ): Promise<SmsRoutes | null> {
-  if (!db) return null;
+  return (await loadSmsRoutingState(db, known, timeoutMs)).routes;
+}
+
+/**
+ * What a resend decides with (TG-152): the table as loadSmsRoutes returns it, whether the table
+ * itself was read (`routesRead`: a failed or late read is not an operator disable), and whether
+ * each provider's balance is known to be empty right now. Every read shares the one limit; a
+ * balance pair that fails or comes late counts as "not known", never as empty.
+ */
+export interface SmsRoutingState {
+  routes: SmsRoutes | null;
+  routesRead: boolean;
+  d7Empty: boolean;
+  digitsEmpty: boolean;
+}
+
+export async function loadSmsRoutingState(
+  db: SupabaseClient | undefined,
+  known: readonly string[] = Object.keys(SMS_PROVIDERS),
+  timeoutMs: number = ROUTES_READ_TIMEOUT_MS,
+): Promise<SmsRoutingState> {
+  const none: SmsRoutingState = { routes: null, routesRead: false, d7Empty: false, digitsEmpty: false };
+  if (!db) return none;
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -259,34 +324,45 @@ export async function loadSmsRoutes(
       ([status, at]) => isD7BalanceEmpty(status, at, Date.now()),
       () => false,
     );
+    const digitsBalanceRead = Promise.all([readKey(SMS_DIGITS_BALANCE_STATUS_KEY), readKey(SMS_DIGITS_BALANCE_AT_KEY)]).then(
+      ([status, at]) => isBalanceEmpty(status, at, Date.now()),
+      () => false,
+    );
+    // Within the same limit: a balance read still running when it passes counts as "not known".
+    const balances = async () => {
+      const [d7Empty, digitsEmpty] = await Promise.all([
+        Promise.race([balanceRead, late.then(() => false)]),
+        Promise.race([digitsBalanceRead, late.then(() => false)]),
+      ]);
+      return { d7Empty, digitsEmpty };
+    };
     const answer = await Promise.race([routesRead, late]);
     if (answer === 'late') {
       console.warn(`[sms] sms_routes took more than ${timeoutMs} ms to read, using the default`);
-      return null;
+      return none;
     }
     const { data, error } = answer;
     if (error) {
       console.warn('[sms] could not read sms_routes, using the default:', (error as { message?: string }).message);
-      return null;
+      return none;
     }
-    if (!data) return null;
+    if (!data) return { ...none, routesRead: true, ...(await balances()) };
     const parsed = parseSmsRoutes((data as { value?: unknown }).value, known);
     if (!parsed) {
       console.warn('[sms] sms_routes is not a table, using the default');
-      return null;
+      return none;
     }
     // A count only: the keys and names are free text from the panel.
     if (parsed.ignored > 0) console.warn(`[sms] sms_routes: dropped ${parsed.ignored} invalid entries`);
-    // Within the same limit: a balance read still running when it passes counts as "not known".
-    const empty = await Promise.race([balanceRead, late.then(() => false)]);
-    if (empty) {
+    const { d7Empty, digitsEmpty } = await balances();
+    if (d7Empty) {
       console.warn('[sms] the D7 balance is empty (sms_balance_status), trying D7 last');
-      return demoteProvider(parsed.routes, 'd7');
+      return { routes: demoteProvider(parsed.routes, 'd7'), routesRead: true, d7Empty, digitsEmpty };
     }
-    return parsed.routes;
+    return { routes: parsed.routes, routesRead: true, d7Empty, digitsEmpty };
   } catch (e) {
     console.warn('[sms] could not read sms_routes, using the default:', e instanceof Error ? e.message : String(e));
-    return null;
+    return none;
   } finally {
     clearTimeout(timer);
     // Ends whatever query is still running (a finished one ignores it).
@@ -319,9 +395,36 @@ export async function smsChainFor(phone: string, opts: SmsChainOptions = {}): Pr
  * (its request is aborted), counts as one that did not accept. The limit is `opts.sendTimeoutMs`
  * when given (tests), else the provider's own `sendTimeoutMs`, else PROVIDER_SEND_TIMEOUT_MS.
  */
+export interface SendSmsOptions extends SmsChainOptions {
+  chain?: SmsProvider[];
+  sendTimeoutMs?: number;
+  /**
+   * A tracked login code (TG-152): the otp_codes id, and the attempt kind of each call by its
+   * position in the chain (the last kind repeats). Passed to the adapters, never on the wire.
+   */
+  tracking?: { otpId: string; kinds: readonly SmsAttemptKind[] };
+  /**
+   * Asked before moving to the next provider after one did not accept. False stops there. The
+   * first send of a login code spends the code's one extra submission here (R5); a manual resend
+   * only moves on after a definite refusal (R4). Unset: always move on, as before.
+   */
+  advance?: (failed: SmsAttempt, next: SmsProvider) => Promise<boolean>;
+}
+
+/**
+ * True when the provider certainly did not take the message (R4): an HTTP 4xx, a 2xx that is not
+ * an acceptance (success false, no id, D7 errors) or a provider with no secrets. A timeout, a
+ * network error or a 5xx is ambiguous: the message may have gone out.
+ */
+export function isDefiniteRefusal(attempt: { ok: boolean; status: number; error?: unknown }): boolean {
+  if (attempt.ok) return false;
+  if (attempt.error === 'd7_not_configured' || attempt.error === 'digits_not_configured') return true;
+  return (attempt.status >= 200 && attempt.status < 300) || (attempt.status >= 400 && attempt.status < 500);
+}
+
 export async function sendSms(
   message: SmsMessage,
-  opts: SmsChainOptions & { chain?: SmsProvider[]; sendTimeoutMs?: number } = {},
+  opts: SendSmsOptions = {},
 ): Promise<SmsSendResult> {
   const guestAcceptance = message.eventType === 'guest_ride_accepted';
   const routed = opts.chain ?? (await smsChainFor(message.phone, opts));
@@ -356,8 +459,12 @@ export async function sendSms(
       }, timeoutMs);
     });
     try {
+      const kinds = opts.tracking?.kinds ?? [];
+      const track = opts.tracking && !guestAcceptance && kinds.length > 0
+        ? { otpId: opts.tracking.otpId, attemptKind: kinds[Math.min(i, kinds.length - 1)] }
+        : undefined;
       last = await Promise.race([
-        provider.send(message, guestAcceptance ? undefined : opts.db, controller.signal, onAccepted),
+        provider.send(message, guestAcceptance ? undefined : opts.db, controller.signal, onAccepted, track),
         late,
       ]);
     } catch (e) {
@@ -366,15 +473,29 @@ export async function sendSms(
       clearTimeout(timer);
     }
     if (last.error === 'timeout') console.warn(`[sms] ${provider.name} did not answer within ${timeoutMs} ms`);
-    attempts.push({
+    const attempt: SmsAttempt = {
       provider: provider.name,
       ok: last.ok,
       status: last.status,
       ...(last.requestId !== undefined ? { requestId: last.requestId } : {}),
       ...(last.ok ? {} : { error: last.error }),
-    });
+      ...(last.tracking ? { tracking: last.tracking } : {}),
+    };
+    attempts.push(attempt);
     if (last.ok) return { ...last, provider: provider.name, attempts };
     const next = chain[i + 1];
+    if (next && opts.advance) {
+      let go = false;
+      try {
+        go = await opts.advance(attempt, next);
+      } catch (e) {
+        console.error('[sms] the advance check threw, not trying the next provider:', e instanceof Error ? e.message : String(e));
+      }
+      if (!go) {
+        console.warn(`[sms] ${provider.name} did not accept the message; not moving on to ${next.name}`);
+        break;
+      }
+    }
     if (next) console.warn(`[sms] ${provider.name} did not accept the message, trying ${next.name}`);
   }
   // The last attempt's requestId stays: D7 can return one with a rejection, and send-sms logs it.

@@ -633,7 +633,14 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
     expect(res.status).toBe(200);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
     expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
-    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) });
+    // TG-152: the stored code's id and the attempt kind travel with it (never on the wire).
+    const otpId = db.inserted[0].id;
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({
+      tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal), onAccepted: expect.any(Function),
+      track: { otpId, attemptKind: 'first' },
+    });
+    // The new row is tracked and records when it was handed to the provider.
+    expect(db.inserted[0]).toMatchObject({ dispatch_tracked: true, last_dispatch_at: expect.any(String) });
   });
 
   it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
@@ -769,5 +776,323 @@ describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(digitsBody().code).toBe(storedCode());
     expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+  });
+});
+
+// ── TG-152 release A: the extra submission of a login code, against a fake of the 00786 functions.
+// The fake keeps the same rules as the SQL (newest row, unverified, unexpired, attempts below 4,
+// tracked, one claim); the locking itself is proven by supabase/tests/00786 with real sessions.
+describe('send-sms-otp one extra submission per code (TG-152)', () => {
+  const A = '+5363555012'; // a +536 number: Digits only on a resend
+  const B = '+5358880142';
+  const ROUTES_00727 = { default: ['d7', 'digits'], '+536': ['digits', 'd7'] };
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let digitsAnswers: Array<{ status: number; json: unknown } | 'network'>;
+  const waited: Promise<unknown>[] = [];
+
+  const otp = () => db.tables.otp_codes;
+  const deliveries = () => db.tables.sms_deliveries ?? (db.tables.sms_deliveries = []);
+  const nowIso = () => new Date().toISOString();
+  const plusMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+  function fake00786(name: string, args: Record<string, unknown>): { data: unknown; error: unknown } {
+    if (name === 'sms_otp_issue') {
+      if (args.p_expire_previous) {
+        for (const r of otp()) if (r.phone === args.p_phone && r.verified_at == null && String(r.expires_at) > nowIso()) r.expires_at = nowIso();
+      }
+      const row = { id: `iss-${db.nextId++}`, phone: args.p_phone, code: args.p_code, attempts: 0, verified_at: null, created_at: nowIso(),
+        expires_at: plusMs(Number(args.p_ttl_seconds) * 1000), dispatch_tracked: true, last_dispatch_at: nowIso(), repeat_claimed_at: null };
+      otp().push(row);
+      db.inserted.push(row);
+      return { data: { id: row.id }, error: null };
+    }
+    if (name === 'sms_otp_claim_repeat' || name === 'sms_otp_claim_fallback') {
+      const row = otp().find((r) => r.id === args.p_otp_id && r.phone === args.p_phone);
+      if (!row) return { data: { status: 'gone' }, error: null };
+      if (!row.dispatch_tracked) return { data: { status: 'untracked' }, error: null };
+      if (row.verified_at) return { data: { status: 'verified' }, error: null };
+      if (String(row.expires_at) <= nowIso()) return { data: { status: 'expired' }, error: null };
+      if (row.repeat_claimed_at) return { data: { status: 'spent' }, error: null };
+      if (name === 'sms_otp_claim_fallback') {
+        Object.assign(row, { repeat_claimed_at: nowIso(), repeat_reason: 'fallback', repeat_target: args.p_target, last_dispatch_at: nowIso() });
+        return { data: { status: 'claimed', claimed_at: row.repeat_claimed_at }, error: null };
+      }
+      if (Number(row.attempts) >= 4) return { data: { status: 'attempts' }, error: null };
+      if (args.p_check_only) return { data: { status: 'eligible' }, error: null };
+      const claim = { status: 'claimed', code: row.code, phone: row.phone, claimed_at: nowIso(),
+        previous_expires_at: row.expires_at, previous_dispatch_at: row.last_dispatch_at };
+      Object.assign(row, { repeat_claimed_at: claim.claimed_at, repeat_reason: args.p_reason, repeat_target: args.p_target,
+        repeat_outcome: 'pending', last_dispatch_at: nowIso(), expires_at: plusMs(Number(args.p_ttl_seconds) * 1000) });
+      return { data: claim, error: null };
+    }
+    if (name === 'sms_otp_finish_repeat') {
+      const row = otp().find((r) => r.id === args.p_otp_id);
+      if (!row || row.repeat_claimed_at !== args.p_claimed_at) return { data: { status: 'not_owner' }, error: null };
+      row.repeat_outcome = args.p_outcome;
+      if (args.p_outcome === 'rejected' && !row.verified_at) {
+        row.expires_at = args.p_previous_expires_at;
+        row.last_dispatch_at = args.p_previous_dispatch_at;
+      }
+      return { data: { status: 'recorded' }, error: null };
+    }
+    if (name === 'sms_delivery_record_send') {
+      deliveries().push({ request_id: args.p_request_id, provider: args.p_provider, status: 'sent', sent_at: nowIso(),
+        otp_id: args.p_otp_id, attempt_kind: args.p_attempt_kind, digits_reference: args.p_digits_reference });
+      return { data: { result: 'inserted', status: 'sent' }, error: null };
+    }
+    return { data: null, error: { code: 'PGRST202', message: 'not found' } };
+  }
+
+  /** A code of `phone` handed to `provider` `sentAgoMs` ago, linked to its accepted attempt. */
+  function tracked(phone: string, provider: 'd7' | 'digits', sentAgoMs: number, extra: Record<string, unknown> = {}) {
+    const row = {
+      id: `O-${db.nextId++}`, phone, code: '004219', attempts: 1, verified_at: null,
+      created_at: plusMs(-sentAgoMs), expires_at: plusMs(10 * MIN - sentAgoMs), last_dispatch_at: plusMs(-sentAgoMs),
+      dispatch_tracked: true, repeat_claimed_at: null, ...extra,
+    };
+    otp().push(row);
+    deliveries().push({ request_id: provider === 'd7' ? 'd1' : 'g1', provider, status: 'sent', sent_at: row.created_at, otp_id: row.id });
+    return row;
+  }
+  const switchOn = () => db.tables.platform_config.push({ key: 'sms_otp_manual_resend_routing', value: true });
+  const routes = () => db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES_00727 });
+  const digitsCalls = () => fetchSpy.mock.calls.filter(([url]) => String(url).includes('digits-cloud'));
+  const digitsCode = (i = 0) => JSON.parse(String((digitsCalls()[i][1] as RequestInit).body)).code;
+  const lockKey = (p: string) => `otp-send-lock:${p}`;
+
+  beforeEach(() => {
+    env.DIGITS_PUBLIC_KEY = 'pk_test';
+    env.DIGITS_SECRET_KEY = 'sk_test';
+    db.rpc = (name, args) => fake00786(name, args as Record<string, unknown>);
+    digitsAnswers = [];
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      const next = digitsAnswers.shift() ?? { status: 200, json: { success: true, message: 'ok', data: { id: 'g2', status: 1 } } };
+      if (next === 'network') throw new TypeError('fetch failed');
+      return new Response(JSON.stringify(next.json), { status: next.status });
+    });
+    waited.length = 0;
+    vi.stubGlobal('EdgeRuntime', { waitUntil: (p: Promise<unknown>) => waited.push(p) });
+    routes();
+  });
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    delete env.DIGITS_PUBLIC_KEY;
+    delete env.DIGITS_SECRET_KEY;
+    vi.unstubAllGlobals();
+    vi.stubGlobal('Deno', { env: { get: (name: string) => env[name] }, serve: () => {} });
+  });
+
+  it('A at 59.999 s is held back; at 60 s one Digits send of the same code, no D7, ten more minutes, attempts kept', async () => {
+    switchOn();
+    const O = tracked(A, 'digits', 59_000);
+    expect((await send('63555012')).status).toBe(200);
+    expect(digitsCalls()).toHaveLength(0);
+    O.last_dispatch_at = plusMs(-60_000);
+    const res = await send('63555012');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(SENT_BODY);
+    expect(digitsCalls()).toHaveLength(1);
+    expect(digitsCode()).toBe('004219');
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(O).toMatchObject({ attempts: 1, repeat_reason: 'manual', repeat_target: 'digits', repeat_outcome: 'accepted' });
+    expect(Date.parse(String(O.expires_at)) - Date.now()).toBeGreaterThan(9 * MIN);
+    expect(deliveries().find((d) => d.request_id === 'g2')).toMatchObject({ otp_id: O.id, attempt_kind: 'manual_repeat' });
+  });
+
+  it.each([
+    ['a Digits rejection', { status: 400, json: { success: false, message: 'refused' } }, 502, true],
+    ['a Digits network failure (ambiguous)', 'network' as const, 502, false],
+  ])('A at 60 s with %s: %s, zero D7, the claim spent', async (_label, answer, status, restored) => {
+    switchOn();
+    const O = tracked(A, 'digits', 60_000);
+    const before = O.expires_at;
+    digitsAnswers = [answer];
+    const res = await send(A);
+    expect(res.status).toBe(status);
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(O.repeat_claimed_at).not.toBeNull();
+    expect(O.expires_at === before).toBe(restored);
+    expect(limiter.counts.get(lockKey(A)) ?? 0).toBe(0); // the user refund path stays
+  });
+
+  it('A at 60 s without Digits credentials: 503 unavailable, nothing spent', async () => {
+    switchOn();
+    delete env.DIGITS_SECRET_KEY;
+    const O = tracked(A, 'digits', 60_000);
+    const res = await send(A);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ reason: 'unavailable' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(O.repeat_claimed_at).toBeNull();
+  });
+
+  it('R1: a fresh empty Digits balance makes a +536 repeat unavailable, claim, phone budget and lock back', async () => {
+    switchOn();
+    db.tables.platform_config.push({ key: 'sms_digits_balance_status', value: 'empty' });
+    db.tables.platform_config.push({ key: 'sms_digits_balance_at', value: plusMs(-8 * MIN) });
+    const O = tracked(A, 'digits', 60_000);
+    const res = await send(A);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ success: false, error: 'SMS provider unavailable', reason: 'unavailable' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(O.repeat_claimed_at).toBeNull();
+    expect(limiter.counts.get(`send-sms-otp:phone:${A}`) ?? 0).toBe(0);
+    expect(limiter.counts.get(lockKey(A)) ?? 0).toBe(0);
+  });
+
+  it('R2: with the switch off, an empty Digits status changes nothing for A (today\'s chain, Digits first)', async () => {
+    db.tables.platform_config.push({ key: 'sms_digits_balance_status', value: 'empty' });
+    db.tables.platform_config.push({ key: 'sms_digits_balance_at', value: plusMs(-8 * MIN) });
+    const O = tracked(A, 'digits', 60_000);
+    const res = await send(A);
+    expect(res.status).toBe(200);
+    expect(digitsCalls()).toHaveLength(1);
+    expect(O.repeat_claimed_at).toBeNull();
+  });
+
+  it('B after d1 goes through Digits; B after g1 with D7 healthy goes through D7, the same code', async () => {
+    switchOn();
+    tracked(B, 'd7', 60_000);
+    expect((await send(B)).status).toBe(200);
+    expect(digitsCalls()).toHaveLength(1);
+    expect(digitsCode()).toBe('004219');
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+
+    db.tables.otp_codes = [];
+    db.tables.sms_deliveries = [];
+    fetchSpy.mockClear();
+    limiter.counts.clear();
+    tracked(B, 'digits', 60_000);
+    d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'd2' });
+    expect((await send(B)).status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(smsText()).toContain('004219');
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toMatchObject({ track: { attemptKind: 'manual_repeat' } });
+    expect(digitsCalls()).toHaveLength(0);
+  });
+
+  it('after g1 with a fresh empty D7 balance the repeat uses Digits alone', async () => {
+    switchOn();
+    db.tables.platform_config.push({ key: 'sms_balance_status', value: 'empty' });
+    db.tables.platform_config.push({ key: 'sms_balance_at', value: plusMs(-8 * MIN) });
+    tracked(B, 'digits', 60_000);
+    expect((await send(B)).status).toBe(200);
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(digitsCalls()).toHaveLength(1);
+  });
+
+  it.each([
+    ['HTTP 400', { ok: false, status: 400 }],
+    ['success false in a 200', { ok: false, status: 200 }],
+  ])('R4: B after g1, D7 answers %s: Digits in the same request, one claim', async (_l, answer) => {
+    switchOn();
+    const O = tracked(B, 'digits', 60_000);
+    d7.sendSmsViaD7.mockResolvedValue(answer);
+    const res = await send(B);
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(digitsCalls()).toHaveLength(1);
+    expect(O.repeat_reason).toBe('manual');
+  });
+
+  it.each([['a timeout', { ok: false, status: 0, error: 'timeout' }], ['a 5xx', { ok: false, status: 503 }]])(
+    'R4: B after g1, D7 answers with %s: 502, zero Digits calls, the claim spent', async (_l, answer) => {
+      switchOn();
+      const O = tracked(B, 'digits', 60_000);
+      d7.sendSmsViaD7.mockResolvedValue(answer);
+      const res = await send(B);
+      expect(res.status).toBe(502);
+      expect(digitsCalls()).toHaveLength(0);
+      expect(O.repeat_claimed_at).not.toBeNull();
+    });
+
+  it('R2: switch off, B after d1 repeats through the normal chain (D7 first) and the claim stays unspent', async () => {
+    const O = tracked(B, 'd7', 60_000);
+    const res = await send(B);
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(smsText()).toContain('004219');
+    expect(O.repeat_claimed_at).toBeNull();
+    expect(db.rpcCalls).not.toContain('sms_otp_claim_repeat');
+  });
+
+  it('once the allowance is spent, a later request issues a new code and expires the old one at once', async () => {
+    switchOn();
+    const O = tracked(B, 'd7', 120_000, { repeat_claimed_at: plusMs(-60_000), last_dispatch_at: plusMs(-60_000) });
+    const res = await send(B);
+    expect(res.status).toBe(200);
+    const fresh = otp().find((r) => r.id !== O.id);
+    expect(fresh).toBeDefined();
+    expect(Date.parse(String(O.expires_at))).toBeLessThanOrEqual(Date.now());
+    expect(digitsCalls()).toHaveLength(1); // the resend route: the other provider than d1
+    expect(digitsCode()).toBe(fresh!.code);
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+  });
+
+  it('a lost claim race answers the held-back 200 with nothing sent and every token back', async () => {
+    switchOn();
+    const O = tracked(B, 'd7', 60_000);
+    const real = db.rpc!;
+    db.rpc = (name, args) => {
+      if (name === 'sms_otp_claim_repeat') O.repeat_claimed_at = nowIso(); // another request won meanwhile
+      return real(name, args);
+    };
+    const res = await send(B);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(SENT_BODY);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(otp()).toHaveLength(1);
+    expect(limiter.counts.get(`send-sms-otp:phone:${B}`) ?? 0).toBe(0);
+  });
+
+  describe('first send', () => {
+    it('spends the claim before Digits when D7 times out, and Digits gets the fallback kind', async () => {
+      d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 0, error: 'timeout' });
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      const row = otp()[0];
+      expect(row).toMatchObject({ repeat_reason: 'fallback', repeat_target: 'digits' });
+      expect(d7.sendSmsViaD7.mock.calls[0][2]).toMatchObject({ track: { otpId: row.id, attemptKind: 'first' } });
+      expect(deliveries().find((d) => d.request_id === 'g2')).toMatchObject({ otp_id: row.id, attempt_kind: 'fallback' });
+    });
+
+    it.each([
+      ['fails', () => ({ data: null, error: { code: '57014', message: 'timeout' } })],
+      ['answers spent', () => ({ data: { status: 'spent' }, error: null })],
+    ])('R5: when the claim write %s, no Digits call, 502 and every token back', async (_l, answer) => {
+      const warns: string[] = [];
+      vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { warns.push(a.join(' ')); });
+      d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 0, error: 'timeout' });
+      const real = db.rpc!;
+      db.rpc = (name, args) => (name === 'sms_otp_claim_fallback' ? answer() : real(name, args));
+      const res = await send(B);
+      expect(res.status).toBe(502);
+      expect(digitsCalls()).toHaveLength(0);
+      expect(limiter.counts.get(lockKey(B)) ?? 0).toBe(0);
+      if (_l === 'fails') expect(warns.join('\n')).toContain('fallback_claim_write_failed');
+      expect(warns.join('\n')).not.toContain('5358880142');
+    });
+  });
+
+  it('R3: the demo number takes no claim, no 00786 function and no SMS', async () => {
+    switchOn();
+    expect((await send(DEMO)).status).toBe(200);
+    expect(db.rpcCalls.filter((n) => n.startsWith('sms_'))).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('an early D7 failure receipt the sender bound starts the recovery check in the background', async () => {
+    const real = db.rpc!;
+    db.rpc = (name, args) => (name === 'sms_delivery_record_send'
+      ? { data: { result: 'bound', status: 'insufficient_credit' }, error: null }
+      : real(name, args));
+    // D7 is mocked below the adapter; answer like the real one would after binding.
+    d7.sendSmsViaD7.mockResolvedValue({ ok: true, status: 200, requestId: 'd1', tracking: { result: 'bound', status: 'insufficient_credit' } });
+    expect((await send(B)).status).toBe(200);
+    expect(waited).toHaveLength(1);
+    await Promise.all(waited);
   });
 });
