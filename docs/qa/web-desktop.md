@@ -46,6 +46,14 @@ The test also follows the first article, verifies its canonical URL, checks that
 support offers contact and FAQ access without a session, and verifies that
 booking and business registration retain the destination at sign-in.
 
+Each route must have its own topic in the Spanish browser title.
+For example, an auto page with the home title fails even though both
+titles mention cars. Signed-out redirects must use the sign-in title.
+For the linked article, expect the headline followed by ` | TriciGo`
+unless it already contains the brand. A wrong canonical link fails
+independently of the title. When copy changes, check the actual title
+against the intended topic before changing a pattern in the test.
+
 If the blog has no link, verify the published list separately. If the legal
 document is absent from the response, check the build's CMS connectivity.
 A successful client retry can hide a missing server document. Compare a fresh

@@ -5,20 +5,38 @@ const port = Number(process.env.WEB_QA_PORT || 3103);
 const origin = 'http://127.0.0.1:' + port;
 const width = Number(process.env.WEB_QA_WIDTH ?? 1366);
 if (![360, 1366].includes(width)) throw new Error('WEB_QA_WIDTH must be 360 or 1366.');
-const routes = [
-  '/', '/triciclo', '/moto', '/auto', '/mensajeria', '/conductores',
-  '/empresas', '/empresas/registro', '/blog', '/terms', '/privacy',
-  '/refunds', '/delivery-policy', '/aml', '/cookies', '/contact',
-  '/transporte', '/recargar', '/login', '/support', '/book',
-];
+// A nonempty title alone also passes when a page inherits the home metadata.
+const titles = {
+  '/': /app de transporte/i,
+  '/triciclo': /triciclo eléctrico/i,
+  '/moto': /mototaxi/i,
+  '/auto': /almendrón|taxi en auto/i,
+  '/mensajeria': /mensajería/i,
+  '/conductores': /conductor/i,
+  '/empresas': /empresas/i,
+  '/blog': /blog/i,
+  '/terms': /términos/i,
+  '/privacy': /privacidad/i,
+  '/refunds': /reembolsos/i,
+  '/delivery-policy': /prestación del servicio/i,
+  '/aml': /lavado de dinero/i,
+  '/cookies': /cookies/i,
+  '/contact': /contacto/i,
+  '/transporte': /transporte en cuba/i,
+  '/recargar': /recargar/i,
+  '/login': /iniciar sesión/i,
+  '/support': /soporte/i,
+};
+const signInRoutes = ['/book', '/empresas/registro'];
+const routes = [...Object.keys(titles), ...signInRoutes];
 
 test.use({ viewport: { width, height: width === 360 ? 800 : 850 }, locale: 'es-CU', screenshot: 'only-on-failure' });
 
-async function checkLayout(page, theme) {
+async function checkLayout(page, theme, expectedTitle) {
   expect(await page.evaluate(() => window.innerWidth), 'effective CSS viewport width').toBe(width);
   await expect(page.locator('main h1').first()).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-  await expect(page).toHaveTitle(/\S/);
+  await expect(page).toHaveTitle(expectedTitle);
   await page.evaluate(async () => { await document.fonts.ready; });
   const columns = page.locator('.footer-grid > div');
   await expect(columns).toHaveCount(4);
@@ -62,10 +80,10 @@ async function checkLegalDocument(page, response) {
 async function visit(page, path, theme) {
   const response = await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
   expect(response?.status()).toBe(200);
-  const login = path === '/book' || path === '/empresas/registro';
+  const login = signInRoutes.includes(path);
   await expect(page).toHaveURL(url => url.origin === origin && url.pathname === (login ? '/login' : path));
   if (login) expect(new URL(page.url()).searchParams.get('return')).toBe(path);
-  await checkLayout(page, theme);
+  await checkLayout(page, theme, titles[login ? '/login' : path]);
   if (!login && path !== '/login') {
     // Compare resolved URLs: the root canonical may omit the slash.
     await expect(page.locator('link[rel="canonical"]')).toHaveJSProperty('href', 'https://tricigo.com' + path);
@@ -78,13 +96,16 @@ async function visit(page, path, theme) {
   if (path === '/blog') {
     const post = page.locator('main a[href^="/blog/"]').first();
     await expect(post).toBeVisible();
-    const headline = await post.locator('h2').innerText();
+    const headline = (await post.locator('h2').textContent())?.trim();
+    expect(headline).toBeTruthy();
     const href = await post.getAttribute('href');
     await post.click();
     await expect(page).toHaveURL(origin + href);
     await expect(page.locator('link[rel="canonical"]')).toHaveJSProperty('href', 'https://tricigo.com' + href);
     await expect(page.locator('main h1').first()).toHaveText(headline);
-    await checkLayout(page, theme);
+    // Article metadata uses an absolute title if the headline already names the brand.
+    const articleTitle = /tricigo/i.test(headline) ? headline : headline + ' | TriciGo';
+    await checkLayout(page, theme, articleTitle);
   }
 }
 
