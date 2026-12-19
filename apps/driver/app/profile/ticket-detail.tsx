@@ -3,11 +3,12 @@ import { View, Pressable, FlatList, TextInput, useColorScheme } from 'react-nati
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -113,25 +114,20 @@ export default function DriverTicketDetailScreen() {
   const isClosed = ticket?.status === 'closed' || ticket?.status === 'resolved';
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
+      {/* TG-104 R1-02: the page and its dividers run to the edges; the header, the
+          messages and the reply bar each carry the 20 pt gutter once. */}
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <KeyboardAwareView>
         <View className="flex-1">
           {/* Header */}
-          <View className="px-5 pt-4 pb-3 border-b border-[#E2E8F0]">
-            <View className="flex-row items-center">
-              <Pressable onPress={() => router.back()} className="mr-3">
-                <Ionicons name="arrow-back" size={24} color={palette.ink.primary} />
-              </Pressable>
-              <View className="flex-1">
-                <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
-                  {ticket?.subject ?? 'Ticket'}
-                </Text>
-                <Text variant="caption" color="primary" className="opacity-50">
-                  {STATUS_LABELS[ticket?.status ?? 'open'] ?? ticket?.status}
-                </Text>
-              </View>
-            </View>
+          <View className="border-b border-[#E2E8F0]" style={{ paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER }}>
+            <ScreenHeader
+              title={ticket?.subject ?? 'Ticket'}
+              subtitle={STATUS_LABELS[ticket?.status ?? 'open'] ?? ticket?.status}
+              onBack={() => router.back()}
+              marginBottom={12}
+            />
           </View>
 
           {/* Messages */}
@@ -140,7 +136,7 @@ export default function DriverTicketDetailScreen() {
             data={messages}
             keyExtractor={(item) => item.id}
             renderItem={renderMessage}
-            contentContainerStyle={{ padding: 20, flexGrow: 1 }}
+            contentContainerStyle={{ paddingVertical: 20, paddingHorizontal: SCREEN_GUTTER, flexGrow: 1 }}
             onContentSizeChange={() => {
               if (messages.length > 0) {
                 flatListRef.current?.scrollToEnd({ animated: false });
@@ -159,7 +155,7 @@ export default function DriverTicketDetailScreen() {
 
           {/* Input bar */}
           {!isClosed ? (
-            <View className="flex-row items-end px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
+            <View className="flex-row items-end py-3 border-t" style={{ paddingHorizontal: SCREEN_GUTTER, borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <TextInput
                 className="flex-1 border rounded-2xl px-4 py-2.5 mr-2 max-h-24"
                 style={{ borderColor: midnightEmber.screen.line.default, color: midnightEmber.screen.text.primary }}
@@ -183,7 +179,7 @@ export default function DriverTicketDetailScreen() {
               </Pressable>
             </View>
           ) : (
-            <View className="px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
+            <View className="py-3 border-t" style={{ paddingHorizontal: SCREEN_GUTTER, borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <Text variant="bodySmall" color="primary" className="text-center opacity-50">
                 {ticket?.status === 'resolved'
                   ? td('profile.ticket_resolved_notice', { defaultValue: 'Este ticket está resuelto' })

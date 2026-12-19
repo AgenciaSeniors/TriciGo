@@ -3,7 +3,8 @@ import { View, Pressable, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
-import { colors } from '@tricigo/theme';
+import { ScreenTitle } from './ScreenTitle';
+import { colors, cubanLight } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { darkBackButton } from './headerColors';
 
@@ -16,6 +17,19 @@ export interface ScreenHeaderProps {
   className?: string;
   /** Use on dark backgrounds — renders white text and translucent back button */
   light?: boolean;
+  /**
+   * Use on a fixed light background that does not follow the theme (Screen
+   * bg="lightPrimary"): the light theme's title, subtitle and back button even
+   * with the dark theme saved (TG-104 R1-05).
+   */
+  onLight?: boolean;
+  /** Back button label for screen readers; «Volver» by default. */
+  backLabel?: string;
+  /**
+   * Space under the header, 24 pt by default. Inline: a `mb-*` class passed in
+   * `className` loses to the default by NativeWind's stylesheet order.
+   */
+  marginBottom?: number;
 }
 
 /**
@@ -29,26 +43,24 @@ const backButtonColors = {
   onDark: { face: 'rgba(255,255,255,0.2)', pressed: 'rgba(255,255,255,0.3)', icon: colors.brand.white },
 } as const;
 
-// The back button is a 40 pt circle in a 44 pt touch target that takes the room
-// the circle alone had (40 pt and a 12 pt gap), so neither the circle nor the
-// title moves. The 4 extra points go into the gap and below the row: the row
-// centers its children, so a taller one would push a one-line title down, and
-// above the row a ScrollView would cut them off on the screens that start with
-// the header. Layout lives in plain style objects and the pressed color in the
+// TG-104: one header for both apps. The back button is a 44 pt circle, and the
+// title sits on a 44 pt line beside it, 52 pt in, so the title has the same
+// place on every screen (a title too long for one line takes two). A subtitle
+// goes under that line, aligned with the
+// title. Layout lives in plain style objects and the pressed color in the
 // children function, as CLAUDE.md recommends for Pressable.
-const BACK_SIZE = 40;
-const BACK_TOUCH = 44;
-const TITLE_INSET = 52;
+export const HEADER_BACK_SIZE = 44;
+export const HEADER_TITLE_INSET = 52;
+const LINE: ViewStyle = { flexDirection: 'row', alignItems: 'center', minHeight: HEADER_BACK_SIZE };
 const BACK_BOX: ViewStyle = {
-  width: BACK_TOUCH,
-  height: BACK_TOUCH,
-  marginBottom: BACK_SIZE - BACK_TOUCH,
-  marginRight: TITLE_INSET - BACK_TOUCH,
+  width: HEADER_BACK_SIZE,
+  height: HEADER_BACK_SIZE,
+  marginRight: HEADER_TITLE_INSET - HEADER_BACK_SIZE,
 };
 const BACK_FACE: ViewStyle = {
-  width: BACK_SIZE,
-  height: BACK_SIZE,
-  borderRadius: BACK_SIZE / 2,
+  width: HEADER_BACK_SIZE,
+  height: HEADER_BACK_SIZE,
+  borderRadius: HEADER_BACK_SIZE / 2,
   alignItems: 'center',
   justifyContent: 'center',
 };
@@ -60,41 +72,50 @@ export function ScreenHeader({
   rightAction,
   className,
   light,
+  onLight,
+  backLabel,
+  marginBottom = 24,
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = colorScheme === 'dark' && !onLight;
   const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
   return (
-    <View className={`flex-row items-center mb-6 ${className ?? ''}`}>
-      {onBack && (
-        <Pressable
-          onPress={onBack}
-          style={BACK_BOX}
-          accessibilityLabel={t('back', { defaultValue: 'Volver' })}
-          accessibilityRole="button"
-        >
-          {({ pressed }) => (
-            <View style={[BACK_FACE, { backgroundColor: pressed ? tone.pressed : tone.face }]}>
-              <Ionicons name="arrow-back" size={20} color={tone.icon} />
-            </View>
-          )}
-        </Pressable>
-      )}
-      <View className="flex-1">
-        <Text variant="h3" color={light ? 'inverse' : undefined}>{title}</Text>
-        {subtitle ? (
-          <Text
-            variant="caption"
-            color={light ? 'inverse' : 'secondary'}
-            style={light ? { opacity: 0.8 } : undefined}
-            numberOfLines={1}
+    <View className={className} style={{ marginBottom }}>
+      <View style={LINE}>
+        {onBack && (
+          <Pressable
+            onPress={onBack}
+            style={BACK_BOX}
+            accessibilityLabel={backLabel ?? t('back', { defaultValue: 'Volver' })}
+            accessibilityRole="button"
           >
-            {subtitle}
-          </Text>
-        ) : null}
+            {({ pressed }) => (
+              <View style={[BACK_FACE, { backgroundColor: pressed ? tone.pressed : tone.face }]}>
+                <Ionicons name="arrow-back" size={20} color={tone.icon} />
+              </View>
+            )}
+          </Pressable>
+        )}
+        <View style={{ flex: 1 }}>
+          <ScreenTitle inverse={light} onLight={onLight} numberOfLines={2}>{title}</ScreenTitle>
+        </View>
+        {rightAction && <View>{rightAction}</View>}
       </View>
-      {rightAction && <View>{rightAction}</View>}
+      {subtitle ? (
+        <Text
+          variant="caption"
+          color={light ? 'inverse' : 'secondary'}
+          style={[
+            { marginLeft: onBack ? HEADER_TITLE_INSET : 0 },
+            light ? { opacity: 0.8 } : null,
+            onLight && !light ? { color: cubanLight.ink.secondary } : null,
+          ]}
+          numberOfLines={1}
+        >
+          {subtitle}
+        </Text>
+      ) : null}
     </View>
   );
 }

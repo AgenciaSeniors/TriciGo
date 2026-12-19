@@ -14,7 +14,9 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
@@ -23,7 +25,7 @@ import { reviewService, rideService, pastDriverProfileService, type PastDriverPr
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
 import { useTokens, type Tokens } from '@/hooks/useTokens';
 import type { ReviewSummary, ReviewWithReviewer, ReviewTagSentiment, RideWithDriver } from '@tricigo/types';
@@ -36,6 +38,7 @@ interface DriverProfileScreenProps {
 export function DriverProfileScreen({ driverUserId, rideId }: DriverProfileScreenProps) {
   const { t } = useTranslation('rider');
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
   const activeRide = useRideStore((s) => s.activeRide);
   const userId = useAuthStore((s) => s.user?.id);
@@ -148,21 +151,15 @@ export function DriverProfileScreen({ driverUserId, rideId }: DriverProfileScree
 
   return (
     <View style={styles.container}>
-      {/* Header with back button */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => router.back()}
-          style={styles.backButton}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back', { defaultValue: 'Volver', ns: 'rider' })}
-        >
-          <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
-        </Pressable>
-        <Text style={styles.headerTitle}>
-          {t('ride.driver_profile_title', { defaultValue: 'Perfil del conductor' })}
-        </Text>
-        <View style={{ width: 40 }} />
+      {/* Header with back button. TG-104 R1-03: it follows the safe area, so the
+          title sits at the same height as on every other screen. */}
+      <View style={[styles.header, { paddingTop: insets.top + SCREEN_HEADER_TOP }]}>
+        <ScreenHeader
+          title={t('ride.driver_profile_title', { defaultValue: 'Perfil del conductor' })}
+          onBack={() => router.back()}
+          backLabel={t('common.back', { defaultValue: 'Volver', ns: 'rider' })}
+          marginBottom={0}
+        />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -392,25 +389,10 @@ function makeStyles(tokens: Tokens) {
       backgroundColor: tokens.bg.paper,
     },
     header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16,
-      paddingTop: 56,
+      paddingHorizontal: SCREEN_GUTTER,
       paddingBottom: 12,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: tokens.line,
-    },
-    backButton: {
-      width: 44,
-      height: 44,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    headerTitle: {
-      fontSize: 17,
-      fontWeight: '600',
-      color: tokens.ink.primary,
     },
     scrollContent: {
       paddingBottom: 40,

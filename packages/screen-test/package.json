@@ -13,6 +13,7 @@
     "./i18n": "./src/i18n.ts",
     "./i18n-keys": "./src/i18nKeys.ts",
     "./layout": "./src/layout.ts",
+    "./brand-layout": "./src/brandLayout.ts",
     "./untranslated-text": "./src/untranslatedText.ts",
     "./network": "./src/noNetwork.ts",
     "./timeZone": {

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
@@ -20,7 +21,7 @@ import {
   RECHARGE_LIMITS,
   translateNetopiaError,
 } from '@tricigo/utils';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { paymentService } from '@tricigo/api/services/payment';
 import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
@@ -50,6 +51,14 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/driver/wallet';
 // takes the light grey (#666666, 3.4:1 here). This keeps the grey it had before TG-100:
 // 7.6:1 on the page.
 const DARK_PAGE_TERTIARY = colors.neutral[400];
+
+// TG-104 R1-02 / R1-03: Screen already applies the top safe-area inset and the
+// 20 pt side margin. The scroll content only adds the space above the header line
+// (SCREEN_HEADER_TOP) and the bottom inset, so neither is counted twice.
+const RECHARGE_CONTENT = (bottomInset: number) => ({
+  paddingTop: SCREEN_HEADER_TOP,
+  paddingBottom: bottomInset + 16,
+});
 
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
@@ -329,27 +338,15 @@ export default function RechargeScreen() {
     return (
       <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
         <ScrollView
-          contentContainerStyle={{
-            paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 16,
-            paddingHorizontal: 16,
-          }}
+          contentContainerStyle={RECHARGE_CONTENT(insets.bottom)}
         >
           {/* Header */}
-          <View className="flex-row items-center mb-6">
-            <Pressable
-              onPress={() => router.back()}
-              className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-              style={{ backgroundColor: '#252540' }}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-            >
-              <Ionicons name="arrow-back" size={20} color="#fff" />
-            </Pressable>
-            <Text variant="h2" color="inverse">
-              {t('wallet.recharge', { defaultValue: 'Recargar' })}
-            </Text>
-          </View>
+          <ScreenHeader
+            title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+            onBack={() => router.back()}
+            backLabel={t('common.back', { defaultValue: 'Volver' })}
+            light
+          />
 
           {/* Success card */}
           <View
@@ -479,25 +476,17 @@ export default function RechargeScreen() {
         })}
       />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
+        contentContainerStyle={RECHARGE_CONTENT(insets.bottom)}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         {/* Header */}
-        <View className="flex-row items-center mb-6">
-          <Pressable
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-            style={{ backgroundColor: '#252540' }}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-          >
-            <Ionicons name="arrow-back" size={20} color="#fff" />
-          </Pressable>
-          <Text variant="h2" color="inverse">
-            {t('wallet.recharge', { defaultValue: 'Recargar' })}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+          onBack={() => router.back()}
+          backLabel={t('common.back', { defaultValue: 'Volver' })}
+          light
+        />
 
         <Text variant="body" color="secondary" className="mb-6" style={{ color: midnightEmber.map.text.secondary }}>
           {t('wallet.recharge_desc', { defaultValue: 'Selecciona o ingresa el monto que deseas recargar.' })}
