@@ -119,3 +119,20 @@ B3 confirmed. B1 and B2 still reproduced near the 100 m tolerance:
   recognised by its exact value (±1 m) and replaced, like a distance more than 100 m under the
   app's line through the stops, by round(1.3 × that line): what the app's estimate without a router
   gives now.
+
+## After the extra round (Codex, BLOQUEADO): stop guessing the origin
+
+The extra round found that recognising the older fallback by its value replaces a real router
+route that happens to equal 1.3 × the direct line (B1), that stops inserted one by one lose the
+correction after the first (B2), and that removing one of several stops could leave less than the
+line through the stops left (B3). Every guess at where a booked distance came from left an edge.
+
+Final rule:
+- Booking stops: the app's distance is kept, always. The app's estimate without a router goes
+  through the stops since this change; an older app without a router keeps the distance (without
+  the stops) it showed at booking. Accepted residual: for those rides the long-trip dispatch
+  preference can see a shorter ride, as the rider did.
+- Same detour (arrival, departure): nothing changes.
+- Changed stops: base + new detour, never under the app's straight line through the stops left
+  (`_haversine_m`, the copy of `haversineDistance`).
+
