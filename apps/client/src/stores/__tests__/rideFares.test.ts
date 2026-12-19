@@ -62,6 +62,7 @@ describe('a price does not outlive its trip', () => {
     ['pickup and destination swapped', () => store().swapPickupDropoff()],
     ['a stop moved', () => store().updateWaypoint(0, 'Coppelia', COPPELIA_2)],
     ['a stop removed', () => store().removeWaypoint(0)],
+    ['another hour, for a ride booked for later (TG-90)', () => store().setScheduledAt(new Date('2026-12-11T01:00:00Z'))],
     ['another service from the home screen', () => store().resetServiceSelection()],
     ['the trip discarded', () => store().resetDraft()],
     ['everything reset', () => store().resetAll()],

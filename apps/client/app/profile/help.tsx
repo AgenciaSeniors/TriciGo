@@ -17,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
-import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -259,12 +259,14 @@ export default function HelpScreen() {
               />
 
               {(() => {
-                const query = debouncedSearch.trim().toLowerCase();
+                // Fold accents and case on each side separately (TG-266), like the web Help page.
+                const fold = (value: string) => stripAccents(value).toLowerCase();
+                const query = fold(debouncedSearch.trim());
                 const filtered = FAQ_KEYS.filter((key) => {
                   if (!query) return true;
-                  const question = t(`profile.${key}`).toLowerCase();
+                  const question = fold(t(`profile.${key}`));
                   const answerKey = key.replace('_q', '_a');
-                  const answer = t(`profile.${answerKey}`, { phone: primaryPhoneLabel }).toLowerCase();
+                  const answer = fold(t(`profile.${answerKey}`, { phone: primaryPhoneLabel }));
                   return question.includes(query) || answer.includes(query);
                 });
 

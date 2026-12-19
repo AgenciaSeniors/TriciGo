@@ -130,6 +130,15 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
   1290 px at 1025 px. Verify the FAQ with Enter and Space and check that
   all steps and services fit. See [measurements and captures](../superpowers/plans/2026-12-18-tg14-passenger-downloads.md).
 
+## Before round A · Sharing a blog article · TG-14 item 1 (2026-12-18)
+
+- **Gravedad:** media. **Jira:** [TG-298](https://edua56621636.atlassian.net/browse/TG-298).
+- **Environment** Web 0.0.1 at `1f02fec4`, 23:01 UTC, Chromium 156 on Linux. Synthetic post and simulated Web Share and clipboard responses.
+- **Steps** On a blog post, press Compartir twice with the first request pending. Have the second reject as busy, then cancel the first.
+- **Observed** One clipboard write and a copy confirmation after canceling. Two presses also duplicate writes when the clipboard alone is pending.
+- **Expected** One outstanding action, no copy on cancellation and a working retry after completion.
+- **Retest** The [article share checks and screenshots](../superpowers/plans/2026-12-18-tg14-blog-share-retry.md) cover touch and mouse. Physical devices and native share sheets remain pending.
+
 ## Before round A · Company registration · TG-14 item 9 (2026-12-18)
 
 - **Jira** [TG-234](https://edua56621636.atlassian.net/browse/TG-234), related to TG-14. Open, medium severity.
@@ -170,16 +179,20 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | [TG-262](https://edua56621636.atlassian.net/browse/TG-262) | Fraud alerts | [Delay All and return to Unresolved](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-262) on `fa0d993e`. Old rows or an error replace the latest result. Keep only the selected tab's result. [Capture](../superpowers/plans/2026-12-18-tg-262-fraud.png) | Medium | Open |
 | [TG-263](https://edua56621636.atlassian.net/browse/TG-263) | Fraud alerts | [Return 503 at load](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-263) on `fa0d993e`. The summary still says there are no pending alerts. Report zero only after a successful read. [Capture](../superpowers/plans/2026-12-18-tg-263-fraud.png) | Medium | Open |
 | TG-178 | Segments | [Return PGRST202 for counts](../superpowers/plans/2026-12-18-tg15-segment-export-qa.md). The page shows a generic server error. It should explain that segments are temporarily unavailable. | Low | Open |
+| TG-259 | Unmatched requests | [Fail the coupon read on entry or refresh](../superpowers/plans/2026-12-18-tg15-missed-reads.md#tg-259) on `fa0d993e`. The card claimed no coupon exists or advertised the previous one. Fixed on branch `claude/tg-259-coupon-read-states-dsoz51`: the card says the status could not be loaded and offers a reload; "Sin cupón" only after a confirmed empty answer. Pending review and merge. | Medium | In fix |
 | TG-186 | Promotions | [Activate from an outdated edit form](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). Saving replaces a newer discount and activates the old terms. The editor should preserve the newer terms and request review before activation. | Medium | Open |
 | TG-187 | Promotions | [Save after another editor deletes the promotion](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). The panel reports success when no row changed. It should explain that the record is gone and refresh the list. | Medium | Open |
 | TG-235 | Disputes | [Select BBB while AAA is loading](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-235). On `cc2c5d23` a late reply puts AAA's proposal under BBB. Only a proposal for the selected dispute should be actionable. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-selection.png). | Highest | Open |
 | TG-233 | Disputes | [Switch from Open to Closed](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-233). On `cc2c5d23` an older reply replaces the current rows or shows a stale error. Only the current filter should update the list. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-tray.png). | Medium | Open |
 | TG-289 | Segments | [Return a province preview after opening the list](../superpowers/plans/2026-12-18-tg15-segment-count.md#tg-289) on `5e2bf3d3`. The card showed 41 while the list and export button showed 2. Both should keep the newer total. | Medium | Code review pending |
 | TG-190 | Referral amounts | [Save only the driver bonus when the passenger key is missing](../superpowers/plans/2026-12-18-tg15-referral-amounts-qa.md). The passenger field drops from 500 to 0 CUP until reload. It should keep showing the default. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-referral-amounts.png) | Low | Open |
+| TG-271 | Driver contract | [Return 403 only for the contract read](../superpowers/plans/2026-12-18-tg15-contract-read.md#tg-271) on `fa0d993e`. The full record reported no contract and offered generation. Fixed on this branch: the record shows the contract as unavailable with a retry and offers generation only after a confirmed empty read. Regression tests in `driverContractRead.screen.test.tsx`. Pending independent review. | Medium | Fixed, pending review |
 | TG-197 | Moto Deportiva | [Select 7 days, then 90, and return the 7-day reply last](../superpowers/plans/2026-12-18-tg15-moto-deportiva-qa.md). The older reply replaces or clears the 90-day totals. Only the latest request should update the selected period. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-moto-deportiva.png) | Medium | Open |
 | TG-199 | Fleet directory | [Load exactly 20 or 40 accounts](../superpowers/plans/2026-12-18-tg15-fleet-directory-qa.md) on `e98aee66`. Next opens an empty page. The last page should disable Next even when full. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-fleet-directory.png) | Medium | Open |
 | TG-204 | Support | [Type in A, then open B](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-204). On `071d86a1` the intercepted reply action targets B with A's draft. Keep drafts with their original ticket. | High | Open |
 | TG-205 | Support | [Switch while reading or replying](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-205). On `071d86a1` B can show messages or status from A. Preserve the selected conversation. | Medium | Open |
+| TG-296 | Notifications | [Pick a user for a one-person push, then edit or clear the search](../superpowers/plans/2026-12-18-tg296-notification-recipient.md) on `fbbf4021`. The old pick stays selected and Send stays enabled for admin, super admin and operator. Editing must drop the pick until a result is chosen again. | High | Fixed on the branch, code review and browser check pending |
+| TG-297 | Wallet | [Reject A with Alpha, cancel a draft on A, then reject B](../superpowers/plans/2026-12-18-tg297-recharge-reason.md) on `32eb7cb9`. The service received an empty reason for A and A's cancelled text for B. Each rejection should carry only the reason typed for that request. | High | Fixed in code on `claude/wallet-recharge-reason-fix-5yrex3`; browser round and review pending |
 
 ## Fichas
 
@@ -1117,6 +1130,24 @@ The harness checked component props and button activation. Verify actual speech 
 - **Expected:** show the action at five minutes of waiting by the server clock. The server still decides whether the no-show is verified.
 - **Retest:** [two synthetic clock probes](../superpowers/plans/2026-12-18-tg12-driver-cancellation.md#tg-180-reproduction). Record a stationary pickup on Android and iOS. GPS and parent updates can change the delay. Device checks are pending.
 
+## Before round A · Shared input · TG-11 (2026-12-18)
+
+[**TG-272**](https://edua56621636.atlassian.net/browse/TG-272) · Medium.
+An invalid entry replaces the visible example but TextInput still receives
+the old accessibility hint. Reproduced with synthetic plate values in the
+driver screen harness. The default now follows the visible message until
+recovery. Explicit caller hints still win. See the [test plan](../superpowers/plans/2026-12-18-tg11-shared-input.md).
+Check VoiceOver and TalkBack with spoken hints enabled on a device.
+
+[**TG-315**](https://edua56621636.atlassian.net/browse/TG-315) · Medium. On
+Android a field with an example never said its name: TalkBack read
+"Triciclo Eléctrico. Editar casilla" for Modelo, and "Suzuki. Editar casilla"
+once filled. Each field is now linked to its visible label, which TalkBack reads
+last: ["… El modelo es obligatorio de Modelo"](../superpowers/plans/2026-12-18-tg315-talkback.png).
+Heard on an Android 14 emulator with TalkBack 14.2, empty, filled and with an
+error. A field with no visible label (the login phone) still says only its
+example. VoiceOver is pending; iOS ignores the link.
+
 ## Before round A · Guest pickup labels · TG-12 and TG-15 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1134,7 +1165,10 @@ The harness checked component props and button activation. Verify actual speech 
 In the passenger app, searching without diacritics drops matching
 answers in Spanish and Portuguese. Both accented controls and English
 passed. See the [reproduction and pending plan](../superpowers/plans/2026-12-18-tg18-help-search.md).
-The screen uses synthetic data. Correction and device checks are pending.
+**Status: fixed** (2026-12-18). The FAQ filter folds accents and case on the
+query, question and answer separately with `stripAccents`, as the web does
+([plan](../superpowers/plans/2026-12-18-tg266-rider-faq-controls.md)). The six
+accent variants now run in every test run. Phone keyboard checks are pending.
 
 ## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
 
@@ -1428,6 +1462,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 
 ## Automated findings awaiting a device round
 
+### TG-301 · Trip history options lack a checked state
+
+- **Status** Fix proposed. Rider and driver 1.8.1, master `1f02fec4`, 2026-12-18 at 23:01 UTC. React Native Web and jsdom only.
+- **Severity** Medium. The filters work visually, but radio controls lack the checked state used by assistive technology.
+- **Jira** [TG-301](https://edua56621636.atlassian.net/browse/TG-301), related to TG-11, TG-12 and TG-13.
+- **Observed** Open the status options or reopen a selected service. All three status controls and the chosen service lack `aria-checked` in both themes.
+- **Expected** The active option is checked and the others are unchecked. Clearing one choice preserves the other filters.
+- **Retest** Run the [automated checks and pending device steps](../superpowers/plans/2026-12-18-tg11-history-radio.md#device-follow-up) on both apps.
+
 ### TG-170 · Driver or plate missing after an interrupted secondary read
 
 - **Status** Open. TG-13 item 15, rider 1.8.1 on master `97b084b7`, 2026-12-18 at 05:28 UTC. Local screen harness only. No device round number assigned.
@@ -1666,6 +1709,13 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** After the RPC returns an ID, a failed status lookup restores the Apply button despite a success notice. If the initial row lookup fails instead, the screen shows an error and allows another attempt. The simulated retry reports that a code was already used. Focus then restores the accepted state.
 - **Expected** Preserve the confirmed result or reconcile it through a read without another submission.
 - **Retest** Run both [follow-up read probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-193--failed-reads-after-a-successful-application) separately. No duplicate award was tested or observed.
+
+### TG-243 and TG-244 · Rider blocked list after returning or refreshing
+
+- **Status** Open. TG-13 item 12, rider 1.8.1 on `373eda8d`, 2026-12-18 at 16:31 UTC. Medium severity for each. Synthetic HTTP, pending Android and iOS.
+- [TG-243](https://edua56621636.atlassian.net/browse/TG-243). Return to the mounted screen or foreground the app after a list change. Only one read runs in total. Both events should request the current list.
+- [TG-244](https://edua56621636.atlassian.net/browse/TG-244). Refresh before the initial load finishes. After an empty refresh, an older row or error replaces the empty state. The latest refresh should win. Check whether a phone allows this gesture during loading.
+- [Four reproducible probes](../superpowers/plans/2026-12-18-tg13-blocked-reads.md) · [Vitest output](../superpowers/plans/2026-12-18-tg13-blocked-reads.png). No block or unblock action.
 
 ### TG-198 · An older device list response can hide a newer refresh
 
