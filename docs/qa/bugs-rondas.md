@@ -1677,6 +1677,14 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** Skip the write when the prior list is unavailable.
 - **Retest** Run the [recent-address checks](../superpowers/plans/2026-12-18-tg13-rider-recent-addresses.md#tg-258--failed-local-read) and confirm on a test build.
 
+### TG-303 · Rider offline notice offers an empty button
+
+- **Status** Automated fix verified in `8f561268`. TG-13 item 15, client 1.8.1 on master `08c1c3e0`, 2026-12-18 at 23:03 UTC. Device round pending.
+- **Severity** Low. The offline message remains readable, but keyboard and screen reader users encounter an unusable control.
+- **Observed** The empty notice rendered a focusable button. With synthetic rows, React Native Web omitted the expanded state and a new batch inherited the open list.
+- **Expected** Announce the offline text without offering an empty action. Only pending rows get a disclosure button. Reset it when the last row leaves.
+- **Retest** See [five queue states and native checks](../superpowers/plans/2026-12-18-tg13-offline-disclosure.md#tg-303-reproduction-and-evidence). Four failures before the fix, five passes after it. TalkBack and VoiceOver remain unverified.
+
 ### TG-192 · Referral loading error remains after a successful focus refresh
 
 - **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Synthetic screen test, pending Android and iOS.
