@@ -113,6 +113,7 @@ export function LegalDocument({ slug, defaultTitle }: LegalDocumentProps) {
           </a>
         )}
         <Pressable
+          accessibilityRole="button"
           onPress={() => void loadCms()}
           className="px-6 py-3 rounded-xl"
           style={{ backgroundColor: colors.brand.orange }}
