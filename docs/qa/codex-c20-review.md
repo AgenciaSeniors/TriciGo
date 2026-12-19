@@ -95,3 +95,71 @@ no runtime change is made and device reproduction is pending. No tests to run.
 a route already has precedent (`track/share/[token]/page.tsx:14`). Web only, no app config.
 `blogPostBody.test.tsx`: 8/8 pass; on the base the new case fails (1 failed, 7 passed).
 `tsc --noEmit` clean in `apps/web`. Screenshots in the plan folder show only synthetic content.
+
+## #1750 `codex/tg-343-stop-label-contrast-c20` (856ad4d66e00)
+
+**OK.** `packages/ui/src/StopsList.tsx` swaps `ink.subtle` for `ink.secondary` on the stop label and
+the completed address in dark mode only; light keeps `ink.subtle`, pending addresses keep
+`ink.primary`, so completed and pending rows stay distinct. Only caller is
+`apps/client/src/components/RideActiveView.tsx:1800`. JS only, no native config or `app.json`
+change: can ship by OTA. `stopsList.screen.test.tsx`: 5/5 pass; on the base the dark case fails
+(1 failed, 4 passed). `tsc --noEmit` clean in `packages/ui` and `apps/client`.
+
+## #1751 `codex/tg-15-actions-menu-focus-c20` (915c139b3f77)
+
+**OK.** `focusMenuItem` keeps `preventScroll: true` and scrolls only the menu (items are direct
+children of the `position: fixed`, `overflow-y-auto` menu, so `parentElement` is the scroll box and
+the item's offset parent); the window scroll listener ignores scrolls inside the menu, so it does
+not close itself. Up and down math checked against the padding (`py-1`). Admin is web only.
+`actionsMenuVisibility.screen.test.tsx`: 2/2 pass; on the base the scroll case fails (1 failed,
+1 passed). With `panelApproveDestructive.screen.test.tsx` (other ActionsMenu suite): 27/27 pass.
+`tsc --noEmit` clean in `apps/admin`.
+
+## #1752 `codex/tg-10-guest-schedule-web-c20` (bf815a7c0418)
+
+**OK.** Test only, for behaviour already on master (`book/page.tsx:1105-1116`: guest form hidden
+when `scheduled`, contact cleared when the form hides, contact sent only while the form shows).
+`bookRideRequested.screen.test.tsx`: 11/11 pass. There is no fix to revert, so sensitivity was
+checked by mutation: removing the clearing effect at `page.tsx:1112` fails the second new case;
+passing `scheduled: false` to `allowsGuestRide` fails both new cases. Name and phone are synthetic
+(555 number). No `tsc` needed (test file only; the suite compiles under vitest).
+
+## #1753 `codex/tg-342-driver-about-contrast-c20` (186eb1f637e7)
+
+**OK.** `apps/driver/app/profile/about.tsx` paints the description card with `palette.bg.elev1`
+and, in dark, `cubanDark.border`; in light both values equal the old ones (`#FFFFFF`, `#E2E8F0`),
+so light is unchanged. JS only, no native config or `app.json` change: can ship by OTA.
+`driverAboutContrast.screen.test.tsx`: 4/4 pass; on the base both saved-dark cases fail (2 failed,
+2 passed). Existing About and header suites (`driverAbout`, `darkHeaders`, `profilePromises`):
+26/26 pass. `tsc --noEmit` clean in `apps/driver`.
+
+## #1754 `codex/tg-18-delivery-share-parity-c20` (94365c15a001)
+
+**OK.** Test only. Compares `DeliveryShareButton`'s outgoing text (`web:track.delivery_share_message`)
+with the rider app's `rider:delivery.otp_share_message` (the key `RideActiveView.tsx:1071` uses),
+with `fallbackLng: []` so a missing locale cannot pass. `deliveryShareParity.screen.test.tsx`: 7/7
+pass. No fix to revert; by mutation, dropping `{{otp}}` from the pt web message fails both pt cases,
+and removing both the `busy` guard and `disabled={busy}` fails the second-tap case (removing only
+the guard does not, because the disabled button already blocks the tap, which is fine).
+
+## #1755 `codex/tg-344-current-step-c20` (3c75695eed88)
+
+**OK.** `packages/ui/src/StatusStepper.tsx` adds `accessibilityState={{ selected: isCurrent }}` and
+`aria-current="step"` to the label only; no visual change, no new control. Checked callers: the
+driver onboarding `STEPS` keys (`personal`, `vehicle`, `documents`, `review`) match the
+`currentStep` each screen passes, so exactly one label is marked on every real screen; an unknown
+key marks none. JS only, no native config or `app.json` change: can ship by OTA.
+`statusStepper.screen.test.tsx`: 3/3 pass; on the base all 3 fail. `tsc --noEmit` clean in
+`packages/ui`, `apps/client`, `apps/driver`.
+
+## #1756 `codex/tg-13-schedule-clock-c20` (19bfe57951c7)
+
+**OK.** Test only, for `ScheduleRideRow` on master, which already reads `serverNowMs()` for the
+default pickup and the minimum lead. `scheduleClock.screen.test.tsx`: 6/6 pass. No fix to revert;
+by mutation, replacing `serverNowMs()` with `Date.now()` in `ScheduleRideRow.tsx` fails 4 of 6 (the
+two that still pass are the boundary cases whose skew direction does not cross 30 minutes, which is
+expected). Expected pickup `05:35Z` checked by hand: 04:32Z plus one hour, rounded up to 5 minutes.
+
+## Not reviewed
+
+None: all 16 PRs were reviewed. No BLOCK.
