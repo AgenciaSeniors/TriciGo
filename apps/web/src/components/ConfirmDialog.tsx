@@ -77,9 +77,12 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, destr
   }, []);
 
   const button = {
-    flex: 1,
+    flex: '1 1 8rem',
+    overflowWrap: 'anywhere',
     minHeight: 44,
-    padding: '0.75rem 1rem',
+    // Keep a focused button visible if the web font finishes loading after focus.
+    scrollMarginBottom: '4rem',
+    padding: '0.75rem min(1rem, 4vw)',
     borderRadius: '0.75rem',
     fontSize: '0.95rem',
     fontWeight: 600,
@@ -97,7 +100,7 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, destr
       style={{
         position: 'fixed', inset: 0, zIndex: 2000,
         background: 'rgba(0,0,0,0.5)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'min(1rem, 4vmin)',
       }}
     >
       <div
@@ -107,9 +110,10 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, destr
         aria-labelledby={titleId}
         aria-describedby={message ? messageId : undefined}
         style={{
-          width: '100%', maxWidth: 400,
+          width: '100%', maxWidth: 400, maxHeight: '100%',
+          overflowY: 'auto', overflowWrap: 'anywhere',
           background: 'var(--bg-card)', color: 'var(--text-primary)',
-          borderRadius: '1rem', padding: '1.5rem',
+          borderRadius: '1rem', padding: 'min(1.5rem, 6vmin)',
           boxShadow: '0 12px 40px rgba(0,0,0,0.25)',
         }}
       >
@@ -119,7 +123,7 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, destr
             {message}
           </p>
         )}
-        <div style={{ display: 'flex', gap: '0.75rem', marginTop: message ? 0 : '1rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: message ? 0 : '1rem' }}>
           <button
             ref={cancelRef}
             type="button"
