@@ -1018,6 +1018,15 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
 - **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
 
+## Before round A · Driver legal document contrast · TG-12, item 13 (2026-12-19)
+
+| ID | App | Where | Reproduction | Status |
+|---|---|---|---|---|
+| [TG-322](https://edua56621636.atlassian.net/browse/TG-322) | Driver | Terms and Privacy | Open a document with dark mode saved. Paragraph contrast was 2.54:1 on navy. Expected at least 4.5:1. | Fixed locally, device pending |
+
+Medium severity. Driver 1.8.1, simulated screens on `d9899c48`, 03:09 UTC.
+[Reproduction, measurements and device checks](../superpowers/plans/2026-12-19-tg322-driver-legal-contrast.md).
+
 ## Before round A · Driver legal documents · TG-12, item 13 (2026-12-18)
 
 | ID | App | Where | Reproduction | Status |
