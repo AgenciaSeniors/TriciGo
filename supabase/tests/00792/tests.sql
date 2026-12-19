@@ -7,7 +7,43 @@ DECLARE
   v_res2 jsonb;
   r      record;
   v_fn   record;
+  v_keep_before text;
+  v_keep_after  text;
+  v_money_before text;
+  v_money_after  text;
+  v_side int;
 BEGIN
+  -- Rows that must not change: every open case (R7, 1000 days old), every case of the recent
+  -- ride (R4), and the venue still pending on R3.
+  SELECT md5(string_agg(x, '|' ORDER BY x)) INTO v_keep_before FROM (
+    SELECT to_jsonb(d)::text x FROM public.ride_disputes d WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(l)::text FROM public.lost_items l WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(i)::text FROM public.incident_reports i WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(t)::text FROM public.support_tickets t WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(m)::text FROM public.ticket_messages m WHERE ticket_id IN ('60000000-0000-0000-0000-000000000007', '60000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(m)::text FROM public.ride_messages m WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(s)::text FROM public.sms_log s WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(g)::text FROM public.guest_ride_sms_claims g WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(c)::text FROM public.driver_cancellations c WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(rv)::text FROM public.reviews rv WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(e)::text FROM public.cancellation_rating_events e WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(q)::text FROM public.poi_import_queue q WHERE ride_id = '10000000-0000-0000-0000-000000000004' OR status = 'pending'
+  ) k;
+  -- Money, statuses, ids, people and times of the rows that are cleared.
+  SELECT md5(string_agg(x, '|' ORDER BY x)) INTO v_money_before FROM (
+    SELECT concat_ws(',', id, ride_id, opened_by, respondent_id, status, reason, resolution, refund_amount_trc, resolved_at, created_at) x FROM public.ride_disputes
+    UNION ALL SELECT concat_ws(',', id, ride_id, reporter_id, driver_id, status, category, driver_found, return_fee_cup, resolved_at) FROM public.lost_items
+    UNION ALL SELECT concat_ws(',', id, ride_id, reported_by, status, resolved_at) FROM public.incident_reports
+    UNION ALL SELECT concat_ws(',', id, ride_id, user_id, status, category, resolved_at) FROM public.support_tickets
+    UNION ALL SELECT concat_ws(',', id, ride_id, user_id, event_type, status, created_at) FROM public.sms_log
+    UNION ALL SELECT concat_ws(',', ride_id, outcome, driver_id) FROM public.guest_ride_sms_claims
+    UNION ALL SELECT concat_ws(',', id, ride_id, reason_code, kind, pause_minutes, needs_review, reviewed_at) FROM public.driver_cancellations
+    UNION ALL SELECT concat_ws(',', id, ride_id, reviewer_id, reviewee_id, rating) FROM public.reviews
+    UNION ALL SELECT concat_ws(',', id, ride_id, user_id, rating_value, role_at_event) FROM public.cancellation_rating_events
+    UNION ALL SELECT concat_ws(',', id, ride_id, status, lat, lng) FROM public.poi_import_queue
+  ) k;
+  DELETE FROM public.side_effects;
+
   SET LOCAL ROLE service_role;   -- the cron's caller; SECURITY DEFINER runs it as postgres
   v_res := public.anonymize_old_rides();
   v_res2 := public.anonymize_old_rides();
@@ -142,6 +178,113 @@ BEGIN
                   AND user_id = 'a0000000-0000-0000-0000-00000000000a' AND description = 'Viaje de Ana') THEN
     INSERT INTO rehearsal._t_fail VALUES ('T19 wallet and ledger rows untouched', NULL);
   END IF;
+
+
+  -- T20: the resolved dispute of the old ride loses its free text; reason code, status and refund stay.
+  IF EXISTS (SELECT 1 FROM public.ride_disputes WHERE id = '20000000-0000-0000-0000-000000000003'
+              AND (description <> 'ANONYMIZED' OR respondent_message IS NOT NULL
+                   OR resolution_notes IS NOT NULL OR admin_notes IS NOT NULL)) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T20 old resolved dispute: description, respondent message, resolution and admin notes cleared',
+      (SELECT concat_ws(' / ', description, respondent_message, resolution_notes, admin_notes)
+         FROM public.ride_disputes WHERE id = '20000000-0000-0000-0000-000000000003'));
+  END IF;
+  -- T21: the returned lost item of the old ride loses its free text, the place and the contacts.
+  IF EXISTS (SELECT 1 FROM public.lost_items WHERE id = '30000000-0000-0000-0000-000000000003'
+              AND (description <> 'ANONYMIZED' OR driver_response IS NOT NULL OR return_location IS NOT NULL
+                   OR return_notes IS NOT NULL OR admin_notes IS NOT NULL)) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T21 old returned lost item: description, response, return place, notes cleared',
+      (SELECT concat_ws(' / ', description, driver_response, return_location, return_notes, admin_notes)
+         FROM public.lost_items WHERE id = '30000000-0000-0000-0000-000000000003'));
+  END IF;
+  -- T22: the closed incident, the chat, the closed ticket and its messages, the SMS log, the guest
+  -- SMS, the reviewed driver cancellation, the review, the cancellation rating event and the
+  -- processed venue of the old rides.
+  IF EXISTS (SELECT 1 FROM public.incident_reports WHERE id = '40000000-0000-0000-0000-000000000003'
+              AND (description <> 'ANONYMIZED' OR resolution_notes IS NOT NULL)) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22a old resolved incident cleared', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.ride_messages WHERE id = '50000000-0000-0000-0000-000000000003' AND body <> 'ANONYMIZED') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22b old ride chat cleared', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.support_tickets WHERE id = '60000000-0000-0000-0000-000000000003'
+              AND (subject <> 'ANONYMIZED' OR description IS NOT NULL))
+     OR EXISTS (SELECT 1 FROM public.ticket_messages WHERE id = '61000000-0000-0000-0000-000000000003' AND message <> 'ANONYMIZED') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22c old closed ticket and its messages cleared', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.sms_log WHERE id = '70000000-0000-0000-0000-000000000003'
+              AND (phone <> 'ANONYMIZED' OR message_body <> 'ANONYMIZED')) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22d old ride SMS log cleared', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.guest_ride_sms_claims WHERE ride_id = '10000000-0000-0000-0000-000000000006' AND body IS NOT NULL) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22e old guest SMS body cleared', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_cancellations WHERE id = '80000000-0000-0000-0000-000000000001'
+              AND (note IS NOT NULL OR review_note IS NOT NULL)) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22f old reviewed driver cancellation notes cleared', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.reviews WHERE id = '90000000-0000-0000-0000-000000000003' AND comment IS NOT NULL)
+     OR EXISTS (SELECT 1 FROM public.cancellation_rating_events WHERE id = '91000000-0000-0000-0000-000000000001' AND reason IS NOT NULL) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22g old review comment and cancellation reason cleared', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.poi_import_queue WHERE ride_id = '10000000-0000-0000-0000-000000000003'
+              AND status = 'done' AND name <> 'ANONYMIZED') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T22h old processed venue name cleared', NULL);
+  END IF;
+
+  -- T23: open cases of old rides, cases of a recent ride and the pending venue are untouched.
+  SELECT md5(string_agg(x, '|' ORDER BY x)) INTO v_keep_after FROM (
+    SELECT to_jsonb(d)::text x FROM public.ride_disputes d WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(l)::text FROM public.lost_items l WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(i)::text FROM public.incident_reports i WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(t)::text FROM public.support_tickets t WHERE ride_id IN ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(m)::text FROM public.ticket_messages m WHERE ticket_id IN ('60000000-0000-0000-0000-000000000007', '60000000-0000-0000-0000-000000000004')
+    UNION ALL SELECT to_jsonb(m)::text FROM public.ride_messages m WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(s)::text FROM public.sms_log s WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(g)::text FROM public.guest_ride_sms_claims g WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(c)::text FROM public.driver_cancellations c WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(rv)::text FROM public.reviews rv WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(e)::text FROM public.cancellation_rating_events e WHERE ride_id = '10000000-0000-0000-0000-000000000004'
+    UNION ALL SELECT to_jsonb(q)::text FROM public.poi_import_queue q WHERE ride_id = '10000000-0000-0000-0000-000000000004' OR status = 'pending'
+  ) k;
+  IF v_keep_after IS DISTINCT FROM v_keep_before OR v_keep_before IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T23 open cases, recent ride cases and the pending venue untouched', NULL);
+  END IF;
+
+  -- T24: ids, people, statuses, codes, money and times of the cleared rows did not change.
+  SELECT md5(string_agg(x, '|' ORDER BY x)) INTO v_money_after FROM (
+    SELECT concat_ws(',', id, ride_id, opened_by, respondent_id, status, reason, resolution, refund_amount_trc, resolved_at, created_at) x FROM public.ride_disputes
+    UNION ALL SELECT concat_ws(',', id, ride_id, reporter_id, driver_id, status, category, driver_found, return_fee_cup, resolved_at) FROM public.lost_items
+    UNION ALL SELECT concat_ws(',', id, ride_id, reported_by, status, resolved_at) FROM public.incident_reports
+    UNION ALL SELECT concat_ws(',', id, ride_id, user_id, status, category, resolved_at) FROM public.support_tickets
+    UNION ALL SELECT concat_ws(',', id, ride_id, user_id, event_type, status, created_at) FROM public.sms_log
+    UNION ALL SELECT concat_ws(',', ride_id, outcome, driver_id) FROM public.guest_ride_sms_claims
+    UNION ALL SELECT concat_ws(',', id, ride_id, reason_code, kind, pause_minutes, needs_review, reviewed_at) FROM public.driver_cancellations
+    UNION ALL SELECT concat_ws(',', id, ride_id, reviewer_id, reviewee_id, rating) FROM public.reviews
+    UNION ALL SELECT concat_ws(',', id, ride_id, user_id, rating_value, role_at_event) FROM public.cancellation_rating_events
+    UNION ALL SELECT concat_ws(',', id, ride_id, status, lat, lng) FROM public.poi_import_queue
+  ) k;
+  IF v_money_after IS DISTINCT FROM v_money_before OR v_money_before IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T24 ids, people, statuses, codes, money and times unchanged', NULL);
+  END IF;
+  -- T25: no lost item push and no dispute status trigger fired.
+  SELECT count(*) INTO v_side FROM public.side_effects WHERE what IN ('lost_item_push', 'dispute_status_trigger');
+  IF v_side <> 0 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T25 no push or status trigger fired', v_side::text);
+  END IF;
+
+  -- T26: one counter per table; the first run clears each case once, the second run 0.
+  DECLARE
+    k text;
+  BEGIN
+    FOREACH k IN ARRAY ARRAY['disputes_cleared', 'lost_items_cleared', 'incidents_cleared', 'messages_cleared',
+      'tickets_cleared', 'ticket_messages_cleared', 'sms_cleared', 'guest_sms_cleared',
+      'driver_cancellations_cleared', 'reviews_cleared', 'cancellation_events_cleared', 'poi_queue_cleared'] LOOP
+      IF coalesce((v_res ->> k)::int, -1) <> 1 OR coalesce((v_res2 ->> k)::int, -1) <> 0 THEN
+        INSERT INTO rehearsal._t_fail VALUES ('T26 ' || k || ' is 1 on the first run and 0 on the second',
+          coalesce(v_res ->> k, 'null') || ' / ' || coalesce(v_res2 ->> k, 'null'));
+      END IF;
+    END LOOP;
+  END;
 
   -- T11: SECURITY DEFINER, search_path, owner and grants as in 00342.
   SELECT p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) AS owner, md5(replace(p.prosrc, chr(13), '')) AS md5

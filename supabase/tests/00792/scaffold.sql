@@ -328,3 +328,338 @@ INSERT INTO public.wallet_accounts VALUES
 INSERT INTO public.ledger_transactions VALUES
   ('f1000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003',
    'a0000000-0000-0000-0000-00000000000a', 'Viaje de Ana');
+
+-- ── Cross-review round 2 (B1): every other table that points at rides(id) and keeps free text
+-- about a place or a person. Production columns only where the routine reads or writes them;
+-- triggers that its UPDATE reaches, verbatim or as stand-ins that would show a wrong write.
+SET ROLE postgres;
+-- Records a side effect a trigger would have had (a push, a rating recompute).
+CREATE TABLE public.side_effects (what text NOT NULL, ref uuid);
+CREATE FUNCTION public.update_updated_at_column() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN NEW.updated_at := now(); RETURN NEW; END $fn$;
+
+-- 00038 ride_disputes (+00102 fare columns, 00104 status CHECK), 00400/00673 column lockdown
+-- (verbatim except auth.uid()/_ops_acting_on stand-ins), 00673 close-escalations (stand-in).
+CREATE TABLE public.ride_disputes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid NOT NULL REFERENCES public.rides(id),
+  opened_by uuid NOT NULL REFERENCES public.users(id),
+  reason text NOT NULL,
+  description text NOT NULL,
+  evidence_urls text[] NOT NULL DEFAULT '{}',
+  status text NOT NULL DEFAULT 'open',
+  priority text NOT NULL DEFAULT 'normal',
+  respondent_id uuid REFERENCES public.users(id),
+  respondent_message text,
+  respondent_evidence_urls text[] NOT NULL DEFAULT '{}',
+  respondent_replied_at timestamptz,
+  resolution text,
+  resolution_notes text,
+  refund_amount_trc integer,
+  refund_transaction_id uuid,
+  assigned_to uuid REFERENCES public.users(id),
+  admin_notes text,
+  sla_first_response_at timestamptz,
+  sla_resolution_deadline timestamptz,
+  support_ticket_id uuid,
+  incident_report_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz,
+  resolved_at timestamptz,
+  ride_estimated_fare_trc integer,
+  ride_final_fare_trc integer,
+  CONSTRAINT one_dispute_per_ride UNIQUE (ride_id),
+  CONSTRAINT chk_dispute_status_valid CHECK (status IN
+    ('open', 'under_review', 'resolved_rider', 'resolved_driver', 'escalated', 'closed'))
+);
+CREATE FUNCTION public._ops_acting_on(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE OR REPLACE FUNCTION public.tg_ride_disputes_protect_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF is_admin() OR public._ops_acting_on(NEW.id) THEN
+    RETURN NEW;
+  END IF;
+  IF uid_stub() IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status AND NEW.status <> 'under_review' THEN
+    NEW.status := OLD.status;
+  END IF;
+  NEW.description             := OLD.description;
+  NEW.resolution_notes        := OLD.resolution_notes;
+  NEW.admin_notes             := OLD.admin_notes;
+  NEW.refund_amount_trc       := OLD.refund_amount_trc;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER set_ride_disputes_updated_at BEFORE UPDATE ON public.ride_disputes
+  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+CREATE TRIGGER trg_ride_disputes_protect_columns BEFORE UPDATE ON public.ride_disputes
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_disputes_protect_columns();
+CREATE FUNCTION public.tg_ride_disputes_close_escalations() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN INSERT INTO public.side_effects VALUES ('dispute_status_trigger', NEW.id); RETURN NEW; END $fn$;
+CREATE TRIGGER trg_ride_disputes_close_escalations AFTER UPDATE OF status ON public.ride_disputes
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_disputes_close_escalations();
+
+-- 00041 lost_items; the 00457 push trigger as a stand-in (it pushes on a status or driver_found
+-- change); the 00653 client guard as a stand-in (clients only).
+CREATE TABLE public.lost_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid NOT NULL REFERENCES public.rides(id),
+  reporter_id uuid NOT NULL REFERENCES public.users(id),
+  driver_id uuid NOT NULL REFERENCES public.users(id),
+  description text NOT NULL,
+  category text NOT NULL DEFAULT 'other',
+  photo_urls text[] DEFAULT '{}',
+  status text NOT NULL DEFAULT 'reported',
+  driver_response text,
+  driver_found boolean,
+  return_fee_cup integer,
+  return_location text,
+  return_notes text,
+  admin_notes text,
+  resolved_by uuid REFERENCES public.users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz,
+  CONSTRAINT chk_lost_item_status CHECK (
+    status IN ('reported','driver_notified','found','not_found','return_arranged','returned','closed'))
+);
+CREATE TRIGGER trg_lost_items_updated_at BEFORE UPDATE ON public.lost_items
+  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+CREATE FUNCTION public.notify_lost_item_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF TG_OP = 'UPDATE' AND (NEW.status IS DISTINCT FROM OLD.status
+     OR NEW.driver_found IS DISTINCT FROM OLD.driver_found) THEN
+    INSERT INTO public.side_effects VALUES ('lost_item_push', NEW.id);
+  END IF;
+  RETURN NEW;
+END $fn$;
+CREATE TRIGGER trg_lost_item_notifications AFTER INSERT OR UPDATE ON public.lost_items
+  FOR EACH ROW EXECUTE FUNCTION public.notify_lost_item_change();
+CREATE FUNCTION public.tg_lost_items_client_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF current_user NOT IN ('anon', 'authenticated') OR public.is_admin() THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'lost_item_column';
+END $fn$;
+CREATE TRIGGER trg_lost_items_client_guard BEFORE INSERT OR UPDATE ON public.lost_items
+  FOR EACH ROW EXECUTE FUNCTION public.tg_lost_items_client_guard();
+
+-- 00001 incident_reports (incident_status enum).
+CREATE TYPE public.incident_status AS ENUM ('open', 'investigating', 'resolved', 'dismissed');
+CREATE TABLE public.incident_reports (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid REFERENCES public.rides(id),
+  reported_by uuid NOT NULL REFERENCES public.users(id),
+  description text NOT NULL,
+  evidence_urls text[] NOT NULL DEFAULT '{}',
+  status public.incident_status NOT NULL DEFAULT 'open',
+  resolved_at timestamptz,
+  resolution_notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 00005 ride_messages + 00202 length CHECK.
+CREATE TABLE public.ride_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
+  sender_id uuid NOT NULL REFERENCES public.users(id),
+  body text NOT NULL CONSTRAINT ride_messages_body_length_check CHECK (length(body) BETWEEN 1 AND 2000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 00014 support_tickets / ticket_messages; 00663 client update guard (clients only, stand-in).
+CREATE TABLE public.support_tickets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.users(id),
+  ride_id uuid REFERENCES public.rides(id),
+  category text NOT NULL,
+  subject text NOT NULL,
+  description text,
+  status text NOT NULL DEFAULT 'open',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz,
+  resolved_at timestamptz
+);
+CREATE TABLE public.ticket_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ticket_id uuid NOT NULL REFERENCES public.support_tickets(id) ON DELETE CASCADE,
+  sender_id uuid NOT NULL REFERENCES public.users(id),
+  message text NOT NULL,
+  is_admin boolean DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE FUNCTION public.tg_support_tickets_client_update_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF current_user NOT IN ('anon', 'authenticated') OR public.is_admin() THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'ticket_column_staff_only';
+END $fn$;
+CREATE TRIGGER trg_support_tickets_client_update_guard BEFORE UPDATE ON public.support_tickets
+  FOR EACH ROW EXECUTE FUNCTION public.tg_support_tickets_client_update_guard();
+
+-- 00032 sms_log, 00770 guest_ride_sms_claims, 00726 driver_cancellations.
+CREATE TABLE public.sms_log (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid REFERENCES public.users(id),
+  phone text NOT NULL,
+  message_body text NOT NULL,
+  ride_id uuid REFERENCES public.rides(id),
+  event_type text NOT NULL,
+  status text NOT NULL DEFAULT 'sent',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.guest_ride_sms_claims (
+  ride_id uuid PRIMARY KEY REFERENCES public.rides(id) ON DELETE CASCADE,
+  outcome text NOT NULL CHECK (outcome IN ('suppressed', 'queued', 'claimed', 'accepted', 'failed')),
+  reason text,
+  queue_id bigint,
+  body text,
+  driver_id uuid,
+  vehicle_id uuid,
+  ride_accepted_at timestamptz
+);
+CREATE TABLE public.driver_cancellations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
+  driver_profile_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
+  reason_code text,
+  note text CHECK (note IS NULL OR char_length(note) BETWEEN 1 AND 300),
+  kind text NOT NULL,
+  pause_minutes integer,
+  needs_review boolean NOT NULL DEFAULT false,
+  reviewed_at timestamptz,
+  review_note text CHECK (review_note IS NULL OR char_length(review_note) <= 300),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 00001 reviews and 00372 cancellation_rating_events; their AFTER triggers recompute ratings
+-- (stand-ins record the recompute).
+CREATE TABLE public.reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid NOT NULL REFERENCES public.rides(id),
+  reviewer_id uuid NOT NULL REFERENCES public.users(id),
+  reviewee_id uuid NOT NULL REFERENCES public.users(id),
+  rating integer NOT NULL,
+  comment text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE FUNCTION public.update_rating_avg() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN INSERT INTO public.side_effects VALUES ('rating_recompute', NEW.reviewee_id); RETURN NEW; END $fn$;
+CREATE TRIGGER trg_update_rating_avg AFTER INSERT OR UPDATE ON public.reviews
+  FOR EACH ROW EXECUTE FUNCTION public.update_rating_avg();
+CREATE TABLE public.cancellation_rating_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  ride_id uuid REFERENCES public.rides(id) ON DELETE SET NULL,
+  rating_value numeric(3,2),
+  role_at_event text,
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE FUNCTION public.tg_cancellation_rating_event_apply() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN INSERT INTO public.side_effects VALUES ('cancel_rating_recompute', COALESCE(NEW.user_id, OLD.user_id));
+  RETURN COALESCE(NEW, OLD); END $fn$;
+CREATE TRIGGER trg_cancellation_rating_event_apply AFTER INSERT OR UPDATE OR DELETE ON public.cancellation_rating_events
+  FOR EACH ROW EXECUTE FUNCTION public.tg_cancellation_rating_event_apply();
+
+-- 00584 poi_import_queue (the venue name the passenger typed).
+CREATE TABLE public.poi_import_queue (
+  id bigserial PRIMARY KEY,
+  ride_id uuid REFERENCES public.rides(id) ON DELETE SET NULL,
+  endpoint text NOT NULL CHECK (endpoint IN ('pickup', 'dropoff')),
+  name text NOT NULL,
+  lat double precision NOT NULL,
+  lng double precision NOT NULL,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done', 'failed')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+RESET ROLE;
+
+-- Seed. R3 (750 days, completed) has a resolved dispute and a returned lost item with an
+-- address and a contact in every swept column, plus chat, a closed ticket, an incident, SMS, a
+-- review and a queued venue; R1 (800 days, canceled) has the cancellation records. R7 (1000
+-- days) has every case still open: untouched. R4 (recent) has closed ones: untouched.
+INSERT INTO public.ride_disputes (id, ride_id, opened_by, reason, description, status, respondent_id,
+  respondent_message, resolution, resolution_notes, refund_amount_trc, admin_notes, resolved_at) VALUES
+  ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a',
+   'overcharge', 'Me dejo en Calle 23 #100, llamen al 55551234', 'resolved_rider', 'b0000000-0000-0000-0000-00000000000b',
+   'La recogi en Obispo 55, su hermana Marta tiene mi numero', 'refund', 'Reembolso; vive en Calle 8 entre 9 y 11', 300,
+   'Llamamos a Ana al +5355551234', now() - interval '700 days'),
+  ('20000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000007', 'a0000000-0000-0000-0000-00000000000a',
+   'route', 'Abierta: Calle Ficticia 7', 'open', NULL, 'Respuesta abierta', NULL, 'nota abierta', NULL,
+   'admin abierta', NULL),
+  ('20000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a',
+   'route', 'Reciente: Vedado', 'closed', NULL, 'Respuesta reciente', NULL, 'nota reciente', 100,
+   'admin reciente', now() - interval '5 days');
+INSERT INTO public.lost_items (id, ride_id, reporter_id, driver_id, description, status, driver_response, driver_found,
+  return_fee_cup, return_location, return_notes, admin_notes, resolved_at) VALUES
+  ('30000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a',
+   'b0000000-0000-0000-0000-00000000000b', 'Mochila azul con mi carne a nombre de Ana Perez', 'returned',
+   'La tengo, llamame al 55559999', true, 200, 'Parque Central, frente al Hotel Inglaterra',
+   'Entregar a su madre Rosa, telefono 55558888', 'Ana confirmo por el 55551234', now() - interval '700 days'),
+  ('30000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000007', 'a0000000-0000-0000-0000-00000000000a',
+   'b0000000-0000-0000-0000-00000000000b', 'Abierto: llaves', 'return_arranged', 'abierto', true, 100,
+   'Lugar abierto', 'nota abierta', 'admin abierta', NULL),
+  ('30000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a',
+   'b0000000-0000-0000-0000-00000000000b', 'Reciente: gafas', 'closed', 'reciente', false, NULL,
+   'Lugar reciente', 'nota reciente', 'admin reciente', now() - interval '5 days');
+INSERT INTO public.incident_reports (id, ride_id, reported_by, description, status, resolved_at, resolution_notes) VALUES
+  ('40000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a',
+   'El conductor me siguio hasta Calle 8 #12', 'resolved', now() - interval '700 days', 'Hablamos con Beto al 55557777'),
+  ('40000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000007', 'a0000000-0000-0000-0000-00000000000a',
+   'Abierto: incidente', 'investigating', NULL, 'nota abierta'),
+  ('40000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a',
+   'Reciente: incidente', 'dismissed', now() - interval '5 days', 'nota reciente');
+INSERT INTO public.ride_messages (id, ride_id, sender_id, body) VALUES
+  ('50000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a',
+   'Estoy en la puerta de Calle 23 #100, mi telefono es 55551234'),
+  ('50000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a',
+   'Mensaje reciente');
+INSERT INTO public.support_tickets (id, user_id, ride_id, category, subject, description, status, resolved_at) VALUES
+  ('60000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000003',
+   'ride', 'Viaje a Calle 8 entre 9 y 11', 'Dejé el paraguas, llamen a Ana al 55551234', 'closed', now() - interval '700 days'),
+  ('60000000-0000-0000-0000-000000000007', 'a0000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000007',
+   'ride', 'Abierto', 'ticket abierto', 'waiting_user', NULL),
+  ('60000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000004',
+   'ride', 'Reciente', 'ticket reciente', 'resolved', now() - interval '5 days');
+INSERT INTO public.ticket_messages (id, ticket_id, sender_id, message, is_admin) VALUES
+  ('61000000-0000-0000-0000-000000000003', '60000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a',
+   'Vivo en Obispo 55, mi madre Rosa recibe', false),
+  ('61000000-0000-0000-0000-000000000007', '60000000-0000-0000-0000-000000000007', 'a0000000-0000-0000-0000-00000000000a',
+   'mensaje abierto', false),
+  ('61000000-0000-0000-0000-000000000004', '60000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a',
+   'mensaje reciente', false);
+INSERT INTO public.sms_log (id, user_id, phone, message_body, ride_id, event_type) VALUES
+  ('70000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a', '+5355551234',
+   'TriciGo: Ana llego a Calle 23 #100', '10000000-0000-0000-0000-000000000003', 'trusted_contact_complete'),
+  ('70000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a', '+5355550000',
+   'TriciGo: reciente', '10000000-0000-0000-0000-000000000004', 'ride_accepted');
+INSERT INTO public.guest_ride_sms_claims (ride_id, outcome, body) VALUES
+  ('10000000-0000-0000-0000-000000000006', 'accepted', 'TriciGo: Te recoge Beto P. en Lada, chapa P123. https://tricigo.com/track/share/tok6'),
+  ('10000000-0000-0000-0000-000000000004', 'accepted', 'TriciGo: reciente');
+INSERT INTO public.driver_cancellations (id, ride_id, driver_profile_id, reason_code, note, kind, pause_minutes,
+  needs_review, reviewed_at, review_note) VALUES
+  ('80000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-00000000000d',
+   'rider_asked', 'Ana me pidio cancelar, esta en Calle 23', 'counted', 15, true, now() - interval '790 days',
+   'Revisado: Ana confirmo por el 55551234'),
+  ('80000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000004', 'd0000000-0000-0000-0000-00000000000d',
+   'rider_asked', 'nota reciente', 'counted', 15, false, NULL, NULL);
+INSERT INTO public.reviews (id, ride_id, reviewer_id, reviewee_id, rating, comment) VALUES
+  ('90000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a',
+   'b0000000-0000-0000-0000-00000000000b', 5, 'Beto me llevo hasta Calle 8 #12, gracias'),
+  ('90000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a',
+   'b0000000-0000-0000-0000-00000000000b', 4, 'reciente');
+INSERT INTO public.cancellation_rating_events (id, user_id, ride_id, rating_value, role_at_event, reason) VALUES
+  ('91000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001',
+   3.0, 'customer', 'Cambie de planes, me quedo en casa de Rosa'),
+  ('91000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000004',
+   NULL, 'customer', 'reciente');
+INSERT INTO public.poi_import_queue (ride_id, endpoint, name, lat, lng, status) VALUES
+  ('10000000-0000-0000-0000-000000000003', 'dropoff', 'Casa de Ana', 23.14, -82.36, 'done'),
+  ('10000000-0000-0000-0000-000000000003', 'pickup', 'Paladar pendiente', 23.13, -82.35, 'pending'),
+  ('10000000-0000-0000-0000-000000000004', 'dropoff', 'Paladar reciente', 23.12, -82.34, 'done');
