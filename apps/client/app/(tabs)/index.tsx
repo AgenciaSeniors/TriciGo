@@ -6803,7 +6803,8 @@ function SearchingView() {
           const current = useRideStore.getState();
           if (current.isLoading || current.activeRide?.id !== cancelSearchId || !isSameSearch(cancelSearchDisplayed, current.activeRide)) return;
           setCancelSearchTried(true);
-          void cancelRide(t('ride.canceled_by_passenger'), cancelSearchDisplayed ?? undefined, cancelSearchId);
+          // TG-95: a code, not the sentence in the app's language (the web sends the same one).
+          void cancelRide('rider_canceled', cancelSearchDisplayed ?? undefined, cancelSearchId);
         }}
       />
     </View>

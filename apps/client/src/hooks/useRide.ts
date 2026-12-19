@@ -1189,7 +1189,7 @@ export function useRideActions() {
         Toast.show({
           type: 'info',
           text1: i18next.t('rider:ride.already_closed_title', { defaultValue: 'El viaje ya se había cerrado' }),
-          text2: i18next.t('rider:ride.already_closed_msg', { defaultValue: 'Se canceló automáticamente porque no se encontró conductor.' }),
+          text2: i18next.t('rider:ride.already_closed_msg', { defaultValue: 'No hacía falta cancelarlo: ya estaba cerrado. Puedes pedir otro viaje cuando quieras.' }),
         });
         return closedAs === 'canceled' ? 'canceled' : 'closed';
       } else {

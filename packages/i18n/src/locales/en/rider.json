@@ -826,7 +826,7 @@
     "wait_charge": "Waiting charge",
     "tip": "Tip",
     "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. If you add it, its cost is added to the ride's fare.",
-    "already_closed_msg": "It was canceled automatically because no driver was found.",
+    "already_closed_msg": "There was no need to cancel it: it had already closed. You can request another ride whenever you want.",
     "already_closed_title": "The ride had already closed",
     "arriving": "Arriving",
     "balance_check_failed_msg": "We couldn't check your balance. Try again or switch to cash.",
