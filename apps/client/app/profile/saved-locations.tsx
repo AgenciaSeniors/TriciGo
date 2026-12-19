@@ -210,7 +210,17 @@ export default function SavedLocationsScreen() {
     setSheetVisible(true);
   }, []);
 
-  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadLocations(); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg="cuban" padded>
+        <View className="pt-4 flex-1">
+          <ScreenHeader title={t('profile.saved_locations_title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadLocations(); }} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg="cuban" padded>
