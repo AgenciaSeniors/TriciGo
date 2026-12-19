@@ -393,6 +393,7 @@ describe('one read of a post at a time', () => {
 });
 
 describe('the copy of every post', () => {
+  // /blog?page=0 is a first answer that reads nothing: only the copy reads.
   it.each([
     ['before', 1000, 3000],
     ['after', 4950, 5000],
@@ -403,7 +404,7 @@ describe('the copy of every post', () => {
       await new Promise((next) => setTimeout(next, arrives));
       return rows(posts(1))();
     });
-    await ask('/blog');
+    await ask('/blog?page=0');
     let to: string | undefined;
     const visit = ask('/blog/post-0').then((answer) => { to = answer.to; });
     await vi.advanceTimersByTimeAsync(ends - 100);
@@ -418,16 +419,16 @@ describe('the copy of every post', () => {
   it('is tried again by the next visit when the backend does not answer in 10 s', async () => {
     vi.useFakeTimers();
     network.mockImplementation(hangs);
-    await ask('/blog');
+    await ask('/blog?page=0');
     await vi.advanceTimersByTimeAsync(9000);
-    await ask('/blog');
+    await ask('/blog?page=0');
     expect(copiesRead()).toBe(1);
     expect(signals.at(-1)?.aborted).toBe(false);
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(signals.at(-1)?.aborted, 'the request is let go').toBe(true);
     network.mockImplementation(rows(posts(2)));
-    await ask('/blog');
+    await ask('/blog?page=0');
     await vi.advanceTimersByTimeAsync(0);
     expect(copiesRead()).toBe(2);
     network.mockImplementation(hangs);
@@ -470,8 +471,9 @@ describe('/blog?page=', () => {
   // R3 (TG-128 review round 1): the bodies are read only to search them.
   it('reads the list without the bodies when there is no search', async () => {
     network.mockImplementation(rows(posts(BLOG_PAGE_SIZE + 1)));
-    expect((await ask('/blog?page=2')).to).toBe('page');
-    expect((await ask('/blog?q=%20&page=2')).to).toBe('page');
+    for (const path of ['/blog', '/blog?q=%20', '/blog?page=2', '/blog?q=%20&page=2']) {
+      expect((await ask(path)).to, path).toBe('page');
+    }
     const selects = network.mock.calls.map(([url]) => new URL(url).searchParams.get('select') ?? '');
     expect(selects.filter((s) => s !== '*').length).toBeGreaterThan(0);
     for (const s of selects.filter((s) => s !== '*')) expect(s).not.toContain('body_es');
@@ -483,6 +485,17 @@ describe('/blog?page=', () => {
     expect((await ask('/blog?q=efectivo&page=2')).to).toBe('page');
     const selects = network.mock.calls.map(([url]) => new URL(url).searchParams.get('select') ?? '');
     expect(selects.some((s) => s.includes('body_es'))).toBe(true);
+  });
+
+  it('searches every post for page 1, and does not hand the bodies to the page', async () => {
+    const withBodies = posts(BLOG_PAGE_SIZE * 2).map((p, i) => ({ ...p, body_es: i === 20 ? 'Paga en efectivo.' : 'Nada.' }));
+    network.mockImplementation(rows(withBodies));
+    const { middleware } = await load();
+    const { BLOG_VIEW_HEADER } = await import('../lib/blogView');
+    const response = await middleware(new NextRequest('http://localhost:3003/blog?q=efectivo'), { waitUntil: () => {} } as unknown as NextFetchEvent);
+    const view = JSON.parse(decodeURIComponent(response.headers.get(`x-middleware-request-${BLOG_VIEW_HEADER}`)!));
+    expect(view.items.map((p: { slug: string }) => p.slug)).toEqual(['post-20']);
+    expect(JSON.stringify(view)).not.toContain('efectivo');
   });
 
   it('waits 10 s for a backend that hangs', async () => {

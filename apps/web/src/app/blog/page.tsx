@@ -1,8 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
+import { blogPageHref, blogPageSlice, parseBlogPage } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
@@ -46,9 +45,11 @@ export async function generateMetadata({
   };
 }
 
-async function firstPage(query: string): Promise<BlogIndexView> {
-  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => []);
-  return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
+// src/middleware.ts reads every page of the index, the first one included, so
+// that a failed read can tell the browser not to keep the answer (TG-361).
+// Page 1 always exists: when nothing was handed over it shows without the list.
+async function firstPage(): Promise<BlogIndexView> {
+  return readBlogView<BlogIndexView>().catch(() => blogPageSlice([], 1)!);
 }
 
 export default async function BlogPage({
@@ -58,11 +59,10 @@ export default async function BlogPage({
 }) {
   const { q, page } = await searchParams;
   const query = (q ?? '').trim();
-  // Page 1 always exists: when its read fails it shows without the list. The
-  // others may not, so src/middleware.ts reads them. One that is missing does
-  // not get here, and one that could not be read is an error (TG-16).
-  const slice =
-    parseBlogPage(page) === 1 ? await firstPage(query) : await readBlogView<BlogIndexView>();
+  // src/middleware.ts reads the list. Page 1 always exists: when its read
+  // fails it shows without the list. The others may not: one that is missing
+  // does not get here, and one that could not be read is an error (TG-16).
+  const slice = parseBlogPage(page) === 1 ? await firstPage() : await readBlogView<BlogIndexView>();
   const posts = slice.items;
 
   return (

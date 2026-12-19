@@ -18,9 +18,9 @@ import {
   searchBlogPosts,
 } from '../lib/blogPagination';
 
-// Page 1 reads its list; src/middleware.ts reads the others and hands them over.
-const posts = vi.hoisted(() => ({ list: vi.fn(), view: vi.fn() }));
-vi.mock('@/lib/blog-server', () => ({ getPublishedPostListServer: posts.list }));
+// src/middleware.ts reads every page, the first one too, and hands it over
+// (TG-361). What it reads and how it searches is in blogMiddleware.test.ts.
+const posts = vi.hoisted(() => ({ view: vi.fn() }));
 vi.mock('@/lib/blogView', () => ({ readBlogView: posts.view }));
 vi.mock('next/image', () => ({
   default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} />,
@@ -56,9 +56,13 @@ function titles(html: string): number[] {
 }
 
 beforeEach(() => {
-  posts.list.mockReset();
   posts.view.mockReset();
 });
+
+/** What the middleware hands to page 1 for these posts and this search. */
+function firstPageOf(list: ReturnType<typeof fakePosts>, q = '') {
+  posts.view.mockResolvedValue(blogPageSlice(searchBlogPosts(list, q), 1));
+}
 
 describe('parseBlogPage', () => {
   it('reads page 1 when the parameter is missing or empty', () => {
@@ -145,7 +149,7 @@ describe('/blog', () => {
   // jsdom checks the layout rules. See docs/qa/tg17/blog for Chromium measurements.
   it('lets the search field and submit button wrap without losing the query', async () => {
     const q = 'transportealaeropuertodelahabana';
-    posts.list.mockResolvedValue([]);
+    firstPageOf([], q);
     const root = document.createElement('div');
     root.innerHTML = await render({ q });
     const form = root.querySelector('form')!;
@@ -161,7 +165,7 @@ describe('/blog', () => {
   });
 
   it('uses the themed placeholder with a keyboard focus indicator for an empty search', async () => {
-    posts.list.mockResolvedValue([]);
+    firstPageOf([]);
     const root = document.createElement('div');
     root.innerHTML = await render({});
     const input = root.querySelector('input')!;
@@ -189,7 +193,7 @@ describe('/blog', () => {
   });
 
   it('shows the first page with a link to the next one', async () => {
-    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE + 5));
+    firstPageOf(fakePosts(BLOG_PAGE_SIZE + 5));
     const html = await render({});
     expect(titles(html)).toEqual(Array.from({ length: BLOG_PAGE_SIZE }, (_, i) => i + 1));
     expect(html).toContain('href="/blog?page=2"');
@@ -205,7 +209,7 @@ describe('/blog', () => {
   });
 
   it('has no page links when everything fits', async () => {
-    posts.list.mockResolvedValue(fakePosts(3));
+    firstPageOf(fakePosts(3));
     const html = await render({});
     expect(titles(html)).toEqual([1, 2, 3]);
     expect(html).not.toContain('Página 1 de 1');
@@ -213,7 +217,7 @@ describe('/blog', () => {
   });
 
   it('searches every post, not only the first page', async () => {
-    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE * 2));
+    firstPageOf(fakePosts(BLOG_PAGE_SIZE * 2), 'Post número 20');
     const html = await render({ q: 'Post número 20' });
     expect(titles(html)).toEqual([20]);
   });
@@ -222,43 +226,27 @@ describe('/blog', () => {
   // search box would not shrink below its natural width (size=20, so it
   // depends on the font), and the "Buscar" button went past the edge.
   it('lets the search box shrink on a narrow phone', async () => {
-    posts.list.mockResolvedValue(fakePosts(3));
+    firstPageOf(fakePosts(3));
     const html = await render({});
     const input = html.match(/<input[^>]*type="search"[^>]*>/)?.[0] ?? '';
     expect(input).toMatch(/min-width:0/);
   });
 
   it('with no result, offers to clear the search and to see every post', async () => {
-    posts.list.mockResolvedValue(fakePosts(3));
+    firstPageOf(fakePosts(3), 'zzz');
     const html = await render({ q: 'zzz' });
     expect(titles(html)).toEqual([]);
     expect(html).toContain('No encontramos publicaciones');
     expect(html).toMatch(/<a[^>]*href="\/blog"[^>]*>Ver todas las publicaciones<\/a>/);
   });
 
-  // R3 (TG-128 review round 1): reading 1000 bodies to show 12 titles.
-  it('reads the list without the bodies when there is no search', async () => {
-    posts.list.mockResolvedValue(fakePosts(3));
-    await render({});
-    await render({ q: '   ' });
-    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([false, false]);
-  });
-
-  it('reads the bodies for a search', async () => {
-    posts.list.mockResolvedValue(fakePosts(3));
-    await render({ q: 'moto' });
-    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([true]);
-  });
-
-  it('does not hand the post bodies to the page', async () => {
-    posts.list.mockResolvedValue(fakePosts(3).map((p) => ({ ...p, body_es: 'cuerpo secreto' })));
-    const html = await render({ q: 'secreto' });
-    expect(titles(html)).toEqual([1, 2, 3]);
-    expect(html).not.toContain('cuerpo secreto');
+  it('shows without the list when nothing was handed over', async () => {
+    posts.view.mockRejectedValue(new Error('Blog read failed'));
+    expect(await render({})).toContain('Sin publicaciones aún');
   });
 
   it('keeps the search in the page links', async () => {
-    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE * 2));
+    firstPageOf(fakePosts(BLOG_PAGE_SIZE * 2), 'Post');
     const html = await render({ q: 'Post' });
     expect(html).toContain('href="/blog?q=Post&amp;page=2"');
   });
