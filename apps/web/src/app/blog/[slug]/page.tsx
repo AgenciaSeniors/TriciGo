@@ -9,6 +9,7 @@ import { TextBlocksView } from '@/components/TextBlocksView';
 import { BlogShareButton } from '@/components/BlogShareButton';
 import { cubaTimeZone } from '@tricigo/utils/date';
 import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
+import './article.css';
 
 // Server-rendered article: crawlers receive the title, body and structured data
 // in the initial HTML (previously this was a 'use client' page that fetched in
@@ -137,6 +138,7 @@ export default async function BlogPostPage() {
           lists; one written in HTML stays sanitized HTML. */}
       {looksLikeHtml(post.body_es) ? (
         <div
+          className="blog-article-body"
           style={{ lineHeight: 1.8, color: 'var(--text-primary)', fontSize: '1rem' }}
           dangerouslySetInnerHTML={{ __html: cleanBody(post) }}
         />
