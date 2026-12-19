@@ -1573,6 +1573,14 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** A note edit preserves the original slot, including the first matching legacy place when duplicates exist.
 - **Retest** Use the [legacy fixtures and explicit-kind controls](../superpowers/plans/2026-12-18-tg13-saved-locations.md#reproduction-for-tg-175--editing-a-legacy-place-clears-its-shortcut). Confirm on a test device that the correct shortcut survives a reload.
 
+### TG-242 · A note-only edit loses a legacy shortcut on the web
+
+- **Status** Open. TG-14 item 8, web `/profile/saved-locations` on `373eda8d`, 2026-12-18 16:29 UTC. Synthetic Vitest screen test in jsdom. Browser confirmation pending.
+- **Severity** Medium. The place remains saved.
+- **Observed** Edit only the note for a place named Casa, Trabajo, Home or Work with no kind. The profile request sets the kind to other and the corresponding shortcut disappears.
+- **Expected** The previous slot stays selected until the user chooses another type.
+- **Retest** [Fixtures and controls](../superpowers/plans/2026-12-18-tg14-web-legacy-slots.md) · [Diagnostic capture](../superpowers/plans/2026-12-18-tg14-web-legacy-slots.png) · [TG-242](https://edua56621636.atlassian.net/browse/TG-242).
+
 ### TG-176 · The saved-place address picker offers to open the editor again
 
 - **Status** Open. TG-13 item 3, rider on master `97b084b7`, 2026-12-18. Local screen test with a simulated router, pending Android and iOS.
