@@ -2,7 +2,7 @@ import { act } from 'react';
 import { Platform } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { flush, getByText, press, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, press, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -73,9 +73,9 @@ describe.each([
     expect(getByText(tr('load_error'))).toBeTruthy();
     expect(browser.latest).toBeNull();
 
-    await press(getByText(tr('retry')));
+    await press(getButton(tr('retry')));
     expect(document.querySelector('a')?.href).toBe(url);
-    await press(getByText(tr('retry')));
+    await press(getButton(tr('retry')));
     expect(reads).toEqual(Array(3).fill('GET eq.' + slug));
     expect(getByText('Primer párrafo')).toBeTruthy();
     expect(document.querySelector('a')).toBeNull();
