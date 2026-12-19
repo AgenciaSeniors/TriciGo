@@ -32,7 +32,11 @@
 --         corporate_request_account_missing. Neither case registers anything.
 --   - get_corporate_client_request_receipt(p_request_id): the owner-only
 --     lookup a form makes when it mounts with a stored request id. Returns
---     {account_id, status} or NULL. Never another user's receipt.
+--     {account_id, status, name} or NULL. Never another user's receipt. The
+--     form shows the request as the server has it (its name and its current
+--     status, pending, approved or rejected), never the fields on screen.
+--   - A replay returns the account as it is now (to_jsonb), status included,
+--     so a request already decided is never shown as waiting for review.
 --
 -- 00601 and 00791 are unchanged. Old clients that still call 00791 directly
 -- keep its behaviour until they update.
@@ -218,7 +222,7 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  SELECT pg_catalog.jsonb_build_object('account_id', a.id, 'status', a.status)
+  SELECT pg_catalog.jsonb_build_object('account_id', a.id, 'status', a.status, 'name', a.name)
     INTO v_result
     FROM public.corporate_request_receipts r
     JOIN public.corporate_accounts a
@@ -232,7 +236,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.get_corporate_client_request_receipt(uuid) IS
-  '00793: the account a company request id of auth.uid() produced, as {account_id, status}, or NULL (TG-273).';
+  '00793: the account a company request id of auth.uid() produced, as {account_id, status, name}, or NULL (TG-273).';
 
 REVOKE ALL ON FUNCTION public.get_corporate_client_request_receipt(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_corporate_client_request_receipt(uuid) TO authenticated;

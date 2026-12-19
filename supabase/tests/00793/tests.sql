@@ -179,9 +179,22 @@ SELECT rehearsal.check('X3 Alice''s account is untouched',
 SELECT rehearsal.expect_ok('L1 Alice looks up k1 and gets her account and status',
   $$ SELECT rehearsal.as_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
      INSERT INTO rehearsal.got SELECT 'L1', (public.get_corporate_client_request_receipt('11111111-1111-4111-8111-111111111111'))::text $$);
-SELECT rehearsal.check('L2 ...exactly {account_id, status}',
+SELECT rehearsal.check('L2 ...exactly {account_id, status, name}, as the server has them',
   (SELECT account_id FROM rehearsal.got WHERE name = 'L1')::jsonb
-    = jsonb_build_object('account_id', (SELECT account_id FROM rehearsal.got WHERE name = 'R1'), 'status', 'pending'));
+    = jsonb_build_object('account_id', (SELECT account_id FROM rehearsal.got WHERE name = 'R1'), 'status', 'pending', 'name', 'Acme'));
+-- S. a decided request is answered with its real status on replay and on lookup (R1 of the review)
+UPDATE public.corporate_accounts SET status = 'rejected'
+ WHERE id::text = (SELECT account_id FROM rehearsal.got WHERE name = 'R1');
+SELECT rehearsal.expect_ok('S1 Alice replays k1 after the request was rejected',
+  $$ SELECT rehearsal.as_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+     INSERT INTO rehearsal.got SELECT 'S1', rehearsal.submit('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111')->>'status';
+     INSERT INTO rehearsal.got SELECT 'S2', public.get_corporate_client_request_receipt('11111111-1111-4111-8111-111111111111')->>'status' $$);
+SELECT rehearsal.check('S3 ...the replay and the lookup both answer rejected, and nothing new was registered',
+  (SELECT account_id FROM rehearsal.got WHERE name = 'S1') = 'rejected'
+  AND (SELECT account_id FROM rehearsal.got WHERE name = 'S2') = 'rejected'
+  AND (SELECT count(*) FROM corporate_accounts WHERE created_by = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 3);
+UPDATE public.corporate_accounts SET status = 'pending'
+ WHERE id::text = (SELECT account_id FROM rehearsal.got WHERE name = 'R1');
 SELECT rehearsal.expect_ok('L3 Dave looks up Alice''s k3: nothing',
   $$ SELECT rehearsal.as_user('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
      INSERT INTO rehearsal.got SELECT 'L3', coalesce((public.get_corporate_client_request_receipt('33333333-3333-4333-8333-333333333333'))::text, 'null') $$);
