@@ -14,15 +14,23 @@ INSERT INTO public.rides (id, customer_id, driver_id, status) VALUES
 CREATE FUNCTION rehearsal.t(p_name text, p_ok boolean, p_detail text DEFAULT NULL) RETURNS void LANGUAGE sql AS
 $$ INSERT INTO rehearsal._t_fail SELECT p_name, p_detail WHERE p_ok IS NOT TRUE $$;
 
--- 'ok' when the function answered, else the SQLSTATE.
+-- 'ok' when the function answered with one row at the driver's point (-82.10, 23.10),
+-- 'no row' when it answered with none, 'wrong point (lat,lng)' when the row is somewhere else,
+-- else the SQLSTATE. A refusal and an empty answer both leave the rider's map without the driver.
 CREATE FUNCTION rehearsal.ask(p_fn text, p_role text, p_sub text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v text;
+DECLARE v text; v_rows int; v_lat double precision; v_lng double precision;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true);
   PERFORM set_config('role', p_role, true);
   BEGIN
-    EXECUTE format('SELECT ''ok'' FROM public.%I($1) LIMIT 1', p_fn) INTO v USING '00000000-0000-4000-8000-0000000000e1'::uuid;
-    v := 'ok';
+    EXECUTE format('SELECT count(*) OVER (), latitude::double precision, longitude::double precision FROM public.%I($1) LIMIT 1', p_fn)
+      INTO v_rows, v_lat, v_lng USING '00000000-0000-4000-8000-0000000000e1'::uuid;
+    v := CASE
+      WHEN v_rows IS NULL THEN 'no row'
+      WHEN v_rows <> 1 THEN format('%s rows', v_rows)
+      WHEN abs(v_lat - 23.10) < 1e-9 AND abs(v_lng - (-82.10)) < 1e-9 THEN 'ok'
+      ELSE format('wrong point (%s,%s)', v_lat, v_lng)
+    END;
   EXCEPTION WHEN OTHERS THEN v := SQLSTATE;
   END;
   PERFORM set_config('role', 'none', true);

@@ -71,6 +71,19 @@ if [ "$MIG" != none ]; then
     v=$(db -c "SELECT position('arrived_at_destination' IN prosrc) > 0 FROM pg_proc WHERE oid = 'public.get_driver_position(uuid)'::regprocedure") || exit 2
     [ "${v//$'\r'/}" = t ] || note 'N3 get_driver_position is patched without get_driver_position_v2'
   fi
+  # N4 a get_driver_position_v2 that answers with no row (the rider would see no driver) fails the
+  #    checks: an empty answer is not a read.
+  fresh "$NEG"
+  if ! apply "$MIG"; then note 'N4 the migration applies before the empty function'
+  else
+    # Same body, but it returns before the first RETURN QUERY: no row, no error.
+    db -c "SET ROLE postgres; DO \$x\$ DECLARE s text := pg_get_functiondef('public.get_driver_position_v2(uuid)'::regprocedure);
+      BEGIN EXECUTE regexp_replace(s, 'RETURN QUERY', 'RETURN; RETURN QUERY'); END \$x\$;" >/dev/null || { echo "could not empty v2"; exit 2; }
+    db -c "DELETE FROM rehearsal._t_fail" >/dev/null || exit 2
+    run_tests || true
+    n=$(db -c "SELECT count(*) FROM rehearsal._t_fail WHERE name LIKE '%get_driver_position_v2%gets ok'") || exit 2
+    [ "${n//$'\r'/}" -gt 0 ] || note 'N4 a get_driver_position_v2 that answers with no row fails the checks'
+  fi
   admin -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
   DB="$MAIN"
 fi
