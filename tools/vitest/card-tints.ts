@@ -39,6 +39,7 @@ type Mode = 'light' | 'dark';
 
 interface CardUsage {
   where: string;
+  label?: string;
   base: string[];
   /** Classes the caller passes; for a dynamic className, every literal in it. */
   extra: string[];
@@ -80,7 +81,11 @@ function stringsIn(node: ts.Node): string[] {
   return out;
 }
 
-function cardUsages(app: string): CardUsage[] {
+// The same screen may contain multiple cards with identical colors. Use
+// stable translation keys rather than source lines to identify the intended ones.
+type CardLabels = Record<string, readonly string[]>;
+
+function cardUsages(app: string, labels: CardLabels): CardUsage[] {
   const card = readCard();
   const usages: CardUsage[] = [];
   for (const file of [...walk(path.join(app, 'app')), ...walk(path.join(app, 'src')), ...walk(FLEET_SCREENS)]) {
@@ -97,7 +102,11 @@ function cardUsages(app: string): CardUsage[] {
         };
         const className = attrs.get('className')?.initializer;
         const { line } = sf.getLineAndCharacterOfPosition(tag.getStart(sf));
+        const relative = path.relative(app, file).split(path.sep).join('/');
+        const markers = labels[relative];
+        const contents = markers && ts.isJsxElement(tag.parent) ? stringsIn(tag.parent) : [];
         const usage: CardUsage = {
+          label: markers?.find((key) => contents.includes(key)),
           where: `${path.relative(app, file)}:${line + 1}`,
           base: [],
           extra: className ? stringsIn(className).join(' ').split(/\s+/).filter(Boolean) : [],
@@ -170,13 +179,13 @@ function outranks(a: ColorRule, b: ColorRule) {
 const COLOR_CLASS =
   /^(dark:)?!?(bg|border)-(?!opacity|gradient|none|cover|contain|center|fixed|local|scroll|repeat|no-repeat|clip|origin|blend|top|bottom|left|right|solid|dashed|dotted|double|hidden|collapse|separate|spacing|[xytrblse]-|\d)/;
 
-export function cardTintSuite(app: string, knownOverrides: string[] = []) {
+export function cardTintSuite(app: string, darkSurfaces: CardLabels = {}) {
   const tailwindConfig = createRequire(import.meta.url)(path.join(app, 'tailwind.config.js')) as Config;
   describe('colors passed to <Card> through className', () => {
     // Compiles the className of every <Card> through NativeWind: about 4 s alone, past the 5 s
     // default when the suite shares a busy machine.
     it('are the colors that render', async () => {
-      const usages = cardUsages(app);
+      const usages = cardUsages(app, darkSurfaces);
       expect(usages.length).toBeGreaterThan(50); // the parser found the cards
       // The shared screens are in the scan: a wrong path there would pass unnoticed.
       const fleetFolder = path.relative(app, FLEET_SCREENS);
@@ -184,6 +193,7 @@ export function cardTintSuite(app: string, knownOverrides: string[] = []) {
 
       const { generated, colorRule } = await compile(tailwindConfig, [...new Set(usages.flatMap((u) => [...u.base, ...u.extra]))]);
       const problems: string[] = [];
+      const inherited: string[] = [];
       for (const u of usages) {
         for (const c of u.extra) {
           if (COLOR_CLASS.test(c) && !generated.has(c)) problems.push(`${u.where}: ${c} is not defined by the theme`);
@@ -209,14 +219,20 @@ export function cardTintSuite(app: string, knownOverrides: string[] = []) {
               const rival = u.base
                 .map((b) => ({ b, r: colorRule(b) }))
                 .find(({ r }) => r && r.props.has(prop) && (mode === 'dark' || !r.dark) && outranks(r, rule));
+              if (
+                u.label && mode === 'dark' && prop === 'bg' &&
+                c === 'bg-primary-50' && rival?.b === 'dark:bg-cuban-dark-elev1'
+              ) {
+                inherited.push(u.label);
+                continue;
+              }
               if (rival) problems.push(`${u.where}: ${c} (${mode}) loses to Card's ${rival.b}`);
             }
           }
         }
       }
-      // Ignore line shifts, but keep the exact file, utility, mode, winner and count.
-      const findings = problems.map((p) => p.replaceAll(path.sep, '/').replace(/:\d+: /, ': '));
-      expect(findings.sort(), problems.join('\n')).toEqual([...knownOverrides].sort());
+      expect(problems).toEqual([]);
+      expect(inherited.sort()).toEqual(Object.values(darkSurfaces).flat().sort());
     }, 20_000);
   });
 }

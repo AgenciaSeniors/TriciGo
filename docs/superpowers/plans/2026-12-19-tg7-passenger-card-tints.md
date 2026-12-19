@@ -11,7 +11,7 @@ different call sites. A passing driver test cannot establish what those produce.
    check with its own config, routes and components, including shared fleet
    cards. Treat existing failures as findings to verify before changing any UI.
 3. Verify both suites, types, lint and locale parity. Check pending UI drafts
-   in isolation. Leave device inspection and design approval to the redesign.
+   in isolation. Leave device inspection to the redesign.
 
 The scanner reads source text. It never imports a route or calls a service.
 There are no changes to production code, credentials, ride state or money.
@@ -21,11 +21,8 @@ There are no changes to production code, credentials, ride state or money.
 Running the unmodified driver guard in the passenger app reported four
 instances of bg-primary-50 losing in dark mode to dark:bg-cuban-dark-elev1.
 They are the corporate billing summary, the referral card and two gift cards. The
-light rule wins in light mode. The design owner still needs to decide if
-these cards should have a separate dark accent. No visual change is implied.
-The passenger suite compares the exact multiset of findings, ignoring line
-offsets. A new finding or removal requires checking the screen and updating
-the expectation. The driver suite still expects zero findings.
+light rule wins in light mode. The approved design keeps the dark surface on these four
+cards. The driver suite still expects zero inherited overrides.
 
 The original check also missed undefined important colors. NativeWind stores
 those in the important rule list. The shared test reads both lists. In an
@@ -53,3 +50,20 @@ The scanner sees literal classes on Card and TintedCard elements. It cannot
 evaluate arbitrary variables, resolve which branch of a dynamic expression
 runs, or judge contrast on a phone. Check the four cards in both themes on
 a small Android phone and iPhone before accepting the redesign.
+
+## Follow-up plan, December 19
+
+Keep the four current dark surfaces. Reproduce a same-file substitution in
+the gift screen, then identify each intended card by its own translation
+key. Check the light and dark winners, missing and duplicate matches, a
+line-only change and the original driver controls. No UI changes.
+
+
+The previous test accepted moving the light accent from the balance card
+to the transfer form in the same file. In a disposable copy, move
+bg-primary-50 from the filled card containing gift.your_balance to the
+filled card containing the flex-row and justify-between utilities.
+The new test rejects this substitution and also rejects replacing
+gift.my_code with a second gift.your_balance marker. A blank line before
+the component leaves the test green. These are checks of literal markers
+and compiled utilities. They do not render the native screen.
