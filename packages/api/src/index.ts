@@ -185,8 +185,32 @@ export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './service
 export {
   corporateService,
   CORPORATE_REQUEST_SESSION_CHANGED,
+  CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,
+  type CorporateRequestReceipt,
 } from './services/corporate.service';
+export {
+  corporateRequestKeys,
+  corporateRequestKeyName,
+  CORPORATE_REQUEST_KEY_STORAGE_FAILED,
+  CORPORATE_REQUEST_KEY_CORRUPT,
+  CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
+  processLock,
+  webLocks,
+  type CorporateRequestKeyLock,
+  type CorporateRequestPointer,
+  type CorporateRequestKeys,
+  type CorporateRequestKeyStore,
+} from './services/corporate-request-key';
+export {
+  corporateRequestFlow,
+  corporateRequestSessionUser,
+  isCorporateRequestOwner,
+  type CorporateRequestFlow,
+  type CorporateRequestOutcome,
+  type CorporateRequestDraft,
+  type CorporateRequestRecovery,
+} from './services/corporate-request-flow';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
