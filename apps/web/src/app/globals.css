@@ -2414,10 +2414,23 @@ a.bento-tile:hover {
   font-size: inherit;
 }
 
-/* The two stores stay together on one line. */
+/* The two names and divider take 8.75rem in Montserrat (TG-314). */
 .footer-stores {
   display: inline-block;
   white-space: nowrap;
+}
+
+@container site-footer (width < 9rem) {
+  .footer-stores {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .footer-store-separator {
+    display: none;
+  }
 }
 
 @media (max-width: 768px) {

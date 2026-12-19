@@ -100,6 +100,14 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
 
+## Before round A · Footer downloads · TG-14 item 1 (2026-12-18)
+
+- **Medium · In review** [TG-314](https://edua56621636.atlassian.net/browse/TG-314). Local WebFooter on Chromium 156, Linux, 23:58 UTC, base `3a6086eb`.
+- **Reproduce** Use a 360 × 640 viewport and 40 px root text. Focus App Store in the footer without opening it.
+- **Observed** The two store names are forced together and require a page width of 390 px. The right edge of App Store is clipped.
+- **Expected** Keep the names on a single line when they fit. On narrow screens show the whole second link underneath without a separate line for the dot.
+- **Retest** [Browser measurements and screenshots](../superpowers/plans/2026-12-18-tg314-footer-stores.md). Device and integrated site checks remain pending.
+
 ## Before round A · Home page text and downloads · TG-14 item 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
