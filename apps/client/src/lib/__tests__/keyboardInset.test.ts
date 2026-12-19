@@ -49,3 +49,33 @@ describe.each(['chat/[rideId].tsx', 'profile/ticket-detail.tsx'])('%s', (file) =
     expect(screen).not.toMatch(/<KeyboardAvoidingView\b/);
   });
 });
+
+// R1-01 (TG-327 cross-review): the saved place editor reserved the whole
+// keyboard even when the system had already shrunk the window, so on a 180 dp
+// root with a 180 dp keyboard the padding alone (208) passed the panel cap
+// (158.4) and the form had no room left.
+describe('sheetKeyboardInset', () => {
+  it('reserves the whole keyboard when the window was not resized', async () => {
+    const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
+    expect(sheetKeyboardInset({ keyboardHeight: 300, rootHeight: 800, restingHeight: 800 })).toBe(300);
+    expect(sheetKeyboardInset({ keyboardHeight: 180, rootHeight: 360, restingHeight: 360 })).toBe(160);
+  });
+
+  it('reserves only what is left after a partial resize', async () => {
+    const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
+    expect(sheetKeyboardInset({ keyboardHeight: 300, rootHeight: 700, restingHeight: 800 })).toBe(200);
+  });
+
+  it('reserves nothing when the system already took the keyboard off the root', async () => {
+    const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
+    expect(sheetKeyboardInset({ keyboardHeight: 180, rootHeight: 180, restingHeight: 360 })).toBe(0);
+    expect(sheetKeyboardInset({ keyboardHeight: 300, rootHeight: 500, restingHeight: 800 })).toBe(0);
+  });
+
+  it('always leaves the minimum space for the sheet, and is 0 without a keyboard', async () => {
+    const { sheetKeyboardInset, MIN_SHEET_SPACE } = await import('@tricigo/ui/keyboardInset');
+    expect(sheetKeyboardInset({ keyboardHeight: 180, rootHeight: 180, restingHeight: null })).toBe(0);
+    expect(600 - sheetKeyboardInset({ keyboardHeight: 900, rootHeight: 600, restingHeight: null })).toBe(MIN_SHEET_SPACE);
+    expect(sheetKeyboardInset({ keyboardHeight: 0, rootHeight: 180, restingHeight: 360 })).toBe(0);
+  });
+});

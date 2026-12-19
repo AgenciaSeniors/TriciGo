@@ -10,7 +10,7 @@
 
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Keyboard, Platform } from 'react-native';
+import { Dimensions, Keyboard, Platform } from 'react-native';
 import {
   getButton, getByText, getField, press, queryAllButtons, renderScreen, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
@@ -38,9 +38,32 @@ const work: SavedLocation = {
 
 type Listener = (event: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
+const dimensionListeners = new Set<() => void>();
 /** Synthetic 360 x 800 Android phone: the keyboard covers 300 dp above the navigation bar. */
 const KEYBOARD = { endCoordinates: { screenX: 0, screenY: 500, width: 360, height: 300 } };
 const BASE_PADDING = 28; // max(insets.bottom 0, 16) + 12
+
+// jsdom has no layout: a fake ResizeObserver lets the test lay the sheet's root
+// out at a given height (react-native-web measures it with offsetHeight).
+type ROCallback = (entries: { target: Element }[]) => void;
+const observers: ROCallback[] = [];
+class FakeResizeObserver {
+  constructor(cb: ROCallback) { observers.push(cb); }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+
+async function layoutRoot(height: number) {
+  // The sheet's root is the panel's parent (the full-height keyboard container).
+  const root = editor().parentElement!;
+  Object.defineProperty(root, 'offsetHeight', { configurable: true, value: height });
+  await act(async () => {
+    observers.forEach((cb) => cb([{ target: root }]));
+    await new Promise((r) => setTimeout(r, 5));
+  });
+}
 
 let backend: FakeSupabase;
 const realOS = Platform.OS;
@@ -58,6 +81,11 @@ beforeEach(() => {
     set.add(listener);
     listeners.set(name, set);
     return { remove: () => set.delete(listener) };
+  }) as never);
+  dimensionListeners.clear();
+  vi.spyOn(Dimensions, 'addEventListener').mockImplementation(((_name: string, listener: () => void) => {
+    dimensionListeners.add(listener);
+    return { remove: () => dimensionListeners.delete(listener) };
   }) as never);
   (Platform as { OS: string }).OS = 'android';
   backend = installFakeSupabase();
@@ -83,6 +111,9 @@ const editor = () => {
   return panels[panels.length - 1]!;
 };
 const padding = () => parseFloat(getComputedStyle(editor()).paddingBottom || '0');
+const panelCap = () => parseFloat(editor().style.maxHeight);
+/** Room the panel leaves for the handle, the form and its scroll view. */
+const formSpace = () => panelCap() - padding();
 const scroller = () => document.querySelector<HTMLElement>('[data-testid="saved-location-editor-scroll"]');
 
 function writes() {
@@ -139,6 +170,51 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     await press(getButton(tr('profile.add_location')));
     expect(padding()).toBe(BASE_PADDING);
     expect(writes()).toEqual([]);
+  });
+
+  // R1-01: the inset is only what the keyboard still covers after the system
+  // shrank the window, and the form always keeps room to scroll.
+  it('keeps room for the form when the system already took the keyboard off the root', async () => {
+    await openEdit();
+    await layoutRoot(360);
+    await act(async () => details().focus());
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 180, height: 180 } });
+    await layoutRoot(180);
+    expect(padding()).toBe(BASE_PADDING);
+    expect(panelCap()).toBeCloseTo(158.4);
+    expect(formSpace()).toBeGreaterThan(100);
+  });
+
+  it('reserves only the overlap left after a partial resize', async () => {
+    await openEdit();
+    await layoutRoot(800);
+    await keyboard('keyboardDidShow');
+    await layoutRoot(700);
+    expect(padding()).toBe(BASE_PADDING + 200);
+    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
+  });
+
+  it('reserves the whole keyboard when the window was not resized, and the cap follows', async () => {
+    await openEdit();
+    await layoutRoot(800);
+    await keyboard('keyboardDidShow');
+    expect(padding()).toBe(BASE_PADDING + 300);
+    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
+    await keyboard('keyboardDidHide');
+    expect(padding()).toBe(BASE_PADDING);
+    expect(panelCap()).toBeCloseTo(0.88 * 800);
+  });
+
+  it('a rotation with the keyboard up does not count the new size as a resize', async () => {
+    await openEdit();
+    await layoutRoot(800);
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 180, height: 180 } });
+    await act(async () => dimensionListeners.forEach((l) => l()));
+    await layoutRoot(360);
+    // No resting height in landscape: 180 dp of keyboard on a 360 dp root,
+    // capped so the sheet keeps its minimum space.
+    expect(padding()).toBe(BASE_PADDING + 160);
+    expect(formSpace()).toBeGreaterThan(100);
   });
 
   it('keeps the iOS behavior: no extra Android inset', async () => {
