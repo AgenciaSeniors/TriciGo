@@ -44,6 +44,7 @@ import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
 import { useLastRideStore } from '@/stores/lastRide.store';
 import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom, homeMapInsets } from '@/utils/homeSheet';
 import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
+import { latestRead } from '@/utils/latestRead';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -457,10 +458,14 @@ function NativeDriverHomeScreen() {
   // with formatToParts + a UTC-noon probe (more explicit), full DST tests
   // in `packages/utils/src/__tests__/date.test.ts`, and is reusable in the
   // client app + admin.
+  // m3 B2: one gate per figure (utils/latestRead): only the newest read of a running effect writes.
+  const todayGate = useRef(latestRead()).current;
+  const yesterdayGate = useRef(latestRead()).current;
   useEffect(() => {
     const driverId = homeProfileId;
     if (!driverId) return;
     const fetchEarnings = async () => {
+      const ticket = todayGate.begin();
       try {
         const supabase = getSupabaseClient();
         // The live rate is only the legacy fallback when a trip has no final snapshot.
@@ -479,6 +484,7 @@ function NativeDriverHomeScreen() {
           // comes out of platform_revenue): it stays in today's earnings.
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', sinceUtc.toISOString());
+        if (!todayGate.isCurrent(ticket)) return;
         if (error) {
           console.warn('[home/earnings] query error', error.message);
           return;
@@ -507,8 +513,8 @@ function NativeDriverHomeScreen() {
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
-    return () => clearInterval(interval);
-  }, [homeProfileId, activeTrip?.id]);
+    return () => { clearInterval(interval); todayGate.end(); };
+  }, [homeProfileId, activeTrip?.id, todayGate]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
   // HomeBottomSheet can show "Ayer ganaste $X · N viajes" + the
@@ -519,6 +525,7 @@ function NativeDriverHomeScreen() {
     const driverId = homeProfileId;
     if (!driverId) return;
     const fetchYesterday = async () => {
+      const ticket = yesterdayGate.begin();
       try {
         const supabase = getSupabaseClient();
         // Same snapshot commission and legacy fallback as today's earnings.
@@ -556,6 +563,7 @@ function NativeDriverHomeScreen() {
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
           .lt('completed_at', todayStartUtc.toISOString());
+        if (!yesterdayGate.isCurrent(ticket)) return;
         if (error) {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
@@ -577,8 +585,8 @@ function NativeDriverHomeScreen() {
     // midnight; this is mostly to handle the app being left open
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
-    return () => clearInterval(interval);
-  }, [homeProfileId]);
+    return () => { clearInterval(interval); yesterdayGate.end(); };
+  }, [homeProfileId, yesterdayGate]);
 
   // DT-2: Crossfade animation when activeTrip changes
   useEffect(() => {

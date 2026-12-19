@@ -47,9 +47,10 @@ const param = (req: FakeRequest, key: string) => new URL('http://x' + req.path).
 
 describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () => {
   let holdA = false;
+  let bHasRides = false;
   const heldA: Array<() => void> = [];
   beforeEach(async () => {
-    holdA = false; heldA.length = 0;
+    holdA = false; bHasRides = false; heldA.length = 0;
     vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue(
       { status: 'granted', granted: true, canAskAgain: true } as never,
     );
@@ -68,9 +69,11 @@ describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () =
     // Today: A earned 2,550 (3,000 − 450); B nothing yet.
     backend.onPath('/rest/v1/rides', (req) => {
       const driver = (param(req, 'driver_id') ?? '').replace('eq.', '');
-      const rows = driver === PROFILE_A && param(req, 'completed_at')?.startsWith('gte.') && !req.path.includes('completed_at=lt.')
-        ? [{ final_fare_cup: 3000, estimated_fare_cup: 3000, tip_amount: 0, completed_at: new Date().toISOString(),
-            ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 450 }] }]
+      const yesterday = req.path.includes('completed_at=lt.');
+      const row = (fare: number, commission: number) => ({ final_fare_cup: fare, estimated_fare_cup: fare, tip_amount: 0,
+        completed_at: new Date().toISOString(), ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: commission }] });
+      const rows = driver === PROFILE_A && !yesterday ? [row(3000, 450)]
+        : driver === PROFILE_B && bHasRides ? [yesterday ? row(2000, 300) : row(4000, 450)]
         : [];
       return late(driver === PROFILE_A, () => restRowsResponse(req, rows));
     });
@@ -125,5 +128,26 @@ describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () =
     expect(summary()).toContain(formatCUP(4210));
     expect(summary()).not.toContain(formatCUP(7350));
     expect(summary()).not.toContain(formatCUP(2550));
+  });
+
+  // m3 B2: B has earned today (4,000 − 450) and yesterday (2,000 − 300). A's reads, held across the
+  // switch, answer last: B's figures and counts stay.
+  it('m3 B2: A\'s late answers never wipe B\'s today and yesterday', async () => {
+    holdA = true;
+    bHasRides = true;
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(heldA.length).toBeGreaterThan(0));
+    await act(async () => { useAuthStore.setState({ sessionUserId: B.id, sessionGeneration: 1 }); });
+    await act(async () => {
+      useAuthStore.getState().setUser(B as never);
+      useDriverStore.setState({ profile: { id: PROFILE_B, user_id: B.id, status: 'approved', is_online: false } as never } as never);
+    });
+    const today = () => `${formatCUP(3550)}1 viaje`;
+    const recap = () => tr('home.yesterday_recap', { ...D, amount: formatCUP(1700), trips: 1 });
+    await waitFor(() => expect(summary()).toContain(today()));
+    await waitFor(() => expect(screenText()).toContain(recap()));
+    await act(async () => { heldA.splice(0).forEach((r) => r()); await new Promise((r) => setTimeout(r, 50)); });
+    expect(summary()).toContain(today());
+    expect(screenText()).toContain(recap());
   });
 });
