@@ -106,6 +106,20 @@ function bookingDraftText(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 
+/** The fields of a booking the sheet recomputes when it refreshes the price. */
+const QUOTE_FIELDS = [
+  'estimated_fare_cup', 'estimated_distance_m', 'estimated_duration_s', 'base_fare_cup',
+  'per_km_rate_cup', 'per_minute_rate_cup', 'min_fare_cup', 'surge_multiplier',
+  'stops_surcharge_cup', 'pricing_rule_id', 'discount_amount_cup', 'insurance_premium_cup',
+] as const;
+
+/** A booking draft without its quote: what the rider chose. */
+function withoutQuote(params: ReturnType<typeof createRideSchema.parse>): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...params };
+  for (const field of QUOTE_FIELDS) delete rest[field];
+  return rest;
+}
+
 function newBookingId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (digit) => {
@@ -1111,7 +1125,17 @@ export const rideService = {
   /**
    * Request a new ride.
    */
-  async createRide(params: CreateRideParams, options?: { recoverResponse: boolean; expectedCustomerId?: string }): Promise<Ride> {
+  async createRide(params: CreateRideParams, options?: {
+    recoverResponse?: boolean;
+    expectedCustomerId?: string;
+    /**
+     * Asked right before the first write (TG-90 B2, cross-review round 2): createRide
+     * awaits GoTrue and the earlier booking before it, and the rider can change the draft
+     * meanwhile (turn "Programar" on or off, change the hour). False sends nothing and
+     * throws BOOKING_CHANGED; the caller has already told the rider to confirm again.
+     */
+    stillConfirmed?: () => boolean;
+  }): Promise<Ride> {
     // Validate coordinates are within Cuba (skipped in demo mode for testing abroad).
     //
     // This MUST run before validate(): createRideSchema bounds the coordinates
@@ -1165,8 +1189,12 @@ export const rideService = {
     // another key; the same time after the first one was booked (or canceled) gets a
     // fresh id, because a booking that finishes clears its key.
     // A delivery goes through create_ride_with_delivery and is left out, as before.
+    //
+    // The key also holds the rest of the draft except its quote (cross-review round 2, B3):
+    // the booking sheet refreshes its price every 60 s, and a retry with the refreshed fare
+    // is still the same confirmation. Other addresses, payment or passengers are another ride.
     const scheduledKey = !guest && validParams.ride_mode !== 'cargo' && validParams.scheduled_at
-      ? user.id + '/scheduled/' + validParams.scheduled_at : null;
+      ? user.id + '/scheduled/' + validParams.scheduled_at + '/' + bookingDraftText(withoutQuote(validParams)) : null;
     const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
@@ -1174,7 +1202,8 @@ export const rideService = {
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
-    const draftChanged = !!previous && bookingDraftText(previous.params) !== bookingDraftText(validParams);
+    // Under a scheduled key only the quote can differ, and that is not another draft.
+    const draftChanged = !!previous && !scheduledKey && bookingDraftText(previous.params) !== bookingDraftText(validParams);
     if (recoveryKey && previous && draftChanged && !recovered) {
       // Nothing of the earlier request is saved: book the new draft. If that request still
       // commits, the one-active-ride-per-slot index refuses this one (CUSTOMER_HAS_ACTIVE_RIDE).
@@ -1183,7 +1212,14 @@ export const rideService = {
     }
     // The earlier request is saved: it is finished as it was, and the rider is told (below).
     const earlierBookingKept = draftChanged && !!recovered;
-    if (previous) validParams = previous.params;
+    // A scheduled ride not saved yet is sent at the refreshed quote, under the same ids: if
+    // the earlier request still commits, this one meets its rides_pkey and reads it back.
+    const requoted = !!(scheduledKey && previous && !recovered);
+    if (previous && !requoted) validParams = previous.params;
+    if (requoted && recoveryKey) {
+      previous = { ...previous!, params: validParams };
+      pendingBookings.set(recoveryKey, previous);
+    }
     const booking = recoveryKey ? previous ?? {
       id: newBookingId(),
       params: validParams,
@@ -1279,6 +1315,10 @@ export const rideService = {
       location: `POINT(${wp.longitude} ${wp.latitude})`,
       address: wp.address,
     }));
+    // Nothing awaits between here and the write: a draft changed before this line sends nothing.
+    if (options?.stillConfirmed && !options.stillConfirmed()) {
+      throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
+    }
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;

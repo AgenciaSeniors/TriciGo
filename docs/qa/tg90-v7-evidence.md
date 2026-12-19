@@ -67,3 +67,73 @@ Received:
 +     "text2": "lun, 21 dic, 3:30 a. m., hora de Cuba. Puedes verlo o cancelarlo en Viajes.",
 +     "type": "success",
 ```
+
+## 2. The fix
+
+- B2: `createRide` takes `stillConfirmed`, asked right before its first write, after GoTrue and the
+  earlier-booking read. `confirmRide` passes `() => !scheduleChanged()`; a changed schedule throws
+  `BOOKING_CHANGED` before any INSERT, and the rider reads "Cambiaste la hora del viaje. Revisa y confirma de nuevo."
+- B3: the key of a scheduled booking holds the draft without its quote (fare, distance, duration, rates,
+  rule, discount, premium). A retry with a refreshed fare is the same confirmation: a saved ride is
+  returned with its id, one not saved is sent at the refreshed quote under the same ids. Other
+  addresses, payment or passenger are another key, so another ride.
+
+## 3. Green after the fix
+
+```
+$ cd packages/api && node ../../node_modules/vitest/vitest.mjs run src/services/__tests__/createRideLostAnswer.test.ts src/services/__tests__/scheduledRides.test.ts --no-cache --maxWorkers=1
+stdout | the retry of one confirmation finds the committed ride: exactly one ride, same id
+stdout | a lost answer alone is recovered inside the same call
+stdout | an intentional booking for another time is a new ride
+stdout | an intentional booking for another time is a new ride
+stdout | a refreshed fare, then two retries: one ride, with the id of the committed one
+stdout | a refreshed fare with the read answered returns the committed ride, never "a ride is active"
+stdout | a refreshed fare after a refused request books one ride, at the refreshed fare
+stdout | other addresses at the same time, after a lost answer, are another ride
+✓ the retry of one confirmation finds the committed ride: exactly one ride, same id 13ms
+✓ a lost answer alone is recovered inside the same call 16ms
+✓ an intentional booking for another time is a new ride 13ms
+✓ a refreshed fare, then two retries: one ride, with the id of the committed one 15ms
+✓ a refreshed fare with the read answered returns the committed ride, never "a ride is active" 15ms
+✓ a refreshed fare after a refused request books one ride, at the refreshed fare 12ms
+✓ other addresses at the same time, after a lost answer, are another ride 15ms
+stdout | another passenger never takes the pending confirmation
+stdout | the same time again after the first one was booked and canceled is a new ride
+stdout | the same time again after the first one was booked and canceled is a new ride
+✓ another passenger never takes the pending confirmation 16ms
+✓ the same time again after the first one was booked and canceled is a new ride 11ms
+Test Files  2 passed (2)
+Tests  39 passed (39)
+
+$ cd apps/client && node ../../node_modules/vitest/vitest.mjs run src/screens/__tests__/scheduleRideStaleDraft.screen.test.tsx --no-cache --maxWorkers=1 --testTimeout=60000
+✓  turning "Programar" on during the tricicoin balance sends nothing 937ms
+✓  turning "Programar" on during the mixed balance sends nothing 661ms
+✓  turning "Programar" on during the company budget sends nothing 421ms
+✓  turning "Programar" on during the addresses sends nothing 599ms
+✓  turning "Programar" on during the caller check sends nothing 333ms
+✓  turning "Programar" off during the tricicoin balance sends nothing 654ms
+✓  turning "Programar" off during the mixed balance sends nothing 488ms
+✓  turning "Programar" off during the company budget sends nothing 644ms
+✓  turning "Programar" off during the addresses sends nothing 600ms
+✓  turning "Programar" off during the caller check sends nothing 508ms
+✓  changing the hour during the tricicoin balance sends nothing 629ms
+✓  changing the hour during the mixed balance sends nothing 478ms
+✓  changing the hour during the company budget sends nothing 629ms
+✓  changing the hour during the addresses sends nothing 449ms
+✓  changing the hour during the caller check sends nothing 560ms
+✓  control: with the schedule unchanged the held tricicoin balance still books 397ms
+✓  control: with the schedule unchanged the held caller check still books 441ms
+Test Files  1 passed (1)
+Tests  17 passed (17)
+
+$ node node_modules/typescript/bin/tsc --noEmit -p apps/client/tsconfig.json   # exit 0, no output
+$ node node_modules/typescript/bin/tsc --noEmit -p packages/api/tsconfig.json   # exit 0, no output
+
+Regression runs:
+$ cd packages/api && node ../../node_modules/vitest/vitest.mjs run --no-cache
+ Test Files  197 passed (197)
+      Tests  3789 passed (3789)
+$ cd apps/client && node ../../node_modules/vitest/vitest.mjs run <13 booking and schedule screen tests> --no-cache --testTimeout=60000
+ Test Files  13 passed (13)
+      Tests  189 passed (189)
+```

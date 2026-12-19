@@ -860,7 +860,12 @@ export function useRideActions() {
               delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
             }
           : undefined,
-      }, { recoverResponse: dual || guestRequired, expectedCustomerId: dual || guestRequired ? user?.id : undefined });
+      }, {
+        recoverResponse: dual || guestRequired,
+        expectedCustomerId: dual || guestRequired ? user?.id : undefined,
+        // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
+        stillConfirmed: () => !scheduleChanged(),
+      });
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
       recentAddressService.add(d.pickup.address, d.pickup.location.latitude, d.pickup.location.longitude, d.pickup.notes).catch(() => {});
@@ -969,6 +974,9 @@ export function useRideActions() {
 
       scheduleSearchTimeout();
     } catch (err) {
+      // The schedule changed before the INSERT: nothing was sent, and scheduleChanged()
+      // already asked the rider to confirm again.
+      if ((err as { code?: string } | null)?.code === 'BOOKING_CHANGED') return;
       logger.error('confirmRide failed', {
         error: String(err),
         stack: (err as Error)?.stack,
