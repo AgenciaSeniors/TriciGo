@@ -20,6 +20,10 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useThemeStore } from '@/stores/theme.store';
 import type { BlockedUser } from '@tricigo/types';
 
+// TG-336: the one-line labels gave a 33.5 dp first touch (17.5 + 8 + 8).
+// A minimum, not a height, so a wrapped label at large text sizes still fits.
+const TOUCH_TARGET = { minHeight: 44, justifyContent: 'center' } as const;
+
 export default function BlockedUsersScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
@@ -119,7 +123,7 @@ export default function BlockedUsersScreen() {
             <Card variant="outlined" padding="md" className="mb-4">
               <View className="flex-row items-center">
                 <Text variant="bodySmall" color="secondary" className="flex-1">{error}</Text>
-                <Pressable className="ml-2" onPress={retry} hitSlop={8} accessibilityRole="button">
+                <Pressable className="ml-2" style={TOUCH_TARGET} onPress={retry} hitSlop={8} accessibilityRole="button">
                   <Text variant="bodySmall" className="font-semibold" style={{ color: colors.primary[500] }}>
                     {t('retry', { defaultValue: 'Reintentar' })}
                   </Text>
@@ -158,6 +162,7 @@ export default function BlockedUsersScreen() {
                 </View>
                 <Pressable
                   className="ml-2"
+                  style={TOUCH_TARGET}
                   onPress={() => handleUnblock(item)}
                   hitSlop={8}
                   accessibilityRole="button"

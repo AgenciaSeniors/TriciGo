@@ -1,5 +1,6 @@
 import { act, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState, StyleSheet } from 'react-native';
+import { i18n } from '@tricigo/i18n';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -9,13 +10,27 @@ import type { User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import BlockedUsersScreen from '../../../app/profile/blocked-users';
 
+// Props each Pressable received, keyed by the text it shows (TG-336).
+const pressed = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+
 // jsdom cannot pull down. Invoke the screen's own RefreshControl callback.
-vi.mock('react-native', async original => ({
-  ...await original<typeof import('react-native')>(),
-  RefreshControl: ({ children, onRefresh }: { children: ReactNode; onRefresh: () => void }) => (
-    <><button onClick={onRefresh}>Pull</button>{children}</>
-  ),
-}));
+// Pressable is forwarded unchanged; only its props are recorded.
+vi.mock('react-native', async original => {
+  const rn = await original<typeof import('react-native')>();
+  const Real = rn.Pressable as unknown as (p: Record<string, unknown>) => ReactNode;
+  const label = (p: Record<string, unknown>): string => {
+    if (typeof p.accessibilityLabel === 'string') return p.accessibilityLabel;
+    const child = p.children as { props?: { children?: unknown } } | undefined;
+    return typeof child?.props?.children === 'string' ? child.props.children : '';
+  };
+  return {
+    ...rn,
+    Pressable: (p: Record<string, unknown>) => { pressed.set(label(p), p); return <Real {...p} />; },
+    RefreshControl: ({ children, onRefresh }: { children: ReactNode; onRefresh: () => void }) => (
+      <><button onClick={onRefresh}>Pull</button>{children}</>
+    ),
+  };
+});
 
 const rider: User = {
   id: '11111111-1111-4111-8111-111111111111', role: 'customer', full_name: 'Prueba',
@@ -33,12 +48,14 @@ const failure = () => json({ message: 'Synthetic failure' }, { status: 503 });
 let backend: FakeSupabase;
 
 beforeEach(() => {
+  pressed.clear();
   backend = installFakeSupabase();
   useAuthStore.getState().setUser(rider);
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  await act(async () => { await i18n.changeLanguage('es'); });
   expect(backend.requests.length).toBeGreaterThan(0);
   for (const req of backend.requests) expect([req.method, req.path]).toEqual(['POST', path]);
 });
@@ -140,4 +157,46 @@ it.each(['row', 'empty'])('keeps the confirmed %s after a failed refresh', async
   expect(screenText()).toContain(tr('errors.generic'));
   if (kind === 'row') expect(getByText(row.full_name)).toBeTruthy();
   else expect(screenText()).toContain(tr('block.no_blocked'));
+});
+
+// TG-336: Unblock and the inline Retry are at least 44 dp tall at the first
+// touch. hitSlop is 8 on each side, so the view itself has to be 44 dp, and its
+// height may grow when the label wraps at large text sizes.
+function touchStyle(text: string) {
+  const props = pressed.get(text);
+  expect(props, `no Pressable labelled ${text}`).toBeTruthy();
+  return StyleSheet.flatten(props!.style as never) as Record<string, unknown> | undefined ?? {};
+}
+
+it.each(['es', 'en', 'pt'])('gives Unblock and Retry a 44 dp touch target in %s', async lng => {
+  await act(async () => { await i18n.changeLanguage(lng); });
+  const unblock = String(i18n.t('block.unblock', { ns: 'common', lng }));
+  const retry = String(i18n.t('retry', { ns: 'common', lng }));
+  await open(() => json([row]));
+  await pull(failure);
+  expect(getByText(row.full_name)).toBeTruthy();
+  for (const text of [unblock, retry]) {
+    const style = touchStyle(text);
+    expect(Number(style.minHeight)).toBeGreaterThanOrEqual(44);
+    expect(style.justifyContent).toBe('center');
+    expect(style.height).toBeUndefined();
+    expect(pressed.get(text)!.hitSlop).toBe(8);
+  }
+
+  // Unblock still asks first, and cancelling writes nothing.
+  await press(getButton(unblock));
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+  const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => void }[];
+  buttons.find(b => b.style === 'cancel')?.onPress?.();
+  await flush();
+  expect(backend.requests).toHaveLength(2);
+  expect(getByText(row.full_name)).toBeTruthy();
+
+  // Retry only reloads the list and drops the inline error once it answers.
+  backend.onPath(path, () => json([row]));
+  await press(getButton(retry));
+  await flush();
+  expect(backend.requests).toHaveLength(3);
+  expect(getByText(row.full_name)).toBeTruthy();
+  expect(queryAllButtons(retry)).toHaveLength(0);
 });
