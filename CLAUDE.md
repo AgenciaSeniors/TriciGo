@@ -1713,6 +1713,20 @@ Los atajos de "Buscar cerca" de la app del pasajero (Bancos, Hospitales…) busc
 - **El historial respeta la categoría.** Sugeridos, guardados y recientes no tienen categoría y solo coinciden por el nombre, así que en una búsqueda de categoría no se listan. Un banco del historial que la búsqueda encontró aparece como resultado. "banco de sangre" los sigue encontrando.
 - **El mismo lugar:** `isSamePlace` exige el mismo texto limpio (`cleanAddress`, sin mayúsculas ni tildes) y 50 m o menos. Nunca solo la distancia (dos casas de una calle) ni solo el texto (la misma dirección en dos pueblos). `withoutPlacesShown` lo usa para no repetir en Sugeridos un lugar de Recientes, ni en Recientes el de "Tu último viaje".
 
+#### Lugares guardados: editar uno viejo de Casa o Trabajo (TG-175, TG-176, 2026-12-18)
+
+Un lugar guardado antes de que existiera `kind` ocupa el slot de Casa o Trabajo por su etiqueta (`resolveFixedPlaces`, el primero que coincide). El editor de la app convertía el `kind` ausente en `'other'` al guardar, así que editar solo los detalles vaciaba el atajo y mandaba el lugar a «Otros».
+- **El `kind` que se guarda lo decide `kindAfterEdit(original, held, chosen, newLabel)`** (`packages/utils/src/savedPlaces.ts`), con el slot que la fila ocupa hoy (`heldFixedSlot`, la misma regla que `resolveFixedPlaces`) y la etiqueta nueva:
+  - un chip que la persona tocó gana siempre («Otro» sobre un «Casa» viejo lo vuelve un «Otros» a propósito). **Solo un chip sube una fila a Casa o Trabajo;**
+  - si no tocó ninguno, un `kind` explícito queda como estaba, `'other'` incluido;
+  - una fila vieja que ocupa el slot lo recibe como `kind` explícito;
+  - una fila vieja que no ocupa slot (un «Casa» repetido) queda sin `kind` si la etiqueta no cambió o pasa a una etiqueta común;
+  - esa misma fila, renombrada a una etiqueta que se lee como Casa o Trabajo (por ejemplo «Oficina», con la regla de `kindOf`), se guarda como `'other'`. Sin `kind`, la etiqueta le daba el atajo de otra fila o uno vacío (revisión cruzada, TG175-01).
+- **El editor abre con el chip del slot que la fila ocupa hoy**, también para una fila vieja.
+- **La búsqueda dentro del editor no ofrece «Agregar Casa/Trabajo»** (`showFixedPlaces={false}`): abría otro editor desde este. La búsqueda del viaje los conserva.
+- **Pendiente:** la web (`apps/web/src/app/profile/saved-locations/page.tsx`) tiene el mismo error del `'other'` al editar; la corrección es usar `heldFixedSlot` y `kindAfterEdit`, con la etiqueta nueva, ahí.
+- Pruebas: `packages/utils/src/__tests__/savedPlacesEdit.test.ts` y `apps/client/src/screens/__tests__/savedPlacesShortcuts.screen.test.tsx`.
+
 #### Debugging guide cuando aparezca un bug nuevo de search
 
 **Síntoma: "Sin ubicación (o desde el exterior) no aparece ningún lugar nuestro"**
