@@ -26,3 +26,44 @@ The notification recipient text matches master (`notifications/page.tsx:116-158`
 - Fix: replace the sentence with "El motivo queda guardado en la solicitud; la persona no recibe ningún aviso del rechazo." (en: "The reason is stored on the request; the person gets no notice of the rejection." pt: "O motivo fica salvo no pedido; a pessoa não recebe aviso da rejeição.") Or drop it.
 
 `node scripts/check-docs.mjs` passes on the branch.
+
+## #1763 `codex/tg-349-toast-width-c21` (b8eaddb3718e): OK
+
+One style line in `packages/ui/src/BrandToast.tsx` (`maxWidth: '100%'` on the 340 px box) plus comments. Colors, press target and text cut unchanged. `brandToast.screen.test.tsx` 23/23 pass; the 4 new cases fail on base. `tsc` client and ui clean. JS only, no native config or `app.json` change: ships by OTA.
+
+## #1764 `codex/tg-347-not-found-links-c21` (c4544dafa5f8): OK
+
+Both `+not-found.tsx` wrap the link in `Link asChild` + `Pressable` with an object style (`minHeight: 44`), not a style function, so the iOS layout issue in CLAUDE.md does not apply. The rider text gets an inline color (primary-700 light, primary-500 dark), which wins over the NativeWind class. Destination `/(tabs)` kept. Client 5/5 and driver 3/3 pass; on base 4/5 and 3/3 fail (the dark contrast case passes on base, as expected). `pressableShape` and `untranslatedText` in both apps pass. `tsc` client and driver clean. No native config or `app.json` change: ships by OTA.
+
+## #1765 `codex/tg-350-book-error-plan-c21` (d97973a64da1): OK
+
+Plan only, marked pending cross-plan review. Checked against master `apps/web/src/app/book/error.tsx`: one non-wrapping flex row with two padded buttons, imports only React and the web i18n, and `review-areas` lists it as dispatch, all as the plan says. It claims nothing done.
+
+## #1766 `codex/tg-32-read-recovery-c21` (ce929b0f14a7): BLOCK
+
+The behavior described matches master (`drivers/[id]/page.tsx:246-264`, `:1025-1036`; `missed-rides/page.tsx:61-80`, `:314-326`, `Promise.allSettled`). One label is wrong in four files:
+
+- `docs/help/panel/admin/operacion/conductores.en.md:24` and `docs/help/panel/operador/operacion/conductores.en.md:24` say **Try again**; the `.pt.md:24` files say **Tentar de novo**. Line 18 of the same files says the guide uses the Spanish panel labels, and the panel only loads Spanish (`initAdminI18n`, `lng: 'es'`). The button reads **Reintentar** (`drivers.contract_retry`). A reader searching for "Try again" or "Tentar de novo" finds nothing.
+- Fix: use **Reintentar** in the en and pt contract lines, as the rest of those guides do. (The `sin-conductor` guides already use translated labels throughout and have no Spanish-labels line, so they are consistent with themselves.)
+
+`node scripts/check-docs.mjs` passes on the branch.
+
+## #1767 `codex/tg-336-blocked-touch-plan-c21` (50e69b3ec17a): OK
+
+Plan only, pending review. Checked `apps/client/app/profile/blocked-users.tsx:117-171` on master: both Pressables are `ml-2`, `hitSlop={8}`, a single `bodySmall` label, no height or padding, as described; labels match es/en/pt. Out of scope but worth adding to the plan: both labels use `colors.primary[500]` on a white card, 3.3:1 for small text.
+
+## #1768 `codex/tg-330-rating-viewport-c21` (d4465ca67bd0): OK
+
+Plan only, pending review, no code. Checked on master: `ride-complete-actions` testID (`RideCompleteView.tsx:1036`), the `categorized_ratings_enabled` flag, the first tag preselected per band (`:258-267`), the 60 px tab bar (`(tabs)/_layout.tsx:35`), and that #1645 and #1474 are open and unmerged.
+
+## #1769 `codex/tg-18-recipient-unavailable-c21` (9007249cf865): OK
+
+Test only. The three new cases match `track/share/[token]/page.tsx:122-145` (empty read, `invalid_link`; thrown read, `error_loading`) and the error state at `:259-269`. `trackShareLateAnswer.screen.test.tsx` 10/10 pass; no product file to revert. `tsc` web clean.
+
+## #1770 `codex/tg-351-recipient-language-c21` (506ab2b507c0): OK
+
+Plan only, pending review. The diagnosis is right on master: `fetchRide` stores an already translated string with `setError(t(...))` (`page.tsx:138`, `:141`), so a reply that arrives after the language change keeps the old language, while the home link is translated at render. The proposed fix (store the kind, translate at render) is the right one.
+
+## #1771 `codex/tg-352-confirm-dialog-layout-c21` (34f5090412f2): OK
+
+Style only in `ConfirmDialog.tsx`: the panel scrolls (`maxHeight: 100%`, `overflowY: auto`), the action row wraps, padding shrinks with the viewport. DOM order, initial focus on Cancel, handlers and colors unchanged. `confirmDialogLayout.test.tsx` 2/2 (fail on base), `textContrast.test.ts` 49/49, existing `confirmDialog.screen.test.tsx` 5/5. `tsc` web clean. The new test only reads inline style values; the real clipping is covered by the plan's browser matrix.
