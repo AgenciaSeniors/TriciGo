@@ -52,6 +52,7 @@ vi.mock('@tricigo/api', () => ({
 }));
 
 import { useRideStore } from '@/stores/ride.store';
+import { useAuthStore } from '@/stores/auth.store';
 import { startRideWatcher } from '../rideWatcher';
 import type { Ride } from '@tricigo/types';
 
@@ -89,6 +90,8 @@ describe('startRideWatcher', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-16T15:44:00Z'));
     useRideStore.setState(INITIAL_STATE, true);
+    // The watcher only runs with a signed-in rider (useRideInit starts it with user.id).
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
     getActiveRide.mockReset();
     getRideWithDriver.mockReset();
     fireRideStatusEffects.mockReset();
@@ -349,6 +352,7 @@ describe('startRideWatcher', () => {
 
 describe('TG-65 authoritative redispatch snapshots', () => {
   beforeEach(() => { vi.useFakeTimers(); useRideStore.setState(INITIAL_STATE, true);
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
     getActiveRide.mockReset(); getRideWithDriver.mockReset(); fireRideStatusEffects.mockReset(); });
   afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
   const oldAt = '2026-12-12T18:00:00.000Z';

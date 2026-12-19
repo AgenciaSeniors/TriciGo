@@ -4141,7 +4141,7 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     dropoff_lat: 23.143,
     dropoff_lng: -82.383,
   };
-  type RpcAnswer = { data: unknown; error: unknown } | 'throw';
+  type RpcAnswer = { data: unknown; error: unknown; status?: number } | 'throw';
 
   // get_assigned_driver_info answers [] (the ride is older than its 24-hour window) unless told
   // otherwise; get_finished_ride_driver answers `finished`.
@@ -4256,6 +4256,41 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     const result = await rideService.getRideWithDriver(RIDE_ID);
     expect(result?.driver_user_id).toBeNull();
     expect(result?.driver_name).toBeNull();
+  });
+
+  // TG-170 B2 v6: after 24 hours get_assigned_driver_info legitimately answers [] (00180), so a
+  // transient failure of this fallback must leave the identity pending, never a final "no driver".
+  it.each<[string, RpcAnswer]>([
+    ['the call throws (no network)', 'throw'],
+    ['a transport error', { data: null, error: { code: '', message: 'TypeError: Network request failed' } }],
+    ['a statement timeout', { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }],
+    ['a 503', { data: null, error: { code: 'PGRST001', message: 'Database client error' }, status: 503 }],
+  ])('marks the identity pending when the fallback fails transiently: %s', async (_label, answer) => {
+    wire(baseRide, answer);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.detail_unresolved).toEqual(expect.arrayContaining(['driver', 'profile']));
+  });
+
+  it.each<[string, RpcAnswer]>([
+    ['a legitimate empty answer', { data: [], error: null }],
+    ['permission denied', { data: null, error: { code: '42501', message: 'permission denied for function get_finished_ride_driver' } }],
+    ['a missing function (PGRST202)', { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_finished_ride_driver(p_ride_id) in the schema cache' } }],
+  ])('keeps the answer final for %s', async (_label, answer) => {
+    wire(baseRide, answer);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.detail_unresolved).toBeUndefined();
+  });
+
+  it('a pending identity resolves on the next read once the fallback answers', async () => {
+    wire(baseRide, 'throw');
+    const first = await rideService.getRideWithDriver(RIDE_ID);
+    expect(first?.detail_unresolved).toContain('driver');
+    wire(baseRide, { data: [DRIVER_ROW], error: null });
+    const second = await rideService.getRideWithDriver(RIDE_ID);
+    expect(second?.driver_user_id).toBe(UUID.USER_2);
+    expect(second?.detail_unresolved).toBeUndefined();
   });
 });
 
@@ -4612,5 +4647,115 @@ describe('TG-167 optional quote FX', () => {
     // An unavailable answer is not retained in the 20 second dedupe cache.
     expect((await service.getLocalFareEstimate(params)).exchange_rate_usd_cup).toBe(970);
     expect(read).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', () => {
+  const RIDE_ID = UUID.RIDE_1;
+  const DRIVER_ID = UUID.DRIVER_1;
+  const VEHICLE_ID = 'c0000000-0000-4000-8000-000000000003';
+  const baseRide = {
+    id: RIDE_ID, customer_id: UUID.USER_1, driver_id: DRIVER_ID, status: 'accepted', vehicle_id: VEHICLE_ID,
+    pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.143, dropoff_lng: -82.383,
+  };
+  const vehicleRow = { make: 'Lada', model: '2107', color: 'Blanco', plate_number: 'A222222', photo_url: null, year: 1990 };
+  const NET = { data: null, error: { code: '', message: 'TypeError: Network request failed' }, status: 0 };
+  const DOWN = { data: null, error: { code: 'PGRST003', message: 'Timed out acquiring connection' }, status: 504 };
+  const DENIED = { data: null, error: { code: '42501', message: 'permission denied' }, status: 403 };
+  type Answer = { data: unknown; error: unknown; status?: number };
+
+  function wire(o: { assigned?: Answer; parties?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
+    const rideChain = createMockQueryChain({ data: o.ride ?? baseRide, error: null });
+    const vehicleChain = createMockQueryChain((o.vehicle ?? { data: vehicleRow, error: null }) as never);
+    // The direct users read is denied to a rider by RLS (PGRST116 from .single()).
+    const usersChain = createMockQueryChain({ data: null, error: { code: 'PGRST116', message: 'no rows' } });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    mockFrom.mockImplementation(((table: string) =>
+      table === 'rides' ? rideChain : table === 'vehicles' ? vehicleChain : table === 'users' ? usersChain : emptyChain) as never);
+    mockRpc.mockImplementation(((fn: string) => {
+      if (fn === 'get_assigned_driver_info') {
+        return createMockQueryChain((o.assigned ?? { data: [{ user_id: UUID.USER_2, rating_avg: 4.8, total_rides_completed: 10 }], error: null }) as never);
+      }
+      if (fn === 'get_ride_party_profiles') {
+        return createMockQueryChain((o.parties ?? { data: { driver_name: 'Carlos H.', driver_avatar_url: null, driver_rating: 4.8 }, error: null }) as never);
+      }
+      if (fn === 'get_finished_ride_driver') return createMockQueryChain((o.finished ?? { data: [], error: null }) as never);
+      return createMockQueryChain({ data: null, error: null });
+    }) as never);
+    return { vehicleChain };
+  }
+  const unresolved = (r: unknown) => (r as { detail_unresolved?: string[] } | null)?.detail_unresolved;
+
+  afterEach(() => {
+    mockRpc.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it('a complete read marks nothing unresolved', async () => {
+    wire();
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBe('Carlos H.');
+    expect(r?.vehicle_plate).toBe('A222222');
+    expect(unresolved(r)).toBeUndefined();
+  });
+
+  it('marks the vehicle unresolved when its read fails on the network', async () => {
+    wire({ vehicle: NET });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBe('Carlos H.');
+    expect(r?.vehicle_plate).toBeNull();
+    expect(unresolved(r)).toEqual(['vehicle']);
+  });
+
+  it('marks the public profile unresolved on a 5xx from the profile RPC', async () => {
+    wire({ parties: DOWN });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBeNull();
+    expect(r?.vehicle_plate).toBe('A222222');
+    expect(unresolved(r)).toEqual(['profile']);
+  });
+
+  it('treats a 429 as retryable', async () => {
+    wire({ vehicle: { data: null, error: { code: '', message: 'Too Many Requests' }, status: 429 } });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toEqual(['vehicle']);
+  });
+
+  it('a thrown secondary read does not fail the call and is unresolved', async () => {
+    wire();
+    const vehicleChain = createMockQueryChain();
+    vehicleChain.maybeSingle = vi.fn(() => Promise.reject(new TypeError('Network request failed')));
+    const base = mockFrom.getMockImplementation()!;
+    mockFrom.mockImplementation(((t: string) => (t === 'vehicles' ? vehicleChain : base(t))) as never);
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.id).toBe(RIDE_ID);
+    expect(unresolved(r)).toEqual(['vehicle']);
+  });
+
+  it('a failed driver lookup marks driver, profile and vehicle unresolved even with a history name', async () => {
+    wire({ assigned: NET, finished: { data: [{ driver_user_id: UUID.USER_2, driver_display_name: 'Carlos H.' }], error: null } });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBe('Carlos H.');
+    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle']);
+  });
+
+  it.each([
+    ['a denied vehicle read', { vehicle: DENIED }],
+    ['an empty profile', { parties: { data: null, error: null } }],
+    ['a missing profile RPC', { parties: { data: null, error: { code: 'PGRST202', message: 'Could not find the function' }, status: 404 } }],
+    ['no vehicle on the ride', { ride: { ...baseRide, vehicle_id: null } }],
+    ['no driver assigned yet', { assigned: { data: [], error: null } }],
+  ])('%s is final: nothing unresolved', async (_label, o) => {
+    wire(o as never);
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toBeUndefined();
+  });
+
+  it('a legacy row without vehicle_id still reads the active vehicle', async () => {
+    const legacy: Record<string, unknown> = { ...baseRide };
+    delete legacy.vehicle_id;
+    const { vehicleChain } = wire({ ride: legacy });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('is_active', true);
+    expect(r?.vehicle_plate).toBe('A222222');
+    expect(unresolved(r)).toBeUndefined();
   });
 });

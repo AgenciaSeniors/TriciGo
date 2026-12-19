@@ -486,31 +486,35 @@ async function removeSplitInviteDirect(rideId: string, splitId: string): Promise
  * Nothing else comes from here: phone, rating and vehicle stay behind the
  * 24-hour window. Never throws: before 00734 is applied the function is
  * missing (PGRST202) and the answer is silently null; any other error is
- * logged and null.
+ * logged and null. `transient` says the null came from a failure another
+ * attempt can fix (network, timeout, 429, 5xx), not from an answer (B2).
  */
 async function fetchFinishedRideDriver(
   rideId: string,
-): Promise<{ driverUserId: string; displayName: string | null } | null> {
-  try {
-    const { data, error } = await getSupabaseClient()
-      .rpc('get_finished_ride_driver', { p_ride_id: rideId });
-    if (error) {
-      if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message ?? '')) {
-        logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
-      }
-      return null;
+): Promise<{ driver: { driverUserId: string; displayName: string | null } | null; transient: boolean }> {
+  // TG-170 B2 v6: a transient failure (network, timeout, 429, 5xx) is reported apart from a
+  // definitive answer, so the caller can mark the identity pending instead of showing "no driver".
+  const outcome = await settleRead<unknown>(() => getSupabaseClient()
+    .rpc('get_finished_ride_driver', { p_ride_id: rideId }));
+  const { data, error } = outcome;
+  if (error) {
+    const missing = error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
+    if (!missing && outcome.status !== 0) {
+      logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
     }
-    const row = (Array.isArray(data) ? data[0] : null) as
-      { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
-    if (!row?.driver_user_id) return null;
-    return {
+    // A missing function or a refusal (permission denied) is final; only a transient failure is retried.
+    return { driver: null, transient: !missing && isTransientReadFailure(outcome) };
+  }
+  const row = (Array.isArray(data) ? data[0] : null) as
+    { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
+  if (!row?.driver_user_id) return { driver: null, transient: false };
+  return {
+    driver: {
       driverUserId: row.driver_user_id,
       displayName: row.driver_display_name ? row.driver_display_name : null,
-    };
-  } catch {
-    // Network or client error: the detail shows the ride without the driver, as before.
-    return null;
-  }
+    },
+    transient: false,
+  };
 }
 
 /**
@@ -568,6 +572,36 @@ const DRIVER_CANCEL_ERRORS: Record<string, string> = {
 /** The answer of cancel_ride / driver_cancel_ride; a refusal becomes an error. */
 /** Optional metadata: SELECT * remains compatible before 00753 is installed. */
 export type RideWithRedispatch<T = Ride> = T & { driver_redispatch_at?: string | null };
+
+/**
+ * TG-170: a group of the driver card that getRideWithDriver could not read because of a transient
+ * failure (no network, a timeout, 429 or 5xx). Client-only: never persisted or sent anywhere. The
+ * rider app keeps the last good fields of that group and asks again (see rideDetailMerge in the
+ * client ride store). A denial, an empty answer, a missing RPC or a legitimate null is final.
+ */
+export type RideDetailGroup = 'driver' | 'profile' | 'vehicle';
+export type RideWithDriverDetail = RideWithRedispatch<RideWithDriver> & { detail_unresolved?: RideDetailGroup[] };
+
+type ReadOutcome<T> = { data: T | null; error: { code?: string; message?: string } | null; status?: number };
+
+/** A read failure that another attempt can fix: transport, timeout, 429 or 5xx (TG-170). */
+function isTransientReadFailure(outcome: ReadOutcome<unknown>): boolean {
+  const { error, status } = outcome;
+  if (!error) return false;
+  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
+  if (status === 0) return true;
+  if (isPostgrestTransportError(error)) return true;
+  return /^PGRST00[0-3]$/.test(error.code ?? '') || /timed? ?out|timeout/i.test(error.message ?? '');
+}
+
+/** Run one secondary read; a thrown client error is reported as a transport failure. */
+async function settleRead<T>(read: () => PromiseLike<ReadOutcome<T>>): Promise<ReadOutcome<T>> {
+  try {
+    return await read();
+  } catch (err) {
+    return { data: null, error: { code: '', message: String(err) }, status: 0 };
+  }
+}
 
 /** The version displayed when the passenger opened the confirmation. Keep timestamps verbatim. */
 export interface RideCancelExpectation {
@@ -1656,7 +1690,7 @@ export const rideService = {
   /**
    * Get a ride with driver details (manual join).
    */
-  async getRideWithDriver(rideId: string): Promise<RideWithRedispatch<RideWithDriver> | null> {
+  async getRideWithDriver(rideId: string): Promise<RideWithDriverDetail | null> {
     const supabase = getSupabaseClient();
 
     // Fetch ride — pickup_lat/lng and dropoff_lat/lng columns are auto-synced
@@ -1670,7 +1704,8 @@ export const rideService = {
     if (!ride) return null;
 
     const rideData = transformRideCoordinates(ride);
-    const result: RideWithRedispatch<RideWithDriver> = {
+    const unresolved = new Set<RideDetailGroup>();
+    const result: RideWithDriverDetail = {
       ...rideData,
       driver_user_id: null,
       driver_name: null,
@@ -1695,8 +1730,14 @@ export const rideService = {
       // get_assigned_driver_info() is a SECURITY DEFINER RPC that returns
       // only the safe fields (rating + ride count) and gates access to the
       // rider on an active/recent ride with this driver.
-      const { data: assignedRows } = await supabase
-        .rpc('get_assigned_driver_info', { p_driver_profile_id: rideData.driver_id });
+      const assigned = await settleRead<unknown[]>(() => supabase
+        .rpc('get_assigned_driver_info', { p_driver_profile_id: rideData.driver_id }));
+      const assignedRows = assigned.data;
+      // TG-170: the reads below depend on this one. A transient failure leaves all three groups
+      // unresolved, so their default nulls cannot erase what the rider already sees.
+      if (isTransientReadFailure(assigned)) {
+        unresolved.add('driver'); unresolved.add('profile'); unresolved.add('vehicle');
+      }
       const driverProfile = (assignedRows && assignedRows[0]) as
         { user_id: string; rating_avg: number | null; total_rides_completed: number | null }
         | undefined;
@@ -1711,11 +1752,12 @@ export const rideService = {
         // first (works when caller IS the driver) and fall back to the
         // membership-gated RPC `get_ride_party_profiles` when it returns
         // null. Phone stays under the original RLS-aware path.
-        const { data: driverUser } = await supabase
-          .from('users')
-          .select('full_name, phone, avatar_url')
-          .eq('id', driverProfile.user_id)
-          .single();
+        const { data: driverUser } = await settleRead<{ full_name: string; phone: string | null; avatar_url: string | null }>(
+          () => supabase
+            .from('users')
+            .select('full_name, phone, avatar_url')
+            .eq('id', driverProfile.user_id)
+            .single());
 
         if (driverUser) {
           result.driver_name = driverUser.full_name;
@@ -1726,13 +1768,15 @@ export const rideService = {
           // BUG-250: rider hits RLS — use the membership-gated RPC for the
           // public bits (name, avatar). Phone stays masked-only via a
           // separate path; this only fills in display fields.
-          const { data: parties } = await supabase
+          const partiesRead = await settleRead<{
+            driver_name: string;
+            driver_avatar_url: string | null;
+            driver_rating: number;
+          }>(() => supabase
             .rpc('get_ride_party_profiles', { p_ride_id: rideId })
-            .maybeSingle<{
-              driver_name: string;
-              driver_avatar_url: string | null;
-              driver_rating: number;
-            }>();
+            .maybeSingle());
+          const parties = partiesRead.data;
+          if (!parties && isTransientReadFailure(partiesRead)) unresolved.add('profile');
           if (parties) {
             result.driver_name = parties.driver_name;
             result.driver_avatar_url = parties.driver_avatar_url;
@@ -1768,12 +1812,17 @@ export const rideService = {
           const vehicleQuery = supabase
             .from('vehicles')
             .select('make, model, color, plate_number, photo_url, year');
-          const { data: vehicle } = await (rideVehicleId
+          const vehicleRead = await settleRead<{
+            make: string; model: string; color: string; plate_number: string;
+            photo_url: string | null; year: number | null;
+          }>(() => (rideVehicleId
             ? vehicleQuery.eq('id', rideVehicleId)
             : vehicleQuery.eq('driver_id', rideData.driver_id).eq('is_active', true)
           )
             .limit(1)
-            .maybeSingle();
+            .maybeSingle());
+          const vehicle = vehicleRead.data;
+          if (!vehicle && isTransientReadFailure(vehicleRead)) unresolved.add('vehicle');
 
           if (vehicle) {
             result.vehicle_make = vehicle.make;
@@ -1789,10 +1838,16 @@ export const rideService = {
         // The RPC checks customer_id and returns only user id and safe name.
         // Before 00759, 00734 still answers completed/disputed rides only.
         // No contact data is requested through this fallback.
-        const finishedDriver = await fetchFinishedRideDriver(rideId);
+        const finished = await fetchFinishedRideDriver(rideId);
+        const finishedDriver = finished.driver;
         if (finishedDriver) {
           result.driver_user_id = finishedDriver.driverUserId;
           result.driver_name = finishedDriver.displayName;
+        } else if (finished.transient) {
+          // TG-170 B2 v6: the main query may legitimately be empty after 24 hours (00180), so a
+          // failed fallback leaves the identity pending: the caller reads it again instead of
+          // showing a ride without its driver for good.
+          unresolved.add('driver'); unresolved.add('profile');
         }
       }
     }
@@ -1808,6 +1863,9 @@ export const rideService = {
       result.waypoints = waypoints as Ride['waypoints'];
     }
 
+    if (unresolved.size > 0) {
+      result.detail_unresolved = (['driver', 'profile', 'vehicle'] as const).filter((g) => unresolved.has(g));
+    }
     return result;
   },
 
