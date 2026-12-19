@@ -102,9 +102,13 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   // Each read and each write takes the next number when it starts. A response
   // is shown only if nothing that started later was shown already: a late
   // answer, to a read or to a write, never replaces a newer server state.
+  // `writeShownAt` is the last number handed out when a write response was
+  // shown: a read at or below it started before that response and may carry
+  // the state before the write, so it is dropped and read again.
   const seq = useRef(0);
   const shown = useRef(0);
   const lastRead = useRef(0);
+  const writeShownAt = useRef(0);
 
   // Response form
   const [response, setResponse] = useState('');
@@ -129,6 +133,12 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     try {
       const data = await lostItemService.getLostItemByRide(rideId);
       if (!mounted.current || mine < shown.current) return;
+      if (mine <= writeShownAt.current) {
+        // Started before a write response that is on screen: read once more
+        // so the screen ends on the server state, a later close included.
+        if (mine === lastRead.current) void read('refresh');
+        return;
+      }
       shown.current = mine;
       setItem(data);
       setReadState('ready');
@@ -169,6 +179,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     if (!updated || !mounted.current) return;
     if (mine > shown.current) {
       shown.current = mine;
+      writeShownAt.current = seq.current;
       setItem(updated);
     } else {
       refresh();
