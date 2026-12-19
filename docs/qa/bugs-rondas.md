@@ -1241,6 +1241,15 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 | [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Fixed locally, device pending |
 | [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed locally, device pending |
 
+## Before round A · Mobile 404 recovery · TG-12 and TG-13 (2026-12-19)
+
+| ID | App | Where | Reproduction | Status |
+|---|---|---|---|---|
+| [TG-347](https://edua56621636.atlassian.net/browse/TG-347) | Rider and driver | Missing route | Open an unmatched local route. The only home link has no minimum touch height. In light mode its rider contrast is 3.33 to 1. | Fix proposed, device checks pending |
+
+- **Low severity.** Both apps at 1.8.1 on `513b6b3a`, 05:25 UTC. [Screen checks, measured colors and device steps](../superpowers/plans/2026-12-19-tg347-not-found-links.md).
+- **Retest.** On Android and iPhone check a 44 point minimum, translated link names, normal text contrast of at least 4.5 to 1 and a working return to Home. Capture the result with normal and enlarged text.
+
 ## Before round A · Driver home · TG-12, case 5 (2026-12-18)
 
 - **Automated reproduction only** (jsdom, driver 1.8.1, base `97b084b7`). The home screen showed “Llevas 6.0h manejando” and “0 viajes” together. The work session starts when the driver goes online, including time waiting for offers. It does not measure driving.
