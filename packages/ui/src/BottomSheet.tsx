@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from '@tricigo/i18n';
 import { shouldSheetCloseOnBack } from '@tricigo/utils';
 
 export interface BottomSheetProps {
@@ -16,6 +17,7 @@ export function BottomSheet({
   children,
   className,
 }: BottomSheetProps) {
+  const { t } = useTranslation('common');
   const insets = useSafeAreaInsets();
   const keyboardVisible = useRef(Keyboard.isVisible());
   const keyboardHiddenAt = useRef<number | null>(null);
@@ -67,6 +69,9 @@ export function BottomSheet({
         {/* Backdrop */}
         <Pressable
           className="absolute inset-0 bg-black/50"
+          accessible={!!onClose}
+          accessibilityRole={onClose ? 'button' : undefined}
+          accessibilityLabel={onClose ? t('close') : undefined}
           onPress={onClose}
         />
 

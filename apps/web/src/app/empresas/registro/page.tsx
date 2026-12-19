@@ -15,9 +15,16 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getSupabaseClient, corporateService } from '@tricigo/api';
+import { CORPORATE_REQUEST_SESSION_CHANGED, getSupabaseClient, corporateService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getErrorMessage, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateRequestCommentTooLong,
+  getErrorMessage,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+} from '@tricigo/utils';
+import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
 
 // Labels are keys of the web namespace (the same as the form in
 // /profile/corporate), translated where the chips render.
@@ -136,17 +143,30 @@ export default function EmpresasRegistroPage() {
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
+  // The server caps the whole request (00791); this limit always fits in it.
+  const commentTooLong = corporateRequestCommentTooLong(comments);
 
-  const canSubmit =
-    !!name.trim() &&
-    !!contactPhone.trim() &&
-    !phoneInvalid &&
-    !!sector &&
-    !!size &&
-    !submitting;
+  // What the form still needs, said below the disabled button (TG-135).
+  const missing = !name.trim()
+    ? t('corporate_request.missing_name')
+    : !sector
+      ? t('corporate_request.missing_sector')
+      : !size
+        ? t('corporate_request.missing_size')
+        : !contactPhone.trim()
+          ? t('corporate_request.missing_phone')
+          : phoneInvalid
+            ? t('corporate_request.phone_invalid')
+            : commentTooLong
+              ? t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })
+              : null;
+  const canSubmit = missing === null && !submitting;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // userId is the account that opened this page: the draft is that
+    // person's. The service refuses to send it if the session is now another
+    // account or none.
     if (!userId || !canSubmit) return;
     setError(null);
     setSubmitting(true);
@@ -170,7 +190,11 @@ export default function EmpresasRegistroPage() {
       });
       setSubmitted(true);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(
+        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
+          ? t('corporate_request.session_changed')
+          : getErrorMessage(err),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -396,7 +420,7 @@ export default function EmpresasRegistroPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
             gap: '0.85rem',
             marginBottom: '1.25rem',
           }}
@@ -410,7 +434,9 @@ export default function EmpresasRegistroPage() {
               type="time"
               value={hoursStart}
               onChange={(e) => setHoursStart(e.target.value)}
-              style={inputStyle}
+              // Fits its column and uses the page font (V13): with padding and
+              // width 100% but no border-box it spilled out of the card.
+              style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
             />
           </div>
           <div>
@@ -422,7 +448,7 @@ export default function EmpresasRegistroPage() {
               type="time"
               value={hoursEnd}
               onChange={(e) => setHoursEnd(e.target.value)}
-              style={inputStyle}
+              style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
             />
           </div>
         </div>
@@ -460,6 +486,8 @@ export default function EmpresasRegistroPage() {
               type="checkbox"
               checked={requiresInvoice}
               onChange={(e) => setRequiresInvoice(e.target.checked)}
+              // 20 px instead of the browser's 13 px (V13).
+              style={{ width: 20, height: 20, margin: 0, flexShrink: 0, cursor: 'pointer' }}
             />
             {t('company_signup.invoice_label', { defaultValue: 'Necesito factura mensual con razón social' })}
           </label>
@@ -476,8 +504,14 @@ export default function EmpresasRegistroPage() {
             onChange={(e) => setComments(e.target.value)}
             placeholder={t('company_signup.comments_placeholder', { defaultValue: 'Cualquier info que nos ayude a entender tu caso' })}
             rows={4}
+            aria-invalid={commentTooLong || undefined}
             style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
           />
+          {commentTooLong && (
+            <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#c53030' }}>
+              {t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })}
+            </p>
+          )}
         </div>
 
         {error && (
@@ -495,26 +529,20 @@ export default function EmpresasRegistroPage() {
           </div>
         )}
 
-        <button
+        {/* Readable while disabled (V08: the faded button was 1.10:1), and it
+            says what is missing. */}
+        <FormButton
+          id="empresas-submit"
           type="submit"
           disabled={!canSubmit}
-          style={{
-            width: '100%',
-            padding: '0.95rem',
-            background: canSubmit ? 'var(--primary)' : 'var(--border-light)',
-            color: canSubmit ? 'var(--on-primary)' : '#fff',
-            border: 'none',
-            borderRadius: '0.75rem',
-            fontSize: '0.95rem',
-            fontWeight: 700,
-            cursor: canSubmit ? 'pointer' : 'not-allowed',
-            opacity: canSubmit ? 1 : 0.7,
-          }}
+          busy={submitting}
+          missing={submitting ? null : missing}
+          style={{ padding: '0.95rem', fontWeight: 700 }}
         >
           {submitting
             ? t('company_signup.submitting', { defaultValue: 'Enviando solicitud...' })
             : t('corporate_form.submit', { defaultValue: 'Enviar solicitud' })}
-        </button>
+        </FormButton>
 
         <p
           style={{

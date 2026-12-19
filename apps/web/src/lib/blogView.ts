@@ -14,7 +14,7 @@ export interface BlogPostView {
   related: Pick<BlogPost, 'id' | 'slug' | 'title_es'>[];
 }
 
-/** One page of the index, from page 2 on. */
+/** One page of the index (page 1 included since TG-361). */
 export type BlogIndexView = BlogPageSlice<BlogListItem>;
 
 export const BLOG_VIEW_HEADER = 'x-tricigo-blog-view';

@@ -105,6 +105,7 @@ describe('TG-81: one name for the currency', () => {
       const driver = JSON.parse(readFileSync(join(LOCALES_DIR, lang, 'driver.json'), 'utf8'));
       expect(driver.common.wallet_tab).toBe('TriciCoin');
       expect(driver.wallet.balance_title).toBe('TriciCoin');
+      expect(driver.wallet).not.toHaveProperty('title');
     });
   }
 

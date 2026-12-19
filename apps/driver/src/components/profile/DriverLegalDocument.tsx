@@ -1,0 +1,136 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Pressable, ActivityIndicator, ScrollView, Platform, useColorScheme } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { WebView } from 'react-native-webview';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '@tricigo/ui/Text';
+import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
+import { useTranslation } from '@tricigo/i18n';
+import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { cmsService, type CmsContent } from '@tricigo/api/services/cms';
+
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+
+interface DriverLegalDocumentProps {
+  slug: 'terms' | 'privacy';
+  defaultTitle: string;
+}
+
+type ReadState = 'loading' | 'error' | { fallback: number } | { content: CmsContent };
+
+// Both routes read the bilingual CMS row first (BUG-090). If neither body
+// is readable, try the matching public document before offering Retry.
+export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentProps) {
+  const insets = useSafeAreaInsets();
+  const { t, i18n } = useTranslation('common');
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const palette = isDark ? cubanDark : cubanLight;
+  const fallbackUrl = `https://tricigo.com/${slug}`;
+  const latestRead = useRef(0);
+  const [result, setResult] = useState<ReadState>('loading');
+
+  const loadCms = useCallback(async () => {
+    const attempt = ++latestRead.current;
+    // Keep the current paragraphs mounted while checking for updates on focus.
+    setResult(prev => typeof prev === 'object' && 'content' in prev ? prev : 'loading');
+    const content = await cmsService.getContent(slug).catch(() => null);
+    if (latestRead.current !== attempt) return;
+    if (content && (content.body_es?.trim() || content.body_en?.trim())) {
+      setResult({ content });
+    } else {
+      setResult({ fallback: attempt });
+    }
+  }, [slug]);
+
+  useEffect(() => () => { latestRead.current++; }, []);
+  useRefreshOnFocus(loadCms);
+
+  const content = typeof result === 'object' && 'content' in result ? result.content : null;
+  const isEn = i18n.language?.startsWith('en');
+  const localized = (es?: string, en?: string) =>
+    (isEn ? en?.trim() : es?.trim()) || (isEn ? es?.trim() : en?.trim());
+  const headerTitle = localized(content?.title_es, content?.title_en) || defaultTitle;
+  const cmsBody = localized(content?.body_es, content?.body_en);
+
+  const fallback = typeof result === 'object' && 'fallback' in result ? result.fallback : null;
+  // A WebView can still report an error after Retry has started another read.
+  const failFallback = () => {
+    if (fallback === latestRead.current) setResult('error');
+  };
+
+  return (
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: cmsBody ? 0 : insets.bottom }}>
+        <View className="pt-4 px-4">
+          <ProfileScreenHeader
+            title={headerTitle}
+            onBack={() => router.back()}
+            backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
+            className="mb-4"
+          />
+        </View>
+
+        {result === 'loading' ? (
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator size="large" color={midnightEmber.accent[500]} />
+          </View>
+        ) : cmsBody ? (
+          // CMS body available → render natively (no WebView at all).
+          // Paragraphs are split on blank lines to preserve authoring intent.
+          <ScrollView
+            className="flex-1 px-5"
+            contentContainerStyle={{ paddingBottom: 48 + insets.bottom }}
+            showsVerticalScrollIndicator={false}
+          >
+            {cmsBody.split(/\n\s*\n/).map((paragraph, idx) => (
+              <Text
+                key={idx}
+                variant="body"
+                style={{ color: isDark ? palette.ink.secondary : midnightEmber.screen.text.secondary, lineHeight: 22, marginBottom: 16 }}
+              >
+                {paragraph.trim()}
+              </Text>
+            ))}
+          </ScrollView>
+        ) : fallback !== null && Platform.OS === 'web' ? (
+          <iframe src={fallbackUrl} style={{ flex: 1, border: 'none', width: '100%', height: '100%' }} />
+        ) : fallback !== null ? (
+          // Last-resort fallback: if CMS lookup failed, still show the
+          // public web page so the user is never left with an empty view.
+          <WebView
+            key={fallback}
+            source={{ uri: fallbackUrl }}
+            style={{ flex: 1 }}
+            startInLoadingState
+            renderLoading={() => (
+              <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: midnightEmber.screen.bg.canvas }}>
+                <ActivityIndicator size="large" color={midnightEmber.accent[500]} />
+              </View>
+            )}
+            onError={failFallback}
+            onHttpError={failFallback}
+          />
+        ) : (
+          <View className="flex-1 items-center justify-center px-6">
+            <Ionicons name="cloud-offline-outline" size={48} color={midnightEmber.screen.text.tertiary} />
+            <Text variant="body" color="tertiary" className="mt-4 mb-4 text-center">
+              {t('load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
+            </Text>
+            <Pressable
+              onPress={loadCms}
+              className="px-6 py-3 rounded-xl"
+              style={{ backgroundColor: midnightEmber.accent[500] }}
+            >
+              <Text variant="body" color="primary" className="font-semibold">
+                {t('retry', { defaultValue: 'Reintentar' })}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+    </Screen>
+  );
+}

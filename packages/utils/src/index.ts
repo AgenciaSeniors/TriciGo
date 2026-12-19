@@ -154,7 +154,7 @@ export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuest
 export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
-export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
@@ -225,6 +225,26 @@ export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutco
 export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
 export {
+  SCHEDULE_MIN_ADVANCE_MIN,
+  SCHEDULE_MAX_ADVANCE_DAYS,
+  SCHEDULE_PROBLEM_TEXT,
+  scheduleProblem,
+  defaultScheduleAt,
+  scheduleLimits,
+  scheduleFromField,
+  scheduleToField,
+  scheduleFromPicker,
+  scheduleToPicker,
+  SCHEDULE_PICKER_TIME_ZONE,
+  formatScheduledAt,
+  isWaitingForItsTime,
+  isScheduledRideLive,
+  scheduledRideMayMove,
+  SCHEDULED_DETAIL_REFRESH_MS,
+  waitStartsAt,
+} from './scheduleRide';
+export type { ScheduleProblem, ScheduledRideLike, WaitStartRideLike } from './scheduleRide';
+export {
   SEARCH_TYPICAL_WAIT_S,
   SEARCH_LONG_WAIT_S,
   searchWaitStage,
@@ -232,6 +252,7 @@ export {
   searchHelpAvailable,
   searchingDriverCount,
   searchElapsedSeconds,
+  searchStartedAtMs,
   searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,

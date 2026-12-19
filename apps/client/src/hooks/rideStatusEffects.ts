@@ -94,7 +94,20 @@ export function isFreshCancellation(ride: Pick<Ride, 'canceled_at'>, nowMs: numb
  * live one, driven by useRideInit's 3s watcher. Keep it that way: a second
  * caller means every rider gets every toast twice.
  */
-export function fireRideStatusEffects(prevStatus: string | null | undefined, ride: Ride): void {
+/** How the caller reads the driver card after an acceptance (TG-170 B3). */
+export interface RideStatusEffectsOptions {
+  /**
+   * The watcher's shared driver-card read (createDriverDetailRetry): one read in flight per ride,
+   * dropped after a logout, an account switch, a stopped watcher or another selected ride.
+   */
+  loadDriverDetail?: (ride: Ride) => void;
+}
+
+export function fireRideStatusEffects(
+  prevStatus: string | null | undefined,
+  ride: Ride,
+  options: RideStatusEffectsOptions = {},
+): void {
   const status = ride.status;
   const notify = (title: string, body: string) => {
     const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
@@ -119,7 +132,9 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     );
     // Pull the driver's details so the active-trip card can render name,
     // photo, plate and rating instead of an empty shell.
-    if (ride.driver_id) {
+    if (ride.driver_id && options.loadDriverDetail) {
+      options.loadDriverDetail(ride);
+    } else if (ride.driver_id) {
       rideService.getRideWithDriver(ride.id).then((rwd) => {
         const held = useRideStore.getState().activeRide;
         if (rwd && held?.id === ride.id && held.driver_id === ride.driver_id && held.updated_at === ride.updated_at) {

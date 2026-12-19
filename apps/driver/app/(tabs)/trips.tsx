@@ -57,6 +57,7 @@ import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 
 const PAGE_SIZE = 20;
+const NO_TRIPS: Ride[] = [];
 
 // Tabular-nums style for number alignment
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
@@ -94,7 +95,10 @@ function NativeTripsScreen() {
   // strongest line in both modes, and the line inside the card is inset.
   const CARD_EDGE = `${palette.ink.subtle}8C`;
 
-  const [trips, setTrips] = useState<Ride[]>([]);
+  // TG-312: the list is bound to the driver and filters its first page was
+  // read for. Rows read for another selection are never shown or exported,
+  // including the render after a filter change and before its read starts.
+  const [accepted, setAccepted] = useState<{ key: string | null; rows: Ride[] }>({ key: null, rows: NO_TRIPS });
   // `loading` is the first page (skeleton); `loadingMore` is the next page.
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -106,6 +110,7 @@ function NativeTripsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [filters, setFilters] = useState<HistoryFilterState>({ status: ['completed'] });
   const [commissionRate, setCommissionRate] = useState(0.15);
+  const selectionKey = useMemo(() => JSON.stringify([driverProfileId ?? null, filters]), [driverProfileId, filters]);
 
   useEffect(() => {
     walletService.getConfigValue('commission_rate')
@@ -186,6 +191,7 @@ function NativeTripsScreen() {
     const generation = generationRef.current;
     const page = mode === 'append' ? nextPageRef.current : 0;
     const isCurrent = () => generationRef.current === generation;
+    const key = selectionKey;
 
     try {
       const data = await driverService.getTripHistoryFiltered({
@@ -199,12 +205,16 @@ function NativeTripsScreen() {
         dateTo: filters.dateTo,
       });
       if (!isCurrent()) return;
-      setTrips((prev) => {
-        if (mode !== 'append') return data;
+      setAccepted((prev) => {
+        // A first page (replace or refresh) replaces the list and binds it to
+        // the selection it was read for.
+        if (mode !== 'append') return { key, rows: data };
+        // A page is appended only to the first page of its own selection.
+        if (prev.key !== key) return prev;
         // One card per trip: a page can repeat a trip when a newer one was
         // added between pages.
-        const seen = new Set(prev.map((trip) => trip.id));
-        return [...prev, ...data.filter((trip) => !seen.has(trip.id))];
+        const seen = new Set(prev.rows.map((trip) => trip.id));
+        return { key, rows: [...prev.rows, ...data.filter((trip) => !seen.has(trip.id))] };
       });
       nextPageRef.current = page + 1;
       setHasMore(data.length === PAGE_SIZE);
@@ -224,7 +234,7 @@ function NativeTripsScreen() {
         }
       }
     }
-  }, [driverProfileId, filters]);
+  }, [driverProfileId, filters, selectionKey]);
 
   // A new driver or new filters: read the first page again.
   useEffect(() => {
@@ -232,7 +242,7 @@ function NativeTripsScreen() {
       generationRef.current += 1;
       appendingRef.current = false;
       firstPagePendingRef.current = false;
-      setTrips([]);
+      setAccepted({ key: selectionKey, rows: NO_TRIPS });
       setHasMore(false);
       setLoading(false);
       setLoadingMore(false);
@@ -240,7 +250,14 @@ function NativeTripsScreen() {
       return;
     }
     readTrips('replace');
-  }, [driverProfileId, readTrips]);
+  }, [driverProfileId, readTrips, selectionKey]);
+
+  // The cards on screen and the rows "Exportar CSV" writes: only the first
+  // page accepted for the current driver and filters, and its appended pages.
+  const isAcceptedSelection = accepted.key === selectionKey;
+  const trips = isAcceptedSelection ? accepted.rows : NO_TRIPS;
+  const exportableTrips = isAcceptedSelection && !loading && !error ? accepted.rows : NO_TRIPS;
+  const canExport = exportableTrips.length > 0;
 
   // Nothing that answers after the screen is gone writes to it.
   useEffect(() => () => { generationRef.current += 1; }, []);
@@ -267,9 +284,9 @@ function NativeTripsScreen() {
   }, []);
 
   const handleExportCSV = useCallback(async () => {
-    if (trips.length === 0) return;
+    if (!canExport) return;
     try {
-      const csv = generateHistoryCSV(trips, 'es');
+      const csv = generateHistoryCSV(exportableTrips, 'es');
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
         Alert.alert(
@@ -288,7 +305,7 @@ function NativeTripsScreen() {
         t('trips.export_failed', { defaultValue: 'No se pudo exportar el CSV' }),
       );
     }
-  }, [trips, t]);
+  }, [canExport, exportableTrips, t]);
 
   const loadMore = useCallback(() => {
     if (hasMore) readTrips('append');
@@ -557,7 +574,7 @@ function NativeTripsScreen() {
           >
             {t('trips_history.title', { defaultValue: 'Mis viajes' })}
           </Text>
-          {trips.length > 0 && (
+          {canExport && (
             <Pressable
               onPress={handleExportCSV}
               style={({ pressed }) => [
@@ -610,7 +627,7 @@ function NativeTripsScreen() {
                 retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
               />
             </View>
-          ) : loading ? (
+          ) : loading || !isAcceptedSelection ? (
             <View style={{ paddingHorizontal: 16 }}>
               {Array.from({ length: 5 }).map((_, i) => (
                 <View

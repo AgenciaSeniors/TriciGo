@@ -94,6 +94,22 @@ describe('/support renders its help on the server', () => {
     expect(faqsIn(serverDom())).toEqual(EXPECTED_FAQS);
   });
 
+  // jsdom checks the rules. Browser measurements are in docs/qa/tg17/support.
+  it('bounds the page gutters to leave room for the enlarged title', () => {
+    expect(serverDom().querySelector('main')!.style.paddingInline).toBe('min(1rem, 5vw)');
+  });
+
+  it('lets long questions and answers wrap inside each card at enlarged text sizes', () => {
+    const cards = serverDom().querySelectorAll<HTMLDetailsElement>('details.faq-item');
+    expect(cards).toHaveLength(EXPECTED_FAQS.length);
+    for (const card of cards) {
+      expect(card.querySelector('summary')).not.toBeNull();
+      expect(card.querySelector('p')).not.toBeNull();
+      expect(card.style.overflowWrap).toBe('anywhere');
+      expect(card.style.paddingInline).toBe('min(1.25rem, 5vw)');
+    }
+  });
+
   it('says how to write to support: the e-mail and phone of /contact, and a link to /contact', () => {
     const root = serverDom();
     const hrefs = [...root.querySelectorAll('a')].map((a) => a.getAttribute('href'));
