@@ -744,11 +744,17 @@ export const corporateService = {
     preferred_payment?: CorporatePreferredPayment;
     requires_invoice?: boolean;
     comments?: string;
-    /** One UUID per logical submission, reused on every retry (TG-273). */
-    request_id: string;
+    /**
+     * One UUID per logical submission, reused on every retry (TG-273).
+     * Optional only while the rider and web forms that send it are in their
+     * own PR (TG-273 part 2): without it the call is the unkeyed 00791 one,
+     * exactly as before. Part 2 makes it required again.
+     */
+    request_id?: string;
   }): Promise<CorporateAccount> {
     const supabase = getSupabaseClient();
-    if (!isCorporateRequestId(params.request_id)) {
+    const keyed = params.request_id !== undefined;
+    if (keyed && !isCorporateRequestId(params.request_id)) {
       throw new ValidationError('Revisa los datos de la solicitud y vuelve a enviarla.', { field: 'request_id' });
     }
     if (params.comments && corporateRequestCommentTooLong(params.comments)) {
@@ -776,9 +782,9 @@ export const corporateService = {
     // Only the keyed function (00793). A missing function or an ambiguous
     // error is surfaced as is: falling back to the unkeyed 00791 call could
     // register a second company for a request that already committed.
-    const { data, error } = await supabase.rpc('submit_corporate_client_request_keyed', {
+    const { data, error } = await supabase.rpc(keyed ? 'submit_corporate_client_request_keyed' : 'submit_corporate_client_request', {
       p_expected_user_id: params.created_by,
-      p_request_id: params.request_id,
+      ...(keyed ? { p_request_id: params.request_id } : {}),
       p_name: params.name,
       p_contact_phone: params.contact_phone,
       p_contact_email: params.contact_email ?? null,

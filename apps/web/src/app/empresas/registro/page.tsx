@@ -12,21 +12,19 @@
 
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { CorporateRequestOutcome } from '@tricigo/api';
+import { CORPORATE_REQUEST_SESSION_CHANGED, getSupabaseClient, corporateService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
+  getErrorMessage,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
 import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
-import { corporateRequests, requestErrorText, requestResultKeys } from '@/lib/corporateRequests';
-import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
-import { useSessionUserId } from '@/lib/useSessionUserId';
 
 // Labels are keys of the web namespace (the same as the form in
 // /profile/corporate), translated where the chips render.
@@ -108,15 +106,8 @@ function Chip({
 export default function EmpresasRegistroPage() {
   const router = useRouter();
   const { t } = useTranslation('web');
-  // The account signed in now, followed when the session changes (TG-273).
-  const { userId, loading: sessionLoading } = useSessionUserId();
-  // The draft belongs to the first account seen filling it. If the session is
-  // later another account or none, it is not sent (the service checks).
-  const [draftOwner, setDraftOwner] = useState<string | null>(null);
-  useEffect(() => {
-    if (!draftOwner && userId) setDraftOwner(userId);
-  }, [draftOwner, userId]);
-  const authLoading = !draftOwner;
+  const [userId, setUserId] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
   // Form state — same fields as CorporateRequestForm
   const [name, setName] = useState('');
@@ -133,31 +124,22 @@ export default function EmpresasRegistroPage() {
   const [comments, setComments] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
-  // The request as the server has it, once this page shows its confirmation.
-  const [result, setResult] = useState<CorporateRequestOutcome | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // One send at a time: a second click before the first render reuses it.
-  const inFlight = useRef<Promise<void> | null>(null);
-  // This page's draft: one request id for every send from it (TG-273). A
-  // request whose response was lost after commit, here, on /profile/corporate
-  // or in another tab, comes back as `recovered` before the form is offered.
-  const draft = useCorporateRequestDraft(draftOwner);
-  // A result is shown only to the account it belongs to, while it is signed
-  // in: after another account signs in (or none), the previous one's
-  // confirmation is gone and its pointer stays for it to recover (TG-273).
-  const own = (o: CorporateRequestOutcome | null) => (o && o.ownerId === userId ? o : null);
-  const shown = own(result) ?? own(draft.recovered);
-
-  // The pointer is dropped only once this page shows the matching confirmation
-  // (and only while its owner is signed in: corporateRequests.confirm checks).
-  useEffect(() => {
-    if (userId && shown) void corporateRequests.confirm(userId, shown);
-  }, [userId, shown]);
 
   useEffect(() => {
-    // Not logged in — send to /login with return URL
-    if (!sessionLoading && !userId && !draftOwner) router.replace('/login?return=/empresas/registro');
-  }, [sessionLoading, userId, draftOwner, router]);
+    getSupabaseClient()
+      .auth.getSession()
+      .then(({ data: { session } }) => {
+        if (!session?.user?.id) {
+          // Not logged in — send to /login with return URL
+          router.replace('/login?return=/empresas/registro');
+          return;
+        }
+        setUserId(session.user.id);
+        setAuthLoading(false);
+      });
+  }, [router]);
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
@@ -178,48 +160,47 @@ export default function EmpresasRegistroPage() {
             : commentTooLong
               ? t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })
               : null;
-  const canSubmit = missing === null && !submitting && !draft.checking && !draft.corrupt;
+  const canSubmit = missing === null && !submitting;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (inFlight.current) return;
     // userId is the account that opened this page: the draft is that
     // person's. The service refuses to send it if the session is now another
     // account or none.
-    if (!draftOwner || !canSubmit) return;
+    if (!userId || !canSubmit) return;
     setError(null);
     setSubmitting(true);
-    const send = (async () => {
-      try {
-        const outcome = await draft.submit({
-          name: name.trim(),
-          contact_phone: normalizeCubanPhone(contactPhone.trim()),
-          contact_email: contactEmail.trim() || undefined,
-          tax_id: taxId.trim() || undefined,
-          sector,
-          employees_count_range: size,
-          estimated_rides_per_month: estimatedRides
-            ? parseInt(estimatedRides, 10)
-            : undefined,
-          operating_hours_start: hoursStart.trim() || undefined,
-          operating_hours_end: hoursEnd.trim() || undefined,
-          preferred_payment: payment || undefined,
-          requires_invoice: requiresInvoice,
-          comments: comments.trim() || undefined,
-        });
-        // null: the page was left or the account changed while it was in flight.
-        if (outcome) setResult(outcome);
-      } catch (err) {
-        setError(requestErrorText(err, t));
-      } finally {
-        inFlight.current = null;
-        setSubmitting(false);
-      }
-    })();
-    inFlight.current = send;
+    try {
+      await corporateService.submitClientRequest({
+        name: name.trim(),
+        contact_phone: normalizeCubanPhone(contactPhone.trim()),
+        contact_email: contactEmail.trim() || undefined,
+        tax_id: taxId.trim() || undefined,
+        created_by: userId,
+        sector,
+        employees_count_range: size,
+        estimated_rides_per_month: estimatedRides
+          ? parseInt(estimatedRides, 10)
+          : undefined,
+        operating_hours_start: hoursStart.trim() || undefined,
+        operating_hours_end: hoursEnd.trim() || undefined,
+        preferred_payment: payment || undefined,
+        requires_invoice: requiresInvoice,
+        comments: comments.trim() || undefined,
+      });
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
+          ? t('corporate_request.session_changed')
+          : getErrorMessage(err),
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  if (authLoading || draft.checking) {
+  if (authLoading) {
     return (
       <main
         style={{
@@ -232,19 +213,12 @@ export default function EmpresasRegistroPage() {
         <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
           {t('company_signup.title', { defaultValue: 'Registra tu empresa' })}
         </h1>
-        <p style={{ color: 'var(--text-secondary)' }}>
-          {authLoading
-            ? t('company_signup.checking_session', { defaultValue: 'Verificando sesión...' })
-            : t('corporate_request.checking')}
-        </p>
+        <p style={{ color: 'var(--text-secondary)' }}>{t('company_signup.checking_session', { defaultValue: 'Verificando sesión...' })}</p>
       </main>
     );
   }
 
-  if (shown) {
-    // What the server has, never the fields on screen (TG-273): its name and
-    // its current status, and whether this send changed nothing.
-    const keys = requestResultKeys(shown);
+  if (submitted) {
     return (
       <main
         style={{
@@ -254,9 +228,7 @@ export default function EmpresasRegistroPage() {
           textAlign: 'center',
         }}
       >
-        <div aria-hidden="true" style={{ fontSize: '3rem', marginBottom: '1rem' }}>
-          {shown.status === 'rejected' ? '⚠️' : '✅'}
-        </div>
+        <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>✅</div>
         <h1
           style={{
             fontSize: '1.75rem',
@@ -265,18 +237,8 @@ export default function EmpresasRegistroPage() {
             color: 'var(--text-primary)',
           }}
         >
-          {t(keys.titleKey)}
+          {t('company_signup.sent_title', { defaultValue: 'Solicitud enviada' })}
         </h1>
-        {shown.name && (
-          <p style={{ color: 'var(--text-primary)', fontSize: '1rem', margin: '0 0 0.5rem' }}>
-            {t('corporate_request.result_name', { name: shown.name })}
-          </p>
-        )}
-        {keys.noteKey && (
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 0.5rem' }}>
-            {t(keys.noteKey)}
-          </p>
-        )}
         <p
           style={{
             color: 'var(--text-secondary)',
@@ -285,7 +247,8 @@ export default function EmpresasRegistroPage() {
             marginBottom: '2rem',
           }}
         >
-          {t(keys.descKey)}
+          {t('company_signup.sent_desc_before', { defaultValue: 'Recibimos tu solicitud para' })} <strong>{name}</strong>
+          {t('company_signup.sent_desc_after', { defaultValue: '. Un administrador la revisará en menos de 24 horas hábiles y recibirás una notificación cuando esté aprobada.' })}
         </p>
         <Link
           href="/profile/corporate"
@@ -551,7 +514,7 @@ export default function EmpresasRegistroPage() {
           )}
         </div>
 
-        {(error || draft.corrupt) && (
+        {error && (
           <div
             style={{
               padding: '0.75rem 1rem',
@@ -562,7 +525,7 @@ export default function EmpresasRegistroPage() {
               fontSize: '0.875rem',
             }}
           >
-            {error ?? t('corporate_request.storage_corrupt')}
+            {error}
           </div>
         )}
 

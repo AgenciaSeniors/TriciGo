@@ -1,6 +1,6 @@
 // ============================================================
 // The app's company request form (TG-234 review).
-// - B1/B2: a server without submit_corporate_client_request_keyed (00793), or any
+// - B1/B2: a server without submit_corporate_client_request (00791), or any
 //   error whatever its text, is one call per press: nothing registers the
 //   company and then writes its details apart, and what was typed stays.
 // - B3: the draft belongs to the account that filled it. After a switch of
@@ -20,7 +20,7 @@ import { useAuthStore } from '@/stores/auth.store';
 
 const USER = '00000000-0000-4000-8000-00000000d001';
 const OTHER = '00000000-0000-4000-8000-00000000d002';
-const RPC_PATH = '/rest/v1/rpc/submit_corporate_client_request_keyed';
+const RPC_PATH = '/rest/v1/rpc/submit_corporate_client_request';
 const SEND = tr('corporate.form_submit', { ns: 'rider' });
 const SESSION_CHANGED = tr('corporate.form_session_changed', { ns: 'rider' });
 const COMMENT_TOO_LONG = tr('corporate.form_comment_too_long', { ns: 'rider', max: 1000 });
@@ -79,9 +79,9 @@ describe('app company request form', { timeout: 30_000 }, () => {
     expect(rpcCalls()[0]!.body).toMatchObject({ p_expected_user_id: USER });
   });
 
-  it('a server without 00793: two presses, two calls, no second write, data kept', async () => {
+  it('a server without 00791: two presses, two calls, no second write, data kept', async () => {
     backend.onPath(RPC_PATH, () =>
-      json({ code: 'PGRST202', message: 'Could not find the function public.submit_corporate_client_request_keyed in the schema cache', details: null, hint: null }, { status: 404 }),
+      json({ code: 'PGRST202', message: 'Could not find the function public.submit_corporate_client_request in the schema cache', details: null, hint: null }, { status: 404 }),
     );
     await openFilledForm();
     await press(getButton(SEND));

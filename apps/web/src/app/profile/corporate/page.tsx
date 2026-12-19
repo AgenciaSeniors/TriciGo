@@ -1,20 +1,18 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
+import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService } from '@tricigo/api';
 import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
-import { corporateRequests, requestResultKeys } from '@/lib/corporateRequests';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
-import { useSessionUserId } from '@/lib/useSessionUserId';
 import { DISABLED_BUTTON_STYLE, TIME_INPUT_STYLE } from '@/components/FormField';
 
 // Keys of the web namespace, translated where the services render (serviceLabel).
@@ -30,8 +28,6 @@ const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }>
 type AccountWithMeta = CorporateAccount & {
   role: CorporateEmployeeRole | null;
 };
-const NO_ACCOUNTS: AccountWithMeta[] = [];
-type RequestBranch = 'loading' | 'list' | 'confirmed' | 'approved' | 'pending' | 'rejected' | 'form' | 'hidden';
 
 export default function CorporatePage() {
   const router = useRouter();
@@ -41,32 +37,9 @@ export default function CorporatePage() {
     return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
   };
   const { confirm, dialog } = useConfirmDialog();
-  // The account signed in now, followed when the session changes (TG-273).
-  // The page itself stays on the first account it loaded (a draft typed for it
-  // is refused after a session change, never sent); a request result is shown
-  // and confirmed only while its owner is the live session.
-  const { userId: sessionUserId, loading: sessionLoading } = useSessionUserId();
   const [userId, setUserId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!userId && sessionUserId) setUserId(sessionUserId);
-  }, [userId, sessionUserId]);
-  const authLoading = sessionLoading || (!userId && !!sessionUserId);
-  // Everything the page read was read for userId. It is shown only while that
-  // account is the live session: after a sign out or another account signs
-  // in, the previous account's companies, request and confirmation are never
-  // shown, and they come back if it signs in again (TG-273 B1).
-  const pageLive = !!userId && userId === sessionUserId;
-  // What the page showed while its account was live. After the session
-  // changes only a request form stays (its draft keeps its owner and the
-  // service refuses to send it); everything read for the account is hidden.
-  const lastLiveBranch = useRef<RequestBranch>('loading');
-  // Each read keeps the account it was read for, so a late answer of a
-  // previous account is never shown as the current one's.
-  const [accountsRead, setAccountsRead] = useState<{ ownerId: string; list: AccountWithMeta[] } | null>(null);
-  const accounts = pageLive && accountsRead?.ownerId === sessionUserId ? accountsRead.list : NO_ACCOUNTS;
-  const setAccounts = useCallback((update: (prev: AccountWithMeta[]) => AccountWithMeta[]) => {
-    setAccountsRead((prev) => (prev ? { ...prev, list: update(prev.list) } : prev));
-  }, []);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -135,20 +108,9 @@ export default function CorporatePage() {
   const [generatingInvoice, setGeneratingInvoice] = useState(false);
 
   // Onboarding (non-members): most recent request (pending/rejected/none).
-  const [requestRead, setRequestRead] = useState<{ ownerId: string; row: CorporateAccount | null; failed: boolean } | null>(null);
-  const requestOwn = pageLive && requestRead?.ownerId === sessionUserId ? requestRead : null;
-  const requestStatus = requestOwn?.row ?? null;
-  const requestReadFailed = requestOwn?.failed ?? false;
+  const [requestStatus, setRequestStatus] = useState<CorporateAccount | null>(null);
   const [requestLoading, setRequestLoading] = useState(true);
   const [requestVersion, setRequestVersion] = useState(0);
-  // A request the form sent or recovered (TG-273). Shown here until the status
-  // read shows that same account, and its stored pointer is dropped only then:
-  // a failed status read never turns it back into an empty form.
-  const [confirmed, setConfirmed] = useState<CorporateRequestOutcome | null>(null);
-  const onRequestSubmitted = useCallback((outcome: CorporateRequestOutcome) => {
-    setConfirmed(outcome);
-    setRequestVersion((v) => v + 1);
-  }, []);
 
   // Employee management state (admin)
   const [employeesAccountId, setEmployeesAccountId] = useState<string | null>(null);
@@ -159,6 +121,12 @@ export default function CorporatePage() {
   const [newEmpRole, setNewEmpRole] = useState<CorporateEmployeeRole>('employee');
   const [addingEmployee, setAddingEmployee] = useState(false);
 
+  useEffect(() => {
+    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
+      setUserId(session?.user?.id ?? null);
+      setAuthLoading(false);
+    });
+  }, []);
 
   const loadAccounts = useCallback(async (uid: string) => {
     try {
@@ -169,7 +137,7 @@ export default function CorporatePage() {
           return { ...acc, role };
         }),
       );
-      setAccountsRead({ ownerId: uid, list: withRoles });
+      setAccounts(withRoles);
       // Load balances for admin accounts
       const balances: Record<string, number> = {};
       await Promise.all(
@@ -197,37 +165,11 @@ export default function CorporatePage() {
     let cancelled = false;
     setRequestLoading(true);
     corporateService.getRequestStatus(userId)
-      .then((data) => { if (!cancelled) setRequestRead({ ownerId: userId, row: data, failed: false }); })
-      .catch(() => { if (!cancelled) setRequestRead({ ownerId: userId, row: null, failed: true }); })
+      .then((data) => { if (!cancelled) setRequestStatus(data); })
+      .catch(() => { if (!cancelled) setRequestStatus(null); })
       .finally(() => { if (!cancelled) setRequestLoading(false); });
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
-
-  // TG-273. The confirmation is the signed-in account's only: a previous
-  // account's confirmation is never shown to, or confirmed by, the next one.
-  const ownConfirmed = pageLive && confirmed && confirmed.ownerId === sessionUserId ? confirmed : null;
-  // The server's current version of that request, when the status read has it.
-  const confirmedStatus = ownConfirmed && requestStatus?.id === ownConfirmed.accountId ? requestStatus : null;
-  // An approved request shows as its account in the list. Until the list has
-  // it, the confirmation stays (with the approved status) and the pointer
-  // stays: an approved request is never offered as a new empty form.
-  const confirmedInList = !!ownConfirmed && accounts.some((a) => a.id === ownConfirmed.accountId);
-  const confirmedPresented = !!ownConfirmed
-    && (confirmedInList || (!!confirmedStatus && confirmedStatus.status !== 'approved'));
-  useEffect(() => {
-    if (sessionUserId && ownConfirmed && confirmedPresented) {
-      void corporateRequests.confirm(sessionUserId, ownConfirmed);
-    }
-  }, [sessionUserId, ownConfirmed, confirmedPresented]);
-  // Approved but not in the list yet: read the list again.
-  const approvedNotListed = requestStatus?.status === 'approved' && !accounts.some((a) => a.id === requestStatus.id);
-  useEffect(() => {
-    if (userId && approvedNotListed) void loadAccounts(userId);
-  }, [userId, approvedNotListed, requestStatus, loadAccounts]);
-  const refreshRequest = () => {
-    setRequestVersion((v) => v + 1);
-    if (userId) void loadAccounts(userId);
-  };
 
   // ─── Employee management (admin) ───
   const loadEmployees = useCallback(async (accountId: string) => {
@@ -531,25 +473,6 @@ export default function CorporatePage() {
     return null;
   }
 
-  const liveBranch: RequestBranch = loading
-    ? 'loading'
-    : accounts.length > 0
-      ? 'list'
-      : requestLoading
-        ? 'loading'
-        : ownConfirmed && !confirmedPresented
-          ? 'confirmed'
-          : requestStatus?.status === 'approved'
-            ? 'approved'
-            : requestStatus?.status === 'pending'
-              ? 'pending'
-              : requestStatus?.status === 'rejected'
-                ? 'rejected'
-                : 'form';
-  if (pageLive) lastLiveBranch.current = liveBranch;
-  const kept = lastLiveBranch.current;
-  const branch: RequestBranch = pageLive ? liveBranch : kept === 'form' || kept === 'rejected' ? kept : 'hidden';
-
   const statusColor = (status: string) => {
     if (status === 'approved') return { bg: '#f0fdf4', color: '#16a34a', border: '#bbf7d0' };
     if (status === 'suspended') return { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' };
@@ -606,31 +529,12 @@ export default function CorporatePage() {
         </div>
       )}
 
-      {!pageLive && (
-        <div role="status" style={{ border: '1px solid var(--border)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1.5rem' }}>
-          <p style={{ margin: 0, fontSize: '0.9rem' }}>{t('corporate_request.page_session_changed')}</p>
-        </div>
-      )}
-
-      {branch === 'hidden' ? null : branch === 'loading' && loading ? (
+      {loading ? (
         <WebSkeletonList count={2} />
-      ) : branch !== 'list' ? (
-        branch === 'loading' ? (
+      ) : accounts.length === 0 ? (
+        requestLoading ? (
           <WebSkeletonList count={1} />
-        ) : branch === 'confirmed' && ownConfirmed ? (
-          <ConfirmedRequest
-            outcome={confirmedStatus ? { ...ownConfirmed, status: confirmedStatus.status, name: confirmedStatus.name ?? ownConfirmed.name } : ownConfirmed}
-            statusUnavailable={requestReadFailed || !confirmedStatus}
-            onRefresh={refreshRequest}
-          />
-        ) : branch === 'approved' && requestOwn && requestStatus ? (
-          /* Approved, the account is not in the list yet: never a new form. */
-          <ConfirmedRequest
-            outcome={{ ownerId: requestOwn!.ownerId, requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
-            statusUnavailable={false}
-            onRefresh={refreshRequest}
-          />
-        ) : branch === 'pending' && requestStatus ? (
+        ) : requestStatus?.status === 'pending' ? (
           /* In review */
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '1rem', padding: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
@@ -651,10 +555,10 @@ export default function CorporatePage() {
               )}
             </div>
           </div>
-        ) : branch === 'rejected' ? (
+        ) : requestStatus?.status === 'rejected' ? (
           /* Rejected — allow resubmit */
           <>
-            {requestStatus && <div style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '1rem', padding: '1.25rem', marginBottom: '0.5rem' }}>
+            <div style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '1rem', padding: '1.25rem', marginBottom: '0.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem' }}>
                 <span aria-hidden="true" style={{ fontSize: '1.2rem' }}>⚠️</span>
                 <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#dc2626' }}>
@@ -674,12 +578,12 @@ export default function CorporatePage() {
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0.5rem 0 0' }}>
                 {t('corporate_request_resubmit', { defaultValue: 'Puedes corregir los datos y volver a enviar la solicitud.' })}
               </p>
-            </div>}
-            <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestRead?.row?.id ?? null} />
+            </div>
+            <CorporateRequestForm userId={userId} onSubmitted={() => setRequestVersion((v) => v + 1)} />
           </>
         ) : (
           /* No request yet — show the form */
-          <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} />
+          <CorporateRequestForm userId={userId} onSubmitted={() => setRequestVersion((v) => v + 1)} />
         )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -1330,39 +1234,5 @@ export default function CorporatePage() {
         </div>
       )}
     </main>
-  );
-}
-
-/** A request the server has, shown until the status read catches up (TG-273). */
-function ConfirmedRequest({ outcome, statusUnavailable, onRefresh }: {
-  outcome: CorporateRequestOutcome;
-  statusUnavailable: boolean;
-  onRefresh: () => void;
-}) {
-  const { t } = useTranslation('web');
-  const keys = requestResultKeys(outcome);
-  return (
-    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '1rem', padding: '1.5rem' }}>
-      <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t(keys.titleKey)}</h2>
-      {outcome.name && (
-        <p style={{ fontSize: '0.9rem', color: 'var(--text-primary)', margin: '0 0 0.5rem' }}>
-          {t('corporate_request.result_name', { name: outcome.name })}
-        </p>
-      )}
-      {keys.noteKey && <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}>{t(keys.noteKey)}</p>}
-      <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>{t(keys.descKey)}</p>
-      {statusUnavailable && (
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
-          {t('corporate_request.result_status_unavailable')}
-        </p>
-      )}
-      <button
-        type="button"
-        onClick={onRefresh}
-        style={{ padding: '0.55rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-light)', background: 'transparent', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}
-      >
-        {t('corporate_request.result_refresh')}
-      </button>
-    </div>
   );
 }

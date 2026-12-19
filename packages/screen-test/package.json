@@ -15,7 +15,6 @@
     "./layout": "./src/layout.ts",
     "./untranslated-text": "./src/untranslatedText.ts",
     "./network": "./src/noNetwork.ts",
-    "./web-locks": "./src/webLocks.ts",
     "./timeZone": {
       "types": "./src/timeZone.d.mts",
       "default": "./src/timeZone.mjs"

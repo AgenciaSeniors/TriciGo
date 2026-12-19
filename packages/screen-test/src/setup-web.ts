@@ -4,7 +4,6 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { i18n, initI18n } from '@tricigo/i18n';
 import { cleanupScreens } from './dom';
 import { clearNetworkAttempts, FAKE_SUPABASE_KEY, FAKE_SUPABASE_URL, installNoNetwork } from './noNetwork';
-import { installWebLocks } from './webLocks';
 
 // The web's demo build is off in production, as in the apps (src/config/demo.ts).
 process.env.NEXT_PUBLIC_DEMO_MODE = 'false';
@@ -23,7 +22,6 @@ installNoNetwork();
 
 beforeEach(async () => {
   clearNetworkAttempts();
-  installWebLocks();
   await i18n.changeLanguage('es');
 });
 

@@ -2,29 +2,17 @@
 // TriciGo — Corporate request form (Phase 3)
 // Used by /profile/corporate when the user has no corporate
 // membership and no in-flight request. Submits via
-// corporateService.submitClientRequest, with one request id per submission
-// kept in AsyncStorage (TG-273): a retry after a lost response, a restart or a
-// remount sends the same id, and a request that already committed is shown as
-// sent instead of offered again.
+// corporateService.submitClientRequest.
 // ============================================================
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Pressable, Alert } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useAuthStore } from '@/stores/auth.store';
-import {
-  CORPORATE_REQUEST_KEY_CONFLICT,
-  CORPORATE_REQUEST_KEY_CORRUPT,
-  CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
-  CORPORATE_REQUEST_KEY_STORAGE_FAILED,
-  CORPORATE_REQUEST_SESSION_CHANGED,
-  type CorporatePreferredPayment,
-  type CorporateRequestOutcome,
-} from '@tricigo/api';
-import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
+import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService, type CorporatePreferredPayment } from '@tricigo/api';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
@@ -61,18 +49,11 @@ const PAYMENT_OPTIONS: Array<{ id: CorporatePreferredPayment; labelKey: string; 
 ];
 
 interface Props {
-  /**
-   * The request the server has, sent now or recovered after a lost response.
-   * The screen shows it and drops the stored pointer once its status card
-   * shows that account (TG-273): a failed status read keeps the confirmation.
-   */
-  onSubmitted: (outcome: CorporateRequestOutcome) => void;
+  onSubmitted: () => void;
   initialError?: string;
-  /** The request the screen already shows (a rejected one): not recovered again. */
-  shownAccountId?: string | null;
 }
 
-export default function CorporateRequestForm({ onSubmitted, initialError, shownAccountId }: Props) {
+export default function CorporateRequestForm({ onSubmitted, initialError }: Props) {
   const { t } = useTranslation('rider');
   const userId = useAuthStore((s) => s.user?.id);
   // The draft belongs to the first account seen filling it. If the session is
@@ -97,25 +78,6 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
   const [requiresInvoice, setRequiresInvoice] = useState(false);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // One send at a time: a second tap before the first render reuses it.
-  const inFlight = useRef<Promise<void> | null>(null);
-  const onSubmittedRef = useRef(onSubmitted);
-  onSubmittedRef.current = onSubmitted;
-  // This form's draft: one request id for every send from it (TG-273).
-  const draft = useCorporateRequestDraft(draftOwner, shownAccountId);
-
-  // A result goes to the screen only while its owner is the signed-in account
-  // (TG-273): a late answer or a recovery of a previous account is dropped and
-  // its pointer stays for that account.
-  const deliver = (outcome: CorporateRequestOutcome) => {
-    if (outcome.ownerId === useAuthStore.getState().user?.id) onSubmittedRef.current(outcome);
-  };
-
-  // A request whose response was lost after the server committed: hand it to
-  // the screen instead of offering the form again.
-  useEffect(() => {
-    if (draft.recovered) deliver(draft.recovered);
-  }, [draft.recovered]);
 
   // The server caps the whole request (00791); this limit always fits in it.
   const commentTooLong = corporateRequestCommentTooLong(comments);
@@ -128,60 +90,43 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
     !commentTooLong &&
     !!sector &&
     !!size &&
-    !submitting &&
-    !draft.checking &&
-    !draft.corrupt;
+    !submitting;
   const sessionChangedText = t('corporate.form_session_changed');
 
-  const handleSubmit = () => {
-    if (inFlight.current) return inFlight.current;
+  const handleSubmit = async () => {
     if (!canSubmit || !draftOwner) return;
     if (userId !== draftOwner) {
       Alert.alert(t('common.error', { defaultValue: 'Error' }), sessionChangedText);
       return;
     }
     setSubmitting(true);
-    const send = (async () => {
-      try {
-        const outcome = await draft.submit({
-          name: name.trim(),
-          contact_phone: normalizeCubanPhone(contactPhone.trim()),
-          contact_email: contactEmail.trim() || undefined,
-          tax_id: taxId.trim() || undefined,
-          sector,
-          employees_count_range: size,
-          estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
-          operating_hours_start: hoursStart.trim() || undefined,
-          operating_hours_end: hoursEnd.trim() || undefined,
-          preferred_payment: payment || undefined,
-          requires_invoice: requiresInvoice,
-          comments: comments.trim() || undefined,
-        });
-        // null: the form was left while it was in flight; the next mount recovers it.
-        if (outcome) deliver(outcome);
-      } catch (err) {
-        const code = (err as { code?: string } | null)?.code;
-        Alert.alert(
-          t('common.error', { defaultValue: 'Error' }),
-          code === CORPORATE_REQUEST_SESSION_CHANGED
-            ? sessionChangedText
-            : code === CORPORATE_REQUEST_KEY_STORAGE_FAILED
-              ? t('corporate.form_storage_failed')
-              : code === CORPORATE_REQUEST_KEY_CORRUPT
-                ? t('corporate.form_storage_corrupt')
-              : code === CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE
-                ? t('corporate.form_lock_unavailable')
-              : code === CORPORATE_REQUEST_KEY_CONFLICT
-                ? t('corporate.form_request_changed')
-                : getErrorMessage(err),
-        );
-      } finally {
-        inFlight.current = null;
-        setSubmitting(false);
-      }
-    })();
-    inFlight.current = send;
-    return send;
+    try {
+      await corporateService.submitClientRequest({
+        name: name.trim(),
+        contact_phone: normalizeCubanPhone(contactPhone.trim()),
+        contact_email: contactEmail.trim() || undefined,
+        tax_id: taxId.trim() || undefined,
+        created_by: draftOwner,
+        sector,
+        employees_count_range: size,
+        estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
+        operating_hours_start: hoursStart.trim() || undefined,
+        operating_hours_end: hoursEnd.trim() || undefined,
+        preferred_payment: payment || undefined,
+        requires_invoice: requiresInvoice,
+        comments: comments.trim() || undefined,
+      });
+      onSubmitted();
+    } catch (err) {
+      Alert.alert(
+        t('common.error', { defaultValue: 'Error' }),
+        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
+          ? sessionChangedText
+          : getErrorMessage(err),
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const Chip = ({ selected, onPress, label }: { selected: boolean; onPress: () => void; label: string }) => (
@@ -201,23 +146,12 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
     </Pressable>
   );
 
-  // Not offered before the stored request was looked up (TG-273).
-  if (draft.checking) {
-    return (
-      <View className="mt-4">
-        <Text variant="bodySmall" color="secondary">{t('corporate.form_checking')}</Text>
-      </View>
-    );
-  }
-
-  const shownError = initialError ?? (draft.corrupt ? t('corporate.form_storage_corrupt') : undefined);
-
   return (
     <View className="mt-4">
       {/* `!` beats the filled variant's bg-neutral-*, which Tailwind emits later. */}
-      {shownError && (
+      {initialError && (
         <Card variant="filled" padding="md" className="mb-4 !bg-error-light dark:!bg-error/20">
-          <Text variant="bodySmall" color="error">{shownError}</Text>
+          <Text variant="bodySmall" color="error">{initialError}</Text>
         </Card>
       )}
 
