@@ -1400,6 +1400,14 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 - **Pruebas:** `setSafeAreaInsets` de `@tricigo/screen-test/safe-area` (el stub rellena los bordes como la vista nativa) y los lectores de `@tricigo/screen-test/layout`.
 - **Pendiente:** la tarjeta «HOY» del inicio del conductor, que tapa la barra de pestañas (es la hoja deslizable, no `Screen`), y Ganancias y Crédito del conductor, que todavía reservan el borde encima de las pestañas.
 
+### En Android el lector de pantalla lee el texto del campo, no `accessibilityLabel` (TG-315, 2026-12-18)
+
+El texto de un campo vacío es su ejemplo (`placeholder`): TalkBack decía «Triciclo Eléctrico. Editar casilla» y nunca «Modelo». Un campo lleno tampoco decía su nombre. `Input` une el campo a su etiqueta con `accessibilityLabelledBy`, y TalkBack la lee al final («… de Modelo»).
+- **Un campo propio** (un `TextInput` suelto, o un `Input` sin `label`) necesita lo mismo: `nativeID` en el texto que lo nombra y `accessibilityLabelledBy` en el campo. iOS lo ignora y sigue leyendo `accessibilityLabel`.
+- **Poner el nombre en `accessibilityHint` no sirve:** TalkBack descarta una ayuda igual al nombre.
+- **No quitar el enlace después de montado:** React Native 0.83 no lo borra.
+- **Las pruebas solo ven las propiedades.** Lo que se oye se comprueba con TalkBack en el emulador, que ya lo trae: se activa con `settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService` y `settings put secure accessibility_enabled 1`.
+
 ### `Alert.prompt` existe en Android y no hace nada (TG-150, 2026-12-10)
 
 «Eliminar cuenta» del conductor preguntaba `if (Alert.prompt)`, que en Android también es verdadero: React Native define la función en las dos plataformas, con el cuerpo solo para iOS. El botón no hizo nada en Android desde abril. Una confirmación escrita va en una hoja nuestra (`DeleteAccountSheet`), igual en las dos. La app del pasajero usa `Alert.alert`, que anda en las dos.

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ScrollView, RefreshControl, Image } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +16,7 @@ import { colors, darkColors } from '@tricigo/theme';
 import { blockService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useThemeStore } from '@/stores/theme.store';
 import type { BlockedUser } from '@tricigo/types';
 
@@ -29,23 +30,37 @@ export default function BlockedUsersScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // True once the server answered a read: from then on a failed read keeps the
+  // list (or the empty state) on screen and only adds the error with Retry.
+  const [confirmed, setConfirmed] = useState(false);
+  // Reads can overlap (opening, focus, return to the app, pull, Retry). Only the
+  // newest one may change the screen; an older answer is dropped (TG-244).
+  const readSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++readSeq.current;
     if (!user) { setLoading(false); return; }
     try {
-      setBlocked(await blockService.getBlockedUsers());
+      const list = await blockService.getBlockedUsers();
+      if (seq !== readSeq.current) return;
+      setBlocked(list);
+      setConfirmed(true);
+      setError(null);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       // The service throws the server's error as it came (TG-18): its text is
       // English or technical ("canceling statement due to statement timeout"),
       // so the screen says it in the person's language and logs the cause.
       logger.warn('[BlockedUsers] load failed', { error: String((err as { message?: unknown })?.message ?? err) });
       setError(t('errors.generic'));
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [user, t]);
 
-  useEffect(() => { load(); }, [load]);
+  // Reads on opening, on coming back to the screen and on returning to the app
+  // (TG-243): someone may have been blocked or unblocked elsewhere meanwhile.
+  useRefreshOnFocus(load);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -67,6 +82,8 @@ export default function BlockedUsersScreen() {
           onPress: async () => {
             try {
               await blockService.unblockUser(item.blocked_id);
+              // A read that started before this unblock could bring the row back.
+              readSeq.current++;
               setBlocked((prev) => prev.filter((u) => u.blocked_id !== item.blocked_id));
               Toast.show({ type: 'success', text1: t('block.unblocked_ok', { defaultValue: 'Usuario desbloqueado' }) });
             } catch {
@@ -78,8 +95,10 @@ export default function BlockedUsersScreen() {
     );
   };
 
-  if (error) {
-    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
+  const retry = () => { setError(null); setLoading(true); load(); };
+
+  if (error && !confirmed) {
+    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={retry} />;
   }
 
   return (
@@ -96,7 +115,20 @@ export default function BlockedUsersScreen() {
             {t('block.blocked_users_desc', { defaultValue: 'No volverás a emparejarte con las personas que bloquees.' })}
           </Text>
 
-          {loading && blocked.length === 0 && (
+          {error && (
+            <Card variant="outlined" padding="md" className="mb-4">
+              <View className="flex-row items-center">
+                <Text variant="bodySmall" color="secondary" className="flex-1">{error}</Text>
+                <Pressable className="ml-2" onPress={retry} hitSlop={8} accessibilityRole="button">
+                  <Text variant="bodySmall" className="font-semibold" style={{ color: colors.primary[500] }}>
+                    {t('retry', { defaultValue: 'Reintentar' })}
+                  </Text>
+                </Pressable>
+              </View>
+            </Card>
+          )}
+
+          {loading && !confirmed && blocked.length === 0 && (
             <View className="gap-3 mb-4">
               <SkeletonListItem />
               <SkeletonListItem />
@@ -139,7 +171,7 @@ export default function BlockedUsersScreen() {
             </Card>
           ))}
 
-          {!loading && blocked.length === 0 && (
+          {confirmed && blocked.length === 0 && (
             <EmptyState
               icon="ban-outline"
               title={t('block.no_blocked', { defaultValue: 'No bloqueaste a nadie' })}

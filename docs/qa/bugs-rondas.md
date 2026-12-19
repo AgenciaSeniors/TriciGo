@@ -1117,6 +1117,24 @@ The harness checked component props and button activation. Verify actual speech 
 - **Expected:** show the action at five minutes of waiting by the server clock. The server still decides whether the no-show is verified.
 - **Retest:** [two synthetic clock probes](../superpowers/plans/2026-12-18-tg12-driver-cancellation.md#tg-180-reproduction). Record a stationary pickup on Android and iOS. GPS and parent updates can change the delay. Device checks are pending.
 
+## Before round A · Shared input · TG-11 (2026-12-18)
+
+[**TG-272**](https://edua56621636.atlassian.net/browse/TG-272) · Medium.
+An invalid entry replaces the visible example but TextInput still receives
+the old accessibility hint. Reproduced with synthetic plate values in the
+driver screen harness. The default now follows the visible message until
+recovery. Explicit caller hints still win. See the [test plan](../superpowers/plans/2026-12-18-tg11-shared-input.md).
+Check VoiceOver and TalkBack with spoken hints enabled on a device.
+
+[**TG-315**](https://edua56621636.atlassian.net/browse/TG-315) · Medium. On
+Android a field with an example never said its name: TalkBack read
+"Triciclo Eléctrico. Editar casilla" for Modelo, and "Suzuki. Editar casilla"
+once filled. Each field is now linked to its visible label, which TalkBack reads
+last: ["… El modelo es obligatorio de Modelo"](../superpowers/plans/2026-12-18-tg315-talkback.png).
+Heard on an Android 14 emulator with TalkBack 14.2, empty, filled and with an
+error. A field with no visible label (the login phone) still says only its
+example. VoiceOver is pending; iOS ignores the link.
+
 ## Before round A · Guest pickup labels · TG-12 and TG-15 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1666,6 +1684,13 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** After the RPC returns an ID, a failed status lookup restores the Apply button despite a success notice. If the initial row lookup fails instead, the screen shows an error and allows another attempt. The simulated retry reports that a code was already used. Focus then restores the accepted state.
 - **Expected** Preserve the confirmed result or reconcile it through a read without another submission.
 - **Retest** Run both [follow-up read probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-193--failed-reads-after-a-successful-application) separately. No duplicate award was tested or observed.
+
+### TG-243 and TG-244 · Rider blocked list after returning or refreshing
+
+- **Status** Open. TG-13 item 12, rider 1.8.1 on `373eda8d`, 2026-12-18 at 16:31 UTC. Medium severity for each. Synthetic HTTP, pending Android and iOS.
+- [TG-243](https://edua56621636.atlassian.net/browse/TG-243). Return to the mounted screen or foreground the app after a list change. Only one read runs in total. Both events should request the current list.
+- [TG-244](https://edua56621636.atlassian.net/browse/TG-244). Refresh before the initial load finishes. After an empty refresh, an older row or error replaces the empty state. The latest refresh should win. Check whether a phone allows this gesture during loading.
+- [Four reproducible probes](../superpowers/plans/2026-12-18-tg13-blocked-reads.md) · [Vitest output](../superpowers/plans/2026-12-18-tg13-blocked-reads.png). No block or unblock action.
 
 ### TG-198 · An older device list response can hide a newer refresh
 
