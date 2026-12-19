@@ -17,7 +17,11 @@
 -- C. Service-only functions, all SECURITY INVOKER with a fixed search_path, EXECUTE for
 --    service_role only:
 --    sms_otp_issue           a new code under the per-phone transaction lock (optionally
---                            expiring the previous active one, atomically).
+--                            expiring the previous active one, atomically), with the row id the
+--                            caller chose: the EF's degraded insert reuses that id, so the
+--                            primary key keeps one row whichever commits first (round 2, R2).
+--                            A call whose id is already taken fails with 23505 and rolls back
+--                            whole, its expire of the previous codes included.
 --    sms_otp_claim_repeat    the extra submission of an existing code (manual or automatic):
 --                            per-phone lock, row lock, every eligibility rule, consumed
 --                            atomically; returns the code only to the winner.
@@ -97,7 +101,7 @@ BEGIN
          ('_sms_otp_phone_lock',           'a3c3e9f2be8ea2f161b66fa743cff118'),
          ('_sms_receipt_rank',             'f2c38ed1510cf0f4ab43e2ceae9c9807'),
          ('_sms_otp_paused',               '17a9ddef2e55a501adfd7e55acf5fd5d'),
-         ('sms_otp_issue',                 '5fb091d1edfc65a0a0091fa9ea4f7ac0'),
+         ('sms_otp_issue',                 '1527a38d1dc2466ddcb5ee9442ee8218'),
          ('sms_otp_claim_repeat',          '746864b217dcfbe97ec85eca197c5552'),
          ('sms_otp_claim_fallback',        'fe16d861a8b3b27f32f0cfc7fb2d120b'),
          ('sms_otp_finish_repeat',         'eeed4040fe3cc7b71ec5e2a881803298'),
@@ -153,7 +157,7 @@ AS $f$
 $f$;
 
 CREATE OR REPLACE FUNCTION public.sms_otp_issue(
-  p_phone text, p_code text, p_ttl_seconds integer, p_expire_previous boolean)
+  p_phone text, p_code text, p_ttl_seconds integer, p_expire_previous boolean, p_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -165,7 +169,7 @@ DECLARE
   v_expired integer := 0;
 BEGIN
   IF p_phone IS NULL OR p_phone !~ '^\+[1-9][0-9]{6,14}$' OR p_code IS NULL OR p_code !~ '^[0-9]{6}$'
-     OR p_ttl_seconds IS NULL OR p_ttl_seconds NOT BETWEEN 60 AND 1800 THEN
+     OR p_ttl_seconds IS NULL OR p_ttl_seconds NOT BETWEEN 60 AND 1800 OR p_id IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'sms_otp_issue: invalid arguments';
   END IF;
   PERFORM public._sms_otp_phone_lock(p_phone);
@@ -176,8 +180,10 @@ BEGIN
      WHERE phone = p_phone AND verified_at IS NULL AND expires_at > now();
     GET DIAGNOSTICS v_expired = ROW_COUNT;
   END IF;
-  INSERT INTO public.otp_codes (phone, code, expires_at, dispatch_tracked, last_dispatch_at)
-  VALUES (p_phone, p_code, now() + make_interval(secs => p_ttl_seconds), true, now())
+  -- The id the caller chose. If the EF's degraded insert already took it, this raises 23505 and
+  -- the UPDATE above rolls back with it.
+  INSERT INTO public.otp_codes (id, phone, code, expires_at, dispatch_tracked, last_dispatch_at)
+  VALUES (p_id, p_phone, p_code, now() + make_interval(secs => p_ttl_seconds), true, now())
   RETURNING id, created_at INTO v_id, v_created;
   RETURN jsonb_build_object('id', v_id, 'created_at', v_created, 'expired_previous', v_expired);
 END
@@ -475,7 +481,7 @@ BEGIN
     'public._sms_otp_phone_lock(text)',
     'public._sms_receipt_rank(text)',
     'public._sms_otp_paused()',
-    'public.sms_otp_issue(text, text, integer, boolean)',
+    'public.sms_otp_issue(text, text, integer, boolean, uuid)',
     'public.sms_otp_claim_repeat(uuid, text, text, text, timestamptz, text, text[], integer, boolean)',
     'public.sms_otp_claim_fallback(uuid, text, text)',
     'public.sms_otp_finish_repeat(uuid, timestamptz, text, timestamptz, timestamptz)',

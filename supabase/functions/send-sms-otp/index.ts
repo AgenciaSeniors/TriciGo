@@ -155,12 +155,15 @@ async function latestActiveCode(supabase: ServiceClient, phone: string): Promise
  * the first SMS never depends on the new function, and an untracked row never gives a later claim
  * an allowance its unclaimed fallback may already have used.
  *
- * Duplicate issuance on an uncertain answer: the insert reuses the SAME code. If the function
- * still commits later, its row has the same code and an earlier created_at (its transaction
- * started first), so verify_cuba_otp accepts the code either way and never a second one. Recovery
- * never acts on that row (no D7 attempt is linked to it: not_linked). A replacement
- * (expirePrevious) that degrades leaves the previous code active, but verify_cuba_otp only reads
- * the newest row, the one just sent.
+ * One consumable issuance (cross-review round 2, R2): the row id is chosen here, once, and both
+ * the function and the degraded insert use it, so the primary key keeps one row whichever commits
+ * first. A late function finds the id taken, fails with 23505 and rolls back whole (its expire of
+ * the previous codes included). A degraded insert that finds the id taken (the function committed
+ * but its answer was lost) uses that row: it is the function's, so it is TRACKED, and the first
+ * send's move to its second provider goes through the R5 claim gate, which spends the code's one
+ * extra submission before the fallback; no later claim can count on an allowance already used.
+ * A degraded replacement (expirePrevious) expires every other active unverified code of the
+ * number itself, before the insert, so the old code never verifies once the new one is used.
  */
 async function issueCode(
   supabase: ServiceClient,
@@ -169,6 +172,7 @@ async function issueCode(
   expirePrevious: boolean,
   viaIssue: boolean,
 ): Promise<{ id: string | null; tracked: boolean; dispatchColumn: boolean } | { error: unknown }> {
+  const id = crypto.randomUUID();
   if (viaIssue) {
     try {
       const answer = await withTimeout(supabase.rpc('sms_otp_issue', {
@@ -176,10 +180,11 @@ async function issueCode(
         p_code: code,
         p_ttl_seconds: OTP_TTL_SECONDS,
         p_expire_previous: expirePrevious,
+        p_id: id,
       }) as PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>, CLAIM_TIMEOUT_MS);
       const issuedId = answer === 'late' ? undefined : (answer.data as { id?: unknown } | null)?.id;
-      if (answer !== 'late' && !answer.error && typeof issuedId === 'string') {
-        return { id: issuedId, tracked: true, dispatchColumn: true };
+      if (answer !== 'late' && !answer.error && issuedId === id) {
+        return { id, tracked: true, dispatchColumn: true };
       }
       if (answer === 'late' || !isMissingRpc(answer.error)) countSmsEvent('issue_uncertain');
     } catch {
@@ -187,15 +192,33 @@ async function issueCode(
     }
   }
   const nowIso = new Date().toISOString();
-  const row = { phone, code, expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString() };
+  if (expirePrevious) {
+    // Before the insert: a failure here leaves the previous code as it was and sends nothing.
+    // The function's row, if it already committed, carries `id` and is left alone.
+    const { error } = await supabase.from('otp_codes')
+      .update({ expires_at: nowIso })
+      .eq('phone', phone)
+      .is('verified_at', null)
+      .gt('expires_at', nowIso)
+      .neq('id', id);
+    if (error) return { error };
+  }
+  const row = { id, phone, code, expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString() };
   let ins = await supabase.from('otp_codes').insert({ ...row, last_dispatch_at: nowIso }).select('id').single();
   let dispatchColumn = true;
   if (isMissingColumn(ins.error)) {
     ins = await supabase.from('otp_codes').insert(row).select('id').single();
     dispatchColumn = false;
   }
-  if (ins.error) return { error: ins.error };
-  return { id: (ins.data as { id?: string } | null)?.id ?? null, tracked: false, dispatchColumn };
+  if (ins.error) {
+    // Only sms_otp_issue, called above with this same id, can have taken it.
+    if (viaIssue && (ins.error as { code?: string }).code === '23505') {
+      countSmsEvent('issue_committed_late');
+      return { id, tracked: true, dispatchColumn: true };
+    }
+    return { error: ins.error };
+  }
+  return { id, tracked: false, dispatchColumn };
 }
 
 // ── CORS: restrict to allowed origins ──
@@ -542,8 +565,8 @@ Deno.serve(async (req) => {
         recoverFromEarlyReceipts(code.id, result.attempts);
         return sentResponse();
       }
-      // A new code on the resend route; the previous code stops working now (when sms_otp_issue
-      // answers; an uncertain issuance degrades to the untracked insert, see issueCode).
+      // A new code on the resend route; the previous code stops working now (sms_otp_issue, or
+      // the degraded insert, which expires the previous codes itself, see issueCode).
       const freshCode = generateOtpCode();
       const issued = await issueCode(supabase, normalizedPhone, freshCode, true, true);
       if ('error' in issued) {

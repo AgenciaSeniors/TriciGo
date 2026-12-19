@@ -28,7 +28,7 @@ DECLARE r jsonb; v_old uuid; v_new uuid;
 BEGIN
   SET LOCAL ROLE service_role;
   v_old := rehearsal.seed('+5358880101', '111111', interval '2 minutes', true);
-  r := public.sms_otp_issue('+5358880101', '004219', 600, false);
+  r := public.sms_otp_issue('+5358880101', '004219', 600, false, gen_random_uuid());
   v_new := (r->>'id')::uuid;
   PERFORM rehearsal.t('T1a issue returns the new row', v_new IS NOT NULL AND v_new <> v_old);
   PERFORM rehearsal.t('T1b the new row is tracked, dispatched now and keeps the leading zeros',
@@ -36,7 +36,7 @@ BEGIN
        FROM public.otp_codes WHERE id = v_new));
   PERFORM rehearsal.t('T1c without expire_previous the older code keeps its expiry',
     (SELECT expires_at > now() FROM public.otp_codes WHERE id = v_old));
-  r := public.sms_otp_issue('+5358880101', '815302', 600, true);
+  r := public.sms_otp_issue('+5358880101', '815302', 600, true, gen_random_uuid());
   PERFORM rehearsal.t('T1d with expire_previous every older active code stops now',
     (SELECT count(*) = 0 FROM public.otp_codes WHERE phone = '+5358880101' AND id <> (r->>'id')::uuid AND expires_at > now())
     AND (r->>'expired_previous')::int = 2);
@@ -188,7 +188,7 @@ BEGIN
   -- verification of N. O must not come back: not restored, still expired, and its code rejected.
   v_id := rehearsal.seed('+5358880162', '004219', interval '1 minute', true);
   r := public.sms_otp_claim_repeat(v_id, '+5358880162', 'manual', 'digits', NULL, NULL, NULL, 600, false);
-  PERFORM public.sms_otp_issue('+5358880162', '815302', 600, true);
+  PERFORM public.sms_otp_issue('+5358880162', '815302', 600, true, gen_random_uuid());
   f := public.sms_otp_finish_repeat(v_id, (r->>'claimed_at')::timestamptz, 'rejected',
                                     (r->>'previous_expires_at')::timestamptz, (r->>'previous_dispatch_at')::timestamptz);
   PERFORM rehearsal.t('T6d a late rejected finish after a substitute issuance restores nothing',
@@ -362,7 +362,7 @@ DO $t$
 DECLARE v_sig text; v_oid regprocedure;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY[
-    'public.sms_otp_issue(text, text, integer, boolean)',
+    'public.sms_otp_issue(text, text, integer, boolean, uuid)',
     'public.sms_otp_claim_repeat(uuid, text, text, text, timestamptz, text, text[], integer, boolean)',
     'public.sms_otp_claim_fallback(uuid, text, text)',
     'public.sms_otp_finish_repeat(uuid, timestamptz, text, timestamptz, timestamptz)',

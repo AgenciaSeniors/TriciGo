@@ -63,7 +63,7 @@ if [ "$MIG" != none ]; then
 
   # R3 a replacement (new issuance, previous expired) commits first: the old code is never returned.
   id=$(seed +5358881003 004219 '1 minute')
-  ( sv "BEGIN; SELECT public.sms_otp_issue('+5358881003', '815302', 600, true)->>'id'; SELECT pg_sleep(1); COMMIT;" > "$DIR/.r3a" ) &
+  ( sv "BEGIN; SELECT public.sms_otp_issue('+5358881003', '815302', 600, true, gen_random_uuid())->>'id'; SELECT pg_sleep(1); COMMIT;" > "$DIR/.r3a" ) &
   sleep 0.3
   sv "SELECT public.sms_otp_claim_repeat('$id', '+5358881003', 'manual', 'digits', NULL, NULL, NULL, 600, false)::text" > "$DIR/.r3b"
   wait
@@ -73,7 +73,7 @@ if [ "$MIG" != none ]; then
   id=$(seed +5358881004 004219 '1 minute')
   ( sv "BEGIN; SELECT public.sms_otp_claim_repeat('$id', '+5358881004', 'manual', 'digits', NULL, NULL, NULL, 600, false)->>'status'; SELECT pg_sleep(1); COMMIT;" > "$DIR/.r4a" ) &
   sleep 0.3
-  sv "SELECT public.sms_otp_issue('+5358881004', '815302', 600, true)->>'expired_previous'" > "$DIR/.r4b"
+  sv "SELECT public.sms_otp_issue('+5358881004', '815302', 600, true, gen_random_uuid())->>'expired_previous'" > "$DIR/.r4b"
   wait
   grep -q '^claimed$' "$DIR/.r4a" && grep -q '^1$' "$DIR/.r4b" || fail "R4 claim then replacement in order ($(tr '\n' ' ' < "$DIR/.r4a") / $(cat "$DIR/.r4b"))"
 
