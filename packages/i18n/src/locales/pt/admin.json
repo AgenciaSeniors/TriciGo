@@ -2494,7 +2494,7 @@
     "title": "Automatização",
     "subtitle": "Configure quais tarefas admin são executadas automaticamente",
     "driver_approval": "Aprovação automática de motoristas",
-    "driver_approval_desc": "Aprova motoristas quando uma pessoa verificou os cinco documentos, a selfie incluída. Não compara o rosto da selfie com o documento.",
+    "driver_approval_desc": "Aprova motoristas quando uma pessoa verificou todos os documentos, a selfie incluída: cinco para um veículo a motor e três para uma bicicleta (identidade, foto do veículo e selfie). Não compara o rosto da selfie com o documento.",
     "fraud_resolve": "Resolução automática de fraude",
     "fraud_resolve_desc": "Resolve automaticamente alertas de fraude de baixa severidade após as horas configuradas",
     "incident_close": "Fechamento automático de incidentes",
