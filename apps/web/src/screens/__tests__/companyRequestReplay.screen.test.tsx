@@ -335,7 +335,7 @@ describe.each(routes)('Session change on $route', ({ Page, name, showsResult }) 
     const server = await companyRequestServer('none');
     const held = gate();
     server.holds.submit = held;
-    await renderScreen(Page);
+    const page = await renderScreen(Page);
     await fillAndSend(name);
     await waitFor(() => expect(server.backend.requests.filter(r => r.path.startsWith(companyKeyedRequestPath))).toHaveLength(1));
     const key = window.localStorage.getItem(storageKey);
@@ -348,8 +348,10 @@ describe.each(routes)('Session change on $route', ({ Page, name, showsResult }) 
     expect(screenText()).not.toContain(tr('web:corporate_request.result_title_pending'));
     expect(window.localStorage.getItem(storageKey)).toBe(key);
     server.holds.submit = null;
-    // The first account recovers it when it signs in again.
+    // The first account recovers it when it signs in again and opens the page.
     await switchTo(server, companyApplicant);
+    await page.unmount();
+    await renderScreen(Page);
     await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
     expect(server.committed).toHaveLength(1);
   });

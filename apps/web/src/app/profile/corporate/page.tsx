@@ -40,7 +40,15 @@ export default function CorporatePage() {
   };
   const { confirm, dialog } = useConfirmDialog();
   // The account signed in now, followed when the session changes (TG-273).
-  const { userId, loading: authLoading } = useSessionUserId();
+  // The page itself stays on the first account it loaded (a draft typed for it
+  // is refused after a session change, never sent); a request result is shown
+  // and confirmed only while its owner is the live session.
+  const { userId: sessionUserId, loading: sessionLoading } = useSessionUserId();
+  const [userId, setUserId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!userId && sessionUserId) setUserId(sessionUserId);
+  }, [userId, sessionUserId]);
+  const authLoading = sessionLoading || (!userId && !!sessionUserId);
   const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +186,7 @@ export default function CorporatePage() {
 
   // TG-273. The confirmation is the signed-in account's only: a previous
   // account's confirmation is never shown to, or confirmed by, the next one.
-  const ownConfirmed = confirmed && confirmed.ownerId === userId ? confirmed : null;
+  const ownConfirmed = confirmed && confirmed.ownerId === sessionUserId && sessionUserId === userId ? confirmed : null;
   // The server's current version of that request, when the status read has it.
   const confirmedStatus = ownConfirmed && requestStatus?.id === ownConfirmed.accountId ? requestStatus : null;
   // An approved request shows as its account in the list. Until the list has
@@ -188,10 +196,10 @@ export default function CorporatePage() {
   const confirmedPresented = !!ownConfirmed
     && (confirmedInList || (!!confirmedStatus && confirmedStatus.status !== 'approved'));
   useEffect(() => {
-    if (userId && ownConfirmed && confirmedPresented) {
-      void corporateRequests.confirm(userId, ownConfirmed);
+    if (sessionUserId && ownConfirmed && confirmedPresented) {
+      void corporateRequests.confirm(sessionUserId, ownConfirmed);
     }
-  }, [userId, ownConfirmed, confirmedPresented]);
+  }, [sessionUserId, ownConfirmed, confirmedPresented]);
   // Approved but not in the list yet: read the list again.
   const approvedNotListed = requestStatus?.status === 'approved' && !accounts.some((a) => a.id === requestStatus.id);
   useEffect(() => {
@@ -623,11 +631,11 @@ export default function CorporatePage() {
                 {t('corporate_request_resubmit', { defaultValue: 'Puedes corregir los datos y volver a enviar la solicitud.' })}
               </p>
             </div>
-            <CorporateRequestForm key={userId} userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestStatus.id} />
+            <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestStatus.id} />
           </>
         ) : (
           /* No request yet — show the form */
-          <CorporateRequestForm key={userId} userId={userId} onSubmitted={onRequestSubmitted} />
+          <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} />
         )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>

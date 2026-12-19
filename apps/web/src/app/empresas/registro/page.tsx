@@ -107,23 +107,16 @@ function Chip({
 
 export default function EmpresasRegistroPage() {
   const router = useRouter();
+  const { t } = useTranslation('web');
   // The account signed in now, followed when the session changes (TG-273).
   const { userId, loading: sessionLoading } = useSessionUserId();
-
+  // The draft belongs to the first account seen filling it. If the session is
+  // later another account or none, it is not sent (the service checks).
+  const [draftOwner, setDraftOwner] = useState<string | null>(null);
   useEffect(() => {
-    // Not logged in — send to /login with return URL
-    if (!sessionLoading && !userId) router.replace('/login?return=/empresas/registro');
-  }, [sessionLoading, userId, router]);
-
-  // One form per account: when another account signs in, the previous one's
-  // fields, draft, in-flight answer and confirmation go with its form, and its
-  // stored pointer stays for it to recover (TG-273).
-  return <RegistrationForm key={userId ?? 'none'} userId={userId} />;
-}
-
-function RegistrationForm({ userId }: { userId: string | null }) {
-  const { t } = useTranslation('web');
-  const authLoading = !userId;
+    if (!draftOwner && userId) setDraftOwner(userId);
+  }, [draftOwner, userId]);
+  const authLoading = !draftOwner;
 
   // Form state — same fields as CorporateRequestForm
   const [name, setName] = useState('');
@@ -148,18 +141,23 @@ function RegistrationForm({ userId }: { userId: string | null }) {
   // This page's draft: one request id for every send from it (TG-273). A
   // request whose response was lost after commit, here, on /profile/corporate
   // or in another tab, comes back as `recovered` before the form is offered.
-  const draft = useCorporateRequestDraft(userId);
-  // A result is shown only to the account it belongs to: after another
-  // account signs in, the previous one's confirmation is gone and its pointer
-  // stays for it to recover.
-  const ownResult = result && result.ownerId === userId ? result : null;
-  const shown = ownResult ?? draft.recovered;
+  const draft = useCorporateRequestDraft(draftOwner);
+  // A result is shown only to the account it belongs to, while it is signed
+  // in: after another account signs in (or none), the previous one's
+  // confirmation is gone and its pointer stays for it to recover (TG-273).
+  const own = (o: CorporateRequestOutcome | null) => (o && o.ownerId === userId ? o : null);
+  const shown = own(result) ?? own(draft.recovered);
 
   // The pointer is dropped only once this page shows the matching confirmation
   // (and only while its owner is signed in: corporateRequests.confirm checks).
   useEffect(() => {
     if (userId && shown) void corporateRequests.confirm(userId, shown);
   }, [userId, shown]);
+
+  useEffect(() => {
+    // Not logged in — send to /login with return URL
+    if (!sessionLoading && !userId && !draftOwner) router.replace('/login?return=/empresas/registro');
+  }, [sessionLoading, userId, draftOwner, router]);
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
@@ -188,7 +186,7 @@ function RegistrationForm({ userId }: { userId: string | null }) {
     // userId is the account that opened this page: the draft is that
     // person's. The service refuses to send it if the session is now another
     // account or none.
-    if (!userId || !canSubmit) return;
+    if (!draftOwner || !canSubmit) return;
     setError(null);
     setSubmitting(true);
     const send = (async () => {
@@ -210,7 +208,7 @@ function RegistrationForm({ userId }: { userId: string | null }) {
           comments: comments.trim() || undefined,
         });
         // null: the page was left or the account changed while it was in flight.
-        if (outcome && outcome.ownerId === userId) setResult(outcome);
+        if (outcome) setResult(outcome);
       } catch (err) {
         setError(requestErrorText(err, t));
       } finally {
