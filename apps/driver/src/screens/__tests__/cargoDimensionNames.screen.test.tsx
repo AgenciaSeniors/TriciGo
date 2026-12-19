@@ -39,17 +39,21 @@ function labelOf(field: HTMLElement): string | null {
 }
 
 async function checkDimensions(lang: Lang) {
-  const fields = PLACEHOLDERS[lang].map((p) => getField(p) as HTMLInputElement);
-  const values = ['42', '41', '40'];
-  for (let i = 0; i < 3; i++) {
-    expect(labelOf(fields[i])).toBe(NAMES[lang][i]);
-    expect(fields[i].getAttribute('aria-label')).toBe(NAMES[lang][i]);
-    expect(fields[i].getAttribute('placeholder')).toBe(PLACEHOLDERS[lang][i]);
+  const cases = PLACEHOLDERS[lang].map((placeholder, i) => ({
+    field: getField(placeholder) as HTMLInputElement,
+    placeholder,
+    name: NAMES[lang][i] as string,
+    value: String(42 - i),
+  }));
+  for (const c of cases) {
+    expect(labelOf(c.field)).toBe(c.name);
+    expect(c.field.getAttribute('aria-label')).toBe(c.name);
+    expect(c.field.getAttribute('placeholder')).toBe(c.placeholder);
   }
-  for (let i = 0; i < 3; i++) await typeInto(fields[i], values[i]);
-  for (let i = 0; i < 3; i++) {
-    expect(fields[i].value).toBe(values[i]);
-    expect(labelOf(fields[i])).toBe(NAMES[lang][i]);
+  for (const c of cases) await typeInto(c.field, c.value);
+  for (const c of cases) {
+    expect(c.field.value).toBe(c.value);
+    expect(labelOf(c.field)).toBe(c.name);
   }
 }
 
