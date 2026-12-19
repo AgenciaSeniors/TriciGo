@@ -76,6 +76,8 @@ export function StatusStepper({
             {/* Label */}
             <Text
               variant="caption"
+              accessibilityState={{ selected: isCurrent }}
+              aria-current={isCurrent ? 'step' : undefined}
               color={isCurrent ? activeTextColor : textColor}
               className="mt-1 text-center"
               numberOfLines={1}
