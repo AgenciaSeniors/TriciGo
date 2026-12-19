@@ -113,43 +113,7 @@ Rehearsal, `supabase/tests/00793/run.sh none`:
 FAIL A1 a failing details step fails the whole keyed call: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
 FAIL A3 Carol retries the same request id and gets one account: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist
 FAIL A4 Carol has one account: got false
-FAIL C1 the first racing session registered an account: got ERR
-FAIL C3 the race left exactly one account: got 0
-FAIL C4 after the first session rolled back, the second registered: got ERR
-FAIL C5 the rolled-back race left exactly one account: got 0
-FAIL C6 the surviving receipt points at that account: got 0
-FAIL D1 Alice reuses k1 with another name: refused with the stable code: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
-FAIL D2 Alice reuses k1 with other request details: refused: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
-FAIL D3 the conflicts created nothing: got false
-FAIL D4 a new request id with the same company name is a new request: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist
-FAIL D5 ...with its own account: got false
-FAIL L1 Alice looks up k1 and gets her account and status: function public.get_corporate_client_request_receipt(unknown) does not exist
-FAIL L2 ...exactly {account_id, status}: got NULL
-FAIL L3 Dave looks up Alice's k3: nothing: function public.get_corporate_client_request_receipt(unknown) does not exist
-FAIL L4 ...the lookup never answers another user's receipt: got NULL
-FAIL L5 without a JWT the lookup answers nothing: function public.get_corporate_client_request_receipt(unknown) does not exist
-FAIL L6 ...null: got NULL
-FAIL M1 a replay whose original account was deleted is refused, not re-registered: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
-FAIL P1 the keyed function exists, SECURITY DEFINER, empty search_path: got false
-FAIL P2 only authenticated can execute the keyed function and the lookup: got false
-FAIL P3 the receipts table has RLS, no policies, and no grants to anon or authenticated: got false
-FAIL P4 anon calling the keyed function is denied: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
-FAIL P5 anon calling the lookup is denied: wrong error: function public.get_corporate_client_request_receipt(unknown) does not exist / 
-FAIL P6 an authenticated client cannot read receipts directly: wrong error: relation "public.corporate_request_receipts" does not exist / 
-FAIL P7 no JWT is refused before anything is written: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
-FAIL P8 a draft of another user is refused: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
-FAIL P9 a missing request id is refused: wrong error: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist / 
-FAIL R1 Alice submits with k1: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist
-FAIL R2 Alice replays k1 with the same fields (lost response): function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist
-FAIL R3 the replay returned the original account: got false
-FAIL R4 Alice has exactly one account, one admin membership and one corporate wallet: got false
-FAIL R5 the account keeps its hours and pending status, and the wallet balance is 0: got NULL
-FAIL R6 one receipt points at the account: got NULL
-FAIL R7 blank optional fields and an explicit empty request are the same request: function public.submit_corporate_client_request_keyed(unknown, unknown, unknown, unknown, unknown, unknown, unknown, unknown, unknown) does not exist
-FAIL R8 ...and returned the same account: got false
-FAIL X1 Bob sends Alice's k1: his own new request, never her account: function public.submit_corporate_client_request_keyed(uuid, uuid, text, unknown, unknown, unknown, unknown, unknown, jsonb) does not exist
-FAIL X2 Bob got an account of his own, not Alice's: got false
-FAIL X3 Alice's account is untouched: got false
+... 37 more FAIL lines (C1, C3, C4, C5, C6, D1, D2, D3, D4, D5, L1, L2, L3, L4, L5, L6, M1, P1, P2, P3, P4, P5, P6, P7, P8, P9, R1, R2, R3, R4, R5, R6, R7, R8, X1, X2, X3): the keyed function, the lookup or the receipts table does not exist, or a check that follows one of them
 exit 1
 ```
 

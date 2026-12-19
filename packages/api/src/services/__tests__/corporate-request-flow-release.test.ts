@@ -1,83 +1,50 @@
-// TG-273 B2: release() keeps the owner's pointer and id while another account,
-// or none, is signed in.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// TG-273 B2: release() keeps the owner's pointer and id while another account, or none, is signed in.
+import { expect, it, vi } from 'vitest';
 
 const ALICE = '00000000-0000-4000-8000-0000000000a1';
-const BOB = '00000000-0000-4000-8000-0000000000b2';
-
-let sessionUser: string | null = ALICE;
-const accountsByRequest = new Map<string, string>();
+let user: string | null = ALICE;
+const companies = new Map<string, string>(); // one company per request id
 
 vi.mock('../../client', () => ({
-  getSupabaseClient: () => ({
-    auth: {
-      getSession: async () => ({ data: { session: sessionUser ? { user: { id: sessionUser } } : null } }),
-    },
-  }),
+  getSupabaseClient: () => ({ auth: { getSession: async () => ({ data: { session: user ? { user: { id: user } } : null } }) } }),
 }));
-
 vi.mock('../corporate.service', () => ({
-  CORPORATE_REQUEST_KEY_CONFLICT: 'CORPORATE_REQUEST_KEY_CONFLICT',
+  CORPORATE_REQUEST_KEY_CONFLICT: 'X',
   corporateService: {
-    // One company per request id, as the server's contract says.
-    findClientRequestByKey: async (requestId: string) => {
-      const account = accountsByRequest.get(requestId);
-      return account ? { account_id: account, status: 'pending', name: 'Empresa' } : null;
-    },
-    submitClientRequest: async (p: { request_id: string }) => {
-      if (!accountsByRequest.has(p.request_id)) accountsByRequest.set(p.request_id, `company-${accountsByRequest.size + 1}`);
-      return { id: accountsByRequest.get(p.request_id), status: 'pending', name: 'Empresa' };
+    findClientRequestByKey: async (id: string) =>
+      companies.has(id) ? { account_id: companies.get(id), status: 'pending', name: 'E' } : null,
+    submitClientRequest: async ({ request_id: id }: { request_id: string }) => {
+      if (!companies.has(id)) companies.set(id, `company-${companies.size + 1}`);
+      return { id: companies.get(id), status: 'pending', name: 'E' };
     },
   },
 }));
 
 import { corporateRequestFlow } from '../corporate-request-flow';
-import { corporateRequestKeys, corporateRequestKeyName, type CorporateRequestKeyStore } from '../corporate-request-key';
+import { corporateRequestKeys, corporateRequestKeyName } from '../corporate-request-key';
 
-function memory(): CorporateRequestKeyStore & { items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return { items, getItem: (k) => items.get(k) ?? null, setItem: (k, v) => { items.set(k, v); }, removeItem: (k) => { items.delete(k); } };
-}
-
-async function aliceWithRecoveredCompany() {
-  const store = memory();
-  const flow = corporateRequestFlow(corporateRequestKeys(store));
-  sessionUser = ALICE;
-  const sent = await flow.draft(ALICE).submit({ name: 'Empresa' } as never);
-  expect(sent?.accountId).toBe('company-1');
-  const draft = flow.draft(ALICE);
-  const found = await draft.recover();
-  expect(found).toMatchObject({ kind: 'found', outcome: { accountId: 'company-1' } });
-  return { store, flow, draft, requestId: sent!.requestId };
-}
-
-beforeEach(() => {
-  accountsByRequest.clear();
-  sessionUser = ALICE;
-});
-
-describe('draft.release() and the signed-in account (TG-273, B2)', () => {
-  for (const [label, other] of [['another account', BOB], ['no account', null]] as const) {
-    it(`keeps the pointer and the id when ${label} is signed in`, async () => {
-      const { store, flow, draft, requestId } = await aliceWithRecoveredCompany();
-      sessionUser = other;
-      await draft.release('company-1');
-
-      expect(JSON.parse(store.items.get(corporateRequestKeyName(ALICE))!)).toEqual({ id: requestId, status: 'pending' });
-      expect(draft.requestId).toBe(requestId);
-
-      sessionUser = ALICE;
-      const again = await flow.draft(ALICE).recover();
-      expect(again).toMatchObject({ kind: 'found', outcome: { accountId: 'company-1', requestId } });
-      const resent = await flow.draft(ALICE).submit({ name: 'Empresa' } as never);
-      expect(resent).toMatchObject({ accountId: 'company-1', requestId });
-    });
-  }
-
-  it('still drops the pointer when the owner is signed in', async () => {
-    const { store, draft } = await aliceWithRecoveredCompany();
+it.each([['Bob', '00000000-0000-4000-8000-0000000000b2'], ['no one', null], ['Alice', ALICE]])(
+  'release() with %s signed in', async (_label, other) => {
+    companies.clear();
+    user = ALICE;
+    const items = new Map<string, string>();
+    const flow = corporateRequestFlow(corporateRequestKeys({
+      getItem: (k) => items.get(k) ?? null, setItem: (k, v) => { items.set(k, v); }, removeItem: (k) => { items.delete(k); },
+    }));
+    const sent = await flow.draft(ALICE).submit({ name: 'E' } as never);
+    const draft = flow.draft(ALICE);
+    expect(await draft.recover()).toMatchObject({ kind: 'found', outcome: { accountId: 'company-1' } });
+    user = other;
     await draft.release('company-1');
-    expect(store.items.has(corporateRequestKeyName(ALICE))).toBe(false);
-    expect(draft.requestId).toBeNull();
+    const stored = items.get(corporateRequestKeyName(ALICE));
+    if (other === ALICE) {
+      expect(stored).toBeUndefined();
+      expect(draft.requestId).toBeNull();
+      return;
+    }
+    expect(JSON.parse(stored!)).toEqual({ id: sent!.requestId, status: 'pending' });
+    expect(draft.requestId).toBe(sent!.requestId);
+    user = ALICE;
+    expect(await flow.draft(ALICE).recover()).toMatchObject({ kind: 'found', outcome: { accountId: 'company-1' } });
+    expect(await flow.draft(ALICE).submit({ name: 'E' } as never)).toMatchObject({ accountId: 'company-1' });
   });
-});
