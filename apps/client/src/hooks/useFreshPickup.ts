@@ -64,17 +64,32 @@ export function useFreshPickup(onPosition?: (pos: RecentPosition) => void): void
 
 let checkingPickup = false;
 
+/** The pickup or price changed after the tap: nothing is sent, the rider looks again. */
+function showPickupChanged(): void {
+  Alert.alert(
+    i18next.t('rider:home.pickup_changed_title', { defaultValue: 'La recogida cambió' }),
+    i18next.t('rider:home.pickup_changed_body', {
+      defaultValue: 'Actualizamos el punto de recogida mientras decidías. Revísalo y vuelve a pedir el viaje.',
+    }),
+  );
+}
+
 /**
  * TG-355: before requesting, read where the rider is now (a fix no older than
  * REQUEST_POSITION_MAX_AGE_MS, else a new one within the GPS timeout) and ask
  * if the automatic pickup is far from it. Without a position (GPS slow or
- * denied) it just requests. "Pedir igual" requests only the pickup and price
- * that were shown: if either changed while the question was open, nothing is
- * sent and the rider sees the new pickup.
+ * denied) it just requests. It requests only the pickup and price shown at
+ * the tap: if either changed while the GPS was read or while the question was
+ * open, nothing is sent and the rider sees the new pickup.
  */
 export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
   if (checkingPickup) return;
   checkingPickup = true;
+  const identity = (s: ReturnType<typeof useRideStore.getState>) =>
+    pickupIdentity(s.draft.pickup, fareRouteOf(s.draft), s.fareEstimate?.estimated_fare_cup);
+  // What the rider saw when they tapped, taken before any wait: the request
+  // goes on only for this pickup and price, with or without the question.
+  const tappedIdentity = identity(useRideStore.getState());
   let rider = null as RecentPosition['location'] | null;
   try {
     const readId = beginPositionRead();
@@ -90,6 +105,10 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
     checkingPickup = false;
   }
 
+  if (identity(useRideStore.getState()) !== tappedIdentity) {
+    showPickupChanged();
+    return;
+  }
   const shown = useRideStore.getState();
   const detectingText = i18next.t('rider:home.detecting_address', { defaultValue: 'Detectando dirección...' });
   const meters = farAutomaticPickupMeters(shown.draft.pickup, detectingText, rider);
@@ -97,9 +116,7 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
     proceed();
     return;
   }
-  const identity = (s: typeof shown) =>
-    pickupIdentity(s.draft.pickup, fareRouteOf(s.draft), s.fareEstimate?.estimated_fare_cup);
-  const shownIdentity = identity(shown);
+  const shownIdentity = tappedIdentity;
   const shownAddress = shown.draft.pickup?.address ?? '';
   Alert.alert(
     i18next.t('rider:home.pickup_far_title', { defaultValue: 'Tu recogida está lejos de ti' }),
@@ -114,12 +131,7 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
         text: i18next.t('rider:home.pickup_far_confirm', { defaultValue: 'Pedir igual' }),
         onPress: () => {
           if (identity(useRideStore.getState()) !== shownIdentity) {
-            Alert.alert(
-              i18next.t('rider:home.pickup_changed_title', { defaultValue: 'La recogida cambió' }),
-              i18next.t('rider:home.pickup_changed_body', {
-                defaultValue: 'Actualizamos el punto de recogida mientras decidías. Revísalo y vuelve a pedir el viaje.',
-              }),
-            );
+            showPickupChanged();
             return;
           }
           // The rider accepted this pickup: nothing automatic moves it now.

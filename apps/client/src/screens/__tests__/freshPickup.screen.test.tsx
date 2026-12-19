@@ -244,6 +244,43 @@ describe('TG-355: the automatic pickup is where the rider is now', { timeout: 30
     expect(vi.mocked(Alert.alert).mock.calls[1]?.[0]).toBe(tr('home.pickup_changed_title', { ns: 'rider' }));
   });
 
+  // B3 (round 2): the search changes while the request's own GPS read runs.
+  it('a pickup that changes while the request reads the GPS needs a new confirmation', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Prado'), 15_000);
+    await openBookingToHotelNacional();
+    await waitFor(() => getButton(REQUEST), 15_000);
+
+    // The request's read hangs; the next read (return to the app) is Miramar.
+    const requestRead = deferred<ReturnType<typeof fix>>();
+    let calls = 0;
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (o?: { maxAge?: number }) =>
+      (o?.maxAge ? null : fix(HAVANA))) as never);
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation((() => {
+      calls += 1;
+      return calls === 1 ? requestRead.promise : Promise.resolve(fix(MIRAMAR));
+    }) as never);
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(REQUEST));
+    await waitFor(() => expect(calls).toBe(1));
+
+    await backToTheApp();
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Quinta Avenida'), 15_000);
+    await waitFor(() => getButton(REQUEST), 15_000);
+
+    await act(async () => { requestRead.resolve(fix(MIRAMAR)); });
+    await new Promise((r) => setTimeout(r, 800));
+    expect(inserts()).toHaveLength(0);
+    expect(vi.mocked(Alert.alert).mock.calls[0]?.[0]).toBe(tr('home.pickup_changed_title', { ns: 'rider' }));
+
+    // A new explicit tap sends the pickup the rider now sees.
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation((async () => fix(MIRAMAR)) as never);
+    await new Promise((r) => setTimeout(r, 1100)); // the button's 1 s double-tap guard
+    await press(getButton(REQUEST));
+    await waitFor(() => expect(inserts()).toHaveLength(1), 15_000);
+    expect((inserts()[0]!.body as { pickup_address: string }).pickup_address).toContain('Quinta Avenida');
+  });
+
   // B5 (round 2): an older geocode released after a newer same-spot read.
   it('an older address lookup released after a newer read on the current spot writes nothing', async () => {
     await renderScreen(HomeScreen);
