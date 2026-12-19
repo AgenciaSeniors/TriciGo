@@ -20,7 +20,7 @@ There are no changes to production code, credentials, ride state or money.
 
 Running the unmodified driver guard in the passenger app reported four
 instances of bg-primary-50 losing in dark mode to dark:bg-cuban-dark-elev1.
-They are the corporate balance, the referral card and two gift cards. The
+They are the corporate billing summary, the referral card and two gift cards. The
 light rule wins in light mode. The design owner still needs to decide if
 these cards should have a separate dark accent. No visual change is implied.
 The passenger suite compares the exact multiset of findings, ignoring line
@@ -51,5 +51,5 @@ the current config. This establishes neither mergeability nor runtime behavior.
 
 The scanner sees literal classes on Card and TintedCard elements. It cannot
 evaluate arbitrary variables, resolve which branch of a dynamic expression
-runs, or judge contrast on a phone. Check the four screens in both themes on
+runs, or judge contrast on a phone. Check the four cards in both themes on
 a small Android phone and iPhone before accepting the redesign.
