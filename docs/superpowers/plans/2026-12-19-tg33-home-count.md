@@ -73,3 +73,100 @@ with synthetic HTTP, without executing PostGIS or using a device.
 Independent plan review precedes implementation. Check access, schema,
 dispatch and the money-sensitive home route again on the real diff.
 Coordinate with pending home changes before modifying IdleView.
+
+## Verification commands for the reviewer
+
+Use an isolated checkout of this branch with dependencies installed.
+Run the control from the repository root first. Keep the existing test
+files unchanged. The temporary sibling below reuses only the imports,
+fixtures and signed-in fake HTTP setup before the first search helper.
+
+```sh
+cd apps/client
+dir=src/screens/__tests__
+vitest=../../node_modules/.bin/vitest
+"$vitest" run --maxWorkers=1 bookRide.screen qaRound2Copy
+```
+
+In the same shell, create a diagnostic file only in the disposable copy.
+The first run should fail four cases, the second only the two late
+responses. The distance filter runs on the synthetic rows in the fake
+handler. It does not patch the screen or call the database.
+
+```sh
+probe="$dir/tg33CountProbe.screen.test.tsx"
+test ! -e "$probe" || exit 1
+sed '/^async function openDestinationSearch(/,$d' "$dir/bookRide.screen.test.tsx" > "$probe"
+cat >> "$probe" <<'PROBE'
+const countPath = '/rest/v1/rpc/count_online_drivers';
+const badge = () => screenText().match(/\d+ conductor(?:es)? activo(?:s)?/)?.[0] ?? '';
+async function mountCount() {
+  const every = vi.spyOn(globalThis, 'setInterval');
+  try {
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await flush();
+    const ticks = every.mock.calls.filter(([, ms]) => ms === 30_000);
+    return async () => {
+      await act(async () => {
+        for (const [tick] of ticks) if (typeof tick === 'function') tick();
+      });
+      await flush();
+    };
+  } finally { every.mockRestore(); }
+}
+
+describe('TG-33 driver count', { timeout: 30_000 }, () => {
+  const near = { km: 1, fresh: true, online: true };
+  const far = { ...near, km: 640 };
+  it.each([
+    ['local', [near], '1 conductor activo'],
+    ['remote', [far], ''],
+    ['both', [near, far], '1 conductor activo'],
+    ['offline or at cutoff', [{ ...near, online: false }, { ...near, fresh: false }], ''],
+    ['empty', [], ''],
+  ] as const)('%s', async (_, rows, expected) => {
+    const available = rows.filter(r => r.fresh && r.online);
+    const scoped = process.env.COUNT_MODE === 'local';
+    backend.onPath(countPath, () => json(available.filter(r => !scoped || r.km <= 5).length));
+    await mountCount();
+    expect(backend.requests.filter(r => r.path.startsWith(countPath)).map(r => r.body))
+      .toEqual([{ p_within_minutes: 5 }]);
+    expect(badge()).toBe(expected);
+  });
+
+  const failure = () => json({ message: 'synthetic' }, { status: 400 });
+  it('recovers after failure', async () => {
+    const replies = [json(2), failure(), json(1)];
+    backend.onPath(countPath, () => replies.shift()!);
+    const refresh = await mountCount();
+    expect(badge()).toBe('2 conductores activos');
+    await refresh();
+    expect(badge()).toBe('');
+    await refresh();
+    expect(badge()).toBe('1 conductor activo');
+  });
+
+  it.each([false, true])('ignores an older response, failed=%s', async failed => {
+    let settle!: (response: Response) => void;
+    const held = new Promise<Response>(resolve => { settle = resolve; });
+    let reads = 0;
+    backend.onPath(countPath, () => ++reads === 1 ? held : json(failed ? 1 : 0));
+    const refresh = await mountCount();
+    await refresh();
+    expect(reads).toBe(2);
+    const expected = failed ? '1 conductor activo' : '';
+    expect(badge()).toBe(expected);
+    await act(async () => { settle(failed ? failure() : json(2)); });
+    await flush();
+    expect(badge()).toBe(expected);
+  });
+});
+PROBE
+COUNT_MODE=global "$vitest" run --maxWorkers=1 tg33CountProbe.screen
+COUNT_MODE=local "$vitest" run --maxWorkers=1 tg33CountProbe.screen
+```
+
+After review, discard the diagnostic copy. When the RPC changes, update
+the request assertion to check the new pickup contract before turning
+these cases into permanent tests.
