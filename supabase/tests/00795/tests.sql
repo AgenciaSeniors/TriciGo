@@ -242,8 +242,10 @@ BEGIN;
 SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000012', 'searching', 23.100, 23.110, 1446, 273, 1500);
 SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000012', 0, 23.160);
 COMMIT;
-SELECT rehearsal.chk('X2a a booking that left the stop out takes the server''s measure', estimated_distance_m, rehearsal.path(id)),
-       rehearsal.chk('X2b and the moto''s minutes for it', estimated_duration_s, rehearsal.trip_s(rehearsal.path(id))),
+-- 15901 m is what getLocalFareEstimate gives now without a router for these points (ride.test.ts,
+-- "without a router, the distance of a ride with stops goes through them").
+SELECT rehearsal.chk('X2a a booking that left the stop out gets the app''s line through it', estimated_distance_m, 15901),
+       rehearsal.chk('X2b and the moto''s minutes for it', estimated_duration_s, rehearsal.trip_s(15901)),
        rehearsal.chk('X2c it is a long ride again (over 10 km)', estimated_distance_m > 10000, true),
        rehearsal.chk('X2d and the fare is the booked one + the surcharge', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000012';
@@ -275,3 +277,69 @@ SELECT rehearsal.chk('X4 stops that arrive after the driver accepted keep the bo
                      estimated_distance_m || '|' || estimated_duration_s, '5100|962'),
        rehearsal.chk('X4b and the fare', estimated_fare_cup, 2000 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000014';
+
+-- ── Y: round 2 of the cross-review (Codex): the app's own straight line, the older fallback ──
+-- Y1 (B1): east-west, where PostGIS's ellipsoid and the app's sphere differ by meters. The route
+-- (5018 m) is within plausibleRoute's 100 m of the app's line through the stop (5113.97 m).
+BEGIN;
+INSERT INTO public.rides (id, status, service_type, pickup_location, dropoff_location,
+                          estimated_distance_m, estimated_duration_s, estimated_fare_cup, estimated_fare_trc)
+VALUES ('e0000000-0000-4000-8000-000000000021', 'searching', 'moto_standard',
+        'POINT(-82.400 23.100)', 'POINT(-82.370 23.100)', 5018, 946, 1500, 1500);
+INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, distance_m, duration_s, subtotal, total)
+VALUES ('e0000000-0000-4000-8000-000000000021', 'estimate', 5018, 946, 1500, 1500);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000021', 0, 'POINT(-82.360 23.100)', 'Parada');
+COMMIT;
+UPDATE public.rides SET status = 'in_progress' WHERE id = 'e0000000-0000-4000-8000-000000000021';
+UPDATE public.ride_waypoints SET arrived_at = now() WHERE ride_id = 'e0000000-0000-4000-8000-000000000021';
+UPDATE public.ride_waypoints SET departed_at = now() WHERE ride_id = 'e0000000-0000-4000-8000-000000000021';
+SELECT rehearsal.chk('Y1 an east-west route the app accepted keeps its distance and minutes, through arrival and departure',
+                     estimated_distance_m || '|' || estimated_duration_s || '|' || (rehearsal.snap(id)->>'distance_m') || '|' || (rehearsal.snap(id)->>'duration_s'),
+                     '5018|946|5018|946'),
+       rehearsal.chk('Y1b and the fare', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000021';
+
+-- Y2, Y3 (B2): the older estimate without a router (round(1.3 x haversine pickup -> dropoff) =
+-- 9989 m) left a stop out near the 10 km line. They get what the estimate gives now through the
+-- stop (1.3 x the app's line: 13082 m and 13140 m) and the moto's minutes (2012 s, 2017 s).
+BEGIN;
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000022', 'searching', 23.100, 23.1691, 9989, 1705, 1500);
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000022', 0, 23.1798);
+COMMIT;
+BEGIN;
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000023', 'searching', 23.100, 23.1691, 9989, 1705, 1500);
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000023', 0, 23.180);
+COMMIT;
+SELECT rehearsal.chk('Y2 an older estimate that left the stop out gets the line through it',
+                     (SELECT estimated_distance_m || '|' || estimated_duration_s FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000022'),
+                     '13082|2012'),
+       rehearsal.chk('Y3 the same with the stop at 23.180',
+                     (SELECT estimated_distance_m || '|' || estimated_duration_s FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000023'),
+                     '13140|2017'),
+       rehearsal.chk('Y2b the fare is the booked one + the surcharge',
+                     (SELECT estimated_fare_cup FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000022'),
+                     1500 + rehearsal.surcharge('e0000000-0000-4000-8000-000000000022'));
+
+-- Y4: the copy of haversineDistance gives the TypeScript's meters (haversine.psv).
+DO $h$
+DECLARE r record; v double precision;
+BEGIN
+  IF to_regprocedure('public._haversine_m(double precision, double precision, double precision, double precision)') IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('Y4 _haversine_m exists', NULL); RETURN;
+  END IF;
+  FOR r IN SELECT * FROM rehearsal.haversine LOOP
+    EXECUTE 'SELECT public._haversine_m($1, $2, $3, $4)' INTO v USING r.lat1, r.lng1, r.lat2, r.lng2;
+    IF abs(v - r.meters) > 1e-6 THEN
+      INSERT INTO rehearsal._t_fail VALUES ('Y4 haversine ' || r.lat1 || ',' || r.lng1 || ' -> ' || r.lat2 || ',' || r.lng2, format('got %s, want %s', v, r.meters));
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM rehearsal.haversine) < 12 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('Y4b haversine.psv was loaded', NULL);
+  END IF;
+  IF has_function_privilege('anon', 'public._haversine_m(double precision, double precision, double precision, double precision)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._haversine_m(double precision, double precision, double precision, double precision)', 'EXECUTE') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('Y4c clients cannot execute _haversine_m', NULL);
+  END IF;
+END
+$h$;

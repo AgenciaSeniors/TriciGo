@@ -107,3 +107,15 @@ One app change (cross-review B2): the estimate without a router measures the dis
   returns early and the stop's surcharge stays on the fare (both bodies).
 - Support's service change does not reset `pre_waypoints_total`; a stop event after it can price
   on the old vehicle's fare.
+
+## After the cross-review, round 2 (Codex, FIX_NAO_CONFIRMADO)
+
+B3 confirmed. B1 and B2 still reproduced near the 100 m tolerance:
+- B1: the server measured the straight line on PostGIS's ellipsoid, the app with a spherical
+  haversine; east-west they differ by meters and a route the app accepted was replaced. The check
+  now uses `_haversine_m`, a copy of `haversineDistance` (`haversine.psv` keeps them equal).
+- B2: the older estimate without a router (1.3 × haversine pickup → dropoff) fell inside the
+  tolerance when the stops were near the line, near the 10 km long-trip filter. It is now
+  recognised by its exact value (±1 m) and replaced, like a distance more than 100 m under the
+  app's line through the stops, by round(1.3 × that line): what the app's estimate without a router
+  gives now.

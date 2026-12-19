@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { calculateTripDuration, SPEED_PROFILES } from '../geo';
+import { calculateTripDuration, haversineDistance, SPEED_PROFILES } from '../geo';
 import type { ServiceTypeSlug } from '@tricigo/types';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -65,6 +65,18 @@ describe('_vehicle_trip_duration_s is calculateTripDuration', () => {
       intercity: intercity === 'NULL' ? null : Number(intercity),
     }]);
     expect(Object.fromEntries(rows)).toEqual(SPEED_PROFILES);
+  });
+
+  it('haversine.psv holds the meters haversineDistance gives (the copy _haversine_m is checked against it)', () => {
+    const rows = readFileSync(join(REPO, `supabase/tests/${number}/haversine.psv`), 'utf8')
+      .replace(/\r/g, '').split('\n').filter(Boolean).map((line) => line.split('|').map(Number));
+    expect(rows.length).toBeGreaterThanOrEqual(12);
+    for (const [lat1, lng1, lat2, lng2, meters] of rows) {
+      expect(haversineDistance({ latitude: lat1!, longitude: lng1! }, { latitude: lat2!, longitude: lng2! }))
+        .toBeCloseTo(meters!, 6);
+    }
+    expect(sql).toContain('RETURN 6371000 * (2 * atan2(sqrt(v_a), sqrt(1 - v_a)));');
+    expect(readFileSync(join(REPO, 'packages/utils/src/geo.ts'), 'utf8')).toMatch(/const R = 6_371_000;/);
   });
 
   it('the tiers and the delay factor of the migration are the TypeScript constants', () => {

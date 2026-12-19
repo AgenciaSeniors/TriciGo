@@ -38,7 +38,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints(uuid) is missing';
   END IF;
-  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', 'ac0000049fdd9691d59939f93970edf9') THEN
+  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '7cbb3db0ae18681b916424dd1a2781b3') THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints has an unknown body (md5 %)', v_md5;
   END IF;
   IF to_regprocedure('public._waypoint_pricing(uuid, double precision, double precision)') IS NULL THEN
@@ -121,6 +121,39 @@ $function$;
 REVOKE ALL ON FUNCTION public._vehicle_trip_duration_s(double precision, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._vehicle_trip_duration_s(double precision, text) TO service_role;
 
+-- ── The app's straight line (haversineDistance) ──────────────────────────────
+-- A copy of haversineDistance (packages/utils/src/geo.ts): a sphere of 6371000 m, the same
+-- operations in double precision. The booking check compares the app's distance with the line
+-- the app itself measured (plausibleRoute), not PostGIS's ellipsoid, which differs by meters.
+CREATE OR REPLACE FUNCTION public._haversine_m(p_lat1 double precision, p_lng1 double precision,
+                                               p_lat2 double precision, p_lng2 double precision)
+RETURNS double precision
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE
+  v_dlat double precision;
+  v_dlng double precision;
+  v_lat1 double precision;
+  v_lat2 double precision;
+  v_a    double precision;
+BEGIN
+  IF p_lat1 IS NULL OR p_lng1 IS NULL OR p_lat2 IS NULL OR p_lng2 IS NULL THEN
+    RETURN 0;
+  END IF;
+  v_dlat := ((p_lat2 - p_lat1) * pi()) / 180;
+  v_dlng := ((p_lng2 - p_lng1) * pi()) / 180;
+  v_lat1 := (p_lat1 * pi()) / 180;
+  v_lat2 := (p_lat2 * pi()) / 180;
+  v_a := sin(v_dlat / 2) * sin(v_dlat / 2) + cos(v_lat1) * cos(v_lat2) * (sin(v_dlng / 2) * sin(v_dlng / 2));
+  RETURN 6371000 * (2 * atan2(sqrt(v_a), sqrt(1 - v_a)));
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._haversine_m(double precision, double precision, double precision, double precision) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._haversine_m(double precision, double precision, double precision, double precision) TO service_role;
+
 -- ── The recalc ───────────────────────────────────────────────────────────────
 -- From the live body (md5 07dc4362, 00708). The fare part is unchanged; the distance and the
 -- duration follow the rule above (lines marked 00795).
@@ -146,6 +179,7 @@ DECLARE
   v_base_m               int;      -- 00795
   v_new_m                int;      -- 00795
   v_floor_m              int;      -- 00795
+  v_legs_m               double precision;  -- 00795
 BEGIN
   SELECT * INTO v_ride FROM rides WHERE id = p_ride_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -191,13 +225,33 @@ BEGIN
          OR (v_snap.pre_waypoints_distance_m IS NULL     -- 00795: or stops that came before any recalc,
              AND v_snap.pre_waypoints_total IS NULL      -- outside the trip (the apps offer "add a stop"
              AND v_ride.status NOT IN ('in_progress', 'arrived_at_destination'))) THEN  -- only in_progress)
-      -- 00795: the booking's stops. The app's distance is the route through them, even a bit under
-      -- the straight line (plausibleRoute accepts 100 m less). Shorter than that, it left the stops
-      -- out (an estimate without a router, an older app): the server's measure instead.
-      IF v_booked_m >= FLOOR(v_path_road_m / 1.3)::int - 100 THEN
-        v_new_m := v_booked_m;
+      -- 00795: the booking's stops. The app's distance is the route through them, measured
+      -- against the app's own straight line (haversine through the stops), never under it by
+      -- more than plausibleRoute's 100 m. Two booked distances left the stops out, and get what
+      -- the app's estimate without a router gives now (1.3 x that line):
+      --   * the older estimate without a router: exactly round(1.3 x haversine pickup -> dropoff);
+      --   * a distance more than 100 m under the line through the stops (an app before TG-106).
+      SELECT COALESCE(SUM(public._haversine_m(p.lat, p.lng, p.next_lat, p.next_lng)), 0)
+        INTO v_legs_m
+      FROM (
+        SELECT lat, lng, lead(lat) OVER (ORDER BY ord) AS next_lat, lead(lng) OVER (ORDER BY ord) AS next_lng
+        FROM (
+          SELECT ST_Y(v_ride.pickup_location::geometry) AS lat, ST_X(v_ride.pickup_location::geometry) AS lng, 0 AS ord
+          UNION ALL
+          SELECT ST_Y(w.location::geometry), ST_X(w.location::geometry), w.sort_order + 1
+            FROM ride_waypoints w WHERE w.ride_id = p_ride_id
+          UNION ALL
+          SELECT ST_Y(v_ride.dropoff_location::geometry), ST_X(v_ride.dropoff_location::geometry), 9999
+        ) pts
+      ) p
+      WHERE p.next_lat IS NOT NULL;
+      IF (v_extra_road_m > 0 AND abs(v_booked_m - ROUND(1.3 * public._haversine_m(
+              ST_Y(v_ride.pickup_location::geometry), ST_X(v_ride.pickup_location::geometry),
+              ST_Y(v_ride.dropoff_location::geometry), ST_X(v_ride.dropoff_location::geometry)))) <= 1)
+         OR v_booked_m + 101 < v_legs_m THEN
+        v_new_m := ROUND(1.3 * v_legs_m)::int;
       ELSE
-        v_new_m := v_path_road_m;
+        v_new_m := v_booked_m;
       END IF;
     ELSIF v_snap.pre_waypoints_distance_m IS NOT NULL
           AND v_extra_road_m = v_booked_m - v_snap.pre_waypoints_distance_m THEN
@@ -260,7 +314,7 @@ DECLARE
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure;
-  IF v_md5 <> 'ac0000049fdd9691d59939f93970edf9' THEN
+  IF v_md5 <> '7cbb3db0ae18681b916424dd1a2781b3' THEN
     RAISE EXCEPTION '00795: the recalc body is not this migration''s (md5 %)', v_md5;
   END IF;
   IF position(chr(13) IN (SELECT prosrc FROM pg_proc WHERE oid = 'public._vehicle_trip_duration_s(double precision, text)'::regprocedure)) > 0 THEN

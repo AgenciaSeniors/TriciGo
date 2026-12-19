@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rehearsal of migration 00795 (TG-353, a ride with stops keeps the trip length it was booked with).
-# Postgres 16+ with PostGIS. scaffold.sql has the live bodies of the stops' recalc; durations.psv has
-# the seconds calculateTripDuration gives (packages/utils/src/__tests__/tripDurationSql.test.ts
+# Postgres 16+ with PostGIS. scaffold.sql has the live bodies of the stops' recalc; durations.psv and haversine.psv
+# have what calculateTripDuration and haversineDistance give (packages/utils/src/__tests__/tripDurationSql.test.ts
 # checks the same file against the TypeScript).
 #   supabase/tests/00795/run.sh none                                         -> must FAIL (exit 1)
 #   supabase/tests/00795/run.sh supabase/migrations/00795_stop_trip_length.sql -> must PASS
@@ -35,6 +35,9 @@ db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NU
 db -c "CREATE TABLE rehearsal.durations (slug text NOT NULL, distance_m double precision NOT NULL, seconds integer NOT NULL)" >/dev/null \
   && db -c "\\copy rehearsal.durations FROM '$DIR/durations.psv' WITH (FORMAT csv, DELIMITER '|')" >/dev/null \
   || { echo "could not load durations.psv"; exit 2; }
+db -c "CREATE TABLE rehearsal.haversine (lat1 double precision, lng1 double precision, lat2 double precision, lng2 double precision, meters double precision)" >/dev/null \
+  && db -c "\\copy rehearsal.haversine FROM '$DIR/haversine.psv' WITH (FORMAT csv, DELIMITER '|')" >/dev/null \
+  || { echo "could not load haversine.psv"; exit 2; }
 
 if [ "$MIG" != none ]; then
   # 1st pass in one transaction (as a migration runs), 2nd to prove it is idempotent. As postgres,
