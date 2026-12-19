@@ -1520,6 +1520,62 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     expect(manualCalls()).toHaveLength(0);
   });
 
+  // B2: a read that fails after an eligible one hides the action; the RPC still decides on write.
+  it.each([
+    ['a transport error', () => json({ message: 'Service Unavailable' }, { status: 503 })],
+    ['a missing RPC', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 })],
+    ['an answer that does not parse', () => json('not an object')],
+  ] as const)('hides the manual action when the next read is %s (B2)', async (_name, failure) => {
+    let n = 0;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      return n === 1 ? json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })) : failure();
+    });
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
+    await waitFor(() => expect(manualButton()).toBeNull(), WAIT_MS);
+    // The wait itself stays on the sheet.
+    expect(waitPanel()).toContain(tr('trip.arrival_waiting_no_distance', D));
+    expect(manualCalls()).toHaveLength(0);
+  });
+
+  it('an older failed read that arrives after a newer eligible one leaves the action (B2)', async () => {
+    let n = 0;
+    let releaseOld: (() => void) | null = null;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      if (n === 1) return new Promise((resolve) => { releaseOld = () => resolve(json({ message: 'Service Unavailable' }, { status: 503 })); });
+      return json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 }));
+    });
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), 8_000);
+    await act(async () => { releaseOld?.(); });
+    await flush();
+    expect(manualButton()).not.toBeNull();
+  });
+
+  it('a refusal stays on the sheet when a later read fails (B2)', async () => {
+    let n = 0;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      return n === 1 ? json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' }))
+        : json({ message: 'Service Unavailable' }, { status: 503 });
+    });
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
+    await flush();
+    expect(waitPanel()).toContain(tr('trip.arrival_rejected', D));
+    expect(manualButton()).toBeNull();
+  });
+
   it('a saved refusal is shown and blocks the manual action', async () => {
     backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' })));
     useDriverRideStore.setState({ activeTrip: ride('in_progress', { ...asked, gps_override_rejection_id: 'r-1' } as Partial<Ride>) });

@@ -29,11 +29,12 @@ interface HeldEligibility {
 /**
  * Which of two answers for the same ride and request is newer. The ride version the server read
  * them at decides; only when it cannot (equal, or one of them unknown) does the later-sent read
- * win. An answer that lost (null) never replaces one that the server gave.
+ * win. A read that failed (null: transport error, missing RPC, an answer that does not parse) has
+ * no version, so the order in which the reads were sent decides: a failure sent after the held
+ * answer replaces it and hides the manual action, and one sent before it (arriving late) does not.
  */
 export function newerEligibility(held: HeldEligibility | null, next: HeldEligibility): boolean {
   if (!held || held.rideId !== next.rideId || held.requestId !== next.requestId) return true;
-  if (next.value === null && held.value !== null) return false;
   const a = held.value?.rideVersion ?? null;
   const b = next.value?.rideVersion ?? null;
   if (a !== null && b !== null && a !== b) return b > a;
@@ -48,6 +49,9 @@ export function useDestinationArrival(): {
   const trip = useDriverRideStore((s) => s.activeTrip);
   const wait = useDriverRideStore((s) => s.arrivalWait);
   const [held, setHeld] = useState<HeldEligibility | null>(null);
+  // A refusal the server answered for a request is final for it: kept apart from the held answer,
+  // so a later failed read, which hides the manual action, does not hide the refusal too.
+  const [refused, setRefused] = useState<{ rideId: string; requestId: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -66,6 +70,7 @@ export function useDestinationArrival(): {
     if (owner ? !ownsTrip(owner) : useDriverRideStore.getState().activeTrip?.id !== forRide) return;
     // An answer about another request says nothing about this one.
     if (value?.requestId && value.requestId !== forRequest) return;
+    if (value && (value.answer === 'rejected' || !!value.rejectionId)) setRefused({ rideId: forRide, requestId: forRequest });
     const next: HeldEligibility = { rideId: forRide, requestId: forRequest, value, receivedAtMs: Date.now(), seq };
     setHeld((prev) => (newerEligibility(prev, next) ? next : prev));
   }, []);
@@ -98,13 +103,14 @@ export function useDestinationArrival(): {
     void read(rideId, requestId);
   }, [rideId, requestId, counting, remaining, current?.receivedAtMs, read]);
 
-  const state = destinationConfirmationState(trip, wait, current?.value ?? null, remaining);
+  const isRefused = !!refused && refused.rideId === rideId && refused.requestId === requestId;
+  const state = destinationConfirmationState(trip, wait, current?.value ?? null, remaining, isRefused);
 
   const confirmManual = useCallback(async () => {
     const st = useDriverRideStore.getState();
     const screen = st.activeTrip;
     const driverId = useDriverStore.getState().profile?.id;
-    const decision = destinationConfirmationState(screen, st.arrivalWait, current?.value ?? null, remaining);
+    const decision = destinationConfirmationState(screen, st.arrivalWait, current?.value ?? null, remaining, isRefused);
     if (!screen || !driverId || submittingRef.current) return;
     if (decision.kind !== 'waiting' || !decision.manualAvailable || !decision.requestId) return;
     const loc = useLocationStore.getState();
@@ -140,7 +146,7 @@ export function useDestinationArrival(): {
       submittingRef.current = false;
       setSubmitting(false);
     }
-  }, [current, remaining, read]);
+  }, [current, remaining, isRefused, read]);
 
   return { state, confirmManual, submitting };
 }
