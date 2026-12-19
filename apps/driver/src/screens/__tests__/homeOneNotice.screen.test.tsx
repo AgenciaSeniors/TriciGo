@@ -174,3 +174,29 @@ describe('home: a notice action that is waiting still reads at 4.5:1', () => {
     scheme.value = 'light';
   });
 });
+
+// ============================================================
+// TG-110 m3 B6: on a 320×480 phone (416 pt above the tab bar, 84 pt header) the auto-navigation
+// countdown is suspended: it would hide the day's numbers. It then must not take the one notice
+// slot: the next notice in the order shows, and the host is never told the countdown is shown
+// (so it never counts nor opens the navigation app).
+// ============================================================
+describe('m3 B6: a suspended auto-navigation leaves the slot to the next notice', () => {
+  const small: HomeBottomSheetProps = {
+    ...base, isOnline: true, containerHeight: 416, topInset: 84,
+    navCountdown: 10, nearestHotZone: { lat: 23.1, lng: -82.3, distance: 2 },
+  };
+  it.each([
+    ['firm fatigue', { fatigueLevel: 'firm', sessionHours: 9 }, tr('home.fatigue_firm_title', { ...D, hours: 9 })],
+    ['soft fatigue', { fatigueLevel: 'soft', sessionHours: 5 }, tr('home.fatigue_soft_title', { ...D, hours: 5 })],
+    ['the WhatsApp group', { whatsappGroupUrl: 'https://chat.whatsapp.com/x' }, TITLES.whatsapp],
+    ['the e-mail, on a break', { isOnBreak: true, emailNotice: { email: 'chofer@example.com', linkSent: false, resending: false } }, TITLES.email],
+  ] as const)('%s', async (_, extra, title) => {
+    const shown: Array<string | null> = [];
+    await renderScreen(Sheet, { ...small, ...(extra as Partial<HomeBottomSheetProps>), onNoticeShown: (k) => shown.push(k) });
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]!.textContent).toContain(title);
+    expect(document.querySelector('[data-testid="home-auto-nav"]')).toBeNull();
+    expect(shown).not.toContain('autoNav');
+  });
+});

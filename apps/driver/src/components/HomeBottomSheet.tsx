@@ -328,17 +328,20 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const autoNavLayout: HomeAutoNavLayout = isDesktop
     ? 'full'
     : homeAutoNavLayout({ containerH, topInset, summaryH, actionH, fullH: countdownH.full, compactH: countdownH.compact });
-  const autoNavPinned = shownNotice === 'autoNav' && autoNavLayout !== 'suspended';
-  const hostNotice = shownNotice === 'autoNav' && !autoNavPinned ? null : shownNotice;
+  // m3 B6: suspended, the countdown is not a candidate for the one notice at all (SheetContent):
+  // the next notice in the order shows, and the host never hears 'autoNav', so nothing counts.
+  const autoNavSuspended = autoNavLayout === 'suspended';
+  const autoNavPinned = shownNotice === 'autoNav' && !autoNavSuspended;
   useEffect(() => {
-    onNoticeShown?.(hostNotice);
-  }, [onNoticeShown, hostNotice]);
+    onNoticeShown?.(shownNotice);
+  }, [onNoticeShown, shownNotice]);
 
   const content = (
     <SheetContent
       {...props}
       accuracy={accuracy}
       accuracyEnabling={accuracyEnabling}
+      autoNavSuspended={autoNavSuspended}
       onNoticeShown={setShownNotice}
       t={t}
       palette={palette}
@@ -430,6 +433,8 @@ interface SheetContentProps extends HomeBottomSheetProps {
   autoNavPinned?: boolean;
   /** m2 B5: the one-row countdown, for a screen where the full banner would hide the summary. */
   autoNavCompact?: boolean;
+  /** m3 B6: no room for the countdown: it is left out of the choice of the one notice. */
+  autoNavSuspended?: boolean;
   /** m2 R1: the "turn on accuracy" request, held by the part of the sheet that never remounts. */
   accuracy?: AccuracyRequest;
   accuracyEnabling?: boolean;
@@ -488,6 +493,7 @@ function SheetContent({
   onSummaryLayout,
   accuracy,
   accuracyEnabling,
+  autoNavSuspended,
   onNoticeShown,
   t,
   palette,
@@ -641,7 +647,7 @@ function SheetContent({
           palette={palette}
         />
       ),
-    autoNav: navCountdown !== null && nearestHotZone && (
+    autoNav: !autoNavSuspended && navCountdown !== null && nearestHotZone && (
         <Banner
           variant="info"
           icon="navigate"
