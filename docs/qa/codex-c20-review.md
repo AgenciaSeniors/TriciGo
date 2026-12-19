@@ -52,3 +52,46 @@ and dark warning already passed). `tsc --noEmit` clean in `packages/ui`, `apps/d
 returns a bare `ErrorState` at the stated line, including the two special guards
 (`client blocked-users:100` `error && !confirmed`, `driver vehicles:116` `error && !vehicles`).
 The correction is stated as pending review. No tests to run.
+
+## #1745 `codex/tg-338-scheduled-guides-c20` (6cf75fe79787)
+
+**OK, one note.** Docs only (three help guides, the feature note, a plan). Compared with master:
+`ScheduleRideRow` on the rider home and `ScheduleRideField` on `/book`, both behind
+`scheduled_rides_enabled`; picker and field on Cuba's clock (`SCHEDULE_PICKER_TIME_ZONE`,
+`scheduleFromField`); window 30 minutes to 7 days (`schedule.too_soon` / `too_far`); search opens
+20 minutes before (00740 sets `scheduled_search_lead_min` to 20); `getScheduledRides` filters
+`searching` + `scheduled_notified = false` with no client clock. Every bold label exists in
+es/en/pt: `schedule.toggle`, `schedule.cuba_time`, `schedule.confirm` / `request_service`
+("Programar…", "Schedule…", "Agendar…"), `schedule.cancel`, `schedule.open_live` ("Ver viaje"),
+`schedule.cancel_unavailable`, `rides_history.title` ("Mis viajes"), `scheduled_rides`. Spanish
+uses tú, no dashes as punctuation. Note, not blocking: "a partir de la versión 2.0.0" (and "the
+2.0.0 app" in `docs/features/scheduled-rides.md:5`) is a release plan, not master: master's client
+is `1.8.1` and the commit that added `ScheduleRideRow` (#1434) says it ships by OTA to 1.8.1. If an
+OTA reaches 1.8.1 before 2.0.0 the guide undersells it; harmless for the user, but confirm the
+release decision before publishing.
+
+## #1747 `codex/tg-337-vehicle-errors-plan-c20` (3a02c45cd583)
+
+**OK.** Docs only. Checked on `6f4e9bf2`: Add's `updateFields` (`add-vehicle.tsx:118`) and Edit's
+inline `onChange` (`edit-vehicle.tsx:306`) change values only, errors are written only in submit
+(`setErrors` at 133/146 and 156), signup's `validate` is at `vehicle-info.tsx:208` and `Input` gets
+`error={errors.year}` with `onChangeText={setYear}`; `validateVehicleFields` is in
+`VehicleFields.tsx:44`; all four test suites named exist. The plan does not claim a fix. No tests
+to run.
+
+## #1748 `codex/tg-325-reduced-motion-c20` (02af734ed810)
+
+**OK.** Docs only. The versions quoted match `pnpm-lock.yaml` at `d18ddd4e`
+(`@react-navigation/core` 7.16.1, `routers` 7.5.3, `expo-router` 55.0.12, `@gorhom/bottom-sheet`
+5.2.8, `react-native-reanimated` 4.3.0), `verify-otp.tsx:44` has `usePreventRemove(loading, …)`,
+and `DriverTripView.tsx:1039` passes `initialIndex={1}` to `DraggableSheet`. States explicitly that
+no runtime change is made and device reproduction is pending. No tests to run.
+
+## #1749 `codex/tg-340-blog-body-reflow-c20` (dbaffa9f01c7)
+
+**OK.** Adds `className="blog-article-body"` only to the HTML-body branch of
+`blog/[slug]/page.tsx` and a route CSS file (`img { max-width: 100%; height: auto }`,
+`pre { white-space: pre-wrap }`); the text-block branch is unchanged, and importing a CSS file from
+a route already has precedent (`track/share/[token]/page.tsx:14`). Web only, no app config.
+`blogPostBody.test.tsx`: 8/8 pass; on the base the new case fails (1 failed, 7 passed).
+`tsc --noEmit` clean in `apps/web`. Screenshots in the plan folder show only synthetic content.
