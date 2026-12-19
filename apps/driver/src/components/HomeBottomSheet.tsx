@@ -49,7 +49,19 @@ import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
 import { firstHomeNotice, type HomeNoticeKey } from '@/utils/homeNotice';
-import { homeAutoNavLayout, homeSheetHeightAt, homeSheetSnapPoints, type HomeAutoNavLayout } from '@/utils/homeSheet';
+import {
+  HOME_CONNECTION_LINE,
+  HOME_SUMMARY_LINES,
+  homeAutoNavLayout,
+  homeFooterHeight,
+  homeSheetHeightAt,
+  homeSheetMustShow,
+  homeSheetSnapPoints,
+  homeSummaryHeight,
+  homeSummaryVariant,
+  type HomeAutoNavLayout,
+  type HomeSummaryVariant,
+} from '@/utils/homeSheet';
 import type BottomSheetLib from '@gorhom/bottom-sheet';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
@@ -211,13 +223,30 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
 
   // ── Heights (TG-110 point 1, utils/homeSheet) ──
   const [peekH, setPeekH] = useState(0);
+  // TG-110 m2 B5 / m3 B4: the summary as laid out (0 until measured; then the variant's declared height).
+  const [summaryH, setSummaryH] = useState(0);
   const [footerH, setFooterH] = useState(0);
   const [index, setIndex] = useState(0);
   const containerH = props.containerHeight ?? Dimensions.get('window').height;
   const topInset = props.topInset ?? 0;
+  // TG-110 m3 B4: the one sizing rule (utils/homeSheet). The lowest snap always holds the handle,
+  // the day's numbers and the action: the compact summary (and one row of actions on a break) where
+  // the full one would push into the map reserve, and past that the map gives way.
+  const reachableForSize = useOnlineStatus();
+  const withLastRide = props.lastRideEarning != null;
+  const summaryVariant: HomeSummaryVariant = isDesktop ? 'full' : homeSummaryVariant({
+    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide,
+  });
+  const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide);
+  const mustShowH = homeSheetMustShow({
+    summaryH: summaryShownH,
+    footerH: footerH || homeFooterHeight({
+      isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, compact: summaryVariant === 'compact',
+    }),
+  });
   const points = useMemo(
-    () => homeSheetSnapPoints({ containerH, topInset, peekH, footerH }),
-    [containerH, topInset, peekH, footerH],
+    () => homeSheetSnapPoints({ containerH, topInset, peekH, footerH, mustShowH }),
+    [containerH, topInset, peekH, footerH, mustShowH],
   );
   const onPeekLayout = useCallback((e: LayoutChangeEvent) => {
     const { y, height } = e.nativeEvent.layout;
@@ -229,7 +258,6 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
     setFooterH(Math.ceil(e.nativeEvent.layout.height + 16));
   }, []);
   // TG-110 m2 B5: what the auto-navigation countdown must leave room for, measured (0: unknown).
-  const [summaryH, setSummaryH] = useState(0);
   const [actionH, setActionH] = useState(0);
   const [countdownH, setCountdownH] = useState({ full: 0, compact: 0 });
   const onSummaryLayout = useCallback((e: LayoutChangeEvent) => {
@@ -327,7 +355,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   // shown, so its countdown never runs and the navigation app never opens. No sheet on a desktop.
   const autoNavLayout: HomeAutoNavLayout = isDesktop
     ? 'full'
-    : homeAutoNavLayout({ containerH, topInset, summaryH, actionH, fullH: countdownH.full, compactH: countdownH.compact });
+    : homeAutoNavLayout({ containerH, topInset, summaryH: summaryShownH, actionH, fullH: countdownH.full, compactH: countdownH.compact });
   // m3 B6: suspended, the countdown is not a candidate for the one notice at all (SheetContent):
   // the next notice in the order shows, and the host never hears 'autoNav', so nothing counts.
   const autoNavSuspended = autoNavLayout === 'suspended';
@@ -342,6 +370,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       accuracy={accuracy}
       accuracyEnabling={accuracyEnabling}
       autoNavSuspended={autoNavSuspended}
+      summaryVariant={summaryVariant}
       onNoticeShown={setShownNotice}
       t={t}
       palette={palette}
@@ -358,6 +387,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       isDark={isDark}
       autoNavPinned={autoNavPinned}
       autoNavCompact={autoNavLayout === 'compact'}
+      summaryVariant={summaryVariant}
       onActionLayout={onActionLayout}
       onCountdownLayout={onCountdownLayout}
     />
@@ -435,6 +465,8 @@ interface SheetContentProps extends HomeBottomSheetProps {
   autoNavCompact?: boolean;
   /** m3 B6: no room for the countdown: it is left out of the choice of the one notice. */
   autoNavSuspended?: boolean;
+  /** m3 B4: the compact summary, and on a break the two actions in one row, on a small phone. */
+  summaryVariant?: HomeSummaryVariant;
   /** m2 R1: the "turn on accuracy" request, held by the part of the sheet that never remounts. */
   accuracy?: AccuracyRequest;
   accuracyEnabling?: boolean;
@@ -494,6 +526,7 @@ function SheetContent({
   accuracy,
   accuracyEnabling,
   autoNavSuspended,
+  summaryVariant,
   onNoticeShown,
   t,
   palette,
@@ -776,6 +809,7 @@ function SheetContent({
     <View onLayout={onPeekLayout}>
       <View onLayout={onSummaryLayout}>
         <HomeSummary
+          variant={summaryVariant ?? 'full'}
           credit={credit ?? null}
           today={todayEarnings}
           lastRideEarning={lastRideEarning ?? null}
@@ -1013,6 +1047,7 @@ function SheetStateAction({
   ctaScaleAnim,
   onCtaPressIn,
   onCtaPressOut,
+  summaryVariant,
   t,
   palette,
 }: SheetContentProps) {
@@ -1075,11 +1110,46 @@ function SheetStateAction({
         </Pressable>
       </Animated.View>
       {!reachable && (
-        <RNText accessibilityRole="alert" style={{ color: palette.ink.secondary, textAlign: 'center', marginTop: 8 }}>
+        <RNText accessibilityRole="alert" style={{ color: palette.ink.secondary, textAlign: 'center', marginTop: HOME_CONNECTION_LINE.gap, lineHeight: HOME_CONNECTION_LINE.line }}>
           {t('common.connection_required')}
         </RNText>
       )}
       </>
+    );
+  }
+
+  // m3 B4: on a small phone (the compact summary), "Reanudar trabajo" and "Desconectar" share one
+  // row (48 pt) instead of two (104 pt), so the day's numbers stay in view above them.
+  if (isOnBreak && summaryVariant === 'compact') {
+    return (
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Pressable
+          onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
+          disabled={togglingBreak}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+          style={[styles.footerAction, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
+        >
+          <Ionicons name="play" size={16} color="#FFFFFF" />
+          <RNText numberOfLines={1} style={{ color: '#FFFFFF', fontFamily: 'Inter_800ExtraBold', fontSize: 14, marginLeft: 6 }}>
+            {togglingBreak
+              ? t('home.resuming', { defaultValue: 'Reanudando…' })
+              : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+          </RNText>
+        </Pressable>
+        <Pressable
+          onPress={() => { triggerHaptic('light'); onToggleOnline(); }}
+          disabled={toggling}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+          style={[styles.footerAction, { backgroundColor: palette.bg.elev2, borderRadius: 16 }, toggling && styles.disabled]}
+        >
+          <Ionicons name="power" size={16} color={STATE_DANGER} />
+          <RNText numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: palette.ink.primary, marginLeft: 6 }}>
+            {t('home.disconnect', { defaultValue: 'Desconectar' })}
+          </RNText>
+        </Pressable>
+      </View>
     );
   }
 
@@ -1224,6 +1294,7 @@ function SheetStateAction({
  * for the ride just closed when the server stands behind that figure (utils/lastRideEarning).
  */
 function HomeSummary({
+  variant,
   credit,
   today,
   lastRideEarning,
@@ -1232,6 +1303,7 @@ function HomeSummary({
   t,
   palette,
 }: {
+  variant: HomeSummaryVariant;
   credit: number | null;
   today: { amount: number; trips: number };
   lastRideEarning: number | null;
@@ -1241,52 +1313,62 @@ function HomeSummary({
   palette: Palette;
   isDark: boolean;
 }) {
-  const label = { fontSize: 12, fontWeight: '600' as const, color: palette.ink.secondary, marginBottom: 2 };
+  // m3 B4: every line has the height utils/homeSheet declares (HOME_SUMMARY_LINES), so the sheet
+  // knows before laying it out how tall each form is.
+  const m = HOME_SUMMARY_LINES[variant];
+  const compact = variant === 'compact';
+  const label = {
+    fontSize: compact ? 11 : 12, lineHeight: m.label, fontWeight: '600' as const,
+    color: palette.ink.secondary, marginBottom: m.labelGap,
+  };
   const amount = {
     fontFamily: 'Inter_800ExtraBold',
-    fontSize: 20,
+    fontSize: compact ? 16 : 20,
+    lineHeight: m.amount,
     letterSpacing: -0.4,
     color: palette.ink.primary,
     ...TABULAR,
   };
+  const line = { fontSize: compact ? 11 : 12, lineHeight: m.line, marginTop: m.lineGap, ...TABULAR };
   return (
     <View
       testID="home-summary"
+      {...({ dataSet: { variant } } as object)}
       style={[
         {
           flexDirection: 'row',
           backgroundColor: palette.bg.elev1,
           borderWidth: 1,
           borderColor: palette.line,
-          borderRadius: 16,
-          paddingVertical: 12,
-          paddingHorizontal: 14,
-          marginBottom: 12,
-          gap: 12,
+          borderRadius: compact ? 12 : 16,
+          paddingVertical: m.padV,
+          paddingHorizontal: compact ? 12 : 14,
+          marginBottom: compact ? 8 : 12,
+          gap: compact ? 10 : 12,
         },
         dimmed && { opacity: 0.8 },
       ]}
     >
       <View style={{ flex: 1 }}>
-        <RNText style={label}>{t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}</RNText>
+        <RNText style={label} numberOfLines={1}>{t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}</RNText>
         <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
           {credit == null ? '—' : formatCUP(credit)}
         </RNText>
       </View>
       <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: palette.line }} />
       <View style={{ flex: 1 }}>
-        <RNText style={label}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
+        <RNText style={label} numberOfLines={1}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
         <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
           {formatCUP(today.amount)}
         </RNText>
-        <RNText style={{ fontSize: 12, color: palette.ink.secondary, marginTop: 2, ...TABULAR }}>
+        <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
           {t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' })}
           {compare?.symbol && compare.delta !== null
             ? ` · ${compare.symbol} ${Math.abs(compare.delta)}% ${t('home.compare_yesterday', { defaultValue: 'vs ayer' })}`
             : ''}
         </RNText>
         {lastRideEarning != null && (
-          <RNText style={{ fontSize: 12, fontWeight: '700', color: palette.ink.primary, marginTop: 2, ...TABULAR }}>
+          <RNText style={{ ...line, fontWeight: '700', color: palette.ink.primary }} numberOfLines={compact ? 1 : undefined} adjustsFontSizeToFit={compact}>
             {t('home.last_ride_earning', {
               amount: formatCUP(lastRideEarning),
               defaultValue: '+{{amount}} en tu último viaje',

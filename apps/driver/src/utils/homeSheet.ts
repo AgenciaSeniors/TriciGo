@@ -37,19 +37,23 @@ export interface HomeSheetSizes {
   peekH: number;
   /** The pinned action with its padding, measured (0 while unknown). */
   footerH: number;
+  /** m3 B4: what the lowest snap must hold (homeSheetMustShow), never cut. 0: nothing beyond the action. */
+  mustShowH?: number;
 }
 
 /** Pixel snap points, lowest first: the measured opening height, and most of the room. */
-export function homeSheetSnapPoints({ containerH, topInset, peekH, footerH }: HomeSheetSizes): number[] {
+export function homeSheetSnapPoints({ containerH, topInset, peekH, footerH, mustShowH = 0 }: HomeSheetSizes): number[] {
   const room = Math.max(0, containerH - topInset);
-  // The pinned action (with the handle) is never cut; above that, the map keeps its minimum.
+  // The pinned action (with the handle) is never cut, nor (m3 B4) the day's numbers above it
+  // (mustShowH, homeSheetMustShow); above that, the map keeps its minimum.
   const actionOnly = footerH > 0 ? HOME_SHEET_HANDLE_H + Math.round(footerH) : 0;
-  const cap = Math.min(room, Math.max(actionOnly, room - HOME_SHEET_MIN_MAP_H));
+  const keep = Math.max(actionOnly, Math.round(mustShowH));
+  const cap = Math.min(room, Math.max(keep, room - HOME_SHEET_MIN_MAP_H));
   const high = Math.min(cap, Math.round(room * MAX_SHARE));
   const measured = peekH > 0 && footerH > 0;
-  const lowest = Math.min(cap, measured
+  const lowest = Math.min(cap, Math.max(keep, measured
     ? HOME_SHEET_HANDLE_H + Math.round(peekH) + Math.round(footerH)
-    : Math.round(room * FALLBACK_SHARE));
+    : Math.round(room * FALLBACK_SHARE)));
   return lowest >= high ? [lowest] : [lowest, high];
 }
 
@@ -104,11 +108,76 @@ export function homeMapInsets({
   return { paddingTop: topInset, paddingBottom, recenterBottom, recenterSide };
 }
 
-/** The sheet content's top padding (HomeBottomSheet) and DraggableSheet's footer padding (8 + 8). */
-const CONTENT_TOP_PAD = 4;
+/**
+ * TG-110 m3 B4: from the sheet's top edge to the summary's top: the handle, the content's padding
+ * (4) and the content block's own padding (4).
+ */
+export const HOME_SHEET_CONTENT_TOP = HOME_SHEET_HANDLE_H + 4 + 4;
+/** DraggableSheet's footer padding (8 above, 8 below). */
 const FOOTER_PAD = 16;
+
+/**
+ * The day's numbers (HomeSummary) in its two forms, line by line: the component sets exactly these
+ * line heights, so its height is known before it is laid out. 'compact' is for a phone where the
+ * full one would push the sheet into the map reserve (m3 B4).
+ */
+export const HOME_SUMMARY_LINES = {
+  full: { padV: 12, label: 16, labelGap: 2, amount: 26, line: 16, lineGap: 2 },
+  compact: { padV: 6, label: 14, labelGap: 0, amount: 20, line: 14, lineGap: 0 },
+} as const;
+export type HomeSummaryVariant = keyof typeof HOME_SUMMARY_LINES;
+
+/** The summary's height (its 1 pt border included, its bottom margin not). */
+export function homeSummaryHeight(variant: HomeSummaryVariant, withLastRide: boolean): number {
+  const l = HOME_SUMMARY_LINES[variant];
+  const lines = 1 + (withLastRide ? 1 : 0); // the trip count, and the last ride's figure
+  return 2 + 2 * l.padV + l.label + l.labelGap + l.amount + lines * (l.line + l.lineGap);
+}
+
+/** The line under "Conectarme" when the server is out of reach (TG-113): its gap and line height. */
+export const HOME_CONNECTION_LINE = { gap: 8, line: 20 } as const;
+
+/**
+ * The pinned footer's height in each state, with DraggableSheet's padding: "Conectarme" (60) and,
+ * out of reach, the line under it; "Pausar · Desconectar" (48); on a break "Reanudar trabajo" (56)
+ * above "Desconectar completamente" (4 + 44), or both in one row (48) in the compact form.
+ */
+export function homeFooterHeight({
+  isOnline, isOnBreak, reachable, compact,
+}: { isOnline: boolean; isOnBreak: boolean; reachable: boolean; compact: boolean }): number {
+  if (!isOnline) return FOOTER_PAD + 60 + (reachable ? 0 : HOME_CONNECTION_LINE.gap + HOME_CONNECTION_LINE.line);
+  if (isOnBreak) return FOOTER_PAD + (compact ? 48 : 56 + 4 + 44);
+  return FOOTER_PAD + 48;
+}
+
+/**
+ * The one sizing rule of the home sheet's lowest height (TG-110 m3 B4): it always holds the
+ * handle, the day's numbers and the state's action. The full summary when that fits above the map
+ * reserve; otherwise the compact one (and, on a break, the two actions in one row). Only when even
+ * the compact form does not fit does the map reserve give way: the figures and the action are never
+ * covered. An unknown window height (0) keeps the full form.
+ */
+export function homeSummaryVariant({
+  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide,
+}: {
+  containerH: number; topInset: number; isOnline: boolean; isOnBreak: boolean; reachable: boolean; withLastRide: boolean;
+}): HomeSummaryVariant {
+  if (containerH <= 0) return 'full';
+  const cap = Math.max(0, containerH - topInset) - HOME_SHEET_MIN_MAP_H;
+  const full = HOME_SHEET_CONTENT_TOP + homeSummaryHeight('full', withLastRide)
+    + homeFooterHeight({ isOnline, isOnBreak, reachable, compact: false });
+  return full <= cap ? 'full' : 'compact';
+}
+
+/** What the lowest snap must hold: the handle and paddings, the summary and the pinned footer. */
+export function homeSheetMustShow({ summaryH, footerH }: { summaryH: number; footerH: number }): number {
+  return HOME_SHEET_CONTENT_TOP + Math.round(summaryH) + Math.round(footerH);
+}
+
 /** Heights used until the sheet has measured them (the online sheet at normal text size). */
-const EST = { summaryH: 96, actionH: 48, fullH: 96, compactH: 52 } as const;
+const EST = { actionH: 48 } as const;
+/** The countdown's own heights until measured, and its outer margins (8 compact, 10 full). */
+const COUNTDOWN = { fullH: 96, compactH: 52, fullGap: 10, compactGap: 8 } as const;
 
 export type HomeAutoNavLayout = 'full' | 'compact' | 'suspended';
 
@@ -121,6 +190,7 @@ export type HomeAutoNavLayout = 'full' | 'compact' | 'suspended';
  * "Quedarme aquí" if only that fits, and otherwise no auto-navigation ('suspended': nothing counts
  * and the navigation app never opens) until the screen leaves room. Heights not measured yet
  * (0) use estimates; an unknown window height (0, only before the first layout) keeps the banner.
+ * m3 B4: every spacing counts, the content's two paddings and the countdown's outer margin too.
  */
 export function homeAutoNavLayout({
   containerH,
@@ -141,8 +211,8 @@ export function homeAutoNavLayout({
   if (containerH <= 0) return 'full';
   const room = Math.max(0, containerH - topInset);
   const cap = room - HOME_SHEET_MIN_MAP_H;
-  const base = HOME_SHEET_HANDLE_H + CONTENT_TOP_PAD + (summaryH || EST.summaryH) + (actionH || EST.actionH) + FOOTER_PAD;
-  if (base + (fullH || EST.fullH) <= cap) return 'full';
-  if (base + (compactH || EST.compactH) <= cap) return 'compact';
+  const base = HOME_SHEET_CONTENT_TOP + (summaryH || homeSummaryHeight('full', false)) + (actionH || EST.actionH) + FOOTER_PAD;
+  if (base + (fullH || COUNTDOWN.fullH) + COUNTDOWN.fullGap <= cap) return 'full';
+  if (base + (compactH || COUNTDOWN.compactH) + COUNTDOWN.compactGap <= cap) return 'compact';
   return 'suspended';
 }

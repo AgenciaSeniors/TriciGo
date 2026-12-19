@@ -113,3 +113,63 @@ describe('the auto-navigation countdown in the footer (m2 B5)', () => {
     expect(homeAutoNavLayout({ ...at(800), summaryH: 0, actionH: 0, fullH: 0, compactH: 0 })).toBe('full');
   });
 });
+
+// ============================================================
+// TG-110 m3 B4: the countdown's form counts every spacing (the content's two paddings and its own
+// outer margin), and the sheet's lowest height always holds the summary and the action.
+// ============================================================
+import {
+  HOME_SHEET_CONTENT_TOP,
+  homeFooterHeight,
+  homeSheetMustShow,
+  homeSummaryHeight,
+  homeSummaryVariant,
+} from '../homeSheet';
+
+describe('m3 B4: the auto-navigation countdown counts every spacing', () => {
+  const unmeasured = { topInset: 84, summaryH: 0, actionH: 0, fullH: 0, compactH: 0 };
+  // Online, full summary: 32 (handle + paddings) + 88 + 48 + 16 = 184 above the countdown.
+  it.each([
+    [534, 'full'],       // 184 + 96 + 10 = 290 = 534 − 84 − 160
+    [533, 'compact'],
+    [488, 'compact'],    // 184 + 52 + 8 = 244 = 488 − 84 − 160
+    [487, 'suspended'],
+  ] as const)('%i pt above the tab bar: %s', (containerH, form) => {
+    expect(homeAutoNavLayout({ containerH, ...unmeasured })).toBe(form);
+  });
+});
+
+describe('m3 B4: the lowest snap holds the summary and the action', () => {
+  const small = { containerH: 416, topInset: 84 };
+  const cap = small.containerH - small.topInset - HOME_SHEET_MIN_MAP_H;
+  it.each([
+    [false, false],
+    [true, false],
+    [true, true],
+  ] as const)('online %s, on a break %s: compact at 480, inside the map reserve', (isOnline, isOnBreak) => {
+    for (const withLastRide of [false, true]) {
+      const variant = homeSummaryVariant({ ...small, isOnline, isOnBreak, reachable: true, withLastRide });
+      expect(variant).toBe('compact');
+      const mustShowH = homeSheetMustShow({
+        summaryH: homeSummaryHeight(variant, withLastRide),
+        footerH: homeFooterHeight({ isOnline, isOnBreak, reachable: true, compact: true }),
+      });
+      const [lowest] = homeSheetSnapPoints({ ...small, peekH: 0, footerH: 0, mustShowH });
+      expect(lowest).toBeGreaterThanOrEqual(mustShowH);
+      // Online the map's buttons are there: the sheet stays out of the reserve. Off shift the
+      // reserve may give way (no buttons) rather than cut the figures.
+      if (isOnline) expect(lowest).toBeLessThanOrEqual(cap);
+    }
+  });
+
+  it('where even the compact form does not fit, the map gives way, never the figures', () => {
+    const mustShowH = homeSheetMustShow({ summaryH: 140, footerH: 104 });
+    const [lowest] = homeSheetSnapPoints({ containerH: 416, topInset: 84, peekH: 0, footerH: 0, mustShowH });
+    expect(lowest).toBe(mustShowH);
+    expect(mustShowH).toBe(HOME_SHEET_CONTENT_TOP + 140 + 104);
+  });
+
+  it('a big phone keeps the full summary', () => {
+    expect(homeSummaryVariant({ containerH: 736, topInset: 84, isOnline: true, isOnBreak: true, reachable: true, withLastRide: true })).toBe('full');
+  });
+});
