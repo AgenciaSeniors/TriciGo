@@ -436,12 +436,21 @@ describe('the copy of every post', () => {
 });
 
 describe('/blog?page=', () => {
-  it('leaves page 1 to the page, without reading the list', async () => {
+  // Page 1 always exists, but the browser must not keep it when its list could
+  // not be read: only this file can say so in the answer (TG-361).
+  it('reads page 1 once and hands it to the page', async () => {
     network.mockImplementation(rows(posts(1)));
     for (const path of ['/blog', '/blog?page=', '/blog?page=1', '/blog?q=nada']) {
-      expect(await ask(path), path).toEqual({ to: 'nothing', cacheControl: null });
+      expect(await ask(path), path).toEqual({ to: 'page', cacheControl: null });
     }
-    expect(listsRead()).toBe(0);
+    expect(listsRead()).toBe(4);
+  });
+
+  it('has the browser keep neither page 1 nor its search when the list read fails', async () => {
+    network.mockImplementation(async () => new Response('upstream connect error', { status: 503 }));
+    for (const path of ['/blog', '/blog?page=1', '/blog?q=moto']) {
+      expect(await ask(path), path).toEqual({ to: 'nothing', cacheControl: 'no-store' });
+    }
   });
 
   it('is missing for a page number that is not one, without reading the list', async () => {

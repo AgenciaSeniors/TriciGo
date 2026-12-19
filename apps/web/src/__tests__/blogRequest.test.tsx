@@ -314,4 +314,29 @@ describe('/blog?page=', () => {
     backend.failure = unavailable;
     expect((await visit('/blog')).html).toContain('Sin publicaciones aún');
   });
+
+  // The page shows with a 200 when its list could not be read, and the /blog
+  // header of next.config.ts would let the browser keep it for an hour (TG-361).
+  it('has the browser keep neither a failed first page nor a failed search', async () => {
+    backend.failure = unavailable;
+    for (const path of ['/blog', '/blog?q=moto']) {
+      expect(await visit(path), path).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+    }
+    backend.failure = offline;
+    expect(await visit('/blog')).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+  });
+
+  it('reads the list of a good first page once, and leaves its caching to next.config.ts', async () => {
+    backend.posts = manyPosts(3);
+    const reads = vi.fn(answerQuery);
+    vi.stubGlobal('fetch', reads);
+    for (const path of ['/blog', '/blog?q=post']) {
+      const answer = await visit(path);
+      expect(answer, path).toMatchObject({ is: 'page', cacheControl: null });
+      expect(answer.html, path).toContain('Título de post-1');
+    }
+    // The list of each visit, plus the copy of every post after the first one.
+    const lists = reads.mock.calls.filter(([url]) => new URL(String(url)).searchParams.get('select') !== '*');
+    expect(lists).toHaveLength(2);
+  });
 });
