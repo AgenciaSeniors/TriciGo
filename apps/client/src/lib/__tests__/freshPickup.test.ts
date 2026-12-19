@@ -6,6 +6,7 @@ import {
   canWriteAutoPickup,
   claimAutoPickupWrite,
   getLatestFix,
+  getLatestFixVersion,
   resetPositionOwnerForTests,
   PICKUP_FAR_THRESHOLD_M,
   RECENT_POSITION_MAX_AGE_MS,
@@ -157,9 +158,21 @@ describe('position owner', () => {
     const mapRead = beginPositionRead();
     expect(acceptFix(mapRead, { location: MIRAMAR, fresh: true }, Date.now(), { writesPickup: false })).toBe(true);
     expect(acceptFix(pickupRead, { location: MIRAMAR, fresh: true })).toBe(false);
-    expect(canWriteAutoPickup(pickupRead)).toBe(true);
-    expect(claimAutoPickupWrite(pickupRead)).toBe(true);
+    expect(canWriteAutoPickup(pickupRead, MIRAMAR)).toBe(true);
+    expect(claimAutoPickupWrite(pickupRead, MIRAMAR)).toBe(true);
     expect(getLatestFix()).toEqual(MIRAMAR);
+  });
+
+  // R5-B1: the newer fix of a map read is elsewhere: the older read's point is superseded.
+  it('a point a newer map read superseded is never claimed', () => {
+    const pickupRead = beginPositionRead();
+    expect(acceptFix(pickupRead, { location: MIRAMAR, fresh: true })).toBe(true);
+    const mapRead = beginPositionRead();
+    expect(acceptFix(mapRead, { location: CAPITOLIO, fresh: true }, Date.now(), { writesPickup: false })).toBe(true);
+    expect(canWriteAutoPickup(pickupRead, MIRAMAR)).toBe(false);
+    expect(claimAutoPickupWrite(pickupRead, MIRAMAR)).toBe(false);
+    expect(claimAutoPickupWrite(pickupRead)).toBe(false);
+    expect(getLatestFixVersion()).toEqual({ version: mapRead, location: CAPITOLIO });
   });
 
   it('the real refresh fills an empty pickup after losing the fix to a map read', async () => {
@@ -175,11 +188,11 @@ describe('position owner', () => {
       reverseGeocode: async () => 'Quinta Avenida e/ 60 y 62, Playa',
       onPosition: (pos) => acceptFix(id, pos),
       fill: (address, l) => {
-        if (!claimAutoPickupWrite(id)) return false;
+        if (!claimAutoPickupWrite(id, l)) return false;
         pickup = { address, location: l, auto: true };
         return true;
       },
-      stillLatest: () => canWriteAutoPickup(id),
+      stillLatest: (p) => canWriteAutoPickup(id, p),
     });
     expect(outcome).toBe('updated');
     expect(pickup!.location).toEqual(MIRAMAR);

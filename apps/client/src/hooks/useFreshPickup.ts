@@ -17,7 +17,7 @@ import {
   type RecentPosition,
 } from '@/lib/freshPickup';
 import { expoPositionReader } from '@/lib/positionReader';
-import { canUpdateAutoPickup, recordFix, writeAutoPickup } from '@/lib/autoPickup';
+import { canUpdateAutoPickup, followLatestFix, recordFix, writeAutoPickup } from '@/lib/autoPickup';
 
 export { expoPositionReader };
 
@@ -55,7 +55,10 @@ export function useFreshPickup(onPosition?: (pos: RecentPosition) => void): void
         return true;
       },
       fill: (address, loc) => writeAutoPickup(readId, address, loc),
-      stillLatest: () => canWriteAutoPickup(readId),
+      stillLatest: (point) => canWriteAutoPickup(readId, point),
+    }).then((outcome) => {
+      // A newer fix superseded this read's point: the pickup follows that fix.
+      if (outcome === 'superseded') void followLatestFix();
     }).catch(() => { /* never block booking */ });
   }, [t]);
 
@@ -65,7 +68,7 @@ export function useFreshPickup(onPosition?: (pos: RecentPosition) => void): void
 let checkingPickup = false;
 
 /** The pickup or price changed after the tap: nothing is sent, the rider looks again. */
-function showPickupChanged(): void {
+export function showPickupChanged(): void {
   Alert.alert(
     i18next.t('rider:home.pickup_changed_title', { defaultValue: 'La recogida cambió' }),
     i18next.t('rider:home.pickup_changed_body', {
@@ -94,14 +97,12 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
   try {
     const readId = beginPositionRead();
     const pos = await readRecentPosition(expoPositionReader, REQUEST_POSITION_MAX_AGE_MS).catch(() => null);
-    if (pos?.fresh) {
-      // This read checks the pickup, it never writes one.
-      recordFix(readId, pos, { writesPickup: false });
-      rider = pos.location;
-    } else {
-      // GPS slow or denied: a fix another screen read moments ago still counts.
-      rider = getLatestFix(REQUEST_POSITION_MAX_AGE_MS);
-    }
+    // This read checks the pickup, it never writes one. Its answer counts only
+    // if the owner takes it: a newer read may already have given a position.
+    if (pos?.fresh) recordFix(readId, pos, { writesPickup: false });
+    // Where the rider is: the owner's latest position (this read's when it won;
+    // with the GPS slow or denied, one another screen read moments ago).
+    rider = getLatestFix(REQUEST_POSITION_MAX_AGE_MS);
   } finally {
     checkingPickup = false;
   }

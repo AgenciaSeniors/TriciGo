@@ -10,8 +10,9 @@ import {
   beginPositionRead,
   canWriteAutoPickup,
   claimAutoPickupWrite,
+  getLatestFix,
 } from '@/lib/freshPickup';
-import { recordFix, writeAutoPickup } from '@/lib/autoPickup';
+import { followLatestFix, recordFix, writeAutoPickup } from '@/lib/autoPickup';
 
 const toLatLng = (pos: Location.LocationObject): LatLng => ({
   latitude: pos.coords.latitude,
@@ -37,7 +38,8 @@ export function usePickupFromGps(): void {
     return startPickupFromGps({
       pickupIsPending: () => {
         const current = pickup();
-        if (!canWriteAutoPickup(readId)) return false;
+        // No later read wrote the pickup (its own point is checked when it writes).
+        if (!canWriteAutoPickup(readId, getLatestFix())) return false;
         return !current || (current.auto === true && current.address === detecting);
       },
       pendingLocation: () => {
@@ -85,7 +87,11 @@ export function usePickupFromGps(): void {
       setAddress: (address) => {
         const store = useRideStore.getState();
         const current = store.draft.pickup;
-        if (!current?.auto || !claimAutoPickupWrite(readId)) return;
+        if (!current?.auto) return;
+        if (!claimAutoPickupWrite(readId, current.location)) {
+          void followLatestFix();
+          return;
+        }
         store.setPrefetchedPickup({ address, location: current.location });
         store.setEndpointAddress('pickup', address);
       },

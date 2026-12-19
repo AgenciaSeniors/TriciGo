@@ -26,7 +26,9 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
-import { getLatestFix, resetLatestFixForTests } from '@/lib/freshPickup';
+import { acceptFix, beginPositionRead, getLatestFix, resetLatestFixForTests } from '@/lib/freshPickup';
+import { writeAutoPickup } from '@/lib/autoPickup';
+import { readFreshPosition } from '@/lib/userLocation';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -491,5 +493,129 @@ describe('TG-355: the automatic pickup is where the rider is now', { timeout: 30
     await new Promise((r) => setTimeout(r, 800));
     expect(await cachedLat()).toBeCloseTo(SANTIAGO.latitude, 3);
     expect(pickupLat()).toBeCloseTo(SANTIAGO.latitude, 3);
+  });
+});
+
+// Round 5: one owner for the pickup. Every fix carries the number of its read;
+// an automatic write, the distance check and the request use only the latest.
+describe('TG-355 round 5: the latest accepted position owns the pickup', { timeout: 30_000 }, () => {
+  // R5-B1: an older automatic lookup released after a newer map read elsewhere.
+  it('an older address lookup never moves the pickup after a newer map read elsewhere', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Prado'), 15_000);
+
+    const PLAYA = { latitude: 23.1095, longitude: -82.4412 };
+    let releasePlaya!: () => void;
+    const gate = new Promise<void>((r) => { releasePlaya = r; });
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', async (req) => {
+      const lat = Number((req.body as { p_lat?: number }).p_lat);
+      if (lat < 23.13) {
+        await gate;
+        return json([{ main_street: 'Quinta Avenida', cross_streets: ['60', '62'], municipality: 'Playa' }]);
+      }
+      return json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }]);
+    });
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (o?: { maxAge?: number }) =>
+      (o?.maxAge ? null : fix(HAVANA))) as never);
+    let here = PLAYA;
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation((async () => fix(here)) as never);
+
+    await backToTheApp(); // automatic reads at Playa: their address lookup hangs
+    await waitFor(() => expect(getLatestFix()?.latitude).toBeCloseTo(PLAYA.latitude, 3));
+    await new Promise((r) => setTimeout(r, 300));
+    // A newer map read (the destination search) is at Prado again.
+    here = HAVANA;
+    await act(async () => { await readFreshPosition(); });
+    expect(getLatestFix()?.latitude).toBeCloseTo(HAVANA.latitude, 3);
+    await act(async () => { releasePlaya(); });
+    await new Promise((r) => setTimeout(r, 800));
+
+    expect(useRideStore.getState().draft.pickup?.address).toContain('Prado');
+    expect(pickupLat()).toBeCloseTo(HAVANA.latitude, 3);
+    expect(await cachedLat()).toBeCloseTo(HAVANA.latitude, 3);
+  });
+
+  // R5-B3: the request's own read answers near the pickup after a newer read
+  // accepted a position far from it.
+  it('a request read that lost to a newer far position still asks before requesting', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Prado'), 15_000);
+    await openBookingToHotelNacional();
+    await waitFor(() => getButton(REQUEST), 15_000);
+
+    const requestRead = deferred<ReturnType<typeof fix>>();
+    let calls = 0;
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (o?: { maxAge?: number }) =>
+      (o?.maxAge ? null : fix(HAVANA))) as never);
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation((() => {
+      calls += 1;
+      return calls === 1 ? requestRead.promise : Promise.resolve(fix(MIRAMAR));
+    }) as never);
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(REQUEST));
+    await waitFor(() => expect(calls).toBe(1));
+
+    await act(async () => { await readFreshPosition(); }); // newer: Miramar
+    expect(getLatestFix()?.latitude).toBeCloseTo(MIRAMAR.latitude, 3);
+    await act(async () => { requestRead.resolve(fix(HAVANA)); }); // older: at the pickup
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(Alert.alert).mock.calls[0]![0]).toBe(tr('home.pickup_far_title', { ns: 'rider' }));
+    expect(inserts()).toHaveLength(0);
+  });
+
+  // R5-B2: the pickup moves while the request waits for the wallet balance.
+  it('a pickup that moves while the request checks the balance sends nothing', async () => {
+    let holdBalance = false;
+    let releaseBalance!: () => void;
+    const balanceGate = new Promise<void>((r) => { releaseBalance = r; });
+    backend.onPath('/rest/v1/wallet_accounts', async (req) => {
+      if (holdBalance) await balanceGate;
+      return restRowsResponse(req, [{ balance: 1_000_000, held_balance: 0 }]);
+    });
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Prado'), 15_000);
+    await openBookingToHotelNacional();
+    await waitFor(() => getButton(REQUEST), 15_000);
+    await act(async () => { useRideStore.getState().setPaymentMethod('tricicoin'); });
+    await waitFor(() => getButton(/^Solicitar viaje/), 15_000);
+
+    holdBalance = true;
+    vi.mocked(Alert.alert).mockClear();
+    const balanceReads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/wallet_accounts')).length;
+    const before = balanceReads();
+    await press(getButton(/^Solicitar viaje/));
+    await waitFor(() => expect(balanceReads()).toBeGreaterThan(before), 15_000);
+
+    // The rider comes back elsewhere while the balance is checked.
+    fakeLoc.setFakeLocation(MIRAMAR.latitude, MIRAMAR.longitude);
+    await backToTheApp();
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Quinta Avenida'), 15_000);
+    await act(async () => { releaseBalance(); });
+    await new Promise((r) => setTimeout(r, 800));
+
+    expect(inserts()).toHaveLength(0);
+    expect(vi.mocked(Alert.alert).mock.calls.map((c) => c[0])).toContain(tr('home.pickup_changed_title', { ns: 'rider' }));
+
+    // A new explicit tap sends the pickup the rider now sees.
+    holdBalance = false;
+    await new Promise((r) => setTimeout(r, 1100)); // the button's 1 s double-tap guard
+    await press(getButton(/^Solicitar viaje/));
+    await waitFor(() => expect(inserts()).toHaveLength(1), 15_000);
+    expect((inserts()[0]!.body as { pickup_address: string }).pickup_address).toContain('Quinta Avenida');
+  });
+
+  // R5-B1 (empty pickup): a superseded point is not written, but the pickup
+  // still fills, with the latest accepted position.
+  it('an empty pickup whose read was superseded fills with the latest position', async () => {
+    await act(async () => { useRideStore.getState().resetAll(); });
+    const pickupRead = beginPositionRead();
+    acceptFix(pickupRead, { location: SANTIAGO, fresh: true });
+    const mapRead = beginPositionRead();
+    acceptFix(mapRead, { location: MIRAMAR, fresh: true }, Date.now(), { writesPickup: false });
+    await act(async () => { expect(writeAutoPickup(pickupRead, 'Enramadas e/ Calvario y Carnicería', SANTIAGO)).toBe(false); });
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Quinta Avenida'));
+    expect(pickupLat()).toBeCloseTo(MIRAMAR.latitude, 3);
+    expect(useRideStore.getState().draft.pickup?.auto).toBe(true);
   });
 });

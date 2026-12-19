@@ -10,15 +10,20 @@
 // One owner for every position read and every automatic pickup write:
 //  - each read takes a number from one counter for the whole app
 //    (beginPositionRead), whatever screen starts it;
-//  - a fix (acceptFix) or an automatic pickup (claimAutoPickupWrite) is taken
-//    only from a read that started no earlier than the last one taken, so an
-//    older read that answers late never replaces a newer one; a fix accepted
-//    by a read that writes the pickup also closes the pickup to every older
-//    read, whether or not it then writes one. A read that never writes the
-//    pickup (map centre, request check) closes nothing: an older pickup read
-//    that lost the fix to it may still fill the pickup while no newer pickup
-//    read took it (canWriteAutoPickup), so a slow first fix never leaves the
-//    pickup empty;
+//  - a fix (acceptFix) is taken only from a read that started no earlier than
+//    the last one taken, so an older read that answers late never replaces a
+//    newer one. The number of the read whose fix was taken last is the
+//    position version: "where the rider is" is that fix and nothing else;
+//  - an automatic pickup write (claimAutoPickupWrite) is allowed only for the
+//    latest position: from the read that owns the position version, or with
+//    a point on the same spot as the latest fix (a slow first fix that lost
+//    the fix to a map read still fills an empty pickup with the same point).
+//    A point the latest fix superseded is never written; the automatic
+//    writers then follow the latest fix instead (lib/autoPickup);
+//  - a fix accepted by a read that writes the pickup also closes the pickup
+//    to every older read, whether or not it then writes one;
+//  - the distance check and the request read only the latest fix
+//    (getLatestFix), never the answer of a read that lost;
 //  - a newer read never waits for an older one, so a return to the app while
 //    another read runs is never dropped;
 //  - whether the pickup is automatic is a flag on the pickup itself (`auto`),
@@ -172,20 +177,42 @@ export function getLatestFix(maxAgeMs: number = Infinity, now: number = Date.now
   return latestFix.location;
 }
 
-/** Whether this read may still write the automatic pickup (no later read wrote it). */
-export function canWriteAutoPickup(readId: number): boolean {
-  return readId >= lastPickupRead;
+/** The latest fix with its version (the number of the read it came from). */
+export function getLatestFixVersion(): { version: number; location: LatLng } | null {
+  return latestFix ? { version: lastFixRead, location: latestFix.location } : null;
 }
 
-/** Take the automatic pickup for this read; false when a later read already took it. */
-export function claimAutoPickupWrite(readId: number): boolean {
-  if (!canWriteAutoPickup(readId)) return false;
-  lastPickupRead = readId;
+/**
+ * Whether this read may still write the automatic pickup at `point`: no later
+ * read wrote it, and the point is the latest position (this read owns the
+ * position version, or the point is on the same spot as the latest fix).
+ * Without a point, only the read that owns the position version may write.
+ */
+export function canWriteAutoPickup(readId: number, point?: LatLng | null): boolean {
+  if (readId < lastPickupRead) return false;
+  if (readId >= lastFixRead || !latestFix) return true;
+  return !!point && usable(point) && haversineDistance(point, latestFix.location) < PICKUP_SAME_SPOT_M;
+}
+
+/** Take the automatic pickup for this read at `point`; false when it is not the latest. */
+export function claimAutoPickupWrite(readId: number, point?: LatLng | null): boolean {
+  if (!canWriteAutoPickup(readId, point)) return false;
+  if (readId > lastPickupRead) lastPickupRead = readId;
+  return true;
+}
+
+let followedVersion = 0;
+
+/** The follower of the latest fix takes this version once; false when it already did. */
+export function claimFollow(version: number): boolean {
+  if (version <= followedVersion) return false;
+  followedVersion = version;
   return true;
 }
 
 export function resetPositionOwnerForTests(): void {
   readCounter = 0;
+  followedVersion = 0;
   lastFixRead = 0;
   lastPickupRead = 0;
   latestFix = null;
@@ -237,8 +264,8 @@ export interface RefreshDeps {
   onPosition(pos: RecentPosition): boolean;
   /** Store the new automatic pickup; return false when a later read took it. */
   fill(address: string, loc: LatLng): boolean;
-  /** Whether this refresh may still write (no later read wrote the pickup). */
-  stillLatest(): boolean;
+  /** Whether this refresh may still write `point` (it is the latest position, no later read wrote). */
+  stillLatest(point: LatLng): boolean;
 }
 
 export type RefreshOutcome = 'updated' | 'same_spot' | 'kept_manual' | 'stale_only' | 'no_position' | 'superseded';
@@ -254,7 +281,7 @@ export async function refreshAutomaticPickup(deps: RefreshDeps): Promise<Refresh
   if (!pos.fresh) return 'stale_only';
   // The fix may lose to a newer read that writes no pickup (map centre): the
   // pickup stays this read's to fill while no newer pickup read took it.
-  if (!deps.onPosition(pos) && !deps.stillLatest()) return 'superseded';
+  if (!deps.onPosition(pos) && !deps.stillLatest(pos.location)) return 'superseded';
   const isAuto = () => isAutomaticPickup(deps.pickup());
   if (!deps.canUpdatePickup() || !isAuto()) return 'kept_manual';
   const current = deps.pickup();
@@ -264,7 +291,7 @@ export async function refreshAutomaticPickup(deps: RefreshDeps): Promise<Refresh
   try {
     address = await deps.reverseGeocode(pos.location);
   } catch { /* coordinates below */ }
-  if (!deps.stillLatest()) return 'superseded';
+  if (!deps.stillLatest(pos.location)) return 'superseded';
   // The rider may have chosen a pickup while the address was looked up.
   if (!deps.canUpdatePickup() || !isAuto()) return 'kept_manual';
   const ok = deps.fill(

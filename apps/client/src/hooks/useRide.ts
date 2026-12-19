@@ -9,6 +9,8 @@ import { useGuestRidesEnabled, rideService, walletService, corporateService, par
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { pickupIdentity } from '@/lib/freshPickup';
+import { showPickupChanged } from '@/hooks/useFreshPickup';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
@@ -564,6 +566,23 @@ export function useRideActions() {
       });
       return true;
     };
+    // TG-355: the confirmation is also for the pickup, the trip and the price
+    // the rider saw. The automatic pickup keeps following the rider while the
+    // checks below wait (balance, budget, addresses, session); a pickup or
+    // price that changed in the meantime sends nothing, and the rider looks
+    // at the new pickup and taps again.
+    const confirmedPickup = pickupIdentity(d.pickup, fareRouteOf(d), selectedFare?.estimated_fare_cup);
+    const pickupChanged = () => {
+      const now = useRideStore.getState();
+      if (pickupIdentity(now.draft.pickup, fareRouteOf(now.draft), now.fareEstimate?.estimated_fare_cup) === confirmedPickup) {
+        return false;
+      }
+      isSubmittingRef.current = false;
+      pendingRequestIdRef.current = null;
+      showPickupChanged();
+      return true;
+    };
+    const confirmationChanged = () => scheduleChanged() || pickupChanged();
     if (!d.pickup || !d.dropoff) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
@@ -604,7 +623,7 @@ export function useRideActions() {
         const userId = useAuthStore.getState().user?.id;
         if (userId) {
           const bal = await walletService.getBalance(userId);
-          if (scheduleChanged()) return;
+          if (confirmationChanged()) return;
           // Bug 26 / TG-81: the 20 % margin lives in walletCoversFare, shared with the booking card.
           if (!walletCoversFare(bal.available, selectedFare.estimated_fare_trc ?? 0)) {
             isSubmittingRef.current = false;
@@ -644,7 +663,7 @@ export function useRideActions() {
         if (userId) {
           const walletPart = selectedFare.estimated_fare_cup * (d.walletRatio ?? 0.5);
           const bal = await walletService.getBalance(userId);
-          if (scheduleChanged()) return;
+          if (confirmationChanged()) return;
           if (bal.available < walletPart * 1.2) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
@@ -681,7 +700,7 @@ export function useRideActions() {
         // Bugfix: method is `getAccount`, not `getAccountDetails` —
         // same return shape (CorporateAccount).
         const freshAccount = await corporateService.getAccount(d.corporateAccountId);
-        if (scheduleChanged()) return;
+        if (confirmationChanged()) return;
         // AUD-013 / BUG-073: monthly_budget_trc = 0 means UNLIMITED — the server trigger
         // (tg_rides_validate_corporate) only enforces budget when > 0, and web book/page.tsx
         // already guards with the same > 0 check. Without it, a default (0) budget computes a
@@ -703,7 +722,7 @@ export function useRideActions() {
       } catch (corpErr) {
         logger.warn('Corporate budget re-check failed', { error: String(corpErr) });
         // Allow ride to proceed — server will enforce budget limits
-        if (scheduleChanged()) return;
+        if (confirmationChanged()) return;
       }
     }
 
@@ -771,7 +790,7 @@ export function useRideActions() {
         resolveAddress(d.pickup.address, d.pickup.location),
         resolveAddress(d.dropoff.address, d.dropoff.location),
       ]);
-      if (scheduleChanged()) return;
+      if (confirmationChanged()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -864,7 +883,7 @@ export function useRideActions() {
         recoverResponse: dual || guestRequired,
         expectedCustomerId: dual || guestRequired ? user?.id : undefined,
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
-        stillConfirmed: () => !scheduleChanged(),
+        stillConfirmed: () => !confirmationChanged(),
       });
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
@@ -974,8 +993,8 @@ export function useRideActions() {
 
       scheduleSearchTimeout();
     } catch (err) {
-      // The schedule changed before the INSERT: nothing was sent, and scheduleChanged()
-      // already asked the rider to confirm again.
+      // The schedule, pickup or price changed before the INSERT: nothing was sent,
+      // and confirmationChanged() already asked the rider to confirm again.
       if ((err as { code?: string } | null)?.code === 'BOOKING_CHANGED') return;
       logger.error('confirmRide failed', {
         error: String(err),

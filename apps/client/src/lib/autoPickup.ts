@@ -2,10 +2,15 @@
 // "where the rider is" (latest fix + the AsyncStorage cache). Every writer
 // (home screen, service picker, focus refresh, request check, search origin,
 // map centre) passes the number its read took from beginPositionRead, so only
-// the latest read may write. See lib/freshPickup for the rules.
+// the latest position may be written. See lib/freshPickup for the rules.
+import i18next from 'i18next';
+import { haversineDistance, reverseGeocode } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import {
+  PICKUP_SAME_SPOT_M,
   claimAutoPickupWrite,
+  claimFollow,
+  getLatestFixVersion,
   isAutomaticPickup,
   type LatLng,
 } from '@/lib/freshPickup';
@@ -22,15 +27,59 @@ export function canUpdateAutoPickup(): boolean {
   return s.flowStep === 'idle' || s.flowStep === 'selecting' || s.flowStep === 'reviewing';
 }
 
-/**
- * Write the automatic pickup for this read. False when a later read already
- * wrote it. The draft follows only while its pickup is still automatic; the
- * prefetched copy (one-tap booking) follows anyway.
- */
-export function writeAutoPickup(readId: number, address: string, location: LatLng): boolean {
-  if (!claimAutoPickupWrite(readId)) return false;
+function storeAutoPickup(address: string, location: LatLng): void {
   const store = useRideStore.getState();
   store.setPrefetchedPickup({ address, location });
   if (canUpdateAutoPickup() && isAutomaticPickup(store.draft.pickup)) store.setAutoPickup(address, location);
+}
+
+/**
+ * Write the automatic pickup for this read. False when the point is not the
+ * latest position (a newer fix superseded it) or a later read wrote the
+ * pickup; the latest fix is then followed instead (followLatestFix), so a
+ * superseded point is never written and an empty pickup still fills. The
+ * draft follows only while its pickup is still automatic; the prefetched
+ * copy (one-tap booking) follows anyway.
+ */
+export function writeAutoPickup(readId: number, address: string, location: LatLng): boolean {
+  if (!claimAutoPickupWrite(readId, location)) {
+    void followLatestFix();
+    return false;
+  }
+  storeAutoPickup(address, location);
   return true;
+}
+
+/**
+ * Move the automatic pickup to the latest fix, under that fix's version: the
+ * address is looked up and written only while that fix is still the latest.
+ * Nothing happens for a pickup the rider chose, outside the booking flow, or
+ * when the pickup is already on the latest fix's spot.
+ */
+export async function followLatestFix(
+  geocode: (loc: LatLng) => Promise<string | null> = (loc) => reverseGeocode(loc.latitude, loc.longitude),
+): Promise<boolean> {
+  const detecting = i18next.t('rider:home.detecting_address', { defaultValue: 'Detectando dirección...' });
+  for (let round = 0; round < 3; round += 1) {
+    const latest = getLatestFixVersion();
+    if (!latest) return false;
+    if (!canUpdateAutoPickup()) return false;
+    const current = useRideStore.getState().draft.pickup;
+    if (!isAutomaticPickup(current)) return false;
+    if (current && current.address !== detecting
+      && haversineDistance(current.location, latest.location) < PICKUP_SAME_SPOT_M) return false;
+    if (!claimFollow(latest.version)) return false;
+    let address: string | null = null;
+    try { address = await geocode(latest.location); } catch { /* coordinates below */ }
+    // A newer fix came while the address was looked up: follow that one.
+    if (getLatestFixVersion()?.version !== latest.version) continue;
+    if (!canUpdateAutoPickup() || !isAutomaticPickup(useRideStore.getState().draft.pickup)) return false;
+    if (!claimAutoPickupWrite(latest.version, latest.location)) return false;
+    storeAutoPickup(
+      address || `${latest.location.latitude.toFixed(5)}, ${latest.location.longitude.toFixed(5)}`,
+      latest.location,
+    );
+    return true;
+  }
+  return false;
 }
