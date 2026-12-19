@@ -133,7 +133,7 @@ export function FilterBar<TId extends string = string>({
               onChange={(e) => search.onChange(e.target.value)}
               placeholder={searchPlaceholder}
               aria-label={searchAriaLabel}
-              className="h-8 w-full rounded-full border border-line bg-surface pl-8 pr-3 text-[12px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
+              className="h-8 w-full rounded-full border border-line bg-surface px-8 text-[12px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             {search.value && (
               <button

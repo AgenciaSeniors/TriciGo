@@ -14,7 +14,19 @@ function SearchPair() {
   );
 }
 
-describe('FilterBar search focus', () => {
+describe('FilterBar search', () => {
+  it('keeps search semantics and reserves room for a single clear control', async () => {
+    await renderScreen(SearchPair);
+    const destination = getField('Destino');
+    expect(destination.type).toBe('search');
+    expect(destination.classList.contains('[&::-webkit-search-cancel-button]:hidden')).toBe(true);
+    expect(destination.classList.contains('px-8')).toBe(true);
+    const clear = getButton('Limpiar búsqueda');
+    await press(clear);
+    expect(destination.value).toBe('');
+    expect(queryAllButtons('Limpiar búsqueda')).toHaveLength(0);
+  });
+
   it('returns focus to the search being cleared even after a second query', async () => {
     await renderScreen(SearchPair);
     const destination = getField('Destino');
