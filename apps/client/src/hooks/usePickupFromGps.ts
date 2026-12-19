@@ -65,7 +65,7 @@ export function usePickupFromGps(): void {
           { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
           (pos) => {
             const loc = toLatLng(pos);
-            recordFix(readId, { location: loc, accuracy: pos.coords.accuracy, fresh: true });
+            recordFix(readId, { location: loc, accuracy: pos.coords.accuracy, fresh: true, at: pos.timestamp });
             onFix(loc);
           },
         )

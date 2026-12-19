@@ -3,7 +3,7 @@ import { Alert } from 'react-native';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatDistance, isPlaceholderAddress, reverseGeocode } from '@tricigo/utils';
-import { fareRouteOf, useRideStore } from '@/stores/ride.store';
+import { confirmedBookingIdentity, useRideStore } from '@/stores/ride.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import {
   REQUEST_POSITION_MAX_AGE_MS,
@@ -11,13 +11,12 @@ import {
   canWriteAutoPickup,
   farAutomaticPickupMeters,
   getLatestFix,
-  pickupIdentity,
   readRecentPosition,
   refreshAutomaticPickup,
   type RecentPosition,
 } from '@/lib/freshPickup';
 import { expoPositionReader } from '@/lib/positionReader';
-import { canUpdateAutoPickup, followLatestFix, recordFix, writeAutoPickup } from '@/lib/autoPickup';
+import { canUpdateAutoPickup, followLatestFix, holdAutoFollow, recordFix, writeAutoPickup } from '@/lib/autoPickup';
 
 export { expoPositionReader };
 
@@ -82,7 +81,7 @@ export function showPickupChanged(): void {
  * REQUEST_POSITION_MAX_AGE_MS, else a new one within the GPS timeout) and ask
  * if the automatic pickup is far from it. Without a position (GPS slow or
  * denied) it just requests. It requests only the pickup and price shown at
- * the tap: if either changed while the GPS was read or while the question was
+ * the tap (discounts included): if either changed while the GPS was read or while the question was
  * open, nothing is sent and the rider sees the new pickup.
  */
 export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
@@ -91,12 +90,15 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
   // A placeholder label that resolves on the same point is not a change.
   const tapped = useRideStore.getState().draft.pickup;
   const withAddress = !tapped || !isPlaceholderAddress(tapped.address);
-  const identity = (s: ReturnType<typeof useRideStore.getState>) =>
-    pickupIdentity(s.draft.pickup, fareRouteOf(s.draft), s.fareEstimate?.estimated_fare_cup, { withAddress });
+  // The pickup, trip and price as shown, discounts included (shared with useRide).
+  const identity = (s: ReturnType<typeof useRideStore.getState>) => confirmedBookingIdentity(s, { withAddress });
   // What the rider saw when they tapped, taken before any wait: the request
   // goes on only for this pickup and price, with or without the question.
   const tappedIdentity = identity(useRideStore.getState());
   let rider = null as RecentPosition['location'] | null;
+  // A map position that lands during the check moves the automatic pickup
+  // only after it (lib/autoPickup): the check compares what was tapped.
+  const releaseFollow = holdAutoFollow();
   try {
     const readId = beginPositionRead();
     const pos = await readRecentPosition(expoPositionReader, REQUEST_POSITION_MAX_AGE_MS).catch(() => null);
@@ -110,7 +112,9 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
     checkingPickup = false;
   }
 
-  if (identity(useRideStore.getState()) !== tappedIdentity) {
+  const changed = identity(useRideStore.getState()) !== tappedIdentity;
+  releaseFollow();
+  if (changed) {
     showPickupChanged();
     return;
   }

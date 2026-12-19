@@ -12,6 +12,7 @@ import {
   claimFollow,
   getLatestFixVersion,
   isAutomaticPickup,
+  setLatestFixFollower,
   type LatLng,
 } from '@/lib/freshPickup';
 import { recordFix } from '@/lib/userLocation';
@@ -82,4 +83,44 @@ export async function followLatestFix(
     return true;
   }
   return false;
+}
+
+// ── A newer position that no pickup read took (map centre, search origin) ──
+
+let heldChecks = 0;
+let followPending = false;
+
+function followNow(): void {
+  void followLatestFix().catch(() => { /* never block booking */ });
+}
+
+/**
+ * TG-355 B2: a newer accepted position reconciles the automatic pickup, the
+ * same way a GPS read that writes the pickup does (a pickup the rider chose
+ * and a paused booking stay: followLatestFix checks both). While a request
+ * check reads where the rider is, the pickup it is checking stays as the
+ * rider saw it; the follow runs right after the check, so the question and
+ * the confirmation compare against what was tapped.
+ */
+setLatestFixFollower(() => {
+  if (heldChecks > 0) {
+    followPending = true;
+    return;
+  }
+  followNow();
+});
+
+/** Hold map-driven follows while a request check runs; call the returned function when it ends. */
+export function holdAutoFollow(): () => void {
+  heldChecks += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    heldChecks -= 1;
+    if (heldChecks === 0 && followPending) {
+      followPending = false;
+      followNow();
+    }
+  };
 }

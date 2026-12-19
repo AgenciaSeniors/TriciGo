@@ -330,3 +330,31 @@ describe('pickupIdentity', () => {
       .not.toBe(pickupIdentity(placeholder, trip, 1250, { withAddress: false }));
   });
 });
+
+describe('TG-355 round 6 (R1): a known position keeps its own age', () => {
+  const AT = 1_800_000_000_000;
+  it('a last known fix 110 s old is accepted, but is not a 30 s position', async () => {
+    const reader: PositionReader = {
+      lastKnown: vi.fn(async (maxAgeMs?: number) =>
+        (maxAgeMs && maxAgeMs >= 110_000 ? { ...CAPITOLIO, accuracy: 10, timestamp: AT - 110_000 } : null)),
+      current: vi.fn(async () => { throw new Error('Location request timed out'); }),
+      sleep: vi.fn(async () => {}),
+    };
+    const pos = await readRecentPosition(reader);
+    expect(pos?.fresh).toBe(true);
+    expect(acceptFix(beginPositionRead(), pos!, AT)).toBe(true);
+    expect(getLatestFix(Infinity, AT)).toEqual(CAPITOLIO);
+    expect(getLatestFix(30_000, AT)).toBeNull();
+    // The request's own read fails (no 30 s fix, GPS throws): still no position.
+    const check = await readRecentPosition(reader, 30_000);
+    expect(check).toBeNull();
+    expect(getLatestFix(30_000, AT)).toBeNull();
+  });
+
+  it('a fix without a time is taken now, and a time in the future never makes it younger', () => {
+    expect(acceptFix(beginPositionRead(), { location: CAPITOLIO, fresh: true }, AT)).toBe(true);
+    expect(getLatestFix(30_000, AT + 29_000)).toEqual(CAPITOLIO);
+    expect(acceptFix(beginPositionRead(), { location: MIRAMAR, fresh: true, at: AT + 60_000 }, AT)).toBe(true);
+    expect(getLatestFix(30_000, AT + 31_000)).toBeNull();
+  });
+});

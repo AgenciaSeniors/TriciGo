@@ -9,14 +9,13 @@ import { useGuestRidesEnabled, rideService, walletService, corporateService, par
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
-import { pickupIdentity } from '@/lib/freshPickup';
 import { showPickupChanged } from '@/hooks/useFreshPickup';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { confirmedBookingIdentity, fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -574,10 +573,10 @@ export function useRideActions() {
     // A placeholder label ("Detectando dirección...") that resolves on the
     // same point is not a change: the request resolves it below anyway.
     const withAddress = !d.pickup || !isPlaceholderAddress(d.pickup.address);
-    const confirmedPickup = pickupIdentity(d.pickup, fareRouteOf(d), selectedFare?.estimated_fare_cup, { withAddress });
+    // The price includes every discount the screen shows (shared helper).
+    const confirmedPickup = confirmedBookingIdentity(useRideStore.getState(), { withAddress });
     const pickupChanged = () => {
-      const now = useRideStore.getState();
-      if (pickupIdentity(now.draft.pickup, fareRouteOf(now.draft), now.fareEstimate?.estimated_fare_cup, { withAddress }) === confirmedPickup) {
+      if (confirmedBookingIdentity(useRideStore.getState(), { withAddress }) === confirmedPickup) {
         return false;
       }
       isSubmittingRef.current = false;

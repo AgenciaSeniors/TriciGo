@@ -74,7 +74,8 @@ export async function readFreshPosition(): Promise<LatLng | null> {
   if (!pos?.fresh) return null;
   // This read only centres the map: it never writes the pickup, so it must
   // not close the pickup to the reads that do (slow first fix, emulator).
-  if (recordFix(readId, pos, { writesPickup: false })) return pos.location;
+  // Its newer position still moves the automatic pickup (followsPickup).
+  if (recordFix(readId, pos, { writesPickup: false, followsPickup: true })) return pos.location;
   // A later read answered first: it is the newer position.
   return getLatestFix() ?? pos.location;
 }

@@ -39,6 +39,8 @@ export interface LatLng {
 /** A position with its accuracy in metres (null when the phone does not say). */
 export interface Fix extends LatLng {
   accuracy?: number | null;
+  /** When the phone took the fix (ms since epoch); null when it does not say. */
+  timestamp?: number | null;
 }
 
 export interface PickupDraft {
@@ -82,6 +84,11 @@ export interface RecentPosition {
   accuracy?: number | null;
   /** false: only an old last known fix was available (today's fallback). */
   fresh: boolean;
+  /**
+   * When the phone took the fix (ms since epoch). Kept as it is: reading or
+   * accepting a known position never makes it younger. Absent: taken now.
+   */
+  at?: number;
 }
 
 function usable(p: LatLng | null | undefined): p is LatLng {
@@ -90,8 +97,12 @@ function usable(p: LatLng | null | undefined): p is LatLng {
 }
 
 const accuracyOf = (f: Fix) => (Number.isFinite(f.accuracy) ? (f.accuracy as number) : Infinity);
-const toPos = (f: Fix, fresh: boolean): RecentPosition =>
-  ({ location: { latitude: f.latitude, longitude: f.longitude }, accuracy: f.accuracy ?? null, fresh });
+const toPos = (f: Fix, fresh: boolean): RecentPosition => ({
+  location: { latitude: f.latitude, longitude: f.longitude },
+  accuracy: f.accuracy ?? null,
+  fresh,
+  ...(Number.isFinite(f.timestamp) ? { at: f.timestamp as number } : {}),
+});
 
 async function bounded(read: (() => Promise<Fix | null>) | undefined, reader: PositionReader): Promise<Fix | null> {
   if (!read) return null;
@@ -148,6 +159,19 @@ export function beginPositionRead(): number {
 export interface FixOptions {
   /** false for a read that never writes the pickup (map centre, request check). */
   writesPickup?: boolean;
+  /**
+   * true for a read that writes no pickup itself but whose newer position the
+   * automatic pickup must still follow (map centre, search origin): once kept,
+   * the follower moves the automatic pickup there, as a GPS read would.
+   */
+  followsPickup?: boolean;
+}
+
+let follower: (() => void) | null = null;
+
+/** lib/autoPickup registers how the automatic pickup follows the latest fix. */
+export function setLatestFixFollower(fn: (() => void) | null): void {
+  follower = fn;
 }
 
 /**
@@ -167,7 +191,13 @@ export function acceptFix(
   // an older read still waiting for its address must not write its own point
   // afterwards. A read that never writes the pickup leaves it open.
   if (opts.writesPickup !== false && readId > lastPickupRead) lastPickupRead = readId;
-  latestFix = { location: pos.location, accuracy: pos.accuracy ?? null, at: now };
+  // The fix is as old as the phone says, never younger than now (R1): a
+  // last known fix 110 s old is not a 30 s position because it was read now.
+  const at = Number.isFinite(pos.at) ? Math.min(pos.at as number, now) : now;
+  latestFix = { location: pos.location, accuracy: pos.accuracy ?? null, at };
+  // A newer position the pickup reads did not take (B2): the automatic pickup
+  // follows it now, even when the last pickup read already ended (same spot).
+  if (opts.followsPickup) follower?.();
   return true;
 }
 
@@ -212,6 +242,7 @@ export function claimFollow(version: number): boolean {
 
 export function resetPositionOwnerForTests(): void {
   readCounter = 0;
+  // The follower (lib/autoPickup) is wiring, not state: it stays registered.
   followedVersion = 0;
   lastFixRead = 0;
   lastPickupRead = 0;
@@ -256,7 +287,8 @@ export function farAutomaticPickupMeters(
 export function pickupIdentity(
   pickup: PickupDraft | null | undefined,
   trip: string,
-  fare: number | null | undefined,
+  /** The price as shown: a fare, or a string with every part of it. */
+  fare: number | string | null | undefined,
   opts: { withAddress?: boolean } = {},
 ): string {
   if (!pickup) return `none|${trip}|${fare ?? ''}`;
