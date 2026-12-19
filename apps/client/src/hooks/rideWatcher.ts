@@ -475,12 +475,6 @@ export function startRideWatcher(userId: string): () => void {
         const gpsConfChanged =
           (fresh as { gps_override_confirmed_at?: string | null }).gps_override_confirmed_at !==
           (pinned as { gps_override_confirmed_at?: string | null }).gps_override_confirmed_at;
-        // TG-160 (00783): a new request, a leg change or a saved refusal can keep the status
-        // and the request time; the card follows the request UUID and its answer.
-        const arrivalRequestChanged =
-          (fresh.gps_override_request_id ?? null) !== (pinned.gps_override_request_id ?? null)
-          || (fresh.gps_override_target ?? null) !== (pinned.gps_override_target ?? null)
-          || (fresh.gps_override_rejection_id ?? null) !== (pinned.gps_override_rejection_id ?? null);
         const driverGpsStatusChanged =
           (fresh as { driver_gps_status?: string | null }).driver_gps_status !==
           (pinned as { driver_gps_status?: string | null }).driver_gps_status;
@@ -533,7 +527,6 @@ export function startRideWatcher(userId: string): () => void {
           || fresh.driver_id !== pinned.driver_id
           || gpsReqChanged
           || gpsConfChanged
-          || arrivalRequestChanged
           || driverGpsStatusChanged
           || estimatedChanged
           || serviceChanged
