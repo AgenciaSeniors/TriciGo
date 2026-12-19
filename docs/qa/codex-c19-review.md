@@ -101,3 +101,27 @@ Follow-up, not caused by this PR: `/blog` is sent with `Cache-Control: public, m
 ## #1735 `codex/tg-15-filterbar-clear-focus-c19` (TG-319, TG-324, TG-15): OK
 
 Checked that the X button focuses the input before clearing (the button unmounts once the value is empty), that a reset from another control keeps its own focus, and that the browser's own clear button is hidden. Compiled the class with the admin Tailwind config: `[&::-webkit-search-cancel-button]:hidden` does generate `::-webkit-search-cancel-button { display: none }`. Tests (new file plus `panelDataComponents`): 8/8 pass; 2 fail on base. tsc admin clean.
+
+## #1736 `codex/tg-17-home-bento-c19` (TG-320): OK
+
+Checked that the corporate heading's inline `1.4rem` moved to `.bento-tile--dark h3` (the only dark tile, with a plain `1.4rem` fallback before the `clamp(…cqi…)`), and that the new container queries only change spans and padding of the home cards. The regression check is a Playwright script (`scripts/qa/web-home-cards.test.mjs`) that CI does not run, like the other `scripts/qa` checks, so I ran it: `next build` of the branch, standalone server on 127.0.0.1:3103, Chromium: 8/8 widths pass. With `HomeClient.tsx` and `globals.css` put back to the base and rebuilt: 7 of 8 fail. `zoomLayout` and `textContrast`: 55/55 pass. tsc web clean.
+
+## #1737 `codex/tg-32-parcel-help-c19` (TG-32): OK
+
+Compared with master: "Compartir enlace y código" / "Share link and code" / "Compartilhar link e código" exist in the rider app (`rider.json` `share_link_and_otp`) and on the web (`web.json` `track.delivery_share_link_and_code`, `DeliveryShareButton`), and "Enlace y código copiados" is the web's copy confirmation (`delivery_share_copied`). The text says correctly that copying does not send anything. Tú in Spanish, same content in en and pt. No code, no tests.
+
+## #1738 `codex/tg-32-docs-gate-plan-c19` (TG-32): OK
+
+Plan only. It says no gate, workflow, template or script is active and that the opposite-model plan review is pending; nothing is claimed as done. The tools it builds on exist on master (`scripts/check-docs.mjs`, its test, `docs/features/registry.json`), and the `check:docs` alias it proposes does not exist yet, as it says.
+
+## #1739 `codex/tg-315-cargo-label-plan-c19` (TG-315): OK
+
+Plan only, it says no implementation or device verdict is included. Checked its evidence against master: the three placeholders are `L/A/H (cm)` in es, `L/W/H (cm)` in en and `C/L/A (cm)` in pt (`driver.json:910-912`), and `cargo-settings.tsx:212-221` passes only a placeholder, so the accessible name is the abbreviation.
+
+## Summary
+
+27 of 27 reviewed. No BLOCK. Points worth a follow-up, none caused as a regression by its PR:
+- #1729: the open article can close on a refresh when a new post pushes it out of the re-read window.
+- #1734: a failed `/blog` page 1 is cached by the browser for an hour.
+- #1719: three city answers still claim the app says whether a driver is available.
+- #1723: "las mismas opciones" on the web service filter is not exact.
