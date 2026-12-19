@@ -109,7 +109,7 @@ export function LegalDocument({ slug, defaultTitle }: LegalDocumentProps) {
             rel="noopener noreferrer"
             style={{ color: tokens.ink.primary, textAlign: 'center', padding: 12, marginBottom: 12 }}
           >
-            {defaultTitle} · tricigo.com
+            {defaultTitle} · {new URL(fallbackUrl).hostname}
           </a>
         )}
         <Pressable

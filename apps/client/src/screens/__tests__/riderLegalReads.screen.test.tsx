@@ -70,6 +70,7 @@ describe.each([
     const link = document.querySelector('a');
     expect(link?.href).toBe(url);
     expect(link?.textContent).toContain(tr('profile.' + slug));
+    expect(link?.textContent).toContain(new URL(url).hostname);
     expect(getByText(tr('load_error'))).toBeTruthy();
     expect(browser.latest).toBeNull();
 
