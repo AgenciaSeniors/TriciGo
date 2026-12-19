@@ -152,6 +152,12 @@ export default function TripDetailScreen() {
   // el tip aunque se renderizaba como banner separado más abajo.
   const tipAmount = ride.tip_amount ?? 0;
   const netEarnings = fare - commissionAmount + tipAmount;
+  // TG-332: final_fare_cup = agreed price (snapshot) - discount + waiting charge
+  // (complete_ride_and_pay), so the trip-fare line is the fare without the wait.
+  const waitCharge = Math.max(0, Math.min(ride.wait_time_charge_cup ?? 0, fare));
+  const tripFare = fare - waitCharge;
+  const distanceKm = ((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000).toFixed(1);
+  const durationMin = Math.round((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60);
   const isCash = ride.payment_method === 'cash' || ride.payment_method === 'mixed';
   const paymentLabel = ride.payment_method === 'mixed'
     ? t('rider:payment.mixed', { defaultValue: 'Mixto' })
@@ -205,50 +211,44 @@ export default function TripDetailScreen() {
         <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4" accessible={true} accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(fare) })}>
           <Text variant="h2" color="accent" className="text-center mb-4">{formatCUP(fare)}</Text>
 
-          {/* Fare breakdown */}
-          {pricing && (
-            <>
-              <View className="flex-row justify-between mb-1">
-                <Text variant="caption" color="primary" className="opacity-40">
-                  {t('trip.base_fare', { defaultValue: 'Tarifa base' })}
-                </Text>
-                <Text variant="caption" color="primary" className="opacity-40">{formatCUP(pricing.base_fare ?? 0)}</Text>
-              </View>
-              <View className="flex-row justify-between mb-1">
-                <Text variant="caption" color="primary" className="opacity-40">
-                  {t('trip.distance_charge', { defaultValue: 'Distancia' })} ({((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000).toFixed(1)} km)
-                </Text>
-                <Text variant="caption" color="primary" className="opacity-40">
-                  {formatCUP(Math.round(((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000) * (pricing.per_km_rate ?? 0)))}
-                </Text>
-              </View>
-              <View className="flex-row justify-between mb-1">
-                <Text variant="caption" color="primary" className="opacity-40">
-                  {t('trip.time_charge', { defaultValue: 'Tiempo' })} ({Math.round((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60)} min)
-                </Text>
-                <Text variant="caption" color="primary" className="opacity-40">
-                  {formatCUP(Math.round(((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60) * (pricing.per_minute_rate ?? 0)))}
-                </Text>
-              </View>
-              {(ride.surge_multiplier ?? 1) > 1 && (
-                <View className="flex-row justify-between mb-1">
-                  <Text variant="caption" className="text-orange-400">
-                    {t('trip.surge', { defaultValue: 'Mal tiempo' })} {(ride.surge_multiplier ?? 1).toFixed(1)}x
-                  </Text>
-                  <Text variant="caption" className="text-orange-400">+{formatCUP(Math.round(fare * (1 - 1 / (ride.surge_multiplier ?? 1))))}</Text>
-                </View>
-              )}
-              {(ride.tip_amount ?? 0) > 0 && (
-                <View className="flex-row justify-between mb-1">
-                  <Text variant="caption" className="text-green-400">
-                    {t('trip.tip', { defaultValue: 'Propina' })}
-                  </Text>
-                  <Text variant="caption" className="text-green-400">+{formatCUP(ride.tip_amount ?? 0)}</Text>
-                </View>
-              )}
-              <View className="h-px bg-[#E2E8F0] my-2" />
-            </>
+          {/* TG-332: the fare is the price agreed when the ride was requested
+              (estimate snapshot, strict pricing parity), plus the waiting charge.
+              Recomputing base + km x rate + min x rate from the stored rates never
+              added up to it (3,040 showed as 0 + 1,565 + 0), so, like the rider's
+              detail and the web, each line here is an amount the ride already has
+              and they add up: trip fare + wait = total; total - commission + tip =
+              what the driver keeps. Distance and time are information only. */}
+          <View className="flex-row justify-between mb-1">
+            <Text variant="caption" color="primary" className="opacity-60">
+              {t('trip.trip_fare')}
+            </Text>
+            <Text variant="caption" color="primary">{formatCUP(tripFare)}</Text>
+          </View>
+          {waitCharge > 0 && (
+            <View className="flex-row justify-between mb-1">
+              <Text variant="caption" color="primary" className="opacity-60">
+                {t('trip.wait_charge')}
+              </Text>
+              <Text variant="caption" color="primary">+{formatCUP(waitCharge)}</Text>
+            </View>
           )}
+          <View className="flex-row justify-between mb-1">
+            <Text variant="caption" color="primary" className="opacity-40">
+              {t('trip.distance_time')}
+            </Text>
+            <Text variant="caption" color="primary" className="opacity-40">
+              {t('trip.distance_time_value', { km: distanceKm, min: durationMin })}
+            </Text>
+          </View>
+          {(ride.surge_multiplier ?? 1) > 1 && (
+            <View className="flex-row justify-between mb-1">
+              <Text variant="caption" className="text-orange-400">
+                {t('trip.surge', { defaultValue: 'Mal tiempo' })}
+              </Text>
+              <Text variant="caption" className="text-orange-400">{(ride.surge_multiplier ?? 1).toFixed(1)}x</Text>
+            </View>
+          )}
+          <View className="h-px bg-[#E2E8F0] my-2" />
 
           <View className="flex-row justify-between mb-2">
             <Text variant="bodySmall" color="primary" className="opacity-60">
@@ -261,9 +261,23 @@ export default function TripDetailScreen() {
               {t('trip.platform_commission_pct', { pct: Math.round(commissionRate * 100) })}
             </Text>
             <Text variant="bodySmall" className="text-red-400">
-              {/* BUG-fare-driver-hero-gross: consistencia con TripCompleteView. */}
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
+              -{formatCUP(commissionAmount)}
             </Text>
+          </View>
+          {tipAmount > 0 && (
+            <View className="flex-row justify-between mb-2">
+              <Text variant="bodySmall" className="text-green-600">
+                {t('trip.tip', { defaultValue: 'Propina' })}
+              </Text>
+              <Text variant="bodySmall" className="text-green-600">+{formatCUP(tipAmount)}</Text>
+            </View>
+          )}
+          <View className="h-px bg-[#E2E8F0] my-2" />
+          <View className="flex-row justify-between mb-2">
+            <Text variant="bodySmall" color="primary">
+              {t('trip.you_keep')}
+            </Text>
+            <Text variant="bodySmall" color="primary">{formatCUP(netEarnings)}</Text>
           </View>
           {/* BUG-fare-driver-hero-gross: removido el bloque "Te llevas / Cobras
              en efectivo" + separator. El header de precio arriba ya muestra GROSS;

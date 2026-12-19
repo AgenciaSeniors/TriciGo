@@ -183,6 +183,11 @@
   },
 
   "trip": {
+    "trip_fare": "Trip fare",
+    "wait_charge": "Waiting charge",
+    "distance_time": "Distance · Time",
+    "distance_time_value": "{{km}} km · {{min}} min",
+    "you_keep": "You keep",
     "otp_wait_to_retry": "Wait for the countdown to end before trying again.",
     "moto_deportiva_badge": "Sport Motorbike",
     "support_assigned_title": "Support assigned you a ride",

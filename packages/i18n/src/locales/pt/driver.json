@@ -183,6 +183,11 @@
   },
 
   "trip": {
+    "trip_fare": "Tarifa da viagem",
+    "wait_charge": "Taxa de espera",
+    "distance_time": "Distância · Tempo",
+    "distance_time_value": "{{km}} km · {{min}} min",
+    "you_keep": "Você fica com",
     "otp_wait_to_retry": "Aguarde o fim da contagem regressiva para tentar novamente.",
     "moto_deportiva_badge": "Moto Esportiva",
     "support_assigned_title": "O suporte atribuiu uma viagem a você",
