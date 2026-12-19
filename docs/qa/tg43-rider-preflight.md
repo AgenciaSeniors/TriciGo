@@ -8,7 +8,7 @@ Run from the repository root with the dependencies installed.
 
 ```sh
 pnpm --filter @tricigo/utils exec vitest run qaRound6 qaRound7 fareSplit chatQuickReplies
-pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection bookRide.screen qaRound8Copy qaRound8Ui transactionTitle rechargeAmountIssue walletTab.screen helpCancellation settings.screen chatDelivery fareSplit rideActiveRoutes rideWatcher rideComplete.screen tabsRefreshOnFocus deliveryCopy proximityMessage rideStatusEffects qaRound2Copy bookDelivery.screen qaRound9 rideDetailOldRide rideHistoryFilters --maxWorkers=3
+pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection bookRide.screen qaRound8Copy qaRound8Ui transactionTitle rechargeAmountIssue walletTab.screen helpCancellation settings.screen chatDelivery fareSplit rideActiveRoutes rideWatcher rideComplete.screen tabsRefreshOnFocus deliveryCopy proximityMessage rideStatusEffects qaRound2Copy bookDelivery.screen deliveryCategory.screen qaRound9 rideDetailOldRide rideHistoryFilters --maxWorkers=3
 ```
 
 | Case | Evidence or related suite | Repeat on a test build with synthetic accounts |
@@ -31,7 +31,7 @@ pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection 
 | R9-03 | tabsRefreshOnFocus | Change the fixture while away and return to Wallet and Trips without pulling to refresh. |
 | R9-05 | deliveryCopy, proximityMessage, rideStatusEffects | Follow a delivery as sender. Check the arrival wording, proof of delivery and notification. |
 | R9-06 | qaRound2Copy, bookDelivery.screen | Check vehicle types, categories and name fields in English. |
-| R9-07 | qaRound9 static check | Use TalkBack to confirm it announces the selected category after switching. |
+| R9-07 | qaRound9, deliveryCategory.screen | Use TalkBack to confirm it announces the selected category after switching. |
 | R9-08 | qaRound9 static check | Disable the features in a test environment. Check lost item and dispute screens in all languages. |
 
 ## Completion notification
