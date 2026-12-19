@@ -6,6 +6,15 @@ The People menu includes `/drivers`, `/incomplete-drivers` and
 a feature flag. Check `packages/utils/src/adminPanelAccess.ts` for
 the difference between full detail, driver review and money actions.
 
+## Contract lookup
+
+On the full profile, a failed contract read leaves the panel available
+and shows a retry for the contract alone. The unavailable state hides
+the generation action. Only a successful empty result establishes that
+the record is absent. A response for a previous driver cannot replace the
+current result. The read-only marketing view skips the lookup.
+See `driverContractRead.screen.test.tsx` for simulated failures and retries.
+
 ## Interpreting counts
 
 - `panelReadService.getDriversPage` and `getDriversTotal` query

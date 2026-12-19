@@ -1,7 +1,7 @@
 ---
 {
   "title": "Use WhatsApp to contact a rider who found no driver",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/operador",
   "features": [
     "panel-missed"
@@ -18,6 +18,7 @@
 
 ## If something changes
 
+- If the check fails, select **Reload the coupon**. This also refreshes the rider list. An error leaves the status of the coupon unknown. Wait for the result before suggesting another discount.
 - If the button is disabled, check whether the rider lacks a confirmed phone number or has already taken another ride. If the request changed, review the updated row before continuing.
 - If the draft contains no discount, leave it out. Each confirmed phone number can receive only one coupon. Ask an admin if a new promotion is needed.
 - **Contacted** shows who recorded the contact and when. Before selecting **Write again**, check WhatsApp to see whether the previous message was sent. Preparing a new message records another contact.
