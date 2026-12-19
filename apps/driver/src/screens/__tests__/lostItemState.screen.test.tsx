@@ -504,3 +504,125 @@ describe('a write response that arrives after a newer read', () => {
     expect(queryAllButtons(label('arrange_return'))).toHaveLength(0);
   });
 });
+
+// Cross-review of #1593, round 2: a read that started after the write was sent
+// but before its response can carry the state before the write. Once the write
+// response is on screen, that read must not put the old state back; the
+// screen reads again and ends on what the server has.
+describe('a read that started before the write response arrived', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: '00000000-0000-4000-8000-0000000002c1' } as never });
+  });
+
+  const cases = [
+    {
+      name: 'found',
+      start: { status: 'reported', driver_found: null },
+      written: { status: 'found', driver_found: true },
+      button: 'found_item',
+    },
+    {
+      name: 'arrange return',
+      start: { status: 'found', driver_found: true },
+      written: { status: 'return_arranged', driver_found: true },
+      button: 'arrange_return',
+    },
+    {
+      name: 'mark returned',
+      start: { status: 'return_arranged', driver_found: true },
+      written: { status: 'returned', driver_found: true },
+      button: 'mark_returned',
+    },
+  ];
+
+  function heldBackend(start: Record<string, unknown>, written: Record<string, unknown>) {
+    const state = { server: { ...reportA, ...start } as Record<string, unknown> };
+    let releasePatch!: () => void;
+    const patchGate = new Promise<void>(resolve => { releasePatch = resolve; });
+    let releaseGet!: () => void;
+    let getGate: Promise<void> | null = null;
+    backend.onPath(path, async req => {
+      if (req.method === 'PATCH') {
+        // The write is applied on the server only when released.
+        await patchGate;
+        state.server = { ...state.server, ...written };
+        return restRowsResponse(req, [state.server]);
+      }
+      const answer = state.server;
+      const g = getGate;
+      if (g) await g;
+      return restRowsResponse(req, [answer]);
+    });
+    return {
+      state,
+      releasePatch: () => releasePatch(),
+      holdGets: () => { getGate = new Promise<void>(resolve => { releaseGet = resolve; }); },
+      releaseGets: () => { const r = releaseGet; getGate = null; r(); },
+    };
+  }
+
+  it.each(cases)('$name: the written state stays after the old read answers', async ({ start, written, button }) => {
+    const b = heldBackend(start, written);
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await press(getButton(label(button)));
+    await waitFor(() => expect(backend.requests.some(req => req.method === 'PATCH')).toBe(true));
+    // A refocus read starts and captures the state before the write.
+    b.holdGets();
+    const before = readsFor(rideA).length;
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(readsFor(rideA).length).toBe(before + 1));
+    // The write completes and shows.
+    await act(async () => b.releasePatch());
+    await waitFor(() => getByText(label('status_' + written.status)));
+    // The old read answers last.
+    await act(async () => b.releaseGets());
+    await act(async () => undefined);
+    await act(async () => undefined);
+    expect(screenText()).toContain(label('status_' + written.status));
+    expect(screenText()).not.toContain(label('status_' + start.status));
+    expect(queryAllButtons(label(button)), button).toHaveLength(0);
+    // The dropped read is followed by one fresh read, which shows the same.
+    await waitFor(() => expect(readsFor(rideA).length).toBe(before + 2));
+    await act(async () => undefined);
+    expect(screenText()).toContain(label('status_' + written.status));
+    expect(queryAllButtons(label(button)), button).toHaveLength(0);
+  });
+
+  it('a dropped read that saw the report closed: the next read shows it closed', async () => {
+    const state = { server: { ...reportA } as Record<string, unknown> };
+    let releasePatch!: () => void;
+    const patchGate = new Promise<void>(resolve => { releasePatch = resolve; });
+    let releaseGet!: () => void;
+    let getGate: Promise<void> | null = null;
+    backend.onPath(path, async req => {
+      if (req.method === 'PATCH') {
+        const answer = { ...state.server, status: 'found', driver_found: true };
+        state.server = answer;
+        await patchGate;
+        return restRowsResponse(req, [answer]);
+      }
+      const answer = state.server;
+      const g = getGate;
+      if (g) await g;
+      return restRowsResponse(req, [answer]);
+    });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await press(getButton(label('found_item')));
+    await waitFor(() => expect(backend.requests.some(req => req.method === 'PATCH')).toBe(true));
+    // Support closes the report; a refocus read sees it closed and is held.
+    state.server = { ...state.server, status: 'closed' };
+    getGate = new Promise<void>(resolve => { releaseGet = resolve; });
+    const before = readsFor(rideA).length;
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(readsFor(rideA).length).toBe(before + 1));
+    await act(async () => releasePatch());
+    await waitFor(() => getByText(label('status_found')));
+    getGate = null;
+    await act(async () => releaseGet());
+    await waitFor(() => getByText(label('status_closed')));
+    expect(screenText()).not.toContain(label('status_found'));
+    expect(queryAllButtons(label('arrange_return'))).toHaveLength(0);
+  });
+});
