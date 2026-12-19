@@ -1341,6 +1341,8 @@
     "missing_phone": "Enter the contact phone to send.",
     "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
     "session_changed": "Your session changed while you were filling in the request. Nothing was sent. Reload the page to start again with your current account.",
+    "storage_failed": "We couldn't save your request in this browser, so we didn't send it. Check that your browser allows saving data and try again.",
+    "request_changed": "We already received this request with different details. Reload the page to see its status.",
     "comment_too_long": "The comment can have up to {{max}} characters."
   },
   "driver_landing": {
@@ -1480,6 +1482,7 @@
     "sent_title": "Request sent",
     "sent_desc_before": "We received your request for",
     "sent_desc_after": ". An administrator will review it within 24 business hours, and you'll get a notification when it's approved.",
+    "sent_desc_recovered": "We already received your request. An administrator will review it within 24 business hours and you'll get a notification when it's approved.",
     "view_request": "View my request",
     "intro": "Fill in this form to request your TriciGo corporate account. An admin reviews each request within 24 business hours. If you have questions first,",
     "contact_us": "contact us",

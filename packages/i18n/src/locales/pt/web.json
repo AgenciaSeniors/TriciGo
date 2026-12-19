@@ -1341,6 +1341,8 @@
     "missing_phone": "Digite o telefone de contato para enviar.",
     "phone_invalid": "Digite um celular cubano: 8 dígitos começando com 5 ou 6.",
     "session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Recarregue a página para começar de novo com sua conta atual.",
+    "storage_failed": "Não conseguimos salvar sua solicitação neste navegador, então não a enviamos. Verifique se o navegador permite salvar dados e tente de novo.",
+    "request_changed": "Já recebemos esta solicitação com outros dados. Recarregue a página para ver o status.",
     "comment_too_long": "O comentário pode ter até {{max}} caracteres."
   },
   "driver_landing": {
@@ -1480,6 +1482,7 @@
     "sent_title": "Solicitação enviada",
     "sent_desc_before": "Recebemos sua solicitação para",
     "sent_desc_after": ". Um administrador vai analisá-la em menos de 24 horas úteis e você receberá uma notificação quando for aprovada.",
+    "sent_desc_recovered": "Já recebemos sua solicitação. Um administrador vai revisá-la em menos de 24 horas úteis e você receberá uma notificação quando for aprovada.",
     "view_request": "Ver minha solicitação",
     "intro": "Preencha este formulário para solicitar sua conta corporativa TriciGo. Um administrador analisa cada solicitação em menos de 24 horas úteis. Se tiver dúvidas antes,",
     "contact_us": "fale conosco",

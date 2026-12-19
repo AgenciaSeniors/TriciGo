@@ -97,11 +97,15 @@ describe.each(routes)('Company request at $route', ({ Page, name }) => {
   it('does not send when the request id cannot be stored', async () => {
     const server = await companyRequestServer('none');
     await renderScreen(Page);
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
-    await fillAndSend(name);
-    await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.storage_failed')));
-    expect(server.submissions()).toHaveLength(0);
-    expect(getField(name).value).toBe('Empresa de prueba');
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+    try {
+      await fillAndSend(name);
+      await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.storage_failed')));
+      expect(server.submissions()).toHaveLength(0);
+      expect(getField(name).value).toBe('Empresa de prueba');
+    } finally {
+      blocked.mockRestore();
+    }
   });
 
   it('keeps the draft and never falls back to the unkeyed function when the keyed one is missing', async () => {

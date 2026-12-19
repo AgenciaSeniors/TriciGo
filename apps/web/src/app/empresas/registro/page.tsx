@@ -12,19 +12,19 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CORPORATE_REQUEST_SESSION_CHANGED, getSupabaseClient, corporateService } from '@tricigo/api';
+import { getSupabaseClient, type CorporateRequestOutcome } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
-  getErrorMessage,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
 import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
+import { corporateRequests, requestErrorText } from '@/lib/corporateRequests';
 
 // Labels are keys of the web namespace (the same as the form in
 // /profile/corporate), translated where the chips render.
@@ -126,6 +126,27 @@ export default function EmpresasRegistroPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One send at a time: a second click before the first render reuses it.
+  const inFlight = useRef<Promise<void> | null>(null);
+
+  const finish = (owner: string, outcome: CorporateRequestOutcome) => {
+    setSubmitted(true);
+    // Dropped only once the success state is shown (TG-273).
+    void corporateRequests.confirm(owner, outcome);
+  };
+
+  // A request whose response was lost after the server committed, here or on
+  // /profile/corporate: show it as sent instead of the form again.
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    void corporateRequests.recover(userId).then((outcome) => {
+      if (alive && outcome) finish(userId, outcome);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
 
   useEffect(() => {
     getSupabaseClient()
@@ -162,42 +183,43 @@ export default function EmpresasRegistroPage() {
               : null;
   const canSubmit = missing === null && !submitting;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlight.current) return;
     // userId is the account that opened this page: the draft is that
     // person's. The service refuses to send it if the session is now another
     // account or none.
     if (!userId || !canSubmit) return;
+    const owner = userId;
     setError(null);
     setSubmitting(true);
-    try {
-      await corporateService.submitClientRequest({
-        name: name.trim(),
-        contact_phone: normalizeCubanPhone(contactPhone.trim()),
-        contact_email: contactEmail.trim() || undefined,
-        tax_id: taxId.trim() || undefined,
-        created_by: userId,
-        sector,
-        employees_count_range: size,
-        estimated_rides_per_month: estimatedRides
-          ? parseInt(estimatedRides, 10)
-          : undefined,
-        operating_hours_start: hoursStart.trim() || undefined,
-        operating_hours_end: hoursEnd.trim() || undefined,
-        preferred_payment: payment || undefined,
-        requires_invoice: requiresInvoice,
-        comments: comments.trim() || undefined,
-      });
-      setSubmitted(true);
-    } catch (err) {
-      setError(
-        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
-          ? t('corporate_request.session_changed')
-          : getErrorMessage(err),
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    const send = (async () => {
+      try {
+        const outcome = await corporateRequests.submit(owner, {
+          name: name.trim(),
+          contact_phone: normalizeCubanPhone(contactPhone.trim()),
+          contact_email: contactEmail.trim() || undefined,
+          tax_id: taxId.trim() || undefined,
+          sector,
+          employees_count_range: size,
+          estimated_rides_per_month: estimatedRides
+            ? parseInt(estimatedRides, 10)
+            : undefined,
+          operating_hours_start: hoursStart.trim() || undefined,
+          operating_hours_end: hoursEnd.trim() || undefined,
+          preferred_payment: payment || undefined,
+          requires_invoice: requiresInvoice,
+          comments: comments.trim() || undefined,
+        });
+        finish(owner, outcome);
+      } catch (err) {
+        setError(requestErrorText(err, t));
+      } finally {
+        inFlight.current = null;
+        setSubmitting(false);
+      }
+    })();
+    inFlight.current = send;
   };
 
   if (authLoading) {
@@ -247,8 +269,15 @@ export default function EmpresasRegistroPage() {
             marginBottom: '2rem',
           }}
         >
-          {t('company_signup.sent_desc_before', { defaultValue: 'Recibimos tu solicitud para' })} <strong>{name}</strong>
-          {t('company_signup.sent_desc_after', { defaultValue: '. Un administrador la revisará en menos de 24 horas hábiles y recibirás una notificación cuando esté aprobada.' })}
+          {name.trim() ? (
+            <>
+              {t('company_signup.sent_desc_before', { defaultValue: 'Recibimos tu solicitud para' })} <strong>{name}</strong>
+              {t('company_signup.sent_desc_after', { defaultValue: '. Un administrador la revisará en menos de 24 horas hábiles y recibirás una notificación cuando esté aprobada.' })}
+            </>
+          ) : (
+            // A request recovered after a lost response: its name is not kept on the device (TG-273).
+            t('company_signup.sent_desc_recovered')
+          )}
         </p>
         <Link
           href="/profile/corporate"

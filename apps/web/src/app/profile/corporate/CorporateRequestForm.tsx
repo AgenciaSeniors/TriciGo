@@ -2,21 +2,22 @@
 
 // Web port of apps/client/src/components/CorporateRequestForm.tsx.
 // Rendered by /profile/corporate when the user has no corporate membership
-// and no in-flight request. Submits via corporateService.submitClientRequest.
+// and no in-flight request. Submits via corporateService.submitClientRequest,
+// with one request id per submission shared with /empresas/registro (TG-273).
 // Web keeps its own (inline-style) design; the fields + payload match the
 // native form exactly.
 
-import { useState } from 'react';
-import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService } from '@tricigo/api';
+import { useEffect, useRef, useState } from 'react';
+import type { CorporateRequestOutcome } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
-  getErrorMessage,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
 import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
+import { corporateRequests, requestErrorText } from '@/lib/corporateRequests';
 
 // Labels are keys of the web namespace, translated where the chips render.
 const SECTORS = [
@@ -106,6 +107,31 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
+  // One send at a time: a second click before the first render reuses it.
+  const inFlight = useRef<Promise<void> | null>(null);
+  const done = useRef(false);
+  const onSubmittedRef = useRef(onSubmitted);
+  onSubmittedRef.current = onSubmitted;
+
+  const finish = (owner: string, outcome: CorporateRequestOutcome) => {
+    if (done.current) return;
+    done.current = true;
+    onSubmittedRef.current();
+    // Dropped only once the success state is shown (TG-273).
+    void corporateRequests.confirm(owner, outcome);
+  };
+
+  // A request whose response was lost after the server committed, on this
+  // route or on /empresas/registro: show it as sent, not the form again.
+  useEffect(() => {
+    let alive = true;
+    void corporateRequests.recover(draftOwner).then((outcome) => {
+      if (alive && outcome) finish(draftOwner, outcome);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [draftOwner]);
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
@@ -127,36 +153,39 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
               : null;
   const canSubmit = missing === null && !submitting;
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
+    if (inFlight.current) return inFlight.current;
     if (!canSubmit) return;
+    const owner = draftOwner;
+    done.current = false;
     setSubmitting(true);
     setError(null);
-    try {
-      await corporateService.submitClientRequest({
-        name: name.trim(),
-        contact_phone: normalizeCubanPhone(contactPhone.trim()),
-        contact_email: contactEmail.trim() || undefined,
-        tax_id: taxId.trim() || undefined,
-        created_by: draftOwner,
-        sector,
-        employees_count_range: size,
-        estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
-        operating_hours_start: hoursStart.trim() || undefined,
-        operating_hours_end: hoursEnd.trim() || undefined,
-        preferred_payment: payment || undefined,
-        requires_invoice: requiresInvoice,
-        comments: comments.trim() || undefined,
-      });
-      onSubmitted();
-    } catch (err) {
-      setError(
-        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
-          ? t('corporate_request.session_changed')
-          : getErrorMessage(err),
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    const send = (async () => {
+      try {
+        const outcome = await corporateRequests.submit(owner, {
+          name: name.trim(),
+          contact_phone: normalizeCubanPhone(contactPhone.trim()),
+          contact_email: contactEmail.trim() || undefined,
+          tax_id: taxId.trim() || undefined,
+          sector,
+          employees_count_range: size,
+          estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
+          operating_hours_start: hoursStart.trim() || undefined,
+          operating_hours_end: hoursEnd.trim() || undefined,
+          preferred_payment: payment || undefined,
+          requires_invoice: requiresInvoice,
+          comments: comments.trim() || undefined,
+        });
+        finish(owner, outcome);
+      } catch (err) {
+        setError(requestErrorText(err, t));
+      } finally {
+        inFlight.current = null;
+        setSubmitting(false);
+      }
+    })();
+    inFlight.current = send;
+    return send;
   };
 
   const Chip = ({ selected, onClick, label }: { selected: boolean; onClick: () => void; label: string }) => (

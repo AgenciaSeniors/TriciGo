@@ -2,17 +2,27 @@
 // TriciGo — Corporate request form (Phase 3)
 // Used by /profile/corporate when the user has no corporate
 // membership and no in-flight request. Submits via
-// corporateService.submitClientRequest.
+// corporateService.submitClientRequest, with one request id per submission
+// kept in AsyncStorage (TG-273): a retry after a lost response, a restart or a
+// remount sends the same id, and a request that already committed is shown as
+// sent instead of offered again.
 // ============================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable, Alert } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useAuthStore } from '@/stores/auth.store';
-import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService, type CorporatePreferredPayment } from '@tricigo/api';
+import {
+  CORPORATE_REQUEST_KEY_CONFLICT,
+  CORPORATE_REQUEST_KEY_STORAGE_FAILED,
+  CORPORATE_REQUEST_SESSION_CHANGED,
+  type CorporatePreferredPayment,
+  type CorporateRequestOutcome,
+} from '@tricigo/api';
+import { corporateRequests } from '@/lib/corporateRequests';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
@@ -78,6 +88,34 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
   const [requiresInvoice, setRequiresInvoice] = useState(false);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // One send at a time: a second tap before the first render reuses it.
+  const inFlight = useRef<Promise<void> | null>(null);
+  // Set once the success state was shown, so a recovery and a send that
+  // finish together report it once.
+  const done = useRef(false);
+  const onSubmittedRef = useRef(onSubmitted);
+  onSubmittedRef.current = onSubmitted;
+
+  const finish = (owner: string, outcome: CorporateRequestOutcome) => {
+    if (done.current) return;
+    done.current = true;
+    onSubmittedRef.current();
+    // Dropped only once the success state is shown (TG-273).
+    void corporateRequests.confirm(owner, outcome);
+  };
+
+  // A request whose response was lost after the server committed: show it as
+  // sent instead of offering the form again.
+  useEffect(() => {
+    if (!draftOwner) return;
+    let alive = true;
+    void corporateRequests.recover(draftOwner).then((outcome) => {
+      if (alive && outcome) finish(draftOwner, outcome);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [draftOwner]);
 
   // The server caps the whole request (00791); this limit always fits in it.
   const commentTooLong = corporateRequestCommentTooLong(comments);
@@ -93,40 +131,53 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
     !submitting;
   const sessionChangedText = t('corporate.form_session_changed');
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
+    if (inFlight.current) return inFlight.current;
     if (!canSubmit || !draftOwner) return;
     if (userId !== draftOwner) {
       Alert.alert(t('common.error', { defaultValue: 'Error' }), sessionChangedText);
       return;
     }
+    const owner = draftOwner;
+    // A send after a confirmed request is a new request: report it too.
+    done.current = false;
     setSubmitting(true);
-    try {
-      await corporateService.submitClientRequest({
-        name: name.trim(),
-        contact_phone: normalizeCubanPhone(contactPhone.trim()),
-        contact_email: contactEmail.trim() || undefined,
-        tax_id: taxId.trim() || undefined,
-        created_by: draftOwner,
-        sector,
-        employees_count_range: size,
-        estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
-        operating_hours_start: hoursStart.trim() || undefined,
-        operating_hours_end: hoursEnd.trim() || undefined,
-        preferred_payment: payment || undefined,
-        requires_invoice: requiresInvoice,
-        comments: comments.trim() || undefined,
-      });
-      onSubmitted();
-    } catch (err) {
-      Alert.alert(
-        t('common.error', { defaultValue: 'Error' }),
-        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
-          ? sessionChangedText
-          : getErrorMessage(err),
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    const send = (async () => {
+      try {
+        const outcome = await corporateRequests.submit(owner, {
+          name: name.trim(),
+          contact_phone: normalizeCubanPhone(contactPhone.trim()),
+          contact_email: contactEmail.trim() || undefined,
+          tax_id: taxId.trim() || undefined,
+          sector,
+          employees_count_range: size,
+          estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
+          operating_hours_start: hoursStart.trim() || undefined,
+          operating_hours_end: hoursEnd.trim() || undefined,
+          preferred_payment: payment || undefined,
+          requires_invoice: requiresInvoice,
+          comments: comments.trim() || undefined,
+        });
+        finish(owner, outcome);
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code;
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          code === CORPORATE_REQUEST_SESSION_CHANGED
+            ? sessionChangedText
+            : code === CORPORATE_REQUEST_KEY_STORAGE_FAILED
+              ? t('corporate.form_storage_failed')
+              : code === CORPORATE_REQUEST_KEY_CONFLICT
+                ? t('corporate.form_request_changed')
+                : getErrorMessage(err),
+        );
+      } finally {
+        inFlight.current = null;
+        setSubmitting(false);
+      }
+    })();
+    inFlight.current = send;
+    return send;
   };
 
   const Chip = ({ selected, onPress, label }: { selected: boolean; onPress: () => void; label: string }) => (

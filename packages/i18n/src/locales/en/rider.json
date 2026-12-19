@@ -1202,6 +1202,8 @@
     "form_comments_placeholder": "Any additional details…",
     "form_comment_too_long": "The comment can have up to {{max}} characters.",
     "form_session_changed": "Your session changed while you were filling in the request. Nothing was sent. Open this screen again to start over with your current account.",
+    "form_storage_failed": "We couldn't save your request on this device, so we didn't send it. Free up some space and try again.",
+    "form_request_changed": "We already received this request with different details. Open this screen again to see its status.",
     "form_submitting": "Sending…",
     "form_submit": "Send request"
   },
