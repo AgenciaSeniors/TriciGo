@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { View, Pressable, FlatList, TextInput, useColorScheme } from 'react-native';
+import { View, Pressable, FlatList, TextInput, ActivityIndicator, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -64,8 +64,9 @@ export default function DriverTicketDetailScreen() {
     } catch (err) {
       if (seq !== readSeq.current) return;
       console.warn('[TicketDetail] Failed to load:', err);
-      // A refresh that fails keeps what was already confirmed; a first read that fails confirms nothing.
-      setLoadState((prev) => (prev === 'ready' ? 'ready' : 'unavailable'));
+      // Any read that fails confirms nothing, also a refresh after a good read: the ticket may have
+      // been resolved meanwhile, so the screen stops showing its status and the reply box (TG-245).
+      setLoadState('unavailable');
     }
   }, [ticketId]);
 
@@ -157,7 +158,15 @@ export default function DriverTicketDetailScreen() {
             </View>
           </View>
 
-          {loadState === 'unavailable' ? (
+          {loadState === 'loading' ? (
+            <View className="flex-1 items-center justify-center">
+              <ActivityIndicator
+                size="large"
+                color={palette.accent.orange}
+                accessibilityLabel={td('profile.ticket_loading', { defaultValue: 'Cargando el ticket' })}
+              />
+            </View>
+          ) : loadState === 'unavailable' ? (
             <ErrorState
               title={td('profile.ticket_unavailable_title', { defaultValue: 'No pudimos cargar este ticket' })}
               description={td('profile.ticket_unavailable_body', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
