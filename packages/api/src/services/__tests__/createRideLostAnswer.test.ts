@@ -118,6 +118,9 @@ const fakeSupabase = {
                 if (table === 'rides') {
                   if (server.refuse.has(request)) return LOST;
                   const candidate = row as Row;
+                  if (candidate.id && server.rides.has(candidate.id as string)) {
+                    return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"' } };
+                  }
                   if ([...server.rides.values()].some((ride) => ride.customer_id === candidate.customer_id
                     && ride.requester_rides_along === false && candidate.requester_rides_along === false)) {
                     return { data: null, error: { code: '23505', message: 'violates "rides_one_active_per_customer_slot"' } };
@@ -587,6 +590,80 @@ describe('a scheduled ride when the answer is lost (TG-90 B3)', () => {
     const second = await svc.createRide({ ...SCHEDULED, scheduled_at: '2027-01-10T18:00:00.000Z' });
     expect(second.id).not.toBe(first.id);
     expect(scheduledRides()).toHaveLength(2);
+  });
+
+  // Cross-review pr1434 round 2, B3: the booking sheet refreshes its price every 60 s. A
+  // retry with the refreshed fare was taken for another draft: the recovery was dropped,
+  // the rider read "Ya tienes un viaje activo", and the next tap booked a second ride.
+  const REFRESHED = { ...SCHEDULED, estimated_fare_cup: 2500, estimated_distance_m: 4100, estimated_duration_s: 700 };
+
+  it('a refreshed fare, then two retries: one ride, with the id of the committed one', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED)).rejects.toThrow();
+    const [committed] = scheduledRides();
+
+    // First retry, with the refreshed fare: the read is lost again.
+    await expect(svc.createRide(REFRESHED)).rejects.toThrow();
+    expect(scheduledRides()).toHaveLength(1);
+
+    server.loseAnswerOf.clear();
+    const retried = await svc.createRide(REFRESHED);
+    expect(retried.id).toBe(committed!.id);
+    expect(scheduledRides()).toHaveLength(1);
+    expect(scheduledRides()[0]!.estimated_fare_cup).toBe(2000);
+  });
+
+  it('a refreshed fare with the read answered returns the committed ride, never "a ride is active"', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED)).rejects.toThrow();
+    const [committed] = scheduledRides();
+    server.loseAnswerOf.clear();
+
+    const retried = await svc.createRide(REFRESHED);
+    expect(retried.id).toBe(committed!.id);
+    expect(scheduledRides()).toHaveLength(1);
+  });
+
+  it('a refreshed fare after a refused request books one ride, at the refreshed fare', async () => {
+    server.refuse.add('insert:rides');
+    await expect(svc.createRide(SCHEDULED)).rejects.toThrow();
+    server.refuse.clear();
+    const ride = await svc.createRide(REFRESHED);
+    expect(scheduledRides()).toHaveLength(1);
+    expect(ride.estimated_fare_cup).toBe(2500);
+  });
+
+  it('other addresses at the same time, after a lost answer, are another ride', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED)).rejects.toThrow();
+    const [committed] = scheduledRides();
+    server.loseAnswerOf.clear();
+
+    const other = await svc.createRide({ ...SCHEDULED, dropoff_address: 'Coppelia', dropoff_latitude: 23.1395, dropoff_longitude: -82.3836 });
+    expect(other.id).not.toBe(committed!.id);
+    expect(other.dropoff_address).toBe('Coppelia');
+    expect(scheduledRides()).toHaveLength(2);
+  });
+
+  it('another passenger never takes the pending confirmation', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED)).rejects.toThrow();
+    const [committed] = scheduledRides();
+    server.loseAnswerOf.clear();
+
+    const getUser = fakeSupabase.auth.getUser;
+    fakeSupabase.auth.getUser = async () => ({ data: { user: { id: 'user-2' } }, error: null });
+    try {
+      const theirs = await svc.createRide(REFRESHED);
+      expect(theirs.id).not.toBe(committed!.id);
+      expect(theirs.customer_id).toBe('user-2');
+    } finally {
+      fakeSupabase.auth.getUser = getUser;
+    }
   });
 
   it('the same time again after the first one was booked and canceled is a new ride', async () => {

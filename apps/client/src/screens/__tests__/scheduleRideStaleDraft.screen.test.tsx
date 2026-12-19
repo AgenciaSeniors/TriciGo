@@ -118,7 +118,7 @@ const ACCOUNT_ID = '55555555-5555-4555-8555-555555555555';
 
 let unseenPoint = 0;
 
-type Step = 'tricicoin balance' | 'mixed balance' | 'company budget' | 'addresses';
+type Step = 'tricicoin balance' | 'mixed balance' | 'company budget' | 'addresses' | 'caller check';
 
 /** Sets the payment and the slow request of one async step of the confirmation. */
 function holdStep(step: Step) {
@@ -130,6 +130,13 @@ function holdStep(step: Step) {
     useRideStore.setState((s) => ({ draft: { ...s.draft, paymentMethod: 'corporate', corporateAccountId: ACCOUNT_ID } }));
     backend.onPath('/rest/v1/corporate_accounts', (req: FakeRequest) =>
       g.hold(() => restRowsResponse(req, [{ id: ACCOUNT_ID, monthly_budget_trc: 0, current_month_spent: 0 }])));
+  } else if (step === 'caller check') {
+    // Round 2 of the cross-review: createRide asks GoTrue who is booking (requireCallerId)
+    // before its INSERT. The confirmation checked the schedule before that call, not after.
+    backend.onPath('/auth/v1/user', () => g.hold(() => json({
+      id: RIDER.id, aud: 'authenticated', role: 'authenticated', phone: RIDER.phone.replace(/^\+/, ''), email: '',
+      app_metadata: { provider: 'phone' }, user_metadata: {}, created_at: new Date(0).toISOString(),
+    })));
   } else {
     // The home screen writes this while the reverse geocode runs (00546). A point the
     // screen has not looked up yet (a new one each time: the lookup cache outlives a test).
@@ -154,7 +161,7 @@ async function turnOnAtThreeInTheMorning() {
   await pickWallClock(year, month, day, 3, 30);
 }
 
-const STEPS: Step[] = ['tricicoin balance', 'mixed balance', 'company budget', 'addresses'];
+const STEPS: Step[] = ['tricicoin balance', 'mixed balance', 'company budget', 'addresses', 'caller check'];
 
 describe('rider app, the schedule changes while the confirmation checks (TG-90 B2)', () => {
   it.each(STEPS)('turning "Programar" on during the %s sends nothing', async (step) => {
@@ -204,11 +211,11 @@ describe('rider app, the schedule changes while the confirmation checks (TG-90 B
     expect(inserts()).toHaveLength(0);
   }, 30000);
 
-  it('control: with the schedule unchanged the held step still books', async () => {
+  it.each(['tricicoin balance', 'caller check'] as Step[])('control: with the schedule unchanged the held %s still books', async (step) => {
     await openBookingSheet();
     await turnOnAtThreeInTheMorning();
     const book = await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/));
-    const g = holdStep('tricicoin balance');
+    const g = holdStep(step);
     await press(book);
     await waitFor(() => expect(g.reached()).toBe(true));
     g.release();
