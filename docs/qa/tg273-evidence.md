@@ -220,6 +220,31 @@ Type checks: `tsc --noEmit` clean in `packages/api`, `apps/client` and
 `apps/web`. ESLint with `tools/lint-rules.config.mjs` on the touched files:
 0 problems. `pnpm check:migration-grants` and `pnpm check:i18n` pass.
 
+## Review round 1 (Codex blocked B1 to B6, R1, R2)
+
+The design after the review:
+
+- **One id per form draft.** Each form opens `corporateRequests.draft(owner)`
+  and keeps it for its whole life. Every send from that form uses the same id,
+  even after another tab confirmed the request and dropped the stored pointer
+  (B2). The stored record is only a recovery pointer.
+- **Pointer under a lock.** Reading and creating the pointer run under
+  `navigator.locks` on the web (an in-process lock in the app). A browser
+  without it does not send (B1).
+- **Corrupt is not empty.** A stored record that cannot be parsed is kept and
+  blocks the send with a message (B6).
+- **The active screen confirms.** A form that was left drops a late answer
+  (B3). `/empresas/registro` drops the pointer after it shows the
+  confirmation. The profile screens keep a confirmation card until their status
+  read shows that account (B4).
+- **Server data only.** Outcomes carry the server's name and status and say
+  whether they were accepted, recovered or a conflict. The form is not offered
+  before the stored request was looked up (B5). The receipt lookup returns the
+  name, and a replay of a decided request answers its status (R1).
+- **The race is observed.** The 00793 rehearsal sees session 2 in a Lock wait
+  blocked by session 1 (`pg_blocking_pids`) before session 1 ends, and fails
+  with `RACE_SEQUENTIAL=1` (R2).
+
 ## Open
 
 - Preexisting: `untranslatedText` on the web fails with
