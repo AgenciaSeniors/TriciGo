@@ -1117,6 +1117,15 @@ The harness checked component props and button activation. Verify actual speech 
 - **Expected:** show the action at five minutes of waiting by the server clock. The server still decides whether the no-show is verified.
 - **Retest:** [two synthetic clock probes](../superpowers/plans/2026-12-18-tg12-driver-cancellation.md#tg-180-reproduction). Record a stationary pickup on Android and iOS. GPS and parent updates can change the delay. Device checks are pending.
 
+## Before round A · Shared input · TG-11 (2026-12-18)
+
+[**TG-272**](https://edua56621636.atlassian.net/browse/TG-272) · Medium.
+An invalid entry replaces the visible example but TextInput still receives
+the old accessibility hint. Reproduced with synthetic plate values in the
+driver screen harness. The default now follows the visible message until
+recovery. Explicit caller hints still win. See the [test plan](../superpowers/plans/2026-12-18-tg11-shared-input.md).
+Check VoiceOver and TalkBack with spoken hints enabled on a device.
+
 ## Before round A · Guest pickup labels · TG-12 and TG-15 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
