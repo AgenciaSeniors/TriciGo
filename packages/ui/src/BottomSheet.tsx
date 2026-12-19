@@ -1,25 +1,40 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform, StyleSheet, Dimensions, type LayoutChangeEvent } from 'react-native';
+import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform, Dimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { shouldSheetCloseOnBack } from '@tricigo/utils';
-import { keyboardInset, keyboardTopNow, sheetKeyboardInset } from './keyboardInset';
+import { keyboardInset } from './keyboardInset';
 
 /** Share of the space above the keyboard the panel may take. */
 const PANEL_MAX_SHARE = 0.88;
+/** Gap between the form and the keyboard when it is up. */
+const KEYBOARD_GAP = 8;
 
-interface KeyboardFrame {
+interface Geometry {
+  width: number;
   height: number;
-  top: number | null;
-  /** Screen height when the frame was reported. */
-  screenHeight: number;
 }
 
-const NO_KEYBOARD: KeyboardFrame = { height: 0, top: null, screenHeight: 0 };
+interface KeyboardFrame {
+  /** What the keyboard covers of the window, as Android reports it. */
+  height: number;
+  /** Window and screen when it was reported: the frame belongs to them only. */
+  window: Geometry | null;
+  screen: Geometry | null;
+}
 
-function currentScreenHeight(): number {
-  const height = Dimensions.get('screen')?.height;
-  return typeof height === 'number' && Number.isFinite(height) ? height : 0;
+const NO_KEYBOARD: KeyboardFrame = { height: 0, window: null, screen: null };
+
+function geometry(dims: { width?: number; height?: number } | null | undefined): Geometry | null {
+  const width = dims?.width;
+  const height = dims?.height;
+  if (typeof width !== 'number' || typeof height !== 'number') return null;
+  return { width, height };
+}
+
+function sameGeometry(a: Geometry | null, b: Geometry | null): boolean {
+  if (!a || !b) return true;
+  return a.width === b.width && a.height === b.height;
 }
 
 export interface BottomSheetProps {
@@ -28,12 +43,17 @@ export interface BottomSheetProps {
   children: React.ReactNode;
   className?: string;
   /**
-   * Android: lift the sheet by the keyboard's reported height while it is up
-   * (TG-327). Opt-in: an Android Modal is not resized for the keyboard under
-   * edge-to-edge, so a field near the bottom stayed under it. Only what the
-   * keyboard covers of the root as measured now is reserved
-   * (sheetKeyboardInset). iOS keeps its KeyboardAvoidingView padding, so the
-   * inset is counted only once there.
+   * Android: lift the form above the keyboard while it is up (TG-327). Opt-in.
+   * React Native 0.83 makes the Modal's window edge-to-edge
+   * (ReactModalHostView: decorFitsSystemWindows false), so the system never
+   * resizes it, whatever windowSoftInputMode says. What the platform does give
+   * is the IME inset of the window: keyboardDidShow's `height` is the window's
+   * IME inset minus the navigation bar (ReactRootView.checkForKeyboardEvents),
+   * in window coordinates, so it is used as is, with no screen coordinate or
+   * measured root. That event comes only when the keyboard appears, so a frame
+   * is kept only for the window it was reported in: a rotation or window
+   * resize closes the keyboard and the next tap brings the real frame. iOS
+   * keeps its KeyboardAvoidingView padding.
    */
   avoidKeyboard?: boolean;
 }
@@ -51,24 +71,11 @@ export function BottomSheet({
   const keyboardHiddenAt = useRef<number | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  // The keyboard frame of the last keyboardDidShow, with the screen height it
-  // was reported against. Android sends keyboardDidShow only when the IME
-  // appears, not when a rotation moves it (ReactRootView.checkForKeyboardEvents),
-  // so keyboardTopNow re-anchors this frame to the current screen.
   const [keyboard, setKeyboard] = useState<KeyboardFrame>(NO_KEYBOARD);
-  const [screenHeight, setScreenHeight] = useState(() => currentScreenHeight());
+  const keyboardRef = useRef(keyboard);
+  keyboardRef.current = keyboard;
   const [rootHeight, setRootHeight] = useState(0);
-  // Where the root ends in the window, measured after every layout and every
-  // keyboard frame, so the order of the two never matters (TG-327).
-  const [rootBottom, setRootBottom] = useState<number | null>(null);
-  const frameRef = useRef<View>(null);
   const liftsForKeyboard = avoidKeyboard && Platform.OS !== 'ios';
-
-  const measureRoot = () => {
-    frameRef.current?.measureInWindow?.((_x, y, _w, h) => {
-      if (h > 0 && Number.isFinite(y)) setRootBottom(y + h);
-    });
-  };
 
   // A keyboard event that arrives after the sheet closed does not carry over
   // to the next time it opens.
@@ -80,16 +87,21 @@ export function BottomSheet({
     if (!liftsForKeyboard) return;
     const show = Keyboard.addListener('keyboardDidShow', (e) => {
       if (!visibleRef.current) return setKeyboard(NO_KEYBOARD);
-      const top = e?.endCoordinates?.screenY;
-      const screen = currentScreenHeight();
-      setScreenHeight(screen);
-      setKeyboard({ height: keyboardInset(e), top: typeof top === 'number' ? top : null, screenHeight: screen });
-      measureRoot();
+      setKeyboard({
+        height: keyboardInset(e),
+        window: geometry(Dimensions.get('window')),
+        screen: geometry(Dimensions.get('screen')),
+      });
     });
     const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(NO_KEYBOARD));
-    // A rotation also lays the root out again (onLayout re-measures it).
-    const dims = Dimensions.addEventListener('change', ({ screen }) => {
-      setScreenHeight(screen?.height ?? currentScreenHeight());
+    const dims = Dimensions.addEventListener('change', ({ window, screen }) => {
+      const frame = keyboardRef.current;
+      if (frame.height === 0) return;
+      if (sameGeometry(frame.window, geometry(window)) && sameGeometry(frame.screen, geometry(screen))) return;
+      // The frame belongs to the old window: no new keyboardDidShow will come
+      // while the keyboard stays open, so close it.
+      setKeyboard(NO_KEYBOARD);
+      Keyboard.dismiss();
     });
     return () => {
       show.remove();
@@ -98,26 +110,24 @@ export function BottomSheet({
     };
   }, [liftsForKeyboard]);
 
-  const onRootLayout = (e: LayoutChangeEvent) => {
-    setRootHeight(e.nativeEvent.layout.height);
-    measureRoot();
-  };
+  const onRootLayout = (e: LayoutChangeEvent) => setRootHeight(e.nativeEvent.layout.height);
 
   const androidInset = liftsForKeyboard
-    ? Math.min(
-      sheetKeyboardInset({
-        keyboardHeight: keyboard.height,
-        keyboardTop: keyboardTopNow({ top: keyboard.top, screenHeightThen: keyboard.screenHeight, screenHeightNow: screenHeight }),
-        rootBottom,
-      }),
-      rootHeight > 0 ? rootHeight : Infinity,
-    )
+    ? Math.min(keyboard.height, rootHeight > 0 ? rootHeight : Infinity)
     : 0;
-  // The panel's white runs behind the keyboard (the inset is its padding), so
-  // its cap is the share of the space above the keyboard plus that inset.
-  const panelMaxHeight = liftsForKeyboard && rootHeight > 0
-    ? PANEL_MAX_SHARE * (rootHeight - androidInset) + androidInset
-    : `${PANEL_MAX_SHARE * 100}%` as const;
+  const keyboardUp = androidInset > 0;
+  // With the keyboard up the panel may use the whole window below the status
+  // bar (its white runs behind the keyboard as padding), drops the handle and
+  // keeps only a small gap, so a short window still leaves the form room to
+  // scroll. Without it, the usual 88% cap and safe-area padding.
+  const panelMaxHeight = keyboardUp
+    ? (rootHeight > 0 ? Math.max(0, rootHeight - insets.top) : '100%' as const)
+    : liftsForKeyboard && rootHeight > 0
+      ? PANEL_MAX_SHARE * rootHeight
+      : `${PANEL_MAX_SHARE * 100}%` as const;
+  const panelPaddingBottom = keyboardUp
+    ? androidInset + insets.bottom + KEYBOARD_GAP
+    : Math.max(insets.bottom, 16) + 12;
 
   useEffect(() => {
     const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
@@ -155,20 +165,15 @@ export function BottomSheet({
       statusBarTranslucent
       onRequestClose={onClose ? handleRequestClose : undefined}
     >
-      {/* KeyboardAvoidingView lifts the sheet above the keyboard so inputs
-          and bottom action buttons stay reachable (critical on iOS — Android
-          relies on adjustResize, and callers also dismiss the keyboard before
-          showing an action step). */}
+      {/* KeyboardAvoidingView lifts the sheet above the keyboard on iOS. On
+          Android the Modal's window is edge-to-edge and never resized, so a
+          sheet with fields passes avoidKeyboard (see the prop). */}
       <KeyboardAvoidingView
         testID="bottom-sheet-root"
         style={{ flex: 1, justifyContent: 'flex-end' }}
         onLayout={liftsForKeyboard ? onRootLayout : undefined}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {liftsForKeyboard && (
-          <View ref={frameRef} testID="bottom-sheet-frame" pointerEvents="none" style={StyleSheet.absoluteFill} />
-        )}
-
         {/* Backdrop */}
         <Pressable
           className="absolute inset-0 bg-black/50"
@@ -186,11 +191,13 @@ export function BottomSheet({
             a Card inside it (elev1) still stands out. */}
         <View
           testID="bottom-sheet-panel"
-          className={`bg-white dark:bg-cuban-dark-paper rounded-t-2xl px-5 pt-4 ${className ?? ''}`}
-          style={{ maxHeight: panelMaxHeight, paddingBottom: Math.max(insets.bottom, 16) + 12 + androidInset }}
+          className={`bg-white dark:bg-cuban-dark-paper rounded-t-2xl px-5 ${className ?? ''}`}
+          style={{ maxHeight: panelMaxHeight, paddingTop: keyboardUp ? KEYBOARD_GAP : 16, paddingBottom: panelPaddingBottom }}
         >
-          {/* Handle bar */}
-          <View className="w-10 h-1 rounded-full bg-neutral-300 dark:bg-neutral-700 self-center mb-4" />
+          {/* Handle bar (decorative: dropped while the keyboard needs the room) */}
+          {!keyboardUp && (
+            <View className="w-10 h-1 rounded-full bg-neutral-300 dark:bg-neutral-700 self-center mb-4" />
+          )}
           {children}
         </View>
       </KeyboardAvoidingView>

@@ -4,10 +4,14 @@
 // Plan: docs/superpowers/plans/2026-12-19-tg327-saved-sheet.md. On Android the editor's
 // Modal is not resized for the keyboard, and nothing in the sheet could scroll, so the
 // driver notes and Save stayed under it. jsdom has no layout: these tests check what the
-// screen can prove (the inset the sheet asks for, that the whole form shares one scroll
-// view, the writes). That the caret and Save are visible is a device check.
+// screen can prove (the padding the sheet takes from the window's IME inset, the room
+// left to scroll, that an old keyboard frame is dropped, that the whole form shares one
+// scroll view, the writes). That the caret and Save are visible is a device check.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dimensions, Keyboard, Platform } from 'react-native';
@@ -39,15 +43,20 @@ const work: SavedLocation = {
 type Listener = (event: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
 const dimensionListeners = new Set<(dims: unknown) => void>();
-/** The synthetic screen Dimensions reports (portrait 360 x 800 until a rotation). */
+/** The synthetic screen and window Dimensions report (portrait 360 x 800 until a change). */
 let screen = { width: 360, height: 800, scale: 2, fontScale: 1 };
-/** Root height the sheet's frame reports to measureInWindow. */
-let frameHeight = 0;
-/** How many times the sheet read its frame (measureInWindow on web). */
-let frameReads = 0;
-/** Synthetic 360 x 800 Android phone: the keyboard covers 300 dp above the navigation bar. */
+/**
+ * Synthetic 360 x 800 Android phone. `height` is what React Native 0.83 reports
+ * on Android: the IME inset of the window minus the navigation bar
+ * (ReactRootView.checkForKeyboardEvents), i.e. how much of the window the
+ * keyboard covers. `screenY` is where it starts on the screen.
+ */
 const KEYBOARD = { endCoordinates: { screenX: 0, screenY: 500, width: 360, height: 300 } };
 const BASE_PADDING = 28; // max(insets.bottom 0, 16) + 12
+/** What the handle takes when it is drawn: h-1 (4) + mb-4 (16), from the NativeWind config. */
+const HANDLE = 20;
+/** pt-4 when the panel's top padding comes from its class (jsdom does not compile NativeWind). */
+const CLASS_TOP_PADDING = 16;
 
 // jsdom has no layout: a fake ResizeObserver lets the test lay the sheet's root
 // out at a given height (react-native-web measures it with offsetHeight).
@@ -61,54 +70,35 @@ class FakeResizeObserver {
 }
 vi.stubGlobal('ResizeObserver', FakeResizeObserver);
 
-// The sheet measures where its root ends in the window (measureInWindow, a
-// setTimeout + getBoundingClientRect on web) through a full-size frame. Each
-// read is counted so a helper can wait for the measurement it caused, instead
-// of a fixed delay.
-const realRect = HTMLElement.prototype.getBoundingClientRect;
-HTMLElement.prototype.getBoundingClientRect = function rect(this: HTMLElement) {
-  if (this.dataset?.testid !== 'bottom-sheet-frame') return realRect.call(this);
-  frameReads += 1;
-  return {
-    top: 0, left: 0, width: 360, height: frameHeight, bottom: frameHeight, right: 360, x: 0, y: 0, toJSON: () => ({}),
-  } as DOMRect;
-};
-
-/** Runs `fire` and waits until the sheet has read its frame again (the state update follows in the same callback). */
-async function andMeasure(fire: () => void) {
-  const before = frameReads;
-  await act(async () => fire());
-  await waitFor(() => expect(frameReads).toBeGreaterThan(before));
+/** Lets react-native-web's measure timers (onLayout, measureInWindow) run. */
+async function settle() {
+  for (let i = 0; i < 3; i += 1) {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  }
 }
 
 async function layoutRoot(height: number) {
   // The sheet's root is the panel's parent (the full-height keyboard container).
   const root = editor().parentElement!;
   Object.defineProperty(root, 'offsetHeight', { configurable: true, value: height });
-  frameHeight = height;
-  // onLayout (UIManager.measure, a setTimeout) then measureInWindow (another one).
-  await andMeasure(() => observers.forEach((cb) => cb([{ target: root }])));
+  await act(async () => observers.forEach((cb) => cb([{ target: root }])));
+  await settle();
 }
 
-/** A screen change (rotation or not): Dimensions reports it, no keyboard event follows. */
+/** A window or screen change (rotation, split-screen resize): Dimensions reports it, no keyboard event follows. */
 async function changeScreen(next: { width: number; height: number }) {
   screen = { ...screen, ...next };
   await act(async () => dimensionListeners.forEach((l) => l({ screen, window: screen })));
+  await settle();
 }
 
 let backend: FakeSupabase;
 const realOS = Platform.OS;
 
-/**
- * Fires a keyboard event. keyboardDidShow on an open Android sheet re-measures
- * the root, and the helper waits for that read; everything else updates state
- * synchronously inside act.
- */
-async function keyboard(name: string, event: unknown = KEYBOARD, { measures = name === 'keyboardDidShow' } = {}) {
-  const fire = () => listeners.get(name)?.forEach((l) => l(event));
-  const hasFrame = document.querySelector('[data-testid="bottom-sheet-frame"]') !== null;
-  if (measures && hasFrame) return andMeasure(fire);
-  await act(async () => fire());
+/** Fires a keyboard event and lets the sheet react to it. */
+async function keyboard(name: string, event: unknown = KEYBOARD) {
+  await act(async () => listeners.get(name)?.forEach((l) => l(event)));
+  await settle();
 }
 
 beforeEach(() => {
@@ -121,7 +111,7 @@ beforeEach(() => {
   }) as never);
   dimensionListeners.clear();
   screen = { width: 360, height: 800, scale: 2, fontScale: 1 };
-  frameHeight = 0;
+  vi.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
   vi.spyOn(Dimensions, 'get').mockImplementation((() => screen) as never);
   vi.spyOn(Dimensions, 'addEventListener').mockImplementation(((_name: string, listener: (dims: unknown) => void) => {
     dimensionListeners.add(listener);
@@ -152,8 +142,14 @@ const editor = () => {
 };
 const padding = () => parseFloat(getComputedStyle(editor()).paddingBottom || '0');
 const panelCap = () => parseFloat(editor().style.maxHeight);
-/** Room the panel leaves for the handle, the form and its scroll view. */
-const formSpace = () => panelCap() - padding();
+const topPadding = () => parseFloat(editor().style.paddingTop) || CLASS_TOP_PADDING;
+/** The handle is the panel's first child when it is drawn (a bar with no children). */
+const hasHandle = () => {
+  const first = editor().firstElementChild;
+  return !!first && first.childElementCount === 0 && first.getAttribute('data-testid') !== 'saved-location-editor-scroll';
+};
+/** What the panel leaves for the form's scroll view after every padding and the handle. */
+const viewport = () => panelCap() - padding() - topPadding() - (hasHandle() ? HANDLE : 0);
 const scroller = () => document.querySelector<HTMLElement>('[data-testid="saved-location-editor-scroll"]');
 
 function writes() {
@@ -172,7 +168,8 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     expect(padding()).toBe(BASE_PADDING);
     await act(async () => details().focus());
     await keyboard('keyboardDidShow');
-    expect(padding()).toBe(BASE_PADDING + 300);
+    expect(padding()).toBeGreaterThanOrEqual(300);
+    expect(800 - padding()).toBeLessThanOrEqual(500); // the form ends above the keyboard
     await keyboard('keyboardDidHide');
     expect(padding()).toBe(BASE_PADDING);
   });
@@ -207,116 +204,90 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     await typeInto(details(), 'Borrador');
     await press(getButton(tr('cancel')));
     // The sheet is closing: a late event is dropped without a measurement.
-    await keyboard('keyboardDidShow', KEYBOARD, { measures: false });
+    await keyboard('keyboardDidShow', KEYBOARD);
     await press(getButton(tr('profile.add_location')));
     expect(padding()).toBe(BASE_PADDING);
     expect(writes()).toEqual([]);
   });
 
-  // R1-01: the inset is only what the keyboard still covers after the system
-  // shrank the window, and the form always keeps room to scroll.
-  it('keeps room for the form when the system already took the keyboard off the root', async () => {
+  // Cross-review round 5, R1-01: on a 360 dp window with a 300 dp keyboard the
+  // paddings and the handle ate the whole panel (-6.7 dp for the scroll view).
+  it('a short window keeps a positive scroll area above the keyboard', async () => {
     await openEdit();
     await layoutRoot(360);
     await act(async () => details().focus());
-    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 180, height: 180 } });
-    await layoutRoot(180);
-    expect(padding()).toBe(BASE_PADDING);
-    expect(panelCap()).toBeCloseTo(158.4);
-    expect(formSpace()).toBeGreaterThan(100);
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 60, height: 300 } });
+    expect(viewport()).toBeGreaterThan(0);
+    expect(360 - padding()).toBeLessThanOrEqual(60); // the form ends above the keyboard
   });
 
-  it('reserves only the overlap left after a partial resize', async () => {
+  it('an old keyboard frame never shrinks a window that changed: 800, keyboard, then 360', async () => {
     await openEdit();
     await layoutRoot(800);
+    await act(async () => details().focus());
     await keyboard('keyboardDidShow');
-    await layoutRoot(700);
-    expect(padding()).toBe(BASE_PADDING + 200);
-    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
-  });
-
-  it('reserves the whole keyboard when the window was not resized, and the cap follows', async () => {
-    await openEdit();
-    await layoutRoot(800);
-    await keyboard('keyboardDidShow');
-    expect(padding()).toBe(BASE_PADDING + 300);
-    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
-    await keyboard('keyboardDidHide');
+    await changeScreen({ width: 360, height: 360 });
+    await layoutRoot(360);
+    expect(Keyboard.dismiss).toHaveBeenCalled();
     expect(padding()).toBe(BASE_PADDING);
-    expect(panelCap()).toBeCloseTo(0.88 * 800);
+    expect(viewport()).toBeGreaterThan(0);
   });
 
-  it('a rotation with the keyboard up measures the new frames, not a remembered height', async () => {
-    await openEdit();
-    await layoutRoot(800);
-    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 620, height: 180 } });
-    expect(padding()).toBe(BASE_PADDING + 180);
-    await changeScreen({ width: 800, height: 360 });
-    // Landscape: the root is 360 dp and Android sends the new keyboard frame.
-    await layoutRoot(360);
-    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 180, height: 180 } });
-    expect(padding()).toBe(BASE_PADDING + 180);
-    expect(360 - padding()).toBeLessThanOrEqual(180);
-  });
-
-  // R1-01 (cross-review round 2): a 200 dp floor kept the last 52 dp of the form
-  // under the keyboard on a 360 dp window with a 240 dp keyboard.
-  it('on a short window the end of the form stays above the keyboard', async () => {
-    await openEdit();
-    await layoutRoot(360);
-    await act(async () => details().focus());
-    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 120, height: 240 } });
-    await layoutRoot(360);
-    const contentEnd = 360 - padding(); // panel anchored at the root's bottom
-    expect(contentEnd).toBeLessThanOrEqual(120);
-    expect(360 - panelCap()).toBeGreaterThanOrEqual(0);
-    expect(formSpace()).toBeGreaterThan(0);
-  });
-
-  // Cross-review round 3, R1-01: React Native 0.83 emits keyboardDidShow only
-  // when the IME's visibility changes, so a rotation with the keyboard open
-  // sends no new frame. The old frame must not be compared with the new root.
-  it('a rotation without a new keyboard event keeps the end of the form above the keyboard', async () => {
-    await openEdit();
-    await layoutRoot(800);
-    await act(async () => details().focus());
-    await keyboard('keyboardDidShow'); // 300 dp, top at 500
-    expect(padding()).toBe(BASE_PADDING + 300);
-    // Landscape: Dimensions and the root change, the keyboard stays open
-    // (its real top is now 180) and no keyboardDidShow arrives.
-    await changeScreen({ width: 800, height: 360 });
-    await layoutRoot(360);
-    const contentBottom = 360 - padding(); // panel anchored at the root's bottom
-    expect(contentBottom).toBeLessThanOrEqual(180);
-    expect(panelCap()).toBeLessThanOrEqual(360);
-    expect(formSpace()).toBeGreaterThan(0);
-  });
-
-  // R1-02: the resize can be laid out before keyboardDidShow is processed.
+  // Cross-review round 5, R1-02: the root's window coordinates were compared
+  // with the keyboard's screen coordinates. A bottom split window at y=400,
+  // 400 dp tall, with the keyboard from y=500 on the screen reserved nothing.
   it.each([
-    ['layout before the keyboard event', async () => {
-      await layoutRoot(800); await layoutRoot(500); await keyboard('keyboardDidShow');
-    }],
-    ['keyboard event before the layout', async () => {
-      await layoutRoot(800); await keyboard('keyboardDidShow'); await layoutRoot(500);
-    }],
-  ])('a full resize reserves nothing more: %s', async (_name, run) => {
+    ['bottom split window, keyboard over 300 dp of it', 400, 400, { screenY: 500, height: 300 }],
+    ['full window, no resize', 0, 800, { screenY: 500, height: 300 }],
+    ['window the system resized in part (200 dp still covered)', 0, 700, { screenY: 500, height: 200 }],
+  ])('reserves what the keyboard covers of the window: %s', async (_name, origin, rootHeight, frame) => {
     await openEdit();
-    await run();
-    expect(padding()).toBe(BASE_PADDING);
-    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
+    await layoutRoot(rootHeight);
+    await act(async () => details().focus());
+    await keyboard('keyboardDidShow', { endCoordinates: frame });
+    const contentEndOnScreen = origin + rootHeight - padding();
+    expect(contentEndOnScreen).toBeLessThanOrEqual(origin + rootHeight - frame.height);
+    expect(viewport()).toBeGreaterThan(0);
   });
 
-  // R1-03: a Dimensions change that is not a rotation (the window resized for
-  // the keyboard) must not discard what the system already removed.
-  it('a Dimensions change without rotation keeps the extra inset at zero after a full resize', async () => {
+  it('a window the system resized for the whole keyboard reserves nothing more', async () => {
+    await openEdit();
+    await layoutRoot(500);
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 500, height: 0 } });
+    expect(padding()).toBe(BASE_PADDING);
+  });
+
+  // Cross-review round 5, R1-03: React Native 0.83 sends keyboardDidShow only
+  // when the IME's visibility changes, so a rotation keeps the old frame. Both
+  // directions: the old frame is dropped and the keyboard is closed, so the
+  // next tap on a field brings the real frame.
+  it.each([
+    ['landscape to portrait', { width: 800, height: 360 }, { screenY: 180, height: 180 }, { width: 360, height: 800 }],
+    ['portrait to landscape', { width: 360, height: 800 }, { screenY: 500, height: 300 }, { width: 800, height: 360 }],
+  ])('a rotation with the keyboard open drops the old frame: %s', async (_name, from, frame, to) => {
+    screen = { ...screen, ...from };
+    await openEdit();
+    await layoutRoot(from.height);
+    await act(async () => details().focus());
+    await keyboard('keyboardDidShow', { endCoordinates: frame });
+    expect(padding()).toBeGreaterThan(BASE_PADDING);
+    await changeScreen(to);
+    await layoutRoot(to.height);
+    expect(Keyboard.dismiss).toHaveBeenCalled();
+    expect(padding()).toBe(BASE_PADDING);
+    // The keyboard comes back with its real frame.
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: to.height - 300, height: 300 } });
+    expect(to.height - padding()).toBeLessThanOrEqual(to.height - 300);
+  });
+
+  it('a Dimensions event with the same window and screen keeps the keyboard', async () => {
     await openEdit();
     await layoutRoot(800);
     await keyboard('keyboardDidShow');
+    const lifted = padding();
     await changeScreen({ width: 360, height: 800 });
-    await layoutRoot(500);
-    expect(padding()).toBe(BASE_PADDING);
-    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
+    expect(Keyboard.dismiss).not.toHaveBeenCalled();
+    expect(padding()).toBe(lifted);
   });
 
   it('keeps the iOS behavior: no extra Android inset', async () => {
@@ -324,5 +295,26 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     await openEdit();
     await keyboard('keyboardDidShow');
     expect(padding()).toBe(BASE_PADDING);
+  });
+});
+
+// Why the sheet pads itself instead of letting the system resize the window:
+// read from the React Native this app ships, so an upgrade that changes it
+// fails here instead of silently double-counting the keyboard.
+describe('React Native 0.83 keyboard on Android (the platform path the sheet relies on)', () => {
+  const rn = dirname(createRequire(import.meta.url).resolve('react-native/package.json'));
+  const src = (file: string) => readFileSync(join(rn, 'ReactAndroid/src/main/java/com/facebook/react', file), 'utf8');
+
+  it('the Modal window asks for adjustResize but is edge-to-edge, so the system never resizes it', () => {
+    const modal = src('views/modal/ReactModalHostView.kt');
+    expect(modal).toContain('window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)');
+    expect(modal).toMatch(/navigationBarTranslucent: Boolean = false\s+get\(\) = field \|\| isEdgeToEdgeFeatureFlagOn/);
+    expect(modal).toMatch(/if \(navigationBarTranslucent\) \{\s+dialogWindow\.enableEdgeToEdge\(\)/);
+  });
+
+  it('keyboardDidShow height is the window IME inset minus the navigation bar, sent only on visibility changes', () => {
+    const root = src('ReactRootView.java');
+    expect(root).toContain('int height = imeInsets.bottom - barInsets.bottom;');
+    expect(root).toMatch(/if \(keyboardIsVisible != mKeyboardIsVisible\)/);
   });
 });
