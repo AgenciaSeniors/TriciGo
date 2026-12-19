@@ -1835,7 +1835,7 @@ export function useDriverRideActions() {
           const last = useLastRideStore.getState().last;
           if (commission == null || last?.rideId !== closed.id || last.driverId !== driverId) return;
           if (useDriverStore.getState().profile?.id !== driverId) return;
-          useLastRideStore.getState().setLast({ ...last, netCup: reliableRideNet({ ...closed, commission_amount: commission }) });
+          useLastRideStore.getState().fillNet(driverId, closed.id, reliableRideNet({ ...closed, commission_amount: commission }));
         }).catch((err) => console.warn('[DriverRide] Could not read the final commission:', err));
       }
     }
