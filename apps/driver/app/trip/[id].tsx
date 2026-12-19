@@ -18,6 +18,11 @@ import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
 
+/** The promo or partner part of a ride's discount, as complete_ride_and_pay computes v_promo_disc. */
+function promoDiscountOf(ride: RideWithDriver): number {
+  return Math.max((ride.discount_amount_cup ?? 0) - (ride.shared_ride_discount_cup ?? 0), 0);
+}
+
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('driver');
@@ -28,6 +33,8 @@ export default function TripDetailScreen() {
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
+  // TG332-R1-01: the promo subsidy the server credited for this ride (CUP); null = could not be read.
+  const [promoSubsidy, setPromoSubsidy] = useState<number | null>(0);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -41,9 +48,23 @@ export default function TripDetailScreen() {
           rideService.getRideWithDriver(id),
           rideService.getPricingSnapshot(id),
         ]);
+        // TG332-R1-01: complete_ride_and_pay pays a subsidy only on a paid ride with a promo or
+        // partner discount (the part of discount_amount_cup that is not the shared-ride discount),
+        // and that block can fail without failing the ride. So the amount comes only from the
+        // ledger transaction it posts; a read error leaves it unknown, never assumed.
+        let subsidy: number | null = 0;
+        if (rideData && isPaidTrip(rideData) && promoDiscountOf(rideData) > 0) {
+          try {
+            subsidy = await rideService.getDriverPromoSubsidy(id);
+          } catch (err) {
+            console.warn('[trip] promo subsidy unavailable', { rideId: id, err });
+            subsidy = null;
+          }
+        }
         if (!cancelled) {
           setRide(rideData);
           setPricing(pricingData);
+          setPromoSubsidy(subsidy);
 
           // Fetch dispute if ride is disputed
           if (rideData && (rideData.status === 'disputed' || rideData.status === 'completed')) {
@@ -163,7 +184,11 @@ export default function TripDetailScreen() {
   // Tip: 100% para el driver, suma al neto. Antes "Ganancia neta" omitía
   // el tip aunque se renderizaba como banner separado más abajo.
   const tipAmount = ride.tip_amount ?? 0;
-  const netEarnings = fare - commissionAmount + tipAmount;
+  // TG332-R1-01: the promo subsidy is part of what the driver keeps, and only when the server
+  // posted it (getDriverPromoSubsidy). If it could not be read, no total is shown as definitive.
+  const subsidyAmount = paid ? (promoSubsidy ?? 0) : 0;
+  const subsidyKnown = !paid || promoSubsidy !== null;
+  const netEarnings = fare - commissionAmount + tipAmount + subsidyAmount;
   // TG-332: final_fare_cup = agreed price (snapshot) - discount + waiting charge
   // (complete_ride_and_pay), so the trip-fare line is the fare without the wait.
   const waitCharge = Math.max(0, Math.min(ride.wait_time_charge_cup ?? 0, fare));
@@ -192,6 +217,7 @@ export default function TripDetailScreen() {
       tone: 'minus',
     });
     if (tipAmount > 0) moneyRows.push({ key: 'tip', label: t('trip.tip', { defaultValue: 'Propina' }), value: `+${formatCUP(tipAmount)}`, tone: 'plus' });
+    if (subsidyAmount > 0) moneyRows.push({ key: 'subsidy', label: t('trip.promo_subsidy'), value: `+${formatCUP(subsidyAmount)}`, tone: 'plus' });
   }
   const heading = paid
     ? formatCUP(fare)
@@ -203,7 +229,7 @@ export default function TripDetailScreen() {
     : charge.kind === 'cancellation_fee'
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
-  const keepRow = commissionConfirmed ? { label: t('trip.you_keep'), value: formatCUP(netEarnings) } : null;
+  const keepRow = commissionConfirmed && subsidyKnown ? { label: t('trip.you_keep'), value: formatCUP(netEarnings) } : null;
   const fareCardLabel = [
     paid ? t('a11y.fare_amount', { ns: 'common', amount: heading }) : [headingNote, heading].filter(Boolean).join(': '),
     ...[...rows, ...moneyRows, ...(keepRow ? [keepRow] : [])].map((r) => `${r.label}: ${r.value}`),

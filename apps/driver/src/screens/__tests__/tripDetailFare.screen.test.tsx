@@ -287,4 +287,55 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     expect(label).toContain(tr('ride_charge.not_charged', { ns: 'common' }));
     expect(label).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
   });
+
+  // TG332-R1-01 (round 3): a promo discount is topped up by the server's subsidy
+  // (complete_ride_and_pay, 00481/00537/00560), credited in its own ledger transaction.
+  // Gross 3,040, promo 1,000, final 2,040, commission 306, tip 100, subsidy 850.
+  const PROMO_RIDE = {
+    ...RIDE,
+    discount_amount_cup: 1000,
+    shared_ride_discount_cup: 0,
+    promo_code_id: '44444444-4444-4444-8444-444444444444',
+    final_fare_cup: 2040,
+    final_fare_trc: 2040,
+  };
+  const PROMO_SNAPSHOT = { ...SNAPSHOT, commission_amount: 306 };
+  const SUBSIDY_PATH = '/rest/v1/ledger_transactions';
+
+  it('a paid promo subsidy is a line and part of what the driver keeps', async () => {
+    backend.onPath(SUBSIDY_PATH, (req) => restRowsResponse(req, [{ id: 'tx-1', ledger_entries: [{ amount: 850 }] }]));
+    await openWith(PROMO_RIDE, PROMO_SNAPSHOT);
+    const total = amountOf(tr('trip.total_fare', { ns: 'driver' }));
+    const commission = amountOf(tr('trip.platform_commission_pct', { ns: 'driver', pct: 15 }));
+    const tip = amountOf(tr('trip.tip', { ns: 'driver' }));
+    const subsidy = amountOf(tr('trip.promo_subsidy', { ns: 'driver' }));
+    const keep = amountOf(tr('trip.you_keep', { ns: 'driver' }));
+    expect(total).toBe(2040);
+    expect(commission).toBe(-306);
+    expect(tip).toBe(100);
+    expect(subsidy).toBe(850);
+    expect(keep).toBe(2684);
+    expect(total + commission + tip + subsidy).toBe(keep);
+    const label = cardLabel();
+    expect(label).toContain(`${tr('trip.promo_subsidy', { ns: 'driver' })}: +${formatCUP(850)}`);
+    expect(label).toContain(`${tr('trip.you_keep', { ns: 'driver' })}: ${formatCUP(2684)}`);
+  });
+
+  it('a promo whose subsidy was not paid adds nothing to what the driver keeps', async () => {
+    backend.onPath(SUBSIDY_PATH, (req) => emptyRestResponse(req));
+    await openWith(PROMO_RIDE, PROMO_SNAPSHOT);
+    expect(screenText()).not.toContain(tr('trip.promo_subsidy', { ns: 'driver' }));
+    expect(amountOf(tr('trip.you_keep', { ns: 'driver' }))).toBe(1834);
+    expect(cardLabel()).toContain(`${tr('trip.you_keep', { ns: 'driver' })}: ${formatCUP(1834)}`);
+  });
+
+  it('a promo whose subsidy could not be read shows no total of what the driver keeps', async () => {
+    backend.onPath(SUBSIDY_PATH, () => json({ code: '500', message: 'boom' }, { status: 500 }));
+    await openWith(PROMO_RIDE, PROMO_SNAPSHOT);
+    expect(amountOf(tr('trip.platform_commission_pct', { ns: 'driver', pct: 15 }))).toBe(-306);
+    expect(screenText()).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
+    expect(screenText()).not.toContain(formatCUP(1834));
+    expect(screenText()).not.toContain(formatCUP(2684));
+    expect(cardLabel()).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
+  });
 });
