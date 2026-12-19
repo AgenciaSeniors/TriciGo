@@ -22,7 +22,7 @@
 // that owner: submit() and recover() answer null / 'unknown' when the signed-in
 // account is no longer the owner by the time the server answers, and confirm()
 // never drops a pointer while another account (or none) is signed in, so the
-// pointer stays for the owner to recover later.
+// pointer stays for the owner to recover later. release() follows the same rule.
 //
 // The outcome always carries what the server has (name, status), never what
 // is typed on the screen: a screen shows the server's version.
@@ -164,6 +164,10 @@ export function corporateRequestFlow(keys: CorporateRequestKeys) {
 
         async release(accountId) {
           if (!bound || foundAccount !== accountId) return;
+          // Same rule as confirm(): the pointer and this draft's id stay while
+          // another account, or none, is signed in, so the owner still
+          // recovers the request when they come back.
+          if (!(await isCorporateRequestOwner(ownerId))) return;
           await keys.clear(ownerId, bound);
           bound = null;
           foundAccount = null;
