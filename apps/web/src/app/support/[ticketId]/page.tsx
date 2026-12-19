@@ -74,6 +74,10 @@ export default function TicketDetailPage() {
     setStateScope(scopeKey);
     setSending(false);
     setSendFailed(false);
+    // The read state too: the new scope shows nothing of the old one and loads on its own.
+    setTicket(null);
+    setMessages([]);
+    setLoading(true);
   }
   useEffect(() => () => { generationRef.current += 1; }, []);
   // Only the newest read of the current generation may change the page.
