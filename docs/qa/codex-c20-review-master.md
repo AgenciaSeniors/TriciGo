@@ -48,3 +48,29 @@ Check before the guides reach users: "the search starts 20 minutes before pickup
 ## #1751 `codex/tg-15-actions-menu-focus-c20` (915c139b3f77), base 6f4e9bf2
 
 **OK.** Arrow, Home and End now scroll only the fixed menu (the item's offset parent) to show the focused row, keeping `preventScroll` on `focus()`. The window scroll listener ignores scrolls whose target is inside the menu, so it does not close. No item is invoked. `actionsMenuVisibility.screen.test.tsx`: 2/2 on the head, the reveal case fails with `ActionsMenu.tsx` reverted (the "already visible" case is a control and passes on both). All admin screen suites pass (894/894). `tsc` clean in admin.
+
+## #1752 `codex/tg-10-guest-schedule-web-c20` (bf815a7c0418), base 6f4e9bf2
+
+**OK.** Test only, no product code. `bookRideRequested.screen.test.tsx`: 11/11 on the head. Mutations of `book/page.tsx` (there is no fix to revert): letting a guest stay on a scheduled ride (`scheduled: false` in `allowsGuestRide`) fails both new cases; removing the reset effect at `page.tsx:1112` fails the "clears the old guest fields" case. Both restored.
+
+## #1753 `codex/tg-342-driver-about-contrast-c20` (186eb1f637e7), base 6f4e9bf2
+
+**OK.** The About description card now uses `palette.bg.elev1` and `cubanDark.border` in dark mode instead of the fixed light `midnightEmber.screen.bg.surface`, so `color="secondary"` text sits on a navy card when the saved theme is dark. Light mode is unchanged in effect. `driverAboutContrast.screen.test.tsx`: 4/4 on the head, the two saved-dark cases fail with `about.tsx` reverted. `tsc` clean in driver. JavaScript only: OTA.
+Nit, not blocking: in `docs/qa/bugs-rondas.md` the new `## Before round A · Driver About` heading follows the previous bullet list with no blank line.
+
+## #1754 `codex/tg-18-delivery-share-parity-c20` (94365c15a001), base 6f4e9bf2
+
+**OK.** Test only. `deliveryShareParity.screen.test.tsx`: 7/7 on the head. Mutations: dropping `{{otp}}` from `pt/web.json` `track.delivery_share_message` fails both Portuguese cases; removing both the `if (busy) return` guard and `disabled={busy}` from `DeliveryShareButton.tsx` fails the second-tap case (removing only one guard still passes, because the other one holds; that is correct). Restored.
+
+## #1755 `codex/tg-344-current-step-c20` (3c75695eed88), base 6f4e9bf2
+
+**OK.** `StatusStepper` labels get `accessibilityState={{ selected: isCurrent }}` and `aria-current="step"` on the current step only; nothing else changes. Used by driver onboarding (`vehicle-info.tsx`, `review.tsx`). `statusStepper.screen.test.tsx` (client): 3/3 on the head (es, en, pt), 3/3 fail with `StatusStepper.tsx` reverted. `tsc` clean in client and driver. JavaScript only: OTA.
+
+## #1756 `codex/tg-13-schedule-clock-c20` (19bfe57951c7), base 6f4e9bf2
+
+**OK.** Test only. `scheduleClock.screen.test.tsx`: 6/6 on the head. Mutation: `serverNowMs()` → `Date.now()` in `ScheduleRideRow.tsx` (lines 35, 36, 43) fails 4/6 (the two "30 minutes ahead, no warning" cases still pass, as they should). Restored.
+Nit, not blocking: the comment "23:32 in Havana" at `scheduleClock.screen.test.tsx:7` is wrong. 2026-12-19T04:32Z is 00:32 in Cuba (UTC−4 until 2027-11-07, see `cubaTimeZone`). Only the phone at −60 minutes shows 23:32, so "across midnight" applies to the device clock, not the server time. The assertions do not depend on it.
+
+## Summary
+
+16 of 16 reviewed. No BLOCK. One condition before publishing #1745 (migrations 00739 and 00740 in prod). The six code fixes (#1743, #1749, #1750, #1751, #1753, #1755) are JavaScript and CSS only, with no change to `app.json`, native config or dependencies, so the app ones can ship by OTA.
