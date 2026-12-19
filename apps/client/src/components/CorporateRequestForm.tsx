@@ -17,12 +17,14 @@ import { Input } from '@tricigo/ui/Input';
 import { useAuthStore } from '@/stores/auth.store';
 import {
   CORPORATE_REQUEST_KEY_CONFLICT,
+  CORPORATE_REQUEST_KEY_CORRUPT,
+  CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
   CORPORATE_REQUEST_KEY_STORAGE_FAILED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   type CorporatePreferredPayment,
   type CorporateRequestOutcome,
 } from '@tricigo/api';
-import { corporateRequests } from '@/lib/corporateRequests';
+import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
@@ -59,11 +61,18 @@ const PAYMENT_OPTIONS: Array<{ id: CorporatePreferredPayment; labelKey: string; 
 ];
 
 interface Props {
-  onSubmitted: () => void;
+  /**
+   * The request the server has, sent now or recovered after a lost response.
+   * The screen shows it and drops the stored pointer once its status card
+   * shows that account (TG-273): a failed status read keeps the confirmation.
+   */
+  onSubmitted: (outcome: CorporateRequestOutcome) => void;
   initialError?: string;
+  /** The request the screen already shows (a rejected one): not recovered again. */
+  shownAccountId?: string | null;
 }
 
-export default function CorporateRequestForm({ onSubmitted, initialError }: Props) {
+export default function CorporateRequestForm({ onSubmitted, initialError, shownAccountId }: Props) {
   const { t } = useTranslation('rider');
   const userId = useAuthStore((s) => s.user?.id);
   // The draft belongs to the first account seen filling it. If the session is
@@ -90,32 +99,16 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
   const [submitting, setSubmitting] = useState(false);
   // One send at a time: a second tap before the first render reuses it.
   const inFlight = useRef<Promise<void> | null>(null);
-  // Set once the success state was shown, so a recovery and a send that
-  // finish together report it once.
-  const done = useRef(false);
   const onSubmittedRef = useRef(onSubmitted);
   onSubmittedRef.current = onSubmitted;
+  // This form's draft: one request id for every send from it (TG-273).
+  const draft = useCorporateRequestDraft(draftOwner, shownAccountId);
 
-  const finish = (owner: string, outcome: CorporateRequestOutcome) => {
-    if (done.current) return;
-    done.current = true;
-    onSubmittedRef.current();
-    // Dropped only once the success state is shown (TG-273).
-    void corporateRequests.confirm(owner, outcome);
-  };
-
-  // A request whose response was lost after the server committed: show it as
-  // sent instead of offering the form again.
+  // A request whose response was lost after the server committed: hand it to
+  // the screen instead of offering the form again.
   useEffect(() => {
-    if (!draftOwner) return;
-    let alive = true;
-    void corporateRequests.recover(draftOwner).then((outcome) => {
-      if (alive && outcome) finish(draftOwner, outcome);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [draftOwner]);
+    if (draft.recovered) onSubmittedRef.current(draft.recovered);
+  }, [draft.recovered]);
 
   // The server caps the whole request (00791); this limit always fits in it.
   const commentTooLong = corporateRequestCommentTooLong(comments);
@@ -128,7 +121,9 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
     !commentTooLong &&
     !!sector &&
     !!size &&
-    !submitting;
+    !submitting &&
+    !draft.checking &&
+    !draft.corrupt;
   const sessionChangedText = t('corporate.form_session_changed');
 
   const handleSubmit = () => {
@@ -138,13 +133,10 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
       Alert.alert(t('common.error', { defaultValue: 'Error' }), sessionChangedText);
       return;
     }
-    const owner = draftOwner;
-    // A send after a confirmed request is a new request: report it too.
-    done.current = false;
     setSubmitting(true);
     const send = (async () => {
       try {
-        const outcome = await corporateRequests.submit(owner, {
+        const outcome = await draft.submit({
           name: name.trim(),
           contact_phone: normalizeCubanPhone(contactPhone.trim()),
           contact_email: contactEmail.trim() || undefined,
@@ -158,7 +150,8 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
           requires_invoice: requiresInvoice,
           comments: comments.trim() || undefined,
         });
-        finish(owner, outcome);
+        // null: the form was left while it was in flight; the next mount recovers it.
+        if (outcome) onSubmittedRef.current(outcome);
       } catch (err) {
         const code = (err as { code?: string } | null)?.code;
         Alert.alert(
@@ -167,6 +160,10 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
             ? sessionChangedText
             : code === CORPORATE_REQUEST_KEY_STORAGE_FAILED
               ? t('corporate.form_storage_failed')
+              : code === CORPORATE_REQUEST_KEY_CORRUPT
+                ? t('corporate.form_storage_corrupt')
+              : code === CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE
+                ? t('corporate.form_lock_unavailable')
               : code === CORPORATE_REQUEST_KEY_CONFLICT
                 ? t('corporate.form_request_changed')
                 : getErrorMessage(err),
@@ -197,12 +194,23 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
     </Pressable>
   );
 
+  // Not offered before the stored request was looked up (TG-273).
+  if (draft.checking) {
+    return (
+      <View className="mt-4">
+        <Text variant="bodySmall" color="secondary">{t('corporate.form_checking')}</Text>
+      </View>
+    );
+  }
+
+  const shownError = initialError ?? (draft.corrupt ? t('corporate.form_storage_corrupt') : undefined);
+
   return (
     <View className="mt-4">
       {/* `!` beats the filled variant's bg-neutral-*, which Tailwind emits later. */}
-      {initialError && (
+      {shownError && (
         <Card variant="filled" padding="md" className="mb-4 !bg-error-light dark:!bg-error/20">
-          <Text variant="bodySmall" color="error">{initialError}</Text>
+          <Text variant="bodySmall" color="error">{shownError}</Text>
         </Card>
       )}
 

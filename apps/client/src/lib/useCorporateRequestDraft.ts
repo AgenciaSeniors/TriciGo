@@ -1,0 +1,69 @@
+// TG-273: the draft of one company request form (app). See
+// packages/api/src/services/corporate-request-flow.ts.
+//
+// - One draft per form instance and owner: every send of this form uses the
+//   same request id, even after another tab dropped the stored pointer.
+// - checking stays true until the stored pointer was looked up, so the form is
+//   not offered (or editable) before a request the server already has.
+// - submit() answers null when the form was unmounted or the owner changed
+//   while the request was in flight: a late answer is never shown and never
+//   drops the pointer, so the next mount recovers it.
+// - shownAccountId: the request the page already shows (a rejected one that
+//   can be sent again). A pointer to it is dropped and the form starts a new
+//   request.
+import { useEffect, useRef, useState } from 'react';
+import type { CorporateRequestDraft, CorporateRequestOutcome } from '@tricigo/api';
+import { corporateRequests } from '@/lib/corporateRequests';
+
+type SubmitParams = Parameters<CorporateRequestDraft['submit']>[0];
+
+export function useCorporateRequestDraft(owner: string | null | undefined, shownAccountId?: string | null) {
+  const holder = useRef<{ owner: string; draft: CorporateRequestDraft } | null>(null);
+  if (owner && holder.current?.owner !== owner) holder.current = { owner, draft: corporateRequests.draft(owner) };
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // The owner whose stored pointer was already looked up.
+  const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  const checking = !!owner && checkedFor !== owner;
+  const [recovered, setRecovered] = useState<CorporateRequestOutcome | null>(null);
+  const [corrupt, setCorrupt] = useState(false);
+  const shownRef = useRef(shownAccountId);
+  shownRef.current = shownAccountId;
+
+  useEffect(() => {
+    if (!owner || !holder.current) return;
+    const draft = holder.current.draft;
+    let alive = true;
+    void (async () => {
+      const result = await draft.recover();
+      if (!alive) return;
+      if (result.kind === 'found' && shownRef.current && result.outcome.accountId === shownRef.current) {
+        await draft.release(result.outcome.accountId);
+      } else if (result.kind === 'found') {
+        setRecovered(result.outcome);
+      } else if (result.kind === 'corrupt') {
+        setCorrupt(true);
+      }
+      if (alive) setCheckedFor(owner);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [owner]);
+
+  const submit = async (params: SubmitParams): Promise<CorporateRequestOutcome | null> => {
+    const current = holder.current;
+    if (!current) return null;
+    const outcome = await current.draft.submit(params);
+    if (!mounted.current || holder.current !== current) return null;
+    return outcome;
+  };
+
+  return { checking, recovered, corrupt, submit };
+}

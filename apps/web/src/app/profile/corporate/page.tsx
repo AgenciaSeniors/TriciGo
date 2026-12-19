@@ -4,11 +4,12 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService } from '@tricigo/api';
+import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { corporateRequests, requestResultKeys } from '@/lib/corporateRequests';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -111,6 +112,15 @@ export default function CorporatePage() {
   const [requestStatus, setRequestStatus] = useState<CorporateAccount | null>(null);
   const [requestLoading, setRequestLoading] = useState(true);
   const [requestVersion, setRequestVersion] = useState(0);
+  const [requestReadFailed, setRequestReadFailed] = useState(false);
+  // A request the form sent or recovered (TG-273). Shown here until the status
+  // read shows that same account, and its stored pointer is dropped only then:
+  // a failed status read never turns it back into an empty form.
+  const [confirmed, setConfirmed] = useState<CorporateRequestOutcome | null>(null);
+  const onRequestSubmitted = useCallback((outcome: CorporateRequestOutcome) => {
+    setConfirmed(outcome);
+    setRequestVersion((v) => v + 1);
+  }, []);
 
   // Employee management state (admin)
   const [employeesAccountId, setEmployeesAccountId] = useState<string | null>(null);
@@ -165,11 +175,17 @@ export default function CorporatePage() {
     let cancelled = false;
     setRequestLoading(true);
     corporateService.getRequestStatus(userId)
-      .then((data) => { if (!cancelled) setRequestStatus(data); })
-      .catch(() => { if (!cancelled) setRequestStatus(null); })
+      .then((data) => { if (!cancelled) { setRequestStatus(data); setRequestReadFailed(false); } })
+      .catch(() => { if (!cancelled) { setRequestStatus(null); setRequestReadFailed(true); } })
       .finally(() => { if (!cancelled) setRequestLoading(false); });
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
+
+  useEffect(() => {
+    if (userId && confirmed && requestStatus?.id === confirmed.accountId) {
+      void corporateRequests.confirm(userId, confirmed);
+    }
+  }, [userId, confirmed, requestStatus]);
 
   // ─── Employee management (admin) ───
   const loadEmployees = useCallback(async (accountId: string) => {
@@ -534,6 +550,12 @@ export default function CorporatePage() {
       ) : accounts.length === 0 ? (
         requestLoading ? (
           <WebSkeletonList count={1} />
+        ) : confirmed && requestStatus?.id !== confirmed.accountId ? (
+          <ConfirmedRequest
+            outcome={confirmed}
+            statusUnavailable={requestReadFailed || !requestStatus}
+            onRefresh={() => setRequestVersion((v) => v + 1)}
+          />
         ) : requestStatus?.status === 'pending' ? (
           /* In review */
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '1rem', padding: '1.5rem' }}>
@@ -579,11 +601,11 @@ export default function CorporatePage() {
                 {t('corporate_request_resubmit', { defaultValue: 'Puedes corregir los datos y volver a enviar la solicitud.' })}
               </p>
             </div>
-            <CorporateRequestForm userId={userId} onSubmitted={() => setRequestVersion((v) => v + 1)} />
+            <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestStatus.id} />
           </>
         ) : (
           /* No request yet — show the form */
-          <CorporateRequestForm userId={userId} onSubmitted={() => setRequestVersion((v) => v + 1)} />
+          <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} />
         )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -1234,5 +1256,39 @@ export default function CorporatePage() {
         </div>
       )}
     </main>
+  );
+}
+
+/** A request the server has, shown until the status read catches up (TG-273). */
+function ConfirmedRequest({ outcome, statusUnavailable, onRefresh }: {
+  outcome: CorporateRequestOutcome;
+  statusUnavailable: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useTranslation('web');
+  const keys = requestResultKeys(outcome);
+  return (
+    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '1rem', padding: '1.5rem' }}>
+      <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t(keys.titleKey)}</h2>
+      {outcome.name && (
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-primary)', margin: '0 0 0.5rem' }}>
+          {t('corporate_request.result_name', { name: outcome.name })}
+        </p>
+      )}
+      {keys.noteKey && <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}>{t(keys.noteKey)}</p>}
+      <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>{t(keys.descKey)}</p>
+      {statusUnavailable && (
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+          {t('corporate_request.result_status_unavailable')}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={onRefresh}
+        style={{ padding: '0.55rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-light)', background: 'transparent', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}
+      >
+        {t('corporate_request.result_refresh')}
+      </button>
+    </div>
   );
 }

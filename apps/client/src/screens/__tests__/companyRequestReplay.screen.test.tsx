@@ -4,20 +4,28 @@
 import { act } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   companyApplicant,
   companyKeyedRequestPath,
   companyRequestServer,
+  gate,
   type CompanyRequestServerOptions,
 } from '@tricigo/screen-test/corporateRequest';
-import { getButton, getField, isDisabled, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+// The payment WebView of the profile screen is a native module.
+vi.mock('@/components/NetopiaCheckout', () => ({
+  useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
+}));
 import CorporateRequestForm from '@/components/CorporateRequestForm';
+import CorporateProfileScreen from '../../../app/profile/corporate';
+import { corporateRequests } from '@/lib/corporateRequests';
 import { useAuthStore } from '@/stores/auth.store';
 
 const name = 'Ej: Hotel Palmares S.A.';
 const send = () => getButton(tr('rider:corporate.form_submit'));
+const storageKey = `tricigo:corporate-request:${companyApplicant}`;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function fill() {
@@ -110,11 +118,15 @@ it('recovers a committed request on remount instead of offering it again', async
   const submitted = vi.fn();
   await renderScreen(() => <CorporateRequestForm onSubmitted={submitted} />);
   await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+  expect(submitted).toHaveBeenCalledWith(expect.objectContaining({
+    kind: 'recovered', accountId: server.committed[0], status: 'pending', name: 'Empresa de prueba',
+  }));
   expect(server.lookups()).toHaveLength(1);
   expect(server.lookups()[0]!.body).toEqual({ p_request_id: server.requestKeys()[0] });
   expect(server.submissions()).toHaveLength(1);
   expect(server.committed).toHaveLength(1);
-  expect(await AsyncStorage.getItem(`tricigo:corporate-request:${companyApplicant}`)).toBeNull();
+  // The form does not drop the pointer: the screen that shows the request does.
+  expect(await AsyncStorage.getItem(storageKey)).not.toBeNull();
 });
 
 it('shows the received request when the fields changed after a lost response', async () => {
@@ -122,6 +134,8 @@ it('shows the received request when the fields changed after a lost response', a
   await typeInto(getField(name), 'Otra empresa');
   await press(send());
   await waitFor(() => expect(server.submitted).toHaveBeenCalledTimes(1));
+  // B5 of the review: the outcome is the request the server kept, not the new name.
+  expect(server.submitted).toHaveBeenCalledWith(expect.objectContaining({ kind: 'conflict', name: 'Empresa de prueba' }));
   expect(server.requestKeys()).toEqual([server.requestKeys()[0], server.requestKeys()[0]]);
   expect(server.lookups()).toHaveLength(1);
   expect(server.committed).toHaveLength(1);
@@ -155,6 +169,8 @@ it('starts a new request id after a request was confirmed', async () => {
   const server = await open('none');
   await press(send());
   await waitFor(() => expect(server.submitted).toHaveBeenCalledTimes(1));
+  // The screen showed it and dropped the pointer.
+  await corporateRequests.confirm(companyApplicant, server.submitted.mock.calls[0]![0]);
   await server.screen.unmount();
   const again = vi.fn();
   await renderScreen(() => <CorporateRequestForm onSubmitted={again} />);
@@ -166,4 +182,91 @@ it('starts a new request id after a request was confirmed', async () => {
   expect(second).toMatch(UUID_RE);
   expect(second).not.toBe(first);
   expect(server.committed).toHaveLength(2);
+});
+
+// B3 of the review: an answer that arrives after the form was left.
+it('keeps the pointer when the answer arrives after the form was left, and recovers it', async () => {
+  const server = await open('none');
+  const held = gate();
+  server.holds.submit = held;
+  await press(send());
+  await waitFor(() => expect(server.backend.requests.filter(r => r.path.startsWith(companyKeyedRequestPath))).toHaveLength(1));
+  const key = await AsyncStorage.getItem(storageKey);
+  expect(key).not.toBeNull();
+  await server.screen.unmount();
+  held.open();
+  await waitFor(() => expect(server.committed).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(server.submitted).not.toHaveBeenCalled();
+  expect(await AsyncStorage.getItem(storageKey)).toBe(key);
+  server.holds.submit = null;
+  const again = vi.fn();
+  await renderScreen(() => <CorporateRequestForm onSubmitted={again} />);
+  await waitFor(() => expect(again).toHaveBeenCalledWith(expect.objectContaining({ kind: 'recovered', accountId: server.committed[0] })));
+  expect(server.committed).toHaveLength(1);
+});
+
+// B6 of the review: a stored record that cannot be read blocks the send.
+it('does not send, and keeps the record, when the stored request cannot be read', async () => {
+  const server = await companyRequestServer('none');
+  const broken = JSON.stringify({ id: 'not-a-uuid', status: 'pending' });
+  await AsyncStorage.setItem(storageKey, broken);
+  useAuthStore.setState({ user: { id: companyApplicant } as never });
+  await renderScreen(() => <CorporateRequestForm onSubmitted={vi.fn()} />);
+  await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.form_storage_corrupt')));
+  await fill();
+  expect(isDisabled(send())).toBe(true);
+  expect(server.submissions()).toHaveLength(0);
+  expect(server.lookups()).toHaveLength(0);
+  expect(await AsyncStorage.getItem(storageKey)).toBe(broken);
+});
+
+// B4 of the review: the profile screen keeps the confirmation when the status read fails.
+describe('profile screen after the status read fails', { timeout: 30_000 }, () => {
+  async function openProfile(loss: 'after' | 'none') {
+    const server = await companyRequestServer(loss);
+    useAuthStore.setState({ user: { id: companyApplicant } as never });
+    const screen = await renderScreen(CorporateProfileScreen);
+    await waitFor(() => getField(name));
+    await fill();
+    return { ...server, screen };
+  }
+
+  it('keeps the confirmation after a replay, and drops the pointer only when the status shows it', async () => {
+    const server = await openProfile('after');
+    await press(send());
+    await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isDisabled(send())).toBe(false));
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_status_unavailable')));
+    expect(document.querySelector(`input[placeholder="${name}"]`)).toBeNull();
+    expect(screenText()).toContain(tr('rider:corporate.result_name', { name: 'Empresa de prueba' }));
+    expect(await AsyncStorage.getItem(storageKey)).not.toBeNull();
+    await press(getButton(tr('rider:corporate.result_refresh')));
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_title_pending')));
+    expect(document.querySelector(`input[placeholder="${name}"]`)).toBeNull();
+    expect(await AsyncStorage.getItem(storageKey)).not.toBeNull();
+    server.statusReads.mode = 'rows';
+    await press(getButton(tr('rider:corporate.result_refresh')));
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.request_pending_title')));
+    for (let i = 0; i < 100 && (await AsyncStorage.getItem(storageKey)) !== null; i++) {
+      await waitFor(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(await AsyncStorage.getItem(storageKey)).toBeNull();
+    expect(server.committed).toHaveLength(1);
+    expect(server.submissions()).toHaveLength(2);
+  });
+
+  it('keeps the confirmation of a recovered request', async () => {
+    const server = await openProfile('after');
+    await press(send());
+    await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+    await server.screen.unmount();
+    await renderScreen(CorporateProfileScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_recovered_note')));
+    expect(document.querySelector(`input[placeholder="${name}"]`)).toBeNull();
+    expect(await AsyncStorage.getItem(storageKey)).not.toBeNull();
+    expect(server.committed).toHaveLength(1);
+  });
 });
