@@ -71,6 +71,8 @@ export const CORPORATE_REQUEST_KEY_CONFLICT = 'CORPORATE_REQUEST_KEY_CONFLICT';
 export interface CorporateRequestReceipt {
   account_id: string;
   status: string;
+  /** The company name the server has (null from a server that does not send it). */
+  name: string | null;
 }
 
 function isMissingFunctionError(error: { code?: string; message?: string }): boolean {
@@ -814,7 +816,11 @@ export const corporateService = {
     if (error) throw error;
     const receipt = data as Partial<CorporateRequestReceipt> | null;
     return receipt && typeof receipt.account_id === 'string'
-      ? { account_id: receipt.account_id, status: String(receipt.status ?? '') }
+      ? {
+          account_id: receipt.account_id,
+          status: String(receipt.status ?? ''),
+          name: typeof receipt.name === 'string' ? receipt.name : null,
+        }
       : null;
   },
 

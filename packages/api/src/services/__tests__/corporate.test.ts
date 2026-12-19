@@ -525,10 +525,11 @@ describe('corporateService.submitClientRequest request id (00793, TG-273)', () =
 
 describe('corporateService.findClientRequestByKey (00793, TG-273)', () => {
   it('returns the account a request id produced', async () => {
-    receiptAnswer = { account_id: ACCOUNT, status: 'pending' };
+    receiptAnswer = { account_id: ACCOUNT, status: 'rejected', name: 'Acme' };
     await expect(corporateService.findClientRequestByKey(REQUEST_ID)).resolves.toEqual({
       account_id: ACCOUNT,
-      status: 'pending',
+      status: 'rejected',
+      name: 'Acme',
     });
     expect(rpcCalls).toEqual([{ fn: 'get_corporate_client_request_receipt', args: { p_request_id: REQUEST_ID } }]);
   });

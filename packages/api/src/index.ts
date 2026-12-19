@@ -193,6 +193,12 @@ export {
   corporateRequestKeys,
   corporateRequestKeyName,
   CORPORATE_REQUEST_KEY_STORAGE_FAILED,
+  CORPORATE_REQUEST_KEY_CORRUPT,
+  CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
+  processLock,
+  webLocks,
+  type CorporateRequestKeyLock,
+  type CorporateRequestPointer,
   type CorporateRequestKeys,
   type CorporateRequestKeyStore,
 } from './services/corporate-request-key';
@@ -200,6 +206,8 @@ export {
   corporateRequestFlow,
   type CorporateRequestFlow,
   type CorporateRequestOutcome,
+  type CorporateRequestDraft,
+  type CorporateRequestRecovery,
 } from './services/corporate-request-flow';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
