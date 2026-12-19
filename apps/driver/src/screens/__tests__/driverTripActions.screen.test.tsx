@@ -1714,9 +1714,17 @@ describe('a gated arrival waits for the passenger (TG-160)', () => {
     expect(screenStatus()).toBe('in_progress');
     expect(useDriverRideStore.getState().arrivalWait).toEqual({ rideId: useDriverRideStore.getState().activeTrip?.id,
       target: 'destination', requestId: Q, answer: 'pending', rejectionId: null });
-    // Four minutes later nothing has been sent by a timer.
+    // Four simulated minutes later, past the 60 s of the server, nothing has been sent by a timer.
     const before = backend.requests.length;
-    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      for (let elapsed = 0; elapsed < 240_000; elapsed += 10_000) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      }
+      expect(Date.now() - (vi.getRealSystemTime())).toBeGreaterThanOrEqual(240_000 - 1);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(backend.requests.slice(before).filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
     expect(stepCalls()).toHaveLength(1);
   });
