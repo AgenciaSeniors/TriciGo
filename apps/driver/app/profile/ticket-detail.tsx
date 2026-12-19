@@ -23,6 +23,8 @@ const STATUS_LABELS: Record<string, string> = {
   closed: 'Cerrado',
 };
 
+const SEND_FAILED_ES = 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.';
+
 export default function DriverTicketDetailScreen() {
   const { t } = useTranslation('common');
   const { t: td } = useTranslation('driver');
@@ -79,25 +81,42 @@ export default function DriverTicketDetailScreen() {
   // from the panel (TG-94).
   useRefreshOnFocus(fetchData);
 
+  // TG-328: the send is locked until it settles, a failed send says so beside the composer and keeps
+  // the field as it is, and a success only clears the field if it still holds what was sent.
+  const sendingRef = useRef(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const draftRef = useRef(messageText);
+  draftRef.current = messageText;
+  const scopeRef = useRef('');
+  scopeRef.current = `${userId ?? ''}:${ticketId ?? ''}`;
+  React.useEffect(() => () => { scopeRef.current = ''; }, []);
+
   const handleSend = async () => {
-    if (!userId || !ticketId || !messageText.trim()) return;
+    const draft = messageText;
+    const body = draft.trim();
+    if (!userId || !ticketId || !body || sendingRef.current) return;
+    const scope = scopeRef.current;
+    sendingRef.current = true;
     setSending(true);
+    setSendFailed(false);
+    let sent = false;
     try {
-      await supportService.sendMessage({
-        ticket_id: ticketId,
-        sender_id: userId,
-        message: messageText.trim(),
-      });
-      setMessageText('');
-      await fetchData();
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    } catch (err) {
-      console.warn('[TicketDetail] Failed to send message:', err);
+      await supportService.sendMessage({ ticket_id: ticketId, sender_id: userId, message: body });
+      sent = true;
+    } catch {
+      console.warn('[TicketDetail] Failed to send message');
+      if (scopeRef.current === scope) setSendFailed(true);
     } finally {
-      setSending(false);
+      sendingRef.current = false;
+      if (scopeRef.current === scope) setSending(false);
     }
+    if (!sent || scopeRef.current !== scope) return;
+    if (draftRef.current === draft) setMessageText('');
+    // A failed reload after a saved reply is not a failed send: fetchData handles its own errors (TG-245).
+    await fetchData();
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
   };
 
   const renderMessage = ({ item }: { item: TicketMessage }) => {
@@ -198,6 +217,18 @@ export default function DriverTicketDetailScreen() {
           )}
 
           {/* Input bar */}
+          {ready && !isClosed && sendFailed ? (
+            <View
+              className="px-4 pt-3"
+              style={{ backgroundColor: midnightEmber.screen.bg.surface }}
+              accessibilityLiveRegion="polite"
+              accessibilityRole="alert"
+            >
+              <Text variant="caption" color="error">
+                {t('profile.ticket_send_failed', { defaultValue: SEND_FAILED_ES })}
+              </Text>
+            </View>
+          ) : null}
           {!ready ? null : !isClosed ? (
             <View className="flex-row items-end px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <TextInput
