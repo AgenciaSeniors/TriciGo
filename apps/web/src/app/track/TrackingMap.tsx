@@ -213,7 +213,6 @@ export default function TrackingMap({
       style: pageMapStyle(),
       center: [pickupLng, pickupLat],
       zoom: 13,
-      attributionControl: false,
     }, () => setMapUnavailable(true), (error) => {
       console.error('[TrackingMap] Mapbox runtime error:', error.message);
     });
@@ -221,7 +220,6 @@ export default function TrackingMap({
     const { map, stopWatching } = created;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
 
     map.on('load', () => {
       setMapReady(true);

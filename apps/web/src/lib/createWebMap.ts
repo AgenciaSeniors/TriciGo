@@ -1,4 +1,12 @@
 import mapboxgl from 'mapbox-gl';
+import { mapboxWebOrnaments } from '@tricigo/utils/mapOrnaments';
+
+/**
+ * TG-8: every web map shows the Mapbox logo and a compact attribution, both
+ * top-left. The bottom of our maps is covered (the confirm bar of /book, the
+ * panel and the trip bar of /track) and the zoom buttons sit top-right.
+ */
+const ORNAMENTS = mapboxWebOrnaments('top-left');
 
 export function createWebMap(
   options: mapboxgl.MapOptions,
@@ -7,7 +15,7 @@ export function createWebMap(
 ) {
   let map: mapboxgl.Map | undefined;
   try {
-    if (mapboxgl.supported()) map = new mapboxgl.Map(options);
+    if (mapboxgl.supported()) map = new mapboxgl.Map({ ...options, ...ORNAMENTS.options });
   } catch {
     // Context creation can throw even when the support probe passed.
   }
@@ -15,6 +23,7 @@ export function createWebMap(
     onUnavailable();
     return;
   }
+  ORNAMENTS.addTo(map, mapboxgl);
 
   let loaded = false;
   const onLoad = () => { loaded = true; };

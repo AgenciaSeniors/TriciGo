@@ -65,6 +65,7 @@ vi.mock('mapbox-gl', () => {
     setStyle() {}
   }
   class Control {}
+  class AttributionControl { constructor(public options: unknown) {} }
   class Marker {
     setLngLat() { return this; }
     addTo() { return this; }
@@ -72,7 +73,7 @@ vi.mock('mapbox-gl', () => {
     getElement() { return document.createElement('div'); }
   }
   class LngLatBounds { extend() { return this; } }
-  return { default: { Map: FakeMap, Marker, LngLatBounds, supported: gl.supported, NavigationControl: Control, AttributionControl: Control } };
+  return { default: { Map: FakeMap, Marker, LngLatBounds, supported: gl.supported, NavigationControl: Control, AttributionControl } };
 });
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
@@ -217,8 +218,11 @@ describe('/book map startup (TG-153)', { timeout: 30_000 }, () => {
     await renderScreen(BookRoute);
     const container = document.querySelector('.booking-map-canvas');
     expect(container).toBeTruthy();
-    expect(gl.initialize).toHaveBeenCalledWith(expect.objectContaining({ container, attributionControl: false }));
+    // TG-8: the Mapbox logo and one compact attribution, together top-left, clear of the confirm bar.
+    expect(gl.initialize).toHaveBeenCalledWith(expect.objectContaining({ container, logoPosition: 'top-left' }));
     expect(gl.addControl).toHaveBeenCalledTimes(2);
+    const attribution = gl.addControl.mock.calls.filter(([control]) => (control as { options?: unknown }).options !== undefined);
+    expect(attribution).toEqual([[expect.objectContaining({ options: { compact: true } }), 'top-left']]);
     expect(getButton(bookText('confirm_pickup'))).toBeTruthy();
     expect(getButton(bookText('map_reset_aria'))).toBeTruthy();
     expect(screenText()).not.toContain(notice());

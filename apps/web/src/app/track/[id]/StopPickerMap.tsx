@@ -59,7 +59,6 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
       style: pageMapStyle(LIGHT_STYLE),
       center: validCenter ? [center.longitude, center.latitude] : [-82.3666, 23.1136],
       zoom: 14,
-      attributionControl: false,
     }, () => setMapUnavailable(true));
     if (!created) return;
     const { map, stopWatching } = created;

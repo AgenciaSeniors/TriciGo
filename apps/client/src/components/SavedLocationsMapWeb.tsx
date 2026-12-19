@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 import { View, Platform } from 'react-native';
-import { logger, HAVANA_CENTER, reverseGeocode, MAP_STYLE_LIGHT, MAP_STYLE_DARK } from '@tricigo/utils';
+import { logger, HAVANA_CENTER, reverseGeocode, MAP_STYLE_LIGHT, MAP_STYLE_DARK, mapboxWebOrnaments } from '@tricigo/utils';
 import { themeStore } from '@/stores/theme.store';
 
 // Only import mapbox-gl on web
@@ -104,8 +104,10 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
       style: isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT,
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
-      attributionControl: false,
+      ...mapboxWebOrnaments('bottom-left').options,
     });
+    // TG-8: the Mapbox logo and a compact attribution stay on the map (Mapbox terms).
+    mapboxWebOrnaments('bottom-left').addTo(map, mapboxgl);
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => map.resize());
     mapRef.current = map;

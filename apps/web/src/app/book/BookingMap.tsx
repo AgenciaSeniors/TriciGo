@@ -326,7 +326,6 @@ export default function BookingMap({
       style: pageMapStyle(),
       center,
       zoom,
-      attributionControl: false,
       // Cuba bounds only in production. Demo mode disables the bound so
       // the map can pan to São Paulo / Rio / Brasília / etc. without
       // snapping back into the Cuban rectangle.
@@ -336,7 +335,6 @@ export default function BookingMap({
     const { map, stopWatching } = created;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
 
     // TG-126 (F25): report the center the camera actually settled on, at load
     // too (maxBounds may have clamped the initial camera), not only after a move.

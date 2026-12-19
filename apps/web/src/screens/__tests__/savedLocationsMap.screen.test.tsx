@@ -9,15 +9,16 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
-const drawn = vi.hoisted(() => ({ popups: [] as string[], markers: [] as string[] }));
+const drawn = vi.hoisted(() => ({ popups: [] as string[], markers: [] as string[], mapOptions: undefined as Record<string, unknown> | undefined, controls: [] as [unknown, string | undefined][] }));
 
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
 vi.mock('mapbox-gl', () => {
   class FakeMap {
     private canvas = document.createElement('canvas');
+    constructor(options: Record<string, unknown>) { drawn.mapOptions = options; }
     getCanvas() { return this.canvas; }
-    addControl() {}
+    addControl(control: unknown, position?: string) { drawn.controls.push([control, position]); }
     on() {}
     off() {}
     remove() {}
@@ -37,8 +38,9 @@ vi.mock('mapbox-gl', () => {
     remove() {}
   }
   class NavigationControl {}
+  class AttributionControl { constructor(public options: unknown) {} }
   class LngLatBounds { extend() { return this; } }
-  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Popup, Marker, NavigationControl, LngLatBounds } };
+  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Popup, Marker, NavigationControl, AttributionControl, LngLatBounds } };
 });
 
 import SavedLocationsMap from '@/app/profile/saved-locations/SavedLocationsMap';
@@ -46,6 +48,14 @@ import SavedLocationsMap from '@/app/profile/saved-locations/SavedLocationsMap';
 beforeEach(() => {
   drawn.popups.length = 0;
   drawn.markers.length = 0;
+  drawn.controls.length = 0;
+});
+
+it('shows the Mapbox logo and one compact attribution, top-left (TG-8)', async () => {
+  await renderScreen(() => <SavedLocationsMap locations={[{ label: 'Casa', address: 'Vedado', latitude: 23.13, longitude: -82.38 }]} />);
+  expect(drawn.mapOptions).toEqual(expect.objectContaining({ logoPosition: 'top-left' }));
+  const attribution = drawn.controls.filter(([control]) => (control as { options?: unknown }).options !== undefined);
+  expect(attribution).toEqual([[expect.objectContaining({ options: { compact: true } }), 'top-left']]);
 });
 
 it('a name or an address with HTML shows as text', async () => {

@@ -45,8 +45,9 @@ vi.mock('mapbox-gl', () => {
     remove() {}
   }
   class NavigationControl {}
+  class AttributionControl { constructor(public options: unknown) {} }
   class LngLatBounds { extend() { return this; } }
-  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Popup, Marker, NavigationControl, LngLatBounds } };
+  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Popup, Marker, NavigationControl, AttributionControl, LngLatBounds } };
 });
 vi.mock('@tricigo/utils', async (importOriginal) => {
   const real = await importOriginal<typeof import('@tricigo/utils')>();

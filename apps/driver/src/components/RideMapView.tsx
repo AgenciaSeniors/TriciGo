@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale, mapboxOrnaments, MAP_ORNAMENT_MARGIN } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale, mapboxOrnaments, mapboxWebOrnaments, MAP_ORNAMENT_MARGIN } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -337,9 +337,11 @@ function WebMapboxView({
       style: MAP_STYLE,
       center,
       zoom: 15,
-      attributionControl: false,
+      ...mapboxWebOrnaments('bottom-left').options,
       interactive: true,
     });
+    // TG-8: the Mapbox logo and a compact attribution stay on the map (Mapbox terms).
+    mapboxWebOrnaments('bottom-left').addTo(map, mapboxgl as any);
 
     // Disable rotation unless follow mode is active
     if (!followMode) {

@@ -135,7 +135,6 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
       style: pageMapStyle(LIGHT_STYLE),
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
-      attributionControl: false,
     }, () => setMapUnavailable(true));
     if (!created) return;
     const { map, stopWatching } = created;

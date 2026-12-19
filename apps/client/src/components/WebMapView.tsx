@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { Platform, View } from 'react-native';
-import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE } from '@tricigo/utils';
+import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, mapboxWebOrnaments } from '@tricigo/utils';
 import { darkColors } from '@tricigo/theme';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { useThemeStore } from '@/stores/theme.store';
@@ -106,8 +106,10 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
       center,
       zoom,
       interactive,
-      attributionControl: false,
+      ...mapboxWebOrnaments('bottom-left').options,
     });
+    // TG-8: the Mapbox logo and a compact attribution stay on the map (Mapbox terms).
+    mapboxWebOrnaments('bottom-left').addTo(map, mapboxgl);
 
     // Force resize after map loads to fix container dimension issues
     map.on('load', () => {

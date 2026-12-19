@@ -25,6 +25,8 @@ const fake = vi.hoisted(() => ({
   imageLoads: [] as (() => void)[],
   handlers: [] as [string, () => void][],
   requests: [] as { from: { lat: number; lng: number }; to: { lat: number; lng: number }; answer: (r: unknown) => void }[],
+  mapOptions: undefined as Record<string, unknown> | undefined,
+  controls: [] as [unknown, string | undefined][],
 }));
 
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
@@ -35,7 +37,8 @@ vi.mock('@tricigo/utils', async (original) => ({
 }));
 vi.mock('mapbox-gl', () => {
   class FakeMap {
-    addControl() {}
+    constructor(options: Record<string, unknown>) { fake.mapOptions = options; }
+    addControl(control: unknown, position?: string) { fake.controls.push([control, position]); }
     remove() {}
     fitBounds() {}
     on(event: string, fn: () => void) { fake.handlers.push([event, fn]); }
@@ -70,8 +73,9 @@ vi.mock('mapbox-gl', () => {
     remove() {}
   }
   class Control {}
+  class AttributionControl { constructor(public options: unknown) {} }
   class LngLatBounds { extend() { return this; } }
-  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Marker, NavigationControl: Control, AttributionControl: Control, LngLatBounds } };
+  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Marker, NavigationControl: Control, AttributionControl, LngLatBounds } };
 });
 
 import TrackingMap from '@/app/track/TrackingMap';
@@ -180,6 +184,16 @@ it('routes already drawn stay after the change', async () => {
   await fire('style.load');
   expect(drawn('approach-route')).toContainEqual([-82.355, 23.13]);
   expect(drawn('route')).toContainEqual([-82.37, 23.14]);
+});
+
+describe('the tracking map shows the Mapbox logo and attribution (TG-8)', () => {
+  it('puts the logo and one compact attribution top-left, clear of the panel and the trip bar', async () => {
+    fake.controls = [];
+    await openTrip('in_progress');
+    expect(fake.mapOptions).toEqual(expect.objectContaining({ logoPosition: 'top-left' }));
+    const attribution = fake.controls.filter(([control]) => (control as { options?: unknown }).options !== undefined);
+    expect(attribution).toEqual([[expect.objectContaining({ options: { compact: true } }), 'top-left']]);
+  });
 });
 
 describe('the glow of the Moto Deportiva (TG-66)', () => {
