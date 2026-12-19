@@ -826,7 +826,7 @@
     "wait_charge": "Taxa de espera",
     "tip": "Gorjeta",
     "stop_estimate_unavailable": "Não conseguimos calcular agora quanto custa a parada. Se você a adicionar, o custo é somado à tarifa da viagem.",
-    "already_closed_msg": "Ela foi cancelada automaticamente porque nenhum motorista foi encontrado.",
+    "already_closed_msg": "Não era preciso cancelar: a viagem já estava encerrada. Você pode pedir outra quando quiser.",
     "already_closed_title": "A viagem já tinha sido encerrada",
     "arriving": "Chegando",
     "balance_check_failed_msg": "Não foi possível verificar seu saldo. Tente de novo ou mude para dinheiro.",
