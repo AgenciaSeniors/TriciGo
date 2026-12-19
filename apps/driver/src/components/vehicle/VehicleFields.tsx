@@ -64,6 +64,33 @@ export function validateVehicleFields(
   return e;
 }
 
+/**
+ * The errors to show now (TG-337). `flagged` is what the last "Guardar" found; `current` is what
+ * the same checks find in the values as they are now, and `checked` the keys those checks cover.
+ * A flagged field that is valid now loses its error at once, and one still wrong shows its current
+ * text. Nothing new is flagged while typing, and an error the checks do not cover (the photos)
+ * stays until the next press. Returns `flagged` itself when nothing changes.
+ */
+export function liveFieldErrors(
+  flagged: Record<string, string>,
+  current: Record<string, string>,
+  checked: readonly string[],
+): Record<string, string> {
+  let changed = false;
+  const shown: Record<string, string> = {};
+  for (const [key, message] of Object.entries(flagged)) {
+    if (!checked.includes(key)) { shown[key] = message; continue; }
+    const now = current[key];
+    if (now === undefined) { changed = true; continue; }
+    if (now !== message) changed = true;
+    shown[key] = now;
+  }
+  return changed ? shown : flagged;
+}
+
+/** The keys `validateVehicleFields` can flag. */
+export const VEHICLE_FIELD_KEYS = ['type', 'color', 'make', 'model', 'year', 'plate', 'capacity'] as const;
+
 /** Whether the fields are a bicycle's (TG-4): no plate, year or seats. */
 export function isBicycleFields(value: Pick<VehicleFieldsValue, 'type'>): boolean {
   return !!value.type && !vehicleNeedsPlate(value.type);
