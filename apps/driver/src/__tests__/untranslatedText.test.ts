@@ -26,7 +26,6 @@ const ALLOWED: Allowed[] = [
   { text: 'Reseña reportada como abusiva', file: 'app/profile/reviews.tsx', reason: 'the report reason sent to the server; the team reads it in Spanish' },
   { text: 'Español', file: 'app/profile/settings.tsx', reason: 'a language\'s name in its own language' },
   { text: 'km', file: 'app/trip/[id].tsx', reason: 'a unit, the same in every language' },
-  { text: 'x', file: 'app/trip/[id].tsx', reason: 'the multiplier sign of the bad-weather surcharge, the same in every language' },
   { text: '+53XXXXXXXX', file: 'app/wallet/gift.tsx', reason: 'the format of a Cuban phone number, the same in every language' },
   { text: '+${} TriciCoin', file: 'app/wallet/recharge.tsx', reason: 'an amount and the currency\'s name, the same in every language' },
   { text: '${}-${} USD', file: 'app/wallet/recharge.tsx', reason: 'an amount range and a currency code, the same in every language' },

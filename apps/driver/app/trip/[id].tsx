@@ -12,7 +12,7 @@ import { colors } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { formatCUP, getErrorMessage, formatTimestamp } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, formatTimestamp, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
@@ -133,7 +133,13 @@ export default function TripDetailScreen() {
     );
   }
 
-  const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
+  // TG332-R1-01: only a ride that was charged has a fare, a commission and money
+  // the driver keeps. rideCharge decides by status (TG-123) and isPaidTrip adds
+  // the completed_at that only complete_ride_and_pay sets; a canceled ride, or a
+  // disputed or completed one without a final fare, was never charged.
+  const charge = rideCharge(ride);
+  const paid = charge.kind === 'charged' && isPaidTrip(ride);
+  const fare = paid ? (ride.final_fare_cup ?? 0) : charge.cup;
   // A disputed ride was completed and paid, and is under review: its own pill,
   // not the red "Cancelado" one.
   const rowStatus = tripHistoryStatus(ride.status);
@@ -147,7 +153,11 @@ export default function TripDetailScreen() {
   // siempre `fare * rate`, causando drift de centavos cuando el snapshot
   // tenía el monto exacto en CUP enteros.
   const commissionRate = pricing?.commission_rate ?? 0.15;
-  const commissionAmount = pricing?.commission_amount ?? Math.round(fare * commissionRate);
+  // The commission of an 'estimate' snapshot was never charged (CLAUDE.md, TG-123):
+  // for a paid ride without a 'final' snapshot it comes from the rate.
+  const commissionAmount = pricing?.snapshot_type === 'final' && pricing.commission_amount != null
+    ? pricing.commission_amount
+    : Math.round(fare * commissionRate);
   // Tip: 100% para el driver, suma al neto. Antes "Ganancia neta" omitía
   // el tip aunque se renderizaba como banner separado más abajo.
   const tipAmount = ride.tip_amount ?? 0;
@@ -158,6 +168,52 @@ export default function TripDetailScreen() {
   const tripFare = fare - waitCharge;
   const distanceKm = ((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000).toFixed(1);
   const durationMin = Math.round((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60);
+  // One list drives the visible lines and the card's screen-reader label (TG332-R1-02):
+  // Card groups its children (accessible), so the label has to carry every line.
+  type FareRow = { key: string; label: string; value: string; tone: 'main' | 'muted' | 'warn' | 'minus' | 'plus' | 'total' };
+  const rows: FareRow[] = [];
+  if (paid) {
+    rows.push({ key: 'trip_fare', label: t('trip.trip_fare'), value: formatCUP(tripFare), tone: 'main' });
+    if (waitCharge > 0) rows.push({ key: 'wait', label: t('trip.wait_charge'), value: `+${formatCUP(waitCharge)}`, tone: 'main' });
+  }
+  rows.push({ key: 'distance', label: t('trip.distance_time'), value: t('trip.distance_time_value', { km: distanceKm, min: durationMin }), tone: 'muted' });
+  if ((ride.surge_multiplier ?? 1) > 1) {
+    rows.push({ key: 'surge', label: t('trip.surge', { defaultValue: 'Mal tiempo' }), value: `${(ride.surge_multiplier ?? 1).toFixed(1)}x`, tone: 'warn' });
+  }
+  const moneyRows: FareRow[] = [];
+  if (paid) {
+    moneyRows.push({ key: 'total', label: t('trip.total_fare', { defaultValue: 'Tarifa total' }), value: formatCUP(fare), tone: 'main' });
+    moneyRows.push({
+      key: 'commission',
+      label: t('trip.platform_commission_pct', { pct: Math.round(commissionRate * 100) }),
+      value: `-${formatCUP(commissionAmount)} ${t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}`,
+      tone: 'minus',
+    });
+    if (tipAmount > 0) moneyRows.push({ key: 'tip', label: t('trip.tip', { defaultValue: 'Propina' }), value: `+${formatCUP(tipAmount)}`, tone: 'plus' });
+  }
+  const heading = paid
+    ? formatCUP(fare)
+    : charge.kind === 'not_charged'
+      ? t('common:ride_charge.not_charged')
+      : formatCUP(charge.cup);
+  const headingNote = paid || charge.kind === 'not_charged'
+    ? null
+    : charge.kind === 'cancellation_fee'
+      ? t('common:ride_charge.cancellation_fee')
+      : t('common:ride_charge.estimated');
+  const keepRow = paid ? { label: t('trip.you_keep'), value: formatCUP(netEarnings) } : null;
+  const fareCardLabel = [
+    paid ? t('a11y.fare_amount', { ns: 'common', amount: heading }) : [headingNote, heading].filter(Boolean).join(': '),
+    ...[...rows, ...moneyRows, ...(keepRow ? [keepRow] : [])].map((r) => `${r.label}: ${r.value}`),
+  ].join(', ');
+  const toneText: Record<FareRow['tone'], { variant: 'caption' | 'bodySmall'; className?: string; color?: 'primary' }> = {
+    main: { variant: 'caption', color: 'primary' },
+    muted: { variant: 'caption', color: 'primary', className: 'opacity-40' },
+    warn: { variant: 'caption', className: 'text-orange-400' },
+    minus: { variant: 'bodySmall', className: 'text-red-400' },
+    plus: { variant: 'bodySmall', className: 'text-green-600' },
+    total: { variant: 'bodySmall', color: 'primary' },
+  };
   const isCash = ride.payment_method === 'cash' || ride.payment_method === 'mixed';
   const paymentLabel = ride.payment_method === 'mixed'
     ? t('rider:payment.mixed', { defaultValue: 'Mixto' })
@@ -208,8 +264,12 @@ export default function TripDetailScreen() {
         </Card>
 
         {/* Fare + Commission */}
-        <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4" accessible={true} accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(fare) })}>
-          <Text variant="h2" color="accent" className="text-center mb-4">{formatCUP(fare)}</Text>
+        <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4" accessible={true} accessibilityLabel={fareCardLabel}>
+          <Text variant="h2" color="accent" className="text-center mb-1">{heading}</Text>
+          {headingNote && (
+            <Text variant="caption" color="primary" className="text-center opacity-60">{headingNote}</Text>
+          )}
+          <View className="h-3" />
 
           {/* TG-332: the fare is the price agreed when the ride was requested
               (estimate snapshot, strict pricing parity), plus the waiting charge.
@@ -218,74 +278,43 @@ export default function TripDetailScreen() {
               detail and the web, each line here is an amount the ride already has
               and they add up: trip fare + wait = total; total - commission + tip =
               what the driver keeps. Distance and time are information only. */}
-          <View className="flex-row justify-between mb-1">
-            <Text variant="caption" color="primary" className="opacity-60">
-              {t('trip.trip_fare')}
-            </Text>
-            <Text variant="caption" color="primary">{formatCUP(tripFare)}</Text>
-          </View>
-          {waitCharge > 0 && (
-            <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="primary" className="opacity-60">
-                {t('trip.wait_charge')}
-              </Text>
-              <Text variant="caption" color="primary">+{formatCUP(waitCharge)}</Text>
-            </View>
-          )}
-          <View className="flex-row justify-between mb-1">
-            <Text variant="caption" color="primary" className="opacity-40">
-              {t('trip.distance_time')}
-            </Text>
-            <Text variant="caption" color="primary" className="opacity-40">
-              {t('trip.distance_time_value', { km: distanceKm, min: durationMin })}
-            </Text>
-          </View>
-          {(ride.surge_multiplier ?? 1) > 1 && (
-            <View className="flex-row justify-between mb-1">
-              <Text variant="caption" className="text-orange-400">
-                {t('trip.surge', { defaultValue: 'Mal tiempo' })}
-              </Text>
-              <Text variant="caption" className="text-orange-400">{(ride.surge_multiplier ?? 1).toFixed(1)}x</Text>
-            </View>
-          )}
-          <View className="h-px bg-[#E2E8F0] my-2" />
+          {rows.map((r) => {
+            const tone = toneText[r.tone];
+            const labelClass = r.tone === 'main' ? 'opacity-60' : tone.className;
+            return (
+              <View key={r.key} className="flex-row justify-between mb-1">
+                <Text variant={tone.variant} color={tone.color} className={labelClass}>{r.label}</Text>
+                <Text variant={tone.variant} color={tone.color} className={tone.className}>{r.value}</Text>
+              </View>
+            );
+          })}
 
-          <View className="flex-row justify-between mb-2">
-            <Text variant="bodySmall" color="primary" className="opacity-60">
-              {t('trip.total_fare', { defaultValue: 'Tarifa total' })}
-            </Text>
-            <Text variant="bodySmall" color="primary">{formatCUP(fare)}</Text>
-          </View>
-          <View className="flex-row justify-between mb-2">
-            <Text variant="bodySmall" color="primary" className="opacity-60">
-              {t('trip.platform_commission_pct', { pct: Math.round(commissionRate * 100) })}
-            </Text>
-            <Text variant="bodySmall" className="text-red-400">
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
-            </Text>
-          </View>
-          {tipAmount > 0 && (
-            <View className="flex-row justify-between mb-2">
-              <Text variant="bodySmall" className="text-green-600">
-                {t('trip.tip', { defaultValue: 'Propina' })}
+          {paid && (
+            <>
+              <View className="h-px bg-[#E2E8F0] my-2" />
+              {moneyRows.map((r) => {
+                const tone = r.tone === 'main' ? toneText.total : toneText[r.tone];
+                const isPlus = r.tone === 'plus';
+                return (
+                  <View key={r.key} className="flex-row justify-between mb-2">
+                    <Text variant="bodySmall" color={isPlus ? undefined : 'primary'} className={isPlus ? tone.className : 'opacity-60'}>{r.label}</Text>
+                    <Text variant="bodySmall" color={tone.color} className={tone.className}>{r.value}</Text>
+                  </View>
+                );
+              })}
+              <View className="h-px bg-[#E2E8F0] my-2" />
+              {keepRow && (
+                <View className="flex-row justify-between mb-2">
+                  <Text variant="bodySmall" color="primary">{keepRow.label}</Text>
+                  <Text variant="bodySmall" color="primary">{keepRow.value}</Text>
+                </View>
+              )}
+              <Text variant="caption" color="primary" className="opacity-40 mt-1">
+                {/* La comisión de un viaje cobrado se descuenta del saldo TriciCoin del conductor. */}
+                {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
               </Text>
-              <Text variant="bodySmall" className="text-green-600">+{formatCUP(tipAmount)}</Text>
-            </View>
+            </>
           )}
-          <View className="h-px bg-[#E2E8F0] my-2" />
-          <View className="flex-row justify-between mb-2">
-            <Text variant="bodySmall" color="primary">
-              {t('trip.you_keep')}
-            </Text>
-            <Text variant="bodySmall" color="primary">{formatCUP(netEarnings)}</Text>
-          </View>
-          {/* BUG-fare-driver-hero-gross: removido el bloque "Te llevas / Cobras
-             en efectivo" + separator. El header de precio arriba ya muestra GROSS;
-             el breakdown muestra la comisión; el net se entiende del cálculo. */}
-          <Text variant="caption" color="primary" className="opacity-40 mt-1">
-            {/* Caption siempre visible: la comisión SIEMPRE se descuenta del TC del driver. */}
-            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
-          </Text>
         </Card>
 
         {isPaidTrip(ride) && (

@@ -81,13 +81,17 @@ const SNAPSHOT = {
 };
 
 let backend: FakeSupabase;
+let ride: Record<string, unknown> = RIDE;
+let snapshot: Record<string, unknown> = SNAPSHOT;
 
 beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
-  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [RIDE]));
-  backend.onPath('/rest/v1/ride_pricing_snapshots', (req) => restRowsResponse(req, [SNAPSHOT]));
+  ride = RIDE;
+  snapshot = SNAPSHOT;
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
+  backend.onPath('/rest/v1/ride_pricing_snapshots', (req) => restRowsResponse(req, [snapshot]));
   useAuthStore.getState().setUser(DRIVER as never);
   await backend.signIn(DRIVER);
 });
@@ -144,5 +148,112 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
       tr('trip.distance_time', { ns: 'driver' }) + tr('trip.distance_time_value', { ns: 'driver', km: '6.6', min: 25 }),
     );
     expect(row.textContent).not.toMatch(/CUP|\$/);
+  });
+
+  // TG332-R1-01: a ride that was never charged shows no money the driver keeps.
+  const ESTIMATE_SNAPSHOT = { ...SNAPSHOT, snapshot_type: 'estimate', commission_amount: 435, total: 2900 };
+  const UNCHARGED = {
+    final_fare_cup: null,
+    final_fare_trc: null,
+    completed_at: null,
+    wait_time_charge_cup: 0,
+    tip_amount: 0,
+    cancellation_fee_cup: 0,
+  };
+
+  async function openWith(r: Record<string, unknown>, snap: Record<string, unknown> = ESTIMATE_SNAPSHOT) {
+    ride = r;
+    snapshot = snap;
+    setSearchParams({ id: RIDE_ID });
+    await renderScreen(TripDetailScreen);
+    await waitFor(() => getByText(tr('trip.distance_time', { ns: 'driver' })));
+  }
+
+  function expectNoEarnings() {
+    const text = screenText();
+    expect(text).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
+    expect(text).not.toContain(tr('trip.platform_commission_pct', { ns: 'driver', pct: 15 }));
+    expect(text).not.toContain(tr('trip.total_fare', { ns: 'driver' }));
+    expect(text).not.toContain(formatCUP(2465));
+    expect(text).not.toContain(formatCUP(435));
+  }
+
+  it('a canceled ride without a charge says nothing was charged', async () => {
+    await openWith({ ...RIDE, ...UNCHARGED, status: 'canceled', canceled_at: '2026-12-10T15:05:00Z' });
+    expectNoEarnings();
+    expect(screenText()).toContain(tr('ride_charge.not_charged', { ns: 'common' }));
+    expect(screenText()).not.toContain(formatCUP(2900));
+  });
+
+  it('a disputed ride that was never completed shows only an estimate', async () => {
+    await openWith({ ...RIDE, ...UNCHARGED, status: 'disputed' });
+    expectNoEarnings();
+    expect(screenText()).toContain(tr('ride_charge.estimated', { ns: 'common' }));
+  });
+
+  it('a completed ride without a final fare shows only an estimate', async () => {
+    await openWith({ ...RIDE, ...UNCHARGED, status: 'completed' });
+    expectNoEarnings();
+    expect(screenText()).toContain(tr('ride_charge.estimated', { ns: 'common' }));
+  });
+
+  it('a historical cancellation fee shows the fee, not earnings', async () => {
+    await openWith({ ...RIDE, ...UNCHARGED, status: 'canceled', cancellation_fee_cup: 300 });
+    expectNoEarnings();
+    expect(screenText()).toContain(tr('ride_charge.cancellation_fee', { ns: 'common' }));
+    expect(screenText()).toContain(formatCUP(300));
+  });
+
+  it('a disputed ride that was paid keeps its breakdown', async () => {
+    await openWith({ ...RIDE, status: 'disputed' }, SNAPSHOT);
+    expect(amountOf(tr('trip.you_keep', { ns: 'driver' }))).toBe(2684);
+  });
+
+  it('a paid ride with a final fare of 0 still shows the breakdown', async () => {
+    await openWith(
+      { ...RIDE, final_fare_cup: 0, final_fare_trc: 0, wait_time_charge_cup: 0, tip_amount: 0 },
+      { ...SNAPSHOT, commission_amount: 0 },
+    );
+    expect(amountOf(tr('trip.total_fare', { ns: 'driver' }))).toBe(0);
+    expect(amountOf(tr('trip.you_keep', { ns: 'driver' }))).toBe(0);
+  });
+
+  // TG332-R1-02: the card groups its children for a screen reader, so its label carries every line.
+  function cardLabel(): string {
+    const el = getByText(tr('trip.distance_time', { ns: 'driver' })).closest('[aria-label]');
+    expect(el).not.toBeNull();
+    return el!.getAttribute('aria-label') ?? '';
+  }
+
+  it('the fare card reads every line to a screen reader', async () => {
+    await openWith(RIDE, SNAPSHOT);
+    const label = cardLabel();
+    for (const [key, opts, amount] of [
+      ['trip.trip_fare', {}, formatCUP(2900)],
+      ['trip.wait_charge', {}, formatCUP(140)],
+      ['trip.total_fare', {}, formatCUP(3040)],
+      ['trip.platform_commission_pct', { pct: 15 }, formatCUP(456)],
+      ['trip.tip', {}, formatCUP(100)],
+      ['trip.you_keep', {}, formatCUP(2684)],
+    ] as const) {
+      expect(label).toContain(tr(key, { ns: 'driver', ...opts }));
+      expect(label).toContain(amount);
+    }
+    expect(label).toContain(tr('trip.tc_equivalent', { ns: 'driver', tc: 456 }));
+  });
+
+  it('the screen reader label leaves out lines that are not shown', async () => {
+    await openWith({ ...RIDE, wait_time_charge_cup: 0, tip_amount: 0, final_fare_cup: 2900, final_fare_trc: 2900 }, SNAPSHOT);
+    const label = cardLabel();
+    expect(label).not.toContain(tr('trip.wait_charge', { ns: 'driver' }));
+    expect(label).not.toContain(tr('trip.tip', { ns: 'driver' }));
+    expect(label).toContain(tr('trip.you_keep', { ns: 'driver' }));
+  });
+
+  it('the screen reader label of an uncharged ride says nothing was charged', async () => {
+    await openWith({ ...RIDE, ...UNCHARGED, status: 'canceled' });
+    const label = cardLabel();
+    expect(label).toContain(tr('ride_charge.not_charged', { ns: 'common' }));
+    expect(label).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
   });
 });
