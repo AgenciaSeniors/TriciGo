@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Link } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
@@ -12,10 +12,12 @@ export default function NotFoundScreen() {
       <Text variant="body" color="inverse" className="mt-2 mb-4 opacity-50">
         {t('not_found.title', { defaultValue: 'Página no encontrada' })}
       </Text>
-      <Link href="/(tabs)">
-        <Text variant="body" color="accent">
-          {t('auth.back_to_home', { defaultValue: 'Volver al inicio' })}
-        </Text>
+      <Link href="/(tabs)" asChild>
+        <Pressable accessibilityRole="link" style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}>
+          <Text variant="body" color="accent">
+            {t('auth.back_to_home', { defaultValue: 'Volver al inicio' })}
+          </Text>
+        </Pressable>
       </Link>
     </View>
   );

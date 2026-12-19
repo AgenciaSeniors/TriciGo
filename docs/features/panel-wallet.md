@@ -10,13 +10,13 @@ adminService.processRecharge uses approve_wallet_recharge for approval.
 Rejection checks for a pending row and verifies that an update occurred
 under the policy from 00627.
 
-TG-297 affects rejection in the wallet page. The stored confirmation
-callback captures the reason from the render that opened the dialog.
-With synthetic requests A and B and a mocked processRecharge, type
-“Reason A” for A and “Reason B” for B. The first call can receive an
-empty reason and the second can receive “Reason A”. Each call should
-receive only the current input for that request. Avoid rejection on
-this screen until the defect is fixed and both calls are verified.
+The dialog keeps the request, decision and reason together. Confirmation
+uses the current decision once and blocks a second one while the call is
+in flight. Only rejection passes a reason. Canceling discards the draft,
+and each new decision starts with an empty reason. After a failed call,
+check the request and ledger before retrying. To verify the arguments
+without moving funds, run `walletRejectReason.screen.test.tsx` against
+the mocked service.
 
 Ledger date bounds use Havana calendar days. The reference filter matches
 a full reference_id UUID. An invalid partial entry leaves the prior query

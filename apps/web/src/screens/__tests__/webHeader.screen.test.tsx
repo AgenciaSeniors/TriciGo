@@ -25,9 +25,9 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { notificationService } from '@tricigo/api';
+import { act, type ReactNode } from 'react';
+import { getSupabaseClient, notificationService } from '@tricigo/api';
 import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
@@ -37,7 +37,28 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+// A pathname the test can change on the mounted header, like a Next link,
+// Back or Forward does without reloading the page (TG-309).
+const route = vi.hoisted(() => {
+  let path = '/';
+  const listeners = new Set<() => void>();
+  return {
+    get: () => path,
+    set(next: string) {
+      path = next;
+      for (const l of listeners) l();
+    },
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+});
+
+vi.mock('next/navigation', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return { usePathname: () => useSyncExternalStore(route.subscribe, route.get, route.get) };
+});
 
 vi.mock('next/image', () => ({
   default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} />,
@@ -59,6 +80,8 @@ const SERVICES: [string, string][] = [
 let backend: FakeSupabase;
 
 beforeEach(() => {
+  route.set('/');
+  window.history.replaceState(null, '', '/');
   // No saved theme makes the header ask matchMedia, which jsdom lacks.
   localStorage.setItem('tricigo-theme', 'light');
   backend = installFakeSupabase();
@@ -267,5 +290,232 @@ describe('web header with a session', () => {
       && /\.header-signed-in \.nav-mobile-menu\s*\{[^}]*display:\s*flex/.test(body));
     expect(block, 'no @media block hands the signed-in header to the phone menu').toBeDefined();
     expect(block!.maxWidth).toBeGreaterThanOrEqual(SIGNED_IN_NAV_NEEDS_PX + CLASSIC_SCROLLBAR_PX);
+  });
+});
+
+// ============================================================
+// TG-309: Escape closes the phone menu, and a route change without a reload
+// (a Next link, Back, Forward) closes it and moves the active marker. The
+// header stays mounted across those changes, so every test below acts on the
+// same instance.
+// ============================================================
+
+const MENU_BUTTON_OPEN = () => tr('nav.open_menu', { ns: 'web' });
+const MENU_BUTTON_CLOSE = () => tr('nav.close_menu', { ns: 'web' });
+
+function menu(): Element | null {
+  return document.querySelector('.nav-mobile-menu');
+}
+
+/** The disclosure button, open or closed. */
+function menuButton(): HTMLButtonElement {
+  const b = document.querySelector<HTMLButtonElement>('.nav-mobile-toggle button[aria-expanded]');
+  if (!b) throw new Error('no menu button');
+  return b;
+}
+
+async function keyDown(el: Element, key: string): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  await act(async () => {
+    el.dispatchEvent(event);
+  });
+  return event;
+}
+
+/** Changes the route like a client navigation: the URL changes and the header is not remounted. */
+async function navigate(path: string, how: 'push' | 'pop' = 'push'): Promise<void> {
+  await act(async () => {
+    if (how === 'push') window.history.pushState(null, '', path);
+    else window.history.replaceState(null, '', path);
+    route.set(path);
+  });
+}
+
+/** Labels of the menu rows marked as the current page. */
+function activeRows(): string[] {
+  const m = menu();
+  if (!m) throw new Error('the menu is closed');
+  return Array.from(m.querySelectorAll<HTMLAnchorElement>('a'))
+    .filter((a) => a.style.fontWeight === '600')
+    .map((a) => (a.textContent ?? '').replace(/\s+/g, ' ').trim());
+}
+
+/**
+ * Closes the menu with its button if it is still open, then opens it again,
+ * so the marker check does not depend on the route change closing it.
+ */
+async function reopenMenu(): Promise<Element> {
+  if (menu()) await press(getButton(MENU_BUTTON_CLOSE()));
+  return openMenu();
+}
+
+async function renderSignedOutAt(path: string) {
+  window.history.replaceState(null, '', path);
+  route.set(path);
+  await renderScreen(WebHeader);
+  await waitFor(() => {
+    if (!document.querySelector('a[href="/recargar"]')) throw new Error('flag not loaded');
+  });
+}
+
+describe('phone menu: Escape and route changes (TG-309)', () => {
+  it('Escape from a link inside the menu closes it and returns focus to the button', async () => {
+    await renderSignedOutAt('/moto');
+    const m = await openMenu();
+    const moto = Array.from(m.querySelectorAll<HTMLAnchorElement>('a')).find((a) => a.getAttribute('href') === '/moto')!;
+    moto.focus();
+    const event = await keyDown(moto, 'Escape');
+    expect(menu()).toBeNull();
+    expect(menuButton().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(menuButton());
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('Escape from the button closes the menu and keeps focus on it; a second Escape is left alone', async () => {
+    await renderSignedOutAt('/');
+    await openMenu();
+    const button = getButton(MENU_BUTTON_CLOSE());
+    button.focus();
+    await keyDown(button, 'Escape');
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(menuButton());
+    // Closed: the header does not take Escape any more.
+    const second = await keyDown(menuButton(), 'Escape');
+    expect(second.defaultPrevented).toBe(false);
+    expect(menu()).toBeNull();
+    // It reopens and Escape works again.
+    await press(getButton(MENU_BUTTON_OPEN()));
+    expect(menu()).not.toBeNull();
+    await keyDown(menuButton(), 'Escape');
+    expect(menu()).toBeNull();
+  });
+
+  it('leaves an Escape another control already handled, and other keys, alone', async () => {
+    await renderSignedOutAt('/');
+    const m = await openMenu();
+    const link = m.querySelector('a')!;
+    await keyDown(link, 'Tab');
+    expect(menu()).not.toBeNull();
+    const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    handled.preventDefault();
+    await act(async () => {
+      link.dispatchEvent(handled);
+    });
+    expect(menu()).not.toBeNull();
+  });
+
+  it('a keyboard activation of the button (Enter or Space give a click) opens and closes it', async () => {
+    await renderSignedOutAt('/');
+    const button = menuButton();
+    button.focus();
+    await act(async () => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    });
+    expect(menu()).not.toBeNull();
+    expect(document.activeElement).toBe(menuButton());
+    await act(async () => {
+      menuButton().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    });
+    expect(menu()).toBeNull();
+  });
+
+  it('a route change closes the open menu without moving focus to the header', async () => {
+    await renderSignedOutAt('/moto');
+    await openMenu();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    await navigate('/auto');
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
+  it('a rerender on the same path keeps the menu open', async () => {
+    await renderSignedOutAt('/moto');
+    await openMenu();
+    await navigate('/moto', 'pop');
+    expect(menu()).not.toBeNull();
+  });
+
+  it('after a route change, reopening marks the new page, not the old one', async () => {
+    await renderSignedOutAt('/moto');
+    await openMenu();
+    expect(activeRows()).toEqual([tr('home.service_moto', { ns: 'web' })]);
+    await navigate('/auto');
+    await reopenMenu();
+    expect(activeRows()).toEqual([tr('home.service_auto', { ns: 'web' })]);
+  });
+
+  it('Back and Forward move the marker with the route', async () => {
+    await renderSignedOutAt('/moto');
+    await navigate('/auto');
+    await navigate('/moto', 'pop');
+    await openMenu();
+    expect(activeRows()).toEqual([tr('home.service_moto', { ns: 'web' })]);
+    await navigate('/auto', 'pop');
+    expect(menu()).toBeNull();
+    await openMenu();
+    expect(activeRows()).toEqual([tr('home.service_auto', { ns: 'web' })]);
+  });
+
+  it('a nested route marks its section; a path that only shares a prefix marks nothing', async () => {
+    await renderSignedOutAt('/blog/primer-post');
+    await openMenu();
+    expect(activeRows()).toEqual([tr('nav.blog', { ns: 'web' })]);
+    await navigate('/motoneta');
+    await reopenMenu();
+    expect(activeRows()).toEqual([]);
+  });
+
+  it('with a session: the marker follows the route, the wallet shortcut stays unmarked, and no auth work repeats', async () => {
+    backend.onPath('/rest/v1/notifications', () =>
+      new Response(null, { status: 200, headers: { 'content-range': '*/0' } }),
+    );
+    await backend.signIn({ id: 'u-header-309', email: 'ana@example.com' });
+    window.history.replaceState(null, '', '/rides');
+    route.set('/rides');
+    const auth = getSupabaseClient().auth;
+    const getSession = vi.spyOn(auth, 'getSession');
+    const onAuth = vi.spyOn(auth, 'onAuthStateChange');
+    const signOut = vi.spyOn(auth, 'signOut');
+    const subscribe = vi.mocked(notificationService.subscribeToNotifications);
+    await renderScreen(WebHeader);
+    await waitFor(() => {
+      if (!document.querySelector('nav.nav-desktop a[href="/rides"]')) throw new Error('session not loaded');
+      if (!links(desktopNav()).some(([text]) => text === tr('recharge.nav', { ns: 'web' }))) throw new Error('flag not loaded');
+    });
+    const before = {
+      getSession: getSession.mock.calls.length,
+      onAuth: onAuth.mock.calls.length,
+      subscribe: subscribe.mock.calls.length,
+    };
+    expect(before.subscribe).toBeGreaterThan(0);
+
+    await openMenu();
+    expect(activeRows()).toEqual([tr('nav.rides', { ns: 'web' })]);
+    await navigate('/wallet');
+    expect(menu()).toBeNull();
+    await openMenu();
+    // «Créditos» lights up on /wallet; «Recargar» opens the same page and does not.
+    expect(activeRows()).toEqual([tr('nav.wallet', { ns: 'web' })]);
+    await navigate('/rides', 'pop');
+    await navigate('/wallet');
+
+    expect(getSession.mock.calls.length).toBe(before.getSession);
+    expect(onAuth.mock.calls.length).toBe(before.onAuth);
+    expect(subscribe.mock.calls.length).toBe(before.subscribe);
+    expect(signOut).not.toHaveBeenCalled();
+    // Still signed in, and no login link appeared.
+    expect(document.querySelector('a[href="/login"]')).toBeNull();
+  });
+
+  it('signed out, the login link stays visible across a route change and hides on /login', async () => {
+    await renderSignedOutAt('/moto');
+    expect(document.querySelector('a[href="/login"]')).not.toBeNull();
+    await navigate('/auto');
+    expect(document.querySelector('a[href="/login"]')).not.toBeNull();
+    await navigate('/login');
+    expect(document.querySelector('a[href="/login"]')).toBeNull();
   });
 });

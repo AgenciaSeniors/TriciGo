@@ -94,8 +94,8 @@ it('exports only the new result after retrying a failed filter', async () => {
   await exportCurrentTrip();
 });
 
-// TG-312: enable permanently with the product fix.
-it.runIf(process.env.DRIVER_FILTER_EXPORT_REPLAY === '1').each(['waiting', 'failed'])(
+// TG-312: export never serializes rows kept from a previous filter.
+it.each(['waiting', 'failed'])(
   'never exports the previous filter while the next read is %s',
   async state => {
     const finish = await changeFilter();
@@ -103,10 +103,95 @@ it.runIf(process.env.DRIVER_FILTER_EXPORT_REPLAY === '1').each(['waiting', 'fail
       await finish(json({ message: 'Unavailable' }, { status: 503 }));
       await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
     }
-    const button = exportButtons()[0];
-    if (button && !isDisabled(button)) await press(button);
+    await pressExportIfOffered();
     if (state === 'waiting') await finish(json([]));
-    expect(output.write.mock.calls.map(([, csv]) => csv)).toEqual([]);
+    expect(exportedCsvs()).toEqual([]);
     expect(output.share).not.toHaveBeenCalled();
   },
 );
+
+function deferred() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>(r => { resolve = r; });
+  return {
+    promise,
+    finish: async (response: Response) => { await act(async () => { resolve(response); }); await flush(); },
+  };
+}
+
+const statusOf = (req: { path: string }) => new URLSearchParams(req.path.split('?')[1]).get('status');
+const exportedCsvs = () => output.write.mock.calls.map(([, csv]) => csv);
+
+async function pressExportIfOffered() {
+  const button = exportButtons()[0];
+  if (button && !isDisabled(button)) await press(button);
+}
+
+it('exports only the last filter after quick changes and a late answer from an older one', async () => {
+  backend.onPath(path, () => json([trip('completed')]));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(/Origen Alpha/));
+  await press(getButton(label('filters')));
+  const canceledRead = deferred();
+  const allRead = deferred();
+  backend.onPath(path, req => (statusOf(req) === 'in.(canceled)' ? canceledRead.promise : allRead.promise));
+  await press(getByText(label('canceled')));
+  await press(getByText(label('all_statuses')));
+  await pressExportIfOffered();
+  expect(exportedCsvs()).toEqual([]);
+  await allRead.finish(json([trip('canceled')]));
+  await canceledRead.finish(json([{ ...trip('canceled'), id: 'Late', pickup_address: 'Origen Late' }]));
+  expect(queryAllButtons(/Origen Late/)).toHaveLength(0);
+  await exportCurrentTrip();
+  expect(output.write.mock.calls[0]![1]).not.toContain('Origen Late');
+});
+
+it('does not export the previous rows while clearing filters is pending', async () => {
+  const finish = await changeFilter();
+  await finish(json([trip('canceled')]));
+  await waitFor(() => getButton(/Origen Bravo/));
+  const read = deferred();
+  backend.onPath(path, () => read.promise);
+  await press(getButton(label('clear_filters')));
+  expect(queryAllButtons(/Origen Bravo/)).toHaveLength(0);
+  await pressExportIfOffered();
+  expect(exportedCsvs()).toEqual([]);
+  await read.finish(json([{ ...trip('completed'), id: 'Charlie', pickup_address: 'Origen Charlie' }]));
+  await waitFor(() => getButton(/Origen Charlie/));
+  await press(getButton(label('export_csv')));
+  expect(exportedCsvs()).toHaveLength(1);
+  expect(exportedCsvs()[0]).toContain('Origen Charlie');
+  expect(exportedCsvs()[0]).not.toContain('Origen Bravo');
+});
+
+it('does not export the previous driver rows after the driver changes', async () => {
+  backend.onPath(path, () => json([trip('completed')]));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(/Origen Alpha/));
+  const read = deferred();
+  backend.onPath(path, () => read.promise);
+  const otherDriver = '00000000-0000-4000-8000-000000000099';
+  await act(async () => { useDriverStore.getState().setProfile({ id: otherDriver } as never); });
+  await flush();
+  await pressExportIfOffered();
+  expect(exportedCsvs()).toEqual([]);
+  await read.finish(json([{ ...trip('completed'), id: 'Delta', driver_id: otherDriver, pickup_address: 'Origen Delta' }]));
+  await waitFor(() => getButton(/Origen Delta/));
+  await press(getButton(label('export_csv')));
+  expect(exportedCsvs()).toHaveLength(1);
+  expect(exportedCsvs()[0]).toContain('Origen Delta');
+  expect(exportedCsvs()[0]).not.toContain('Origen Alpha');
+});
+
+it('does not export while a retry after a failure is pending', async () => {
+  const finish = await changeFilter();
+  await finish(json({ message: 'Unavailable' }, { status: 503 }));
+  const retry = await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
+  const read = deferred();
+  backend.onPath(path, () => read.promise);
+  await press(retry);
+  await pressExportIfOffered();
+  expect(exportedCsvs()).toEqual([]);
+  await read.finish(json([trip('canceled')]));
+  await exportCurrentTrip();
+});
