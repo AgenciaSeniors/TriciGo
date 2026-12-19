@@ -5,6 +5,7 @@ import {
   cancelConsequence, cancelErrorOutcome, cancelExpectation, cancelNoteRequired, canSendCancellation, noShowButtonVisible,
   pauseDuration, pauseToast,
 } from '../cancelConsequence';
+import { waitStartsAt } from '@tricigo/utils';
 
 // Returns the default text with its {{placeholders}} filled, like i18next with no translation.
 const t = (_key: string, o?: Record<string, unknown>) =>
@@ -22,6 +23,12 @@ describe('noShowButtonVisible', () => {
   it('shows after 5 minutes at the pickup, by the clock it is given', () => {
     expect(noShowButtonVisible('arrived_at_pickup', arrived, at('04:59'))).toBe(false);
     expect(noShowButtonVisible('arrived_at_pickup', arrived, at('05:00'))).toBe(true);
+  });
+  it('a scheduled ride the driver reached early: 5 minutes after the agreed hour (00740)', () => {
+    const start = waitStartsAt({ driver_arrived_at: arrived, is_scheduled: true, scheduled_at: '2026-12-05T16:20:00Z' });
+    expect(noShowButtonVisible('arrived_at_pickup', start, at('09:00'))).toBe(false);
+    expect(noShowButtonVisible('arrived_at_pickup', start, at('24:59'))).toBe(false);
+    expect(noShowButtonVisible('arrived_at_pickup', start, at('25:00'))).toBe(true);
   });
   it('never before arriving or without an arrival time', () => {
     expect(noShowButtonVisible('driver_en_route', arrived, at('10:00'))).toBe(false);

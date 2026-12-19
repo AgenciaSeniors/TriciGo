@@ -42,7 +42,7 @@ const gifts = Array.from({ length: 21 }, (_, i) => ({
   kind: 'gift', reversed_at: null, created_at: at, amount: 120,
 }));
 const receipts = Array.from({ length: 51 }, (_, i) => ({
-  id: id(i), receipt_no: i === 50 ? 'Special' : 'Receipt' + id(i), user_id: id(i), user: null,
+  id: id(i), receipt_no: i === 50 ? 'Special' : 'Receipt' + id(i), user_id: id(i), user: { full_name: null, email: null, phone: null, is_test: false },
   created_at: at, usd_charged: i === 50 ? '2.15' : '1.01', tc_credited: i === 50 ? '1.11' : '0.20',
   pdf_storage_path: i < 5 || i === 50 ? 'sample' : null,
 }));

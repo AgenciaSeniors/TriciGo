@@ -46,6 +46,7 @@ import {
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
   riderExpectedFareCup,
+  waitStartsAt,
   logger,
   usablePosition,
 } from '@tricigo/utils';
@@ -986,7 +987,31 @@ export function DriverTripView() {
   // arrive / depart. A cargo photo step keeps its own sheet in the content.
   // The stop's two buttons have their own key: as one button that changes, a finger
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
-  const stepAction =
+  // The saved proof is still unknown (TG-172): wait or retry, never ask again. It takes the
+  // pinned action slot (TG-359): in the content it sat below the half-open sheet, out of view.
+  const proofStatusUnknown = pickupProofUnknown || (deliveryProofUnknown && !nextWaypoint);
+  const stepAction = proofStatusUnknown ? (
+    <View testID="delivery-proof-status" style={{ gap: 8 }}>
+      {detailsStatus === 'failed' ? (
+        <>
+          <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>{t('trip.delivery_proof_failed')}</Text>
+          <Button
+            title={t('common.retry')}
+            variant="outline"
+            size="md"
+            fullWidth
+            forceDark
+            onPress={() => setDetailsAttempt((n) => n + 1)}
+          />
+        </>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
+          <ActivityIndicator size="small" color={midnightEmber.map.text.secondary} />
+          <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>{t('trip.delivery_proof_loading')}</Text>
+        </View>
+      )}
+    </View>
+  ) :
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto && !pickupProofUnknown && !(deliveryProofUnknown && !nextWaypoint) ? (
       <Button
         testID={`trip-step-action-${emphasis}`}
@@ -996,6 +1021,8 @@ export function DriverTripView() {
         {...stepButtonLook(emphasis, actionButtonColor)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
+        // The sheet is navy in both themes: with the light greys the reason was 2.46:1 (TG-113).
+        forceDark
         disabledReason={closeState.busy ? '' : closeState.marker ? t('trip.close_pending') : activeTrip.status === 'arrived_at_destination' && !reachable ? t('common.connection_required') : closeState.storageError ? t('common.storage_unavailable') : ''}
         disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
       />
@@ -1196,10 +1223,11 @@ export function DriverTripView() {
                   it's the most prominent info while the rider is on the curb. It
                   comes with the step, before driver_arrived_at (which arrives with
                   the next read of the trip): appearing later, it pushed what is
-                  below it under the driver's finger (TG-96 point 13). */}
+                  below it under the driver's finger (TG-96 point 13). It counts from
+                  waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
                 </View>
               ) : null}
             </>
@@ -1207,7 +1235,7 @@ export function DriverTripView() {
         })()}
       </View>
 
-      <TripActionFeedback controls={!finishRide.visible} onRetry={(marker) => {
+      <TripActionFeedback style={{ marginBottom: 12 }} controls={!finishRide.visible} onRetry={(marker) => {
         const status = useDriverRideStore.getState().activeTrip?.status;
         if (marker.path === 'regular' && status === 'arrived_at_destination') void advanceStatus();
         else if (marker.path === 'gps') finishRide.open();
@@ -1259,30 +1287,6 @@ export function DriverTripView() {
         driverGpsStatus={activeTrip.driver_gps_status}
         rideStatus={activeTrip.status}
       />
-
-      {/* The saved proof is still unknown (TG-172): wait or retry, never ask again. */}
-      {(pickupProofUnknown || (deliveryProofUnknown && !nextWaypoint)) && (
-        <View testID="delivery-proof-status" style={{ gap: 8, paddingVertical: 8 }}>
-          {detailsStatus === 'failed' ? (
-            <>
-              <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>{t('trip.delivery_proof_failed')}</Text>
-              <Button
-                title={t('common.retry')}
-                variant="outline"
-                size="md"
-                fullWidth
-                forceDark
-                onPress={() => setDetailsAttempt((n) => n + 1)}
-              />
-            </>
-          ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ActivityIndicator size="small" color={midnightEmber.map.text.secondary} />
-              <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>{t('trip.delivery_proof_loading')}</Text>
-            </View>
-          )}
-        </View>
-      )}
 
       {/* Pickup photo required when arriving at pickup for cargo ride */}
       {needsPickupPhoto && (
@@ -1376,7 +1380,7 @@ export function DriverTripView() {
 
       {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
           would show it at once, and the server does not take it as a no-show before the wait). */}
-      {noShowButtonVisible(activeTrip.status, activeTrip.driver_arrived_at, serverNowMs()) && (
+      {noShowButtonVisible(activeTrip.status, waitStartsAt(activeTrip), serverNowMs()) && (
         <Pressable
           style={{
             backgroundColor: midnightEmber.state.warning,

@@ -365,6 +365,11 @@
     "no_pending_drivers": "Sin verificaciones pendientes"
   },
   "drivers": {
+    "type_bicicleta": "Bicicleta",
+    "cargo_only": "Solo mensajería",
+    "cargo_only_total": "{{total}} en solo mensajería",
+    "filter_work_aria": "Tipo de trabajo",
+    "filter_any_work": "Viajes y mensajería",
     "suspend_effect_offline": "Queda fuera de línea y no recibe viajes nuevos.",
     "suspend_effect_ride": "Si tiene un viaje en curso, el viaje sigue: no se cancela.",
     "suspend_effect_wallet": "Su billetera no cambia.",
@@ -480,6 +485,9 @@
     "contract_generated": "Contrato generado y enviado por email",
     "contract_generate_error": "No pudimos generar el contrato",
     "contract_download_error": "No pudimos descargar el contrato",
+    "contract_loading": "Cargando el contrato…",
+    "contract_unavailable": "No pudimos leer el contrato. El resto del perfil sigue disponible.",
+    "contract_retry": "Reintentar",
     "financial_eligibility": "Elegibilidad financiera",
     "eligible": "Elegible",
     "not_eligible": "No elegible",
@@ -566,6 +574,7 @@
     "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "type_bicicleta": "Bicicleta",
     "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversación",
@@ -1288,7 +1297,7 @@
     "health_db": "Base de datos",
     "health_ok": "Operativa",
     "csv_type": "Tipo de servicio",
-    "cohort_hint": "Pedidos por fecha de creación, incluidas las cuentas de prueba. Tarifas finales de los pedidos completados en CUP.",
+    "cohort_hint": "Pedidos por fecha de creación. Tarifas finales de los pedidos completados en CUP.",
     "limited": "Los resultados superan el límite de {{cap}} viajes. Reduce el período para ver datos completos.",
     "snapshots": "Estado actual",
     "snapshot_hint": "Estas cifras no dependen del período seleccionado.",
@@ -1326,7 +1335,7 @@
     "total_suffix": "total",
     "empty_title": "Sin datos",
     "empty_body": "No hay pedidos ni aceptaciones registradas en el período elegido.",
-    "cohort_description": "Pedidos por fecha de creación y aceptaciones registradas por fecha de aceptación. Incluye cuentas de prueba.",
+    "cohort_description": "Pedidos por fecha de creación y aceptaciones registradas por fecha de aceptación.",
     "recorded_acceptances": "Aceptaciones registradas",
     "completed_accepted": "Completadas de las aceptadas",
     "of_requests": "de los pedidos creados",
@@ -1458,11 +1467,12 @@
     "no_service_types": "Sin tipos de servicio"
   },
   "pricing": {
+    "follows_moto": "Sigue el precio de la moto",
     "rate_unavailable": "No pudimos confirmar la tasa de cambio. No se guardaron los cambios. Inténtalo de nuevo.",
     "usd_anchor_note": "Los precios están anclados en USD. Editas el valor en CUP de hoy y queda guardado su equivalente en dólares; el CUP se recalcula solo con la tasa de ElToque para que la inflación no afecte nuestro ingreso.",
     "title": "Reglas de precio",
     "filter_all": "Todos",
-    "filter_triciclo": "Triciclo Básico",
+    "filter_triciclo": "Triciclo",
     "filter_moto": "Moto",
     "filter_auto": "Auto",
     "filter_confort": "Confort",
@@ -1833,6 +1843,10 @@
     "type_review_abuse": "Reseña denunciada"
   },
   "platform_config": {
+    "bicicleta_public": "Envíos en bicicleta para todos",
+    "bicicleta_public_help": "Con true, cualquier persona puede pedir un envío en bicicleta. Con false, solo las cuentas de prueba.",
+    "bicicleta_discount_pct": "Descuento de la bicicleta (%)",
+    "bicicleta_discount_pct_help": "Cuánto más barata es la bicicleta que la moto. De 0 a 90, con hasta 4 decimales; otro valor cuenta como 20. Sus tarifas se recalculan solas cuando cambian las de la moto o la tasa de cambio.",
     "database_only": "Se edita desde la base de datos",
     "replace_secret": "Reemplazar",
     "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",
@@ -1990,6 +2004,10 @@
     "missed_ride_auto_apology_enabled_help": "true/false: cuando un viaje se cancela sin conductor después de esperar el tiempo de abajo, le da al pasajero el cupón de disculpa (una vez por teléfono), le escribe desde soporte y le manda un push.",
     "missed_ride_auto_apology_since": "Disculpa automática desde",
     "missed_ride_auto_apology_since_help": "Fecha y hora (UTC) desde la que se mandan disculpas automáticas. La puso la migración 00681; los viajes anteriores no reciben nada.",
+    "scheduled_search_lead_min": "Buscar conductor antes de un viaje programado (minutos)",
+    "scheduled_search_lead_min_help": "Minutos antes de la hora en que un viaje programado empieza a buscar conductor (por defecto 20; 0, a la hora del viaje; hasta 120). La espera que paga el pasajero se cuenta desde la hora acordada.",
+    "scheduled_support_early_min": "Ofrecer o asignar un viaje programado antes de su búsqueda (minutos)",
+    "scheduled_support_early_min_help": "Cuántos minutos antes de que empiece la búsqueda de un viaje programado puede soporte ofrecerlo o asignarlo a mano (por defecto 120; 0, solo desde que empieza la búsqueda; hasta 1440). El conductor que lo toma queda ocupado con él hasta su hora.",
     "support_alert_after_s": "Aviso al soporte después de (segundos)",
     "support_alert_after_s_help": "Segundos de búsqueda sin conductor tras los que el viaje entra en el aviso del panel y se manda el push y el correo al soporte (por defecto 60).",
     "support_offer_ttl_s": "Duración de la oferta del soporte (segundos)",
@@ -2001,7 +2019,7 @@
     "support_help_keepalive_s": "Búsqueda protegida tras «Pedir ayuda» (segundos)",
     "support_help_keepalive_s_help": "Durante este tiempo después de que el pasajero pide ayuda, su viaje no se cancela por abandono aunque deje la app para hablar por WhatsApp (por defecto 1800 = 30 min).",
     "team_digest_enabled": "Resumen diario del equipo",
-    "team_digest_enabled_help": "true/false — activa o desactiva el correo con los números del día anterior que reciben cada mañana a las 7:00 (hora de La Habana) las cuentas del panel (super_admin, admin y marketing). Conviene activarlo antes de las 8:05: el envío sale a las 7:05 o, si a esa hora estaba desactivado, a las 8:05. Si se activa más tarde, ese día queda sin resumen y llega un aviso de resumen atrasado; al día siguiente sale normal.",
+    "team_digest_enabled_help": "Activa (true) o desactiva (false) el resumen por correo del día anterior para super_admin, admin, marketing y operator. El envío se intenta a las 07:05 (hora de Cuba) y, si aún no ha comenzado, a las 08:05. Si lo activas después, ese día queda sin envío y se genera un aviso de retraso.",
     "team_digest_preview_to": "Resumen diario: enviar solo a esta cuenta",
     "team_digest_preview_to_help": "Id de una cuenta del panel con correo verificado que no se haya dado de baja. Mientras tenga un valor, el resumen le llega solo a esa cuenta (sirve para probarlo); vacío = a todo el equipo. El día que sale en modo de prueba cuenta como enviado: el resto del equipo lo recibe desde el día siguiente a vaciarlo.",
     "whatsapp_invite_title": "Grupo de WhatsApp de conductores",
@@ -2343,7 +2361,7 @@
     "empty_title": "Sin empresas aliadas",
     "empty_body": "Cuando se sume una cuenta corporativa, va a aparecer aquí.",
     "commission_reverted": "La comisión volvió a la general",
-    "tax_id": "Identificación fiscal: {{id}}",
+    "tax_id": "NIT: {{id}}",
     "current_commission": "Comisión actual: {{value}}%. La plataforma absorbe la diferencia de {{diff}} puntos.",
     "commission_hint": "La comisión general es 15%. Redúcela solo para acuerdos especiales: el pasajero paga menos y el conductor cobra lo mismo. Déjala vacía para usar la general."
   },
@@ -3267,6 +3285,10 @@
     "as_driver": "Como conductor ({{status}})"
   },
   "ride_assist": {
+    "for_later": "Este viaje es para el {{when}} (hora de Cuba), no para ahora. El conductor que lo tome queda ocupado con él hasta esa hora y no recibe otros viajes. Si su app pasa 12 minutos sin señal, el viaje vuelve a buscar conductor.",
+    "for_later_banner": "Viaje programado para el {{when}} (hora de Cuba). Puedes ofrecerlo o asignarlo desde ahora: el conductor queda ocupado con él hasta esa hora.",
+    "error_driver_cargo_only": "Este conductor está en «Solo mensajería» y no recibe viajes de pasajeros.",
+    "error_vehicle_cannot_carry": "El vehículo con el que trabaja este conductor no lleva este paquete (categoría, peso o medidas).",
     "ride_ended": "Este viaje ya terminó (estado: {{status}}).",
     "offer_sent_at": "Último envío: {{time}}",
     "chip_real": "Conductor real",
@@ -3387,6 +3409,7 @@
     "error_split_not_supported": "El viaje tiene la tarifa dividida con otras personas: no se puede cambiar el tipo.",
     "error_payment_method_not_supported": "Con este método de pago no se puede cambiar el tipo del viaje.",
     "error_scheduled_not_due": "Es un viaje programado para más adelante: todavía no se puede asistir.",
+    "error_rider_busy": "El pasajero tiene otro viaje en curso. Este viaje programado se puede asignar cuando ese termine.",
     "error_invalid_service_type": "Elige un tipo de vehículo.",
     "error_forbidden": "No tienes permiso para esto.",
     "error_generic": "No se pudo completar la acción.",
@@ -3750,6 +3773,9 @@
     "coupon_uses": "{{used}} de {{max}} usos",
     "coupon_none": "No hay cupón de disculpa activo: los mensajes salen sin descuento.",
     "coupon_link": "Crearlo en Promociones",
+    "coupon_loading": "Cargando el cupón…",
+    "coupon_unavailable": "No se pudo cargar el estado del cupón. No sabemos si hay uno activo.",
+    "coupon_retry": "Volver a cargar el cupón",
     "col_person": "Persona",
     "col_last_failure": "Último pedido sin chofer",
     "col_requests": "Pedidos",
@@ -3828,6 +3854,7 @@
     "doc_load_error": "No se pudo cargar",
     "docs_missing_hint": "Para aprobarlo hacen falta la foto y la circulación del vehículo.",
     "docs_missing_hint_no_plate": "Para aprobarlo hacen falta la foto del vehículo y su circulación o la factura de compra.",
+    "license_missing_hint": "La licencia de conducción más reciente de este conductor falta o todavía no está verificada. Revísala en su ficha antes de aprobar este vehículo.",
     "review_with_profile": "Se revisa junto con el perfil del conductor.",
     "approve": "Aprobar",
     "confirm_plate": "Confirmar chapa",
@@ -3904,6 +3931,7 @@
     "vehicle_changed": "Este vehículo cambió mientras lo mirabas. Recargamos la lista.",
     "driver_in_review": "Este conductor está en revisión: su vehículo se aprueba con su perfil.",
     "vehicle_documents_missing": "Falta la foto o la circulación del vehículo.",
+    "driver_license_missing": "La licencia de conducción más reciente del conductor falta o no está verificada.",
     "plate_in_use_elsewhere": "Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte.",
     "invalid_decision": "Esa decisión no existe.",
     "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico."
@@ -4198,5 +4226,20 @@
     "commission_window": "Del {{start}} al {{end}}, hora de La Habana",
     "commission_basis": "Comisión final de viajes completados",
     "lifetime_scope": "Diez conductores actualmente aprobados, ordenados por facturación bruta de todos los tiempos. Importes en CUP."
+  },
+  "test_accounts": {
+    "chip": "Prueba",
+    "excluded": "Sin cuentas de prueba",
+    "included": "Incluye cuentas de prueba",
+    "filter_label": "Cuentas de prueba",
+    "filter_show": "Mostrar marcadas",
+    "filter_hide": "Sin cuentas de prueba",
+    "unavailable": "El embudo sin cuentas de prueba todavía no está disponible.",
+    "filter_unavailable": "El filtro sin cuentas de prueba todavía no está disponible.",
+    "filter_unavailable_link": "Ver la lista completa",
+    "csv_column": "Prueba",
+    "csv_yes": "Sí",
+    "csv_no": "No",
+    "csv_unknown": "sin dato"
   }
 }

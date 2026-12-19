@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
 import { HOME_FAQS } from '@/lib/home-faq';
+import { PLAY_STORE_CLIENT, APP_STORE_CLIENT, PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 /* ── SVG Icons for Features ── */
 
@@ -60,12 +61,12 @@ function AppStoreIcon() {
 
 /* ── Store Buttons (reusable) ── */
 
-function StoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
+function HomeStoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
   const cls = variant === 'white' ? 'btn-store btn-store--white' : 'btn-store';
   return (
     <>
       <a
-        href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+        href={PLAY_STORE_CLIENT}
         target="_blank"
         rel="noopener noreferrer"
         className={cls}
@@ -73,7 +74,7 @@ function StoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
         <GooglePlayIcon /> Google Play
       </a>
       <a
-        href="https://apps.apple.com/app/id6785157005"
+        href={APP_STORE_CLIENT}
         target="_blank"
         rel="noopener noreferrer"
         className={cls}
@@ -127,7 +128,7 @@ export default function HomeClient() {
                 </Link>
               </div>
               <div className="hero__store-buttons">
-                <StoreButtons />
+                <HomeStoreButtons />
               </div>
             </div>
             <div className="hero__visual">
@@ -436,7 +437,7 @@ export default function HomeClient() {
                 </p>
                 <div style={{ marginTop: '1.1rem' }}>
                   <div className="hero__store-buttons">
-                    <StoreButtons variant="white" />
+                    <HomeStoreButtons variant="white" />
                   </div>
                 </div>
               </div>
@@ -452,7 +453,7 @@ export default function HomeClient() {
             <span className="bento-eyebrow">Para empresas</span>
             <h2 className="section-title">Movilidad para tu empresa</h2>
             <p className="section-subtitle">
-              Mueve a tu personal o a tus clientes por toda la ciudad, con todo facturado y bajo control.
+              Mueve a tu personal o a tus clientes por la ciudad, con todo facturado y bajo control.
             </p>
           </div>
 
@@ -464,7 +465,7 @@ export default function HomeClient() {
                   <path d="M3 21h18" /><path d="M5 21V7l8-4v18" /><path d="M19 21V11l-6-4" /><line x1="9" y1="9" x2="9" y2="9.01" /><line x1="9" y1="12" x2="9" y2="12.01" /><line x1="9" y1="15" x2="9" y2="15.01" />
                 </svg>
               </div>
-              <h3 style={{ fontSize: '1.4rem' }}>Cuenta corporativa, sin mensualidad</h3>
+              <h3>Cuenta corporativa, sin mensualidad</h3>
               <p>Pagas solo los viajes que tu empresa consume. Una factura mensual, todo el equipo en una sola cuenta.</p>
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
@@ -545,7 +546,7 @@ export default function HomeClient() {
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
                 <a
-                  href="https://play.google.com/store/apps/details?id=app.tricigo.driver"
+                  href={PLAY_STORE_DRIVER}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bento-btn bento-btn--white"
@@ -554,7 +555,7 @@ export default function HomeClient() {
                   <GooglePlayIcon /> Google Play
                 </a>
                 <a
-                  href="https://apps.apple.com/app/id6785157051"
+                  href={APP_STORE_DRIVER}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bento-btn bento-btn--white"
@@ -621,7 +622,15 @@ export default function HomeClient() {
             {HOME_FAQS.map((f, i) => (
               <details key={i} className="faq-item">
                 <summary>{f.q}</summary>
-                <p>{f.a}</p>
+                <p>
+                  {f.a}
+                  {f.link && (
+                    <>
+                      {' '}
+                      <Link href={f.link.href}>{f.link.label}</Link>
+                    </>
+                  )}
+                </p>
               </details>
             ))}
           </div>
@@ -637,7 +646,7 @@ export default function HomeClient() {
               <p>{t('home.download_cta_subtitle')}</p>
             </div>
             <div className="download-cta__buttons">
-              <StoreButtons variant="white" />
+              <HomeStoreButtons variant="white" />
             </div>
           </div>
         </div>
