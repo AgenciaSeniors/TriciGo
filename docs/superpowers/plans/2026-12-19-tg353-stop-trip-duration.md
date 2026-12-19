@@ -73,7 +73,7 @@ waypoint row), and when a stop is added or removed during the trip.
    migration equal `SPEED_PROFILES` and the TS constants, and the rehearsal's expected seconds
    equal `calculateTripDuration`.
 
-No app change: every screen reads the ride.
+One app change (cross-review B2): the estimate without a router measures the distance through the stops (`getLocalFareEstimate`); every screen reads the ride, so nothing else changes. It ships with the next OTA; the server rule covers older apps.
 
 ## Not covered
 
@@ -84,9 +84,22 @@ No app change: every screen reads the ride.
   could keep a long ride under `find_best_drivers`' 10 km long-trip preference.
 - The base of booking stops is an estimate (booked road − 1.3 × straight detour): removing a
   booking stop leaves a distance that is not a measured road. Display only.
-- An old build (or the `PGRST202` fallback) sends the stops in a second request; if a driver
-  accepts in between, or the booking's recalc returned early, the first stop event takes the
-  booked distance (with the stops) as the base and counts the detour twice. Rare, display only.
+- A booking whose recalc returned early (`path_road_m < 100`) has no base; a later first stop
+  event outside `in_progress` still takes the booked distance as covering the stops. Rare,
+  display only.
+
+## After the cross-review, round 1 (Codex, BLOQUEADO)
+
+- B1: the floor lifted a booked route the app accepts up to 100 m under the straight line. The
+  booking keeps the app's distance, and the same detour (arrival, departure) never recomputes.
+- B2: without a router the app's distance left the stops out (`getLocalFareEstimate` fallback,
+  pre-existing; the old recalc hid it). The fallback now goes through the stops, and the server
+  takes its own measure when a booked distance is under the straight line through the stops by
+  more than 100 m (older apps).
+- B3: the stored base is now always the shown distance minus the current detour, so a stop added
+  after the floor applied adds its detour.
+- R1: "the first stop added during the trip" is only `in_progress`; stops that arrive in any other
+  state before a recalc are booking stops (an older app's second request after an acceptance).
 
 ## Found during review, not caused by this change (own tickets)
 

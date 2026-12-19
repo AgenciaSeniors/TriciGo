@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, SCHEDULE_PROBLEM_TEXT, estimateRoadDistance, calculateTripDuration } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -3789,6 +3789,31 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
       p_stops: [{ lat: PLAZA.lat, lng: PLAZA.lng }],
       p_surge: 1,
     });
+  });
+
+  // TG-353 (cross-review B2): without a router the distance left the stop out,
+  // and since 00795 the server keeps the booked distance: a far stop stayed a
+  // short ride for the search, the trip and the long-trip dispatch filter.
+  it('without a router, the distance of a ride with stops goes through them; the fare stays the direct one', async () => {
+    mockRpc.mockImplementation((fn: string) =>
+      Promise.resolve(fn === 'preview_stops_surcharge' ? { data: 1516, error: null } : { data: null, error: null }),
+    );
+    mockFetchRoute.mockImplementation(() => Promise.resolve(null));
+    mockFetchMultiStopRoute.mockImplementation(() => Promise.resolve(null));
+    // Its own points: routes are deduped by their points for 20 s.
+    const pickup = { lat: 23.1, lng: -82.38 };
+    const dropoff = { lat: 23.11, lng: -82.38 };
+    const far = { lat: 23.16, lng: -82.38, address: 'Lejos' };
+    const trip = { ...base, pickup_lat: pickup.lat, pickup_lng: pickup.lng, dropoff_lat: dropoff.lat, dropoff_lng: dropoff.lng };
+    const direct = await rideService.getLocalFareEstimate(trip);
+    const withStop = await rideService.getLocalFareEstimate({ ...trip, waypoints: [far] });
+
+    const legs = haversineDistance({ latitude: pickup.lat, longitude: pickup.lng }, { latitude: far.lat, longitude: far.lng })
+      + haversineDistance({ latitude: far.lat, longitude: far.lng }, { latitude: dropoff.lat, longitude: dropoff.lng });
+    expect(withStop.estimated_distance_m).toBe(Math.round(estimateRoadDistance(legs)));
+    expect(withStop.estimated_distance_m).toBeGreaterThan(10_000);
+    expect(withStop.estimated_duration_s).toBe(calculateTripDuration(estimateRoadDistance(legs), 'triciclo_basico'));
+    expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + 1516);
   });
 
   // Cross-review TG106-03: a route through the stop shorter than its straight

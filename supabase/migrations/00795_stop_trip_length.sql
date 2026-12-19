@@ -8,15 +8,16 @@
 -- The driver's arrival and departure at a stop (an update of the waypoint row) rewrote them too.
 --
 -- Now:
---   * ride_pricing_snapshots.pre_waypoints_distance_m: the ride's road distance without its
---     stops, next to pre_waypoints_total (the fare without them). Only SECURITY DEFINER code writes
+--   * ride_pricing_snapshots.pre_waypoints_distance_m: the ride's shown distance minus the
+--     stops' detour (_waypoint_pricing().extra_road_m, the detour the surcharge is priced on),
+--     next to pre_waypoints_total (the fare without the stops). Only SECURITY DEFINER code writes
 --     the snapshot (rps_select is its only policy).
---   * The ride's distance is that base + _waypoint_pricing().extra_road_m, the detour the
---     surcharge is priced on. An arrival or a departure does not change the stops: the distance
---     stays.
---   * The base is set the first time (see the function). Booking stops are covered by the app's
---     own distance (00633 quotes the route through them), so the booked distance stays to the
---     meter.
+--   * Booking stops keep the app's distance (00633 quotes the route through them) unless it is
+--     shorter than the straight line through the stops by more than the app's own tolerance:
+--     then it left the stops out and the server's measure is used.
+--   * The same stops (an arrival or a departure, same detour): the distance stays.
+--   * Changed stops: the base + the new detour, never under the straight line from pickup to
+--     dropoff.
 --   * The duration moves only when the distance moves, with _vehicle_trip_duration_s, a copy of
 --     calculateTripDuration (packages/utils/src/__tests__/tripDurationSql.test.ts compares them).
 --   * Fare, surcharge and commission are computed as before. A ride without an estimate snapshot
@@ -37,7 +38,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints(uuid) is missing';
   END IF;
-  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '63d9c6db54acef1a61b7f56c47b374be') THEN
+  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', 'ac0000049fdd9691d59939f93970edf9') THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints has an unknown body (md5 %)', v_md5;
   END IF;
   IF to_regprocedure('public._waypoint_pricing(uuid, double precision, double precision)') IS NULL THEN
@@ -183,28 +184,38 @@ BEGIN
       v_commission_amount := ROUND(v_new_total * v_commission_rate)::int;
     END IF;
 
-    -- 00795: the road distance without the stops.
+    -- 00795: the distance. The stored base is always the shown distance minus the current detour.
     v_booked_m := COALESCE(v_ride.estimated_distance_m, 0);
     IF v_booked_m > 0 AND (
          v_snap.created_at = now()                       -- 00795: stops sent with the ride (create_ride_with_stops)
-         OR (v_snap.pre_waypoints_distance_m IS NULL     -- 00795: or the first stops of a ride still searching
-             AND v_snap.pre_waypoints_total IS NULL
-             AND v_ride.status = 'searching')) THEN
-      -- 00795: the booking's stops. The app's distance is the route through them. The base can be
-      -- under the direct line, even negative (an out-and-back stop): base + detour is the booked
-      -- distance to the meter, so an arrival or a departure never moves it.
-      v_base_m := v_booked_m - v_extra_road_m;
-    ELSIF v_snap.pre_waypoints_distance_m IS NOT NULL THEN
-      v_base_m := v_snap.pre_waypoints_distance_m;       -- 00795
-    ELSIF v_snap.pre_waypoints_total IS NULL AND v_booked_m > 0 THEN
-      v_base_m := v_booked_m;                            -- 00795: the first stop of a ride booked without stops
+         OR (v_snap.pre_waypoints_distance_m IS NULL     -- 00795: or stops that came before any recalc,
+             AND v_snap.pre_waypoints_total IS NULL      -- outside the trip (the apps offer "add a stop"
+             AND v_ride.status NOT IN ('in_progress', 'arrived_at_destination'))) THEN  -- only in_progress)
+      -- 00795: the booking's stops. The app's distance is the route through them, even a bit under
+      -- the straight line (plausibleRoute accepts 100 m less). Shorter than that, it left the stops
+      -- out (an estimate without a router, an older app): the server's measure instead.
+      IF v_booked_m >= FLOOR(v_path_road_m / 1.3)::int - 100 THEN
+        v_new_m := v_booked_m;
+      ELSE
+        v_new_m := v_path_road_m;
+      END IF;
+    ELSIF v_snap.pre_waypoints_distance_m IS NOT NULL
+          AND v_extra_road_m = v_booked_m - v_snap.pre_waypoints_distance_m THEN
+      v_new_m := v_booked_m;                             -- 00795: the same stops (an arrival, a departure)
     ELSE
-      v_base_m := v_path_road_m - v_extra_road_m;        -- 00795: a ride the old recalc already measured
+      IF v_snap.pre_waypoints_distance_m IS NOT NULL THEN
+        v_base_m := v_snap.pre_waypoints_distance_m;     -- 00795
+      ELSIF v_snap.pre_waypoints_total IS NULL AND v_booked_m > 0 THEN
+        v_base_m := v_booked_m;                          -- 00795: the first stop added during the trip
+      ELSE
+        v_base_m := v_path_road_m - v_extra_road_m;      -- 00795: a ride the old recalc already measured
+      END IF;
+      -- 00795: never under the straight line from pickup to dropoff: a removed out-and-back stop
+      -- leaves that line, not 0 km.
+      v_floor_m := FLOOR((v_path_road_m - v_extra_road_m) / 1.3)::int;
+      v_new_m := GREATEST(v_base_m + v_extra_road_m, v_floor_m);
     END IF;
-    -- 00795: never under the straight line from pickup to dropoff (no road is shorter, so a booked
-    -- distance never hits it): a removed out-and-back stop leaves that line, not 0 km.
-    v_floor_m := FLOOR((v_path_road_m - v_extra_road_m) / 1.3)::int;
-    v_new_m := GREATEST(v_base_m + v_extra_road_m, v_floor_m);  -- 00795
+    v_base_m := v_new_m - v_extra_road_m;                -- 00795: the next detour adds to what is shown
     IF v_new_m = v_ride.estimated_distance_m AND COALESCE(v_ride.estimated_duration_s, 0) > 0 THEN
       v_dur_s := v_ride.estimated_duration_s;            -- 00795: same distance, same minutes
     ELSE
@@ -249,7 +260,7 @@ DECLARE
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure;
-  IF v_md5 <> '63d9c6db54acef1a61b7f56c47b374be' THEN
+  IF v_md5 <> 'ac0000049fdd9691d59939f93970edf9' THEN
     RAISE EXCEPTION '00795: the recalc body is not this migration''s (md5 %)', v_md5;
   END IF;
   IF position(chr(13) IN (SELECT prosrc FROM pg_proc WHERE oid = 'public._vehicle_trip_duration_s(double precision, text)'::regprocedure)) > 0 THEN

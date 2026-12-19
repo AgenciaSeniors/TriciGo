@@ -201,3 +201,77 @@ SELECT rehearsal.chk('R4 without the stop the distance is the straight line, not
                      estimated_distance_m BETWEEN 280 AND 320, true),
        rehearsal.chk('R6 and the fare the booked one', estimated_fare_cup, 1200)
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000007';
+
+-- ── X: the cross-review's cases (Codex, round 1), on a meridian (longitude -82.38) ──
+CREATE FUNCTION rehearsal.book_at(p_id uuid, p_status public.ride_status, p_pickup_lat double precision,
+                                  p_dropoff_lat double precision, p_m int, p_s int, p_fare int)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.rides (id, status, service_type, pickup_location, dropoff_location,
+                            estimated_distance_m, estimated_duration_s, estimated_fare_cup, estimated_fare_trc)
+  VALUES (p_id, p_status, 'moto_standard',
+          ST_SetSRID(ST_MakePoint(-82.38, p_pickup_lat), 4326)::geography,
+          ST_SetSRID(ST_MakePoint(-82.38, p_dropoff_lat), 4326)::geography, p_m, p_s, p_fare, p_fare);
+  INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, distance_m, duration_s, subtotal, total)
+  VALUES (p_id, 'estimate', p_m, p_s, p_fare, p_fare);
+$$;
+CREATE FUNCTION rehearsal.stop_at(p_id uuid, p_order int, p_lat double precision) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+  VALUES (p_id, p_order, ST_SetSRID(ST_MakePoint(-82.38, p_lat), 4326)::geography, 'Parada');
+$$;
+
+-- X1 (B1): the router's route is up to 100 m under the straight line (plausibleRoute): the
+-- booking keeps it, and arriving and leaving do not lift it to the straight line.
+BEGIN;
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000011', 'searching', 23.100, 23.112, 1250, 236, 1500);
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000011', 0, 23.106);
+COMMIT;
+SELECT rehearsal.chk('X1a the case: the booked route is under the straight line', 1250 < FLOOR(rehearsal.path(id) / 1.3), true),
+       rehearsal.chk('X1b a booked route a little under the straight line stays', estimated_distance_m || '|' || estimated_duration_s, '1250|236')
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000011';
+UPDATE public.rides SET status = 'in_progress' WHERE id = 'e0000000-0000-4000-8000-000000000011';
+UPDATE public.ride_waypoints SET arrived_at = now() WHERE ride_id = 'e0000000-0000-4000-8000-000000000011';
+UPDATE public.ride_waypoints SET departed_at = now() WHERE ride_id = 'e0000000-0000-4000-8000-000000000011';
+SELECT rehearsal.chk('X1c arriving and leaving keep it, on the ride and the snapshot',
+                     estimated_distance_m || '|' || estimated_duration_s || '|' || (rehearsal.snap(id)->>'distance_m') || '|' || (rehearsal.snap(id)->>'duration_s'),
+                     '1250|236|1250|236'),
+       rehearsal.chk('X1d and the fare is the booked one + the surcharge', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000011';
+
+-- X2 (B2): a booked distance that left a far stop out (no router, an older app) is not kept.
+BEGIN;
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000012', 'searching', 23.100, 23.110, 1446, 273, 1500);
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000012', 0, 23.160);
+COMMIT;
+SELECT rehearsal.chk('X2a a booking that left the stop out takes the server''s measure', estimated_distance_m, rehearsal.path(id)),
+       rehearsal.chk('X2b and the moto''s minutes for it', estimated_duration_s, rehearsal.trip_s(rehearsal.path(id))),
+       rehearsal.chk('X2c it is a long ride again (over 10 km)', estimated_distance_m > 10000, true),
+       rehearsal.chk('X2d and the fare is the booked one + the surcharge', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000012';
+
+-- X3 (B3): an out-and-back stop removed before the trip, then a stop added during it: the new
+-- detour adds to the distance shown, it is not swallowed by the floor.
+BEGIN;
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000013', 'searching', 23.100, 23.103, 4300, 810, 1500);
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000013', 0, 23.120);
+COMMIT;
+DELETE FROM public.ride_waypoints WHERE ride_id = 'e0000000-0000-4000-8000-000000000013';
+SELECT rehearsal.chk('X3a without the stop: the straight line', estimated_distance_m, FLOOR(rehearsal.path(id) / 1.3)::int)
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000013';
+CREATE TEMP TABLE x3 AS SELECT estimated_distance_m AS before_m FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000013';
+UPDATE public.rides SET status = 'in_progress' WHERE id = 'e0000000-0000-4000-8000-000000000013';
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000013', 0, 23.105);
+SELECT rehearsal.chk('X3b a stop added during the trip adds its detour', estimated_distance_m, (SELECT before_m FROM x3) + rehearsal.extra(id)),
+       rehearsal.chk('X3c and the moto''s minutes for it', estimated_duration_s, rehearsal.trip_s(estimated_distance_m)),
+       rehearsal.chk('X3d and the fare is the booked one + the surcharge', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000013';
+
+-- X4 (R1): an older app sends the stops in a second request and a driver accepted in between:
+-- they are still the booking's stops.
+SELECT rehearsal.book('e0000000-0000-4000-8000-000000000014', 'searching', 5100, 962, 2000);
+UPDATE public.rides SET status = 'accepted' WHERE id = 'e0000000-0000-4000-8000-000000000014';
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000014', 0, 'POINT(-82.3577 23.1397)', 'Parque Central');
+SELECT rehearsal.chk('X4 stops that arrive after the driver accepted keep the booked distance and minutes',
+                     estimated_distance_m || '|' || estimated_duration_s, '5100|962'),
+       rehearsal.chk('X4b and the fare', estimated_fare_cup, 2000 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000014';
