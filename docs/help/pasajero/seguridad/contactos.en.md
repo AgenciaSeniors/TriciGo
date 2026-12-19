@@ -13,13 +13,15 @@
 }
 ---
 
+Your contacts do not need the app.
+
 1. In **Profile**, open **Trusted Contacts** and select **Add Contact**. You can save up to five.
 2. Enter a name and a mobile number that can receive text messages. For a Cuban mobile number, you can enter the eight digits. For a foreign number, include **+** and the country code. Email is optional.
 3. Review both options before you select **Save**.
 
 **Auto-share rides** is on by default. It allows a tracking link and an end-of-trip update to be sent for your trips as a passenger. Trip updates use email if provided or text messages if the email field is empty.
 
-**Emergency contact** includes this person in SOS alerts even if you turn off automatic sharing. Contacts with automatic sharing enabled are also included. Sending an alert does not confirm delivery.
+**Who gets an SOS?** TriciGo attempts to send an SMS to emergency contacts and to anyone with **Auto-share rides** enabled, even if you entered an email address for trip updates. If you turn off automatic sharing, a person marked as an **Emergency contact** is still included. Sending an alert does not confirm delivery.
 
 If you book a ride for someone else and are not riding along, your contacts get no updates or SOS alerts for that ride.
 

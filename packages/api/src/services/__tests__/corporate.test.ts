@@ -444,3 +444,27 @@ describe('corporateService.submitClientRequest comment limit (R3)', () => {
     expect(rpcCalls).toEqual([]);
   });
 });
+
+// TG-134: no company ride is paid by card (a company ride bills the
+// corporate_cash wallet, 00625), so the request never stores "card" as the
+// preferred payment, even when an installed build still sends it.
+describe('corporateService.submitClientRequest, preferred payment (TG-134)', () => {
+  function storedPayment() {
+    const call = rpcCalls.find((c) => c.fn === 'submit_corporate_client_request');
+    return (call?.args.p_request as Row | undefined)?.preferred_payment;
+  }
+
+  it.each(['cash', 'tricicoin', 'mixed'] as const)('stores %s', async (payment) => {
+    await corporateService.submitClientRequest({ ...clientRequest, preferred_payment: payment });
+    expect(storedPayment()).toBe(payment);
+  });
+
+  it.each(['card', 'stripe', ''])('stores null for %j, which an installed build can still send', async (payment) => {
+    await corporateService.submitClientRequest({
+      ...clientRequest,
+      // @ts-expect-error not a preferred payment
+      preferred_payment: payment,
+    });
+    expect(storedPayment()).toBeNull();
+  });
+});

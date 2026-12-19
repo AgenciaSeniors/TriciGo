@@ -12,8 +12,14 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useAuthStore } from '@/stores/auth.store';
-import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService } from '@tricigo/api';
-import { CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, getErrorMessage } from '@tricigo/utils';
+import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService, type CorporatePreferredPayment } from '@tricigo/api';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateRequestCommentTooLong,
+  getErrorMessage,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+} from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 
 // The id is what goes to the server; the label is shown in the app's language.
@@ -34,11 +40,12 @@ const SIZE_RANGES = [
   { id: '200+', label: '200+' },
 ];
 
-const PAYMENT_OPTIONS: Array<{ id: 'cash' | 'tricicoin' | 'mixed' | 'card'; labelKey: string; defaultLabel: string }> = [
+// No card option: a company ride always bills the company's corporate_cash
+// wallet (00625), so "card" was never a way to pay (TG-134).
+const PAYMENT_OPTIONS: Array<{ id: CorporatePreferredPayment; labelKey: string; defaultLabel: string }> = [
   { id: 'cash', labelKey: 'payment.cash', defaultLabel: 'Efectivo' },
   { id: 'tricicoin', labelKey: 'payment.tricicoin', defaultLabel: 'TriciCoin' },
   { id: 'mixed', labelKey: 'payment.mixed', defaultLabel: 'Mixto' },
-  { id: 'card', labelKey: 'payment.stripe', defaultLabel: 'Tarjeta' },
 ];
 
 interface Props {
@@ -67,14 +74,23 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
   const [estimatedRides, setEstimatedRides] = useState('');
   const [hoursStart, setHoursStart] = useState('');
   const [hoursEnd, setHoursEnd] = useState('');
-  const [payment, setPayment] = useState<'cash' | 'tricicoin' | 'mixed' | 'card' | ''>('');
+  const [payment, setPayment] = useState<CorporatePreferredPayment | ''>('');
   const [requiresInvoice, setRequiresInvoice] = useState(false);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // The server caps the whole request (00791); this limit always fits in it.
   const commentTooLong = corporateRequestCommentTooLong(comments);
-  const canSubmit = !!name.trim() && !!contactPhone.trim() && !commentTooLong && !!sector && !!size && !submitting;
+  // Same rule as the web forms (#1401): a Cuban mobile, sent in E.164 (TG-134).
+  const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
+  const canSubmit =
+    !!name.trim() &&
+    !!contactPhone.trim() &&
+    !phoneInvalid &&
+    !commentTooLong &&
+    !!sector &&
+    !!size &&
+    !submitting;
   const sessionChangedText = t('corporate.form_session_changed');
 
   const handleSubmit = async () => {
@@ -87,7 +103,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
     try {
       await corporateService.submitClientRequest({
         name: name.trim(),
-        contact_phone: contactPhone.trim(),
+        contact_phone: normalizeCubanPhone(contactPhone.trim()),
         contact_email: contactEmail.trim() || undefined,
         tax_id: taxId.trim() || undefined,
         created_by: draftOwner,
@@ -206,6 +222,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
           onChangeText={setContactPhone}
           keyboardType="phone-pad"
           placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+          error={phoneInvalid ? t('corporate.request_phone_invalid') : undefined}
         />
         <View className="h-3" />
         <Input

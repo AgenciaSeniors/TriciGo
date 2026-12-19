@@ -26,6 +26,7 @@ interface Props {
   zoneMinimums: ZoneMinimumRow[];
 }
 
+const cellPadding = '0.5rem min(2vw, 0.75rem)';
 const note = { color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6, margin: '0 0 0.5rem' } as const;
 
 export function PublicFares({ table, maxBillableWaitMinutes, zoneMinimums }: Props) {
@@ -46,7 +47,7 @@ export function PublicFares({ table, maxBillableWaitMinutes, zoneMinimums }: Pro
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 17rem), 1fr))',
               gap: '0.75rem',
               margin: '1rem 0',
             }}
@@ -57,6 +58,8 @@ export function PublicFares({ table, maxBillableWaitMinutes, zoneMinimums }: Pro
                 data-vehicle={v.slug}
                 style={{
                   width: '100%',
+                  // Let prices wrap at spaces without splitting a time or amount into digits.
+                  overflowWrap: 'normal',
                   borderCollapse: 'collapse',
                   background: 'var(--bg-card)',
                   border: '1px solid var(--border-light)',
@@ -69,10 +72,10 @@ export function PublicFares({ table, maxBillableWaitMinutes, zoneMinimums }: Pro
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col" style={{ textAlign: 'left', padding: '0.5rem 0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                    <th scope="col" style={{ textAlign: 'left', padding: cellPadding, color: 'var(--text-tertiary)', fontWeight: 600 }}>
                       {T.band_header}
                     </th>
-                    <th scope="col" style={{ textAlign: 'right', padding: '0.5rem 0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                    <th scope="col" style={{ textAlign: 'right', padding: cellPadding, color: 'var(--text-tertiary)', fontWeight: 600 }}>
                       {T.from_header}
                     </th>
                   </tr>
@@ -80,10 +83,10 @@ export function PublicFares({ table, maxBillableWaitMinutes, zoneMinimums }: Pro
                 <tbody>
                   {v.bands.map((b) => (
                     <tr key={b.start} style={{ borderTop: '1px solid var(--border-light)' }}>
-                      <th scope="row" style={{ textAlign: 'left', padding: '0.5rem 0.75rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                      <th scope="row" style={{ textAlign: 'left', padding: cellPadding, color: 'var(--text-secondary)', fontWeight: 500 }}>
                         {bandLabel(b)}
                       </th>
-                      <td data-fare style={{ textAlign: 'right', padding: '0.5rem 0.75rem', color: 'var(--text-primary)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      <td data-fare style={{ textAlign: 'right', padding: cellPadding, color: 'var(--text-primary)', fontWeight: 700 }}>
                         {fromLabel(b.fromCup)}
                       </td>
                     </tr>

@@ -72,6 +72,18 @@ export function placeMenu(
   return { top, left, direction };
 }
 
+// The fixed menu is the items' offset parent. Scroll only this container so the
+// panel stays put and its scroll listener does not dismiss the menu (TG-341).
+function focusMenuItem(item: HTMLButtonElement) {
+  item.focus({ preventScroll: true });
+  const menu = item.parentElement;
+  if (!menu) return;
+  const top = item.offsetTop;
+  const bottom = top + item.offsetHeight;
+  if (top < menu.scrollTop) menu.scrollTop = top;
+  else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = Math.min(top, bottom - menu.clientHeight);
+}
+
 /**
  * A menu kept apart from the everyday buttons, for actions that destroy or stop something
  * (TG-140): reject, suspend, block, delete, deactivate. It renders nothing when it has no items.
@@ -119,9 +131,8 @@ export function ActionsMenu({ label, items, compact = false, align = 'right' }: 
   const placed = placement !== null;
   useEffect(() => {
     if (!showMenu || !placed) return;
-    menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
-      ?.focus({ preventScroll: true });
+    const first = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+    if (first) focusMenuItem(first);
   }, [showMenu, placed]);
 
   useEffect(() => {
@@ -177,7 +188,7 @@ export function ActionsMenu({ label, items, compact = false, align = 'right' }: 
               : null;
     if (next === null) return;
     e.preventDefault();
-    enabled[next]!.focus({ preventScroll: true });
+    focusMenuItem(enabled[next]!);
   };
 
   if (items.length === 0) return null;

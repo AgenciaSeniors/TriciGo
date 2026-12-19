@@ -1,5 +1,12 @@
 # TG-266 · Rider Help search controls and review checklist
 
+**Status: fixed** on 2026-12-18. `apps/client/app/profile/help.tsx` applies
+`stripAccents(value).toLowerCase()` to the trimmed query, the translated
+question and the interpolated answer separately. The `TG266_REPLAY` guard is
+gone, so the six accent variants always run. Before the change they failed
+(6 failed, 7 passed); after it, all 13 pass. Android and iPhone keyboard
+checks remain pending.
+
 ## Scope
 
 The [original report](https://github.com/AgenciaSeniors/TriciGo/pull/1672)
