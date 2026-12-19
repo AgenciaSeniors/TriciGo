@@ -108,7 +108,8 @@ import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { confirmIfPickupFar, expoPositionReader, useFreshPickup } from '@/hooks/useFreshPickup';
-import { readRecentPosition, rememberLatestFix } from '@/lib/freshPickup';
+import { beginPositionRead, readRecentPosition } from '@/lib/freshPickup';
+import { recordFix, writeAutoPickup } from '@/lib/autoPickup';
 import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
@@ -2669,23 +2670,25 @@ function IdleView({ online }: { online: boolean }) {
         }
         // TG-355: a recent fix (last known up to 2 min old, else a new one
         // within 8 s); only when neither comes, the old last known fix, as before.
+        // The read takes its number first: a later read (focus, return to the
+        // app, the service picker) wins over this one if it answers first.
+        const readId = beginPositionRead();
         const recent = await readRecentPosition(expoPositionReader);
         if (!recent || cancelled) return;
-        if (recent.fresh) rememberLatestFix(recent.location);
+        // Only a fresh fix is cached and kept as "where the rider is"; an old
+        // one is used for this pickup only (today's fallback).
+        if (recent.fresh && !recordFix(readId, recent)) return;
 
         const loc = recent.location;
-
-        // Cache for future cold starts
-        AsyncStorage.setItem(LAST_KNOWN_LOCATION_KEY, JSON.stringify(loc)).catch(() => {});
 
         // Center map immediately even before geocoding finishes
         if (!cancelled) setUserCenter([loc.longitude, loc.latitude]);
 
+        // lib/autoPickup: written only while no later read wrote it, and the
+        // draft only while its pickup is automatic and no paused booking waits.
         const rememberPickup = (address: string) => {
           if (cancelled) return;
-          setPrefetchedPickup({ address, location: loc });
-          // The home screen can remount while a restored booking waits to be resumed.
-          if (!useRideStore.getState().bookingStep) setPickup(address, loc);
+          writeAutoPickup(readId, address, loc);
         };
 
         // Show placeholder while geocoding resolves
@@ -2709,7 +2712,7 @@ function IdleView({ online }: { online: boolean }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [setPrefetchedPickup, setPickup]);
+  }, []);
 
   // TG-355: the tab stays mounted. On focus and on return to the app, read a
   // recent position: the map centre, distances and weather follow it, and an
@@ -2717,7 +2720,6 @@ function IdleView({ online }: { online: boolean }) {
   useFreshPickup(useCallback((recent: { location: { latitude: number; longitude: number }; fresh: boolean }) => {
     if (!recent.fresh) return;
     setUserCenter([recent.location.longitude, recent.location.latitude]);
-    AsyncStorage.setItem(LAST_KNOWN_LOCATION_KEY, JSON.stringify(recent.location)).catch(() => {});
   }, []));
 
   useEffect(() => {
@@ -2865,7 +2867,8 @@ function IdleView({ online }: { online: boolean }) {
     try {
       // Use prefetched pickup if available (instant, no GPS wait)
       if (prefetchedPickup) {
-        setPickup(prefetchedPickup.address, prefetchedPickup.location);
+        // The prefetched pickup is still the automatic one (TG-355).
+        useRideStore.getState().setAutoPickup(prefetchedPickup.address, prefetchedPickup.location);
         setDropoff(pred.address, { latitude: pred.latitude, longitude: pred.longitude });
         resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
         setFlowStep('selecting');
@@ -2880,7 +2883,7 @@ function IdleView({ online }: { online: boolean }) {
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const pickupAddress = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
-      setPickup(
+      useRideStore.getState().setAutoPickup(
         pickupAddress ?? `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
         { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
       );
@@ -2941,7 +2944,7 @@ function IdleView({ online }: { online: boolean }) {
     // Auto-fill pickup if we have the prefetched current location —
     // one-tap-book behavior, same as handleOneTapPrediction.
     if (prefetchedPickup) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+      useRideStore.getState().setAutoPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
     setDropoff(usableStoredAddress(raw.address, raw), { latitude: raw.latitude, longitude: raw.longitude });
     resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
@@ -4002,7 +4005,7 @@ function SelectingView({ openPicker }: {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
     // TG-355: an automatic pickup far from the rider asks first.
-    confirmIfPickupFar(() => { void confirmRide(); });
+    void confirmIfPickupFar(() => { void confirmRide(); });
   });
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4448,7 +4451,7 @@ function SelectingView({ openPicker }: {
     if (!prefetchedPickup) return;
     const currentPickup = useRideStore.getState().draft.pickup;
     if (!currentPickup || (currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+      useRideStore.getState().setAutoPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
   }, [prefetchedPickup, setPickup]);
 
@@ -5592,7 +5595,7 @@ function ReviewingView() {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
     // TG-355: an automatic pickup far from the rider asks first.
-    confirmIfPickupFar(() => { void confirmRide(); });
+    void confirmIfPickupFar(() => { void confirmRide(); });
   });
 
   // U1.2: Pre-select most-used service type from ride history

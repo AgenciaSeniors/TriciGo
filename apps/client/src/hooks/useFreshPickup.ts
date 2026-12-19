@@ -1,101 +1,132 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import i18next from 'i18next';
-import * as Location from 'expo-location';
 import { useTranslation } from 'react-i18next';
 import { formatDistance, reverseGeocode } from '@tricigo/utils';
-import { useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, useRideStore } from '@/stores/ride.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import {
+  REQUEST_POSITION_MAX_AGE_MS,
+  beginPositionRead,
+  canWriteAutoPickup,
   farAutomaticPickupMeters,
   getLatestFix,
+  pickupIdentity,
+  readRecentPosition,
   refreshAutomaticPickup,
-  rememberLatestFix,
-  type LatLng,
-  type PositionReader,
   type RecentPosition,
 } from '@/lib/freshPickup';
+import { expoPositionReader } from '@/lib/positionReader';
+import { canUpdateAutoPickup, recordFix, writeAutoPickup } from '@/lib/autoPickup';
 
-const toLatLng = (pos: Location.LocationObject | null): LatLng | null =>
-  pos ? { latitude: pos.coords.latitude, longitude: pos.coords.longitude } : null;
-
-/** expo-location behind the pure reader of lib/freshPickup. */
-export const expoPositionReader: PositionReader = {
-  lastKnown: async (maxAgeMs) => {
-    const { status } = await Location.getForegroundPermissionsAsync();
-    if (status !== 'granted') return null;
-    return toLatLng(await Location.getLastKnownPositionAsync(maxAgeMs ? { maxAge: maxAgeMs } : undefined));
-  },
-  current: async () => {
-    const { status } = await Location.getForegroundPermissionsAsync();
-    if (status !== 'granted') return null;
-    return toLatLng(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
-  },
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-};
+export { expoPositionReader };
 
 /**
  * TG-355: on focus and on return to the app, read a recent position and move
  * the automatic pickup there (a pickup the rider chose stays). The home tab
  * stays mounted, so a once-on-mount read was frozen at app-open time.
+ *
+ * Every event starts its own read (no "already running" guard): a newer read
+ * never waits for an older one, and an older one that answers late writes
+ * nothing (lib/freshPickup owner). `onPosition` is called only while mounted.
  */
 export function useFreshPickup(onPosition?: (pos: RecentPosition) => void): void {
   const { t } = useTranslation('rider');
-  const running = useRef(false);
+  const mounted = useRef(true);
   const onPositionRef = useRef(onPosition);
   onPositionRef.current = onPosition;
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const refresh = useCallback(() => {
-    if (running.current) return;
-    running.current = true;
+    const readId = beginPositionRead();
     const detectingText = t('home.detecting_address', { defaultValue: 'Detectando dirección...' });
     void refreshAutomaticPickup({
       reader: expoPositionReader,
       pickup: () => useRideStore.getState().draft.pickup,
-      prefetched: () => useRideStore.getState().prefetchedPickup,
       detectingText,
-      canUpdatePickup: () => {
-        const s = useRideStore.getState();
-        // Only while the rider is choosing a trip; setPickup also ignores a pinned live ride.
-        return s.flowStep === 'idle' || s.flowStep === 'selecting' || s.flowStep === 'reviewing';
-      },
+      canUpdatePickup: canUpdateAutoPickup,
       reverseGeocode: (loc) => reverseGeocode(loc.latitude, loc.longitude),
       onPosition: (pos) => {
-        if (pos.fresh) rememberLatestFix(pos.location);
-        onPositionRef.current?.(pos);
+        if (!recordFix(readId, pos)) return false;
+        if (mounted.current) onPositionRef.current?.(pos);
+        return true;
       },
-      fill: (address, loc) => {
-        const store = useRideStore.getState();
-        store.setPrefetchedPickup({ address, location: loc });
-        store.setPickup(address, loc);
-      },
-    }).catch(() => { /* never block booking */ }).finally(() => { running.current = false; });
+      fill: (address, loc) => writeAutoPickup(readId, address, loc),
+      stillLatest: () => canWriteAutoPickup(readId),
+    }).catch(() => { /* never block booking */ });
   }, [t]);
 
   useRefreshOnFocus(refresh);
 }
 
+let checkingPickup = false;
+
 /**
- * TG-355: before requesting, ask if the automatic pickup is far from the
- * rider's latest fix. Without a fix (GPS slow or denied) it just requests.
+ * TG-355: before requesting, read where the rider is now (a fix no older than
+ * REQUEST_POSITION_MAX_AGE_MS, else a new one within the GPS timeout) and ask
+ * if the automatic pickup is far from it. Without a position (GPS slow or
+ * denied) it just requests. "Pedir igual" requests only the pickup and price
+ * that were shown: if either changed while the question was open, nothing is
+ * sent and the rider sees the new pickup.
  */
-export function confirmIfPickupFar(proceed: () => void): void {
-  const { draft, prefetchedPickup } = useRideStore.getState();
+export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
+  if (checkingPickup) return;
+  checkingPickup = true;
+  let rider = null as RecentPosition['location'] | null;
+  try {
+    const readId = beginPositionRead();
+    const pos = await readRecentPosition(expoPositionReader, REQUEST_POSITION_MAX_AGE_MS).catch(() => null);
+    if (pos?.fresh) {
+      recordFix(readId, pos);
+      rider = pos.location;
+    } else {
+      // GPS slow or denied: a fix another screen read moments ago still counts.
+      rider = getLatestFix(REQUEST_POSITION_MAX_AGE_MS);
+    }
+  } finally {
+    checkingPickup = false;
+  }
+
+  const shown = useRideStore.getState();
   const detectingText = i18next.t('rider:home.detecting_address', { defaultValue: 'Detectando dirección...' });
-  const meters = farAutomaticPickupMeters(draft.pickup, prefetchedPickup, detectingText, getLatestFix());
+  const meters = farAutomaticPickupMeters(shown.draft.pickup, detectingText, rider);
   if (meters == null) {
     proceed();
     return;
   }
+  const identity = (s: typeof shown) =>
+    pickupIdentity(s.draft.pickup, fareRouteOf(s.draft), s.fareEstimate?.estimated_fare_cup);
+  const shownIdentity = identity(shown);
+  const shownAddress = shown.draft.pickup?.address ?? '';
   Alert.alert(
     i18next.t('rider:home.pickup_far_title', { defaultValue: 'Tu recogida está lejos de ti' }),
     i18next.t('rider:home.pickup_far_body', {
-      defaultValue: 'El punto de recogida está a {{distance}} de donde estás ahora. ¿Quieres pedir el viaje igual?',
+      defaultValue: 'El punto de recogida, {{address}}, está a {{distance}} de donde estás ahora. ¿Quieres pedir el viaje igual?',
+      address: shownAddress,
       distance: formatDistance(meters),
     }),
     [
       { text: i18next.t('rider:home.pickup_far_cancel', { defaultValue: 'Revisar recogida' }), style: 'cancel' },
-      { text: i18next.t('rider:home.pickup_far_confirm', { defaultValue: 'Pedir igual' }), onPress: proceed },
+      {
+        text: i18next.t('rider:home.pickup_far_confirm', { defaultValue: 'Pedir igual' }),
+        onPress: () => {
+          if (identity(useRideStore.getState()) !== shownIdentity) {
+            Alert.alert(
+              i18next.t('rider:home.pickup_changed_title', { defaultValue: 'La recogida cambió' }),
+              i18next.t('rider:home.pickup_changed_body', {
+                defaultValue: 'Actualizamos el punto de recogida mientras decidías. Revísalo y vuelve a pedir el viaje.',
+              }),
+            );
+            return;
+          }
+          // The rider accepted this pickup: nothing automatic moves it now.
+          useRideStore.getState().markPickupManual();
+          proceed();
+        },
+      },
     ],
   );
 }

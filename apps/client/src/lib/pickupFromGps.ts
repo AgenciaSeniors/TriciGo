@@ -26,8 +26,13 @@ export interface PickupFromGpsDeps {
   pendingLocation(): LatLng | null;
   /** Whether location permission is granted. Never asks for it. */
   hasPermission(): Promise<boolean>;
-  /** The phone's last known position, or null when it has none. */
+  /** The phone's last known position, or null when it has none. TG-355: the
+   *  hook asks only for a recent one, so an old fix never wins over the GPS. */
   lastKnown(): Promise<LatLng | null>;
+  /** TG-355: an old last known fix, used only when no fix came within
+   *  `staleAfterMs` (a slow or silent GPS still gets a pickup, as before). */
+  staleFallback?(): Promise<LatLng | null>;
+  staleAfterMs?: number;
   /** Starts listening for positions and returns what stops it. The callback
    *  may run before this returns. */
   watchFirstFix(onFix: (loc: LatLng) => void): () => void;
@@ -97,6 +102,20 @@ export function startPickupFromGps(deps: PickupFromGpsDeps): () => void {
       if (last) {
         await fillFrom(last);
         return;
+      }
+
+      if (deps.staleFallback && deps.staleAfterMs != null) {
+        const fallback = deps.staleFallback;
+        void deps.sleep(deps.staleAfterMs).then(async () => {
+          if (gotFix || !live()) return;
+          const old = await fallback().catch(() => null);
+          if (gotFix || !old || !live()) return;
+          gotFix = true;
+          const watch = stopWatch;
+          stopWatch = null;
+          watch?.();
+          await fillFrom(old);
+        });
       }
 
       const stop = deps.watchFirstFix((loc) => {

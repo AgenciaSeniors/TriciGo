@@ -4,6 +4,14 @@ import { useTranslation } from 'react-i18next';
 import { reverseGeocode } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { startPickupFromGps, type LatLng } from '@/lib/pickupFromGps';
+import {
+  FRESH_FIX_TIMEOUT_MS,
+  RECENT_POSITION_MAX_AGE_MS,
+  beginPositionRead,
+  canWriteAutoPickup,
+  claimAutoPickupWrite,
+} from '@/lib/freshPickup';
+import { recordFix, writeAutoPickup } from '@/lib/autoPickup';
 
 const toLatLng = (pos: Location.LocationObject): LatLng => ({
   latitude: pos.coords.latitude,
@@ -22,28 +30,42 @@ export function usePickupFromGps(): void {
     // What the home screen shows while it looks the address up (same call).
     const detecting = t('home.detecting_address', { defaultValue: 'Detectando dirección...' });
     const pickup = () => useRideStore.getState().draft.pickup;
+    // TG-355: one read number for this mount; a later read (focus, return to
+    // the app, the home screen) that writes first wins over this one.
+    const readId = beginPositionRead();
 
     return startPickupFromGps({
       pickupIsPending: () => {
         const current = pickup();
-        return !current || current.address === detecting;
+        if (!canWriteAutoPickup(readId)) return false;
+        return !current || (current.auto === true && current.address === detecting);
       },
       pendingLocation: () => {
         const current = pickup();
         return current && current.address === detecting ? current.location : null;
       },
       hasPermission: async () => (await Location.getForegroundPermissionsAsync()).status === 'granted',
+      // TG-355: only a recent fix; an old one waits FRESH_FIX_TIMEOUT_MS for the GPS.
       lastKnown: async () => {
+        const pos = await Location.getLastKnownPositionAsync({ maxAge: RECENT_POSITION_MAX_AGE_MS });
+        return pos ? toLatLng(pos) : null;
+      },
+      staleFallback: async () => {
         const pos = await Location.getLastKnownPositionAsync();
         return pos ? toLatLng(pos) : null;
       },
+      staleAfterMs: FRESH_FIX_TIMEOUT_MS,
       watchFirstFix: (onFix) => {
         let subscription: Location.LocationSubscription | null = null;
         let stopped = false;
         Location.watchPositionAsync(
           // No "turn on location" dialog: the rider did not ask for this.
           { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
-          (pos) => onFix(toLatLng(pos)),
+          (pos) => {
+            const loc = toLatLng(pos);
+            recordFix(readId, { location: loc, accuracy: pos.coords.accuracy, fresh: true });
+            onFix(loc);
+          },
         )
           .then((sub) => {
             if (stopped) sub.remove();
@@ -58,16 +80,12 @@ export function usePickupFromGps(): void {
         };
       },
       reverseGeocode: (loc) => reverseGeocode(loc.latitude, loc.longitude),
-      fill: (address, loc) => {
-        const store = useRideStore.getState();
-        store.setPrefetchedPickup({ address, location: loc });
-        store.setPickup(address, loc);
-      },
+      fill: (address, loc) => { writeAutoPickup(readId, address, loc); },
       // Only the text changes: the rider's notes stay, and the trip is the same.
       setAddress: (address) => {
         const store = useRideStore.getState();
         const current = store.draft.pickup;
-        if (!current) return;
+        if (!current?.auto || !claimAutoPickupWrite(readId)) return;
         store.setPrefetchedPickup({ address, location: current.location });
         store.setEndpointAddress('pickup', address);
       },
