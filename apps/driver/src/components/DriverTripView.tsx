@@ -987,7 +987,31 @@ export function DriverTripView() {
   // arrive / depart. A cargo photo step keeps its own sheet in the content.
   // The stop's two buttons have their own key: as one button that changes, a finger
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
-  const stepAction =
+  // The saved proof is still unknown (TG-172): wait or retry, never ask again. It takes the
+  // pinned action slot (TG-359): in the content it sat below the half-open sheet, out of view.
+  const proofStatusUnknown = pickupProofUnknown || (deliveryProofUnknown && !nextWaypoint);
+  const stepAction = proofStatusUnknown ? (
+    <View testID="delivery-proof-status" style={{ gap: 8 }}>
+      {detailsStatus === 'failed' ? (
+        <>
+          <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>{t('trip.delivery_proof_failed')}</Text>
+          <Button
+            title={t('common.retry')}
+            variant="outline"
+            size="md"
+            fullWidth
+            forceDark
+            onPress={() => setDetailsAttempt((n) => n + 1)}
+          />
+        </>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
+          <ActivityIndicator size="small" color={midnightEmber.map.text.secondary} />
+          <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>{t('trip.delivery_proof_loading')}</Text>
+        </View>
+      )}
+    </View>
+  ) :
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto && !pickupProofUnknown && !(deliveryProofUnknown && !nextWaypoint) ? (
       <Button
         testID={`trip-step-action-${emphasis}`}
@@ -1263,30 +1287,6 @@ export function DriverTripView() {
         driverGpsStatus={activeTrip.driver_gps_status}
         rideStatus={activeTrip.status}
       />
-
-      {/* The saved proof is still unknown (TG-172): wait or retry, never ask again. */}
-      {(pickupProofUnknown || (deliveryProofUnknown && !nextWaypoint)) && (
-        <View testID="delivery-proof-status" style={{ gap: 8, paddingVertical: 8 }}>
-          {detailsStatus === 'failed' ? (
-            <>
-              <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>{t('trip.delivery_proof_failed')}</Text>
-              <Button
-                title={t('common.retry')}
-                variant="outline"
-                size="md"
-                fullWidth
-                forceDark
-                onPress={() => setDetailsAttempt((n) => n + 1)}
-              />
-            </>
-          ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ActivityIndicator size="small" color={midnightEmber.map.text.secondary} />
-              <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>{t('trip.delivery_proof_loading')}</Text>
-            </View>
-          )}
-        </View>
-      )}
 
       {/* Pickup photo required when arriving at pickup for cargo ride */}
       {needsPickupPhoto && (
