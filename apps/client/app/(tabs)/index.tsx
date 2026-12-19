@@ -5264,6 +5264,11 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
+            {/* TG-86: a ride for later. The hour changes the price (its time band), so it goes above
+                the fare: the box below leaves and comes back with every new price, and under it the
+                day and the hour moved while the rider was tapping them (TG-90). */}
+            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}
             {selectedEstimate && !tooClose && (
@@ -5340,9 +5345,6 @@ function SelectingView({ openPicker }: {
                 )}
               </View>
             )}
-
-            {/* TG-86: a ride for later. The hour changes the price (its time band). */}
-            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
 
             {/* Payment method selector */}
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
