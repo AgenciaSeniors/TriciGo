@@ -35,6 +35,10 @@ const server = {
   /** Requests the network refuses before the server saves anything. */
   refuse: new Set<string>(),
   requests: [] as string[],
+  /** rides has the 00578 note columns. */
+  hasNotesColumn: true,
+  /** Runs before the server answers a request (the rider edits the draft meanwhile). */
+  beforeAnswer: null as ((request: string) => void) | null,
 };
 
 const LOST = { data: null, error: { code: '', message: 'TypeError: Network request failed', details: '', hint: '' }, status: 0 };
@@ -116,8 +120,12 @@ const fakeSupabase = {
                 const request = `insert:${table}`;
                 server.requests.push(request);
                 if (table === 'rides') {
+                  server.beforeAnswer?.(request);
                   if (server.refuse.has(request)) return LOST;
                   const candidate = row as Row;
+                  if (!server.hasNotesColumn && ('pickup_notes' in candidate || 'dropoff_notes' in candidate)) {
+                    return { data: null, error: { code: 'PGRST204', message: "Could not find the 'pickup_notes' column of 'rides' in the schema cache" } };
+                  }
                   if (candidate.id && server.rides.has(candidate.id as string)) {
                     return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"' } };
                   }
@@ -143,13 +151,20 @@ const fakeSupabase = {
   async rpc(name: string, args: Row) {
     const request = `rpc:${name}`;
     server.requests.push(request);
+    if (name === 'create_ride_with_delivery' || name === 'create_ride_with_stops') server.beforeAnswer?.(request);
     if (name === 'create_ride_with_delivery') {
       if (!server.hasAtomicFunction) {
         return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.create_ride_with_delivery' }, status: 404 };
       }
+      if (server.refuse.has(request)) return LOST;
+      // The ride's primary key (a caller id is a column of rides, 00733).
+      const candidate = args.p_ride as Row;
+      if (candidate.id && server.rides.has(candidate.id as string)) {
+        return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"' } };
+      }
       // One transaction: the ride, its stops and its details, or nothing. The
       // stops go in before the details, as in 00733.
-      const ride = insertRide(args.p_ride as Row);
+      const ride = insertRide(candidate);
       const stops = (args.p_waypoints as Row[] | undefined) ?? [];
       if (stops.length > 0) insertStops(ride.id as string, stops.map((s) => ({ ...s, ride_id: ride.id })));
       insertDetails({ ...(args.p_delivery as Row), ride_id: ride.id });
@@ -232,6 +247,8 @@ beforeEach(() => {
   server.hasAtomicFunction = true;
   server.hasStopsFunction = true;
   server.hasRedispatchColumn = true;
+  server.hasNotesColumn = true;
+  server.beforeAnswer = null;
   resetRideProjectionSchemaCache();
 });
 
@@ -672,5 +689,126 @@ describe('a scheduled ride when the answer is lost (TG-90 B3)', () => {
     const again = await svc.createRide(SCHEDULED);
     expect(again.id).not.toBe(first.id);
     expect(scheduledRides()).toHaveLength(2);
+  });
+});
+
+// Cross-review pr1434-tg90-v6, B2: createRide asked stillConfirmed once, before its first
+// request. When create_ride_with_delivery or create_ride_with_stops is missing (PGRST202), or
+// the notes columns are (PGRST204), the next write followed an await without asking again,
+// and a schedule changed meanwhile was saved.
+describe('a draft changed while a write that saved nothing is answered (TG-90 v6 B2)', () => {
+  const AT = '2027-01-10T15:00:00.000Z';
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const STOP = [{ sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Parada 1' }];
+  const CASES = {
+    'create_ride_with_delivery missing': {
+      setup: () => { server.hasAtomicFunction = false; },
+      request: 'rpc:create_ride_with_delivery',
+      params: { ...DELIVERY, scheduled_at: AT },
+    },
+    'create_ride_with_stops missing': {
+      setup: () => { server.hasStopsFunction = false; },
+      request: 'rpc:create_ride_with_stops',
+      params: { ...base, ride_mode: 'passenger' as const, scheduled_at: AT, waypoints: STOP },
+    },
+    'the notes columns missing': {
+      setup: () => { server.hasNotesColumn = false; },
+      request: 'insert:rides',
+      params: { ...base, ride_mode: 'passenger' as const, scheduled_at: AT, pickup_notes: 'Portón azul' },
+    },
+  } as const;
+
+  it.each(Object.keys(CASES) as Array<keyof typeof CASES>)('%s: a schedule changed meanwhile saves nothing', async (name) => {
+    const { setup, request, params } = CASES[name];
+    setup();
+    let confirmed = true;
+    server.beforeAnswer = (r) => { if (r === request) confirmed = false; };
+    await expect(rideService.createRide(params, { stillConfirmed: () => confirmed }))
+      .rejects.toMatchObject({ code: 'BOOKING_CHANGED' });
+    expect(server.rides.size).toBe(0);
+    expect(server.details.size).toBe(0);
+  });
+
+  it.each(Object.keys(CASES) as Array<keyof typeof CASES>)('control, %s: unchanged, it still books', async (name) => {
+    const { setup, params } = CASES[name];
+    setup();
+    const ride = await rideService.createRide(params, { stillConfirmed: () => true });
+    expect(server.rides.has(ride.id)).toBe(true);
+    expect(server.rides.size).toBe(1);
+  });
+});
+
+// Cross-review pr1434-tg90-v6, B3: a scheduled delivery had no stable id. A lost answer
+// after create_ride_with_delivery committed, and the same confirmation again, booked two.
+describe('a scheduled delivery when the answer is lost (TG-90 v6 B3)', () => {
+  const AT = '2027-01-10T15:00:00.000Z';
+  const STOP = [{ sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Parada 1' }];
+  const SCHEDULED_DELIVERY = { ...DELIVERY, scheduled_at: AT, estimated_fare_cup: 2500, stops_surcharge_cup: 500, waypoints: STOP };
+
+  let svc: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ rideService: svc } = await import('../ride.service'));
+  });
+
+  const deliveries = () => [...server.rides.values()].filter((r) => r.ride_mode === 'cargo');
+
+  it('the same confirmation after a lost answer returns the original id: one whole delivery', async () => {
+    server.loseAnswerOf.add('rpc:create_ride_with_delivery');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED_DELIVERY)).rejects.toThrow();
+    expect(deliveries()).toHaveLength(1);
+    const [committed] = deliveries();
+
+    server.loseAnswerOf.clear();
+    const retried = await svc.createRide(SCHEDULED_DELIVERY);
+
+    expect(retried.id).toBe(committed!.id);
+    expect(deliveries()).toHaveLength(1);
+    expect(server.details.size).toBe(1);
+    expect(server.details.get(committed!.id as string)).toEqual(expect.objectContaining({ recipient_name: 'Ana' }));
+    expect(server.stops.get(committed!.id as string)).toHaveLength(1);
+    expect(server.requests.filter((r) => r === 'rpc:create_ride_with_delivery')).toHaveLength(1);
+  });
+
+  it('a lost answer alone is recovered inside the same call', async () => {
+    server.loseAnswerOf.add('rpc:create_ride_with_delivery');
+    const ride = await svc.createRide(SCHEDULED_DELIVERY);
+    expect(deliveries()).toHaveLength(1);
+    expect(ride.id).toBe(deliveries()[0]!.id);
+    expect(server.details.size).toBe(1);
+  });
+
+  it('a refreshed fare on the retry is the same confirmation', async () => {
+    server.loseAnswerOf.add('rpc:create_ride_with_delivery');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED_DELIVERY)).rejects.toThrow();
+    const [committed] = deliveries();
+    server.loseAnswerOf.clear();
+    const retried = await svc.createRide({ ...SCHEDULED_DELIVERY, estimated_fare_cup: 2700 });
+    expect(retried.id).toBe(committed!.id);
+    expect(deliveries()).toHaveLength(1);
+  });
+
+  it('an intentionally different confirmation (another recipient) is another delivery', async () => {
+    server.loseAnswerOf.add('rpc:create_ride_with_delivery');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED_DELIVERY)).rejects.toThrow();
+    const [committed] = deliveries();
+    server.loseAnswerOf.clear();
+    const other = await svc.createRide({
+      ...SCHEDULED_DELIVERY,
+      delivery_details: { ...SCHEDULED_DELIVERY.delivery_details, recipient_name: 'Berta' },
+    });
+    expect(other.id).not.toBe(committed!.id);
+    expect(deliveries()).toHaveLength(2);
+    expect(server.details.size).toBe(2);
+  });
+
+  it('a delivery for now is still not recovered by id (unchanged)', async () => {
+    const { scheduled_at: _at, ...now } = SCHEDULED_DELIVERY;
+    const ride = await svc.createRide(now);
+    expect(deliveries()).toHaveLength(1);
+    expect(ride.id).toBe(deliveries()[0]!.id);
   });
 });
