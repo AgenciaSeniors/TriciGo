@@ -31,6 +31,19 @@
 // ============================================================
 
 export const OTP_DAY_MS = 24 * 60 * 60 * 1000;
+
+// The per-number and foreign budgets of send-sms-otp, here so the automatic recovery after a D7
+// failure receipt (TG-152, _shared/sms-otp-resend.ts) charges the same buckets with the same
+// windows. See send-sms-otp/index.ts for why these values.
+export const OTP_PHONE_WINDOW_MAX = 3;
+export const OTP_PHONE_WINDOW_MS = 10 * 60 * 1000;
+export const otpPhoneKey = (phone: string) => `send-sms-otp:phone:${phone}`;
+export const OTP_FOREIGN_DAILY_MAX = 20;
+export const OTP_FOREIGN_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const OTP_FOREIGN_KEY = 'send-sms-otp:foreign:global';
+
+/** The SMS text of a login code. One formatter for every submission of it (first, fallback, repeat). */
+export const otpSmsText = (code: string) => `Tu código TriciGo es ${code}. Vence en 10 min. No lo compartas.`;
 export const OTP_SEND_DAILY_MAX = 15;
 export const OTP_FAIL_DAILY_MAX = 20;
 
@@ -87,9 +100,18 @@ export const otpSendLockKey = (phone: string) => `otp-send-lock:${phone}`;
 
 const ms = (v: unknown): number => (typeof v === 'string' ? Date.parse(v) : NaN);
 
+/**
+ * When the code was last handed to a provider: `last_dispatch_at` (00786, TG-152), which an
+ * automatic recovery inside the first minute also moves; else the legacy expires_at - 10 min.
+ */
+export function lastDispatchMs(row: { expires_at?: unknown; last_dispatch_at?: unknown }): number {
+  const recorded = ms(row.last_dispatch_at);
+  return Number.isFinite(recorded) ? recorded : ms(row.expires_at) - OTP_TTL_MS;
+}
+
 /** True when the code row says the number was texted less than 60 s ago. Unreadable → false (send). */
-export function isWithinResendCooldown(row: { expires_at?: unknown }, nowMs: number): boolean {
-  const lastSend = ms(row.expires_at) - OTP_TTL_MS;
+export function isWithinResendCooldown(row: { expires_at?: unknown; last_dispatch_at?: unknown }, nowMs: number): boolean {
+  const lastSend = lastDispatchMs(row);
   return Number.isFinite(lastSend) && lastSend > nowMs - OTP_RESEND_COOLDOWN_MS;
 }
 

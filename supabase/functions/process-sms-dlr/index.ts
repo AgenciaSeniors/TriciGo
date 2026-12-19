@@ -2,6 +2,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { fetchD7Balance } from '../_shared/d7-balance.ts';
 import { rateLimit } from '../_shared/rate-limiter.ts';
+import { D7_RECOVERABLE_STATUSES, isMissingRpc } from '../_shared/sms-receipts.ts';
+import { countSmsEvent, inBackground, recoverAfterD7Failure } from '../_shared/sms-otp-resend.ts';
 
 // ============================================================
 // process-sms-dlr — Receives delivery receipt webhooks from
@@ -141,6 +143,42 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error('[process-sms-dlr] credit alert threw:', (e as Error).message);
     }
+  }
+
+  // ── TG-152 (00786): one merge under a lock on the request id ──
+  // sms_delivery_merge_d7_receipt orders the states (the ladder below), keeps the first terminal
+  // evidence and the first delivered_at, never touches a Digits row with the same id, and returns
+  // the code the sender linked to this attempt. Only allowlisted receipt details are stored (the
+  // raw status, D7's message id and tag; never the recipient). Before 00786 the old path runs.
+  const detail: Record<string, string> = { status: rawForLog };
+  if (payload.msg_id) detail.msg_id = forLog(String(payload.msg_id), 64);
+  if (payload.tag) detail.tag = forLog(String(payload.tag), 40);
+  const { data: merged, error: mergeError } = await supabase.rpc('sms_delivery_merge_d7_receipt', {
+    p_request_id: requestId,
+    p_status: status,
+    p_recipient: String(payload.recipient || ''),
+    p_originator: payload.originator ? String(payload.originator) : null,
+    p_msg_id: payload.msg_id ? String(payload.msg_id) : null,
+    p_tag: payload.tag ? String(payload.tag) : null,
+    p_detail: detail,
+  });
+  const mergeAnswer = merged as { result?: unknown; status?: unknown; otp_id?: unknown; attempt_kind?: unknown } | null;
+  if (!isMissingRpc(mergeError) && (mergeError || typeof mergeAnswer?.result === 'string')) {
+    if (mergeError) {
+      console.error('[process-sms-dlr] merge error:', ridForLog, mergeError.code, mergeError.message);
+      return new Response('DB error', { status: 500 });
+    }
+    const stored = String(mergeAnswer!.status ?? '');
+    console.log(`[process-sms-dlr] ${ridForLog} ${String(mergeAnswer!.result)} status=${stored} raw="${rawForLog}"`);
+    if (mergeAnswer!.result === 'provider_conflict') countSmsEvent('d7_receipt_provider_conflict');
+    // A terminal transport failure of a linked login-code attempt: the recovery decision runs
+    // after the answer, re-reads everything and is off unless its switch is on. Also on a
+    // duplicate receipt, so a worker killed before its claim can still recover.
+    const otpId = typeof mergeAnswer!.otp_id === 'string' ? mergeAnswer!.otp_id : null;
+    if (otpId && mergeAnswer!.attempt_kind && (D7_RECOVERABLE_STATUSES as readonly string[]).includes(stored)) {
+      inBackground(recoverAfterD7Failure(supabase, { requestId, otpId, status: stored }));
+    }
+    return new Response('OK', { status: 200 });
   }
 
   // ── No degradar un estado final (bug corregido 2026-08-15, mig 00566) ──
