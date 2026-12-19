@@ -2,8 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import BlogReadError from './BlogReadError';
-import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
+import { blogPageHref, parseBlogPage } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
@@ -53,10 +52,12 @@ export async function generateMetadata({
   };
 }
 
-async function firstPage(query: string): Promise<BlogIndexView | null> {
-  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => null);
-  if (all === null) return null;
-  return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
+// src/middleware.ts reads every page of the index, the first one included, so
+// that a failed read can tell the browser not to keep the answer (TG-361).
+// Page 1 always exists: when nothing was handed over, its read failed, and it
+// offers a retry instead of the list (TG-317).
+async function firstPage(): Promise<BlogIndexView | null> {
+  return readBlogView<BlogIndexView>().catch(() => null);
 }
 
 export default async function BlogPage({
@@ -66,11 +67,11 @@ export default async function BlogPage({
 }) {
   const { q, page } = await searchParams;
   const query = searchQuery(q);
-  // Page 1 always exists and can offer a retry when its read fails. The
-  // others may not, so src/middleware.ts reads them. One that is missing does
-  // not get here, and one that could not be read is an error (TG-16).
-  const slice =
-    parseBlogPage(page) === 1 ? await firstPage(query) : await readBlogView<BlogIndexView>();
+  // src/middleware.ts reads the list, with the same query. Page 1 always
+  // exists and can offer a retry when its read fails. The others may not: one
+  // that is missing does not get here, and one that could not be read is an
+  // error (TG-16).
+  const slice = parseBlogPage(page) === 1 ? await firstPage() : await readBlogView<BlogIndexView>();
   const posts = slice?.items ?? [];
 
   return (
