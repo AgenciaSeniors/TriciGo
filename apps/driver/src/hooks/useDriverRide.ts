@@ -1817,19 +1817,24 @@ export function useDriverRideActions() {
     activeChannelIdRef.current = null;
     // The only thing that ends a charged trip for the app (TG-76).
     const { activeTrip, setActiveTrip } = useDriverRideStore.getState();
-    if (driverId && activeTrip) {
-      void forgetOpenTrip(driverId, activeTrip.id);
+    // TG-110 m3 B1: the ride's owner is its driver_id, not the profile on screen now. A ride of the
+    // previous account still on screen after a change of account is forgotten from that account's
+    // open trips and never feeds the current one's "+2.210 CUP" (nor its late snapshot read).
+    const owner = activeTrip?.driver_id ?? driverId;
+    if (owner && activeTrip) void forgetOpenTrip(owner, activeTrip.id);
+    if (driverId && activeTrip && activeTrip.driver_id === driverId) {
       // The home's "+2.210 CUP" (TG-110): only a figure the server stands behind.
       const netCup = reliableRideNet(activeTrip);
       useLastRideStore.getState().setLast({ driverId, rideId: activeTrip.id, netCup });
       // TG-110 B1: a close confirmed by reading the ride (lost answer, offline replay, support) has no
       // commission on the row. The final pricing snapshot has it; read it once, and only fill this
-      // ride's figure if it is still the last one closed.
+      // ride's figure if it is still the last one closed, by this owner, and he is still on screen.
       if (netCup === null && reliableRideNet({ ...activeTrip, commission_amount: 0 }) !== null) {
         const closed = activeTrip;
         void Promise.resolve().then(() => driverService.getFinalCommission(closed.id)).then((commission) => {
           const last = useLastRideStore.getState().last;
           if (commission == null || last?.rideId !== closed.id || last.driverId !== driverId) return;
+          if (useDriverStore.getState().profile?.id !== driverId) return;
           useLastRideStore.getState().setLast({ ...last, netCup: reliableRideNet({ ...closed, commission_amount: commission }) });
         }).catch((err) => console.warn('[DriverRide] Could not read the final commission:', err));
       }

@@ -34,6 +34,7 @@ const TRIP = {
   final_fare_cup: 2600,
   estimated_fare_cup: 2600,
   tip_amount: 0,
+  driver_id: PROFILE_ID,
 };
 
 let close: () => void = () => {};
@@ -165,5 +166,43 @@ describe('the real close keeps the commission the server confirmed (TG-110 B1)',
     await act(async () => flow.close());
     await new Promise((r) => setTimeout(r, 50));
     expect(useLastRideStore.getState().last).toEqual({ driverId: PROFILE_ID, rideId: FLOW_RIDE, netCup: null });
+  });
+});
+
+// ============================================================
+// TG-110 m3 B1: closing a ride of the previous account never credits the account on screen now.
+// A's completed ride is still on screen when the session moves to B (profile B in the store);
+// closing that summary must not record A's earning as B's, neither with the commission on the row
+// nor through the late read of the final snapshot.
+// ============================================================
+describe('m3 B1: a ride of another profile never feeds the current account', { timeout: 30_000 }, () => {
+  const PROFILE_B = '66666666-6666-4666-8666-6666666666bb';
+  let snapshots = 0;
+  beforeEach(() => {
+    snapshots = 0;
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/rpc/', () => json(null));
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) => {
+      snapshots += 1;
+      return restRowsResponse(req, [{ snapshot_type: 'final', commission_amount: 390 }]);
+    });
+    useLastRideStore.setState({ last: null });
+  });
+
+  it.each([
+    ['with the commission on the row', 390],
+    ['with the commission read later from the final snapshot', null],
+  ] as const)('%s', async (_, commission) => {
+    // A's ride, profile B now.
+    useDriverRideStore.setState({ activeTrip: { ...TRIP, driver_id: PROFILE_ID, commission_amount: commission } as never });
+    useDriverStore.setState({ profile: { id: PROFILE_B, user_id: 'ub' } as never });
+    await renderScreen(Probe);
+    await act(async () => close());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(useDriverRideStore.getState().activeTrip).toBeNull();
+    expect(useLastRideStore.getState().last?.driverId).not.toBe(PROFILE_B);
+    expect(useLastRideStore.getState().last).toBeNull();
+    expect(snapshots).toBe(0);
   });
 });
