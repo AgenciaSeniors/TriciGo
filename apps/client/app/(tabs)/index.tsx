@@ -107,6 +107,8 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { confirmIfPickupFar, expoPositionReader, useFreshPickup } from '@/hooks/useFreshPickup';
+import { readRecentPosition, rememberLatestFix } from '@/lib/freshPickup';
 import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
@@ -2665,31 +2667,19 @@ function IdleView({ online }: { online: boolean }) {
           setLocationDenied(true);
           return;
         }
-        // Try cached position first, fall back to fresh GPS
-        let pos = await Location.getLastKnownPositionAsync();
-        if (!pos) {
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        }
-        if (!pos || cancelled) return;
+        // TG-355: a recent fix (last known up to 2 min old, else a new one
+        // within 8 s); only when neither comes, the old last known fix, as before.
+        const recent = await readRecentPosition(expoPositionReader);
+        if (!recent || cancelled) return;
+        if (recent.fresh) rememberLatestFix(recent.location);
 
-        // Wait for GPS to stabilize — skip geocoding if accuracy > 100m
-        const accuracy = pos.coords.accuracy ?? 999;
-        if (accuracy > 100) {
-          // Try fresh GPS with higher accuracy
-          try {
-            const freshPos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-            if (freshPos && (freshPos.coords.accuracy ?? 999) < 100) pos = freshPos;
-          } catch { /* use what we have */ }
-        }
-        if (cancelled) return;
-
-        const loc = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        const loc = recent.location;
 
         // Cache for future cold starts
         AsyncStorage.setItem(LAST_KNOWN_LOCATION_KEY, JSON.stringify(loc)).catch(() => {});
 
         // Center map immediately even before geocoding finishes
-        if (!cancelled) setUserCenter([pos.coords.longitude, pos.coords.latitude]);
+        if (!cancelled) setUserCenter([loc.longitude, loc.latitude]);
 
         const rememberPickup = (address: string) => {
           if (cancelled) return;
@@ -2720,6 +2710,15 @@ function IdleView({ online }: { online: boolean }) {
     })();
     return () => { cancelled = true; };
   }, [setPrefetchedPickup, setPickup]);
+
+  // TG-355: the tab stays mounted. On focus and on return to the app, read a
+  // recent position: the map centre, distances and weather follow it, and an
+  // automatic pickup moves there (a pickup the rider chose stays).
+  useFreshPickup(useCallback((recent: { location: { latitude: number; longitude: number }; fresh: boolean }) => {
+    if (!recent.fresh) return;
+    setUserCenter([recent.location.longitude, recent.location.latitude]);
+    AsyncStorage.setItem(LAST_KNOWN_LOCATION_KEY, JSON.stringify(recent.location)).catch(() => {});
+  }, []));
 
   useEffect(() => {
     if (!user?.id) return;
@@ -4002,7 +4001,8 @@ function SelectingView({ openPicker }: {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide();
+    // TG-355: an automatic pickup far from the rider asks first.
+    confirmIfPickupFar(() => { void confirmRide(); });
   });
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4456,6 +4456,9 @@ function SelectingView({ openPicker }: {
   // no GPS fix yet), keep looking from here. Runs after the effect above, so
   // a pickup it copied is left alone.
   usePickupFromGps();
+  // TG-355: starting a booking (and coming back to the app during it) reads a
+  // recent position; an automatic pickup follows it.
+  useFreshPickup();
 
   // Auto-open destination search when entering selecting flow without dropoff
   useEffect(() => {
@@ -5588,7 +5591,8 @@ function ReviewingView() {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide();
+    // TG-355: an automatic pickup far from the rider asks first.
+    confirmIfPickupFar(() => { void confirmRide(); });
   });
 
   // U1.2: Pre-select most-used service type from ride history
