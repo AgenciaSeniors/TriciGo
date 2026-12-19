@@ -79,20 +79,40 @@ export default function TicketDetailPage() {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  // TG-328: the field keeps what the rider typed while the reply is on its way. A failed send says
+  // so beside the composer and leaves the field as it is; a success only clears the field if it
+  // still holds what was sent. One send at a time, until it settles.
+  const sendingRef = useRef(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const draftRef = useRef(messageText);
+  draftRef.current = messageText;
+  const scopeRef = useRef('');
+  scopeRef.current = `${userId ?? ''}:${ticketId ?? ''}`;
+  useEffect(() => () => { scopeRef.current = ''; }, []);
+
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!userId || !ticketId || !messageText.trim() || sending) return;
+    const draft = messageText;
+    const body = draft.trim();
+    if (!userId || !ticketId || !body || sendingRef.current) return;
+    const scope = scopeRef.current;
+    sendingRef.current = true;
     setSending(true);
-    const body = messageText.trim();
-    setMessageText('');
+    setSendFailed(false);
+    let sent = false;
     try {
       await supportService.sendMessage({ ticket_id: ticketId, sender_id: userId, message: body });
-      await fetchData();
+      sent = true;
     } catch {
-      setMessageText(body); // restore so the user can retry
+      if (scopeRef.current === scope) setSendFailed(true);
     } finally {
-      setSending(false);
+      sendingRef.current = false;
+      if (scopeRef.current === scope) setSending(false);
     }
+    if (!sent || scopeRef.current !== scope) return;
+    if (draftRef.current === draft) setMessageText('');
+    // A failed reload after a saved reply is not a failed send: fetchData handles its own errors.
+    await fetchData();
   }
 
   if (authLoading || !userId) {
@@ -189,6 +209,12 @@ export default function TicketDetailPage() {
           </p>
         </div>
       ) : (
+        <>
+        {sendFailed && (
+          <p role="alert" aria-live="polite" style={{ padding: '0.5rem 0.75rem', margin: '0.5rem 1rem 0', fontSize: '0.82rem', color: 'var(--text-primary)', borderLeft: '3px solid var(--error)', background: 'var(--bg-card)' }}>
+            {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
+          </p>
+        )}
         <form onSubmit={handleSend} style={{ display: 'flex', gap: '0.5rem', padding: '0.75rem 1rem', borderTop: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
           <input
             type="text"
@@ -207,6 +233,7 @@ export default function TicketDetailPage() {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
           </button>
         </form>
+        </>
       )}
     </main>
   );

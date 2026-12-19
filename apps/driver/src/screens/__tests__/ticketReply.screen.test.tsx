@@ -1,0 +1,179 @@
+// ============================================================
+// Driver app, ticket detail: a reply that does not go through says so and keeps the text (TG-328).
+//
+// The send failed in silence: the draft stayed, but nothing told the driver the message did not
+// arrive. And a reply accepted after the driver kept typing cleared the newer text. Now a failed
+// send shows a warning beside the composer, keeps what is in the field, and a success only clears
+// the field if it still holds what was sent. The backend is the fake Supabase, over HTTP:
+// supportService is the real one.
+// ============================================================
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import TicketDetailScreen from '../../../app/profile/ticket-detail';
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'Conductor Prueba',
+  role: 'driver',
+  level: 'bronce',
+  is_active: true,
+  email: null,
+  avatar_url: null,
+} as const;
+const TICKET_ID = 'c7320000-0000-4000-8000-000000000001';
+const PLACEHOLDER = 'Escribe un mensaje...';
+
+type PostAnswer = (req: FakeRequest) => Response | Promise<Response>;
+
+let backend: FakeSupabase;
+let ticket: Record<string, unknown>;
+let messages: Record<string, unknown>[];
+let answerPost: PostAnswer;
+let failReads = false;
+
+const saved = (req: FakeRequest): Response => {
+  const row = { id: `d7320000-0000-4000-8000-00000000000${messages.length + 1}`, created_at: '2026-12-19T10:00:00Z', ...(req.body as object) };
+  messages = [...messages, row];
+  return json(row, { status: 201 });
+};
+const refused = (): Response => json({ code: '42501', message: 'new row violates row-level security policy' }, { status: 400 });
+
+/** A POST the test answers later: the request stays open until release() runs. */
+function held(): { answer: PostAnswer; release: (outcome: 'saved' | 'refused') => void } {
+  let resolve: (r: Response) => void = () => undefined;
+  let pending: FakeRequest | null = null;
+  return {
+    answer: (req) => {
+      pending = req;
+      return new Promise<Response>((r) => { resolve = r; });
+    },
+    release: (outcome) => resolve(outcome === 'saved' ? saved(pending!) : refused()),
+  };
+}
+
+beforeEach(async () => {
+  ticket = {
+    id: TICKET_ID, user_id: RIDER.id, ride_id: null, category: 'other', subject: 'PRUEBA QA', description: null,
+    status: 'open', priority: 'normal', created_at: '2026-12-06T22:00:00Z', updated_at: null, resolved_at: null,
+  };
+  messages = [];
+  answerPost = saved;
+  failReads = false;
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/support_tickets', (req) => restRowsResponse(req, [ticket]));
+  backend.onPath('/rest/v1/ticket_messages', (req) => {
+    if (req.method === 'POST') return answerPost(req);
+    if (failReads) return json({ code: 'XX000', message: 'read failed' }, { status: 400 });
+    return restRowsResponse(req, messages);
+  });
+  useAuthStore.getState().setUser(RIDER as never);
+  useDriverStore.getState().setProfile({ id: '55555555-5555-4555-8555-555555555555', user_id: RIDER.id, status: 'approved' } as never);
+  await backend.signIn(RIDER);
+});
+
+const posts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ticket_messages'));
+/** The send control: the press target right after the message field (it has no name yet, TG-335). */
+const sendButton = () => getField(PLACEHOLDER).nextElementSibling as HTMLElement;
+const field = () => getField(PLACEHOLDER);
+const warning = () => tr('profile.ticket_send_failed');
+
+async function openTicket() {
+  setSearchParams({ ticketId: TICKET_ID });
+  await renderScreen(TicketDetailScreen);
+  await waitFor(() => getByText('No hay mensajes aún. Escribe el primero.'));
+}
+
+describe('ticket reply that does not go through', { timeout: 30_000 }, () => {
+  it('a refused send keeps the text, says so, and a retry sends once and clears it', async () => {
+    await openTicket();
+    answerPost = refused;
+    await typeInto(field(), 'Hola soporte');
+    await press(sendButton());
+    await waitFor(() => expect(screenText()).toContain(warning()));
+    expect(field().value).toBe('Hola soporte');
+    expect(posts()).toHaveLength(1);
+    expect(isDisabled(sendButton())).toBe(false);
+
+    answerPost = saved;
+    await press(sendButton());
+    await waitFor(() => getByText('Hola soporte'));
+    expect(posts()).toHaveLength(2);
+    expect(field().value).toBe('');
+    expect(screenText()).not.toContain(warning());
+  });
+
+  it('a send without connection says so and keeps the text', async () => {
+    await openTicket();
+    answerPost = () => { throw new TypeError('Network request failed'); };
+    await typeInto(field(), 'Sin red');
+    await press(sendButton());
+    await waitFor(() => expect(screenText()).toContain(warning()));
+    expect(field().value).toBe('Sin red');
+  });
+
+  it('the send is locked while it is on its way', async () => {
+    await openTicket();
+    const post = held();
+    answerPost = post.answer;
+    await typeInto(field(), 'Una vez');
+    await press(sendButton());
+    expect(isDisabled(sendButton())).toBe(true);
+    await press(sendButton());
+    expect(posts()).toHaveLength(1);
+    post.release('saved');
+    await waitFor(() => getByText('Una vez'));
+    expect(posts()).toHaveLength(1);
+  });
+
+  it.each(['saved', 'refused'] as const)('text typed while the send is on its way survives when it is %s', async (outcome) => {
+    await openTicket();
+    const post = held();
+    answerPost = post.answer;
+    await typeInto(field(), 'uno');
+    await press(sendButton());
+    await typeInto(field(), 'dos');
+    post.release(outcome);
+    if (outcome === 'saved') await waitFor(() => getByText('uno'));
+    else await waitFor(() => expect(screenText()).toContain(warning()));
+    expect(field().value).toBe('dos');
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('a refused send keeps the outer spaces and sends the text trimmed', async () => {
+    await openTicket();
+    answerPost = refused;
+    await typeInto(field(), '  con espacios  ');
+    await press(sendButton());
+    await waitFor(() => expect(screenText()).toContain(warning()));
+    expect(field().value).toBe('  con espacios  ');
+    expect(posts()[0]!.body).toMatchObject({ message: 'con espacios' });
+  });
+
+  it('a saved reply whose reload fails is not sent again and is not called a failed send', async () => {
+    await openTicket();
+    answerPost = (req) => { const r = saved(req); failReads = true; return r; };
+    await typeInto(field(), 'Llegó');
+    await press(sendButton());
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(posts()).toHaveLength(1);
+    expect(screenText()).not.toContain(warning());
+  });
+
+  it('a closed ticket has no composer', async () => {
+    ticket = { ...ticket, status: 'closed' };
+    setSearchParams({ ticketId: TICKET_ID });
+    await renderScreen(TicketDetailScreen);
+    await waitFor(() => expect(screenText()).toContain('Este ticket está cerrado'));
+    expect(document.querySelectorAll('textarea, input')).toHaveLength(0);
+  });
+});
