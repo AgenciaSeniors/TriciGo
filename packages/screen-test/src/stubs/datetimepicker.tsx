@@ -1,6 +1,6 @@
 // @react-native-community/datetimepicker: the system's dialog. A test reads what it was given
 // (value, mode, limits) and chooses with `pickDate`, as the person would.
-import { act } from 'react';
+import { act, useEffect } from 'react';
 
 export interface DateTimePickerEvent { type: 'set' | 'dismissed' }
 export interface PickerProps {
@@ -14,10 +14,21 @@ export interface PickerProps {
 }
 
 let open: PickerProps | null = null;
+let openings = 0;
 
 export default function DateTimePicker(props: PickerProps) {
   open = props;
+  const { mode, onChange } = props;
+  const at = props.value.getTime();
+  // Android opens its dialog again, on `value`, whenever one of these three changes
+  // (showOrUpdatePicker, datetimepicker 8.6.0): a day tapped and not yet accepted is lost.
+  useEffect(() => { openings += 1; }, [onChange, at, mode]);
   return <div data-testid={`picker-${props.mode}`} />;
+}
+
+/** How many times Android has opened its dialog, over the one already on screen included. */
+export function dialogOpenings(): number {
+  return openings;
 }
 
 /** The dialog on screen. */

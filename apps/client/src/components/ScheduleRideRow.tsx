@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Platform, Pressable, Switch, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
@@ -43,19 +43,25 @@ export function ScheduleRideRow({ value, onChange }: Props) {
     onChange(next ? defaultScheduleAt(serverNowMs()) : null);
   };
 
-  const commit = (picked: Date) => {
-    const at = scheduleFromPicker(picked);
-    if (at) onChange(at);
-  };
+  // Both stay the same function on every drawing. Android opens its dialog again, on the saved
+  // hour, when the picker's `onChange` changes (datetimepicker 8.6.0), and this sheet is drawn
+  // again every few seconds: the day just tapped went back by itself (TG-90).
+  const latestOnChange = useRef(onChange);
+  latestOnChange.current = onChange;
 
-  const onPicked = (event: DateTimePickerEvent, picked?: Date) => {
+  const commit = useCallback((picked: Date) => {
+    const at = scheduleFromPicker(picked);
+    if (at) latestOnChange.current(at);
+  }, []);
+
+  const onPicked = useCallback((event: DateTimePickerEvent, picked?: Date) => {
     if (Platform.OS === 'ios') {
       if (picked) setTurning(picked);
       return;
     }
     setEditing(null); // Android: the dialog closed, with or without a choice
     if (event.type === 'set' && picked) commit(picked);
-  };
+  }, [commit]);
 
   const field = (kind: 'date' | 'time', icon: 'calendar-outline' | 'time-outline', text: string, name: string) => (
     <Pressable
