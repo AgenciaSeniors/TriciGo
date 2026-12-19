@@ -12,7 +12,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { getButton, getField, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import type { User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
@@ -53,5 +53,38 @@ describe('rider Help first tap (TG-326)', () => {
     const marker = getButton(t('profile.faq_q3')).closest<HTMLElement>('[data-scroll]');
     expect(marker?.dataset.scroll).toBe('FlatList');
     expect(marker?.dataset.persistTaps).toBe('handled');
+  });
+
+  // R1 (review of #1789): with the tap now reaching the question while the
+  // keyboard is open, a tap inside the 300 ms search debounce opened the row by
+  // its position in the list that was about to be filtered. Typing "via" after
+  // "vi" and tapping question 3 then showed answer 4 once the filter ran.
+  it('a tap during the search debounce keeps the tapped question open after the list is filtered', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const backend = installFakeSupabase();
+      backend.onPath('/rest/v1/', emptyRestResponse);
+      backend.onPath('/rest/v1/rpc/', () => json(null));
+      const rider = { id: '11111111-1111-4111-8111-111111111327', role: 'customer' } as User;
+      await backend.signIn(rider);
+      useAuthStore.getState().setUser(rider);
+      await i18n.changeLanguage('es');
+      await renderScreen(HelpScreen);
+      const t = i18n.getFixedT('es', 'common');
+      const field = getField(t('profile.help_search_faqs'));
+
+      await typeInto(field, 'vi');
+      await advance(310);
+      await typeInto(field, 'via');
+      await advance(150);
+      await press(getButton(t('profile.faq_q3')));
+      await advance(200);
+
+      const text = screenText();
+      expect(text).toContain(t('profile.faq_a3'));
+      expect(text).not.toContain(t('profile.faq_a4'));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
