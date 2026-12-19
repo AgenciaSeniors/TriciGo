@@ -91,6 +91,8 @@ const pendingBookings = new Map<string, {
   id: string;
   params: ReturnType<typeof createRideSchema.parse>;
   waypointIds: string[];
+  /** Sent through create_ride_with_delivery: a saved ride has its package details and stops. */
+  atomic?: boolean;
 }>();
 
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
@@ -1188,12 +1190,13 @@ export const rideService = {
     // finds the committed ride instead of creating another. Booking another time is
     // another key; the same time after the first one was booked (or canceled) gets a
     // fresh id, because a booking that finishes clears its key.
-    // A delivery goes through create_ride_with_delivery and is left out, as before.
+    // A scheduled delivery is recoverable too (cross-review pr1434-tg90-v6, B3): it goes through
+    // create_ride_with_delivery with the booking id, and the key holds its package details.
     //
     // The key also holds the rest of the draft except its quote (cross-review round 2, B3):
     // the booking sheet refreshes its price every 60 s, and a retry with the refreshed fare
     // is still the same confirmation. Other addresses, payment or passengers are another ride.
-    const scheduledKey = !guest && validParams.ride_mode !== 'cargo' && validParams.scheduled_at
+    const scheduledKey = !guest && validParams.scheduled_at
       ? user.id + '/scheduled/' + validParams.scheduled_at + '/' + bookingDraftText(withoutQuote(validParams)) : null;
     const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
@@ -1315,38 +1318,60 @@ export const rideService = {
       location: `POINT(${wp.longitude} ${wp.latitude})`,
       address: wp.address,
     }));
-    // Nothing awaits between here and the write: a draft changed before this line sends nothing.
-    if (options?.stillConfirmed && !options.stillConfirmed()) {
-      throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
-    }
+    // A draft changed while an earlier await was pending sends nothing. Asked right before every
+    // write: the first one, and each one that follows a request that saved nothing (a missing
+    // RPC, a missing notes column), because the rider can edit the draft while it is answered
+    // (cross-review pr1434-tg90-v6, B2).
+    const confirmBeforeWrite = () => {
+      if (options?.stillConfirmed && !options.stillConfirmed()) {
+        if (recoveryKey && booking && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
+        throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
+      }
+    };
+    confirmBeforeWrite();
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
     let insertedAtomically = false;
-    if (deliveryParams) {
-      const res = await supabase.rpc('create_ride_with_delivery', {
-        p_ride: rideRow,
-        p_delivery: deliveryDetailsRow(deliveryParams),
-        ...(waypointRows.length > 0 && { p_waypoints: waypointRows }),
-      });
-      if (res.error && isMissingRpc(res.error)) {
-        // 00733 not applied yet: fall back to the two requests below.
-        logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
-      } else {
+    if (recovered && deliveryParams) {
+      // The earlier request of this confirmation is saved. Through create_ride_with_delivery it
+      // has its details and stops; through the two-request fallback the details may be missing.
+      if (previous?.atomic) {
         insertedAtomically = true;
-        error = res.error;
-        data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
-        deliverySaved = !res.error;
-        if (!error && !data) {
-          throw new Error('createRide failed: create_ride_with_delivery returned no ride');
-        }
+        deliverySaved = true;
+      } else {
+        deliverySaved = !!(await deliveryService.getDeliveryDetails((recovered as Ride).id).catch(() => null));
       }
     }
-    if (!insertedAtomically && !recovered) {
+    if (!recovered) {
       if (recoveryKey && booking) {
         const pending = pendingBookings.get(recoveryKey);
         if (pending && pending !== booking) throw new NetworkError();
         pendingBookings.set(recoveryKey, booking);
+      }
+      const stopsWithIds = waypointRows.map((wp, index) => ({
+        ...(booking && { id: booking.waypointIds[index] }),
+        ...wp,
+      }));
+      if (deliveryParams) {
+        const res = await supabase.rpc('create_ride_with_delivery', {
+          p_ride: rideRow,
+          p_delivery: deliveryDetailsRow(deliveryParams),
+          ...(stopsWithIds.length > 0 && { p_waypoints: stopsWithIds }),
+        });
+        if (res.error && isMissingRpc(res.error)) {
+          // 00733 not applied yet: fall back to the two requests below.
+          logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
+        } else {
+          insertedAtomically = true;
+          if (booking) booking.atomic = true;
+          error = res.error;
+          data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
+          deliverySaved = !res.error;
+          if (!error && !data) {
+            throw new Error('createRide failed: create_ride_with_delivery returned no ride');
+          }
+        }
       }
       // A ride with stops is created with them in one call (00773, TG-10 cross-review B1).
       // Written as two requests, a lost answer to the first one left the ride searching
@@ -1354,13 +1379,11 @@ export const rideService = {
       // memory (pendingBookings) could finish it: a restarted app followed the half booking.
       // The stops keep the ids of the booking, so a retry after a lost answer finds them.
       // A delivery is never created here: create_ride_with_delivery (00733) or its fallback.
-      if (waypointRows.length > 0 && validParams.ride_mode !== 'cargo') {
+      if (!insertedAtomically && waypointRows.length > 0 && validParams.ride_mode !== 'cargo') {
+        confirmBeforeWrite();
         const res = await supabase.rpc('create_ride_with_stops', {
           p_ride: rideRow,
-          p_waypoints: waypointRows.map((wp, index) => ({
-            ...(booking && { id: booking.waypointIds[index] }),
-            ...wp,
-          })),
+          p_waypoints: stopsWithIds,
         });
         if (res.error && isMissingRpc(res.error)) {
           // 00773 not applied yet: fall back to the two requests below.
@@ -1378,9 +1401,12 @@ export const rideService = {
         const columns = guest ? RIDE_COLUMNS_WITH_GUEST : RIDE_COLUMNS;
         const insertRideRow = (row: Record<string, unknown>, projection = columns) =>
           supabase.from('rides').insert(row).select(projection).single();
+        // After a missing RPC above nothing was saved, and the draft may have changed meanwhile.
+        confirmBeforeWrite();
         ({ data, error } = await insertRideRow(rideRow));
         if (error && isMissingNotesColumn(error)) {
           console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
+          confirmBeforeWrite();
           const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
           ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
         }
@@ -1391,6 +1417,8 @@ export const rideService = {
           if (existing) {
             data = existing;
             error = null;
+            // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
+            if (deliveryParams && insertedAtomically) deliverySaved = true;
           } else if (error.code === '23505') {
             if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
             if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
