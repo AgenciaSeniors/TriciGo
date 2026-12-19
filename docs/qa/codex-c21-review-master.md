@@ -67,3 +67,15 @@ Plan only, pending review. The diagnosis is right on master: `fetchRide` stores 
 ## #1771 `codex/tg-352-confirm-dialog-layout-c21` (34f5090412f2): OK
 
 Style only in `ConfirmDialog.tsx`: the panel scrolls (`maxHeight: 100%`, `overflowY: auto`), the action row wraps, padding shrinks with the viewport. DOM order, initial focus on Cancel, handlers and colors unchanged. `confirmDialogLayout.test.tsx` 2/2 (fail on base), `textContrast.test.ts` 49/49, existing `confirmDialog.screen.test.tsx` 5/5. `tsc` web clean. The new test only reads inline style values; the real clipping is covered by the plan's browser matrix.
+
+## #1772 `codex/tg-335-settings-switch-hints-c21` (89566ee429bc): OK
+
+Plan only, pending review. Checked on master: in `apps/client/app/profile/settings.tsx` the four Switches at 342-348, 396-398, 408-414 and 436-444 have subtitles but no `accessibilityHint`; `packages/ui/src/Switch.tsx:31,57` forwards one; #1716 is open and unmerged. Line numbers and keys match.
+
+## #1773 `codex/tg-327-saved-sheet-plan-c21` (80d032b672b2): OK
+
+Plan only, pending access review. Checked on master: the editor mounts `BottomSheet` directly (`saved-locations.tsx:306`), `BottomSheet.tsx:67` avoids the keyboard only on iOS and `:86` caps the sheet at 88%; the referenced TG-311 plan exists. It claims nothing done.
+
+## Summary
+
+BLOCK: #1762 (help says the requester sees the rejection reason; nothing shows it), #1766 (en and pt contract lines use translated labels in guides that say they use the Spanish ones). All other PRs OK. None of the fix PRs (#1759, #1760, #1763, #1764, #1771) touches native config or `app.json`; the two app ones (#1763, #1764) can ship by OTA. All 16 reviewed.
