@@ -24,6 +24,7 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type Fa
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import * as serverClock from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
+import { driverService } from '@tricigo/api';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
@@ -1574,6 +1575,46 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     await flush();
     expect(waitPanel()).toContain(tr('trip.arrival_rejected', D));
     expect(manualButton()).toBeNull();
+  });
+
+  // Review R1: the manual arrival keeps the step limits of rideActionOutcome (20 s write, 8 s read-back).
+  it('a manual arrival with no answer reads the ride back after 20 s, waits 8 s for it, and drops a late answer', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    backend.onPath('/rest/v1/rpc/driver_manual_destination_arrival', () => new Promise<Response>(() => {}));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    await press(getButton(tr('trip.arrival_manual_action', D)));
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2] as { text: string; onPress?: () => void }[];
+    let answerReadBack: ((row: Ride) => void) | null = null;
+    const readBack = vi.spyOn(driverService, 'getTripById').mockImplementation(() => new Promise<Ride | null>((resolve) => { answerReadBack = resolve; }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      await act(async () => { buttons.find((b) => b.text === tr('trip.arrival_manual_confirm_yes', D))?.onPress?.(); });
+      await flush();
+      expect(manualCalls()).toHaveLength(1);
+      await advance(19_990);
+      expect(readBack).not.toHaveBeenCalled();
+      await advance(20);
+      // Past 20 s without an answer, the read-back starts.
+      expect(readBack).toHaveBeenCalledTimes(1);
+      expect(isDisabled(manualButton() as HTMLElement)).toBe(true);
+      // The read-back hangs: 8 s later the action is free again, never sent twice.
+      await advance(8_010);
+      expect(isDisabled(manualButton() as HTMLElement)).toBe(false);
+      expect(manualCalls()).toHaveLength(1);
+      // Another trip on screen: the late read-back of the old one changes nothing.
+      await act(async () => { useDriverRideStore.setState({ activeTrip: ride('in_progress', { id: 'other-ride' }) }); });
+      await act(async () => { answerReadBack?.({ ...ride('arrived_at_destination', asked), version: 99 }); });
+      await flush();
+      expect(useDriverRideStore.getState().activeTrip?.id).toBe('other-ride');
+      expect(useDriverRideStore.getState().activeTrip?.status).toBe('in_progress');
+    } finally {
+      vi.useRealTimers();
+      readBack.mockRestore();
+    }
+    expect(backend.requests.some((r) => /complete_ride_and_pay|driver_finish_ride/.test(r.path))).toBe(false);
   });
 
   it('a saved refusal is shown and blocks the manual action', async () => {

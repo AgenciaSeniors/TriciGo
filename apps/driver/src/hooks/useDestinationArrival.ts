@@ -14,6 +14,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
 import { ownsTrip, tripOwner } from '@/stores/tripOwner';
 import { destinationConfirmationState, secondsLeft, type DestinationConfirmationState } from '@/utils/destinationConfirmation';
+import { REREAD_TIMEOUT_MS, STEP_TIMEOUT_MS, withActionTimeout } from '@/utils/rideActionOutcome';
 
 const POLL_MS = 5_000;
 
@@ -123,7 +124,9 @@ export function useDestinationArrival(): {
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const result = await driverService.manualDestinationArrival(screen.id, decision.requestId, position);
+      // The same limits as every trip step (TG-76): 20 s for the write, then the read-back below.
+      const result = await withActionTimeout(
+        driverService.manualDestinationArrival(screen.id, decision.requestId, position), STEP_TIMEOUT_MS);
       if (!ownsTrip(owner)) return;
       const now = useDriverRideStore.getState().activeTrip ?? screen;
       useDriverRideStore.getState().applyServerTrip({
@@ -138,7 +141,7 @@ export function useDestinationArrival(): {
       Toast.show({ type: 'error', text1: i18next.t('driver:trip.arrival_manual_failed') });
       // A lost answer may hide a saved arrival: read the ride back before offering the action again.
       try {
-        const fresh = await driverService.getTripById(screen.id);
+        const fresh = await withActionTimeout(driverService.getTripById(screen.id), REREAD_TIMEOUT_MS);
         if (fresh && ownsTrip(owner)) useDriverRideStore.getState().applyServerTrip(fresh, owner);
       } catch { /* the 5 s poll reads it */ }
       if (ownsTrip(owner)) void read(screen.id, decision.requestId);
