@@ -1667,6 +1667,13 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** Preserve the confirmed result or reconcile it through a read without another submission.
 - **Retest** Run both [follow-up read probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-193--failed-reads-after-a-successful-application) separately. No duplicate award was tested or observed.
 
+### TG-243 and TG-244 · Rider blocked list after returning or refreshing
+
+- **Status** Open. TG-13 item 12, rider 1.8.1 on `373eda8d`, 2026-12-18 at 16:31 UTC. Medium severity for each. Synthetic HTTP, pending Android and iOS.
+- [TG-243](https://edua56621636.atlassian.net/browse/TG-243). Return to the mounted screen or foreground the app after a list change. Only one read runs in total. Both events should request the current list.
+- [TG-244](https://edua56621636.atlassian.net/browse/TG-244). Refresh before the initial load finishes. After an empty refresh, an older row or error replaces the empty state. The latest refresh should win. Check whether a phone allows this gesture during loading.
+- [Four reproducible probes](../superpowers/plans/2026-12-18-tg13-blocked-reads.md) · [Vitest output](../superpowers/plans/2026-12-18-tg13-blocked-reads.png). No block or unblock action.
+
 ### TG-198 · An older device list response can hide a newer refresh
 
 - **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Read-only synthetic screen tests, pending Android and iOS.
