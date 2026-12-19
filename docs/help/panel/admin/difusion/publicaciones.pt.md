@@ -1,7 +1,7 @@
 ---
 {
   "title": "Publicar uma notícia ou mostrar um anúncio na tela inicial",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/admin",
   "features": [
     "panel-posts"
@@ -23,6 +23,10 @@ Use **Blog** para um artigo completo. Para um cartão que aparece durante um per
 
 ### Anúncios e notificações
 
-Confira o título, o destino do botão e as datas no horário de Havana. Mantenha o anúncio inativo enquanto o prepara. Se for para uma única cidade e você não puder verificar essa restrição no formulário, saia sem salvar.
+Confira o título, o destino do botão e as datas no horário de Havana. Mantenha o anúncio inativo enquanto o prepara.
+
+Não é possível ver nem escolher uma cidade no formulário. Um novo anúncio vale para todas as cidades. Se a mensagem for local, não crie um anúncio aqui.
+
+Ao editar um anúncio, o painel mantém a cidade atribuída a ele no momento em que você salva as alterações. Se a mensagem for local, verifique por outro meio a cidade atribuída antes de salvar e antes de ativar o anúncio. Se não conseguir confirmar a cidade, saia sem salvar.
 
 Publicar e enviar uma notificação são decisões separadas. O aviso pode chegar a pessoas de outras cidades. Se a mensagem for local, não confirme um envio geral. Confira o texto e o número de destinatários. Se o anúncio começar mais tarde, volte durante o período programado, com o anúncio ativo, para enviar a notificação. Se o envio for interrompido, verifique se alguém já recebeu o aviso antes de tentar de novo.
