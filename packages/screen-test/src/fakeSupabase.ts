@@ -29,7 +29,7 @@ export interface FakeRequest {
   body: unknown;
   /** Request headers, lower-cased names. */
   headers: Record<string, string>;
-  /** The caller's AbortSignal, if it gave one. An abort settles the request, as with a real fetch. */
+  /** The caller's AbortSignal, with `honorAborts`. An abort then settles the request, as with a real fetch. */
   signal?: AbortSignal;
 }
 
@@ -47,7 +47,7 @@ export interface FakeSupabase {
   requests: FakeRequest[];
   /**
    * The most requests to a path starting with `prefix` that were open at the same time. A request
-   * is open from the call to fetch until its answer arrives or the caller aborts it.
+   * is open from the call to fetch until its answer arrives or, with `honorAborts`, the caller aborts it.
    */
   maxInFlight(prefix: string): number;
   /** Requests to a path starting with `prefix` open right now. */
@@ -130,7 +130,15 @@ async function readBody(init?: RequestInit): Promise<unknown> {
   }
 }
 
-export function installFakeSupabase(): FakeSupabase {
+export interface FakeSupabaseOptions {
+  /**
+   * Settle a request when the caller aborts it, as a real fetch does (TG-356). Off by default:
+   * some tests rely on a request that keeps going after its caller gave up.
+   */
+  honorAborts?: boolean;
+}
+
+export function installFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupabase {
   const functions = new Map<string, Handler>();
   const paths: [string, Handler][] = [];
   const requests: FakeRequest[] = [];
@@ -153,7 +161,7 @@ export function installFakeSupabase(): FakeSupabase {
   };
 
   const fakeFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const signal = init?.signal ?? undefined;
+    const signal = options.honorAborts ? (init?.signal ?? undefined) : undefined;
     if (signal?.aborted) return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
     let req: FakeRequest | undefined;
     let closed = false;

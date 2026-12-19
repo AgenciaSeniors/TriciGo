@@ -29,7 +29,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(Date.parse('2026-12-19T15:00:00Z'));
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  backend = installFakeSupabase();
+  // A real fetch settles when the hook aborts it: open requests are counted as the server sees them.
+  backend = installFakeSupabase({ honorAborts: true });
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ driver_id: 'd1' }]));
 });
