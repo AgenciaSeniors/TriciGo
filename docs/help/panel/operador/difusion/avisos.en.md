@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check the recipient of an individual notice",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/operador",
   "features": [
     "panel-notifications"
@@ -18,7 +18,7 @@ As an operator you can send a notice to one person and review the manual send hi
 
 1. Under **Contenido**, open **Notificaciones push**. Check **Envíos del panel** to see whether the team already sent the notice. The list shows up to 50 recent records.
 2. Select **Nuevo aviso**. The only **Audiencia** option is **Usuario específico**. Under **Elegir usuario**, enter at least two characters of the name or phone number. Check the name and number before selecting the row.
-3. If you edit the search after seeing **Usuario seleccionado**, select the correct row again. Typing another name can leave the previous account selected. If unsure, choose **Cancelar** and start over.
+3. Editing or emptying the search field clears the selection. Even if you type the same name, check the phone number and select the row again. If unsure, choose **Cancelar** and start over.
 4. Fill in **Título** and **Cuerpo** without including private details. Check the recipient and message before selecting **Enviar push**. Sending starts immediately, without another confirmation.
 
 **Enviados** counts notifications accepted for devices. One person can have several devices. The count cannot confirm that they read the notice. If the history fails to load, **Reintentar** reloads it. If a record is missing or a send was interrupted, check with the team before sending again to avoid duplicates.

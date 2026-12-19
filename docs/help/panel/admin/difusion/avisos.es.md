@@ -1,7 +1,7 @@
 ---
 {
   "title": "Revisar la audiencia de un aviso y comprobar el envío",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/admin",
   "features": [
     "panel-notifications"
@@ -14,7 +14,7 @@
 
 1. En **Contenido**, abre **Notificaciones push**. Revisa **Envíos del panel** para evitar duplicados. Muestra hasta 50 registros recientes de avisos manuales.
 2. Pulsa **Nuevo aviso**. En **Audiencia**, elige **Todos**, **Pasajeros**, **Conductores** o **Usuario específico**. Completa **Título** y **Cuerpo** sin incluir datos privados.
-3. Para una persona, busca por nombre o teléfono en **Elegir usuario**. Comprueba ambos datos y selecciona la fila correcta. Si cambias la búsqueda, vuelve a seleccionar la fila. El texto puede cambiar y conservarse el destinatario anterior. **Enviar push** inicia el envío individual sin otra confirmación. Si tienes dudas sobre el destinatario, pulsa **Cancelar** y empieza de nuevo.
+3. Para una persona, busca por nombre o teléfono en **Elegir usuario**. Comprueba ambos datos y selecciona la fila correcta. Si editas o vacías la búsqueda, se borra la selección. Aunque escribas el mismo nombre, comprueba el teléfono y vuelve a seleccionar la fila. **Enviar push** inicia el envío individual sin otra confirmación. En caso de duda, pulsa **Cancelar** y empieza de nuevo.
 4. Para un grupo, **Enviar push** abre una vista previa. Comprueba el texto, el grupo y el alcance estimado. Si el recuento da cero, el envío queda bloqueado. Si falla el cálculo, el panel permite seguir. Ante cualquier duda, elige **No enviar**. Una vez confirmado, el envío es irreversible.
 
 **Enviados** cuenta los envíos a dispositivos que aceptó el servicio de notificaciones. Una persona puede tener varios dispositivos. **Historial de notificaciones** muestra avisos guardados en la aplicación y su estado de lectura. Ninguna de estas cifras confirma la recepción en el teléfono.
