@@ -151,3 +151,18 @@ Found by the review, not caused by this change (own tickets): a ride whose estim
 server rejects over 200000 m (rides without stops too); the address mirror test of
 `search-places-google` fails on a CRLF checkout.
 
+## After extra round 3 (Codex, BLOQUEADO)
+
+- B3 (concurrency): the recalc read the ride, the detour, the snapshot and the stops' coordinates in
+  separate statements without a lock; a stop committed in between left a stored base that a later
+  stop doubled (30947 m against 21602 m), and the same window could already drop a new stop's
+  surcharge from the fare. The recalc now takes the ride's row (`FOR NO KEY UPDATE`) first: the
+  same lock order as before (the waypoint row, then the ride, which the old body updated last).
+  The rehearsal reproduces the race by giving the recalc a 2 s sleep (K1): it fails without the
+  lock and passes with it.
+- B2 (stops one by one): the lift was applied to the distance an earlier stop had already lifted.
+  The snapshot keeps the distance the app booked (`booked_distance_m`) and the rule is applied to
+  it: one by one and in one statement end the same (W1).
+- B1 (> 200 km without GPS against the 200000 m check): not caused by this change; rides without
+  stops have it too. Own ticket.
+

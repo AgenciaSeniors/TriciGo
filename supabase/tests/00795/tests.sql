@@ -393,3 +393,25 @@ SELECT rehearsal.chk('Z3 without one stop: at least the line through the stops l
        rehearsal.chk('Z3c the moto''s minutes for it', estimated_duration_s, rehearsal.trip_s(estimated_distance_m)),
        rehearsal.chk('Z3d the fare is the booked one + the surcharge of the stop left', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000033';
+
+-- ── W: extra round 3 of the cross-review (Codex) ──
+-- W1 (B2): an older estimate without a router (1489 m) with two booking stops: inserted one by one
+-- in the booking's transaction or in one statement, it ends on the same line through both.
+BEGIN;
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000041', 'searching', 23.100, 23.1103, 1489, 300, 1500);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
+  ('e0000000-0000-4000-8000-000000000041', 0, 'POINT(-82.380 23.150)', 'Parada');
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
+  ('e0000000-0000-4000-8000-000000000041', 1, 'POINT(-82.376 23.130)', 'Parada');
+COMMIT;
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000042', 'searching', 23.100, 23.1103, 1489, 300, 1500);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
+  ('e0000000-0000-4000-8000-000000000042', 0, 'POINT(-82.380 23.150)', 'Parada'),
+  ('e0000000-0000-4000-8000-000000000042', 1, 'POINT(-82.376 23.130)', 'Parada');
+SELECT rehearsal.chk('W1 stops one by one end where a batch ends',
+                     (SELECT estimated_distance_m || '|' || estimated_duration_s FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000041'),
+                     (SELECT estimated_distance_m || '|' || estimated_duration_s FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000042')),
+       rehearsal.chk('W1b on the line through both stops (~10049 m)',
+                     (SELECT abs(estimated_distance_m - rehearsal.hline(id)) <= 1 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000041'), true),
+       rehearsal.chk('W1c the booked distance is kept in the snapshot',
+                     (rehearsal.snap('e0000000-0000-4000-8000-000000000041')->>'booked_distance_m')::int, 1489);

@@ -48,6 +48,42 @@ if [ "$MIG" != none ]; then
 fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
+
+# Concurrency (cross-review, extra round 3, B3): session B commits a stop while session A's recalc
+# of the same ride is running. To make that happen every time, the recalc is given a 2 s sleep
+# right after it reads the detour, only when the session sets x.sleep (after the tests, so nothing
+# else sees it). Without the ride lock at the top of the recalc, A then reads the line through B's
+# stop with its own detour and stores a base that a later stop doubles (30947 m against 21602 m).
+db -c "DO \$x\$ DECLARE d text; BEGIN
+         SELECT pg_get_functiondef('public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure) INTO d;
+         IF position('IF v_path_road_m IS NULL OR v_path_road_m < 100 THEN RETURN; END IF;' IN d) = 0 THEN
+           RAISE EXCEPTION 'the recalc has no anchor for the sleep';
+         END IF;
+         EXECUTE replace(d, 'IF v_path_road_m IS NULL OR v_path_road_m < 100 THEN RETURN; END IF;',
+           'IF v_path_road_m IS NULL OR v_path_road_m < 100 THEN RETURN; END IF; IF current_setting(''x.sleep'', true) = ''1'' THEN PERFORM pg_sleep(2); END IF;');
+       END \$x\$;" >/dev/null || { echo "could not instrument the recalc"; exit 2; }
+RIDE_FIELDS="status, service_type, pickup_location, dropoff_location, estimated_distance_m, estimated_duration_s, estimated_fare_cup, estimated_fare_trc"
+for r in e0000000-0000-4000-8000-0000000000c1 e0000000-0000-4000-8000-0000000000c2; do
+  db -c "INSERT INTO public.rides (id, $RIDE_FIELDS) VALUES ('$r', 'in_progress', 'moto_standard', 'POINT(-82.38 23.10)', 'POINT(-82.38 23.11)', 1446, 273, 1500, 1500);
+         INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, distance_m, duration_s, subtotal, total) VALUES ('$r', 'estimate', 1446, 273, 1500, 1500);" >/dev/null \
+    || { echo "could not seed the concurrency rides"; exit 2; }
+done
+stop_sql(){ printf "INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES ('%s', %s, 'POINT(-82.38 %s)', 'Parada');" "$1" "$2" "$3"; }
+SER=e0000000-0000-4000-8000-0000000000c1; CON=e0000000-0000-4000-8000-0000000000c2
+for st in "0 23.115" "1 23.16" "2 23.09"; do db -c "$(stop_sql $SER $st)" >/dev/null || { echo "serial stops failed"; exit 2; }; done
+( db -c "SET x.sleep = '1'; $(stop_sql $CON 0 23.115)" >/dev/null ) &
+sleep 0.5
+db -c "$(stop_sql $CON 1 23.16)" >/dev/null || { echo "concurrent stop failed"; exit 2; }
+wait
+db -c "$(stop_sql $CON 2 23.09)" >/dev/null || { echo "third stop failed"; exit 2; }
+db -c "INSERT INTO rehearsal._t_fail
+  SELECT 'K1 a stop committed during another recalc of the ride ends like the stops written one after the other',
+         format('concurrent %s, serial %s', k.v, s.v)
+  FROM (SELECT r.estimated_distance_m || '|' || r.estimated_duration_s || '|' || r.estimated_fare_cup || '|' || coalesce(to_jsonb(p)->>'pre_waypoints_distance_m', '') AS v
+          FROM public.rides r JOIN public.ride_pricing_snapshots p ON p.ride_id = r.id WHERE r.id = '$CON') k,
+       (SELECT r.estimated_distance_m || '|' || r.estimated_duration_s || '|' || r.estimated_fare_cup || '|' || coalesce(to_jsonb(p)->>'pre_waypoints_distance_m', '') AS v
+          FROM public.rides r JOIN public.ride_pricing_snapshots p ON p.ride_id = r.id WHERE r.id = '$SER') s
+  WHERE k.v IS DISTINCT FROM s.v" >/dev/null || { echo "could not compare the concurrency rides"; exit 2; }
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}

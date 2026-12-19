@@ -38,7 +38,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints(uuid) is missing';
   END IF;
-  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '00030a7ad60ad8dae5f2c5214f9523d1') THEN
+  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '97c961ec94b82b1c54f98bbc71aed886') THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints has an unknown body (md5 %)', v_md5;
   END IF;
   IF to_regprocedure('public._waypoint_pricing(uuid, double precision, double precision)') IS NULL THEN
@@ -48,9 +48,12 @@ END
 $guard$;
 
 ALTER TABLE public.ride_pricing_snapshots ADD COLUMN IF NOT EXISTS pre_waypoints_distance_m integer;
+ALTER TABLE public.ride_pricing_snapshots ADD COLUMN IF NOT EXISTS booked_distance_m integer;
 
 COMMENT ON COLUMN public.ride_pricing_snapshots.pre_waypoints_distance_m IS
   '00795: road distance of the ride without its stops. The ride''s distance is this + the stops'' detour (_waypoint_pricing.extra_road_m).';
+COMMENT ON COLUMN public.ride_pricing_snapshots.booked_distance_m IS
+  '00795: the distance the app booked with its stops, before any recalc. The booking''s stops are judged against it, however they are inserted.';
 
 -- ── The app's trip duration (calculateTripDuration) ──────────────────────────
 -- A copy of calculateTripDuration and SPEED_PROFILES (packages/utils/src/geo.ts): the first 8 km
@@ -180,8 +183,14 @@ DECLARE
   v_new_m                int;      -- 00795
   v_floor_m              int;      -- 00795
   v_legs_m               double precision;  -- 00795
+  v_booking              boolean := false;  -- 00795
+  v_orig_m               int;      -- 00795
 BEGIN
-  SELECT * INTO v_ride FROM rides WHERE id = p_ride_id;
+  -- 00795: one recalc of a ride at a time, before reading anything: a stop written by another
+  -- transaction meanwhile is seen, so the surcharge, the detour, the line and the stored base all
+  -- belong to the same stops. Same order as before (the stop's row, then the ride: the old body
+  -- updated the ride last), so no new lock cycle.
+  SELECT * INTO v_ride FROM rides WHERE id = p_ride_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
 
   IF v_ride.status NOT IN (
@@ -247,10 +256,14 @@ BEGIN
       -- through them (an older app's estimate without a router left them out), and is lifted to
       -- that line. A current app already lifted it, so its routes are never touched; the lift only
       -- raises, so stops inserted one by one end on the same distance.
-      IF v_booked_m + 100 < v_legs_m THEN
+      -- The rule is applied to the distance the app booked (kept in the snapshot the first time),
+      -- so stops inserted one by one end where a batch insert ends.
+      v_booking := true;
+      v_orig_m := COALESCE(v_snap.booked_distance_m, v_booked_m);
+      IF v_orig_m + 100 < v_legs_m THEN
         v_new_m := ROUND(v_legs_m)::int;
       ELSE
-        v_new_m := v_booked_m;
+        v_new_m := v_orig_m;
       END IF;
     ELSIF v_snap.pre_waypoints_distance_m IS NOT NULL
           AND v_extra_road_m = v_booked_m - v_snap.pre_waypoints_distance_m THEN
@@ -278,6 +291,8 @@ BEGIN
     UPDATE ride_pricing_snapshots SET
       pre_waypoints_total = COALESCE(pre_waypoints_total, total - COALESCE(v_ride.fare_raise_cup, 0)),  -- 00708
       pre_waypoints_distance_m = v_base_m,               -- 00795
+      booked_distance_m   = CASE WHEN v_booking THEN COALESCE(booked_distance_m, v_orig_m)
+                                 ELSE booked_distance_m END,  -- 00795
       distance_m          = v_new_m,                     -- 00795
       duration_s          = v_dur_s,
       subtotal            = v_new_total,
@@ -313,7 +328,7 @@ DECLARE
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure;
-  IF v_md5 <> '00030a7ad60ad8dae5f2c5214f9523d1' THEN
+  IF v_md5 <> '97c961ec94b82b1c54f98bbc71aed886' THEN
     RAISE EXCEPTION '00795: the recalc body is not this migration''s (md5 %)', v_md5;
   END IF;
   IF position(chr(13) IN (SELECT prosrc FROM pg_proc WHERE oid = 'public._vehicle_trip_duration_s(double precision, text)'::regprocedure)) > 0 THEN
