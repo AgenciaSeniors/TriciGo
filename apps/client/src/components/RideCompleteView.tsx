@@ -11,7 +11,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, formatRideAmount, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -289,9 +289,9 @@ export function RideCompleteView() {
   // rider agregó vía add_tip RPC. `final_fare_cup` solo no es source-of-truth
   // porque el RPC no la actualiza al sumar tip (el wallet sí debita
   // final_fare + tip, pero la UI mostraba solo final_fare → discrepancia).
-  const fareTrc = riderChargedTotalTrc(activeRide);
+  // TG-102 R1-02: the number is the CUP field (final_fare_trc holds USD cents on rides completed
+  // before 00379: "475 TriciCoin" for 4,308), in the ride's unit (formatRideAmount).
   const fareCup = riderChargedTotal(activeRide);
-  const showTrc = activeRide.payment_method === 'tricicoin';
   const splitsRead = settledRideId === activeRide.id;
   const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
   // How the requester paid, for the line under the amount. A split with invitees shows it
@@ -299,7 +299,7 @@ export function RideCompleteView() {
   const ownPayment = splitBreakdown ? null : requesterOwnPayment(activeRide, splitsRead ? splits : null);
   const fareDisplay = activeRide.is_split
     ? formatCUP(splitBreakdown?.requesterTrc ?? fareCup)
-    : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup);
+    : formatRideAmount(activeRide, fareCup);
   const splitsById = new Map(splits.map((s) => [s.id, s] as const));
   const showSplitCard = splitBreakdown != null;
   const hasDriver = !!activeRide.driver_id && !!rideWithDriver?.driver_user_id;
@@ -669,7 +669,7 @@ export function RideCompleteView() {
       </Text>}
       {activeRide.discount_amount_cup > 0 && (
         <Text variant="caption" className="mb-4 text-green-600">
-          {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatCUP(activeRide.discount_amount_cup)}
+          {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatRideAmount(activeRide, activeRide.discount_amount_cup)}
         </Text>
       )}
       {activeRide.discount_amount_cup === 0 && !showSplitCard && <View className="mb-4" />}

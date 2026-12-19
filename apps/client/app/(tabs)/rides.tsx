@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, rideAmountFormatter, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -102,15 +102,6 @@ function webGroupRidesByDate(
 
 /** Services the history filter offers, in the order the booking screen shows them. */
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
-
-/**
- * TG-102 R1-02: the app's rule for a ride's amounts (booking, active ride, completion, the driver's
- * summary, the detail): a ride paid with TriciCoin in TriciCoin, any other (cash, mixed, corporate,
- * split) in CUP. The amount passed is always the CUP number (1 TriciCoin = 1 CUP).
- */
-function rideAmountFormatter(ride: Pick<Ride, 'payment_method' | 'is_split'>): (cup: number) => string {
-  return ride.payment_method === 'tricicoin' && !ride.is_split ? formatTRC : formatCUP;
-}
 
 function WebRidesScreen() {
   const guestRidesEnabled = useGuestRidesEnabled();

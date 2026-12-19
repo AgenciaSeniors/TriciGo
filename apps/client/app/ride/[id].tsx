@@ -17,7 +17,7 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, rideAmountFormatter, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -264,7 +264,7 @@ export default function RideDetailScreen() {
   // with TriciCoin shows its amounts in TriciCoin, any other (cash, mixed, corporate, split) in CUP.
   // The number is always the CUP field (1 TriciCoin = 1 CUP): legacy rides (before 00379) hold USD
   // cents in final_fare_trc, so formatTRC(final_fare_trc) printed "466 TriciCoin" for 4,568 CUP.
-  const fmtAmount = ride.payment_method === 'tricicoin' && !ride.is_split ? formatTRC : formatCUP;
+  const fmtAmount = rideAmountFormatter(ride);
   const isCompleted = ride.status === 'completed';
   const canReportLostItem = lostRead.state === 'loaded' && !lostRead.item;
   const duration = rideDetailDuration(ride);

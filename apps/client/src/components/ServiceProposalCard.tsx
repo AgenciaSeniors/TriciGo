@@ -7,7 +7,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { isProposalGone, rideAssistService, type ServiceProposal } from '@tricigo/api';
-import { formatCUP, formatTRC } from '@tricigo/utils';
+import { formatRideAmount } from '@tricigo/utils';
 
 interface ServiceProposalCardProps {
   proposal: ServiceProposal;
@@ -51,7 +51,8 @@ export function ServiceProposalCard({ proposal, paymentMethod, sharedRide, onDon
   // Past expiry the server refuses it anyway; the next poll clears it.
   if (left === 0) return null;
 
-  const money = (n: number) => (paymentMethod === 'tricicoin' ? formatTRC(n) : formatCUP(n));
+  // TG-102: the ride's unit (formatRideAmount): TriciCoin for a ride paid with TriciCoin, CUP for the rest.
+  const money = (n: number) => formatRideAmount({ payment_method: paymentMethod }, n);
   const typeName = (slug: string) => t(`service_type.${slug}`, { defaultValue: slug });
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 
