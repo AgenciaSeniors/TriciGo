@@ -341,3 +341,51 @@ describe('a reload owns the list until it answers (TG-264)', () => {
     expect(rowCount()).toBe(23);
   });
 });
+
+// TG-264 (R1 of the review of #1724): two reloads overlap. Only the newest reload owns the list:
+// the older one finishing (with rows or an error) must not release the lock while the newer one
+// is still pending. The end-of-list callback kept from the render before both reloads still sees
+// loading as false, so only the lock stops it.
+describe('two overlapping reloads (TG-264)', () => {
+  it.each(['success', 'error'])('the older reload ending with %s does not release the newer one', async result => {
+    await openWithFirstPage();
+    const keptEndReached = list.onEndReached;
+    expect(keptEndReached).toBeTypeOf('function');
+    const older = deferred();
+    const newer = deferred();
+    const reloads = [older, newer];
+    const start = inboxReads().length;
+    answer = req => offsetOf(req) ? restRowsResponse(req, page(20)) : reloads.shift()!.promise;
+
+    await act(async () => { list.onRefresh?.(); });
+    await flush();
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 0]);
+
+    // The older reload answers while the newer one is still pending.
+    await act(async () => {
+      older.release(result === 'success' ? json(page(300)) : json({}, { status: 503 }));
+    });
+    await flush();
+    await flush();
+
+    // The callback from before both reloads sends no page over the newer reload.
+    await act(async () => { keptEndReached?.(); });
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 0]);
+
+    // The newer reload's rows are the ones on screen.
+    await act(async () => { newer.release(json(page(100))); });
+    await waitFor(() => getButton('Aviso 100: Detalle'));
+    expect(rowCount()).toBe(20);
+    expect(getButton('Aviso 119: Detalle')).toBeTruthy();
+    expect(screenText()).not.toContain(ERROR_TITLE);
+
+    // Paging works normally after it.
+    await act(async () => { list.onEndReached?.(); });
+    await waitFor(() => getButton('Aviso 20: Detalle'));
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 0, 20]);
+    expect(rowCount()).toBe(40);
+  });
+});
