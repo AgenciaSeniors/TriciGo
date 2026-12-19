@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, FlatList, Share, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -52,7 +52,12 @@ export default function ReferralScreen() {
   // 00477: optional welcome bonus for the REFEREE (0 = off, hides the note).
   const [welcomeBonusCup, setWelcomeBonusCup] = useState(0);
 
+  // Focus, foreground, pull-to-refresh and Retry can overlap: only the latest
+  // read may change the screen, and a full successful read clears the error.
+  const latestRead = useRef(0);
+
   const fetchData = useCallback(async () => {
+    const read = ++latestRead.current;
     if (!userId) { setLoading(false); return; }
     try {
       const [code, history, referred, bonusRaw, welcomeRaw] = await Promise.all([
@@ -62,6 +67,8 @@ export default function ReferralScreen() {
         walletService.getConfigValue('referral_bonus_cup').catch(() => null),
         walletService.getConfigValue('referral_welcome_bonus_cup').catch(() => null),
       ]);
+      if (read !== latestRead.current) return;
+      setError(null);
       setMyCode(code);
       setReferrals(history);
       setHasBeenReferred(referred);
@@ -70,9 +77,10 @@ export default function ReferralScreen() {
       const parsedWelcome = welcomeRaw != null ? parseInt(welcomeRaw, 10) : NaN;
       if (Number.isFinite(parsedWelcome) && parsedWelcome > 0) setWelcomeBonusCup(parsedWelcome);
     } catch (err) {
+      if (read !== latestRead.current) return;
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [userId]);
 

@@ -118,6 +118,46 @@ it('recovers the personal code and history after a failed load and manual retry'
   expect(applications()).toHaveLength(0);
 });
 
+it('clears the failed-load message once a focus refresh reads the code (TG-192)', async () => {
+  invitations = history;
+  backend.onPath(codePath, failed);
+  await renderScreen(ReferralScreen);
+  await waitFor(() => getButton(tr('retry')));
+  backend.onPath(codePath, () => json(myCode));
+  await refresh();
+  await waitFor(() => getByText(myCode));
+  expect(screenText()).toContain(tr('profile.referral_history'));
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
+it('ignores a slow failed read that answers after a newer successful one (TG-192)', async () => {
+  await open();
+  let answerLate!: () => void;
+  const late = new Promise<Response>(resolve => { answerLate = () => resolve(failed()); });
+  backend.onPath(codePath, () => late);
+  await refresh();
+  backend.onPath(codePath, () => json(myCode));
+  await refresh();
+  await act(async () => { answerLate(); });
+  await flush();
+  expect(screenText()).toContain(myCode);
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
+it('ignores a slow successful read that answers after a newer failed one (TG-192)', async () => {
+  await open();
+  let answerLate!: () => void;
+  const late = new Promise<Response>(resolve => { answerLate = () => resolve(json(myCode)); });
+  backend.onPath(codePath, () => late);
+  await refresh();
+  backend.onPath(codePath, failed);
+  await refresh();
+  await waitFor(() => getButton(tr('retry')));
+  await act(async () => { answerLate(); });
+  await flush();
+  expect(queryAllButtons(tr('retry'))).toHaveLength(1);
+});
+
 it.each([
   ['P0001', 'code_invalid', 'NOCODE01'],
   ['P0002', 'own_code', myCode],
