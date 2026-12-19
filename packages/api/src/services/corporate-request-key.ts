@@ -28,6 +28,8 @@
 // same browser only. With local storage cleared, a new submission is a new
 // request; nothing tries to match it to an old one by company data.
 
+import { originalWebLockManager, type WebLockManager } from '../webLockManager';
+
 export interface CorporateRequestKeyStore {
   getItem(key: string): Promise<string | null> | string | null;
   setItem(key: string, value: string): Promise<void> | void;
@@ -115,17 +117,15 @@ export function processLock(): CorporateRequestKeyLock {
   };
 }
 
-interface LockManagerLike {
-  request<T>(name: string, options: { mode: 'exclusive' }, fn: () => Promise<T>): Promise<T>;
-}
-
 /**
- * navigator.locks, shared by every tab and worker of the origin. When the
- * browser has none, every run fails with CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE:
- * without it two tabs could store two ids for one request.
+ * The browser's LockManager, shared by every tab and worker of the origin.
+ * client.ts removes navigator.locks on the web to keep GoTrueClient from
+ * deadlocking, so the manager is read from the copy it saves first
+ * (webLockManager.ts). When the browser has none, every run fails with
+ * CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE: without it two tabs could store two
+ * ids for one request.
  */
-export function webLocks(getLocks: () => LockManagerLike | undefined = () =>
-  (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks): CorporateRequestKeyLock {
+export function webLocks(getLocks: () => WebLockManager | undefined = originalWebLockManager): CorporateRequestKeyLock {
   return {
     async run<T>(name: string, fn: () => Promise<T>): Promise<T> {
       const locks = getLocks();
