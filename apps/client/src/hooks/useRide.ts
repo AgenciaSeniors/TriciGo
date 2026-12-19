@@ -571,10 +571,13 @@ export function useRideActions() {
     // checks below wait (balance, budget, addresses, session); a pickup or
     // price that changed in the meantime sends nothing, and the rider looks
     // at the new pickup and taps again.
-    const confirmedPickup = pickupIdentity(d.pickup, fareRouteOf(d), selectedFare?.estimated_fare_cup);
+    // A placeholder label ("Detectando dirección...") that resolves on the
+    // same point is not a change: the request resolves it below anyway.
+    const withAddress = !d.pickup || !isPlaceholderAddress(d.pickup.address);
+    const confirmedPickup = pickupIdentity(d.pickup, fareRouteOf(d), selectedFare?.estimated_fare_cup, { withAddress });
     const pickupChanged = () => {
       const now = useRideStore.getState();
-      if (pickupIdentity(now.draft.pickup, fareRouteOf(now.draft), now.fareEstimate?.estimated_fare_cup) === confirmedPickup) {
+      if (pickupIdentity(now.draft.pickup, fareRouteOf(now.draft), now.fareEstimate?.estimated_fare_cup, { withAddress }) === confirmedPickup) {
         return false;
       }
       isSubmittingRef.current = false;

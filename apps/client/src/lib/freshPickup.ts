@@ -247,10 +247,21 @@ export function farAutomaticPickupMeters(
   return d > PICKUP_FAR_THRESHOLD_M ? d : null;
 }
 
-/** What the rider was shown: pickup text and point, and the priced trip. */
-export function pickupIdentity(pickup: PickupDraft | null | undefined, trip: string, fare: number | null | undefined): string {
+/**
+ * What the rider was shown: pickup text and point, and the priced trip.
+ * `withAddress: false` leaves the text out, for a pickup confirmed while its
+ * label was still a placeholder: the address resolving on the same point is
+ * not a change.
+ */
+export function pickupIdentity(
+  pickup: PickupDraft | null | undefined,
+  trip: string,
+  fare: number | null | undefined,
+  opts: { withAddress?: boolean } = {},
+): string {
   if (!pickup) return `none|${trip}|${fare ?? ''}`;
-  return `${pickup.address}|${pickup.location.latitude}|${pickup.location.longitude}|${trip}|${fare ?? ''}`;
+  const address = opts.withAddress === false ? '' : pickup.address;
+  return `${address}|${pickup.location.latitude}|${pickup.location.longitude}|${trip}|${fare ?? ''}`;
 }
 
 export interface RefreshDeps {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { formatDistance, reverseGeocode } from '@tricigo/utils';
+import { formatDistance, isPlaceholderAddress, reverseGeocode } from '@tricigo/utils';
 import { fareRouteOf, useRideStore } from '@/stores/ride.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import {
@@ -88,8 +88,11 @@ export function showPickupChanged(): void {
 export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
   if (checkingPickup) return;
   checkingPickup = true;
+  // A placeholder label that resolves on the same point is not a change.
+  const tapped = useRideStore.getState().draft.pickup;
+  const withAddress = !tapped || !isPlaceholderAddress(tapped.address);
   const identity = (s: ReturnType<typeof useRideStore.getState>) =>
-    pickupIdentity(s.draft.pickup, fareRouteOf(s.draft), s.fareEstimate?.estimated_fare_cup);
+    pickupIdentity(s.draft.pickup, fareRouteOf(s.draft), s.fareEstimate?.estimated_fare_cup, { withAddress });
   // What the rider saw when they tapped, taken before any wait: the request
   // goes on only for this pickup and price, with or without the question.
   const tappedIdentity = identity(useRideStore.getState());

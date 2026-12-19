@@ -12,6 +12,7 @@ import {
   RECENT_POSITION_MAX_AGE_MS,
   farAutomaticPickupMeters,
   isAutomaticPickup,
+  pickupIdentity,
   readRecentPosition,
   refreshAutomaticPickup,
   type LatLng,
@@ -311,5 +312,21 @@ describe('farAutomaticPickupMeters', () => {
     expect(isAutomaticPickup(null)).toBe(true);
     expect(isAutomaticPickup({ address: DETECTING, location: CAPITOLIO, auto: true })).toBe(true);
     expect(isAutomaticPickup({ address: 'Prado e/ Dragones y San José', location: CAPITOLIO })).toBe(false);
+  });
+});
+
+describe('pickupIdentity', () => {
+  const trip = '23.1,-82.3';
+  it('a placeholder label resolving on the same point is the same pickup only when asked', () => {
+    const placeholder: PickupDraft = { address: 'Detectando dirección...', location: CAPITOLIO, auto: true };
+    const resolved: PickupDraft = { address: 'Prado e/ Dragones y San José', location: CAPITOLIO, auto: true };
+    expect(pickupIdentity(placeholder, trip, 1250, { withAddress: false }))
+      .toBe(pickupIdentity(resolved, trip, 1250, { withAddress: false }));
+    expect(pickupIdentity(placeholder, trip, 1250)).not.toBe(pickupIdentity(resolved, trip, 1250));
+    // Another point or another price is always a change.
+    expect(pickupIdentity({ ...resolved, location: MIRAMAR }, trip, 1250, { withAddress: false }))
+      .not.toBe(pickupIdentity(placeholder, trip, 1250, { withAddress: false }));
+    expect(pickupIdentity(resolved, trip, 1300, { withAddress: false }))
+      .not.toBe(pickupIdentity(placeholder, trip, 1250, { withAddress: false }));
   });
 });
