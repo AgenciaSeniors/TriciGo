@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Conferir se há uma viagem agendada",
-  "date": "2026-12-18",
+  "title": "Agendar uma viagem e conferir o horário de partida",
+  "date": "2026-12-19",
   "audience": "pasajero",
   "features": [
     "scheduled-rides"
@@ -15,12 +15,16 @@
 }
 ---
 
-O aplicativo do passageiro ainda não oferece um botão para agendar viagens pelo celular. No site, **Agendar viagem** só aparece quando a opção está habilitada. Se quiser viajar mais tarde e não conseguir escolher data e horário, não confirme o pedido. Você pode acabar pedindo uma viagem imediata.
+Para viajar mais tarde, procure **Agendar viagem** ao escolher o serviço no site ou no aplicativo do passageiro a partir da versão 2.0.0. Se a opção não aparecer, evite confirmar o pedido. Você pode acabar pedindo uma viagem para agora.
 
-Se já fez um pedido para outro horário, confira os dados antes de pedir outra viagem.
+1. Ative **Agendar viagem**. Escolha a data e o horário de partida com pelo menos 30 minutos e no máximo 7 dias de antecedência.
+2. Confira a data e a **Hora de Cuba**, mesmo que esteja em outro país. Para sair às 9 da manhã em Havana, escolha 9 da manhã.
+3. Confira o trajeto, o serviço e o preço. Toque no botão que começa com **Agendar**. Se mudar o horário, confira os dados de novo antes de confirmar.
 
-1. No aplicativo, abra **Minhas viagens**. No site, abra **Histórico de viagens**.
-2. Procure **Viagens agendadas** e abra o cartão da viagem. Essa seção mostra os pedidos futuros que ainda aguardam um motorista.
-3. Confira a rota e o horário. Ao agendar pelo site, o navegador usa o próprio fuso horário. O histórico do site mostra o horário de Cuba. Se estiver fora de Cuba, confira a data também.
+## Consultar ou cancelar a viagem
 
-Se o cartão não aparecer, atualize a lista e veja se já há uma viagem em andamento. Se ainda tiver dúvidas, fale com o suporte antes de repetir o pedido.
+Abra **Minhas viagens** no aplicativo ou **Histórico de viagens** no site. Procure **Viagens agendadas** e abra o cartão da viagem. O agendamento não garante um motorista. A busca começa 20 minutos antes da partida.
+
+Se aparecer **Cancelar viagem**, leia o aviso e confirme para cancelar de graça. Se o cartão informar que não é possível cancelar por ali, fale com o suporte. Se um motorista aceitou enquanto você tentava cancelar, a viagem continua ativa. Toque em **Ver viagem** para conferir as opções.
+
+Se o cartão não aparecer, atualize a lista e veja se há uma viagem em andamento. Se ainda tiver dúvidas, fale com o suporte antes de repetir o pedido.

@@ -49,13 +49,20 @@ const CONFIG = {
 };
 // 3 to 4 in the morning costs 2,000.
 const DAWN = { ...CONFIG, id: '22222222-2222-4222-8222-222222222223', min_fare_cup: 2000, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
-const DAY = scheduleToField(new Date(Date.now() + 3 * 86_400_000)).slice(0, 10);
+// A ride for now is priced with the clock. Every test starts at 11:00 in Havana, outside the
+// dawn rule, so a ride for now costs 1,250 whatever time the suite runs (it failed on CI
+// between 03:00 and 04:00 Havana). Only Date is faked, and it keeps moving with real time:
+// waitFor and the screen's own timers still run.
+const NOW = new Date('2026-12-16T15:00:00Z');
+const DAY = scheduleToField(new Date(NOW.getTime() + 3 * 86_400_000)).slice(0, 10);
 
 let backend: FakeSupabase;
 const posted = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
 const field = () => document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
   (Platform as { OS: string }).OS = 'web';
   setOnlineStatus(true);
   backend = installFakeSupabase();

@@ -48,7 +48,6 @@ const ALLOWED: Allowed[] = [
   ...['soporte@', 'tricigo.com'].map((text) => ({
     text, file: 'src/app/profile/help/page.tsx', reason: 'the support address wraps at <wbr /> after @',
   })),
-  { text: 'Avatar', file: 'src/app/profile/page.tsx', reason: 'the same word in es, en and pt (alt text of the profile photo)' },
   { text: 'TriciGo', file: 'src/app/profile/safety/page.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Español', file: 'src/app/profile/settings/page.tsx', reason: 'a language in its own language' },
   { text: 'Juan Pérez', file: 'src/app/profile/trusted-contacts/page.tsx', reason: 'a person\'s name used as a placeholder' },
