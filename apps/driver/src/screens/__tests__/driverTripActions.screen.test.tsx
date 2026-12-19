@@ -1697,3 +1697,27 @@ describe('the rider\'s receipt (TG-3)', () => {
     expect(backend.calls('send-ride-receipt')).toHaveLength(0);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// TG-160: «Llegué» 260 m from the destination is gated; the sheet keeps the wait.
+describe('a gated arrival waits for the passenger (TG-160)', () => {
+  const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  it('keeps the request UUID for the sheet, stays in progress, and sends no arrival or charge on its own', async () => {
+    onStep(() => json({ success: false, gated: true, reason: 'pending_rider_confirmation', target: 'destination',
+      threshold_m: 100, distance_m: 260, request_id: Q, requested_at: '2026-12-18T05:43:00Z', answer: 'pending',
+      rejection_id: null, deadline: '2026-12-18T05:44:00Z', remaining_s: 60 }));
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: 23.13, longitude: -82.35, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('in_progress');
+    expect(useDriverRideStore.getState().arrivalWait).toEqual({ rideId: useDriverRideStore.getState().activeTrip?.id,
+      target: 'destination', requestId: Q, answer: 'pending', rejectionId: null });
+    // Four minutes later nothing has been sent by a timer.
+    const before = backend.requests.length;
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(backend.requests.slice(before).filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+    expect(stepCalls()).toHaveLength(1);
+  });
+});

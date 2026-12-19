@@ -18,7 +18,9 @@
     "sos_body": "Você vai ligar para a emergência e enviar um relato sobre esta viagem. Confirma?",
     "sos_started": "SOS ativado.",
     "arrival_yes": "Sim, chegou",
-    "arrival_no": "Não consigo confirmar"
+    "arrival_no": "Não consigo confirmar",
+    "confirm_destination": "Confirme com quem viaja se já chegou ao destino.",
+    "destination_yes": "Sim, já chegou"
   },
   "moto_deportiva": {
     "busy": "Ocupada · em uma viagem",
@@ -877,7 +879,14 @@
     "stop_picker_title": "Marcar parada no mapa",
     "stop_picker_hint": "Toque no mapa para escolher o ponto.",
     "stop_picker_resolving": "Buscando o endereço…",
-    "stop_picker_none": "Nenhum ponto selecionado"
+    "stop_picker_none": "Nenhum ponto selecionado",
+    "arrival_destination_title": "Você já chegou ao seu destino?",
+    "arrival_destination_yes": "Sim, já cheguei",
+    "arrival_refusal_saved_pickup": "Avisamos ao seu motorista que você ainda não o vê.",
+    "arrival_refusal_saved_destination": "Avisamos ao seu motorista que você ainda não chegou.",
+    "arrival_answer_failed": "Não conseguimos salvar sua resposta. Tente de novo.",
+    "arrival_no_not_sent": "Não conseguimos avisar seu motorista. Ligue para ele ou escreva no chat.",
+    "arrival_request_changed": "A solicitação mudou. Confira a tela e tente de novo."
   },
   "blog": {
     "title": "Blog",

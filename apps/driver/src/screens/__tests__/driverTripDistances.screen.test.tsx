@@ -14,7 +14,7 @@
 // ============================================================
 
 import { act, createElement, type ReactNode } from 'react';
-import { Dimensions, Linking, Text } from 'react-native';
+import { Alert, Dimensions, Linking, Text } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
@@ -1403,5 +1403,85 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     });
     expect(screenText()).not.toContain('Second guest');
     expect(screenText()).not.toContain(label('call_requester'));
+  });
+});
+
+// TG-160: «Llegué» 260 m from the destination waits for the passenger (00783).
+describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, () => {
+  const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  const asked = { gps_override_requested_at: '2026-12-18T05:43:00Z', gps_override_confirmed_at: null,
+    gps_override_request_id: Q, gps_override_target: 'destination', gps_override_rejection_id: null, version: 10 } as Partial<Ride>;
+  const eligibility = (extra: Record<string, unknown>) => ({ manual_enabled: true, eligible: false, reason: 'too_soon',
+    request_id: Q, target: 'destination', answer: 'pending', rejection_id: null, ride_version: 10, ride_status: 'in_progress', ...extra });
+  const manualCalls = () => backend.requests.filter((r) => r.path === '/rest/v1/rpc/driver_manual_destination_arrival');
+  const waitPanel = () => document.querySelector('[data-testid="arrival-wait"]')?.textContent ?? null;
+  const manualButton = () => document.querySelector('[data-testid="manual-arrival-action"]');
+
+  beforeEach(() => {
+    useDriverRideStore.setState({ arrivalWait: null });
+    vi.mocked(Alert.alert).mockClear();
+  });
+
+  it('shows the wait with the live distance, and no manual action while the server says too soon', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ remaining_s: 35 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_waiting_no_distance', D)), WAIT_MS);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_manual_guidance', { ...D, seconds: 35 })), WAIT_MS);
+    expect(manualButton()).toBeNull();
+    // Waiting more on the phone never unlocks it: only the server does.
+    expect(manualCalls()).toHaveLength(0);
+  });
+
+  it('with the switch off the wait stays, without guidance or manual action', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () =>
+      json(eligibility({ manual_enabled: false, reason: 'manual_arrival_disabled', remaining_s: 0 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.endsWith('get_destination_arrival_eligibility'))).toBe(true), WAIT_MS);
+    await flush();
+    expect(waitPanel()).toContain(tr('trip.arrival_waiting_no_distance', D));
+    expect(waitPanel()).not.toContain(tr('trip.arrival_manual_guidance', { ...D, seconds: 0 }).slice(0, 20));
+    expect(manualButton()).toBeNull();
+  });
+
+  it('without 00783 (eligibility RPC missing) the manual action never shows', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () =>
+      json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).not.toBeNull(), WAIT_MS);
+    await flush();
+    expect(manualButton()).toBeNull();
+  });
+
+  it('eligible after 60 s: a second explicit confirmation sends one manual arrival with the position, never a charge', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    backend.onPath('/rest/v1/rpc/driver_manual_destination_arrival', () => json({ success: true, ride_status: 'arrived_at_destination', ride_version: 11 }));
+    const near = westOf(DROPOFF, 260);
+    useLocationStore.setState({ ...near, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    await press(getButton(tr('trip.arrival_manual_action', D)));
+    // Dismissing the confirmation sends nothing.
+    expect(manualCalls()).toHaveLength(0);
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2] as { text: string; onPress?: () => void }[];
+    expect(vi.mocked(Alert.alert).mock.calls[0]?.[0]).toBe(tr('trip.arrival_manual_confirm', D));
+    await act(async () => { buttons.find((b) => b.text === tr('trip.arrival_manual_confirm_yes', D))?.onPress?.(); });
+    await waitFor(() => expect(useDriverRideStore.getState().activeTrip?.status).toBe('arrived_at_destination'), WAIT_MS);
+    expect(manualCalls().map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_request_id: Q, p_driver_lat: near.latitude, p_driver_lng: near.longitude }]);
+    expect(backend.requests.some((r) => /complete_ride_and_pay|driver_finish_ride/.test(r.path))).toBe(false);
+  });
+
+  it('a saved refusal is shown and blocks the manual action', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' })));
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { ...asked, gps_override_rejection_id: 'r-1' } as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    await flush();
+    expect(manualButton()).toBeNull();
   });
 });

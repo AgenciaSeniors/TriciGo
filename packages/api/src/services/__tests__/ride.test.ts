@@ -4744,3 +4744,68 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     expect(unresolved(r)).toBeUndefined();
   });
 });
+
+describe('rideService.respondDriverArrival (TG-160)', () => {
+  const REQ = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  const REF = 'c0ffee00-1234-4abc-9def-0123456789ab';
+  beforeEach(() => { mockRpc.mockReset(); });
+
+  it('passes both UUIDs unchanged to rider_respond_driver_arrival and back', async () => {
+    mockRpc.mockResolvedValue({ data: {
+      request_id: REQ, target: 'destination', answer: 'confirmed', rejection_id: REF,
+      confirmed_at: '2026-12-18T05:43:25.123456+00:00', rejected_at: '2026-12-18T05:43:10+00:00', ride_version: 12,
+    }, error: null });
+    const result = await rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true, reversesRejectionId: REF });
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_driver_arrival', {
+      p_ride_id: 'ride-1', p_request_id: REQ, p_confirm: true, p_reverses_rejection_id: REF,
+    });
+    // JSON round-trip: identities stay the same strings, never dates or numbers.
+    const roundTripped = JSON.parse(JSON.stringify(result));
+    expect(roundTripped).toEqual({ legacy: false, requestId: REQ, target: 'destination', answer: 'confirmed',
+      rejectionId: REF, confirmedAt: '2026-12-18T05:43:25.123456+00:00', rejectedAt: '2026-12-18T05:43:10+00:00', rideVersion: 12 });
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+  });
+
+  it('saves a no with a null reversal id and returns the refusal UUID', async () => {
+    mockRpc.mockResolvedValue({ data: { request_id: REQ, target: 'pickup', answer: 'rejected', rejection_id: REF,
+      confirmed_at: null, rejected_at: '2026-12-18T05:43:10+00:00', ride_version: 7 }, error: null });
+    const result = await rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false });
+    expect(mockRpc.mock.calls[0]?.[1]).toMatchObject({ p_confirm: false, p_reverses_rejection_id: null });
+    expect(result).toMatchObject({ legacy: false, answer: 'rejected', rejectionId: REF });
+  });
+
+  it('turns a server refusal into an ARRIVAL_ code', async () => {
+    mockRpc.mockResolvedValue({ data: { error: 'refusal_changed' }, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_REFUSAL_CHANGED' });
+  });
+
+  it('never reports a no as saved when the RPC is missing, and keeps the legacy yes', async () => {
+    const missing = { code: 'PGRST202', message: 'Could not find the function public.rider_respond_driver_arrival' };
+    mockRpc.mockResolvedValue({ data: null, error: missing });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_UNAVAILABLE' });
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+    mockRpc.mockReset();
+    mockRpc.mockImplementation((fn: string) => Promise.resolve(fn === 'rider_confirm_driver_arrival'
+      ? { data: null, error: null } : { data: null, error: missing }));
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true })).resolves.toEqual({ legacy: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_confirm_driver_arrival', { p_ride_id: 'ride-1' });
+  });
+
+  it('without a request UUID (server without 00783) uses only the legacy yes', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: null, confirm: true })).resolves.toEqual({ legacy: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_confirm_driver_arrival', { p_ride_id: 'ride-1' });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: null, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_UNAVAILABLE' });
+  });
+
+  it('a failed write or a reply for another request is not a saved answer', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: '', message: 'TypeError: Network request failed' } });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false })).rejects.toBeTruthy();
+    mockRpc.mockResolvedValue({ data: { request_id: 'other', answer: 'rejected', rejection_id: REF }, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_FAILED' });
+  });
+});
