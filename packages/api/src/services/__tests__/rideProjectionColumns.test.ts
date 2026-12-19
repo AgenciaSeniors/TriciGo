@@ -42,6 +42,27 @@ describe('RIDE_COLUMNS', () => {
     resetRideProjectionSchemaCache();
   });
 
+  it('asks for the arrival request columns of 00783 and drops all four after the first missing one (TG-160)', async () => {
+    resetRideProjectionSchemaCache();
+    const asked: string[] = [];
+    const missing = { code: '42703', message: 'column rides.gps_override_target does not exist' };
+    const read = (list: string) => {
+      asked.push(list);
+      return Promise.resolve(list.includes('gps_override_') && list.includes('gps_override_target')
+        ? { data: null, error: missing } : { data: { id: 'r' }, error: null });
+    };
+    expect((await readRideWithGuest(read)).error).toBeNull();
+    expect(asked).toHaveLength(2);
+    for (const column of ['gps_override_request_id', 'gps_override_target', 'gps_override_rejection_id', 'gps_override_rejected_at']) {
+      expect(columns(asked[0] ?? '').has(column)).toBe(true);
+      expect(columns(asked[1] ?? '').has(column)).toBe(false);
+    }
+    // The legacy request columns stay in the base list, so the old prompt keeps working.
+    expect(columns(asked[1] ?? '').has('gps_override_requested_at')).toBe(true);
+    expect(columns(RIDE_COLUMNS).has('gps_override_request_id')).toBe(false);
+    resetRideProjectionSchemaCache();
+  });
+
   it('reads the arrival marked far from the pin, with or without the guest column', () => {
     expect(columns(RIDE_COLUMNS).has('completed_far_from_pin')).toBe(true);
     expect(columns(RIDE_COLUMNS_WITH_GUEST).has('completed_far_from_pin')).toBe(true);

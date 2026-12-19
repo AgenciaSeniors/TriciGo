@@ -1104,18 +1104,6 @@ export const driverService = {
   },
 
   /**
-   * BUG-244: rider confirms driver arrived (used when GPS gate is between
-   * 100m and 500m and the rider can visually confirm).
-   */
-  async riderConfirmDriverArrival(rideId: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase.rpc('rider_confirm_driver_arrival', {
-      p_ride_id: rideId,
-    });
-    if (error) throw new Error(error.message || JSON.stringify(error));
-  },
-
-  /**
    * BUG-246: driver reports their GPS as unavailable for this ride.
    * Backend flips ride.driver_gps_status to 'unavailable' which triggers
    * a rider-side modal asking for consent to continue.
