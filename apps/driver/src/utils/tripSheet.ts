@@ -57,7 +57,11 @@ export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 
   const needed = SHEET_HANDLE_H + footer;
   const lowest = Math.max(Math.round(below * 0.2), below > 0 ? Math.min(needed, below) : needed);
   const middle = Math.round(below * 0.38);
-  return [lowest, middle > lowest ? '38%' : lowest, '90%'];
+  const top = Math.round(below * 0.9);
+  // A footer taller than 90% of the room (large text) lifts the top snap too. A footer taller than
+  // all the room below the header gets that room at every snap: the sheet never covers the header,
+  // and what does not fit stays below the screen edge.
+  return [lowest, middle > lowest ? '38%' : lowest, top > lowest ? '90%' : lowest];
 }
 
 /** Pixel height of a settled sheet, using the same snap points as the trip view. */
