@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
+import BlogReadError from './BlogReadError';
 import { getPublishedPostListServer } from '@/lib/blog-server';
 import { blogPageHref, blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
@@ -24,8 +25,14 @@ const sidePadding = 'min(1.5rem, 5vw)';
 const panelPadding = { paddingBlock: '1.5rem', paddingInline: sidePadding };
 
 interface BlogSearchParams {
-  q?: string;
+  q?: string | string[];
   page?: string | string[];
+}
+
+// Next passes repeated parameters as an array. Match the middleware's
+// searchParams.get('q') on later pages, including a blank first value.
+function searchQuery(q: BlogSearchParams['q']): string {
+  return ((Array.isArray(q) ? q[0] : q) ?? '').trim();
 }
 
 // Page 1 keeps what blog/layout.tsx says (canonical /blog). Page 2 onwards has
@@ -37,7 +44,7 @@ export async function generateMetadata({
   searchParams: Promise<BlogSearchParams>;
 }): Promise<Metadata> {
   const { q, page } = await searchParams;
-  if ((q ?? '').trim()) return { robots: { index: false, follow: true } };
+  if (searchQuery(q)) return { robots: { index: false, follow: true } };
   const n = parseBlogPage(page);
   if (n === null || n === 1) return {};
   return {
@@ -46,8 +53,9 @@ export async function generateMetadata({
   };
 }
 
-async function firstPage(query: string): Promise<BlogIndexView> {
-  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => []);
+async function firstPage(query: string): Promise<BlogIndexView | null> {
+  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => null);
+  if (all === null) return null;
   return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
 }
 
@@ -57,13 +65,13 @@ export default async function BlogPage({
   searchParams: Promise<BlogSearchParams>;
 }) {
   const { q, page } = await searchParams;
-  const query = (q ?? '').trim();
-  // Page 1 always exists: when its read fails it shows without the list. The
+  const query = searchQuery(q);
+  // Page 1 always exists and can offer a retry when its read fails. The
   // others may not, so src/middleware.ts reads them. One that is missing does
   // not get here, and one that could not be read is an error (TG-16).
   const slice =
     parseBlogPage(page) === 1 ? await firstPage(query) : await readBlogView<BlogIndexView>();
-  const posts = slice.items;
+  const posts = slice?.items ?? [];
 
   return (
     <main
@@ -118,7 +126,9 @@ export default async function BlogPage({
         </button>
       </form>
 
-      {posts.length === 0 && query ? (
+      {slice === null ? (
+        <BlogReadError />
+      ) : posts.length === 0 && query ? (
         // F83 (TG-128): a search with no result offers a way out.
         <div
           style={{
@@ -203,7 +213,7 @@ export default async function BlogPage({
         </div>
       )}
 
-      {slice.pages > 1 && (
+      {slice && slice.pages > 1 && (
         <nav
           aria-label="Páginas del blog"
           style={{
