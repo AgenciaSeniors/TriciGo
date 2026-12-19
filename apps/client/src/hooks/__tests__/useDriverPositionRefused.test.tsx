@@ -65,23 +65,64 @@ describe('a refusal (42501 forbidden)', () => {
   });
 });
 
-describe('a slow server', () => {
+describe('a slow server (B1: the guard follows the real HTTP request)', () => {
+  const RPC = '/rest/v1/rpc/get_driver_position_v2';
+  const after = <T,>(ms: number, value: () => T) => new Promise<T>((r) => setTimeout(() => r(value()), ms));
+
   it('never has two questions in flight', async () => {
-    let inFlight = 0;
-    let maxInFlight = 0;
-    backend.onPath('/rest/v1/rpc/get_driver_position_v2', async () => {
-      inFlight += 1;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-      await new Promise((r) => setTimeout(r, 2_500));
-      inFlight -= 1;
-      return position();
-    });
+    backend.onPath(RPC, () => after(2_500, position));
     await renderScreen(Probe);
     await advance(30_000);
-    expect(maxInFlight).toBe(1);
+    expect(backend.maxInFlight(RPC)).toBe(1);
     // One question every 3 s (2.5 s of answer, then the next tick), not one a second.
     expect(calls()).toBeLessThanOrEqual(11);
     expect(screenText()).toBe('pos 23.1357');
+  });
+
+  it('an answer after 5 s is waited for, with one request open at a time', async () => {
+    backend.onPath(RPC, () => after(5_000, position));
+    await renderScreen(Probe);
+    await advance(7_000);
+    expect(screenText()).toBe('pos 23.1357');
+    await advance(30_000);
+    expect(backend.maxInFlight(RPC)).toBe(1);
+    // One question every ~6 s: the answer, then the next tick.
+    expect(calls()).toBeLessThanOrEqual(8);
+  });
+
+  it('a refusal after 5 s still backs off', async () => {
+    backend.onPath(RPC, () => after(5_000, forbidden));
+    await renderScreen(Probe);
+    await advance(61_000);
+    expect(backend.maxInFlight(RPC)).toBe(1);
+    // Before: 19 requests in this minute, the refusals arrived after the 3 s timeout and were
+    // never seen. With the backoff (2, 4, 8, 16 polls skipped after 5 s answers): about 5.
+    expect(calls()).toBeLessThanOrEqual(6);
+  });
+
+  it('a connection that hangs is cancelled before the next try, and the app recovers', async () => {
+    let hang = true;
+    backend.onPath(RPC, () => (hang ? new Promise<Response>(() => {}) : position()));
+    await renderScreen(Probe);
+    await advance(40_000);
+    expect(backend.maxInFlight(RPC)).toBe(1);
+    expect(calls()).toBeGreaterThanOrEqual(2); // it gave up on the hung one and asked again
+    hang = false;
+    await advance(20_000);
+    expect(screenText()).toBe('pos 23.1357');
+    expect(backend.maxInFlight(RPC)).toBe(1);
+  });
+
+  it('leaving the screen cancels the open request', async () => {
+    backend.onPath(RPC, () => new Promise<Response>(() => {}));
+    const screen = await renderScreen(Probe);
+    await advance(1_500);
+    expect(backend.inFlight(RPC)).toBe(1);
+    await screen.unmount();
+    expect(backend.inFlight(RPC)).toBe(0);
+    const before = calls();
+    await advance(30_000);
+    expect(calls()).toBe(before);
   });
 });
 
