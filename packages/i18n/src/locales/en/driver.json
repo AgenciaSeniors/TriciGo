@@ -1099,6 +1099,8 @@
     "mark_returned": "Mark as returned",
     "your_items": "Reported items",
     "no_items": "No reported items",
+    "load_error": "We couldn't load the report. Check your connection and try again.",
+    "invalid_trip": "We couldn't find this trip. Go back and try again from your history.",
     "status_reported": "Reported",
     "status_found": "Found",
     "status_not_found": "Not found",
