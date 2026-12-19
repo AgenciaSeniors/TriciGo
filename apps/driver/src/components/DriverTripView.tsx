@@ -78,6 +78,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useDriverStore } from '@/stores/driver.store';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useDriverETA } from '@/hooks/useDriverETA';
+import { useDestinationArrival } from '@/hooks/useDestinationArrival';
 // Round 5: ETABadge integrated into the hero block at the top of the sheet
 // — the standalone import is no longer needed. The label/urgent logic was
 // status-coded inline so dropping the component cleanly removes one nesting
@@ -318,6 +319,8 @@ export function DriverTripView() {
   const closeBlocked = closeState.busy || !!closeState.marker;
   const [finishFromCancel, setFinishFromCancel] = useState(false);
   const { advanceStatus, cancelTrip, isAdvancing, farPinPrompt, dismissFarPinPrompt } = useDriverRideActions();
+  // TG-160: the wait for the passenger's confirmation, and the audited destination arrival.
+  const destinationArrival = useDestinationArrival();
 
   // Fix 4 (display conductor): commission rate live from platform_config
   // (mirrors IncomingRideCard BUG-fare-audit B4). The "accepted" fare block
@@ -1109,6 +1112,57 @@ export function DriverTripView() {
         activeDotColor={actionButtonColor}
         tintBackground={stepperTint}
       />
+
+      {/* TG-160: «Llegué» 100 to 500 m from the point waits for the passenger. The wait stays on
+          the sheet; after 60 s of silence at the destination, and only when the server allows it,
+          the driver can attest the arrival with a second explicit confirmation. */}
+      {destinationArrival.state.kind !== 'none' && (() => {
+        const arrival = destinationArrival.state;
+        const legMatches = (arrival.target === 'destination' && etaLeg === 'dropoff')
+          || (arrival.target === 'pickup' && etaLeg === 'pickup');
+        const distanceM = legMatches && legProgress ? legProgress.distanceM : null;
+        return (
+          <View
+            testID="arrival-wait"
+            accessibilityLiveRegion="polite"
+            style={{
+              marginBottom: 12, padding: 12, borderRadius: midnightEmber.radius.sheet,
+              backgroundColor: midnightEmber.map.bg.elevated, borderWidth: 1, borderColor: midnightEmber.map.line.strong,
+            }}
+          >
+            <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
+              {arrival.kind === 'rejected'
+                ? t('trip.arrival_rejected')
+                : distanceM !== null
+                  ? t('trip.arrival_waiting', { distance: formatDistance(distanceM) })
+                  : t('trip.arrival_waiting_no_distance')}
+            </Text>
+            {arrival.guidanceSeconds !== null && (
+              <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
+                {t('trip.arrival_manual_guidance', { seconds: arrival.guidanceSeconds })}
+              </Text>
+            )}
+            {arrival.manualAvailable && arrival.requestId && (
+              <Button
+                key={`manual-arrival-${arrival.requestId}`}
+                testID="manual-arrival-action"
+                title={t('trip.arrival_manual_action')}
+                variant="outline"
+                size="md"
+                fullWidth
+                loading={destinationArrival.submitting}
+                style={{ marginTop: 8 }}
+                onPress={() => {
+                  Alert.alert(t('trip.arrival_manual_confirm'), undefined, [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    { text: t('trip.arrival_manual_confirm_yes'), onPress: () => { void destinationArrival.confirmManual(); } },
+                  ]);
+                }}
+              />
+            )}
+          </View>
+        );
+      })()}
 
       {/* Round 5: status-aware HERO block. Replaces the standalone
           ETABadge (which was floating below the action button and added

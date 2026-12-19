@@ -1577,6 +1577,16 @@ export function useDriverRideActions() {
         // If gated by proximity, the backend stored gps_override_requested_at
         // and is awaiting rider confirmation. Show driver a waiting state.
         if (result?.gated && result.reason === 'pending_rider_confirmation') {
+          // TG-160: keep the wait on the sheet, not only in a 4 s toast. The request UUID (00783)
+          // lets the sheet ask the server whether the audited destination arrival is available.
+          useDriverRideStore.getState().setArrivalWait({
+            rideId: activeTrip.id,
+            target: result.target === 'pickup' || result.target === 'destination' ? result.target : null,
+            requestId: typeof result.request_id === 'string' ? result.request_id : null,
+            answer: result.answer === 'rejected' ? 'rejected' : 'pending',
+            rejectionId: typeof result.rejection_id === 'string' ? result.rejection_id : null,
+          });
+          logger.info('[DriverRide] arrival waits for the passenger', { ride_id: activeTrip.id, target: result.target ?? null });
           Toast.show({
             type: 'info',
             text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }),
