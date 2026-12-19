@@ -408,6 +408,15 @@ describe('service pages: prices and copy (TG-129 part 1)', () => {
     expect(Object.keys(getService(slug)!.content)).not.toContain('bodyParagraphs');
   });
 
+  it('the delivery FAQ distinguishes required recipient details from optional measurements', async () => {
+    const doc = new DOMParser().parseFromString(await render('mensajeria'), 'text/html');
+    const question = [...doc.querySelectorAll('h3')].find((h) => h.textContent === '¿Qué puedo enviar?');
+    const answer = question?.nextElementSibling?.textContent;
+    expect(answer).toContain('qué mandas');
+    expect.soft(answer).toContain('indica el nombre y el teléfono del destinatario');
+    expect(answer).toContain('El peso y las medidas son opcionales');
+  });
+
   it('the delivery page talks about a package, never a passenger ride', async () => {
     const delivery = text(await render('mensajeria'));
     expect(delivery).toContain('Envía un paquete');
