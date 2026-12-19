@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DestinationArrivalEligibility } from '@tricigo/api';
-import { destinationConfirmationState, secondsLeft, type ArrivalWait } from '../destinationConfirmation';
+import { destinationConfirmationState, holdsDestinationArrival, secondsLeft, type ArrivalWait } from '../destinationConfirmation';
 
 const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
 const trip = (extra: Record<string, unknown> = {}) => ({
@@ -69,5 +69,35 @@ describe('secondsLeft', () => {
     // A clock moved backwards never adds time.
     expect(secondsLeft(35, 10_000, 1_000)).toBe(35);
     expect(secondsLeft(null, 0, 0)).toBeNull();
+  });
+});
+
+describe('holdsDestinationArrival (TG-160)', () => {
+  // The dropoff; 0.00234° of latitude is about 260 m, 0.00809° about 900 m, 0.00054° about 60 m.
+  const dropoff = { latitude: 23.1436, longitude: -82.3815 };
+  const at = (dLat: number) => ({ latitude: dropoff.latitude + dLat, longitude: dropoff.longitude });
+  const waiting = (extra: Record<string, unknown> = {}) => trip({ dropoff_location: dropoff, ...extra });
+
+  it('holds a tap the server would gate again (100 to 500 m, no consent)', () => {
+    expect(holdsDestinationArrival(waiting(), null, at(0.00234))).toBe(true);
+  });
+  it('lets a tap inside 100 m go out', () => {
+    expect(holdsDestinationArrival(waiting(), null, at(0.00054))).toBe(false);
+  });
+  it('lets a tap beyond 500 m go out, so the server can answer too_far_for_bypass (B1)', () => {
+    expect(holdsDestinationArrival(waiting(), null, at(0.00809))).toBe(false);
+  });
+  it('lets a tap go out when the rider consented to continue without GPS (B2)', () => {
+    const consented = waiting({ driver_gps_status: 'rider_consented' });
+    expect(holdsDestinationArrival(consented, null, { latitude: null, longitude: null })).toBe(false);
+    expect(holdsDestinationArrival(consented, null, at(0.00234))).toBe(false);
+  });
+  it('lets a tap with an unknown position go out: the server checks the trail or asks for GPS (B2)', () => {
+    expect(holdsDestinationArrival(waiting(), null, { latitude: null, longitude: null })).toBe(false);
+    expect(holdsDestinationArrival(waiting(), wait, null)).toBe(false);
+  });
+  it('lets the tap go out once the passenger answered', () => {
+    expect(holdsDestinationArrival(waiting({ gps_override_rejection_id: 'r-1' }), null, at(0.00234))).toBe(false);
+    expect(holdsDestinationArrival(waiting({ gps_override_confirmed_at: '2026-12-18T05:43:30Z' }), null, at(0.00234))).toBe(false);
   });
 });

@@ -90,23 +90,31 @@ export function secondsLeft(remainingS: number | null, receivedAtMs: number, now
   return Math.max(0, Math.ceil(remainingS - elapsed));
 }
 
+/** The server's widest gated distance (update_ride_status_v2, v_bypass_max_m): beyond it, an ordinary
+ *  «Llegué» is refused with too_far_for_bypass, which opens the far-pin confirmation (00537). */
+export const ARRIVAL_BYPASS_MAX_M = 500;
+
 /**
  * Whether an ordinary «Llegué al destino» would only repeat a request the passenger has not answered
- * yet. While the destination request waits, a tap from farther than the radius the server accepts
- * (update_ride_status_v2, 100 m) is held on the phone: the server would gate it again. A tap inside
- * the radius goes out (the server takes it as a normal arrival), and once the passenger confirmed or
- * refused, the state is no longer "waiting" and the tap goes out too. An unknown position is held:
- * the server cannot accept it without the passenger either.
+ * yet. It mirrors the one branch of update_ride_status_v2 that gates again (00537 B.3, 00783): no
+ * rider consent to continue without GPS, a known position, and a distance above the radius the
+ * server accepts (100 m) and up to the bypass maximum (500 m). Every other tap goes out and the
+ * server decides: inside 100 m it is a normal arrival; beyond 500 m it answers too_far_for_bypass
+ * and the far-pin confirmation opens; with the rider's consent (driver_gps_status) it skips the
+ * proximity gate; without a position it checks the trip trail or asks for GPS. Once the passenger
+ * confirmed or refused, the state is no longer "waiting" and the tap goes out too.
  */
 export function holdsDestinationArrival(
-  trip: TripFields | null | undefined,
+  trip: (TripFields & Partial<Pick<Ride, 'driver_gps_status'>>) | null | undefined,
   wait: ArrivalWait | null,
   position: { latitude: unknown; longitude: unknown } | null,
 ): boolean {
+  if (trip?.driver_gps_status === 'rider_consented') return false;
   const state = destinationConfirmationState(trip, wait, null, null);
   if (state.kind !== 'waiting' || state.target !== 'destination') return false;
   const here = position ? usablePosition(position.latitude, position.longitude) : null;
   const dropoff = trip?.dropoff_location ? usablePosition(trip.dropoff_location.latitude, trip.dropoff_location.longitude) : null;
-  if (!here || !dropoff) return true;
-  return haversineDistance(here, dropoff) > FINISH_RIDE_RADIUS_M;
+  if (!here || !dropoff) return false;
+  const distance = haversineDistance(here, dropoff);
+  return distance > FINISH_RIDE_RADIUS_M && distance <= ARRIVAL_BYPASS_MAX_M;
 }
