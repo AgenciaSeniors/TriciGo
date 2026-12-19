@@ -1,8 +1,29 @@
 # TG-35 · Cash recharge points for drivers
 
-Status on 2026-12-18: proposal for independent review. Eduardo approved
-in-person points on November 28. No location, monetary policy, implementation
-or rollout has been approved here. Baseline 4dafc144.
+Product scope on 2026-12-19, TriciGo TG-35. The pilot covers CUP cash
+at authorized points, a digital receipt for the driver and daily reconciliation.
+The decision sets no commission or limit. The pilot remains disabled.
+The original technical baseline was 4dafc144. The follow-up checks use 0fd088a5.
+
+## Pilot acceptance before any cash is taken
+
+- Each point must have an approved operator, custody and handover procedure,
+  schedule, fee schedule, limits and accounting terms. An absent rule means
+  do not collect cash. Missing values must not become zero fees or unlimited
+  capacity. A quote alone is never evidence of a credit.
+- For an unknown outcome after cash was already handed over, retain the
+  original reference and issue a pending acknowledgment. Staff look up
+  the same reference. A missing network response does not prove rejection.
+  Do not ask for a second payment or represent the pending state as paid.
+- A confirmed digital receipt identifies the point, immutable reference,
+  server timestamp, gross CUP, applied fee and credited amount, with the
+  currency explicit. The receipt contains no full phone number or balance.
+  A delivery retry must display the same receipt. A reversal must reference
+  the original transaction and have a separate record.
+- Reconcile every point daily, including zero-activity days. Compare signed
+  movements and receipts by reference and amount within that point/day.
+  Resolve unmatched cash, pending acknowledgments and handovers before
+  closing. Distinguish a missing report from a verified empty day.
 
 ## Why an existing approval cannot be used as the driver operation
 
@@ -23,7 +44,7 @@ approved review process before writing a migration. No wallet was queried.
 - Set minimum, per-operation and daily caps, fee payer and recipient,
   whether limits include fees, and the business-day cutoff. Keep a point
   disabled if any required parameter is missing. Never default to unlimited.
-- Decide whether cash buys fixed CUP or an anchored credit. For fixed CUP,
+- Cash collection is in CUP. Confirm the wallet backing separately. For fixed CUP,
   verify the unbacked split survives revaluation. For an anchored credit,
   specify backing, confirmed server rate, acceptable age and rounding.
   Record the applied rate and integer amounts. Reject an unavailable or
@@ -102,7 +123,9 @@ approved review process before writing a migration. No wallet was queried.
 
 ## Synthetic reconciliation example
 
-Integer CUP, illustrative zero fees, opening cash 200, two completed
+Synthetic integer CUP cash only. Fees and credit amounts are deliberately
+absent. This example tests cash custody and receipt references, without
+setting commercial terms. Opening cash 200, two completed
 operations of 1,000 and 350, one rejected attempt, handover 900.
 A retransmission of the first receipt must leave closing cash at 650.
 A count of 640 is a shortage of 10. A duplicate or missing posting must
@@ -120,6 +143,29 @@ assert.equal(640 - closing(posted), -10)
 const wrongRefs = [['A', 1000], ['C', 350]]
 assert.equal(closing(wrongRefs), 650)
 assert.notDeepEqual(wrongRefs, posted)
+
+// Synthetic custody check. Receipt order must not matter.
+const receipts = posted.map(([ref, gross]) => ({ ref, gross }))
+const batch = (point, day, rows) => ({ point, day, rows })
+const correct = batch('point-A', 'day-1', receipts)
+const counted = 650
+const matches = ({ point, day, rows }, movements, cash) =>
+  point === 'point-A' && day === 'day-1' &&
+  rows.length === movements.length &&
+  new Set(movements.map(([ref]) => ref)).size === movements.length &&
+  movements.every(([ref, amount]) =>
+    rows.some(row => row.ref === ref && row.gross === amount)) &&
+  closing(movements) === cash
+
+assert.ok(matches(correct, posted, counted))
+assert.ok(matches({ ...correct, rows: [...receipts].reverse() }, posted, counted))
+assert.ok(!matches({ ...correct, point: 'point-B' }, posted, counted))
+assert.ok(!matches({ ...correct, day: 'day-2' }, posted, counted))
+assert.ok(!matches(correct, wrongRefs, counted))
+assert.ok(!matches(correct, [['A', 350], ['B', 1000]], counted))
+assert.ok(!matches(correct, posted, 640))
+assert.ok(!matches({ ...correct, rows: receipts.slice(1) }, posted, counted))
+assert.ok(!matches({ ...correct, rows: [receipts[0], receipts[0]] }, posted, counted))
 ```
 
 ## Acceptance tests to write after plan review
