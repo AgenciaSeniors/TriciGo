@@ -114,8 +114,8 @@ export function WebFooter() {
 
       <div className="footer-copy">
         TriciGo &copy; {new Date().getFullYear()} &middot; {t('footer.download')}:{' '}
-        {/* Both stores together and on one line: as blocks they took three
-            lines on a phone (TG-135, V40). */}
+        {/* Keep the names together. When they must stack, hide the divider
+            instead of giving it a third line (TG-135 V40, TG-314). */}
         <span className="footer-stores">
           <a
             href={PLAY_STORE_CLIENT}
@@ -125,7 +125,7 @@ export function WebFooter() {
           >
             Google Play
           </a>
-          {' '}&middot;{' '}
+          <span className="footer-store-separator" aria-hidden="true">{' '}&middot;{' '}</span>
           {/* iPhone users need a direct link: App Store search autocorrects
               "TriciGo" to "trivago" in many storefronts. */}
           <a

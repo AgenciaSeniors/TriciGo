@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cubanDark, cubanLight } from '@tricigo/theme';
 import { i18n } from '@tricigo/i18n';
 import { flush, getByText, press, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
@@ -7,6 +8,15 @@ import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-tes
 import { tr } from '@tricigo/screen-test/i18n';
 import PrivacyScreen from '../../../app/profile/privacy';
 import TermsScreen from '../../../app/profile/terms';
+import {
+  allClasses, backgroundBehind, compileNativewind, contrast, hex, over, parseColor, textColor,
+} from './support/nativewindColors';
+import { startPhone } from './support/phoneAppearance';
+
+vi.mock('react-native', async (original) => ({
+  ...(await import('./support/nativewindColors')).classNameRecorder(await original<Record<string, unknown>>()),
+  ...(await import('./support/phoneAppearance')).reactNative,
+}));
 
 interface FallbackProps {
   source: { uri: string };
@@ -14,7 +24,7 @@ interface FallbackProps {
   onHttpError: () => void;
 }
 
-// Only the native browser is replaced. A visible URI identifies the mounted
+// The browser stub exposes the URI of the mounted
 // fallback without navigating anywhere. Each callback belongs to one attempt.
 const browser = vi.hoisted(() => ({ latest: null as FallbackProps | null }));
 vi.mock('react-native-webview', () => ({
@@ -33,6 +43,7 @@ const row = {
 const unavailable = () => json({ message: 'Unavailable' }, { status: 503 });
 
 afterEach(() => {
+  startPhone('light');
   browser.latest = null;
 });
 
@@ -57,6 +68,21 @@ describe.each([
     expect(reads).toEqual(['GET eq.' + slug]);
     return reads;
   }
+
+  // The driver app defaults to light but still honors a saved dark preference.
+  it.each(['light', 'dark'] as const)('keeps document paragraphs readable on %s paper', async scheme => {
+    startPhone(scheme);
+    await open(row);
+    const nw = await compileNativewind(allClasses(document.body));
+    const paper = scheme === 'dark' ? cubanDark.bg.paper : cubanLight.bg.paper;
+    for (const paragraph of row.body_es.split('\n\n')) {
+      const el = getByText(paragraph);
+      const bg = backgroundBehind(el, nw, scheme, parseColor('#FFFFFF')!);
+      expect(hex(bg)).toBe(hex(parseColor(paper)!));
+      const fg = over(textColor(el, nw, scheme)!.color, bg);
+      expect(contrast(fg, bg), `${hex(fg)} on ${hex(bg)}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 
   it.each(['onError', 'onHttpError'] as const)('reopens the fallback after %s and another failed read', async failure => {
     const reads = await open(null, unavailable(), row);

@@ -575,7 +575,7 @@
   },
   "privacy": {
     "title": "Política de Privacidade",
-    "last_updated": "Última atualização: 30 de maio de 2026",
+    "last_updated": "Última atualização: 18 de dezembro de 2026",
     "intro_title": "Introdução",
     "intro_text": "TriciGo (\"nós\", \"nosso\") opera o aplicativo móvel e o site TriciGo. Esta Política de Privacidade descreve como coletamos, usamos, armazenamos e protegemos suas informações pessoais quando utiliza nossos serviços de transporte.",
     "controller_title": "Responsável pelo tratamento",
@@ -585,7 +585,7 @@
     "data_collected_title": "Informações que coletamos",
     "data_collected_intro": "Coletamos as seguintes informações para prestar o serviço:",
     "data_name_phone": "Nome completo e número de telefone (registro de conta)",
-    "data_location": "Localização em tempo real (apenas durante o uso ativo do app para conectá-lo com motoristas próximos)",
+    "data_location": "Localização: como passageiro, enquanto você usa o app e durante suas viagens; como motorista, enquanto você está online, também com o app em segundo plano. Guardamos o trajeto de cada viagem. Se você compartilha uma viagem, seus contatos de confiança a acompanham ao vivo apenas enquanto ela dura; quando termina, o link já não mostra o mapa nem o trajeto. Em uma entrega concluída, quem tem o link pode ver a foto da entrega até 48 horas depois.",
     "data_ride_history": "Histórico de viagens (origem, destino, tarifa, data e hora)",
     "data_payment": "Informações de pagamento (saldo de créditos de viagem TriciCoin, transações)",
     "data_device": "Informações do dispositivo (modelo, sistema operacional, token de notificações push)",
@@ -599,9 +599,9 @@
     "sharing_title": "Compartilhamento de informações",
     "sharing_text": "Compartilhamos seu nome e localização com o motorista atribuído à sua viagem para que ele possa buscá-lo. Não vendemos, alugamos nem compartilhamos suas informações pessoais com terceiros para fins comerciais. Podemos compartilhar dados anonimizados para fins estatísticos.",
     "processors_title": "Operadores do tratamento",
-    "processors_text": "Recorremos a fornecedores que tratam dados pessoais por conta do TriciGo, sob instruções contratuais: Supabase (backend e banco de dados), Stripe (processamento de pagamentos), Mapbox (serviços de mapas), Sentry (registro de erros) e PostHog (análise, hospedada na região da UE). Alguns desses fornecedores podem implicar transferências internacionais de dados, sempre sujeitas a garantias adequadas conforme o RGPD.",
+    "processors_text": "Recorremos a fornecedores que tratam dados pessoais por conta do TriciGo, sob instruções contratuais: Supabase (servidores e banco de dados), NETOPIA Payments (pagamentos com cartão), Mapbox e Google (mapas e busca de endereços), D7 e Digits Cloud (envio de SMS), Resend (e-mail), Expo, Google Firebase Cloud Messaging e Apple (notificações push), Sentry (registro de erros e diagnóstico) e PostHog (análise de produto, hospedada nos Estados Unidos). Alguns desses fornecedores podem implicar transferências internacionais de dados, sempre sujeitas a garantias adequadas conforme o RGPD.",
     "retention_title": "Retenção de dados",
-    "retention_text": "Conservamos suas informações pessoais enquanto sua conta estiver ativa. Você pode solicitar a exclusão da sua conta e dados associados a qualquer momento entrando em contato conosco. O histórico de viagens é conservado por um período mínimo de 1 ano por requisitos legais e de segurança.",
+    "retention_text": "Guardamos seus dados enquanto sua conta estiver ativa. Você pode excluir sua conta pelo app quando quiser: suas viagens ficam sem o seu nome e apagamos os documentos que você enviou; se algum ficar guardado por um erro, escreva para nós e nós o apagamos. Após 2 anos, suas viagens saem do seu histórico e removemos os endereços e as observações; os registros de pagamentos e da carteira ficam guardados na nossa contabilidade.",
     "rights_title": "Seus direitos",
     "rights_intro": "Você tem direito a:",
     "right_access": "Acessar suas informações pessoais armazenadas",
@@ -625,19 +625,19 @@
   },
   "terms": {
     "title": "Termos e Condições de Serviço",
-    "last_updated": "Última atualização: 30 de maio de 2026",
+    "last_updated": "Última atualização: 18 de dezembro de 2026",
     "acceptance_title": "Aceitação dos termos",
     "acceptance_text": "Ao baixar, instalar ou utilizar o aplicativo TriciGo, você aceita estes Termos e Condições de Serviço. Se não concordar, não utilize o serviço. O TriciGo reserva-se o direito de modificar estes termos com aviso prévio.",
     "service_desc_title": "Descrição do serviço",
-    "service_desc_text": "O TriciGo é uma plataforma tecnológica que conecta passageiros com motoristas independentes de triciclos, motos e carros em Cuba. O TriciGo não é uma empresa de transporte; atua como intermediário tecnológico facilitando a conexão entre usuários e motoristas.",
+    "service_desc_text": "O TriciGo é uma plataforma tecnológica que conecta passageiros com motoristas independentes de triciclos, motos e carros em Cuba. Onde há serviço em cada momento depende dos motoristas ativos; o app mostra isso para você. O TriciGo não é uma empresa de transporte; atua como intermediário tecnológico facilitando a conexão entre usuários e motoristas.",
     "eligibility_title": "Elegibilidade",
-    "eligibility_text": "Para usar o TriciGo você deve ter pelo menos 18 anos de idade, possuir um número de telefone móvel válido em Cuba e fornecer informações verdadeiras ao se registrar. Os motoristas devem cumprir requisitos adicionais de documentação e verificação.",
+    "eligibility_text": "Para usar o TriciGo você deve ter pelo menos 18 anos, um número de telefone celular em que receba SMS e fornecer informações verdadeiras ao se registrar. Se você é motorista, também precisa passar pela verificação dos seus documentos e do seu veículo.",
     "accounts_title": "Contas de usuário",
     "accounts_text": "Cada usuário deve criar uma conta com um número de telefone válido. Você é responsável por manter a segurança da sua conta e por todas as atividades realizadas nela. Você não deve compartilhar sua conta com terceiros. O TriciGo pode suspender ou cancelar contas que violem estes termos.",
     "rides_title": "Viagens",
-    "rides_text": "Ao solicitar uma viagem, você receberá uma estimativa de tarifa que pode variar conforme a distância real, o tempo e as condições de demanda (tarifa dinâmica). A tarifa final é a acordada entre passageiro e motorista. O TriciGo cobra uma comissão de serviço sobre cada viagem concluída.",
+    "rides_text": "Antes de confirmar, você vê o preço da viagem. Ele depende da distância, do tempo estimado, do tipo de veículo e da hora do dia. Com mau tempo (chuva forte, tempestade ou frio extremo), pode ter um acréscimo, e o app mostra isso antes de você pedir. Alguns lugares podem ter uma tarifa mínima; se for o caso, o app mostra antes de você pedir. O preço que você vê ao pedir é o que você paga: só se somam a espera, se o motorista esperar além dos minutos grátis, e as paradas que você adicionar durante a viagem. O TriciGo cobra uma comissão do motorista por cada viagem concluída.",
     "payments_title": "Pagamentos",
-    "payments_text": "Os pagamentos podem ser feitos em dinheiro (CUP) ou com créditos de viagem TriciCoin. Os créditos TriciCoin são crédito de viagem pré-pago, resgatável apenas por serviços de transporte do TriciGo — veja a seção 'Natureza dos créditos TriciCoin'. As tarifas são exibidas na moeda local (CUP).",
+    "payments_text": "Os pagamentos podem ser feitos em dinheiro (CUP) ou com créditos de viagem TriciCoin. Os créditos TriciCoin são crédito de viagem pré-pago, resgatável apenas por serviços de transporte do TriciGo (veja a seção 'Natureza dos créditos TriciCoin'). As tarifas são exibidas na moeda local (CUP).",
     "tricicoin_nature_title": "Natureza dos créditos TriciCoin",
     "tricicoin_nature_text": "Os créditos TriciCoin são saldo interno pré-pago, resgatável exclusivamente por serviços de transporte dentro da plataforma TriciGo. Não constituem dinheiro, moeda, moeda eletrônica (e-money) nem um instrumento de pagamento; não são conversíveis em dinheiro e não representam uma conta de pagamento ou bancária. Podem ser enviados como presente a outra pessoa usuária registrada do TriciGo por meio da função «Presente», mantendo sua natureza de crédito de transporte de circuito fechado: o saldo presenteado só pode ser usado para pagar viagens dentro da plataforma e não é resgatável por dinheiro. Os créditos são adquiridos antecipadamente e consumidos no pagamento de viagens.",
     "aml_title": "Uso aceitável dos créditos",
@@ -647,7 +647,7 @@
     "descriptor_title": "Identificação da cobrança",
     "descriptor_text": "As cobranças relacionadas às suas recargas aparecerão na fatura do seu cartão com a descrição \"TRICIGO MOBILITY RO\".",
     "cancellations_title": "Cancelamentos",
-    "cancellations_text": "Você pode cancelar uma viagem antes que o motorista chegue ao ponto de embarque. Cancelamentos frequentes ou tardios podem resultar em restrições temporárias da sua conta. Os motoristas também podem cancelar viagens sob circunstâncias justificadas.",
+    "cancellations_text": "Você pode cancelar uma viagem a qualquer momento antes que ela termine, e cancelar nunca custa dinheiro. Se você cancelar depois dos primeiros 2 minutos com um motorista designado, sua avaliação pode baixar: o primeiro cancelamento assim em 24 horas não conta. Antes de confirmar, o app mostra como fica a sua avaliação. Se você é motorista e cancela uma viagem aceita sem um motivo justificado, pode deixar de receber ofertas por um tempo.",
     "conduct_title": "Código de conduta",
     "conduct_intro": "Todos os usuários devem:",
     "conduct_respectful": "Tratar motoristas e passageiros com respeito e cortesia",
@@ -663,7 +663,7 @@
     "modifications_title": "Modificações ao serviço",
     "modifications_text": "O TriciGo pode modificar, suspender ou descontinuar qualquer aspecto do serviço a qualquer momento. Notificaremos você sobre alterações significativas com antecedência razoável.",
     "governing_law_title": "Lei aplicável",
-    "governing_law_text": "Os presentes Termos e Condições são regidos e interpretados de acordo com o direito romeno. Qualquer disputa decorrente do uso da plataforma TriciGo será submetida aos tribunais competentes de Brașov, Romênia, sem prejuízo do direito do usuário consumidor de recorrer aos tribunais do seu local de residência habitual conforme a legislação de proteção ao consumidor aplicável. Estes termos não afetam os direitos irrenunciáveis garantidos ao usuário pela legislação do seu país de residência. O serviço de transporte é prestado por motoristas independentes e é executado fisicamente em Cuba, onde está sujeito às normas de transporte e circulação aplicáveis em Cuba. A relação contratual entre o usuário e a MACH DIGITAL TECH S.R.L. —incluindo a plataforma, os créditos TriciCoin e estes Termos— é regida pelo direito romeno conforme indicado; a legislação cubana de transporte rege a prestação material da viagem, não a relação contratual com a plataforma.",
+    "governing_law_text": "Os presentes Termos e Condições são regidos e interpretados de acordo com o direito romeno. Qualquer disputa decorrente do uso da plataforma TriciGo será submetida aos tribunais competentes de Brașov, Romênia, sem prejuízo do direito do usuário consumidor de recorrer aos tribunais do seu local de residência habitual conforme a legislação de proteção ao consumidor aplicável. Estes termos não afetam os direitos irrenunciáveis garantidos ao usuário pela legislação do seu país de residência. O serviço de transporte é prestado por motoristas independentes e é executado fisicamente em Cuba, onde está sujeito às normas de transporte e circulação aplicáveis em Cuba. A relação contratual entre o usuário e a MACH DIGITAL TECH S.R.L., incluindo a plataforma, os créditos TriciCoin e estes Termos, é regida pelo direito romeno conforme indicado; a legislação cubana de transporte rege a prestação material da viagem, não a relação contratual com a plataforma.",
     "contact_title": "Contato",
     "contact_text": "Para consultas sobre estes Termos e Condições:",
     "contact_email": "soporte@tricigo.com"
@@ -1335,6 +1335,10 @@
     "image_tagline": "Triciclos · Motos · Carros"
   },
   "corporate_request": {
+    "missing_name": "Digite o nome da empresa para enviar.",
+    "missing_sector": "Escolha o setor para enviar.",
+    "missing_size": "Escolha a quantidade de funcionários para enviar.",
+    "missing_phone": "Digite o telefone de contato para enviar.",
     "phone_invalid": "Digite um celular cubano: 8 dígitos começando com 5 ou 6.",
     "session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Recarregue a página para começar de novo com sua conta atual.",
     "comment_too_long": "O comentário pode ter até {{max}} caracteres."
@@ -1534,5 +1538,7 @@
     "step2": "triciclo, moto ou carro, conforme o seu trajeto.",
     "step3_title": "Viaje com segurança:",
     "step3": "acompanhe a viagem no mapa, compartilhe sua localização e pague em dinheiro ou com TriciCoin."
-  }
+  },
+  "corporate_hours_from": "De",
+  "corporate_hours_to": "Até"
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Download, Inbox } from 'lucide-react';
 import { WalletV2BonusPushButton } from '@/components/wallet/WalletV2BonusPushButton';
 import { adminService, validLedgerReference, type LedgerFilters } from '@tricigo/api/services/admin';
@@ -25,6 +25,12 @@ import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePan
 type Tab = 'recharges' | 'ledger';
 
 type RechargeRow = WalletRechargeRequest & { user_name: string };
+
+interface PendingDecision {
+  row: RechargeRow;
+  kind: 'approved' | 'rejected';
+  reason: string;
+}
 
 const LEDGER_STATUSES: LedgerTransaction['status'][] = ['pending', 'posted', 'archived', 'reversed'];
 const ledgerField = 'h-9 min-w-0 rounded-lg border border-line bg-surface px-2 text-sm text-ink';
@@ -54,68 +60,46 @@ export default function WalletPage() {
   const stats = usePanelMetadata(adminService.getWalletStats, pending.revision);
   const current = tab === 'recharges' ? pending : ledger;
   const [processing, setProcessing] = useState<string | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
-  const [confirmModal, setConfirmModal] = useState<{
-    open: boolean;
-    action: () => void | Promise<void>;
-    title: string;
-    message: string;
-    variant?: 'danger' | 'warning' | 'default';
-    inputPlaceholder?: string;
-  }>({ open: false, action: () => {}, title: '', message: '' });
+  // TG-297: one pending decision holds the row, the kind and the reason being typed.
+  // The confirm handler is derived from the current render, so it never reads a
+  // reason from an older dialog.
+  const [decision, setDecision] = useState<PendingDecision | null>(null);
+  const deciding = useRef(false);
+  const closeDecision = useCallback(() => setDecision(null), []);
 
   const TABS: StatusTab<Tab>[] = useMemo(() => [
     { id: 'recharges', label: t('wallet_admin.tab_recharges', { defaultValue: 'Recargas pendientes' }), tone: 'info' },
     { id: 'ledger', label: t('wallet_admin.tab_ledger', { defaultValue: 'Libro mayor' }), tone: 'default' },
   ], [t]);
 
-  async function handleRecharge(r: RechargeRow, action: 'approved' | 'rejected') {
-    const id = r.id;
-    if (action === 'approved') {
-      setConfirmModal({
-        open: true,
-        title: t('wallet_admin.approve_recharge_title', { defaultValue: 'Aprobar recarga' }),
-        message: t('wallet_admin.approve_recharge_msg', {
-          amount: formatTriciCoin(r.amount),
-          user: r.user_name || '—',
-          defaultValue: '¿Confirmas acreditar {{amount}} a {{user}}? Esta acción acredita el saldo al usuario.',
-        }),
-        action: async () => {
-          setConfirmModal((prev) => ({ ...prev, open: false }));
-          setProcessing(id);
-          try {
-            await adminService.processRecharge(id, adminUserId, true);
-            pending.refresh();
-            showToast('success', t('wallet_admin.toast_recharge_approved', { defaultValue: 'Recarga aprobada' }));
-          } catch (err) {
-            showToast('error', getErrorMessage(err));
-          } finally {
-            setProcessing(null);
-          }
-        },
-      });
-    } else {
-      setRejectReason('');
-      setConfirmModal({
-        open: true,
-        title: t('wallet_admin.reject_recharge_title', { defaultValue: 'Rechazar recarga' }),
-        message: t('wallet_admin.reject_recharge_msg', { defaultValue: 'Cuéntanos el motivo del rechazo (el usuario lo va a ver).' }),
-        variant: 'danger',
-        inputPlaceholder: t('wallet_admin.reject_reason_placeholder', { defaultValue: 'Motivo del rechazo' }),
-        action: async () => {
-          setConfirmModal((prev) => ({ ...prev, open: false }));
-          setProcessing(id);
-          try {
-            await adminService.processRecharge(id, adminUserId, false, rejectReason);
-            pending.refresh();
-            showToast('success', t('wallet_admin.toast_recharge_rejected', { defaultValue: 'Recarga rechazada' }));
-          } catch (err) {
-            showToast('error', getErrorMessage(err));
-          } finally {
-            setProcessing(null);
-          }
-        },
-      });
+  function openDecision(row: RechargeRow, kind: PendingDecision['kind']) {
+    // Every decision starts with a fresh draft.
+    setDecision({ row, kind, reason: '' });
+  }
+
+  async function confirmDecision() {
+    // Snapshot once, before awaiting, and lock against a second click.
+    const current = decision;
+    if (!current || deciding.current) return;
+    deciding.current = true;
+    const { row, kind, reason } = current;
+    setDecision(null);
+    setProcessing(row.id);
+    try {
+      if (kind === 'approved') {
+        await adminService.processRecharge(row.id, adminUserId, true);
+      } else {
+        await adminService.processRecharge(row.id, adminUserId, false, reason);
+      }
+      pending.refresh();
+      showToast('success', kind === 'approved'
+        ? t('wallet_admin.toast_recharge_approved', { defaultValue: 'Recarga aprobada' })
+        : t('wallet_admin.toast_recharge_rejected', { defaultValue: 'Recarga rechazada' }));
+    } catch (err) {
+      showToast('error', getErrorMessage(err));
+    } finally {
+      setProcessing(null);
+      deciding.current = false;
     }
   }
 
@@ -372,14 +356,14 @@ export default function WalletPage() {
             {
               label: t('wallet_admin.action_approve', { defaultValue: 'Aprobar' }),
               onClick: (r) => {
-                if (processing !== r.id) void handleRecharge(r, 'approved');
+                if (processing !== r.id) openDecision(r, 'approved');
               },
             },
             {
               label: t('wallet_admin.action_reject', { defaultValue: 'Rechazar' }),
               tone: 'danger',
               onClick: (r) => {
-                if (processing !== r.id) void handleRecharge(r, 'rejected');
+                if (processing !== r.id) openDecision(r, 'rejected');
               },
             },
           ] : undefined}
@@ -408,15 +392,27 @@ export default function WalletPage() {
       )}
 
       <AdminConfirmModal
-        open={confirmModal.open}
-        title={confirmModal.title}
-        message={confirmModal.message}
-        variant={confirmModal.variant}
-        inputValue={rejectReason}
-        onInputChange={(val) => setRejectReason(val)}
-        inputPlaceholder={confirmModal.inputPlaceholder}
-        onConfirm={confirmModal.action}
-        onCancel={() => setConfirmModal((prev) => ({ ...prev, open: false }))}
+        open={decision !== null}
+        title={decision?.kind === 'approved'
+          ? t('wallet_admin.approve_recharge_title', { defaultValue: 'Aprobar recarga' })
+          : t('wallet_admin.reject_recharge_title', { defaultValue: 'Rechazar recarga' })}
+        message={decision?.kind === 'approved'
+          ? t('wallet_admin.approve_recharge_msg', {
+            amount: formatTriciCoin(decision.row.amount),
+            user: decision.row.user_name || '—',
+            defaultValue: '¿Confirmas acreditar {{amount}} a {{user}}? Esta acción acredita el saldo al usuario.',
+          })
+          : t('wallet_admin.reject_recharge_msg', { defaultValue: 'Cuéntanos el motivo del rechazo (el usuario lo va a ver).' })}
+        variant={decision?.kind === 'rejected' ? 'danger' : undefined}
+        inputValue={decision?.kind === 'rejected' ? decision.reason : undefined}
+        onInputChange={decision?.kind === 'rejected'
+          ? (val) => setDecision((prev) => (prev ? { ...prev, reason: val } : prev))
+          : undefined}
+        inputPlaceholder={decision?.kind === 'rejected'
+          ? t('wallet_admin.reject_reason_placeholder', { defaultValue: 'Motivo del rechazo' })
+          : undefined}
+        onConfirm={confirmDecision}
+        onCancel={closeDecision}
       />
     </div>
   );

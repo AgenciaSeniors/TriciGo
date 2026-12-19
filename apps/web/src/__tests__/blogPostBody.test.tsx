@@ -8,6 +8,8 @@
 // each post ends with a way to book and to share it.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
@@ -94,6 +96,35 @@ describe('blog post body', () => {
     expect(list).toContain('Elige triciclo, moto o auto.');
     expect(html).toMatch(/<p[^>]*>[\s\S]*Pedir un viaje con TriciGo es fácil\.[\s\S]*<\/p>/);
     expect(html).toContain('href="mailto:soporte@tricigo.com"');
+  });
+
+  it('fits HTML images and long preformatted lines in the article column', async () => {
+    const lines = 'Salida    Llegada\n' + 'A'.repeat(80);
+    const root = document.createElement('div');
+    root.innerHTML = await render(
+      `<figure><img src="/map.png" alt="Mapa" width="1200" height="675"></figure><pre>${lines}</pre>`,
+    );
+    const article = root.querySelector('.blog-article-body');
+    expect(article).not.toBeNull();
+    const image = article!.querySelector('img')!;
+    const pre = article!.querySelector('pre')!;
+    expect(image.getAttribute('alt')).toBe('Mapa');
+    expect(pre.textContent).toBe(lines);
+
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(__dirname, '../app/blog/[slug]/article.css'), 'utf8');
+    document.head.append(style);
+    document.body.append(root);
+    try {
+      expect(getComputedStyle(image).maxWidth).toBe('100%');
+      expect(getComputedStyle(image).height).toBe('auto');
+      expect(getComputedStyle(pre).whiteSpace).toBe('pre-wrap');
+      expect(root.querySelector('main')!.style.overflowWrap).toBe('anywhere');
+    } finally {
+      style.remove();
+      root.remove();
+    }
+    expect(await render(GUIDE)).not.toContain('blog-article-body');
   });
 
   it('keeps a body written in HTML, sanitized', async () => {

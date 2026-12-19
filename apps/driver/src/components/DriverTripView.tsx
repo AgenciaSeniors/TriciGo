@@ -997,6 +997,8 @@ export function DriverTripView() {
         {...stepButtonLook(emphasis, actionButtonColor)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
+        // The sheet is navy in both themes: with the light greys the reason was 2.46:1 (TG-113).
+        forceDark
         disabledReason={closeState.busy ? '' : closeState.marker ? t('trip.close_pending') : activeTrip.status === 'arrived_at_destination' && !reachable ? t('common.connection_required') : closeState.storageError ? t('common.storage_unavailable') : ''}
         disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
       />
@@ -1209,7 +1211,7 @@ export function DriverTripView() {
         })()}
       </View>
 
-      <TripActionFeedback controls={!finishRide.visible} onRetry={(marker) => {
+      <TripActionFeedback style={{ marginBottom: 12 }} controls={!finishRide.visible} onRetry={(marker) => {
         const status = useDriverRideStore.getState().activeTrip?.status;
         if (marker.path === 'regular' && status === 'arrived_at_destination') void advanceStatus();
         else if (marker.path === 'gps') finishRide.open();
