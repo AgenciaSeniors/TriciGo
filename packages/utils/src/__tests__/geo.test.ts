@@ -8,6 +8,7 @@ import {
   estimateDuration,
   calculateTripDuration,
   vehicleTripMinutes,
+  addedTripMinutes,
   SPEED_PROFILES,
   adjustETAForVehicle,
   HAVANA_PRESETS,
@@ -268,6 +269,31 @@ describe('calculateTripDuration', () => {
     for (const profile of Object.values(SPEED_PROFILES)) {
       expect(profile.suburban).toBeGreaterThanOrEqual(profile.urban);
     }
+  });
+});
+
+describe('addedTripMinutes (TG-353)', () => {
+  it('is the difference of the two totals with the vehicle speed, not 25 km/h', () => {
+    // Cross-review: 4001 m to 8000 m added 10 min in the web preview for every vehicle.
+    const triciclo = addedTripMinutes(4001, 3999, 'triciclo_basico');
+    const moto = addedTripMinutes(4001, 3999, 'moto_standard');
+    expect(triciclo).toBe(vehicleTripMinutes(8000, 'triciclo_basico')! - vehicleTripMinutes(4001, 'triciclo_basico')!);
+    expect(moto).toBe(vehicleTripMinutes(8000, 'moto_standard')! - vehicleTripMinutes(4001, 'moto_standard')!);
+    expect(triciclo).toBe(15);
+    expect(moto).toBe(13);
+  });
+
+  it('crosses the 8 km urban tier like the trip does', () => {
+    expect(addedTripMinutes(7000, 3000, 'moto_standard')).toBe(
+      vehicleTripMinutes(10000, 'moto_standard')! - vehicleTripMinutes(7000, 'moto_standard')!,
+    );
+  });
+
+  it('is never negative and unknown without a distance', () => {
+    expect(addedTripMinutes(5000, 0, 'moto_standard')).toBe(0);
+    expect(addedTripMinutes(5000, -300, 'moto_standard')).toBe(0);
+    expect(addedTripMinutes(null, 1000, 'moto_standard')).toBeNull();
+    expect(addedTripMinutes(5000, Number.NaN, 'moto_standard')).toBeNull();
   });
 });
 

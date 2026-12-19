@@ -72,10 +72,14 @@ stop_sql(){ printf "INSERT INTO public.ride_waypoints (ride_id, sort_order, loca
 SER=e0000000-0000-4000-8000-0000000000c1; CON=e0000000-0000-4000-8000-0000000000c2
 for st in "0 23.115" "1 23.16" "2 23.09"; do db -c "$(stop_sql $SER $st)" >/dev/null || { echo "serial stops failed"; exit 2; }; done
 ( db -c "SET x.sleep = '1'; $(stop_sql $CON 0 23.115)" >/dev/null ) &
+A_PID=$!
 sleep 0.5
 db -c "$(stop_sql $CON 1 23.16)" >/dev/null || { echo "concurrent stop failed"; exit 2; }
-wait
+wait "$A_PID" || { echo "the first concurrent session failed"; exit 2; }
 db -c "$(stop_sql $CON 2 23.09)" >/dev/null || { echo "third stop failed"; exit 2; }
+n=$(db -c "SELECT (SELECT count(*) FROM public.ride_waypoints WHERE ride_id = '$CON') || '|' || (SELECT count(*) FROM public.ride_waypoints WHERE ride_id = '$SER')") \
+  || { echo "could not count the concurrency stops"; exit 2; }
+[ "${n//$'\r'/}" = "3|3" ] || { echo "the concurrency rides do not have their three stops: $n"; exit 2; }
 db -c "INSERT INTO rehearsal._t_fail
   SELECT 'K1 a stop committed during another recalc of the ride ends like the stops written one after the other',
          format('concurrent %s, serial %s', k.v, s.v)

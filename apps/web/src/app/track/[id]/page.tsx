@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs } from '@tricigo/utils';
+import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
@@ -467,8 +467,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   // Add-stop flow (parity con RideActiveView): pick address → estimate the
   // fare delta → confirm → addWaypointToActiveRide → refetch the list.
-  // Extra time matches the server trigger (00341): urban 25 km/h.
-  const extraMinFromKm = (km: number) => Math.max(0, Math.round((km / 25) * 60));
+  // TG-353: the minutes the stop adds as the trip will show them: the server sets the duration from
+  // the distance plus the detour with the booking's per-vehicle model (00795), not 25 km/h.
+  const extraMinFromKm = (km: number) =>
+    (ride ? addedTripMinutes(ride.estimated_distance_m, km * 1000, ride.service_type) : null) ?? 0;
 
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);

@@ -166,3 +166,16 @@ server rejects over 200000 m (rides without stops too); the address mirror test 
 - B1 (> 200 km without GPS against the 200000 m check): not caused by this change; rides without
   stops have it too. Own ticket.
 
+## After extra round 4 (Codex, BLOQUEADO)
+
+- B2: the web's "add a stop" preview still promised the added minutes at 25 km/h. It now uses
+  `addedTripMinutes` (`@tricigo/utils`): the difference between the two totals the trip will show,
+  with the vehicle's model the server now uses. Tested in `geo.test.ts` (4001 m to 8000 m: +15 min
+  triciclo, +13 min moto; the old preview said +10 for both). No screen test: the flow goes through
+  the address search.
+- R1: K1 now waits for session A by its PID, stops if it failed, and checks both rides have their
+  three stops. A copy where session A fails ends with exit 2, no PASS.
+- B1 (> 200 km without GPS against the server's 200000 m check), raised again: not fixed here. The
+  same check stops any ride whose estimate is over 200 km, with or without stops; it needs its own
+  decision (the driver app's no-GPS fallback or the server check).
+
