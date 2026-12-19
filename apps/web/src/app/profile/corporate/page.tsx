@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
+import { AppError, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -14,6 +14,7 @@ import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { useSessionUserId } from '@/lib/useSessionUserId';
 import { DISABLED_BUTTON_STYLE, TIME_INPUT_STYLE } from '@/components/FormField';
 
 // Keys of the web namespace, translated where the services render (serviceLabel).
@@ -38,8 +39,8 @@ export default function CorporatePage() {
     return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
   };
   const { confirm, dialog } = useConfirmDialog();
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  // The account signed in now, followed when the session changes (TG-273).
+  const { userId, loading: authLoading } = useSessionUserId();
   const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -131,12 +132,6 @@ export default function CorporatePage() {
   const [newEmpRole, setNewEmpRole] = useState<CorporateEmployeeRole>('employee');
   const [addingEmployee, setAddingEmployee] = useState(false);
 
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
 
   const loadAccounts = useCallback(async (uid: string) => {
     try {
@@ -181,11 +176,31 @@ export default function CorporatePage() {
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
 
+  // TG-273. The confirmation is the signed-in account's only: a previous
+  // account's confirmation is never shown to, or confirmed by, the next one.
+  const ownConfirmed = confirmed && confirmed.ownerId === userId ? confirmed : null;
+  // The server's current version of that request, when the status read has it.
+  const confirmedStatus = ownConfirmed && requestStatus?.id === ownConfirmed.accountId ? requestStatus : null;
+  // An approved request shows as its account in the list. Until the list has
+  // it, the confirmation stays (with the approved status) and the pointer
+  // stays: an approved request is never offered as a new empty form.
+  const confirmedInList = !!ownConfirmed && accounts.some((a) => a.id === ownConfirmed.accountId);
+  const confirmedPresented = !!ownConfirmed
+    && (confirmedInList || (!!confirmedStatus && confirmedStatus.status !== 'approved'));
   useEffect(() => {
-    if (userId && confirmed && requestStatus?.id === confirmed.accountId) {
-      void corporateRequests.confirm(userId, confirmed);
+    if (userId && ownConfirmed && confirmedPresented) {
+      void corporateRequests.confirm(userId, ownConfirmed);
     }
-  }, [userId, confirmed, requestStatus]);
+  }, [userId, ownConfirmed, confirmedPresented]);
+  // Approved but not in the list yet: read the list again.
+  const approvedNotListed = requestStatus?.status === 'approved' && !accounts.some((a) => a.id === requestStatus.id);
+  useEffect(() => {
+    if (userId && approvedNotListed) void loadAccounts(userId);
+  }, [userId, approvedNotListed, requestStatus, loadAccounts]);
+  const refreshRequest = () => {
+    setRequestVersion((v) => v + 1);
+    if (userId) void loadAccounts(userId);
+  };
 
   // ─── Employee management (admin) ───
   const loadEmployees = useCallback(async (accountId: string) => {
@@ -550,11 +565,18 @@ export default function CorporatePage() {
       ) : accounts.length === 0 ? (
         requestLoading ? (
           <WebSkeletonList count={1} />
-        ) : confirmed && requestStatus?.id !== confirmed.accountId ? (
+        ) : ownConfirmed && !confirmedPresented ? (
           <ConfirmedRequest
-            outcome={confirmed}
-            statusUnavailable={requestReadFailed || !requestStatus}
-            onRefresh={() => setRequestVersion((v) => v + 1)}
+            outcome={confirmedStatus ? { ...ownConfirmed, status: confirmedStatus.status, name: confirmedStatus.name ?? ownConfirmed.name } : ownConfirmed}
+            statusUnavailable={requestReadFailed || !confirmedStatus}
+            onRefresh={refreshRequest}
+          />
+        ) : requestStatus?.status === 'approved' ? (
+          /* Approved, the account is not in the list yet: never a new form. */
+          <ConfirmedRequest
+            outcome={{ ownerId: userId ?? '', requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
+            statusUnavailable={false}
+            onRefresh={refreshRequest}
           />
         ) : requestStatus?.status === 'pending' ? (
           /* In review */
@@ -601,11 +623,11 @@ export default function CorporatePage() {
                 {t('corporate_request_resubmit', { defaultValue: 'Puedes corregir los datos y volver a enviar la solicitud.' })}
               </p>
             </div>
-            <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestStatus.id} />
+            <CorporateRequestForm key={userId} userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestStatus.id} />
           </>
         ) : (
           /* No request yet — show the form */
-          <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} />
+          <CorporateRequestForm key={userId} userId={userId} onSubmitted={onRequestSubmitted} />
         )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>

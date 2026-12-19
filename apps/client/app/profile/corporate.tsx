@@ -81,12 +81,32 @@ export default function CorporateProfileScreen() {
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
 
+  // TG-273. The confirmation is the signed-in account's only: a previous
+  // account's confirmation is never shown to, or confirmed by, the next one.
+  const ownConfirmed = confirmed && confirmed.ownerId === userId ? confirmed : null;
+  // The server's current version of that request, when the status read has it.
+  const confirmedStatus = ownConfirmed && requestStatus?.id === ownConfirmed.accountId ? requestStatus : null;
+  // An approved request shows as its account in the list. Until the list has
+  // it, the confirmation stays (with the approved status) and the pointer
+  // stays: an approved request is never offered as a new empty form.
+  const confirmedInList = !!ownConfirmed && accounts.some((a) => a.id === ownConfirmed.accountId);
+  const confirmedPresented = !!ownConfirmed
+    && (confirmedInList || (!!confirmedStatus && confirmedStatus.status !== 'approved'));
   useEffect(() => {
-    if (userId && confirmed && requestStatus?.id === confirmed.accountId) {
-      void corporateRequests.confirm(userId, confirmed);
+    if (userId && ownConfirmed && confirmedPresented) {
+      void corporateRequests.confirm(userId, ownConfirmed);
     }
-  }, [userId, confirmed, requestStatus]);
-  const showConfirmed = !!confirmed && requestStatus?.id !== confirmed.accountId;
+  }, [userId, ownConfirmed, confirmedPresented]);
+  const showConfirmed = !!ownConfirmed && !confirmedPresented;
+  // Approved but not in the list yet: read the list again.
+  const approvedNotListed = requestStatus?.status === 'approved' && !accounts.some((a) => a.id === requestStatus.id);
+  useEffect(() => {
+    if (userId && approvedNotListed) refetchAccounts();
+  }, [userId, approvedNotListed, requestStatus, refetchAccounts]);
+  const refreshRequest = useCallback(() => {
+    setRequestVersion((v) => v + 1);
+    refetchAccounts();
+  }, [refetchAccounts]);
 
   // Stale-on-mount: on focus / app foreground, re-check the request status (bump
   // the version) and re-fetch the accounts list, so an admin approval/denial
@@ -568,11 +588,20 @@ export default function CorporateProfileScreen() {
 
       {!loading && accounts.length === 0 && !requestLoading && (
         <>
-          {showConfirmed && confirmed && (
+          {showConfirmed && ownConfirmed && (
             <ConfirmedRequest
-              outcome={confirmed}
-              statusUnavailable={requestReadFailed || !requestStatus}
-              onRefresh={() => setRequestVersion((v) => v + 1)}
+              outcome={confirmedStatus ? { ...ownConfirmed, status: confirmedStatus.status, name: confirmedStatus.name ?? ownConfirmed.name } : ownConfirmed}
+              statusUnavailable={requestReadFailed || !confirmedStatus}
+              onRefresh={refreshRequest}
+            />
+          )}
+
+          {/* Approved, the account is not in the list yet: never a new form. */}
+          {!showConfirmed && requestStatus?.status === 'approved' && (
+            <ConfirmedRequest
+              outcome={{ ownerId: userId ?? '', requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
+              statusUnavailable={false}
+              onRefresh={refreshRequest}
             />
           )}
 
