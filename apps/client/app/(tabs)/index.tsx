@@ -4011,7 +4011,7 @@ function SelectingView({ openPicker }: {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
     // TG-355: an automatic pickup far from the rider asks first.
-    void confirmIfPickupFar(() => { void confirmRide(); });
+    void confirmIfPickupFar((tapped) => { void confirmRide(tapped); });
   });
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4168,10 +4168,12 @@ function SelectingView({ openPicker }: {
   const grossCup = selectedEstimate?.estimated_fare_cup ?? 0;
   // The server discounts the fare without the stops (00633).
   const discountBase = discountBaseCup(selectedEstimate);
-  const [shareTerms, setShareTerms] = useState<ShareRideTerms | null>(null);
+  // In the store: a request confirms the price computed with these terms (TG-355).
+  const shareTerms = useRideStore((s) => s.shareTerms);
+  const setShareTerms = useRideStore((s) => s.setShareTerms);
   const refetchShareTerms = useCallback(() => {
     rideService.getShareRideTerms().then(setShareTerms).catch(() => setShareTerms(null));
-  }, []);
+  }, [setShareTerms]);
   useRefreshOnFocus(refetchShareTerms);
   // What sharing saves with the seats the rider says they take, on or off.
   const sharePreview = draft.serviceType === 'triciclo_basico' && shareTerms
@@ -5601,7 +5603,7 @@ function ReviewingView() {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
     // TG-355: an automatic pickup far from the rider asks first.
-    void confirmIfPickupFar(() => { void confirmRide(); });
+    void confirmIfPickupFar((tapped) => { void confirmRide(tapped); });
   });
 
   // U1.2: Pre-select most-used service type from ride history

@@ -7,15 +7,16 @@ import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { useGuestRidesEnabled, rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
-import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
+import { guestRideContactError, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, discountBaseCup, isLocationInCuba, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { showPickupChanged } from '@/hooks/useFreshPickup';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
+import { buildRideRequest, confirmRequest, guestRideOptions, stillConfirmed, type ConfirmedRequest } from '@/lib/rideRequest';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
-import { confirmedBookingIdentity, fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -486,7 +487,7 @@ export function useRideActions() {
   const isSubmittingRef = useRef(false);
   const pendingRequestIdRef = useRef<string | null>(null);
 
-  const confirmRide = useCallback(async () => {
+  const confirmRide = useCallback(async (tapped?: ConfirmedRequest) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
       return;
@@ -512,15 +513,8 @@ export function useRideActions() {
     // BUG-213: the ride must carry the price of the vehicle it is for. The store
     // keeps `fareEstimate` as the selected vehicle's price for this trip, or null,
     // and a null one has no `fareEstimatedAt`, so it was refused above (TG-79).
-    const { draft: d, fareEstimate: selectedFare, promoResult, motoReplacement, guestRidesEnabled: dual } = useRideStore.getState();
-    const guestRequired = !!motoReplacement?.guestRequired;
-    const guestOptionsAllowed = allowsGuestRide({
-      cargo: d.serviceType === 'mensajeria' || d.serviceType === 'triciclo_cargo',
-      scheduled: !!d.scheduledAt,
-      shared: d.serviceType === 'triciclo_basico' && d.shareRide,
-      corporate: !!d.corporateAccountId,
-      paymentMethod: d.paymentMethod,
-    });
+    const { draft: d, fareEstimate: selectedFare, promoResult, motoReplacement } = useRideStore.getState();
+    const { dual, guestRequired, guestOptionsAllowed, contact } = guestRideOptions(useRideStore.getState());
     if ((d.guest && !dual && !guestRequired) || (guestRequired && !guestOptionsAllowed)) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
@@ -529,7 +523,6 @@ export function useRideActions() {
       Toast.show({ type: 'error', text1: message });
       return;
     }
-    const contact = (dual || guestRequired) && guestOptionsAllowed ? d.guest : null;
     const contactProblem = guestRequired && !contact ? 'invalid_name' : contact && guestRideContactError(contact);
     if (contactProblem) {
       isSubmittingRef.current = false;
@@ -539,11 +532,6 @@ export function useRideActions() {
       Toast.show({ type: 'error', text1: message });
       return;
     }
-    // Mensajería (cargo): el precio = el del VEHÍCULO elegido, no el config plano.
-    // El ride se despacha a ese vehículo (effectiveServiceType) y la tarifa
-    // persistida/cobrada sale de su estimado. Alinea con la web
-    // (apps/web book/page: isMensajeria ? allEstimates[vehicle] : ...).
-    const effectiveServiceType = selectedFareSlug(d);
     // TG-90 B2: the confirmation is for the draft the rider saw, scheduling included.
     // The sheet stays editable during the checks below (balance, company budget,
     // addresses): turning "Programar" on or off, or changing the hour, while one of
@@ -565,26 +553,24 @@ export function useRideActions() {
       });
       return true;
     };
-    // TG-355: the confirmation is also for the pickup, the trip and the price
-    // the rider saw. The automatic pickup keeps following the rider while the
-    // checks below wait (balance, budget, addresses, session); a pickup or
-    // price that changed in the meantime sends nothing, and the rider looks
-    // at the new pickup and taps again.
-    // A placeholder label ("Detectando dirección...") that resolves on the
-    // same point is not a change: the request resolves it below anyway.
-    const withAddress = !d.pickup || !isPlaceholderAddress(d.pickup.address);
-    // The price includes every discount the screen shows (shared helper).
-    const confirmedPickup = confirmedBookingIdentity(useRideStore.getState(), { withAddress });
+    // TG-355 round 7: the tap confirmed one ride request (lib/rideRequest):
+    // the one built from the state at the tap, kept by the request check
+    // (useFreshPickup) or taken here. The sheet stays live during the waits
+    // below (GPS, balance, budget, addresses, session); if the request this
+    // state would send now differs in anything (pickup, vehicle, fare, any
+    // discount or shared-ride term, payment), nothing is sent and the rider
+    // looks again and taps again.
+    const confirmed = tapped ?? confirmRequest(useRideStore.getState());
     const pickupChanged = () => {
-      if (confirmedBookingIdentity(useRideStore.getState(), { withAddress }) === confirmedPickup) {
-        return false;
-      }
+      if (stillConfirmed(useRideStore.getState(), confirmed)) return false;
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       showPickupChanged();
       return true;
     };
     const confirmationChanged = () => scheduleChanged() || pickupChanged();
+    // A wait before this call (the request check's GPS read) may already have changed it.
+    if (pickupChanged()) return;
     if (!d.pickup || !d.dropoff) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
@@ -760,12 +746,8 @@ export function useRideActions() {
     setLoading(true);
     setError(null);
     try {
-      // effectiveServiceType ya se computó arriba (junto a selectedFare) para que
-      // mensajería persista/cobre la tarifa del vehículo elegido.
-      // isDelivery must depend ONLY on serviceType. Since #419 the draft's
-      // deliveryVehicleType defaults to 'moto' (always truthy), so a passenger
-      // trip would otherwise be created as cargo. Mirrors apps/web book/page.tsx.
-      const isDelivery = d.serviceType === 'mensajeria';
+      // The request itself (vehicle, ride mode, fare, discounts, package) is
+      // built by lib/rideRequest, the helper that also keeps the confirmation.
 
       // 00544/00546: never ship a UI placeholder as the ride's address. The
       // home screen writes "Detectando dirección..." into the draft while the
@@ -794,94 +776,14 @@ export function useRideActions() {
       ]);
       if (confirmationChanged()) return;
 
-      const ride = await rideService.createRide({
-        ...guestRideFields(contact),
-        service_type: effectiveServiceType,
-        ride_mode: isDelivery ? 'cargo' : 'passenger',
-        payment_method: d.paymentMethod,
-        pickup_latitude: d.pickup.location.latitude,
-        pickup_longitude: d.pickup.location.longitude,
-        pickup_address: pickupAddressFinal,
-        dropoff_latitude: d.dropoff.location.latitude,
-        dropoff_longitude: d.dropoff.location.longitude,
-        dropoff_address: dropoffAddressFinal,
-        // 00578: notes for the driver at each endpoint. createRide tolerates
-        // the columns being absent (migration not applied yet).
-        pickup_notes: trimNotes(d.pickup.notes),
-        dropoff_notes: trimNotes(d.dropoff.notes),
-        estimated_fare_cup: selectedFare?.estimated_fare_cup,
-        estimated_distance_m: selectedFare?.estimated_distance_m,
-        estimated_duration_s: selectedFare?.estimated_duration_s,
-        // BUG-fare-audit B1/L2: pasar el breakdown del estimate snapshot a
-        // createRide para que el RPC use los mismos rates al cobrar
-        // (parity surge + pricing_rule_id + per_km/per_min). Si selectedFare
-        // está incompleto, el RPC cae al fallback service_type_configs.
-        base_fare_cup: selectedFare?.base_fare_cup,
-        per_km_rate_cup: selectedFare?.per_km_rate_cup,
-        per_minute_rate_cup: selectedFare?.per_minute_rate_cup,
-        // BUG-fare-audit-followup Cambio 3: snapshotear min_fare para que
-        // el RPC use el floor del estimate cuando aplica (pricing rule con
-        // min_fare > service default).
-        min_fare_cup: selectedFare?.min_fare_cup,
-        surge_multiplier: selectedFare?.surge_multiplier,
-        // 00633: the part of the fare that prices the stops; createRide
-        // creates the ride without it and the server adds it with the stops.
-        stops_surcharge_cup: selectedFare?.stops_surcharge_cup,
-        pricing_rule_id: selectedFare?.pricing_rule_id || undefined,
-        promo_code_id: promoResult?.valid ? promoResult.promotionId : undefined,
-        // BUG-068: Validate discount is non-negative before sending
-        discount_amount_cup: promoResult?.valid ? Math.max(0, promoResult.discountAmount ?? 0) : undefined,
-        scheduled_at: d.scheduledAt ? d.scheduledAt.toISOString() : undefined,
-        waypoints: (() => {
-          const valid = d.waypoints.filter((wp) => wp.location !== null && wp.address !== '');
-          return valid.length > 0
-            ? valid.map((wp, i) => ({
-                sort_order: i + 1,
-                latitude: wp.location!.latitude,
-                longitude: wp.location!.longitude,
-                address: wp.address,
-              }))
-            : undefined;
-        })(),
-        corporate_account_id: d.corporateAccountId ?? undefined,
-        insurance_selected: d.insuranceSelected,
-        insurance_premium_cup: d.insuranceSelected ? (selectedFare?.insurance_premium_cup ?? 0) : 0,
-        rider_preferences: Object.keys(d.ridePreferences).length > 0 ? d.ridePreferences : undefined,
-        // "Compartir viaje" — only for the tricycle. The server trigger
-        // (00347) computes the discount; declared_passengers = seats the
-        // rider occupies.
-        share_ride: d.serviceType === 'triciclo_basico' ? d.shareRide : false,
-        declared_passengers: d.shareRide && d.serviceType === 'triciclo_basico' ? d.passengerCount : undefined,
-        // Mixed payment: forward the rider's wallet/cash split. Without this
-        // the ride is stored with wallet_ratio=0 (server default) → the
-        // wallet portion is 0, complete_ride_and_pay charges everything as
-        // cash and never debits the rider wallet → the split is invisible in
-        // both movements and the completed screen. Only send for 'mixed';
-        // other methods ignore wallet_ratio server-side.
-        wallet_ratio: d.paymentMethod === 'mixed' ? d.walletRatio : undefined,
-        // TG-117: the package details go with the ride, in one request
-        // (create_ride_with_delivery, 00733). As a second request, a lost answer
-        // to the first one left a delivery no driver is ever offered.
-        delivery_details: isDelivery
-          ? {
-              // TG-9 point 6: the description is required (isDeliveryDraftComplete
-              // above), and the phone is stored with +53: send-sms hands it to D7
-              // as stored, and 8 digits without +53 came back un_delivered.
-              package_description: d.delivery.packageDescription.trim(),
-              recipient_name: d.delivery.recipientName.trim(),
-              recipient_phone: normalizeRecipientPhone(d.delivery.recipientPhone),
-              estimated_weight_kg: deliveryAmount(d.delivery.estimatedWeightKg, 'weight'),
-              special_instructions: d.delivery.specialInstructions || undefined,
-              package_category: d.delivery.packageCategory ?? undefined,
-              package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
-              package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
-              package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
-              // A bicycle has no seat (TG-4): never sent with it, whatever the draft held.
-              client_accompanies: d.delivery.deliveryVehicleType === 'bicicleta' ? false : d.delivery.clientAccompanies,
-              delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
-            }
-          : undefined,
-      }, {
+      // The request sent is built by the same helper that kept the confirmation.
+      const request = buildRideRequest(useRideStore.getState(), { pickup: pickupAddressFinal, dropoff: dropoffAddressFinal });
+      if (!request) {
+        isSubmittingRef.current = false;
+        pendingRequestIdRef.current = null;
+        return;
+      }
+      const ride = await rideService.createRide(request, {
         recoverResponse: dual || guestRequired,
         expectedCustomerId: dual || guestRequired ? user?.id : undefined,
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).

@@ -23,7 +23,7 @@ import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/uti
 import { RIDE_CONFIG } from '@/config/ride';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
-import { pickupIdentity } from '@/lib/freshPickup';
+import type { ShareRideTerms } from '@/lib/shareRide';
 
 export type RideFlowStep =
   | 'idle'
@@ -168,41 +168,6 @@ export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' |
     .map((p) => (p ? `${p.latitude},${p.longitude}` : ''))
     .join('|');
   return draft.scheduledAt ? `${route}@${draft.scheduledAt.getTime()}` : route;
-}
-
-/**
- * TG-355: what the rider confirms with a tap, as one value: the pickup (text
- * and point), the priced trip and everything that makes the price shown on the
- * button (the fare and each discount or extra the request sends or the screen
- * subtracts). The request check (useFreshPickup) and the request itself
- * (useRide) take it before any wait and compare it before sending: any part
- * that changed sends nothing and asks for a new tap.
- * `withAddress: false` leaves the pickup text out, for a pickup tapped while
- * its label was still a placeholder (resolving on the same point is no change).
- */
-export function confirmedBookingIdentity(
-  s: Pick<RideState, 'draft' | 'fareEstimate' | 'promoResult' | 'partnerDiscount'>,
-  opts: { withAddress?: boolean } = {},
-): string {
-  const f = s.fareEstimate;
-  const d = s.draft;
-  const promo = s.promoResult?.valid
-    ? `promo:${s.promoResult.promotionId ?? ''}:${s.promoResult.discountAmount ?? 0}`
-    : 'promo:none';
-  const partner = s.partnerDiscount?.found ? `partner:${s.partnerDiscount.discount_cup ?? 0}` : 'partner:none';
-  // "Compartir viaje": the screen subtracts the share discount from the seats taken.
-  const share = d.serviceType === 'triciclo_basico' && d.shareRide ? `share:${d.passengerCount || 1}` : 'share:off';
-  const insurance = d.insuranceSelected ? `ins:${f?.insurance_premium_cup ?? 0}` : 'ins:off';
-  const price = [
-    f?.estimated_fare_cup ?? '',
-    f?.estimated_fare_trc ?? '',
-    f?.stops_surcharge_cup ?? '',
-    promo,
-    partner,
-    share,
-    insurance,
-  ].join('~');
-  return pickupIdentity(d.pickup, fareRouteOf(d), price, opts);
 }
 
 /** No price, neither shown nor on its way. */
@@ -389,6 +354,11 @@ interface RideState {
   // nothing here is sent with createRide. Promo and partner do not stack: the
   // larger of the two wins, which is resolved in the same trigger.
   partnerDiscount: PartnerDiscount | null;
+  /** "Compartir viaje" terms read from the server (TG-106). In the store so a
+   *  request confirms the price computed with them (TG-355 round 7). Config,
+   *  not booking state: no reset clears it. */
+  shareTerms: ShareRideTerms | null;
+  setShareTerms: (terms: ShareRideTerms | null) => void;
 
   // Multi-type fare estimates for comparison UI
   allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
@@ -509,6 +479,7 @@ export const useRideStore = create<RideState>((set, get) => {
   carriedPromoCode: null,
 
   partnerDiscount: null,
+  shareTerms: null,
   allFareEstimates: null,
   splits: [],
   searchingDrivers: [],
@@ -1048,6 +1019,8 @@ export const useRideStore = create<RideState>((set, get) => {
   setRidePreferences: (ridePreferences) =>
     set((s) => ({ draft: { ...s.draft, ridePreferences } })),
   setPrefetchedPickup: (prefetchedPickup) => set({ prefetchedPickup }),
+
+  setShareTerms: (shareTerms) => set({ shareTerms }),
 
   swapPickupDropoff: () =>
     set((s) => {

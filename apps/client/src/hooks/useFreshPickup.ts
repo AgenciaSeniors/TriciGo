@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { formatDistance, isPlaceholderAddress, reverseGeocode } from '@tricigo/utils';
-import { confirmedBookingIdentity, useRideStore } from '@/stores/ride.store';
+import { formatDistance, reverseGeocode } from '@tricigo/utils';
+import { useRideStore } from '@/stores/ride.store';
+import { confirmRequest, stillConfirmed, type ConfirmedRequest } from '@/lib/rideRequest';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import {
   REQUEST_POSITION_MAX_AGE_MS,
@@ -84,17 +85,15 @@ export function showPickupChanged(): void {
  * the tap (discounts included): if either changed while the GPS was read or while the question was
  * open, nothing is sent and the rider sees the new pickup.
  */
-export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
+export async function confirmIfPickupFar(proceed: (tapped: ConfirmedRequest) => void): Promise<void> {
   if (checkingPickup) return;
   checkingPickup = true;
-  // A placeholder label that resolves on the same point is not a change.
-  const tapped = useRideStore.getState().draft.pickup;
-  const withAddress = !tapped || !isPlaceholderAddress(tapped.address);
-  // The pickup, trip and price as shown, discounts included (shared with useRide).
-  const identity = (s: ReturnType<typeof useRideStore.getState>) => confirmedBookingIdentity(s, { withAddress });
-  // What the rider saw when they tapped, taken before any wait: the request
-  // goes on only for this pickup and price, with or without the question.
-  const tappedIdentity = identity(useRideStore.getState());
+  // TG-355 round 7: the ride request the tap confirmed (lib/rideRequest), kept
+  // before any wait and handed to confirmRide, which compares it again right
+  // before sending. Anything that changes it while the GPS is read or the
+  // question is open (pickup, vehicle, fare, a discount, a shared-ride term)
+  // sends nothing and asks for a new tap.
+  const tapped = confirmRequest(useRideStore.getState());
   let rider = null as RecentPosition['location'] | null;
   // A map position that lands during the check moves the automatic pickup
   // only after it (lib/autoPickup): the check compares what was tapped.
@@ -112,7 +111,7 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
     checkingPickup = false;
   }
 
-  const changed = identity(useRideStore.getState()) !== tappedIdentity;
+  const changed = !stillConfirmed(useRideStore.getState(), tapped);
   releaseFollow();
   if (changed) {
     showPickupChanged();
@@ -122,10 +121,9 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
   const detectingText = i18next.t('rider:home.detecting_address', { defaultValue: 'Detectando dirección...' });
   const meters = farAutomaticPickupMeters(shown.draft.pickup, detectingText, rider);
   if (meters == null) {
-    proceed();
+    proceed(tapped);
     return;
   }
-  const shownIdentity = tappedIdentity;
   const shownAddress = shown.draft.pickup?.address ?? '';
   Alert.alert(
     i18next.t('rider:home.pickup_far_title', { defaultValue: 'Tu recogida está lejos de ti' }),
@@ -139,13 +137,13 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
       {
         text: i18next.t('rider:home.pickup_far_confirm', { defaultValue: 'Pedir igual' }),
         onPress: () => {
-          if (identity(useRideStore.getState()) !== shownIdentity) {
+          if (!stillConfirmed(useRideStore.getState(), tapped)) {
             showPickupChanged();
             return;
           }
           // The rider accepted this pickup: nothing automatic moves it now.
           useRideStore.getState().markPickupManual();
-          proceed();
+          proceed(tapped);
         },
       },
     ],

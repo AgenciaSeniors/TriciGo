@@ -690,3 +690,83 @@ describe('TG-355 round 6: the confirmed price and the map position', { timeout: 
     expect(useRideStore.getState().draft.pickup?.address).toBe('Calle 23 e/ L y M');
   });
 });
+
+describe('TG-355 round 7: the request sent is the request confirmed', { timeout: 30_000 }, () => {
+  const AUTO_CONFIG = { ...TRICICLO_CONFIG, id: '55555555-5555-4555-8555-555555555555', slug: 'auto_standard', name_es: 'Auto' };
+
+  /** The request's GPS read waits until the test releases it. */
+  function holdRequestGps() {
+    const requestRead = deferred<ReturnType<typeof fix>>();
+    let calls = 0;
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (o?: { maxAge?: number }) =>
+      (o?.maxAge ? null : fix(HAVANA))) as never);
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation((() => {
+      calls += 1;
+      return calls === 1 ? requestRead.promise : Promise.resolve(fix(HAVANA));
+    }) as never);
+    return { release: () => requestRead.resolve(fix(HAVANA)), calls: () => calls };
+  }
+
+  // R7-B1: the shared-ride terms change while the request reads the GPS.
+  it('shared-ride terms that change during the GPS read send nothing until a new tap', async () => {
+    let pct: number = 7;
+    backend.onPath('/rest/v1/platform_config', (req) =>
+      restRowsResponse(req, req.path.includes('shared_ride_discount_per_seat_pct') ? [{ value: pct }] : []),
+    );
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Prado'), 15_000);
+    await openBookingToHotelNacional();
+    await waitFor(() => getButton(REQUEST), 15_000);
+    await act(async () => { useRideStore.getState().setShareRide(true); useRideStore.getState().setPassengerCount(1); });
+    await waitFor(() => getButton(/988 CUP/), 15_000);
+
+    const gps = holdRequestGps();
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(/988 CUP/));
+    await waitFor(() => expect(gps.calls()).toBe(1));
+
+    pct = 0; // the setting changes; the foreground refetch reads it
+    await backToTheApp();
+    await waitFor(() => getButton(REQUEST), 15_000);
+    await act(async () => { gps.release(); });
+    await new Promise((r) => setTimeout(r, 800));
+    expect(inserts()).toHaveLength(0);
+    expect(vi.mocked(Alert.alert).mock.calls.map((c) => c[0])).toContain(tr('home.pickup_changed_title', { ns: 'rider' }));
+
+    // A new tap sends the updated request.
+    await new Promise((r) => setTimeout(r, 1100));
+    await press(getButton(REQUEST));
+    await waitFor(() => expect(inserts()).toHaveLength(1), 15_000);
+    expect((inserts()[0]!.body as { estimated_fare_cup: number }).estimated_fare_cup).toBe(1250);
+  });
+
+  // R7-B2: another vehicle with the same price is chosen during the GPS read.
+  it('a vehicle with the same price chosen during the GPS read sends nothing until a new tap', async () => {
+    backend.onPath('/rest/v1/service_type_configs', (req) =>
+      restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [TRICICLO_CONFIG]
+        : req.path.includes('slug=eq.auto_standard') ? [AUTO_CONFIG] : []),
+    );
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Prado'), 15_000);
+    await openBookingToHotelNacional();
+    await waitFor(() => getButton(REQUEST), 15_000);
+    await waitFor(() => expect(useRideStore.getState().allFareEstimates?.auto_standard?.estimated_fare_cup).toBe(1250), 15_000);
+
+    const gps = holdRequestGps();
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(REQUEST));
+    await waitFor(() => expect(gps.calls()).toBe(1));
+
+    await act(async () => { useRideStore.getState().setServiceType('auto_standard'); });
+    await waitFor(() => getButton(/Auto · 1,250 CUP/), 15_000);
+    await act(async () => { gps.release(); });
+    await new Promise((r) => setTimeout(r, 800));
+    expect(inserts()).toHaveLength(0);
+    expect(vi.mocked(Alert.alert).mock.calls.map((c) => c[0])).toContain(tr('home.pickup_changed_title', { ns: 'rider' }));
+
+    await new Promise((r) => setTimeout(r, 1100));
+    await press(getButton(/Auto · 1,250 CUP/));
+    await waitFor(() => expect(inserts()).toHaveLength(1), 15_000);
+    expect((inserts()[0]!.body as { service_type: string }).service_type).toBe('auto_standard');
+  });
+});
