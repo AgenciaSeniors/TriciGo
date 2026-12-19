@@ -172,7 +172,9 @@ export {
   type PanelIncident,
   type PanelIncidentDetail,
   type PanelLostItem,
+  type TestAccountsFilter,
 } from './services/panel-read.service';
+export { missingTestAccountColumn, resetTestAccountsProbe } from './services/_test-accounts';
 export {
   marketingStatsService,
   type PromoCodePerformance,
@@ -232,4 +234,4 @@ export { parsePostgisPoint } from './services/_postgis-point';
 export type { PostgisPoint } from './services/_postgis-point';
 export type { PoiSubmission } from './services/poi.service';
 
-export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';
+export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';

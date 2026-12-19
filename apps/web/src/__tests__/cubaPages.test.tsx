@@ -178,7 +178,7 @@ describe('Cuba pages: text and JSON-LD say the same', () => {
   it('the hub says Cuba in its title, description, share card, heading and breadcrumb', async () => {
     const html = renderToString(await TransporteHubPage());
     expect(JSON.stringify(hubMetadata.title)).toContain('Cuba');
-    expect(hubMetadata.description).toContain('16 provincias de Cuba');
+    expect(hubMetadata.description).toContain('Hoy funcionamos sobre todo en La Habana.');
     expect(hubMetadata.openGraph?.title).toContain('Cuba');
     expect(html).toContain('Transporte en Cuba con TriciGo');
     const crumbs = jsonLd(html).find((b) => b['@type'] === 'BreadcrumbList') as { itemListElement: { name: string }[] };

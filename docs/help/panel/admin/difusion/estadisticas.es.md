@@ -1,0 +1,22 @@
+---
+{
+  "title": "Comparar viajes completados por fecha de solicitud y de aceptación",
+  "date": "2026-12-18",
+  "audience": "panel/admin",
+  "features": [
+    "panel-marketing"
+  ],
+  "screens": [
+    "apps/admin/src/app/funnel/page.tsx",
+    "apps/admin/src/app/code-performance/page.tsx"
+  ]
+}
+---
+
+1. En **Crecimiento**, abre **Embudo de conversión**. Elige 7, 30 o 90 días si quieres incluir hoy. Para revisar de lunes a domingo sin incluir la semana en curso, elige **Última semana completa**. Las fechas siguen la hora de Cuba.
+2. En **Resumen numérico**, compara **Solicitudes creadas** con **Aceptaciones registradas**. Si alguien pidió un viaje el domingo y un chofer lo aceptó el lunes, la solicitud cuenta en una semana y la aceptación en la siguiente.
+3. En **Resultados de cada cohorte**, busca **Completadas de los pedidos creados** para saber cuántos pedidos del período terminaron en viaje. Vuelve a la tabla de arriba para revisar los viajes que los choferes aceptaron en esas fechas. Consulta **Completadas de las aceptadas**.
+
+Si ves **No disponible**, deja esa cifra pendiente. Si falla la carga, pulsa **Reintentar**. Al pasar a **Rendimiento de códigos**, recuerda que el período del embudo no se aplica allí. En **Códigos de origen**, cada fila reúne los registros acumulados con ese código.
+
+El historial de un código no garantiza que el descuento siga disponible. Por ahora, evita adjuntar códigos a campañas.

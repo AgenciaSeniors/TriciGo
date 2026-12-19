@@ -1363,4 +1363,45 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain('Mara P.');
     expect(screenText()).not.toContain(label('call_requester'));
   });
+
+  it('keeps the second guest and both call actions when the previous ride answers late', async () => {
+    enableGuestPickup(true);
+    const nextId = '00000000-0000-4000-8000-00000000a079';
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
+    const details = '/rest/v1/rpc/get_ride_guest_details';
+    const contact = '/rest/v1/rpc/get_ride_contact_info';
+    backend.onPath(details, async req => {
+      if ((req.body as { p_ride_id: string }).p_ride_id === RIDE_ID) {
+        await held;
+        return restRowsResponse(req, [{ passenger_display_name: 'First guest', requester_phone: '+12025550101' }]);
+      }
+      return restRowsResponse(req, [{ passenger_display_name: 'Second guest', requester_phone: '+12025550103' }]);
+    });
+    backend.onPath(contact, req => restRowsResponse(req, [{
+      rider_phone: (req.body as { p_ride_id: string }).p_ride_id === nextId ? '+12025550104' : '+12025550102',
+    }]));
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(backend.requests.some(r => r.path === details)).toBe(true));
+    await act(async () => {
+      useDriverRideStore.setState({ activeTrip: ride('accepted', { id: nextId, requester_rides_along: false }) });
+    });
+    await waitFor(() => expect(screenText()).toContain('Second guest'));
+    await act(async () => { finish(); });
+    await waitFor(() => expect(backend.requests.some(r =>
+      r.path === contact && (r.body as { p_ride_id: string }).p_ride_id === RIDE_ID,
+    )).toBe(true));
+    await flush();
+    expect(screenText()).not.toContain('First guest');
+    expect(screenText()).toContain('Second guest');
+    await press(getButton(label('call_passenger')));
+    await press(getButton(label('call_requester')));
+    expect(open.mock.calls.map(([url]) => url)).toEqual(['tel:+12025550104', 'tel:+12025550103']);
+    await act(async () => {
+      useDriverRideStore.setState({ activeTrip: ride('accepted', { id: nextId, requester_rides_along: true }) });
+    });
+    expect(screenText()).not.toContain('Second guest');
+    expect(screenText()).not.toContain(label('call_requester'));
+  });
 });

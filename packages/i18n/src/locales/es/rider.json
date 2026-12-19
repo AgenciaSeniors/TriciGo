@@ -1167,7 +1167,7 @@
     "status_rejected": "Rechazada",
     "budget_remaining_amount": "Presupuesto restante: {{amount}}",
     "per_ride_cap_amount": "Máximo por viaje: {{amount}}",
-    "service_triciclo_basico": "Triciclo Básico",
+    "service_triciclo_basico": "Triciclo",
     "request_pending_title": "Solicitud en revisión",
     "request_received_body": "Recibimos tu solicitud para {{name}}. Nuestro equipo la está revisando y te contactaremos en 1–2 días hábiles.",
     "request_contact_label": "Contacto registrado",

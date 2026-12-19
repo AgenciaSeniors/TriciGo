@@ -1,0 +1,30 @@
+# Wallet balances, movements and receipts
+
+The signed-in rider app and web wallet use the default `customer_cash`
+account. The driver app requests `tricicoin` explicitly for the consolidated
+driver wallet (00300). A person using both apps can see different balances.
+No dedicated feature flag controls these views. Card provider availability
+is separate from reading a balance or a receipt.
+
+## Reading activity
+
+- `walletService.getBalance` separates available and held amounts. A hold is
+  reserved. A failed read does not establish that the balance is zero.
+- Both apps and the web request paged activity by account. The service calls
+  `get_my_wallet_transactions` (00729). Rider category tabs filter the loaded
+  transactions. A ride link depends on a matching ride. The passenger's share
+  can differ from the fare, and a cash ride can still debit driver commission.
+- The driver app calls `getSummary` for the driver account. Its CSV action
+  requests one page of up to 1,000 transactions, subject to the server limit.
+  The export is a snapshot. The system share sheet determines save options.
+
+## Receipts
+
+Receipt records (00235) belong to a user. The apps match recharge references
+to receipts. The web list at `/wallet/receipts` requests up to 100 records
+for the current user. `getReceiptSignedUrl` opens a PDF when it is ready.
+A receipt can appear after the credit. A missing PDF does not determine the
+payment outcome. Never include a private receipt URL in public help.
+
+Check `walletTab.screen`, `riderOfflineWallet.screen`, the driver
+`wallet.screen` and web `walletRideLinks.screen` with synthetic data.
