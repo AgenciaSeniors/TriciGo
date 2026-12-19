@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import React, { forwardRef, useId } from 'react';
 import {
   View,
   TextInput,
@@ -54,11 +54,12 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
       (onPhoneCountryPress || !hasOwnCountryCode(props.value ?? ''))
       ? phoneCountryCode
       : null;
+    const labelId = useId();
 
     return (
       <View className={`mb-4 ${className ?? ''}`}>
         {label ? (
-          <Text className={`text-sm font-medium ${labelColor} mb-1.5`}>
+          <Text nativeID={labelId} className={`text-sm font-medium ${labelColor} mb-1.5`}>
             {label}
           </Text>
         ) : null}
@@ -81,6 +82,10 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             className={`flex-1 text-base ${textColor}`}
             placeholderTextColor={placeholderColor}
             accessibilityLabel={label ?? props.placeholder}
+            // Android reads a field's text (its value, or the placeholder while it is empty)
+            // instead of accessibilityLabel, so the name was never heard. The linked label is
+            // read as well (TG-315). Not through the hint: TalkBack drops one equal to the label.
+            accessibilityLabelledBy={label ? labelId : undefined}
             accessibilityState={error ? { disabled: false } : undefined}
             accessibilityHint={error || hint || undefined}
             {...props}
