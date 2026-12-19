@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, riderArrivalPrompt, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -72,6 +72,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 
 // Import after mock is set up
 import { rideService } from '../ride.service';
+import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
 import { AppError } from '../../errors';
@@ -4807,5 +4808,51 @@ describe('rideService.respondDriverArrival (TG-160)', () => {
     mockRpc.mockResolvedValue({ data: { request_id: 'other', answer: 'rejected', rejection_id: REF }, error: null });
     await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false }))
       .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_FAILED' });
+  });
+});
+
+// Review B2: a session that started before 00783 learns the arrival columns are missing. Once
+// 00783 is applied, the same session (no restart) must read the request UUID again and answer
+// through rider_respond_driver_arrival, never through the legacy adapter.
+describe('the arrival columns come back in the same session once 00783 is applied (TG-160)', () => {
+  const REQ = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  afterEach(() => { vi.useRealTimers(); resetRideProjectionSchemaCache(); });
+
+  it('reads the request UUID after the retry window and answers it with the new RPC', async () => {
+    resetRideProjectionSchemaCache();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T05:40:00Z'));
+    let migrated = false;
+    const asked: string[] = [];
+    mockFrom.mockImplementation(() => {
+      let columns = '';
+      const chain = {
+        select: (c: string) => { columns = c; asked.push(c); return chain; },
+        eq: () => chain,
+        maybeSingle: () => Promise.resolve(!migrated && columns.includes('gps_override_request_id')
+          ? { data: null, error: { code: '42703', message: 'column rides.gps_override_request_id does not exist' } }
+          : { data: { id: 'ride-1', status: 'in_progress', gps_override_requested_at: '2026-12-18T05:43:00Z',
+            gps_override_confirmed_at: null, driver_gps_status: null,
+            ...(columns.includes('gps_override_request_id') ? { gps_override_request_id: REQ, gps_override_target: 'destination',
+              gps_override_rejection_id: null, gps_override_rejected_at: null } : {}) }, error: null }),
+      };
+      return chain as never;
+    });
+    const before = await rideService.getRideById('ride-1');
+    expect(riderArrivalPrompt(before as never)).toEqual({ kind: 'legacy' });
+    // 00783 is applied while the app stays open.
+    migrated = true;
+    vi.setSystemTime(new Date(Date.now() + MISSING_COLUMN_RETRY_MS + 1));
+    const after = await rideService.getRideById('ride-1');
+    expect(asked.at(-1)).toContain('gps_override_request_id');
+    const prompt = riderArrivalPrompt(after as never);
+    expect(prompt).toEqual({ kind: 'pending', requestId: REQ, target: 'destination' });
+    mockRpc.mockReset();
+    mockRpc.mockResolvedValue({ data: { request_id: REQ, target: 'destination', answer: 'confirmed', rejection_id: null,
+      confirmed_at: '2026-12-18T05:44:00Z', rejected_at: null, ride_version: 12 }, error: null });
+    await rideService.respondDriverArrival('ride-1', { requestId: prompt.kind === 'pending' ? prompt.requestId : null, confirm: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_driver_arrival', expect.objectContaining({ p_request_id: REQ }));
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+    mockFrom.mockImplementation((_table?: string) => createMockQueryChain());
   });
 });
