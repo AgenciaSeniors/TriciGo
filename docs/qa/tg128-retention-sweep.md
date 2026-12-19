@@ -6,6 +6,14 @@ that references `rides(id)` in `supabase/migrations` (latest definition wins) an
 each text column that can hold an address, a place, a name, a phone or a free note, whether the
 routine clears it.
 
+**How a column is classified (round 5).** By its producers, not its name. For each text, varchar
+or jsonb column, every writer in `supabase/migrations`, `supabase/functions`, `packages/api` and
+the apps was looked up. A column counts as a code only when every writer is held to a fixed
+catalog by a CHECK, an enum, a foreign key to a catalog table or a check in the RPC. The first
+sweep called `rides.excess_distance_reason` and `driver_cancellations.reason_code` codes from their
+names; both take typed text (see "Mixed" below), and the cross-review found addresses and phones
+in them after two runs.
+
 Scope of the routine: rides created more than 730 days ago with status `completed`, `canceled` or
 `disputed`. A related row is cleared only when the row itself is closed; an open one is skipped and
 the next run picks it up. Ids, people (user ids), statuses, codes, money columns, times and the
@@ -37,8 +45,51 @@ ledger are never touched. A second run clears 0 (rehearsal: `supabase/tests/0079
 | `cancellation_rating_events` (00372) | always | `reason` | NULL; its trigger recomputes from the same values |
 | `poi_import_queue` (00584) | `done`, `failed` (a pending venue is still curated) | `name` (the place the passenger typed) | `'ANONYMIZED'` (NOT NULL) |
 
-Kept in the rows above: `ride_disputes.reason` and `resolution` (codes), `lost_items.category`,
-`support_tickets.category`, `driver_cancellations.reason_code`, all statuses, fees and refunds.
+Kept in the rows above: `ride_disputes.reason` and `resolution`, `support_tickets.category` (see
+"Open": no DB catalog), `lost_items.category` (CHECK `chk_lost_item_category`, 00041), all
+statuses, fees and refunds.
+
+## Mixed: kept only when the value is an exact code
+
+| Column | Producers (evidence) | Catalog kept | Otherwise |
+|---|---|---|---|
+| `rides.excess_distance_reason` (00267) | `driverService.setExcessDistanceReason` → RPC `set_excess_distance_reason` (not in git, created in production). Its only caller, `apps/driver/src/components/ExcessDistanceSheet.tsx:62`, sends a key or `other: ${otherText.trim()}`. No CHECK. | `extra_stop`, `street_blocked`, `destination_changed`, `traffic_long_detour`, `other` (the sheet's keys) | NULL, in the rides UPDATE and its recovery predicate; counter `excess_reasons_cleared` |
+| `driver_cancellations.reason_code` (00726) | `_driver_cancellation_record` (00726:315) stores `NULLIF(p_reason, '')` with no check; `cancel_ride` passes the reason it received, and the compatible path takes free text. The 00726 backfill copies `rides.cancellation_reason_code` (CHECKed). | the 13 codes of `rides_cancellation_reason_code_chk` (00726:46) | NULL once the record is out of review (`NOT needs_review OR reviewed_at IS NOT NULL`); counter `driver_cancel_reasons_cleared` |
+
+## `rides`: every text and jsonb column
+
+| Column | Producers | Decision |
+|---|---|---|
+| `pickup_address`, `dropoff_address` | the passenger (createRide), geocoders | `'ANONYMIZED'` |
+| `pickup_notes`, `dropoff_notes` (00578) | the passenger types them | NULL |
+| `cancellation_reason` | `cancel_ride` p_reason, the admin panel, cron literals | NULL |
+| `share_token` | server (00097) | NULL |
+| `passenger_name`, `passenger_phone` (00769) | the requester types them | NULL, by the 00769 guard |
+| `excess_distance_reason` | see "Mixed" | code or NULL |
+| `cancellation_reason_code` (00486) | CHECK `rides_cancellation_reason_code_chk` | kept (code) |
+| `service_type` | FK `rides_service_type_fk` to `service_type_configs.slug` (00154) | kept (code) |
+| `status`, `payment_method` | enums | kept |
+| `payment_status` | CHECK (00104, 00205) | kept |
+| `finished_via` | CHECK `rides_finished_via_chk` (00697) | kept |
+| `gps_override_target` | CHECK `('pickup','destination')` (00783) | kept |
+| `ride_mode` (00058) | the apps send `'passenger'` or `'cargo'`; server literals; **no CHECK in git** | kept, see "Open" |
+| `driver_gps_status` | SECURITY DEFINER RPCs with literals (00522, 00660, 00753); column not created in git, constraint unknown | kept, see "Open" |
+| `rider_preferences` jsonb (00046) | the apps send `RidePreferences` (booleans and enums); `createRideSchema` accepts any record | kept, see "Open" |
+
+## Other ride tables: columns checked by producer
+
+| Column | Producers | Decision |
+|---|---|---|
+| `driver_cancellations.from_status`, `kind`, `review_reason` | `p_ride.status::text`; CHECKs (00726) | kept (code) |
+| `cancellation_rating_events.role_at_event` | `cancel_ride`: `CASE … 'customer' ELSE 'driver'` (00372) | kept (code) |
+| `ride_disputes.priority` | CHECK (00607); the insert guard forces `'normal'` | kept (code) |
+| `poi_import_queue.endpoint`, `status` | CHECKs (00584) | kept (code) |
+| `guest_ride_sms_claims.outcome` | CHECK (00770) | kept (code) |
+| `stuck_ride_alerts.reason` | CHECK (00538) | kept (code) |
+| `ride_offers.status`, `ride_service_proposals.status`, `missed_ride_auto_apologies.outcome` | CHECKs (00120, 00628, 00681) | kept (code) |
+| `ride_service_proposals.from_service_type`, `to_service_type` | service slugs written by `admin_change_ride_service` | kept (code) |
+| `partner_coupons.code`, `redeemed_via` | server-generated code; CHECK | kept |
+| `sms_log.event_type` | Edge Function callers pass fixed labels (`send-sms`, `event_type || 'unknown'`) | kept |
 
 ## Kept, with the reason
 
@@ -66,3 +117,13 @@ the app fallbacks does not change.
   Deleting them needs a Storage job; to decide with the owner.
 - Tables that hold a ride id without a foreign key (for example `rpc_attempt_log.target_id`,
   `admin_actions.target_id`) are outside this sweep.
+- Columns whose every producer in the code writes a code, but with no catalog in the database:
+  `ride_disputes.reason` (the apps send `DisputeReason`; no CHECK), `ride_disputes.resolution`
+  (`process_dispute_refund`, 00187, maps unknown values to `'closed'` and stores them; admin only),
+  `support_tickets.category` (the apps send `TicketCategory`; no CHECK; 00681 writes
+  `'ride_issue'`), `rides.ride_mode`, `rides.rider_preferences`, `delivery_details.package_type`,
+  `package_category`, `delivery_vehicle_type` (no CHECK found in git). Free text there needs a
+  direct API call by the person who owns the row. Not cleared here; the fix is a CHECK (or this
+  routine's keep-the-code rule) in a follow-up. `rides.driver_gps_status` and the RPC
+  `set_excess_distance_reason` exist only in production; their definitions should be read from
+  `pg_get_functiondef` / `pg_constraint` before deciding.
