@@ -25,3 +25,27 @@ Checked that the chip now sends `aria-checked` (RN maps it to the radio's `check
 
 Checked the new parse (`^\d+$`, 1 to 999999), that a bad draft keeps the saved goal and the draft, that typing or Cancel clears the error, and that `earnings.goal_invalid` exists in es, en and pt (Spanish uses tú). Tests (new file plus the driver `i18nKeys` and `untranslatedText` tests): 22/22 pass; 11 fail on base. tsc driver clean.
 Behaviour note for the reader, not a bug: "5.000" or "5 000" used to save 5000 and now shows the error. The message says to use digits only, so the person can fix it.
+
+## #1708 `codex/tg-15-table-sort-semantics` (TG-300, TG-15): OK
+
+Checked that `aria-sort` goes only on the column whose `sortKey` matches `sort.columnId`, and only when the table can sort (`onSortChange`). The arrow icon reads the same `sortedColumn`, so icon and `aria-sort` cannot disagree. Tests: 6/6 pass; the new test fails on base. tsc admin clean.
+
+## #1709 `codex/tg-13-rider-offline-disclosure` (TG-303): OK
+
+Checked that with 0 pending rows the header is a plain `View` (no role, no `aria-expanded`, no press), that it becomes a button as soon as a row appears, and that an empty queue closes the list so the next batch starts collapsed. Tests: 5/5 pass; 4 fail on base. tsc client clean.
+
+## #1710 `codex/tg-14-driver-copy-state` (TG-305): OK
+
+Checked that the button is keyed by the code (a late clipboard answer for the old code cannot confirm the new one), that a failed copy clears an old "¡Copiado!", that the 2 s timer restarts on each success and is cleared on unmount, and that a second press while pending does nothing. Tests: 5/5 pass; 5/5 fail on base. tsc web clean.
+
+## #1711 `codex/tg-17-timetable-reflow` (TG-306, TG-17): OK
+
+Checked that only the grid minimum (17rem), the cell padding and the price cell's `nowrap` change; the table keeps its caption and `th` scopes. A price can now wrap at its spaces ("desde" / amount); the captures show it stays readable at 32 px. Tests: 1/1 pass; fails on base. tsc web clean.
+
+## #1716 `codex/tg-13-profile-row-language` (TG-310, TG-13): OK
+
+Checked that the row keeps `accessibilityLabel={label}` and adds the visible subtitle as hint and the visible value as `accessibilityValue`, only when the value is drawn (no `right` slot) and never for empty strings. Tests: 7/7 pass; 4 fail on base. tsc client clean.
+
+## #1717 `codex/tg-15-pager-reflow` (TG-308, TG-15): OK
+
+Checked that the change is only `flex-wrap` on the two inner groups of the pager; button order and handlers are unchanged. Tests: 3/3 pass; 3/3 fail on base. tsc admin clean.
