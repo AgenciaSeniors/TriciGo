@@ -167,3 +167,37 @@ SELECT rehearsal.chk('D4 clients cannot execute it',
        ELSE has_function_privilege('anon', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE')
          OR has_function_privilege('authenticated', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE') END,
   false);
+
+-- ── R: an out-and-back stop (pickup and dropoff ~300 m apart, the stop ~2 km away) ──
+-- 1.3 x the straight detour is longer than the road the app measured: the base goes under the
+-- direct line (schema and dispatch reviews, 2026-12-19).
+BEGIN;
+INSERT INTO public.rides (id, status, service_type, pickup_location, dropoff_location,
+                          estimated_distance_m, estimated_duration_s, estimated_fare_cup, estimated_fare_trc)
+VALUES ('e0000000-0000-4000-8000-000000000007', 'searching', 'moto_standard',
+        'POINT(-82.3599 23.1352)', 'POINT(-82.3570 23.1352)', 4300, 810, 1200, 1200);
+INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, distance_m, duration_s, subtotal, total)
+VALUES ('e0000000-0000-4000-8000-000000000007', 'estimate', 4300, 810, 1200, 1200);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000007', 0, 'POINT(-82.3599 23.1532)', 'Lejos');
+COMMIT;
+
+SELECT rehearsal.chk('R0 the case is an out-and-back: 1.3 x the detour is over the booked road', rehearsal.extra(id) > 4300, true),
+       rehearsal.chk('R1 an out-and-back booking keeps the app''s distance and minutes',
+                     estimated_distance_m || '|' || estimated_duration_s, '4300|810'),
+       rehearsal.chk('R2 and the fare', estimated_fare_cup, 1200 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000007';
+
+UPDATE public.rides SET status = 'in_progress' WHERE id = 'e0000000-0000-4000-8000-000000000007';
+UPDATE public.ride_waypoints SET arrived_at = now() WHERE ride_id = 'e0000000-0000-4000-8000-000000000007';
+SELECT rehearsal.chk('R3 arriving at the far stop keeps them',
+                     estimated_distance_m || '|' || estimated_duration_s, '4300|810')
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000007';
+
+DELETE FROM public.ride_waypoints WHERE ride_id = 'e0000000-0000-4000-8000-000000000007';
+SELECT rehearsal.chk('R4 without the stop the distance is the straight line, not 0 km',
+                     estimated_distance_m, FLOOR(rehearsal.path(id) / 1.3)::int),
+       rehearsal.chk('R5 the straight line is the ~300 m between pickup and dropoff',
+                     estimated_distance_m BETWEEN 280 AND 320, true),
+       rehearsal.chk('R6 and the fare the booked one', estimated_fare_cup, 1200)
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000007';

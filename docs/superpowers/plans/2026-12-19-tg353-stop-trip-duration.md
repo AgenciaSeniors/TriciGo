@@ -27,14 +27,16 @@ waypoint row), and when a stop is added or removed during the trip.
   without its stops, next to `pre_waypoints_total` (the fare without them). The snapshot is
   SELECT-only for clients (`rps_select`), so only SECURITY DEFINER code writes it.
 - Distance of the ride = `pre_waypoints_distance_m + _waypoint_pricing().extra_road_m`: the same
-  detour the surcharge is priced on. A stop's arrival or departure does not change the set, so the
-  distance does not move.
+  detour the surcharge is priced on, never under the straight line from pickup to dropoff. A
+  stop's arrival or departure does not change the set, so the distance does not move.
 - The first time the recalc runs for a ride (`pre_waypoints_distance_m` is NULL), the base comes
   from what the stored distance covers:
   - the ride is still `searching` and no recalc ran before (`pre_waypoints_total` NULL): these are
     the booking stops; the app's distance already covers them (00633, the route through the
-    stops), so base = stored distance − extra of the current stops. The distance stays the app's,
-    to the meter.
+    stops), so base = stored distance − extra of the current stops, even under the direct line
+    or negative (an out-and-back stop, where 1.3 × the straight detour is longer than the road
+    the app measured). The distance stays the app's, to the meter: no road is shorter than the
+    straight line, so the floor never touches it.
   - not searching and no recalc ran before: the first stop added during the trip to a ride booked
     without stops; base = stored distance.
   - a recalc already ran (a ride with stops from before this migration): base =
@@ -53,8 +55,8 @@ waypoint row), and when a stop is added or removed during the trip.
 - `complete_ride_and_pay` strict parity charges `snapshot.total`; the snapshot's `distance_m` is only
   the fallback of `chargeable_distance_m` (a field in the final snapshot and the response). The
   legacy branch (no snapshot) is not touched.
-- `tg_rides_validate_actuals` rejects an actual distance over `max(estimated × 2, 5000)`: the road
-  distance is longer than 1.3 × straight, so that check only gets looser for rides with stops.
+- `tg_rides_validate_actuals` only raises a WARNING for an actual distance over
+  `max(estimated × 2, 5000)` (00408): it never blocks a completion.
 - `enforce_ride_update_columns` refuses a driver's JWT changing the estimates. A driver's waypoint
   UPDATE (arrival, departure) never changes them now; before, it rewrote them to the same value.
 
@@ -64,8 +66,9 @@ waypoint row), and when a stop is added or removed during the trip.
    `recalc_ride_estimate_with_waypoints` (guarded on the live md5 `07dc4362…`), asserts.
 2. Rehearsal `supabase/tests/00795/` with the live bodies of `_waypoint_pricing`, the recalc and
    its trigger: booking with stops keeps distance and minutes; arrival keeps them; a stop added in
-   `in_progress` adds the detour and the moto's minutes; removing it goes back; the fare is the
-   same as with the old body in every case; the old rides keep their numbers.
+   `in_progress` adds the detour and the moto's minutes; removing it goes back; an out-and-back
+   stop keeps the booked distance and, removed, leaves the straight line instead of 0 km; the fare
+   is the same as with the old body in every case; the old rides keep their numbers.
 3. `packages/utils/src/__tests__/tripDurationSql.test.ts`: the speeds and constants in the
    migration equal `SPEED_PROFILES` and the TS constants, and the rehearsal's expected seconds
    equal `calculateTripDuration`.
@@ -77,4 +80,17 @@ No app change: every screen reads the ride.
 - Support's service change (`_apply_ride_service_change`) keeps the ride's duration of the old
   vehicle. It did before too.
 - A stop added by API while the ride is still searching counts as a booking stop (the distance
-  stays). Display only.
+  stays). The apps offer "Agregar parada" only in `in_progress`. Display only, but a hand-made call
+  could keep a long ride under `find_best_drivers`' 10 km long-trip preference.
+- The base of booking stops is an estimate (booked road − 1.3 × straight detour): removing a
+  booking stop leaves a distance that is not a measured road. Display only.
+- An old build (or the `PGRST202` fallback) sends the stops in a second request; if a driver
+  accepts in between, or the booking's recalc returned early, the first stop event takes the
+  booked distance (with the stops) as the base and counts the detour twice. Rare, display only.
+
+## Found during review, not caused by this change (own tickets)
+
+- Pickup and dropoff within ~77 m: removing the only stop leaves `path_road_m < 100`, the recalc
+  returns early and the stop's surcharge stays on the fare (both bodies).
+- Support's service change does not reset `pre_waypoints_total`; a stop event after it can price
+  on the old vehicle's fare.

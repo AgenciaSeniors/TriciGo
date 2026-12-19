@@ -37,7 +37,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints(uuid) is missing';
   END IF;
-  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '4d159035d3a479aa43ae24a797957d6d') THEN
+  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '63d9c6db54acef1a61b7f56c47b374be') THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints has an unknown body (md5 %)', v_md5;
   END IF;
   IF to_regprocedure('public._waypoint_pricing(uuid, double precision, double precision)') IS NULL THEN
@@ -144,6 +144,7 @@ DECLARE
   v_booked_m             int;      -- 00795
   v_base_m               int;      -- 00795
   v_new_m                int;      -- 00795
+  v_floor_m              int;      -- 00795
 BEGIN
   SELECT * INTO v_ride FROM rides WHERE id = p_ride_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -189,16 +190,21 @@ BEGIN
          OR (v_snap.pre_waypoints_distance_m IS NULL     -- 00795: or the first stops of a ride still searching
              AND v_snap.pre_waypoints_total IS NULL
              AND v_ride.status = 'searching')) THEN
-      -- 00795: the booking's stops. The app's distance is the route through them.
-      v_base_m := GREATEST(v_booked_m - v_extra_road_m, 0);
+      -- 00795: the booking's stops. The app's distance is the route through them. The base can be
+      -- under the direct line, even negative (an out-and-back stop): base + detour is the booked
+      -- distance to the meter, so an arrival or a departure never moves it.
+      v_base_m := v_booked_m - v_extra_road_m;
     ELSIF v_snap.pre_waypoints_distance_m IS NOT NULL THEN
       v_base_m := v_snap.pre_waypoints_distance_m;       -- 00795
     ELSIF v_snap.pre_waypoints_total IS NULL AND v_booked_m > 0 THEN
       v_base_m := v_booked_m;                            -- 00795: the first stop of a ride booked without stops
     ELSE
-      v_base_m := GREATEST(v_path_road_m - v_extra_road_m, 0);  -- 00795: a ride the old recalc already measured
+      v_base_m := v_path_road_m - v_extra_road_m;        -- 00795: a ride the old recalc already measured
     END IF;
-    v_new_m := v_base_m + v_extra_road_m;                -- 00795
+    -- 00795: never under the straight line from pickup to dropoff (no road is shorter, so a booked
+    -- distance never hits it): a removed out-and-back stop leaves that line, not 0 km.
+    v_floor_m := FLOOR((v_path_road_m - v_extra_road_m) / 1.3)::int;
+    v_new_m := GREATEST(v_base_m + v_extra_road_m, v_floor_m);  -- 00795
     IF v_new_m = v_ride.estimated_distance_m AND COALESCE(v_ride.estimated_duration_s, 0) > 0 THEN
       v_dur_s := v_ride.estimated_duration_s;            -- 00795: same distance, same minutes
     ELSE
@@ -243,7 +249,7 @@ DECLARE
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure;
-  IF v_md5 <> '4d159035d3a479aa43ae24a797957d6d' THEN
+  IF v_md5 <> '63d9c6db54acef1a61b7f56c47b374be' THEN
     RAISE EXCEPTION '00795: the recalc body is not this migration''s (md5 %)', v_md5;
   END IF;
   IF position(chr(13) IN (SELECT prosrc FROM pg_proc WHERE oid = 'public._vehicle_trip_duration_s(double precision, text)'::regprocedure)) > 0 THEN
