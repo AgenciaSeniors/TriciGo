@@ -261,6 +261,7 @@
     "clear_search_a11y": "Clear search",
     "no_price": "We couldn't calculate the fare",
     "too_close_cta": "The pickup and the destination are too close",
+    "too_far_cta": "The trip is too long",
     "too_close_hint": "To see prices, choose a destination more than {{meters}} m from the pickup.",
     "request_delivery": "Request delivery",
     "out_of_area_title": "Outside the service area",

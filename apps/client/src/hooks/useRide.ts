@@ -251,6 +251,14 @@ export function useRideActions() {
       setError(null);
       return;
     }
+    // TG-357: same for a trip over the longest ride priced. getLocalFareEstimate
+    // refuses it (RIDE_TOO_FAR) and "Reintentar" could not change that; the sheet
+    // says to change the pickup or the destination (isTooFarToRide, same rule).
+    if (dist > RIDE_CONFIG.MAX_DISTANCE_M) {
+      noFares();
+      setError(null);
+      return;
+    }
 
     // Bug 22: Clear stale promo result on re-estimate so it doesn't carry over.
     // Not on the 60 s re-price of the same route (keepPromo): see refreshEstimate.
