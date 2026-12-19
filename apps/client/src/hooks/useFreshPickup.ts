@@ -95,7 +95,8 @@ export async function confirmIfPickupFar(proceed: () => void): Promise<void> {
     const readId = beginPositionRead();
     const pos = await readRecentPosition(expoPositionReader, REQUEST_POSITION_MAX_AGE_MS).catch(() => null);
     if (pos?.fresh) {
-      recordFix(readId, pos);
+      // This read checks the pickup, it never writes one.
+      recordFix(readId, pos, { writesPickup: false });
       rider = pos.location;
     } else {
       // GPS slow or denied: a fix another screen read moments ago still counts.

@@ -440,6 +440,42 @@ describe('TG-355: the automatic pickup is where the rider is now', { timeout: 30
     expect(pickupLat()).toBeCloseTo(SANTIAGO.latitude, 3);
   });
 
+  // Emulator regression (fe26d57): slow GPS, destination tapped before the
+  // first fix. The map centre read starts last and writes no pickup; it must
+  // not leave the pickup empty for the reads that do write it.
+  it('a destination tapped before a slow first fix still gets a pickup', async () => {
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (o?: { maxAge?: number }) =>
+      (o?.maxAge ? null : null)) as never); // a first fix: nothing known yet
+    const answers: Array<ReturnType<typeof deferred<ReturnType<typeof fix>>>> = [];
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation((() => {
+      const d = deferred<ReturnType<typeof fix>>();
+      answers.push(d);
+      return d.promise;
+    }) as never);
+    const watchers: Array<(pos: ReturnType<typeof fix>) => void> = [];
+    vi.mocked(Location.watchPositionAsync).mockImplementation((async (_o: unknown, cb: (pos: ReturnType<typeof fix>) => void) => {
+      watchers.push(cb);
+      return { remove: () => {} };
+    }) as never);
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'), 15_000);
+    // What tapping a destination does (the selecting view mounts the map centre read).
+    await act(async () => {
+      useRideStore.getState().setDropoff('Hotel Nacional', { latitude: 23.1436, longitude: -82.3815 });
+      useRideStore.getState().setFlowStep('selecting');
+    });
+    // Every read the booking started (home, focus, map centre) waits on the GPS.
+    await new Promise((r) => setTimeout(r, 500));
+    expect(answers.length).toBeGreaterThanOrEqual(2);
+    // The GPS answers: last read first (the map centre), as on the emulator.
+    for (const a of [...answers].reverse()) await act(async () => { a.resolve(fix(MIRAMAR)); });
+    await act(async () => { for (const w of watchers) w(fix(MIRAMAR)); });
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Quinta Avenida'), 15_000);
+    expect(pickupLat()).toBeCloseTo(MIRAMAR.latitude, 3);
+    await waitFor(() => getButton(/^Solicitar viaje/), 15_000);
+  });
+
   // R1: opening the destination search keeps the recent position in the cache.
   it('the destination search does not put an old fix back in the cache', async () => {
     vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (o?: { maxAge?: number }) =>

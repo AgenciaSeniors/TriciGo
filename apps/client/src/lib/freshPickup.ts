@@ -12,8 +12,13 @@
 //    (beginPositionRead), whatever screen starts it;
 //  - a fix (acceptFix) or an automatic pickup (claimAutoPickupWrite) is taken
 //    only from a read that started no earlier than the last one taken, so an
-//    older read that answers late never replaces a newer one; an accepted fix
-//    also closes the pickup to every older read, whether or not it writes one;
+//    older read that answers late never replaces a newer one; a fix accepted
+//    by a read that writes the pickup also closes the pickup to every older
+//    read, whether or not it then writes one. A read that never writes the
+//    pickup (map centre, request check) closes nothing: an older pickup read
+//    that lost the fix to it may still fill the pickup while no newer pickup
+//    read took it (canWriteAutoPickup), so a slow first fix never leaves the
+//    pickup empty;
 //  - a newer read never waits for an older one, so a return to the app while
 //    another read runs is never dropped;
 //  - whether the pickup is automatic is a flag on the pickup itself (`auto`),
@@ -135,17 +140,28 @@ export function beginPositionRead(): number {
   return readCounter;
 }
 
+export interface FixOptions {
+  /** false for a read that never writes the pickup (map centre, request check). */
+  writesPickup?: boolean;
+}
+
 /**
  * Keep a fresh fix as "where the rider is", unless a read that started later
  * already gave one. Returns whether it was kept (callers cache it only then).
  */
-export function acceptFix(readId: number, pos: RecentPosition, now: number = Date.now()): boolean {
+export function acceptFix(
+  readId: number,
+  pos: RecentPosition,
+  now: number = Date.now(),
+  opts: FixOptions = {},
+): boolean {
   if (!pos.fresh || !usable(pos.location) || readId < lastFixRead) return false;
   lastFixRead = readId;
-  // A newer accepted position is where the rider is now, even when this read
-  // then writes nothing (same spot, a pickup the rider chose): an older read
-  // still waiting for its address must not write its own point afterwards.
-  if (readId > lastPickupRead) lastPickupRead = readId;
+  // A newer accepted position of a pickup read is where the rider is now, even
+  // when this read then writes nothing (same spot, a pickup the rider chose):
+  // an older read still waiting for its address must not write its own point
+  // afterwards. A read that never writes the pickup leaves it open.
+  if (opts.writesPickup !== false && readId > lastPickupRead) lastPickupRead = readId;
   latestFix = { location: pos.location, accuracy: pos.accuracy ?? null, at: now };
   return true;
 }
@@ -236,7 +252,9 @@ export async function refreshAutomaticPickup(deps: RefreshDeps): Promise<Refresh
   const pos = await readRecentPosition(deps.reader);
   if (!pos) return 'no_position';
   if (!pos.fresh) return 'stale_only';
-  if (!deps.onPosition(pos)) return 'superseded';
+  // The fix may lose to a newer read that writes no pickup (map centre): the
+  // pickup stays this read's to fill while no newer pickup read took it.
+  if (!deps.onPosition(pos) && !deps.stillLatest()) return 'superseded';
   const isAuto = () => isAutomaticPickup(deps.pickup());
   if (!deps.canUpdatePickup() || !isAuto()) return 'kept_manual';
   const current = deps.pickup();

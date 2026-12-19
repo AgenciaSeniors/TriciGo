@@ -150,6 +150,41 @@ describe('position owner', () => {
     expect(getLatestFix()).toEqual(CAPITOLIO);
   });
 
+  // Emulator regression (fe26d57): a read that never writes the pickup (map
+  // centre) must not close it to the reads that do while it is still empty.
+  it('a newer fix of a read that writes no pickup leaves the pickup open', () => {
+    const pickupRead = beginPositionRead();
+    const mapRead = beginPositionRead();
+    expect(acceptFix(mapRead, { location: MIRAMAR, fresh: true }, Date.now(), { writesPickup: false })).toBe(true);
+    expect(acceptFix(pickupRead, { location: MIRAMAR, fresh: true })).toBe(false);
+    expect(canWriteAutoPickup(pickupRead)).toBe(true);
+    expect(claimAutoPickupWrite(pickupRead)).toBe(true);
+    expect(getLatestFix()).toEqual(MIRAMAR);
+  });
+
+  it('the real refresh fills an empty pickup after losing the fix to a map read', async () => {
+    let pickup: PickupDraft | null = null;
+    const id = beginPositionRead();
+    const mapRead = beginPositionRead();
+    acceptFix(mapRead, { location: MIRAMAR, fresh: true }, Date.now(), { writesPickup: false });
+    const outcome = await refreshAutomaticPickup({
+      reader: phone({ recent: MIRAMAR }),
+      pickup: () => pickup,
+      detectingText: DETECTING,
+      canUpdatePickup: () => true,
+      reverseGeocode: async () => 'Quinta Avenida e/ 60 y 62, Playa',
+      onPosition: (pos) => acceptFix(id, pos),
+      fill: (address, l) => {
+        if (!claimAutoPickupWrite(id)) return false;
+        pickup = { address, location: l, auto: true };
+        return true;
+      },
+      stillLatest: () => canWriteAutoPickup(id),
+    });
+    expect(outcome).toBe('updated');
+    expect(pickup!.location).toEqual(MIRAMAR);
+  });
+
   it('an old fix is never the latest; a fix expires by age', () => {
     expect(acceptFix(beginPositionRead(), { location: CAPITOLIO, fresh: false })).toBe(false);
     acceptFix(beginPositionRead(), { location: MIRAMAR, fresh: true }, 1_000);

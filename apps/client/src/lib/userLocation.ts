@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import {
   acceptFix,
+  type FixOptions,
   beginPositionRead,
   getLatestFix,
   readRecentPosition,
@@ -53,8 +54,8 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
  * and cache). False when a read that started later already gave one, so a
  * late or old answer never replaces a newer position in the shared cache.
  */
-export function recordFix(readId: number, pos: RecentPosition): boolean {
-  if (!acceptFix(readId, pos)) return false;
+export function recordFix(readId: number, pos: RecentPosition, opts?: FixOptions): boolean {
+  if (!acceptFix(readId, pos, Date.now(), opts)) return false;
   void cacheLocation(pos.location);
   return true;
 }
@@ -71,7 +72,9 @@ export async function readFreshPosition(): Promise<LatLng | null> {
   const readId = beginPositionRead();
   const pos = await readRecentPosition(expoPositionReader).catch(() => null);
   if (!pos?.fresh) return null;
-  if (recordFix(readId, pos)) return pos.location;
+  // This read only centres the map: it never writes the pickup, so it must
+  // not close the pickup to the reads that do (slow first fix, emulator).
+  if (recordFix(readId, pos, { writesPickup: false })) return pos.location;
   // A later read answered first: it is the newer position.
   return getLatestFix() ?? pos.location;
 }

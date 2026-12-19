@@ -108,7 +108,7 @@ import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { confirmIfPickupFar, expoPositionReader, useFreshPickup } from '@/hooks/useFreshPickup';
-import { beginPositionRead, readRecentPosition } from '@/lib/freshPickup';
+import { beginPositionRead, canWriteAutoPickup, readRecentPosition } from '@/lib/freshPickup';
 import { recordFix, writeAutoPickup } from '@/lib/autoPickup';
 import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
@@ -2677,7 +2677,9 @@ function IdleView({ online }: { online: boolean }) {
         if (!recent || cancelled) return;
         // Only a fresh fix is cached and kept as "where the rider is"; an old
         // one is used for this pickup only (today's fallback).
-        if (recent.fresh && !recordFix(readId, recent)) return;
+        // A fix lost to a newer read that writes no pickup (map centre)
+        // still fills the pickup while no newer pickup read took it.
+        if (recent.fresh && !recordFix(readId, recent) && !canWriteAutoPickup(readId)) return;
 
         const loc = recent.location;
 
