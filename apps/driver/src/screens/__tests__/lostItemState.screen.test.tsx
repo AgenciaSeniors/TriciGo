@@ -425,3 +425,82 @@ describe('a write that fails after the trip changed', () => {
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledOnce());
   });
 });
+
+// Cross-review of #1593: a write response that started before a newer read
+// must not put back the state that read replaced. Support closes the report
+// while the driver's write is on its way; the refresh shows it closed, and the
+// late write response arrives after.
+describe('a write response that arrives after a newer read', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: '00000000-0000-4000-8000-0000000002c1' } as never });
+  });
+
+  const cases = [
+    {
+      name: 'found',
+      start: { status: 'reported', driver_found: null },
+      written: { status: 'found', driver_found: true },
+      button: 'found_item',
+      gone: ['arrange_return', 'mark_returned', 'found_item', 'not_found_item'],
+    },
+    {
+      name: 'arrange return',
+      start: { status: 'found', driver_found: true },
+      written: { status: 'return_arranged', driver_found: true },
+      button: 'arrange_return',
+      gone: ['arrange_return', 'mark_returned'],
+    },
+    {
+      name: 'mark returned',
+      start: { status: 'return_arranged', driver_found: true },
+      written: { status: 'returned', driver_found: true },
+      button: 'mark_returned',
+      gone: ['arrange_return', 'mark_returned'],
+    },
+  ];
+
+  it.each(cases)('$name: the closed report stays closed', async ({ start, written, button, gone }) => {
+    let server: Record<string, unknown> = { ...reportA, ...start };
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    backend.onPath(path, async req => {
+      if (req.method === 'PATCH') {
+        server = { ...server, ...written };
+        const answer = server;
+        await gate;
+        return restRowsResponse(req, [answer]);
+      }
+      return restRowsResponse(req, [server]);
+    });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await press(getButton(label(button)));
+    await waitFor(() => expect(backend.requests.some(req => req.method === 'PATCH')).toBe(true));
+    // Support closes the report; the refresh shows it closed.
+    server = { ...server, status: 'closed' };
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(label('status_closed')));
+    await act(async () => release());
+    await act(async () => undefined);
+    await act(async () => undefined);
+    expect(screenText()).toContain(label('status_closed'));
+    expect(screenText()).not.toContain(label('status_' + written.status));
+    for (const key of gone) expect(queryAllButtons(label(key)), key).toHaveLength(0);
+  });
+
+  it('in the normal order, the write shows and the next refresh shows support\'s change', async () => {
+    let server: Record<string, unknown> = { ...reportA };
+    backend.onPath(path, req => {
+      if (req.method === 'PATCH') server = { ...server, status: 'found', driver_found: true };
+      return restRowsResponse(req, [server]);
+    });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await press(getButton(label('found_item')));
+    await waitFor(() => expect(queryAllButtons(label('arrange_return'))).toHaveLength(1));
+    server = { ...server, status: 'closed' };
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(label('status_closed')));
+    expect(queryAllButtons(label('arrange_return'))).toHaveLength(0);
+  });
+});
