@@ -1,0 +1,169 @@
+-- Checks of the rehearsal of 00795 (TG-353). Each check that does not hold inserts a row into
+-- rehearsal._t_fail. Without the migration the booking, the stop added during the trip and the
+-- duration copy fail; the fare checks hold in both, because the fare must not change.
+--
+-- A moto ride Capitolio -> Hotel Nacional. The app booked it through its stops at 5100 m and
+-- 962 s (calculateTripDuration(5100, moto_standard)), and 2000 CUP without the stops' surcharge
+-- (00633). The waypoint trigger adds the surcharge.
+SET client_min_messages = warning;
+
+CREATE FUNCTION rehearsal.chk(p_name text, p_got anyelement, p_want anyelement) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_got IS DISTINCT FROM p_want THEN
+    INSERT INTO rehearsal._t_fail VALUES (p_name, format('got %s, want %s', p_got, p_want));
+  END IF;
+END $$;
+
+-- What the live helper says about a ride's stops: the detour, the surcharge, the straight path.
+CREATE FUNCTION rehearsal.extra(p_ride uuid) RETURNS int LANGUAGE sql AS
+$$ SELECT extra_road_m FROM public._waypoint_pricing(p_ride) $$;
+CREATE FUNCTION rehearsal.surcharge(p_ride uuid) RETURNS int LANGUAGE sql AS
+$$ SELECT surcharge_cup FROM public._waypoint_pricing(p_ride) $$;
+CREATE FUNCTION rehearsal.path(p_ride uuid) RETURNS int LANGUAGE sql AS
+$$ SELECT path_road_m FROM public._waypoint_pricing(p_ride) $$;
+CREATE FUNCTION rehearsal.snap(p_ride uuid) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT to_jsonb(s) FROM public.ride_pricing_snapshots s WHERE s.ride_id = p_ride AND s.snapshot_type = 'estimate' $$;
+-- The copy of calculateTripDuration, NULL without the migration.
+CREATE FUNCTION rehearsal.trip_s(p_m int) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v int;
+BEGIN
+  IF to_regprocedure('public._vehicle_trip_duration_s(double precision, text)') IS NULL THEN RETURN NULL; END IF;
+  EXECUTE 'SELECT public._vehicle_trip_duration_s($1, $2)' INTO v USING p_m::double precision, 'moto_standard';
+  RETURN v;
+END $$;
+
+-- A ride and its estimate snapshot, as createRide and _write_ride_estimate_snapshot leave them.
+CREATE FUNCTION rehearsal.book(p_id uuid, p_status public.ride_status, p_m int, p_s int, p_fare int, p_snapshot boolean DEFAULT true)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.rides (id, status, service_type, pickup_location, dropoff_location,
+                            estimated_distance_m, estimated_duration_s, estimated_fare_cup, estimated_fare_trc)
+  VALUES (p_id, p_status, 'moto_standard', 'POINT(-82.3599 23.1352)', 'POINT(-82.3964 23.1375)', p_m, p_s, p_fare, p_fare);
+  INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, distance_m, duration_s, subtotal, total)
+  SELECT p_id, 'estimate', p_m, p_s, p_fare, p_fare WHERE p_snapshot;
+$$;
+
+-- ── B1: booked with create_ride_with_stops (one transaction, one statement per stop) ──
+BEGIN;
+SELECT rehearsal.book('e0000000-0000-4000-8000-000000000001', 'searching', 5100, 962, 2000);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000001', 0, 'POINT(-82.3577 23.1397)', 'Parque Central');
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000001', 1, 'POINT(-82.3800 23.1450)', 'Parada 2');
+COMMIT;
+
+SELECT rehearsal.chk('B1a booking with stops keeps the app''s distance', estimated_distance_m, 5100),
+       rehearsal.chk('B1b booking with stops keeps the app''s minutes', estimated_duration_s, 962),
+       rehearsal.chk('B1c the fare is the booked one + the surcharge of the two stops', estimated_fare_cup,
+                     2000 + rehearsal.surcharge(id)),
+       rehearsal.chk('B1d the snapshot keeps the distance and the minutes',
+                     (rehearsal.snap(id)->>'distance_m') || '|' || (rehearsal.snap(id)->>'duration_s'), '5100|962'),
+       rehearsal.chk('B1e the snapshot keeps the distance without the stops',
+                     (rehearsal.snap(id)->>'pre_waypoints_distance_m')::int, 5100 - rehearsal.extra(id)),
+       rehearsal.chk('B1f the snapshot total is the ride''s fare', (rehearsal.snap(id)->>'total')::int, estimated_fare_cup)
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000001';
+
+-- ── B2: an older app: the ride, then its stops in one statement of another transaction ──
+SELECT rehearsal.book('e0000000-0000-4000-8000-000000000002', 'searching', 5100, 962, 2000);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
+  ('e0000000-0000-4000-8000-000000000002', 0, 'POINT(-82.3577 23.1397)', 'Parque Central'),
+  ('e0000000-0000-4000-8000-000000000002', 1, 'POINT(-82.3800 23.1450)', 'Parada 2');
+
+SELECT rehearsal.chk('B2a stops sent apart from the ride keep the app''s distance and minutes',
+                     estimated_distance_m || '|' || estimated_duration_s, '5100|962'),
+       rehearsal.chk('B2b the fare is the booked one + the surcharge', estimated_fare_cup, 2000 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000002';
+
+-- ── A: the driver arrives at a stop and leaves it ──
+UPDATE public.rides SET status = 'in_progress' WHERE id = 'e0000000-0000-4000-8000-000000000001';
+UPDATE public.ride_waypoints SET arrived_at = now()
+WHERE ride_id = 'e0000000-0000-4000-8000-000000000001' AND sort_order = 0;
+UPDATE public.ride_waypoints SET departed_at = now()
+WHERE ride_id = 'e0000000-0000-4000-8000-000000000001' AND sort_order = 0;
+
+SELECT rehearsal.chk('A1 arriving at and leaving a stop keeps the distance and the minutes',
+                     estimated_distance_m || '|' || estimated_duration_s, '5100|962'),
+       rehearsal.chk('A2 and the fare', estimated_fare_cup, 2000 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000001';
+
+-- ── M: a stop added during the trip to a ride booked without stops, then removed ──
+SELECT rehearsal.book('e0000000-0000-4000-8000-000000000003', 'in_progress', 4000, 777, 1800);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000003', 0, 'POINT(-82.3577 23.1397)', 'Parque Central');
+
+SELECT rehearsal.chk('M1 the distance is the booked road + the stop''s detour',
+                     estimated_distance_m, 4000 + rehearsal.extra(id)),
+       rehearsal.chk('M2 the minutes are the moto''s for that distance',
+                     estimated_duration_s, rehearsal.trip_s(4000 + rehearsal.extra(id))),
+       rehearsal.chk('M3 the fare is the booked one + the surcharge', estimated_fare_cup, 1800 + rehearsal.surcharge(id)),
+       rehearsal.chk('M4 the snapshot keeps the road distance without the stop',
+                     (rehearsal.snap(id)->>'pre_waypoints_distance_m')::int, 4000)
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000003';
+
+DELETE FROM public.ride_waypoints WHERE ride_id = 'e0000000-0000-4000-8000-000000000003';
+
+SELECT rehearsal.chk('M5 without the stop the distance is the booked one again', estimated_distance_m, 4000),
+       rehearsal.chk('M6 and the minutes the moto''s for it', estimated_duration_s, rehearsal.trip_s(4000)),
+       rehearsal.chk('M7 and the fare the booked one', estimated_fare_cup, 1800)
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000003';
+
+-- ── O: a ride with a stop the old recalc already measured (in flight when the migration runs) ──
+SELECT rehearsal.book('e0000000-0000-4000-8000-000000000004', 'in_progress', 4000, 777, 1800);
+ALTER TABLE public.ride_waypoints DISABLE TRIGGER trg_recalc_fare_on_waypoint_change;
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000004', 0, 'POINT(-82.3577 23.1397)', 'Parque Central');
+ALTER TABLE public.ride_waypoints ENABLE TRIGGER trg_recalc_fare_on_waypoint_change;
+UPDATE public.rides SET estimated_distance_m = rehearsal.path(id), estimated_duration_s = 555,
+                        estimated_fare_cup = 1800 + rehearsal.surcharge(id)
+WHERE id = 'e0000000-0000-4000-8000-000000000004';
+UPDATE public.ride_pricing_snapshots SET pre_waypoints_total = 1800, total = 1800 + rehearsal.surcharge(ride_id)
+WHERE ride_id = 'e0000000-0000-4000-8000-000000000004';
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000004', 1, 'POINT(-82.3800 23.1450)', 'Parada 2');
+
+SELECT rehearsal.chk('O1 an old ride keeps the old measure: 1.3 x the straight path', estimated_distance_m, rehearsal.path(id)),
+       rehearsal.chk('O2 and the fare', estimated_fare_cup, 1800 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000004';
+
+-- ── N: a ride without an estimate snapshot keeps the old numbers ──
+SELECT rehearsal.book('e0000000-0000-4000-8000-000000000005', 'in_progress', 4000, 777, 1800, false);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000005', 0, 'POINT(-82.3577 23.1397)', 'Parque Central');
+
+SELECT rehearsal.chk('N1 no snapshot: 1.3 x the straight path at 25 km/h, as before',
+                     estimated_distance_m || '|' || estimated_duration_s,
+                     rehearsal.path(id) || '|' || ROUND((rehearsal.path(id) / 1000.0) / 25.0 * 3600.0)::int),
+       rehearsal.chk('N2 and the fare', estimated_fare_cup, 1800 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000005';
+
+-- ── C: a finished ride does not move ──
+SELECT rehearsal.book('e0000000-0000-4000-8000-000000000006', 'completed', 4000, 777, 1800);
+INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+VALUES ('e0000000-0000-4000-8000-000000000006', 0, 'POINT(-82.3577 23.1397)', 'Parque Central');
+SELECT rehearsal.chk('C1 a completed ride keeps its numbers',
+                     estimated_distance_m || '|' || estimated_duration_s || '|' || estimated_fare_cup, '4000|777|1800')
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000006';
+
+-- ── D: the copy of calculateTripDuration gives the TypeScript's seconds (durations.psv) ──
+SELECT rehearsal.chk('D1 _vehicle_trip_duration_s exists',
+                     to_regprocedure('public._vehicle_trip_duration_s(double precision, text)') IS NOT NULL, true);
+DO $d$
+DECLARE r record; v int;
+BEGIN
+  IF to_regprocedure('public._vehicle_trip_duration_s(double precision, text)') IS NULL THEN RETURN; END IF;
+  FOR r IN SELECT * FROM rehearsal.durations LOOP
+    EXECUTE 'SELECT public._vehicle_trip_duration_s($1, $2)' INTO v USING r.distance_m, r.slug;
+    IF v IS DISTINCT FROM r.seconds THEN
+      INSERT INTO rehearsal._t_fail VALUES ('D2 ' || r.slug || ' ' || r.distance_m || ' m', format('got %s, want %s', v, r.seconds));
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM rehearsal.durations) < 100 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D3 durations.psv was loaded', NULL);
+  END IF;
+END
+$d$;
+SELECT rehearsal.chk('D4 clients cannot execute it',
+  CASE WHEN to_regprocedure('public._vehicle_trip_duration_s(double precision, text)') IS NULL THEN NULL
+       ELSE has_function_privilege('anon', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE')
+         OR has_function_privilege('authenticated', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE') END,
+  false);

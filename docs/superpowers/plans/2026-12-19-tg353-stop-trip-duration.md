@@ -1,0 +1,80 @@
+# TG-353: a ride with stops keeps the trip length the rider booked
+
+## The bug
+
+A moto ride Capitolio → Parque Central → Hotel Nacional (TG-107 test, 2026-12-19): booking said
+"5.1 km · ~16 min", the search screen said "~9 min". The ride row ended with
+`estimated_distance_m = 3517`, `estimated_duration_s = 506`.
+
+`recalc_ride_estimate_with_waypoints` (00386, patched by 00708) runs from
+`trg_recalc_fare_on_waypoint_change` on every INSERT, UPDATE and DELETE of `ride_waypoints`
+and overwrites, on the ride and on the `estimate` snapshot:
+
+- the distance with `_waypoint_pricing().path_road_m`: 1.3 × the straight line through the stops;
+- the duration with that distance at a flat 25 km/h.
+
+The app booked the road route through the stops (Mapbox/OSRM) and its minutes with
+`calculateTripDuration` (per-vehicle speeds, TG-107 #1510). Every screen that reads the ride
+(`estimated_duration_s`: the search, the trip, the history, the web, the share page, the driver's
+offer) shows the server's numbers.
+
+The same overwrite runs when the driver marks arrival or departure at a stop (an UPDATE of the
+waypoint row), and when a stop is added or removed during the trip.
+
+## The rule
+
+- `ride_pricing_snapshots.pre_waypoints_distance_m` (new, nullable): the road distance of the ride
+  without its stops, next to `pre_waypoints_total` (the fare without them). The snapshot is
+  SELECT-only for clients (`rps_select`), so only SECURITY DEFINER code writes it.
+- Distance of the ride = `pre_waypoints_distance_m + _waypoint_pricing().extra_road_m`: the same
+  detour the surcharge is priced on. A stop's arrival or departure does not change the set, so the
+  distance does not move.
+- The first time the recalc runs for a ride (`pre_waypoints_distance_m` is NULL), the base comes
+  from what the stored distance covers:
+  - the ride is still `searching` and no recalc ran before (`pre_waypoints_total` NULL): these are
+    the booking stops; the app's distance already covers them (00633, the route through the
+    stops), so base = stored distance − extra of the current stops. The distance stays the app's,
+    to the meter.
+  - not searching and no recalc ran before: the first stop added during the trip to a ride booked
+    without stops; base = stored distance.
+  - a recalc already ran (a ride with stops from before this migration): base =
+    `path_road_m − extra_road_m` (1.3 × the direct line), what the old recalc implied. Those rides
+    keep the old behaviour.
+- Duration: unchanged when the distance did not change (the app's own figure stays). When it
+  changed, `_vehicle_trip_duration_s(distance, service_type)`, a copy of `calculateTripDuration`
+  (`packages/utils/src/geo.ts`): the tiered speeds of `SPEED_PROFILES`, with the delay factor,
+  in double precision with `floor(x + 0.5)` like `Math.round`.
+- Fare, surcharge, commission: unchanged. The `ELSE` branch (no snapshot) is unchanged: there is
+  nowhere to keep the base, and `complete_ride_and_pay`'s legacy branch caps the chargeable
+  distance with `rides.estimated_distance_m`, so that branch keeps today's numbers.
+
+## Money check
+
+- `complete_ride_and_pay` strict parity charges `snapshot.total`; the snapshot's `distance_m` is only
+  the fallback of `chargeable_distance_m` (a field in the final snapshot and the response). The
+  legacy branch (no snapshot) is not touched.
+- `tg_rides_validate_actuals` rejects an actual distance over `max(estimated × 2, 5000)`: the road
+  distance is longer than 1.3 × straight, so that check only gets looser for rides with stops.
+- `enforce_ride_update_columns` refuses a driver's JWT changing the estimates. A driver's waypoint
+  UPDATE (arrival, departure) never changes them now; before, it rewrote them to the same value.
+
+## Deliverables
+
+1. Migration `00795_stop_trip_length.sql`: the column, `_vehicle_trip_duration_s`, the new
+   `recalc_ride_estimate_with_waypoints` (guarded on the live md5 `07dc4362…`), asserts.
+2. Rehearsal `supabase/tests/00795/` with the live bodies of `_waypoint_pricing`, the recalc and
+   its trigger: booking with stops keeps distance and minutes; arrival keeps them; a stop added in
+   `in_progress` adds the detour and the moto's minutes; removing it goes back; the fare is the
+   same as with the old body in every case; the old rides keep their numbers.
+3. `packages/utils/src/__tests__/tripDurationSql.test.ts`: the speeds and constants in the
+   migration equal `SPEED_PROFILES` and the TS constants, and the rehearsal's expected seconds
+   equal `calculateTripDuration`.
+
+No app change: every screen reads the ride.
+
+## Not covered
+
+- Support's service change (`_apply_ride_service_change`) keeps the ride's duration of the old
+  vehicle. It did before too.
+- A stop added by API while the ride is still searching counts as a booking stop (the distance
+  stays). Display only.

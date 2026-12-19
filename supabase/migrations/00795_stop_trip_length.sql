@@ -1,0 +1,264 @@
+-- 00795 (TG-353): a ride with stops keeps the trip length the rider booked.
+--
+-- recalc_ride_estimate_with_waypoints (00386, 00708) runs on every insert, update and delete of
+-- ride_waypoints and rewrote the ride's estimated_distance_m with 1.3 x the straight line through
+-- the stops and its estimated_duration_s with that distance at 25 km/h. The app books the road
+-- route through the stops and its minutes with calculateTripDuration (packages/utils/src/geo.ts,
+-- per-vehicle speeds): a moto booked at "5.1 km, ~16 min" searched at "~9 min" (3517 m, 506 s).
+-- The driver's arrival and departure at a stop (an update of the waypoint row) rewrote them too.
+--
+-- Now:
+--   * ride_pricing_snapshots.pre_waypoints_distance_m: the ride's road distance without its
+--     stops, next to pre_waypoints_total (the fare without them). Only SECURITY DEFINER code writes
+--     the snapshot (rps_select is its only policy).
+--   * The ride's distance is that base + _waypoint_pricing().extra_road_m, the detour the
+--     surcharge is priced on. An arrival or a departure does not change the stops: the distance
+--     stays.
+--   * The base is set the first time (see the function). Booking stops are covered by the app's
+--     own distance (00633 quotes the route through them), so the booked distance stays to the
+--     meter.
+--   * The duration moves only when the distance moves, with _vehicle_trip_duration_s, a copy of
+--     calculateTripDuration (packages/utils/src/__tests__/tripDurationSql.test.ts compares them).
+--   * Fare, surcharge and commission are computed as before. A ride without an estimate snapshot
+--     keeps the old numbers: there is nowhere to keep its base, and complete_ride_and_pay's legacy
+--     branch caps the chargeable distance with rides.estimated_distance_m.
+--
+-- Rehearsal: supabase/tests/00795/run.sh. Plan: docs/superpowers/plans/2026-12-19-tg353-stop-trip-duration.md.
+
+SET lock_timeout = '500ms';
+
+-- ── The body this migration replaces, or its own ─────────────────────────────
+DO $guard$
+DECLARE
+  v_md5 text;
+BEGIN
+  SELECT md5(prosrc) INTO v_md5 FROM pg_proc
+  WHERE oid = to_regprocedure('public.recalc_ride_estimate_with_waypoints(uuid)');
+  IF v_md5 IS NULL THEN
+    RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints(uuid) is missing';
+  END IF;
+  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '4d159035d3a479aa43ae24a797957d6d') THEN
+    RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints has an unknown body (md5 %)', v_md5;
+  END IF;
+  IF to_regprocedure('public._waypoint_pricing(uuid, double precision, double precision)') IS NULL THEN
+    RAISE EXCEPTION '00795: _waypoint_pricing(uuid, double precision, double precision) is missing';
+  END IF;
+END
+$guard$;
+
+ALTER TABLE public.ride_pricing_snapshots ADD COLUMN IF NOT EXISTS pre_waypoints_distance_m integer;
+
+COMMENT ON COLUMN public.ride_pricing_snapshots.pre_waypoints_distance_m IS
+  '00795: road distance of the ride without its stops. The ride''s distance is this + the stops'' detour (_waypoint_pricing.extra_road_m).';
+
+-- ── The app's trip duration (calculateTripDuration) ──────────────────────────
+-- A copy of calculateTripDuration and SPEED_PROFILES (packages/utils/src/geo.ts): the first 8 km
+-- at the urban speed, up to 35 km at the suburban one, the rest at the intercity one (or the
+-- suburban), times 1.10, rounded like Math.round. Double precision in the same order of
+-- operations as the JavaScript, so both give the same second. A slug it does not know uses
+-- triciclo_basico, as the TypeScript does. Change both together: tripDurationSql.test.ts fails
+-- otherwise.
+CREATE OR REPLACE FUNCTION public._vehicle_trip_duration_s(p_distance_m double precision, p_service_type text)
+RETURNS integer
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE
+  v_urban     double precision;
+  v_suburban  double precision;
+  v_intercity double precision;
+  v_remaining double precision;
+  v_part      double precision;
+  v_seconds   double precision := 0;
+BEGIN
+  IF p_distance_m IS NULL OR p_distance_m <= 0 THEN
+    RETURN 0;
+  END IF;
+
+  SELECT s.urban, s.suburban, s.intercity INTO v_urban, v_suburban, v_intercity
+  FROM (VALUES
+    -- speed profiles (km/h): slug, urban, suburban, intercity
+    ('triciclo_basico',  18::double precision, 20::double precision, NULL::double precision),
+    ('triciclo_premium', 18, 20, NULL),
+    ('triciclo_cargo',    8, 10, NULL),
+    ('moto_standard',    21, 40, 55),
+    ('moto_deportiva',   21, 40, 55),
+    ('auto_standard',    26, 35, 50),
+    ('auto_confort',     26, 38, 55),
+    ('bicicleta_envio',  12, 14, NULL),
+    ('mensajeria',       15, 25, 40)
+    -- end of speed profiles
+  ) AS s(slug, urban, suburban, intercity)
+  WHERE s.slug IN (p_service_type, 'triciclo_basico')
+  ORDER BY s.slug IS NOT DISTINCT FROM p_service_type DESC
+  LIMIT 1;
+
+  v_remaining := p_distance_m;
+
+  -- Urban: the first 8000 m.
+  v_part := LEAST(v_remaining, 8000);
+  v_seconds := v_seconds + v_part / ((v_urban * 1000) / 3600);
+  v_remaining := v_remaining - v_part;
+
+  -- Suburban: up to 35000 m.
+  IF v_remaining > 0 THEN
+    v_part := LEAST(v_remaining, 35000 - 8000);
+    v_seconds := v_seconds + v_part / ((v_suburban * 1000) / 3600);
+    v_remaining := v_remaining - v_part;
+  END IF;
+
+  -- Intercity: the rest.
+  IF v_remaining > 0 THEN
+    v_seconds := v_seconds + v_remaining / ((COALESCE(v_intercity, v_suburban) * 1000) / 3600);
+  END IF;
+
+  RETURN floor(v_seconds * 1.10::double precision + 0.5)::integer;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._vehicle_trip_duration_s(double precision, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._vehicle_trip_duration_s(double precision, text) TO service_role;
+
+-- ── The recalc ───────────────────────────────────────────────────────────────
+-- From the live body (md5 07dc4362, 00708). The fare part is unchanged; the distance and the
+-- duration follow the rule above (lines marked 00795).
+CREATE OR REPLACE FUNCTION public.recalc_ride_estimate_with_waypoints(p_ride_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_catalog'
+AS $function$
+DECLARE
+  v_ride                 rides%ROWTYPE;
+  v_snap                 ride_pricing_snapshots%ROWTYPE;
+  v_path_road_m          int;
+  v_extra_road_m         int;
+  v_surcharge            int;
+  v_base                 int;
+  v_new_total            int;
+  v_dur_s                int;
+  v_commission_rate      numeric;
+  v_corp_commission_rate numeric;
+  v_commission_amount    int;
+  v_booked_m             int;      -- 00795
+  v_base_m               int;      -- 00795
+  v_new_m                int;      -- 00795
+BEGIN
+  SELECT * INTO v_ride FROM rides WHERE id = p_ride_id;
+  IF NOT FOUND THEN RETURN; END IF;
+
+  IF v_ride.status NOT IN (
+    'searching','accepted','driver_en_route',
+    'arrived_at_pickup','in_progress','arrived_at_destination'
+  ) THEN RETURN; END IF;
+
+  SELECT path_road_m, extra_road_m, surcharge_cup
+    INTO v_path_road_m, v_extra_road_m, v_surcharge
+  FROM public._waypoint_pricing(p_ride_id);
+
+  IF v_path_road_m IS NULL OR v_path_road_m < 100 THEN RETURN; END IF;
+
+  v_dur_s := ROUND((v_path_road_m / 1000.0) / 25.0 * 3600.0)::int;
+
+  SELECT * INTO v_snap FROM ride_pricing_snapshots
+   WHERE ride_id = p_ride_id AND snapshot_type = 'estimate' LIMIT 1;
+
+  IF FOUND THEN
+    -- 00708: the rider's raise is added last; pre_waypoints_total never holds it.
+    v_base := COALESCE(v_snap.pre_waypoints_total, v_snap.total - COALESCE(v_ride.fare_raise_cup, 0));
+    v_new_total := v_base + v_surcharge + COALESCE(v_ride.fare_raise_cup, 0);
+
+    SELECT (value #>> '{}')::NUMERIC INTO v_commission_rate
+      FROM platform_config WHERE key = 'commission_rate';
+    v_commission_rate := COALESCE(v_commission_rate, 0.15);
+    IF v_ride.corporate_account_id IS NOT NULL THEN
+      SELECT commission_percent / 100.0 INTO v_corp_commission_rate
+        FROM corporate_accounts WHERE id = v_ride.corporate_account_id;
+    END IF;
+    IF v_corp_commission_rate IS NOT NULL AND v_corp_commission_rate < v_commission_rate THEN
+      v_commission_amount := ROUND(v_new_total * v_corp_commission_rate)::int;
+    ELSE
+      v_commission_amount := ROUND(v_new_total * v_commission_rate)::int;
+    END IF;
+
+    -- 00795: the road distance without the stops.
+    v_booked_m := COALESCE(v_ride.estimated_distance_m, 0);
+    IF v_booked_m > 0 AND (
+         v_snap.created_at = now()                       -- 00795: stops sent with the ride (create_ride_with_stops)
+         OR (v_snap.pre_waypoints_distance_m IS NULL     -- 00795: or the first stops of a ride still searching
+             AND v_snap.pre_waypoints_total IS NULL
+             AND v_ride.status = 'searching')) THEN
+      -- 00795: the booking's stops. The app's distance is the route through them.
+      v_base_m := GREATEST(v_booked_m - v_extra_road_m, 0);
+    ELSIF v_snap.pre_waypoints_distance_m IS NOT NULL THEN
+      v_base_m := v_snap.pre_waypoints_distance_m;       -- 00795
+    ELSIF v_snap.pre_waypoints_total IS NULL AND v_booked_m > 0 THEN
+      v_base_m := v_booked_m;                            -- 00795: the first stop of a ride booked without stops
+    ELSE
+      v_base_m := GREATEST(v_path_road_m - v_extra_road_m, 0);  -- 00795: a ride the old recalc already measured
+    END IF;
+    v_new_m := v_base_m + v_extra_road_m;                -- 00795
+    IF v_new_m = v_ride.estimated_distance_m AND COALESCE(v_ride.estimated_duration_s, 0) > 0 THEN
+      v_dur_s := v_ride.estimated_duration_s;            -- 00795: same distance, same minutes
+    ELSE
+      v_dur_s := public._vehicle_trip_duration_s(v_new_m, v_ride.service_type);  -- 00795
+    END IF;
+
+    UPDATE ride_pricing_snapshots SET
+      pre_waypoints_total = COALESCE(pre_waypoints_total, total - COALESCE(v_ride.fare_raise_cup, 0)),  -- 00708
+      pre_waypoints_distance_m = v_base_m,               -- 00795
+      distance_m          = v_new_m,                     -- 00795
+      duration_s          = v_dur_s,
+      subtotal            = v_new_total,
+      total               = v_new_total,
+      commission_amount   = v_commission_amount
+    WHERE ride_id = p_ride_id AND snapshot_type = 'estimate';
+
+    UPDATE rides SET
+      estimated_distance_m = v_new_m,                    -- 00795
+      estimated_duration_s = v_dur_s,
+      estimated_fare_cup   = v_new_total,
+      estimated_fare_trc   = v_new_total
+    WHERE id = p_ride_id;
+  ELSE
+    v_base := COALESCE(v_ride.estimated_fare_cup, 0);
+    v_new_total := v_base + v_surcharge;
+
+    UPDATE rides SET
+      estimated_distance_m = v_path_road_m,
+      estimated_duration_s = v_dur_s,
+      estimated_fare_cup   = v_new_total,
+      estimated_fare_trc   = v_new_total
+    WHERE id = p_ride_id;
+  END IF;
+END;
+$function$;
+
+-- ── Checks ───────────────────────────────────────────────────────────────────
+DO $checks$
+DECLARE
+  v_md5 text;
+  v_acl text;
+BEGIN
+  SELECT md5(prosrc) INTO v_md5 FROM pg_proc
+  WHERE oid = 'public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure;
+  IF v_md5 <> '4d159035d3a479aa43ae24a797957d6d' THEN
+    RAISE EXCEPTION '00795: the recalc body is not this migration''s (md5 %)', v_md5;
+  END IF;
+  IF position(chr(13) IN (SELECT prosrc FROM pg_proc WHERE oid = 'public._vehicle_trip_duration_s(double precision, text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '00795: _vehicle_trip_duration_s has carriage returns';
+  END IF;
+  IF has_function_privilege('anon', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00795: clients can execute _vehicle_trip_duration_s';
+  END IF;
+  -- The moto of the report: 5100 m is 16 minutes, like the booking card.
+  IF public._vehicle_trip_duration_s(5100, 'moto_standard') <> 962 THEN
+    RAISE EXCEPTION '00795: _vehicle_trip_duration_s(5100, moto_standard) = %, expected 962',
+      public._vehicle_trip_duration_s(5100, 'moto_standard');
+  END IF;
+END
+$checks$;
+
+RESET lock_timeout;
