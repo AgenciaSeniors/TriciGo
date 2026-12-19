@@ -49,3 +49,34 @@ Checked that the row keeps `accessibilityLabel={label}` and adds the visible sub
 ## #1717 `codex/tg-15-pager-reflow` (TG-308, TG-15): OK
 
 Checked that the change is only `flex-wrap` on the two inner groups of the pager; button order and handlers are unchanged. Tests: 3/3 pass; 3/3 fail on base. tsc admin clean.
+
+## #1719 `codex/tg-129-place-estimates` (TG-307, TG-129): OK
+
+Checked every new province and city answer: each says "estimado en CUP" before confirming, names the hour and the wait charge (true: `_wait_charge_for`, `pricing_rules` bands), and no line promises the final total. Tú, no em dash. Tests: 20/20 pass; 4 fail on base. tsc web clean.
+Out of scope, not changed by this PR: "antes de confirmar, la app te dice si hay alguno disponible" stays in the Isla, Morón and Güines answers, the kind of availability claim #1704 removed elsewhere.
+
+## #1720 `codex/tg-17-driver-store-reflow` (TG-313, TG-17): OK
+
+Checked that only the horizontal padding changes (`min(5vw, 1.5rem)`, same 1.5rem on wide screens) on both closing links. Tests (the landing test plus `textContrast`): 52/52 pass; the new test fails on base. tsc web clean.
+
+## #1721 `codex/tg-14-footer-store-links` (TG-314): OK
+
+Checked that the `site-footer` container exists (`globals.css:2249`), that below 9rem the two links stack and only the `·` is hidden, and that the separator is `aria-hidden` (screen readers still get both links in order). Tests (`zoomLayout`, `webFooter`): 13/13 pass; 2 fail on base. tsc web clean.
+
+## #1722 `codex/tg-32-contact-help-channels` (TG-32): OK
+
+Compared with master: `broadcast-emergency` reads contacts with `auto_share` or `is_emergency` and sends each one an SMS through `send-sms`, never email (index.ts:137-139, 202-216), so "SMS even if you entered an email" is right; trip updates still go by email when there is one (00704/00742). es uses tú; es, en, pt say the same. No code, no tests.
+
+## #1723 `codex/tg-32-history-guides` (TG-32): OK
+
+Compared with master: the three exports call `generateHistoryCSV(…, 'es')`, so the headers are always Spanish, with `Método de pago`, `Tarifa CUP` and `Tarifa TriciCoin` (`historyExport.ts:34-46`); the rider filter offers `mensajeria` and `bicicleta_envio` (labels Mensajería / Delivery / Entregas and Bicicleta, `rides.tsx:103`); the driver filter offers `bicicleta_envio` (`trips.tsx:127`); the web has a "Servicio" filter. No code, no tests.
+Nit: "Servicio … las mismas opciones" on the web is loose: the web list also has `triciclo_premium` and `triciclo_cargo` (`apps/web/src/app/rides/page.tsx:20-30`).
+
+## #1729 `codex/tg-316-blog-reader-c19` (TG-316): OK
+
+Checked that a page-0 refresh replaces the open article with the copy of the same id (or closes it if missing), that an append never touches it, that a close during a refresh stays closed (functional `setSelectedPost`), and that stale reads are dropped. Tests: rider 14/14, driver 11/11 pass; 2 and 3 fail on base. tsc client and driver clean.
+Minor, not blocking: a refresh re-reads only the pages already loaded (rider `loadedPages * 10`, driver 20). If a new post is published while the person reads the last loaded post, that post falls out of the refreshed window and the reader closes although it is still published (rider `apps/client/app/profile/blog.tsx:52`, driver `apps/driver/app/profile/blog.tsx:49`). Fix if wanted: keep `current` when it is not found and `data.length === limit`.
+
+## #1730 `codex/tg-318-uber-estimate-c19` (TG-318): OK
+
+Checked that every "precio en CUP antes de confirmar" became "precio estimado", that "cuánto vas a pagar … sin sorpresas" and "Nada de que te claven" are gone, and that the new line about the hour, distance, duration and the wait over the free time matches how fares and the wait charge work. Tests: 4/4 pass; 2 fail on base. tsc web clean.
