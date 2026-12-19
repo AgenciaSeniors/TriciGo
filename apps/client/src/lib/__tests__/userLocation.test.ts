@@ -16,15 +16,18 @@ vi.mock('expo-location', () => ({
   Accuracy: { Balanced: 3, High: 4 },
   getLastKnownPositionAsync: (...args: unknown[]) => mockGetLastKnown(...args),
   getCurrentPositionAsync: (...args: unknown[]) => mockGetCurrent(...args),
-  getForegroundPermissionsAsync: vi.fn(),
+  getForegroundPermissionsAsync: vi.fn(async () => ({ status: 'granted' })),
 }));
 
 import { readCachedLocation, getFreshPosition, LAST_KNOWN_LOCATION_KEY } from '../userLocation';
+import { resetPositionOwnerForTests } from '../freshPickup';
 
 const HAVANA = { latitude: 23.1136, longitude: -82.3666 };
+const PRECISE = { ...HAVANA, accuracy: 10 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetPositionOwnerForTests();
   mockSetItem.mockResolvedValue(undefined);
 });
 
@@ -60,14 +63,14 @@ describe('readCachedLocation', () => {
 
 describe('getFreshPosition', () => {
   it('prefers the OS last-known fix and never asks for a fresh one', async () => {
-    mockGetLastKnown.mockResolvedValue({ coords: HAVANA });
+    mockGetLastKnown.mockResolvedValue({ coords: PRECISE });
     await expect(getFreshPosition()).resolves.toEqual(HAVANA);
     expect(mockGetCurrent).not.toHaveBeenCalled();
   });
 
   it('falls back to a fresh fix when there is no last-known one', async () => {
     mockGetLastKnown.mockResolvedValue(null);
-    mockGetCurrent.mockResolvedValue({ coords: HAVANA });
+    mockGetCurrent.mockResolvedValue({ coords: PRECISE });
     await expect(getFreshPosition()).resolves.toEqual(HAVANA);
     expect(mockGetCurrent).toHaveBeenCalledTimes(1);
   });
@@ -83,6 +86,8 @@ describe('getFreshPosition', () => {
 
   it('rejects a non-finite fix and does not cache it', async () => {
     mockGetLastKnown.mockResolvedValue({ coords: { latitude: NaN, longitude: -82.3 } });
+    mockGetCurrent.mockResolvedValue(null);
+    mockGetItem.mockResolvedValue(null);
     await expect(getFreshPosition()).resolves.toBeNull();
     expect(mockSetItem).not.toHaveBeenCalled();
   });
@@ -90,11 +95,30 @@ describe('getFreshPosition', () => {
   it('returns null when both position APIs come up empty', async () => {
     mockGetLastKnown.mockResolvedValue(null);
     mockGetCurrent.mockResolvedValue(null);
+    mockGetItem.mockResolvedValue(null);
     await expect(getFreshPosition()).resolves.toBeNull();
   });
 
   it('returns null when the location API throws', async () => {
     mockGetLastKnown.mockRejectedValue(new Error('location services off'));
+    mockGetCurrent.mockRejectedValue(new Error('location services off'));
+    mockGetItem.mockResolvedValue(null);
     await expect(getFreshPosition()).resolves.toBeNull();
+  });
+
+  // R1 (TG-355): only a recent fix counts; an old one never replaces the cache.
+  it('asks the last known fix with a max age', async () => {
+    mockGetLastKnown.mockResolvedValue({ coords: HAVANA });
+    await getFreshPosition();
+    expect(mockGetLastKnown.mock.calls[0]?.[0]).toEqual({ maxAge: 120_000 });
+  });
+
+  it('an old last known fix does not overwrite a newer cached position', async () => {
+    const SANTIAGO = { latitude: 20.0247, longitude: -75.8219 };
+    mockGetLastKnown.mockImplementation(async (opts?: { maxAge?: number }) => (opts?.maxAge ? null : { coords: HAVANA }));
+    mockGetCurrent.mockRejectedValue(new Error('Location request timed out'));
+    mockGetItem.mockResolvedValue(JSON.stringify(SANTIAGO));
+    await expect(getFreshPosition()).resolves.toEqual(SANTIAGO);
+    expect(mockSetItem).not.toHaveBeenCalled();
   });
 });

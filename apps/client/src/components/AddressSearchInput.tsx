@@ -6,6 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { presetAddress } from '../lib/presetAddress';
+import { readFreshPosition } from '@/lib/userLocation';
 import { Text } from '@tricigo/ui/Text';
 import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
@@ -233,21 +234,13 @@ function AddressSearchInputInner({
       try {
         const { status } = await Location.getForegroundPermissionsAsync();
         if (status !== 'granted' || cancelled) return;
-        let pos = await Location.getLastKnownPositionAsync();
-        if (!pos) {
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        }
-        if (!pos || cancelled) return;
-        const latitude = pos.coords.latitude;
-        const longitude = pos.coords.longitude;
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+        // TG-355: only a recent fix overrides the cache, and it is cached by
+        // the position owner (an old last known fix never replaces it).
+        const fresh = await readFreshPosition();
+        if (!fresh || cancelled) return;
         // A fresh fix abroad clears a Cuban cache, including a late cache read.
         hasFreshFix = true;
-        setUserLocation(searchOriginInCuba({ latitude, longitude }));
-        AsyncStorage.setItem(
-          'last_known_location',
-          JSON.stringify({ latitude, longitude }),
-        ).catch(() => {});
+        setUserLocation(searchOriginInCuba(fresh));
       } catch { /* silent — keep cache or stay null (neutral nationwide search) */ }
     })();
 

@@ -1,0 +1,222 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  FRESH_FIX_TIMEOUT_MS,
+  acceptFix,
+  beginPositionRead,
+  claimAutoPickupWrite,
+  getLatestFix,
+  resetPositionOwnerForTests,
+  PICKUP_FAR_THRESHOLD_M,
+  RECENT_POSITION_MAX_AGE_MS,
+  farAutomaticPickupMeters,
+  isAutomaticPickup,
+  readRecentPosition,
+  refreshAutomaticPickup,
+  type LatLng,
+  type PickupDraft,
+  type PositionReader,
+  type RefreshDeps,
+} from '../freshPickup';
+
+const DETECTING = 'Detectando dirección...';
+const CAPITOLIO: LatLng = { latitude: 23.1352, longitude: -82.3597 };
+const MIRAMAR: LatLng = { latitude: 23.1203, longitude: -82.4253 };
+const SANTIAGO: LatLng = { latitude: 20.0247, longitude: -75.8219 };
+
+/** A phone whose last known fix is `stale` (old) and whose GPS answers `fresh`. */
+function phone(opts: {
+  stale?: LatLng | null; recent?: LatLng | null; fresh?: LatLng | null | 'hang' | 'throw';
+  precise?: LatLng | null | 'hang' | 'throw';
+}): PositionReader {
+  const answer = (v: LatLng | null | 'hang' | 'throw' | undefined) => {
+    if (v === 'throw') throw new Error('Location request timed out');
+    if (v === 'hang') return new Promise<LatLng | null>(() => {});
+    return v ?? null;
+  };
+  return {
+    lastKnown: vi.fn(async (maxAgeMs?: number) => (maxAgeMs ? opts.recent ?? null : opts.stale ?? null)),
+    current: vi.fn(async () => answer(opts.fresh)),
+    precise: vi.fn(async () => answer(opts.precise)),
+    sleep: vi.fn(async () => {}),
+  };
+}
+
+beforeEach(() => resetPositionOwnerForTests());
+
+describe('readRecentPosition', () => {
+  it('asks the last known fix with a max age, and ignores an old one', async () => {
+    const reader = phone({ stale: CAPITOLIO, fresh: SANTIAGO });
+    const pos = await readRecentPosition(reader);
+    expect(reader.lastKnown).toHaveBeenCalledWith(RECENT_POSITION_MAX_AGE_MS);
+    expect(pos).toEqual({ location: SANTIAGO, accuracy: null, fresh: true });
+  });
+
+  it('a slow GPS falls back to the old fix after the timeout (today: never blocks)', async () => {
+    const reader = phone({ stale: CAPITOLIO, fresh: 'hang' });
+    const pos = await readRecentPosition(reader);
+    expect(reader.sleep).toHaveBeenCalledWith(FRESH_FIX_TIMEOUT_MS);
+    expect(pos).toEqual({ location: CAPITOLIO, accuracy: null, fresh: false });
+  });
+
+  it('a failing or denied GPS gives the old fix or nothing, never throws', async () => {
+    expect(await readRecentPosition(phone({ stale: CAPITOLIO, fresh: 'throw' }))).toEqual({ location: CAPITOLIO, accuracy: null, fresh: false });
+    expect(await readRecentPosition(phone({}))).toBeNull();
+  });
+
+  // B7: a recent fix 2 km off gets the bounded high-accuracy try the base had.
+  it('a recent but imprecise fix gives way to a more precise one', async () => {
+    const reader = phone({ recent: { ...CAPITOLIO, accuracy: 2000 } as LatLng, precise: { ...MIRAMAR, accuracy: 10 } as LatLng });
+    const pos = await readRecentPosition(reader);
+    expect(reader.precise).toHaveBeenCalledTimes(1);
+    expect(pos).toEqual({ location: MIRAMAR, accuracy: 10, fresh: true });
+  });
+
+  it('a slow, denied or worse precise fix keeps the imprecise one (booking never waits forever)', async () => {
+    for (const precise of ['hang', 'throw', { ...MIRAMAR, accuracy: 3000 }] as const) {
+      const pos = await readRecentPosition(phone({ recent: { ...CAPITOLIO, accuracy: 2000 } as LatLng, precise: precise as LatLng }));
+      expect(pos?.location).toEqual(CAPITOLIO);
+    }
+  });
+
+  it('a precise fix is not asked when the first one is already precise', async () => {
+    const reader = phone({ recent: { ...CAPITOLIO, accuracy: 15 } as LatLng, precise: MIRAMAR });
+    await readRecentPosition(reader);
+    expect(reader.precise).not.toHaveBeenCalled();
+  });
+});
+
+describe('position owner', () => {
+  // B5/B6: the read that started later wins, whichever answers first.
+  it('an older read that answers late never replaces a newer fix or pickup', () => {
+    const miramar = beginPositionRead();
+    const santiago = beginPositionRead();
+    expect(acceptFix(santiago, { location: SANTIAGO, fresh: true })).toBe(true);
+    expect(claimAutoPickupWrite(santiago)).toBe(true);
+    expect(acceptFix(miramar, { location: MIRAMAR, fresh: true })).toBe(false);
+    expect(claimAutoPickupWrite(miramar)).toBe(false);
+    expect(getLatestFix()).toEqual(SANTIAGO);
+  });
+
+  it('an older read that answers first is overwritten by the newer one', () => {
+    const first = beginPositionRead();
+    const second = beginPositionRead();
+    expect(acceptFix(first, { location: CAPITOLIO, fresh: true })).toBe(true);
+    expect(acceptFix(second, { location: MIRAMAR, fresh: true })).toBe(true);
+    expect(getLatestFix()).toEqual(MIRAMAR);
+  });
+
+  it('an old fix is never the latest; a fix expires by age', () => {
+    expect(acceptFix(beginPositionRead(), { location: CAPITOLIO, fresh: false })).toBe(false);
+    acceptFix(beginPositionRead(), { location: MIRAMAR, fresh: true }, 1_000);
+    expect(getLatestFix(30_000, 20_000)).toEqual(MIRAMAR);
+    expect(getLatestFix(30_000, 40_000)).toBeNull();
+  });
+});
+
+describe('refreshAutomaticPickup', () => {
+  let pickup: PickupDraft | null;
+  let deps: RefreshDeps;
+  let latest = true;
+  const fill = vi.fn((address: string, loc: LatLng) => {
+    pickup = { address, location: loc, auto: true };
+    return true;
+  });
+
+  function make(reader: PositionReader): RefreshDeps {
+    return {
+      reader,
+      pickup: () => pickup,
+      detectingText: DETECTING,
+      canUpdatePickup: () => true,
+      reverseGeocode: vi.fn(async () => 'Calle 5ta e/ 60 y 62, Playa'),
+      onPosition: vi.fn(() => true),
+      fill,
+      stillLatest: () => latest,
+    };
+  }
+
+  beforeEach(() => {
+    fill.mockClear();
+    latest = true;
+    // The pickup the app filled at El Capitolio from an old fix.
+    pickup = { address: 'Prado e/ Dragones y San José', location: CAPITOLIO, auto: true };
+  });
+
+  it('moves an automatic pickup to the fresh position on return to the app', async () => {
+    deps = make(phone({ stale: CAPITOLIO, recent: MIRAMAR }));
+    expect(await refreshAutomaticPickup(deps)).toBe('updated');
+    expect(pickup).toEqual({ address: 'Calle 5ta e/ 60 y 62, Playa', location: MIRAMAR, auto: true });
+    expect(deps.onPosition).toHaveBeenCalledWith({ location: MIRAMAR, accuracy: null, fresh: true });
+  });
+
+  it('never changes a pickup the rider chose', async () => {
+    pickup = { address: 'Hotel Nacional', location: { latitude: 23.1436, longitude: -82.3815 } };
+    deps = make(phone({ recent: MIRAMAR }));
+    expect(await refreshAutomaticPickup(deps)).toBe('kept_manual');
+    expect(fill).not.toHaveBeenCalled();
+    expect(pickup.address).toBe('Hotel Nacional');
+  });
+
+  // B4: same address and point, but confirmed by the rider: it is theirs.
+  it('a pickup the rider confirmed on the automatic point stays, with its note', async () => {
+    pickup = { address: 'Prado e/ Dragones y San José', location: CAPITOLIO, notes: 'Puerta azul' };
+    deps = make(phone({ recent: MIRAMAR }));
+    expect(await refreshAutomaticPickup(deps)).toBe('kept_manual');
+    expect(pickup).toEqual({ address: 'Prado e/ Dragones y San José', location: CAPITOLIO, notes: 'Puerta azul' });
+  });
+
+  it('keeps a pickup the rider chose while the address was looked up', async () => {
+    deps = make(phone({ recent: MIRAMAR }));
+    deps.reverseGeocode = vi.fn(async () => {
+      pickup = { address: 'Coppelia', location: { latitude: 23.1395, longitude: -82.3830 } };
+      return 'Calle 5ta';
+    });
+    expect(await refreshAutomaticPickup(deps)).toBe('kept_manual');
+    expect(fill).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when a later read overtook it during the lookup', async () => {
+    deps = make(phone({ recent: MIRAMAR }));
+    deps.reverseGeocode = vi.fn(async () => { latest = false; return 'Calle 5ta'; });
+    expect(await refreshAutomaticPickup(deps)).toBe('superseded');
+    expect(fill).not.toHaveBeenCalled();
+  });
+
+  it('a slow or failing GPS keeps today\'s pickup (no update from an old fix)', async () => {
+    deps = make(phone({ stale: CAPITOLIO, fresh: 'throw' }));
+    expect(await refreshAutomaticPickup(deps)).toBe('stale_only');
+    expect(fill).not.toHaveBeenCalled();
+    deps = make(phone({}));
+    expect(await refreshAutomaticPickup(deps)).toBe('no_position');
+    expect(pickup?.location).toEqual(CAPITOLIO);
+  });
+
+  it('does not look the address up again for the same spot', async () => {
+    deps = make(phone({ recent: { latitude: CAPITOLIO.latitude + 0.0001, longitude: CAPITOLIO.longitude } }));
+    expect(await refreshAutomaticPickup(deps)).toBe('same_spot');
+    expect(deps.reverseGeocode).not.toHaveBeenCalled();
+  });
+});
+
+describe('farAutomaticPickupMeters', () => {
+  const auto = { address: 'Prado e/ Dragones y San José', location: CAPITOLIO, auto: true };
+
+  it('warns when the automatic pickup is over the threshold from the rider', () => {
+    const d = farAutomaticPickupMeters(auto, DETECTING, SANTIAGO);
+    expect(d).toBeGreaterThan(PICKUP_FAR_THRESHOLD_M);
+  });
+
+  it('does not warn for a nearby fix, a chosen pickup or no fix', () => {
+    const near = { latitude: CAPITOLIO.latitude + 0.001, longitude: CAPITOLIO.longitude }; // ~110 m
+    expect(farAutomaticPickupMeters(auto, DETECTING, near)).toBeNull();
+    const chosen = { address: 'Prado e/ Dragones y San José', location: CAPITOLIO };
+    expect(farAutomaticPickupMeters(chosen, DETECTING, SANTIAGO)).toBeNull();
+    expect(farAutomaticPickupMeters(auto, DETECTING, null)).toBeNull();
+  });
+
+  it('only the auto flag makes a pickup automatic, never the address or point', () => {
+    expect(isAutomaticPickup(null)).toBe(true);
+    expect(isAutomaticPickup({ address: DETECTING, location: CAPITOLIO, auto: true })).toBe(true);
+    expect(isAutomaticPickup({ address: 'Prado e/ Dragones y San José', location: CAPITOLIO })).toBe(false);
+  });
+});

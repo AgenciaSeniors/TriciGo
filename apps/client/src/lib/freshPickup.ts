@@ -1,0 +1,252 @@
+// TG-355: the automatic pickup follows where the rider is now, not where the
+// phone was the last time something asked for a fix.
+//
+// The home tab stays mounted, and Android's last known position has no age
+// limit: a phone opened in Santiago could offer a pickup in La Habana from a
+// fix 1 h old, and a phone moved to Miramar with the app open kept offering
+// the old corner. Everything here is pure (no expo-location import) so it is
+// tested without a device; lib/autoPickup and the hooks wire it to the phone.
+//
+// One owner for every position read and every automatic pickup write:
+//  - each read takes a number from one counter for the whole app
+//    (beginPositionRead), whatever screen starts it;
+//  - a fix (acceptFix) or an automatic pickup (claimAutoPickupWrite) is taken
+//    only from a read that started no earlier than the last one taken, so an
+//    older read that answers late never replaces a newer one;
+//  - a newer read never waits for an older one, so a return to the app while
+//    another read runs is never dropped;
+//  - whether the pickup is automatic is a flag on the pickup itself (`auto`),
+//    set only by the automatic writers; any choice of the rider (a search, a
+//    pin confirmed even without moving it, a note) leaves the pickup without it.
+import { haversineDistance } from '@tricigo/utils';
+
+export interface LatLng {
+  latitude: number;
+  longitude: number;
+}
+
+/** A position with its accuracy in metres (null when the phone does not say). */
+export interface Fix extends LatLng {
+  accuracy?: number | null;
+}
+
+export interface PickupDraft {
+  address: string;
+  location: LatLng;
+  notes?: string;
+  /** true only when the app filled it in; the rider's choices never carry it. */
+  auto?: boolean;
+}
+
+/** A last known fix younger than this counts as "where the rider is". */
+export const RECENT_POSITION_MAX_AGE_MS = 2 * 60_000;
+/** At request time the pickup is checked against a position no older than this. */
+export const REQUEST_POSITION_MAX_AGE_MS = 30_000;
+/** How long a fresh fix may take before the booking goes on without it. */
+export const FRESH_FIX_TIMEOUT_MS = 8_000;
+/** A fix less precise than this is worth one bounded try at a better one (as before TG-355). */
+export const IMPRECISE_FIX_M = 100;
+/**
+ * An automatic pickup further than this from the rider's position is worth a
+ * question before requesting. 300 m is about three Havana blocks (a block is
+ * ~100 m) and ten times a phone's usual outdoor accuracy (~30 m): below it the
+ * driver still finds the rider on foot; above it the rider is somewhere else.
+ */
+export const PICKUP_FAR_THRESHOLD_M = 300;
+/** Below this, a new fix is the same spot: no new address lookup. */
+export const PICKUP_SAME_SPOT_M = 30;
+
+export interface PositionReader {
+  /** The phone's last known fix, if it is no older than `maxAgeMs` (no limit when omitted). */
+  lastKnown(maxAgeMs?: number): Promise<Fix | null>;
+  /** A new fix; may throw or hang (the caller bounds it). */
+  current(): Promise<Fix | null>;
+  /** A new high-accuracy fix; may throw or hang (the caller bounds it). */
+  precise?(): Promise<Fix | null>;
+  sleep(ms: number): Promise<void>;
+}
+
+export interface RecentPosition {
+  location: LatLng;
+  accuracy?: number | null;
+  /** false: only an old last known fix was available (today's fallback). */
+  fresh: boolean;
+}
+
+function usable(p: LatLng | null | undefined): p is LatLng {
+  return !!p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)
+    && !(p.latitude === 0 && p.longitude === 0);
+}
+
+const accuracyOf = (f: Fix) => (Number.isFinite(f.accuracy) ? (f.accuracy as number) : Infinity);
+const toPos = (f: Fix, fresh: boolean): RecentPosition =>
+  ({ location: { latitude: f.latitude, longitude: f.longitude }, accuracy: f.accuracy ?? null, fresh });
+
+async function bounded(read: (() => Promise<Fix | null>) | undefined, reader: PositionReader): Promise<Fix | null> {
+  if (!read) return null;
+  try {
+    const fix = await Promise.race([read(), reader.sleep(FRESH_FIX_TIMEOUT_MS).then(() => null)]);
+    return usable(fix) ? fix : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A recent position: the last known fix if it is recent, else a new fix within
+ * FRESH_FIX_TIMEOUT_MS, else the last known fix of any age (fresh: false).
+ * A recent fix less precise than IMPRECISE_FIX_M gets one bounded try at a
+ * high-accuracy fix, which wins when it is more precise.
+ * Never throws: a slow or denied GPS gives null or the old fix.
+ */
+export async function readRecentPosition(
+  reader: PositionReader,
+  maxAgeMs: number = RECENT_POSITION_MAX_AGE_MS,
+): Promise<RecentPosition | null> {
+  let best: Fix | null = null;
+  try {
+    const recent = await reader.lastKnown(maxAgeMs);
+    if (usable(recent)) best = recent;
+  } catch { /* try a new fix */ }
+  if (!best) best = await bounded(() => reader.current(), reader);
+  if (best && accuracyOf(best) > IMPRECISE_FIX_M) {
+    const better = await bounded(reader.precise && (() => reader.precise!()), reader);
+    if (better && accuracyOf(better) < accuracyOf(best)) best = better;
+  }
+  if (best) return toPos(best, true);
+  try {
+    const old = await reader.lastKnown();
+    if (usable(old)) return toPos(old, false);
+  } catch { /* no position at all */ }
+  return null;
+}
+
+// ── The owner ─────────────────────────────────────────────────────────────
+
+let readCounter = 0;
+let lastFixRead = 0;
+let lastPickupRead = 0;
+let latestFix: { location: LatLng; accuracy: number | null; at: number } | null = null;
+
+/** Every position read takes a number first; a later read gets a larger one. */
+export function beginPositionRead(): number {
+  readCounter += 1;
+  return readCounter;
+}
+
+/**
+ * Keep a fresh fix as "where the rider is", unless a read that started later
+ * already gave one. Returns whether it was kept (callers cache it only then).
+ */
+export function acceptFix(readId: number, pos: RecentPosition, now: number = Date.now()): boolean {
+  if (!pos.fresh || !usable(pos.location) || readId < lastFixRead) return false;
+  lastFixRead = readId;
+  latestFix = { location: pos.location, accuracy: pos.accuracy ?? null, at: now };
+  return true;
+}
+
+/** The latest fresh fix, when it is no older than `maxAgeMs`. */
+export function getLatestFix(maxAgeMs: number = Infinity, now: number = Date.now()): LatLng | null {
+  if (!latestFix || now - latestFix.at > maxAgeMs) return null;
+  return latestFix.location;
+}
+
+/** Whether this read may still write the automatic pickup (no later read wrote it). */
+export function canWriteAutoPickup(readId: number): boolean {
+  return readId >= lastPickupRead;
+}
+
+/** Take the automatic pickup for this read; false when a later read already took it. */
+export function claimAutoPickupWrite(readId: number): boolean {
+  if (!canWriteAutoPickup(readId)) return false;
+  lastPickupRead = readId;
+  return true;
+}
+
+export function resetPositionOwnerForTests(): void {
+  readCounter = 0;
+  lastFixRead = 0;
+  lastPickupRead = 0;
+  latestFix = null;
+}
+
+/** Back-compat for tests: a fix taken now, as the latest read. */
+export function rememberLatestFix(loc: LatLng): void {
+  acceptFix(beginPositionRead(), { location: loc, fresh: true });
+}
+export const resetLatestFixForTests = resetPositionOwnerForTests;
+
+// ── Pickup rules ──────────────────────────────────────────────────────────
+
+/** The pickup is still the one the app filled in: empty, or written by an automatic writer. */
+export function isAutomaticPickup(pickup: PickupDraft | null | undefined): boolean {
+  return !pickup || pickup.auto === true;
+}
+
+/**
+ * Metres between an automatic pickup and the rider's position, when it is
+ * over PICKUP_FAR_THRESHOLD_M; null when there is nothing to warn about (a
+ * pickup the rider chose, no position, or close enough).
+ */
+export function farAutomaticPickupMeters(
+  pickup: PickupDraft | null | undefined,
+  detectingText: string,
+  rider: LatLng | null,
+): number | null {
+  if (!pickup || !usable(rider) || !usable(pickup.location)) return null;
+  if (!pickup.auto || pickup.address === detectingText) return null;
+  const d = haversineDistance(pickup.location, rider);
+  return d > PICKUP_FAR_THRESHOLD_M ? d : null;
+}
+
+/** What the rider was shown: pickup text and point, and the priced trip. */
+export function pickupIdentity(pickup: PickupDraft | null | undefined, trip: string, fare: number | null | undefined): string {
+  if (!pickup) return `none|${trip}|${fare ?? ''}`;
+  return `${pickup.address}|${pickup.location.latitude}|${pickup.location.longitude}|${trip}|${fare ?? ''}`;
+}
+
+export interface RefreshDeps {
+  reader: PositionReader;
+  pickup(): PickupDraft | null;
+  detectingText: string;
+  /** false while a ride is live or a paused booking waits: nothing to update. */
+  canUpdatePickup(): boolean;
+  reverseGeocode(loc: LatLng): Promise<string | null>;
+  /** A position read by this refresh; return false when a later read already gave one. */
+  onPosition(pos: RecentPosition): boolean;
+  /** Store the new automatic pickup; return false when a later read took it. */
+  fill(address: string, loc: LatLng): boolean;
+  /** Whether this refresh may still write (no later read wrote the pickup). */
+  stillLatest(): boolean;
+}
+
+export type RefreshOutcome = 'updated' | 'same_spot' | 'kept_manual' | 'stale_only' | 'no_position' | 'superseded';
+
+/**
+ * Reads a recent position and moves an automatic pickup to it. A pickup the
+ * rider chose is never touched, an old fix never replaces anything, and a
+ * read that a later one overtook writes nothing.
+ */
+export async function refreshAutomaticPickup(deps: RefreshDeps): Promise<RefreshOutcome> {
+  const pos = await readRecentPosition(deps.reader);
+  if (!pos) return 'no_position';
+  if (!pos.fresh) return 'stale_only';
+  if (!deps.onPosition(pos)) return 'superseded';
+  const isAuto = () => isAutomaticPickup(deps.pickup());
+  if (!deps.canUpdatePickup() || !isAuto()) return 'kept_manual';
+  const current = deps.pickup();
+  if (current && current.address !== deps.detectingText
+    && haversineDistance(current.location, pos.location) < PICKUP_SAME_SPOT_M) return 'same_spot';
+  let address: string | null = null;
+  try {
+    address = await deps.reverseGeocode(pos.location);
+  } catch { /* coordinates below */ }
+  if (!deps.stillLatest()) return 'superseded';
+  // The rider may have chosen a pickup while the address was looked up.
+  if (!deps.canUpdatePickup() || !isAuto()) return 'kept_manual';
+  const ok = deps.fill(
+    address || `${pos.location.latitude.toFixed(5)}, ${pos.location.longitude.toFixed(5)}`,
+    pos.location,
+  );
+  return ok ? 'updated' : 'superseded';
+}

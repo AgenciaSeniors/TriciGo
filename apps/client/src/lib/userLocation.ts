@@ -9,6 +9,14 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import {
+  acceptFix,
+  beginPositionRead,
+  getLatestFix,
+  readRecentPosition,
+  type RecentPosition,
+} from '@/lib/freshPickup';
+import { expoPositionReader } from '@/lib/positionReader';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -41,25 +49,54 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
 }
 
 /**
- * Resolve a fresh position, cheapest source first: the OS last-known fix
- * (instant when any app touched GPS recently), then an actual fix. The
- * result is written to the cache.
+ * TG-355: record a fresh fix of this read as "where the rider is" (latest fix
+ * and cache). False when a read that started later already gave one, so a
+ * late or old answer never replaces a newer position in the shared cache.
+ */
+export function recordFix(readId: number, pos: RecentPosition): boolean {
+  if (!acceptFix(readId, pos)) return false;
+  void cacheLocation(pos.location);
+  return true;
+}
+
+/**
+ * TG-355: where the rider is now, or null when only an old fix exists. Uses
+ * the recent-position policy (a last known fix up to 2 min old, else a new fix
+ * within the GPS timeout, with one try at a precise fix when the first is
+ * imprecise). The result is cached only when it is the latest read.
+ *
+ * Does NOT prompt for permission.
+ */
+export async function readFreshPosition(): Promise<LatLng | null> {
+  const readId = beginPositionRead();
+  const pos = await readRecentPosition(expoPositionReader).catch(() => null);
+  if (!pos?.fresh) return null;
+  if (recordFix(readId, pos)) return pos.location;
+  // A later read answered first: it is the newer position.
+  return getLatestFix() ?? pos.location;
+}
+
+/**
+ * Resolve a position for centering: a fresh one (see readFreshPosition), else
+ * the cached one, else the phone's old last known fix (never cached). An old
+ * fix never overwrites the cache.
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
  */
 export async function getFreshPosition(
-  accuracy: Location.Accuracy = Location.Accuracy.Balanced,
+  _accuracy: Location.Accuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
   try {
-    let pos = await Location.getLastKnownPositionAsync();
-    if (!pos) pos = await Location.getCurrentPositionAsync({ accuracy });
-    if (!pos) return null;
-    const { latitude, longitude } = pos.coords;
+    const fresh = await readFreshPosition();
+    if (fresh) return fresh;
+    const cached = await readCachedLocation();
+    if (cached) return cached;
+    const old = await Location.getLastKnownPositionAsync();
+    if (!old) return null;
+    const { latitude, longitude } = old.coords;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-    const loc = { latitude, longitude };
-    void cacheLocation(loc);
-    return loc;
+    return { latitude, longitude };
   } catch {
     return null;
   }
