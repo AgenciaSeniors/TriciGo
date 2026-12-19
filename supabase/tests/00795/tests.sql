@@ -251,14 +251,18 @@ SELECT rehearsal.chk('X1c arriving and leaving keep it, on the ride and the snap
        rehearsal.chk('X1d and the fare is the booked one + the surcharge', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000011';
 
--- X2 (B2, round 1): a booked distance that left a far stop out (an older app without a router)
--- is kept as booked: the server does not guess where a distance came from (extra round, B1 and
--- B2). Apps from TG-353 on measure through the stops without a router (ride.test.ts).
+-- X2 (B2, round 1; B2, extra round 2): a booked distance that left a far stop out (an older app
+-- without a router) is more than 100 m under the straight line through the stop: it is lifted to
+-- that line, plausibleRoute's own rule, so the trip summaries that cap the distance travelled at
+-- 1.5 x the estimate do not cut a real 13.5 km ride. Apps from TG-353 on measure through the
+-- stops without a router (ride.test.ts).
 BEGIN;
 SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000012', 'searching', 23.100, 23.110, 1446, 273, 1500);
 SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000012', 0, 23.160);
 COMMIT;
-SELECT rehearsal.chk('X2a an older booking keeps what the rider saw', estimated_distance_m || '|' || estimated_duration_s, '1446|273'),
+SELECT rehearsal.chk('X2a a booking under the line through the stop is lifted to it', abs(estimated_distance_m - rehearsal.hline(id)) <= 1, true),
+       rehearsal.chk('X2b and the moto''s minutes for it', estimated_duration_s, rehearsal.trip_s(estimated_distance_m)),
+       rehearsal.chk('X2c 13.5 km travelled fits under 1.5 x that estimate', estimated_distance_m * 1.5 >= 13500, true),
        rehearsal.chk('X2d and the fare is the booked one + the surcharge', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000012';
 
@@ -312,8 +316,8 @@ SELECT rehearsal.chk('Y1 an east-west route the app accepted keeps its distance 
        rehearsal.chk('Y1b and the fare', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000021';
 
--- Y2 (B2, round 2): the older estimate without a router near the 10 km line is kept as booked,
--- like X2.
+-- Y2 (B2, round 2): the older estimate without a router with a stop near the line is within
+-- 100 m of the line through the stop: kept as booked, like any route plausibleRoute accepts.
 BEGIN;
 SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000022', 'searching', 23.100, 23.1691, 9989, 1705, 1500);
 SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000022', 0, 23.1798);
@@ -363,14 +367,17 @@ SELECT rehearsal.chk('Z1 a route equal to 1.3 x the direct line stays, through a
        rehearsal.chk('Z1b and the fare', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000031';
 
--- Z2 (B2): two stops, one statement each, in the booking's transaction: the booked distance stays
--- and the fare has both surcharges.
+-- Z2 (B2): two stops, one statement each, in the booking's transaction. 8673 m is an older
+-- estimate without a router (1.3 x the direct line); the line through both stops is 8895.6 m, more
+-- than 100 m over it, so it ends on that line however the stops arrive; the fare has both
+-- surcharges.
 BEGIN;
 SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000032', 'searching', 23.030, 23.090, 8673, 1575, 1500);
 SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000032', 0, 23.094);
 SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000032', 1, 23.084);
 COMMIT;
-SELECT rehearsal.chk('Z2 stops inserted one by one keep the booked distance', estimated_distance_m || '|' || estimated_duration_s, '8673|1575'),
+SELECT rehearsal.chk('Z2 stops inserted one by one end on the line through both', abs(estimated_distance_m - rehearsal.hline(id)) <= 1, true),
+       rehearsal.chk('Z2c and the moto''s minutes for it', estimated_duration_s, rehearsal.trip_s(estimated_distance_m)),
        rehearsal.chk('Z2b and the fare has the surcharge of both', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000032';
 

@@ -136,3 +136,18 @@ Final rule:
 - Changed stops: base + new detour, never under the app's straight line through the stops left
   (`_haversine_m`, the copy of `haversineDistance`).
 
+## After extra round 2 (Codex, BLOQUEADO): plausibleRoute's own lift
+
+Keeping every booked distance let an older app's estimate without a router (stops left out) cap
+the distance travelled in the three trip summaries (1.5 × the estimate): 13.5 km became 1.9 km.
+The booking now applies the app's own rule: a booked distance more than 100 m under the straight
+line through the stops (`_haversine_m`) is lifted to that line, otherwise kept. A current app
+already did that lift, so its routes are never touched; the lift only raises, so stops inserted
+one by one end on the same distance. Residual: an older fallback whose stops lie within 100 m of
+the line keeps its distance (Y2).
+
+Found by the review, not caused by this change (own tickets): a ride whose estimate is over
+200 km and that ends without usable GPS sends that estimate as `actual_distance_m`, which the
+server rejects over 200000 m (rides without stops too); the address mirror test of
+`search-places-google` fails on a CRLF checkout.
+
