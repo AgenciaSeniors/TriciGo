@@ -204,6 +204,8 @@ export {
 } from './services/corporate-request-key';
 export {
   corporateRequestFlow,
+  corporateRequestSessionUser,
+  isCorporateRequestOwner,
   type CorporateRequestFlow,
   type CorporateRequestOutcome,
   type CorporateRequestDraft,

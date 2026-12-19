@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getSupabaseClient, type CorporateRequestOutcome } from '@tricigo/api';
+import type { CorporateRequestOutcome } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
@@ -26,6 +26,7 @@ import {
 import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
 import { corporateRequests, requestErrorText, requestResultKeys } from '@/lib/corporateRequests';
 import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
+import { useSessionUserId } from '@/lib/useSessionUserId';
 
 // Labels are keys of the web namespace (the same as the form in
 // /profile/corporate), translated where the chips render.
@@ -106,9 +107,23 @@ function Chip({
 
 export default function EmpresasRegistroPage() {
   const router = useRouter();
+  // The account signed in now, followed when the session changes (TG-273).
+  const { userId, loading: sessionLoading } = useSessionUserId();
+
+  useEffect(() => {
+    // Not logged in — send to /login with return URL
+    if (!sessionLoading && !userId) router.replace('/login?return=/empresas/registro');
+  }, [sessionLoading, userId, router]);
+
+  // One form per account: when another account signs in, the previous one's
+  // fields, draft, in-flight answer and confirmation go with its form, and its
+  // stored pointer stays for it to recover (TG-273).
+  return <RegistrationForm key={userId ?? 'none'} userId={userId} />;
+}
+
+function RegistrationForm({ userId }: { userId: string | null }) {
   const { t } = useTranslation('web');
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const authLoading = !userId;
 
   // Form state — same fields as CorporateRequestForm
   const [name, setName] = useState('');
@@ -134,26 +149,17 @@ export default function EmpresasRegistroPage() {
   // request whose response was lost after commit, here, on /profile/corporate
   // or in another tab, comes back as `recovered` before the form is offered.
   const draft = useCorporateRequestDraft(userId);
-  const shown = result ?? draft.recovered;
+  // A result is shown only to the account it belongs to: after another
+  // account signs in, the previous one's confirmation is gone and its pointer
+  // stays for it to recover.
+  const ownResult = result && result.ownerId === userId ? result : null;
+  const shown = ownResult ?? draft.recovered;
 
-  // The pointer is dropped only once this page shows the matching confirmation.
+  // The pointer is dropped only once this page shows the matching confirmation
+  // (and only while its owner is signed in: corporateRequests.confirm checks).
   useEffect(() => {
     if (userId && shown) void corporateRequests.confirm(userId, shown);
   }, [userId, shown]);
-
-  useEffect(() => {
-    getSupabaseClient()
-      .auth.getSession()
-      .then(({ data: { session } }) => {
-        if (!session?.user?.id) {
-          // Not logged in — send to /login with return URL
-          router.replace('/login?return=/empresas/registro');
-          return;
-        }
-        setUserId(session.user.id);
-        setAuthLoading(false);
-      });
-  }, [router]);
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
@@ -204,7 +210,7 @@ export default function EmpresasRegistroPage() {
           comments: comments.trim() || undefined,
         });
         // null: the page was left or the account changed while it was in flight.
-        if (outcome) setResult(outcome);
+        if (outcome && outcome.ownerId === userId) setResult(outcome);
       } catch (err) {
         setError(requestErrorText(err, t));
       } finally {

@@ -104,10 +104,17 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
   // This form's draft: one request id for every send from it (TG-273).
   const draft = useCorporateRequestDraft(draftOwner, shownAccountId);
 
+  // A result goes to the screen only while its owner is the signed-in account
+  // (TG-273): a late answer or a recovery of a previous account is dropped and
+  // its pointer stays for that account.
+  const deliver = (outcome: CorporateRequestOutcome) => {
+    if (outcome.ownerId === useAuthStore.getState().user?.id) onSubmittedRef.current(outcome);
+  };
+
   // A request whose response was lost after the server committed: hand it to
   // the screen instead of offering the form again.
   useEffect(() => {
-    if (draft.recovered) onSubmittedRef.current(draft.recovered);
+    if (draft.recovered) deliver(draft.recovered);
   }, [draft.recovered]);
 
   // The server caps the whole request (00791); this limit always fits in it.
@@ -151,7 +158,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
           comments: comments.trim() || undefined,
         });
         // null: the form was left while it was in flight; the next mount recovers it.
-        if (outcome) onSubmittedRef.current(outcome);
+        if (outcome) deliver(outcome);
       } catch (err) {
         const code = (err as { code?: string } | null)?.code;
         Alert.alert(

@@ -5,9 +5,12 @@
 //   same request id, even after another tab dropped the stored pointer.
 // - checking stays true until the stored pointer was looked up, so the form is
 //   not offered (or editable) before a request the server already has.
-// - submit() answers null when the form was unmounted or the owner changed
-//   while the request was in flight: a late answer is never shown and never
-//   drops the pointer, so the next mount recovers it.
+// - submit() answers null when the form was unmounted, the owner changed or
+//   another account is signed in by the time the answer arrives: a late
+//   answer is never shown and never drops the pointer, so the owner recovers
+//   it on the next mount.
+// - recovered is only the current owner's: a recovery of a previous owner is
+//   never returned after the owner changed.
 // - shownAccountId: the request the page already shows (a rejected one that
 //   can be sent again). A pointer to it is dropped and the form starts a new
 //   request.
@@ -31,7 +34,8 @@ export function useCorporateRequestDraft(owner: string | null | undefined, shown
   // The owner whose stored pointer was already looked up.
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   const checking = !!owner && checkedFor !== owner;
-  const [recovered, setRecovered] = useState<CorporateRequestOutcome | null>(null);
+  const [found, setFound] = useState<CorporateRequestOutcome | null>(null);
+  const recovered = found && owner && found.ownerId === owner ? found : null;
   const [corrupt, setCorrupt] = useState(false);
   const shownRef = useRef(shownAccountId);
   shownRef.current = shownAccountId;
@@ -46,7 +50,7 @@ export function useCorporateRequestDraft(owner: string | null | undefined, shown
       if (result.kind === 'found' && shownRef.current && result.outcome.accountId === shownRef.current) {
         await draft.release(result.outcome.accountId);
       } else if (result.kind === 'found') {
-        setRecovered(result.outcome);
+        setFound(result.outcome);
       } else if (result.kind === 'corrupt') {
         setCorrupt(true);
       }
@@ -61,7 +65,8 @@ export function useCorporateRequestDraft(owner: string | null | undefined, shown
     const current = holder.current;
     if (!current) return null;
     const outcome = await current.draft.submit(params);
-    if (!mounted.current || holder.current !== current) return null;
+    if (!outcome || !mounted.current || holder.current !== current) return null;
+    if (outcome.ownerId !== current.owner) return null;
     return outcome;
   };
 
