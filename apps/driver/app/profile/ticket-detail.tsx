@@ -23,8 +23,6 @@ const STATUS_LABELS: Record<string, string> = {
   closed: 'Cerrado',
 };
 
-const SEND_FAILED_ES = 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.';
-
 export default function DriverTicketDetailScreen() {
   const { t } = useTranslation('common');
   const { t: td } = useTranslation('driver');
@@ -225,7 +223,7 @@ export default function DriverTicketDetailScreen() {
               accessibilityRole="alert"
             >
               <Text variant="caption" color="error">
-                {t('profile.ticket_send_failed', { defaultValue: SEND_FAILED_ES })}
+                {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
               </Text>
             </View>
           ) : null}

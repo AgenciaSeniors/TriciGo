@@ -20,8 +20,6 @@ import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { logger, formatTimestamp } from '@tricigo/utils';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 
-const SEND_FAILED_ES = 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.';
-
 export default function TicketDetailScreen() {
   const { t } = useTranslation('common');
   const STATUS_LABELS: Record<string, string> = {
@@ -182,7 +180,7 @@ export default function TicketDetailScreen() {
           {!isClosed && sendFailed ? (
             <View className="px-4 pt-3 bg-white dark:bg-neutral-900" accessibilityLiveRegion="polite" accessibilityRole="alert">
               <Text variant="caption" color="error">
-                {t('profile.ticket_send_failed', { defaultValue: SEND_FAILED_ES })}
+                {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
               </Text>
             </View>
           ) : null}

@@ -81,7 +81,7 @@ beforeEach(async () => {
 const posts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ticket_messages'));
 /** The send control: the last button on screen, after the composer. */
 const sendButton = () => {
-  const buttons = [...document.querySelectorAll<HTMLElement>('[role="button"]')];
+  const buttons = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]'));
   return buttons[buttons.length - 1]!;
 };
 const field = () => getField(PLACEHOLDER);
