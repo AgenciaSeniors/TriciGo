@@ -1039,17 +1039,6 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Repeat locally** with the [six controls and two separate probes](../superpowers/plans/2026-12-18-tg12-notification-order.md#tg-188-reproduction). The rider implementation has its own issue, TG-181.
 - **Still to verify** on Android and iOS with a QA account. Record the switch before and after the delayed error, then reopen settings and check what persisted. No push notification was sent or observed.
 
-## Before round A · Driver notification inbox · TG-12, item 13 (2026-12-18)
-
-| ID | App | Dónde | Qué pasa | Estado |
-|---|---|---|---|---|
-| TG-223 | Driver | Notifications | A failed list shows an empty inbox even while the count reports an unread notice | abierto |
-
-- **Severity** Medium. [TG-223](https://edua56621636.atlassian.net/browse/TG-223).
-- **Observed** Driver 1.8.1, Linux screen harness, 15:22 UTC, `f9456756`. Open the inbox with an unread count of one and return HTTP 503 for the list. The badge, scroll hint and empty message appear together. Pull to refresh with a successful read and the row appears.
-- **Expected** Show a retryable error until the first successful read. A count of zero can also hide read rows.
-- **Evidence** [Two failing cases and recovery controls](../superpowers/plans/2026-12-18-tg12-inbox-read-status.md#tg-223-reproduction) and [synthetic capture](../superpowers/plans/2026-12-18-tg12-inbox-read-status.png). Android and iOS checks remain open.
-
 ## Before round A · Driver referrals · TG-12, item 13 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1260,6 +1249,17 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **QA Auto quedó 11 minutos sin latido** entre dos pruebas: puede que el cron lo haya sacado de línea.
   - **"Depuración inalámbrica" no aparecía** en el Pixel, así que fue por USB.
 - **Datos de prueba que quedaron:** el envío `3d80b6a7` (completado, efectivo, con una `delivery_photo_url` de prueba), el viaje dividido `845c7811` (completado, `mixed`) y `b5dddd43` (cancelado sin marca). QA Pasajero tiene una billetera `customer_cash` en 0 y un asiento de 0 por el viaje dividido. No quedó ningún viaje abierto.
+
+## Before round A · Driver notification inbox · TG-12, item 13 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-223 | Driver | Notifications | A failed list shows an empty inbox even while the count reports an unread notice | abierto |
+
+- **Severity** Medium. [TG-223](https://edua56621636.atlassian.net/browse/TG-223).
+- **Observed** Driver 1.8.1, Linux screen harness, 15:22 UTC, `f9456756`. Open the inbox with an unread count of one and return HTTP 503 for the list. The badge, scroll hint and empty message appear together. Pull to refresh with a successful read and the row appears.
+- **Expected** Show a retryable error until the first successful read. A count of zero can also hide read rows.
+- **Evidence** [Two failing cases and recovery controls](../superpowers/plans/2026-12-18-tg12-inbox-read-status.md#tg-223-reproduction) and [synthetic capture](../superpowers/plans/2026-12-18-tg12-inbox-read-status.png). Android and iOS checks remain open.
 
 ## Automated findings awaiting a device round
 
