@@ -7,6 +7,12 @@ the driver profile ID. These are paginated reads of existing rides, with
 separately on rider surfaces. Web date filters use the boundaries of a Cuban
 calendar day.
 
+The rider delivery filter includes cargo rides and the legacy `mensajeria`
+service. The `bicicleta_envio` filter selects that service directly. Unlike
+other rider vehicle filters it keeps cargo rides, since bicycles only carry
+deliveries (00780, TG-286). The driver service filter matches the vehicle
+slug directly.
+
 The driver starts with completed trips. `tripHistoryQueryStatuses` includes
 disputed trips in this filter. `isPaidTrip` also requires a completion timestamp
 to show earnings. `tripNetEarnings` subtracts the snapshot commission from
@@ -19,6 +25,17 @@ the native share sheet. The web downloads a UTF-8 file with a byte order mark.
 The rider surfaces pass display addresses. Treat these files as private.
 The exporter uses whole units (00379) and `rideCharge` for canceled or uncharged
 trips, including legacy cancellation fees.
+
+A Spanish history export has eleven fields. Read `Fecha` as a single quoted
+CSV field when it contains a comma. Columns eight and nine are `Tarifa CUP`
+and `Tarifa TriciCoin` (formerly `Tarifa TRC`, TG-120). Both belong to one
+ride. Read the payment method from its own column. A missing TriciCoin
+amount can appear as zero, so do not add the fare columns or infer the
+payment method from them.
+
+Wait for the filtered list to finish loading before exporting. The driver
+can still export previously loaded rows during a pending or failed filter
+change (TG-312). The guide advises waiting or retrying until the list updates.
 
 With synthetic records, compare a first-page export with the same export after
 loading a second page. Check a disputed paid ride, a cancellation, a tip and an

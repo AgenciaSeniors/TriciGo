@@ -16,9 +16,10 @@
 ---
 
 1. Abra **Minhas viagens** no app. Toque em **Filtros** e escolha **Tipo de serviço** ou **Método de pagamento**. Você pode combinar os dois.
-2. Toque em uma viagem para ver os detalhes. Se não encontrar a viagem, use **Limpar filtros** e depois **Carregar mais** no fim da lista.
-3. Toque no ícone de download ao lado do título (**Exportar CSV**) e escolha onde salvar ou compartilhar o arquivo.
+2. Para encontrar uma entrega, escolha **Entregas**. Para ver apenas as entregas de bicicleta, escolha **Bicicleta**.
+3. Toque em uma viagem para ver os detalhes. Se não encontrar a viagem, use **Limpar filtros** e depois **Carregar mais** no fim da lista.
+4. Quando as viagens que você procura aparecerem na lista, toque no ícone de download ao lado do título (**Exportar CSV**) e escolha onde salvar ou compartilhar o arquivo.
 
-Na web, abra **Histórico de viagens**. Em **+ Mais filtros**, você também pode definir as datas. Se precisar de viagens anteriores, escolha **Carregar mais viagens** antes de exportar.
+Na web, abra **Histórico de viagens**. Em **+ Mais filtros**, use **Serviço** para acessar as mesmas opções. Você também pode definir as datas. Se precisar de viagens anteriores, escolha **Carregar mais viagens** antes de exportar.
 
-O arquivo inclui apenas as viagens já carregadas com os filtros atuais. Os cabeçalhos estão em espanhol. Confira o destinatário antes de compartilhar, pois o arquivo contém endereços.
+O arquivo inclui apenas as viagens já carregadas. Os cabeçalhos estão em espanhol. **Tarifa CUP** e **Tarifa TriciCoin** se referem à mesma viagem. Não some as duas colunas. Para ver a opção de pagamento escolhida, consulte **Método de pago**. Confira o destinatário antes de compartilhar, pois o arquivo contém endereços.
