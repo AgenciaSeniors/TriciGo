@@ -104,13 +104,16 @@ function coded(code: string, message: string, cause?: unknown): Error {
   return error;
 }
 
-/** One lock per name inside this JS runtime. Enough where nothing else shares the storage (the app). */
-export function processLock(): CorporateRequestKeyLock {
-  const tails = new Map<string, Promise<unknown>>();
+const processTails = new WeakMap<object, Map<string, Promise<unknown>>>();
+const RUNTIME = {};
+
+/** One lock per scope (the storage) and name in this JS runtime, shared by every helper. */
+export function processLock(scope: object = RUNTIME): CorporateRequestKeyLock {
   return {
     run<T>(name: string, fn: () => Promise<T>): Promise<T> {
-      const prev = tails.get(name) ?? Promise.resolve();
-      const next = prev.catch(() => undefined).then(fn);
+      let tails = processTails.get(scope);
+      if (!tails) processTails.set(scope, (tails = new Map()));
+      const next = (tails.get(name) ?? Promise.resolve()).catch(() => undefined).then(fn);
       tails.set(name, next.catch(() => undefined));
       return next;
     },
@@ -137,7 +140,7 @@ export function webLocks(getLocks: () => WebLockManager | undefined = originalWe
   };
 }
 
-export function corporateRequestKeys(store: CorporateRequestKeyStore, lock: CorporateRequestKeyLock = processLock()) {
+export function corporateRequestKeys(store: CorporateRequestKeyStore, lock: CorporateRequestKeyLock = processLock(store)) {
   const read = async (name: string): Promise<CorporateRequestPointer> => {
     try {
       return parse(await store.getItem(name));
