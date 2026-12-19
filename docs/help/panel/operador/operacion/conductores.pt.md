@@ -21,6 +21,6 @@ Este guia usa os nomes que aparecem no painel em espanhol.
 2. Se o estado for **Aprobado**, remova os demais filtros e experimente **En línea ahora**. Esse filtro exige um sinal recente do aplicativo. **Conectado en los últimos 7 días** inclui também quem já se desconectou.
 3. Em **Cancelaciones de conductores**, confira o período e a linha da pessoa. Verifique se ainda há uma pausa nas ofertas. Um cancelamento por si só não comprova que existe uma pausa ativa.
 
-Se o painel não conseguir ler o contrato, escolha **Tentar de novo**. Você ainda pode consultar o restante do perfil. Aguarde o resultado antes de concluir que falta o contrato.
+Se o painel não conseguir ler o contrato, escolha **Reintentar**. Você ainda pode consultar o restante do perfil. Aguarde o resultado antes de concluir que falta o contrato.
 
 **Marcar revisada** registra a análise. **Quitar pausa** também pode restabelecer as ofertas. Evite usar qualquer uma das opções como teste. Encaminhe ajustes de saldo a um administrador.
