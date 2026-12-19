@@ -52,3 +52,23 @@ fake HTTP. It does not test a live role, RLS or a physical device.
 The permanent suite exercises a rejected write followed by an explicit retry.
 It checks request count, preservation of the draft and city, corrected content
 on retry and the absence of extra writes.
+
+## Reproduce the overlapping requests
+
+In a **disposable checkout** of this branch, from the repository root, run the
+normal suite. Then insert a second click just before releasing the response.
+The last command should fail twice on the current page. It should pass with
+a proper guard, including the ordinary retry after rejection. Discard the
+modified copy after running the probe.
+
+```sh
+test_path=apps/admin/src/screens/__tests__/announcementSave.screen.test.tsx
+(cd apps/admin && pnpm exec vitest run --maxWorkers=1 announcementSave.screen)
+sed -i '/^  release();/i\  await press(save);\n  expect(writes()).toHaveLength(1);' "$test_path"
+(cd apps/admin && pnpm exec vitest run --maxWorkers=1 announcementSave.screen)
+```
+
+In both cases, the count before release was two instead of one. The screenshot
+uses a separate run returning success for both requests rather than rejecting
+the first one. After the fix also repeat with both successful responses and
+check the list on desktop and phone using dedicated test sessions.
