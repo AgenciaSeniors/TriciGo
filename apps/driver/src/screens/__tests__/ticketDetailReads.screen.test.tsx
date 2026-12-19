@@ -31,6 +31,7 @@ const TICKET_ID = 'c7320000-0000-4000-8000-000000000245';
 const NO_MESSAGES = 'No hay mensajes aún. Escribe el primero.';
 const UNAVAILABLE = 'No pudimos cargar este ticket';
 const REPLY = 'Escribe un mensaje...';
+const LOADING = 'Cargando el ticket';
 
 type Reply = (req: FakeRequest) => Response | Promise<Response>;
 
@@ -129,6 +130,56 @@ describe('the ticket detail never claims what it could not read', () => {
     expect(screenText()).toContain('Este ticket está resuelto');
     expect(screenText()).not.toContain(UNAVAILABLE);
     expect(document.querySelector(`[placeholder="${REPLY}"]`)).toBeNull();
+  });
+
+  it.each([
+    ['the messages read fails', false, true],
+    ['the ticket read fails', true, false],
+    ['both reads fail', true, true],
+  ])('a refresh where %s stops confirming, and retry shows the real state', async (_label, failTicket, failMessages) => {
+    await renderScreen(TicketDetailScreen);
+    await waitFor(() => getByText(NO_MESSAGES));
+    expect(screenText()).toContain('Abierto');
+
+    // Support resolves the ticket meanwhile, and the next read fails.
+    ticket = { ...ticket, status: 'resolved' };
+    if (failTicket) ticketReply = unavailable;
+    if (failMessages) messagesReply = unavailable;
+    await act(async () => {
+      refocusScreens();
+    });
+    await waitFor(() => getByText(UNAVAILABLE));
+    expectNotConfirmed();
+    getButton('Reintentar');
+
+    ticketReply = (req) => restRowsResponse(req, [ticket]);
+    messagesReply = (req) => restRowsResponse(req, messages);
+    await press(getButton('Reintentar'));
+    await waitFor(() => getByText('Este ticket está resuelto'));
+    expect(screenText()).toContain('Resuelto');
+    expect(screenText()).not.toContain(UNAVAILABLE);
+    expect(screenText()).not.toContain('Abierto');
+    expect(document.querySelector(`[placeholder="${REPLY}"]`)).toBeNull();
+  });
+
+  it('shows a loading indicator while the reads are pending', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    ticketReply = async (req) => {
+      await gate;
+      return restRowsResponse(req, [ticket]);
+    };
+    await renderScreen(TicketDetailScreen);
+    await waitFor(() => expect(document.querySelector(`[aria-label="${LOADING}"]`)).not.toBeNull());
+    expect(screenText()).not.toContain('Abierto');
+    expect(document.querySelector(`[placeholder="${REPLY}"]`)).toBeNull();
+
+    await act(async () => {
+      release();
+      await gate;
+    });
+    await waitFor(() => getByText(NO_MESSAGES));
+    expect(document.querySelector(`[aria-label="${LOADING}"]`)).toBeNull();
   });
 
   it('a late answer of an older read does not replace a newer one', async () => {
