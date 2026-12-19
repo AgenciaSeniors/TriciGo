@@ -97,8 +97,20 @@ export default function BlockedUsersScreen() {
 
   const retry = () => { setError(null); setLoading(true); load(); };
 
+  const header = (
+    <ScreenHeader title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })} onBack={() => router.back()} />
+  );
+
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error && !confirmed) {
-    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={retry} />;
+    return (
+      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
+          {header}
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={retry} />
+        </View>
+      </Screen>
+    );
   }
 
   return (
@@ -109,7 +121,7 @@ export default function BlockedUsersScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF4D00" />}
       >
         <View className="pt-4">
-          <ScreenHeader title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })} onBack={() => router.back()} />
+          {header}
 
           <Text variant="bodySmall" color="secondary" className="mb-4">
             {t('block.blocked_users_desc', { defaultValue: 'No volverás a emparejarte con las personas que bloquees.' })}
