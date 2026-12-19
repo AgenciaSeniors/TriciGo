@@ -18,7 +18,9 @@
     "sos_body": "Vas a llamar a emergencias y enviar un reporte sobre este viaje. ¿Confirmas?",
     "sos_started": "SOS activado.",
     "arrival_yes": "Sí, ya llegó",
-    "arrival_no": "No puedo confirmarlo"
+    "arrival_no": "No puedo confirmarlo",
+    "confirm_destination": "Confirma con quien viaja si ya llegó a su destino.",
+    "destination_yes": "Sí, ya llegó"
   },
   "wallet": {
     "usd_protected_part": "{{amount}} con valor protegido",
@@ -840,7 +842,14 @@
     "mixed_split_amounts": "{{wallet}} billetera + {{cash}} efectivo",
     "promo_discount_applied_exclaim": "¡Descuento de {{amount}} aplicado!",
     "submit_review_hint": "Enviar calificación al conductor",
-    "receipt_dialog_title": "Recibo de TriciGo"
+    "receipt_dialog_title": "Recibo de TriciGo",
+    "arrival_destination_title": "¿Ya llegaste a tu destino?",
+    "arrival_destination_yes": "Sí, ya llegué",
+    "arrival_refusal_saved_pickup": "Le avisamos a tu conductor que todavía no lo ves.",
+    "arrival_refusal_saved_destination": "Le avisamos a tu conductor que todavía no llegaste.",
+    "arrival_answer_failed": "No pudimos guardar tu respuesta. Inténtalo de nuevo.",
+    "arrival_no_not_sent": "No pudimos avisarle a tu conductor. Llámalo o escríbele por el chat.",
+    "arrival_request_changed": "La solicitud cambió. Revisa la pantalla e inténtalo de nuevo."
   },
 
   "dispute": {

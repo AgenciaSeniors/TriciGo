@@ -205,3 +205,90 @@ describe('a delivery during the ride (TG-107)', () => {
     expect(getButton('Cancelar envío')).toBeTruthy();
   }, 15_000);
 });
+
+// TG-160: the driver's arrival request, answered with its UUID (00783).
+describe('the arrival request (TG-160)', () => {
+  const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  const R = 'c0ffee00-1234-4abc-9def-0123456789ab';
+  const REQUESTED = '2026-12-18T05:43:00.000000+00:00';
+  const pickupAsk = { gps_override_requested_at: REQUESTED, gps_override_confirmed_at: null, gps_check_distance_m: 260,
+    gps_override_request_id: Q, gps_override_target: 'pickup', gps_override_rejection_id: null, gps_override_rejected_at: null, version: 10 };
+  const destinationAsk = { ...pickupAsk, gps_override_target: 'destination', version: 20 };
+  const answers = () => backend.requests.filter((r) => r.path === '/rest/v1/rpc/rider_respond_driver_arrival');
+  const legacyAnswers = () => backend.requests.filter((r) => r.path === '/rest/v1/rpc/rider_confirm_driver_arrival');
+  const press = async (label: string) => { await act(async () => { getButton(label).click(); }); };
+
+  it('pickup at 260 m: answers request Q by its UUID, closes the card, and asks nothing after arrival', async () => {
+    backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', (req) => json({ request_id: (req.body as { p_request_id: string }).p_request_id,
+      target: 'pickup', answer: 'confirmed', rejection_id: null, confirmed_at: '2026-12-18T05:43:25Z', rejected_at: null, ride_version: 11 }));
+    await startAt('driver_en_route', point(-2), pickupAsk);
+    await waitFor(() => expect(screenText()).toContain('¿Tu conductor está aquí?'), 3000);
+    // The driver retried at 10 and 20 s: the same request comes back and the card stays.
+    await act(async () => { useRideStore.getState().updateRideFromRealtime(ride('driver_en_route', pickupAsk) as never); });
+    await press('Sí, lo veo');
+    await waitFor(() => expect(document.querySelector('[data-testid="arrival-request-card"]')).toBeNull(), 3000);
+    expect(answers()).toHaveLength(1);
+    expect(answers()[0]?.body).toEqual({ p_ride_id: RIDE_ID, p_request_id: Q, p_confirm: true, p_reverses_rejection_id: null });
+    expect(legacyAnswers()).toHaveLength(0);
+    await act(async () => { useRideStore.getState().updateRideFromRealtime(ride('arrived_at_pickup', { ...pickupAsk,
+      gps_override_request_id: null, gps_override_target: null, gps_override_requested_at: null, version: 12 }) as never); });
+    expect(document.querySelector('[data-testid="arrival-request-card"]')).toBeNull();
+  }, 15_000);
+
+  it('destination: a saved no stays on screen, an older poll cannot erase it, and the reversal names the refusal', async () => {
+    backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', (req) => {
+      const body = req.body as { p_confirm: boolean };
+      return json(body.p_confirm
+        ? { request_id: Q, target: 'destination', answer: 'confirmed', rejection_id: R, confirmed_at: '2026-12-18T05:44:10Z', rejected_at: '2026-12-18T05:43:25Z', ride_version: 22 }
+        : { request_id: Q, target: 'destination', answer: 'rejected', rejection_id: R, confirmed_at: null, rejected_at: '2026-12-18T05:43:25Z', ride_version: 21 });
+    });
+    // An earlier pickup yes does not hide the new destination question.
+    await startAt('in_progress', point(4), destinationAsk);
+    await waitFor(() => expect(screenText()).toContain('¿Ya llegaste a tu destino?'), 3000);
+    await press('No lo veo');
+    await waitFor(() => expect(screenText()).toContain('Le avisamos a tu conductor que todavía no llegaste.'), 3000);
+    expect(answers()[0]?.body).toMatchObject({ p_request_id: Q, p_confirm: false, p_reverses_rejection_id: null });
+    // A delayed poll from before the answer (version 20) does not reopen the question.
+    await act(async () => { useRideStore.getState().updateRideFromRealtime(ride('in_progress', destinationAsk) as never); });
+    expect(screenText()).toContain('Le avisamos a tu conductor que todavía no llegaste.');
+    await press('Sí, ya llegué');
+    await waitFor(() => expect(document.querySelector('[data-testid="arrival-request-card"]')).toBeNull(), 3000);
+    expect(answers()[1]?.body).toEqual({ p_ride_id: RIDE_ID, p_request_id: Q, p_confirm: true, p_reverses_rejection_id: R });
+  }, 15_000);
+
+  it('a failed no is never shown as saved and can be retried', async () => {
+    backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', () => json({ message: 'boom' }, { status: 500 }));
+    await startAt('in_progress', point(4), destinationAsk);
+    await waitFor(() => expect(screenText()).toContain('¿Ya llegaste a tu destino?'), 3000);
+    await press('No lo veo');
+    await waitFor(() => expect(screenText()).toContain('No pudimos guardar tu respuesta. Inténtalo de nuevo.'), 3000);
+    expect(screenText()).not.toContain('Le avisamos a tu conductor');
+    expect(getButton('No lo veo')).toBeTruthy();
+  }, 15_000);
+
+  it('a stale request asks to look again, without saving anything', async () => {
+    backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', () => json({ error: 'refusal_changed' }));
+    await startAt('in_progress', point(4), destinationAsk);
+    await waitFor(() => expect(screenText()).toContain('¿Ya llegaste a tu destino?'), 3000);
+    await press('Sí, ya llegué');
+    await waitFor(() => expect(screenText()).toContain('La solicitud cambió.'), 3000);
+  }, 15_000);
+
+  it('without 00783 the old yes still works and a no is not reported as sent', async () => {
+    const legacy = { gps_override_requested_at: REQUESTED, gps_override_confirmed_at: null, gps_check_distance_m: 260 };
+    await startAt('driver_en_route', point(-2), legacy);
+    await waitFor(() => expect(screenText()).toContain('¿Tu conductor está aquí?'), 3000);
+    await press('No lo veo');
+    await waitFor(() => expect(screenText()).toContain('No pudimos avisarle a tu conductor.'), 3000);
+    expect(answers()).toHaveLength(0);
+    await press('Sí, lo veo');
+    await waitFor(() => expect(legacyAnswers()).toHaveLength(1), 3000);
+    expect(answers()).toHaveLength(0);
+  }, 15_000);
+
+  it('a guest booking asks the booker to check with the passenger', async () => {
+    await startAt('in_progress', point(4), { ...destinationAsk, requester_rides_along: false });
+    await waitFor(() => expect(screenText()).toContain('Confirma con quien viaja si ya llegó a su destino.'), 3000);
+    expect(getButton('Sí, ya llegó')).toBeTruthy();
+  }, 15_000);
+});
