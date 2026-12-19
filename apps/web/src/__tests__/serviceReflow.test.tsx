@@ -4,6 +4,7 @@ import { ServiceLanding } from '../components/ServiceLanding';
 import { getAllServiceSlugs, getOtherServices, getService } from '../lib/services';
 
 vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => [] }));
+vi.mock('@/lib/public-fares-server', () => ({ getPublicFaresServer: async () => ({ ok: false, reason: 'empty' }) }));
 
 async function renderService(slug: string) {
   const container = document.createElement('div');

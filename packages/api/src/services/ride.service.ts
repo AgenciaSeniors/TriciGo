@@ -1336,6 +1336,12 @@ export const rideService = {
       if (guest && (missingGuestColumn(error) || error.message.includes('guest_rides_disabled'))) {
         throw new AppError('Guest ride booking is unavailable', 'GUEST_RIDES_DISABLED', 400);
       }
+      // TG-247: a city that exists but is not active (00157/00238) raises
+      // P0001 "city_not_active". It is not a point outside Cuba nor a network
+      // error: the screens say it plainly, in the rider's language.
+      if (error.code === 'P0001' && error.message === 'city_not_active') {
+        throw new AppError('city_not_active', 'CITY_NOT_ACTIVE', 400);
+      }
       if (error.code === '23505' && error.message.includes('"rides_one_active_per_customer_slot"')) {
         throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);
       }
@@ -2290,9 +2296,13 @@ export const rideService = {
       // Service type filter. A delivery is stored with the chosen vehicle's slug
       // and ride_mode 'cargo' (see isCargoRide in @tricigo/utils), so
       // "Mensajería" filters by ride_mode (plus any legacy row stored as
-      // 'mensajeria'), and a vehicle filter leaves deliveries out.
+      // 'mensajeria'), and a vehicle filter leaves deliveries out. The
+      // bicycle only carries deliveries (bicicleta_envio, ride_mode cargo;
+      // 00780 refuses a passenger ride with it), so its filter keeps them (TG-286).
       if (params.serviceType === 'mensajeria') {
         query = query.or('ride_mode.eq.cargo,service_type.eq.mensajeria');
+      } else if (params.serviceType === 'bicicleta_envio') {
+        query = query.eq('service_type', 'bicicleta_envio');
       } else if (params.serviceType) {
         query = query.eq('service_type', params.serviceType).eq('ride_mode', 'passenger');
       }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -89,6 +89,16 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
 /** A ride in one of these is over: its link says so and shows nothing else. */
 const ENDED_STATUSES: readonly string[] = ['completed', 'canceled', 'disputed'];
 
+/**
+ * The ride to show after an answer arrives. Answers can arrive out of order (a poll
+ * started before the end can answer after it), so once this page showed the ride
+ * ended, that is final: an older answer never brings it back. An end that arrives
+ * late still wins over a ride under way.
+ */
+function keepEnded(prev: SharedRideView | null, next: SharedRideView): SharedRideView {
+  return prev?.id === next.id && ENDED_STATUSES.includes(prev.status) ? prev : next;
+}
+
 /* ── Main Page ── */
 export default function SharedTrackingPage() {
   const { t } = useTranslation('web');
@@ -105,6 +115,9 @@ export default function SharedTrackingPage() {
   const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number; heading: number | null } | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const statusSteps = useStatusSteps();
+  // Set as soon as an answer says the ride ended: answers of polls already on their
+  // way are dropped from then on, so neither the ride nor the driver on the map move.
+  const endedRef = useRef(false);
 
   const fetchRide = useCallback(async () => {
     try {
@@ -118,7 +131,8 @@ export default function SharedTrackingPage() {
       if (rideData) {
         // A late answer (this runs again when the language changes) does not reopen a ride
         // the poll already saw end.
-        setRide((prev) => (prev?.id === rideData.id && ENDED_STATUSES.includes(prev.status) ? prev : rideData));
+        if (ENDED_STATUSES.includes(rideData.status)) endedRef.current = true;
+        setRide((prev) => keepEnded(prev, rideData));
         setDelivery(deliveryData);
       } else {
         setError(t('track.invalid_link', { defaultValue: 'Enlace de seguimiento no válido o expirado.' }));
@@ -162,11 +176,13 @@ export default function SharedTrackingPage() {
   // Fix: poll the token-gated get_shared_trip_state RPC every 3s — the
   // canonical post-BUG-277 pattern. One small request returns ride
   // status (drives the stepper) + the latest driver GPS sample. Stops
-  // once the ride reaches a terminal state.
+  // once the ride reaches a terminal state, whoever saw it: the poll or fetchRide,
+  // which runs again on a language change. The effect depends on `rideEnded`, so the
+  // end clears the interval in the cleanup in both cases.
+  const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
   useEffect(() => {
-    if (!ride) return;
+    if (!ride || rideEnded) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
-    if (isTerminalStatus(ride.status)) return;
 
     let cancelled = false;
 
@@ -174,8 +190,9 @@ export default function SharedTrackingPage() {
     const poll = async () => {
       try {
         const state = await rideService.getSharedTripState(token);
-        if (cancelled || !state) return;
-        setRide((prev) => (prev ? {
+        if (cancelled || !state || endedRef.current) return;
+        if (isTerminalStatus(state.status)) endedRef.current = true;
+        setRide((prev) => (prev ? keepEnded(prev, {
           ...prev,
           status: state.status,
           accepted_at: state.accepted_at,
@@ -183,8 +200,8 @@ export default function SharedTrackingPage() {
           arrived_at_destination_at: state.arrived_at_destination_at,
           completed_at: state.completed_at,
           canceled_at: state.canceled_at,
-        } : prev));
-        if (state.driver_location) {
+        }) : prev));
+        if (state.driver_location && !endedRef.current) {
           setDriverLocation({
             lat: state.driver_location.latitude,
             lng: state.driver_location.longitude,
@@ -202,7 +219,7 @@ export default function SharedTrackingPage() {
     poll(); // immediate first sample
     const interval = setInterval(poll, 3000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [ride?.id, token]);
+  }, [ride?.id, rideEnded, token]);
 
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be

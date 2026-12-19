@@ -100,7 +100,7 @@ function webGroupRidesByDate(
 }
 
 /** Services the history filter offers, in the order the booking screen shows them. */
-const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
+const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria', 'bicicleta_envio'] as const;
 
 function WebRidesScreen() {
   const guestRidesEnabled = useGuestRidesEnabled();
