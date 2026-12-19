@@ -49,6 +49,7 @@ CREATE TABLE public.rides (
   requester_rides_along boolean NOT NULL DEFAULT true,
   passenger_name text,
   passenger_phone text,
+  excess_distance_reason text,  -- 00267
   created_at timestamptz NOT NULL DEFAULT now()
 );
 -- 00769, verbatim (rides_guest_booking_rollout is left out so the guest row below can exist).
@@ -523,19 +524,94 @@ CREATE TABLE public.guest_ride_sms_claims (
   vehicle_id uuid,
   ride_accepted_at timestamptz
 );
+-- 00726 driver_cancellations, verbatim; ride_offers as a stand-in (the columns its producer
+-- touches); _driver_cancellation_record, verbatim (00726 line 285), the producer of reason_code.
 CREATE TABLE public.driver_cancellations (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
-  driver_profile_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
-  reason_code text,
-  note text CHECK (note IS NULL OR char_length(note) BETWEEN 1 AND 300),
-  kind text NOT NULL,
-  pause_minutes integer,
-  needs_review boolean NOT NULL DEFAULT false,
-  reviewed_at timestamptz,
-  review_note text CHECK (review_note IS NULL OR char_length(review_note) <= 300),
-  created_at timestamptz NOT NULL DEFAULT now()
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id              uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
+  driver_profile_id    uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
+  reason_code          text,
+  note                 text CHECK (note IS NULL OR char_length(note) BETWEEN 1 AND 300),
+  from_status          text,
+  seconds_since_accept integer,
+  distance_to_pickup_m integer,
+  kind                 text NOT NULL CHECK (kind IN
+                         ('counted','quick_repeat','grace','exempt_reason','no_show_verified','trip_done','history')),
+  counted              boolean NOT NULL DEFAULT false,
+  strike               integer,
+  pause_minutes        integer CHECK (pause_minutes IS NULL OR pause_minutes > 0),
+  pause_until          timestamptz,
+  needs_review         boolean NOT NULL DEFAULT false,
+  review_reason        text CHECK (review_reason IS NULL OR review_reason IN ('trip_done','exempt_repeat','repeat')),
+  reviewed_at          timestamptz,
+  reviewed_by          uuid,  -- no FK on purpose: the review survives the reviewer's account
+  review_note          text CHECK (review_note IS NULL OR char_length(review_note) <= 300),
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT driver_cancellations_ride_driver_key UNIQUE (ride_id, driver_profile_id)
 );
+CREATE TABLE public.ride_offers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_profile_id uuid NOT NULL,
+  status text NOT NULL DEFAULT 'pending',
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '1 minute'
+);
+CREATE OR REPLACE FUNCTION public._driver_cancellation_record(p_ride public.rides, p_reason text, p_assess jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_note    text := NULLIF(btrim(COALESCE(current_setting('app.driver_cancel_note', true), '')), '');
+  v_minutes integer := COALESCE((p_assess->>'pause_minutes')::int, 0);
+  v_prev    timestamptz;
+  v_until   timestamptz;
+  v_id      uuid;
+BEGIN
+  PERFORM set_config('app.driver_cancel_note', '', true);
+  IF p_assess IS NULL OR p_ride.driver_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF v_note IS NOT NULL THEN
+    v_note := left(v_note, 300);
+  END IF;
+  IF v_minutes > 0 THEN
+    SELECT max(dc.pause_until) INTO v_prev FROM public.driver_cancellations dc
+     WHERE dc.driver_profile_id = p_ride.driver_id AND dc.pause_until > now();
+    v_until := GREATEST(COALESCE(v_prev, now()), now() + make_interval(mins => v_minutes));
+  END IF;
+
+  INSERT INTO public.driver_cancellations
+    (ride_id, driver_profile_id, reason_code, note, from_status, seconds_since_accept, distance_to_pickup_m,
+     kind, counted, strike, pause_minutes, pause_until, needs_review, review_reason)
+  VALUES
+    (p_ride.id, p_ride.driver_id, NULLIF(p_reason, ''), v_note, p_assess->>'from_status',
+     (p_assess->>'seconds_since_accept')::int, (p_assess->>'distance_to_pickup_m')::int,
+     p_assess->>'kind', COALESCE((p_assess->>'counted')::boolean, false), (p_assess->>'strike')::int,
+     NULLIF(v_minutes, 0), v_until, COALESCE((p_assess->>'needs_review')::boolean, false), p_assess->>'review_reason')
+  ON CONFLICT (ride_id, driver_profile_id) DO NOTHING
+  RETURNING id INTO v_id;
+
+  -- A paused driver keeps no live offer: find_best_drivers leaves it out, and these would still
+  -- ring. Expired with a past expiry, so the re-arm cooldown runs from now.
+  IF v_id IS NOT NULL AND v_until IS NOT NULL THEN
+    UPDATE public.ride_offers
+       SET status = 'expired', expires_at = LEAST(expires_at, now())
+     WHERE driver_profile_id = p_ride.driver_id AND status = 'pending';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_id,
+    'kind', p_assess->>'kind',
+    'counted', COALESCE((p_assess->>'counted')::boolean, false),
+    'strike', (p_assess->>'strike')::int,
+    'pause_minutes', v_minutes,
+    'pause_until', v_until,
+    'needs_review', COALESCE((p_assess->>'needs_review')::boolean, false)
+  );
+END
+$fn$;
+
 
 -- 00001 reviews and 00372 cancellation_rating_events; their AFTER triggers recompute ratings
 -- (stand-ins record the recompute).
@@ -663,3 +739,48 @@ INSERT INTO public.poi_import_queue (ride_id, endpoint, name, lat, lng, status) 
   ('10000000-0000-0000-0000-000000000003', 'dropoff', 'Casa de Ana', 23.14, -82.36, 'done'),
   ('10000000-0000-0000-0000-000000000003', 'pickup', 'Paladar pendiente', 23.13, -82.35, 'pending'),
   ('10000000-0000-0000-0000-000000000004', 'dropoff', 'Paladar reciente', 23.12, -82.34, 'done');
+
+-- ── Cross-review round 5 (B1, B2): two columns that mix catalog codes with free text.
+-- rides.excess_distance_reason: the driver app (ExcessDistanceSheet) sends one of four codes, or
+-- `other: <what the driver typed>`, through set_excess_distance_reason; written here as that RPC
+-- stores it. driver_cancellations.reason_code: _driver_cancellation_record writes p_reason as it
+-- comes (cancel_ride accepts free text), so these rows go through the real producer.
+-- R8: old completed ride with a typed excess reason. R9: old ride already anonymized whose only
+-- text left is that reason. R3 keeps a valid excess code. R11..R13: old driver cancellations
+-- (free text, a valid code, free text still in review). R14: recent, free text, untouched.
+INSERT INTO public.rides (id, customer_id, driver_id, vehicle_id, status, pickup_address, dropoff_address,
+  final_fare_cup, canceled_at, canceled_by, cancellation_reason, cancellation_reason_code, created_at) VALUES
+  ('10000000-0000-0000-0000-000000000008', 'a0000000-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-00000000000d',
+   'e0000000-0000-0000-0000-00000000000e', 'completed', 'Obispo 55', 'Calle 8', 2200, NULL, NULL, NULL, NULL,
+   now() - interval '750 days'),
+  ('10000000-0000-0000-0000-000000000009', '00000000-0000-0000-0000-000000000099', NULL, NULL, 'completed',
+   'ANONYMIZED', 'ANONYMIZED', 2100, NULL, NULL, NULL, NULL, now() - interval '900 days'),
+  ('10000000-0000-0000-0000-000000000011', 'a0000000-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-00000000000d',
+   'e0000000-0000-0000-0000-00000000000e', 'canceled', 'Calle 10', 'Calle 12', NULL, now() - interval '800 days',
+   'b0000000-0000-0000-0000-00000000000b', NULL, NULL, now() - interval '800 days'),
+  ('10000000-0000-0000-0000-000000000012', 'a0000000-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-00000000000d',
+   'e0000000-0000-0000-0000-00000000000e', 'canceled', 'Calle 14', 'Calle 16', NULL, now() - interval '800 days',
+   'b0000000-0000-0000-0000-00000000000b', NULL, 'too_far', now() - interval '800 days'),
+  ('10000000-0000-0000-0000-000000000013', 'a0000000-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-00000000000d',
+   'e0000000-0000-0000-0000-00000000000e', 'canceled', 'Calle 18', 'Calle 20', NULL, now() - interval '800 days',
+   'b0000000-0000-0000-0000-00000000000b', NULL, NULL, now() - interval '800 days'),
+  ('10000000-0000-0000-0000-000000000014', 'a0000000-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-00000000000d',
+   'e0000000-0000-0000-0000-00000000000e', 'canceled', 'Calle 22', 'Calle 24', NULL, now() - interval '3 days',
+   'b0000000-0000-0000-0000-00000000000b', NULL, NULL, now() - interval '3 days');
+UPDATE public.rides SET excess_distance_reason = 'other: ' || btrim(
+  '  El cliente pidio pasar por Calle Ficticia 42, llamar a Persona Prueba al 55550000  ')
+ WHERE id IN ('10000000-0000-0000-0000-000000000008', '10000000-0000-0000-0000-000000000009');
+UPDATE public.rides SET excess_distance_reason = 'street_blocked'
+ WHERE id = '10000000-0000-0000-0000-000000000003';
+UPDATE public.rides SET excess_distance_reason = 'other: Calle cerrada en Reina 300, cliente Persona Prueba'
+ WHERE id = '10000000-0000-0000-0000-000000000004';
+SELECT public._driver_cancellation_record(r, x.reason,
+         jsonb_build_object('kind', 'counted', 'counted', true, 'strike', 1, 'needs_review', x.review,
+                            'review_reason', CASE WHEN x.review THEN 'repeat' END, 'from_status', 'accepted'))
+  FROM public.rides r
+  JOIN (VALUES
+    ('10000000-0000-0000-0000-000000000011'::uuid, 'No encontre la casa en Calle Ficticia 55, llamar a Persona Prueba al 55550001', false),
+    ('10000000-0000-0000-0000-000000000012'::uuid, 'too_far', false),
+    ('10000000-0000-0000-0000-000000000013'::uuid, 'Persona Prueba no salio de Calle Ficticia 60', true),
+    ('10000000-0000-0000-0000-000000000014'::uuid, 'Persona Prueba me pidio ir a Calle Ficticia 70', false)
+  ) AS x(id, reason, review) ON x.id = r.id;

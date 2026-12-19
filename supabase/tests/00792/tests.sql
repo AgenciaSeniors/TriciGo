@@ -12,6 +12,10 @@ DECLARE
   v_money_before text;
   v_money_after  text;
   v_side int;
+  v_rides_before text;
+  v_rides_after  text;
+  v_kept_before  text;
+  v_kept_after   text;
 BEGIN
   -- Rows that must not change: every open case (R7, 1000 days old), every case of the recent
   -- ride (R4), and the venue still pending on R3.
@@ -37,10 +41,19 @@ BEGIN
     UNION ALL SELECT concat_ws(',', id, ride_id, user_id, status, category, resolved_at) FROM public.support_tickets
     UNION ALL SELECT concat_ws(',', id, ride_id, user_id, event_type, status, created_at) FROM public.sms_log
     UNION ALL SELECT concat_ws(',', ride_id, outcome, driver_id) FROM public.guest_ride_sms_claims
-    UNION ALL SELECT concat_ws(',', id, ride_id, reason_code, kind, pause_minutes, needs_review, reviewed_at) FROM public.driver_cancellations
+    UNION ALL SELECT concat_ws(',', id, ride_id, kind, counted, strike, pause_minutes, pause_until, needs_review, review_reason, reviewed_at, created_at) FROM public.driver_cancellations
     UNION ALL SELECT concat_ws(',', id, ride_id, reviewer_id, reviewee_id, rating) FROM public.reviews
     UNION ALL SELECT concat_ws(',', id, ride_id, user_id, rating_value, role_at_event) FROM public.cancellation_rating_events
     UNION ALL SELECT concat_ws(',', id, ride_id, status, lat, lng) FROM public.poi_import_queue
+  ) k;
+  -- Round 5: money, statuses, codes and times of every ride, and the rows that keep their text
+  -- (the driver cancellation in review, the recent ride and its cancellation).
+  SELECT md5(string_agg(concat_ws(',', id, status, final_fare_cup, estimated_fare_cup, canceled_at,
+           cancellation_reason_code, created_at), '|' ORDER BY id)) INTO v_rides_before FROM public.rides;
+  SELECT md5(string_agg(x, '|' ORDER BY x)) INTO v_kept_before FROM (
+    SELECT to_jsonb(c)::text x FROM public.driver_cancellations c
+     WHERE ride_id IN ('10000000-0000-0000-0000-000000000013', '10000000-0000-0000-0000-000000000014')
+    UNION ALL SELECT to_jsonb(rr)::text FROM public.rides rr WHERE id = '10000000-0000-0000-0000-000000000014'
   ) k;
   DELETE FROM public.side_effects;
 
@@ -258,7 +271,7 @@ BEGIN
     UNION ALL SELECT concat_ws(',', id, ride_id, user_id, status, category, resolved_at) FROM public.support_tickets
     UNION ALL SELECT concat_ws(',', id, ride_id, user_id, event_type, status, created_at) FROM public.sms_log
     UNION ALL SELECT concat_ws(',', ride_id, outcome, driver_id) FROM public.guest_ride_sms_claims
-    UNION ALL SELECT concat_ws(',', id, ride_id, reason_code, kind, pause_minutes, needs_review, reviewed_at) FROM public.driver_cancellations
+    UNION ALL SELECT concat_ws(',', id, ride_id, kind, counted, strike, pause_minutes, pause_until, needs_review, review_reason, reviewed_at, created_at) FROM public.driver_cancellations
     UNION ALL SELECT concat_ws(',', id, ride_id, reviewer_id, reviewee_id, rating) FROM public.reviews
     UNION ALL SELECT concat_ws(',', id, ride_id, user_id, rating_value, role_at_event) FROM public.cancellation_rating_events
     UNION ALL SELECT concat_ws(',', id, ride_id, status, lat, lng) FROM public.poi_import_queue
@@ -285,6 +298,78 @@ BEGIN
       END IF;
     END LOOP;
   END;
+
+  -- T27 (round 5, B1): a typed excess-distance reason is cleared on old closed rides, also on a
+  -- ride the earlier bodies already anonymized; a valid code stays; a recent ride is untouched.
+  IF EXISTS (SELECT 1 FROM public.rides WHERE id IN ('10000000-0000-0000-0000-000000000008',
+               '10000000-0000-0000-0000-000000000009') AND excess_distance_reason IS NOT NULL) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T27a old rides: typed excess reason cleared',
+      (SELECT string_agg(excess_distance_reason, ' | ') FROM public.rides
+        WHERE id IN ('10000000-0000-0000-0000-000000000008', '10000000-0000-0000-0000-000000000009')));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.rides WHERE id = '10000000-0000-0000-0000-000000000003'
+                  AND excess_distance_reason = 'street_blocked') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T27b old ride: valid excess code kept', NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.rides WHERE id = '10000000-0000-0000-0000-000000000004'
+                  AND excess_distance_reason = 'other: Calle cerrada en Reina 300, cliente Persona Prueba') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T27c recent ride: excess reason untouched', NULL);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.rides
+              WHERE created_at < now() - interval '730 days' AND status IN ('completed', 'canceled', 'disputed')
+                AND excess_distance_reason IS NOT NULL
+                AND excess_distance_reason NOT IN ('extra_stop', 'street_blocked', 'destination_changed',
+                                                   'traffic_long_detour', 'other')) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T27d no old closed ride keeps a typed excess reason', NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.rides WHERE id = '10000000-0000-0000-0000-000000000008'
+                  AND customer_id = c_anon AND pickup_address = 'ANONYMIZED') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T27e old ride with an excess reason is anonymized too', NULL);
+  END IF;
+
+  -- T28 (round 5, B2): a typed driver cancellation reason is cleared once the record is out of
+  -- review; a valid code stays; a record in review and a recent one keep everything.
+  IF EXISTS (SELECT 1 FROM public.driver_cancellations
+              WHERE ride_id = '10000000-0000-0000-0000-000000000011' AND reason_code IS NOT NULL) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T28a old cancellation: typed reason_code cleared',
+      (SELECT reason_code FROM public.driver_cancellations WHERE ride_id = '10000000-0000-0000-0000-000000000011'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.driver_cancellations
+                  WHERE ride_id = '10000000-0000-0000-0000-000000000012' AND reason_code = 'too_far')
+     OR NOT EXISTS (SELECT 1 FROM public.driver_cancellations
+                  WHERE ride_id = '10000000-0000-0000-0000-000000000001' AND reason_code = 'rider_asked') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T28b old cancellations: valid reason codes kept', NULL);
+  END IF;
+  SELECT md5(string_agg(x, '|' ORDER BY x)) INTO v_kept_after FROM (
+    SELECT to_jsonb(c)::text x FROM public.driver_cancellations c
+     WHERE ride_id IN ('10000000-0000-0000-0000-000000000013', '10000000-0000-0000-0000-000000000014')
+    UNION ALL SELECT to_jsonb(rr)::text FROM public.rides rr WHERE id = '10000000-0000-0000-0000-000000000014'
+  ) k;
+  IF v_kept_after IS DISTINCT FROM v_kept_before OR v_kept_before IS NULL
+     OR (SELECT count(*) FROM public.driver_cancellations
+          WHERE ride_id IN ('10000000-0000-0000-0000-000000000013', '10000000-0000-0000-0000-000000000014')
+            AND reason_code LIKE 'Persona Prueba%') <> 2 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T28c cancellation in review and recent ride untouched', NULL);
+  END IF;
+
+  -- T29: one counter for each new cleanup; the second run clears 0.
+  IF coalesce((v_res ->> 'excess_reasons_cleared')::int, -1) <> 2
+     OR coalesce((v_res2 ->> 'excess_reasons_cleared')::int, -1) <> 0
+     OR coalesce((v_res ->> 'driver_cancel_reasons_cleared')::int, -1) <> 1
+     OR coalesce((v_res2 ->> 'driver_cancel_reasons_cleared')::int, -1) <> 0
+     OR coalesce((v_res2 ->> 'anonymized_rows')::int, -1) <> 0 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T29 excess 2 and cancellation reasons 1 on the first run, 0 on the second',
+      coalesce(v_res ->> 'excess_reasons_cleared', 'null') || '/' || coalesce(v_res ->> 'driver_cancel_reasons_cleared', 'null')
+      || ' then ' || coalesce(v_res2 ->> 'excess_reasons_cleared', 'null') || '/'
+      || coalesce(v_res2 ->> 'driver_cancel_reasons_cleared', 'null'));
+  END IF;
+
+  -- T30: money, statuses, codes and times of every ride did not change.
+  SELECT md5(string_agg(concat_ws(',', id, status, final_fare_cup, estimated_fare_cup, canceled_at,
+           cancellation_reason_code, created_at), '|' ORDER BY id)) INTO v_rides_after FROM public.rides;
+  IF v_rides_after IS DISTINCT FROM v_rides_before OR v_rides_before IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T30 ride money, statuses, codes and times unchanged', NULL);
+  END IF;
 
   -- T11: SECURITY DEFINER, search_path, owner and grants as in 00342.
   SELECT p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) AS owner, md5(replace(p.prosrc, chr(13), '')) AS md5
