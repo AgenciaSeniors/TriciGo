@@ -86,6 +86,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         return new Promise<never>(() => {});
       }
       if (op === 'insert') {
+        // The primary key, as in PostgreSQL: a second row with the same id is a 23505.
+        if (toInsert?.id != null && rows().some((r) => r.id === toInsert!.id)) {
+          return { data: null, error: { code: '23505', message: `duplicate key value violates unique constraint "${table}_pkey"` } };
+        }
         const row = { id: `row-${db.nextId++}`, attempts: 0, verified_at: null, created_at: new Date().toISOString(), ...toInsert };
         rows().push(row);
         db.inserted.push(row);
@@ -125,6 +129,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       update: (p: Row) => { op = 'update'; patch = p; return q; },
       delete: () => { op = 'delete'; return q; },
       eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return q; },
+      neq: (c: string, v: unknown) => { filters.push((r) => r[c] !== v); return q; },
       is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return q; },
       gt: (c: string, v: unknown) => { filters.push((r) => cmp(r[c], v) > 0); return q; },
       lt: (c: string, v: unknown) => { filters.push((r) => Number(r[c]) < Number(v)); return q; },
@@ -800,10 +805,15 @@ describe('send-sms-otp one extra submission per code (TG-152)', () => {
 
   function fake00786(name: string, args: Record<string, unknown>): { data: unknown; error: unknown } {
     if (name === 'sms_otp_issue') {
+      // 00786 round 2: the caller chooses the id; an id that already exists is a 23505 and the
+      // whole call (its expire-previous UPDATE included) rolls back.
+      if (args.p_id != null && otp().some((r) => r.id === args.p_id)) {
+        return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "otp_codes_pkey"' } };
+      }
       if (args.p_expire_previous) {
         for (const r of otp()) if (r.phone === args.p_phone && r.verified_at == null && String(r.expires_at) > nowIso()) r.expires_at = nowIso();
       }
-      const row = { id: `iss-${db.nextId++}`, phone: args.p_phone, code: args.p_code, attempts: 0, verified_at: null, created_at: nowIso(),
+      const row = { id: (args.p_id as string | undefined) ?? `iss-${db.nextId++}`, phone: args.p_phone, code: args.p_code, attempts: 0, verified_at: null, created_at: nowIso(),
         expires_at: plusMs(Number(args.p_ttl_seconds) * 1000), dispatch_tracked: true, last_dispatch_at: nowIso(), repeat_claimed_at: null };
       otp().push(row);
       db.inserted.push(row);
@@ -1164,6 +1174,80 @@ describe('send-sms-otp one extra submission per code (TG-152)', () => {
       expect(res.status).toBe(502);
       expect(digitsCalls()).toHaveLength(0);
     }, 10000);
+  });
+
+  // Cross-review round 2 (R2, P1): an uncertain issuance must never leave two consumable rows.
+  // The EF chooses the row id once; sms_otp_issue and the degraded insert share it, so the
+  // primary key keeps one row whichever commits first.
+  describe('cross-review round 2 R2: one consumable issuance', () => {
+    const active = (phone: string) => otp().filter((r) => r.phone === phone && r.verified_at == null && String(r.expires_at) > nowIso());
+    const issueArgs: Record<string, unknown>[] = [];
+    /** sms_otp_issue answered by `answer`; its arguments are kept. */
+    function issueWith(answer: (args: Record<string, unknown>, real: typeof db.rpc) => unknown) {
+      const real = db.rpc!;
+      db.rpc = (name, args) => {
+        if (name !== 'sms_otp_issue') return real(name, args);
+        issueArgs.push(args as Record<string, unknown>);
+        return answer(args as Record<string, unknown>, real) as { data: unknown; error: unknown };
+      };
+    }
+    const fail57014 = { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
+    beforeEach(() => { issueArgs.length = 0; recoveryOn(); });
+
+    it('a late sms_otp_issue that commits after the fallback insert fails on the key: one row, the same id', async () => {
+      let late: Promise<unknown> = Promise.resolve();
+      let lateAnswer: unknown;
+      issueWith((args, real) => {
+        late = new Promise((done) => setTimeout(() => { lateAnswer = real!('sms_otp_issue', args); done(lateAnswer); }, 3500));
+        return late;
+      });
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      await late;
+      expect(lateAnswer).toMatchObject({ error: { code: '23505' } });
+      expect(otp()).toHaveLength(1);
+      expect(otp()[0].id).toBe(issueArgs[0].p_id);
+      expect(smsText()).toContain(String(otp()[0].code));
+    }, 10000);
+
+    it.each([
+      ['answers 57014', () => fail57014],
+      ['throws', () => { throw new Error('connection reset'); }],
+    ])('sms_otp_issue %s before writing: the fallback insert uses the id the EF chose, untracked', async (_l, answer) => {
+      issueWith(answer);
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      expect(otp()).toHaveLength(1);
+      expect(typeof issueArgs[0].p_id).toBe('string');
+      expect(otp()[0].id).toBe(issueArgs[0].p_id);
+      expect(otp()[0].dispatch_tracked ?? false).toBe(false);
+    });
+
+    it.each([
+      ['answers 57014', () => fail57014],
+      ['throws', () => { throw new Error('connection reset'); }],
+    ])('sms_otp_issue committed but %s: the fallback gets 23505 and uses that tracked row (the claim gate runs)', async (_l, answer) => {
+      d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 0, error: 'timeout' });
+      issueWith((args, real) => { real!('sms_otp_issue', args); return answer(); });
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      expect(otp()).toHaveLength(1);
+      expect(otp()[0]).toMatchObject({ id: issueArgs[0].p_id, dispatch_tracked: true, repeat_reason: 'fallback' });
+      expect(db.rpcCalls).toContain('sms_otp_claim_fallback');
+      expect(digitsCode()).toBe(otp()[0].code);
+    });
+
+    it('a replacement whose sms_otp_issue answers 57014 still expires the previous code', async () => {
+      switchOn();
+      const O = tracked(B, 'd7', 60_000, { repeat_claimed_at: plusMs(-30_000), repeat_reason: 'manual' });
+      issueWith(() => fail57014);
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      expect(active(B)).toHaveLength(1);
+      expect(active(B)[0].id).toBe(issueArgs[0].p_id);
+      expect(active(B)[0].id).not.toBe(O.id);
+      expect(String(O.expires_at) <= nowIso()).toBe(true);
+    });
   });
 
   it('R3: the demo number takes no claim, no 00786 function and no SMS', async () => {

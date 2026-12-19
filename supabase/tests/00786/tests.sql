@@ -281,6 +281,72 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('T9 cleanup', false, SQLERRM);
 END $t$;
 
+-- T13 cross-review round 2 (R2): the caller chooses the id of a new code, so the function and
+-- the EF's degraded insert can never both leave a consumable row.
+DO $t$
+DECLARE r jsonb; v_id uuid := gen_random_uuid(); v_dup boolean := false;
+BEGIN
+  SET LOCAL ROLE service_role;
+  r := public.sms_otp_issue('+5358880201', '004219', 600, false, v_id);
+  PERFORM rehearsal.t('T13a issue uses the id it is given', (r->>'id')::uuid = v_id, r::text);
+  BEGIN
+    INSERT INTO public.otp_codes (id, phone, code, expires_at) VALUES (v_id, '+5358880201', '004219', now() + interval '10 minutes');
+  EXCEPTION WHEN unique_violation THEN v_dup := true;
+  END;
+  PERFORM rehearsal.t('T13b a direct insert with the same id fails on the key', v_dup);
+  PERFORM rehearsal.t('T13c one row for that issuance', (SELECT count(*) = 1 FROM public.otp_codes WHERE phone = '+5358880201'));
+  r := public.verify_cuba_otp('+5358880201', '004219');
+  PERFORM rehearsal.t('T13d the code verifies once', (r->>'ok')::boolean, r::text);
+  r := public.verify_cuba_otp('+5358880201', '004219');
+  PERFORM rehearsal.t('T13e the same code does not verify a second time', NOT (r->>'ok')::boolean, r::text);
+EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('T13a-e issuance with a chosen id', false, SQLERRM);
+END $t$;
+
+-- T14 a late sms_otp_issue whose id the degraded insert already took fails and rolls back its
+-- expire of the previous code.
+DO $t$
+DECLARE v_old uuid; v_id uuid := gen_random_uuid(); v_dup boolean := false;
+BEGIN
+  SET LOCAL ROLE service_role;
+  v_old := rehearsal.seed('+5358880202', '111111', interval '2 minutes', true);
+  INSERT INTO public.otp_codes (id, phone, code, expires_at) VALUES (v_id, '+5358880202', '815302', now() + interval '10 minutes');
+  BEGIN
+    PERFORM public.sms_otp_issue('+5358880202', '815302', 600, true, v_id);
+  EXCEPTION WHEN unique_violation THEN v_dup := true;
+  END;
+  PERFORM rehearsal.t('T14a the late issue fails on the key', v_dup);
+  PERFORM rehearsal.t('T14b its expire of the previous code rolled back',
+    (SELECT expires_at > now() FROM public.otp_codes WHERE id = v_old));
+  PERFORM rehearsal.t('T14c the degraded row stays untracked and single',
+    (SELECT count(*) = 1 AND bool_and(NOT dispatch_tracked) FROM public.otp_codes WHERE id = v_id));
+EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('T14 late issue after the degraded insert', false, SQLERRM);
+END $t$;
+
+-- T15 a degraded replacement as the EF does it (expire every other active code, then insert the
+-- chosen id): after the replacement is verified, the old code stays invalid.
+DO $t$
+DECLARE r jsonb; v_old uuid; v_id uuid := gen_random_uuid();
+BEGIN
+  SET LOCAL ROLE service_role;
+  v_old := rehearsal.seed('+5358880203', '004219', interval '2 minutes', true);
+  UPDATE public.otp_codes SET expires_at = now()
+   WHERE phone = '+5358880203' AND verified_at IS NULL AND expires_at > now() AND id <> v_id;
+  INSERT INTO public.otp_codes (id, phone, code, expires_at, last_dispatch_at)
+  VALUES (v_id, '+5358880203', '815302', now() + interval '10 minutes', now());
+  r := public.verify_cuba_otp('+5358880203', '815302');
+  PERFORM rehearsal.t('T15a the replacement verifies', (r->>'ok')::boolean, r::text);
+  r := public.verify_cuba_otp('+5358880203', '004219');
+  PERFORM rehearsal.t('T15b the old code does not verify after the replacement', NOT (r->>'ok')::boolean, r::text);
+  -- The 00786 replacement through the function, with a chosen id, behaves the same.
+  v_old := rehearsal.seed('+5358880204', '004219', interval '2 minutes', true);
+  PERFORM public.sms_otp_issue('+5358880204', '815302', 600, true, gen_random_uuid());
+  r := public.verify_cuba_otp('+5358880204', '815302');
+  PERFORM rehearsal.t('T15c the function replacement verifies', (r->>'ok')::boolean, r::text);
+  r := public.verify_cuba_otp('+5358880204', '004219');
+  PERFORM rehearsal.t('T15d and the old code does not', NOT (r->>'ok')::boolean, r::text);
+EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('T15 replacement', false, SQLERRM);
+END $t$;
+
 -- T12 the three switches exist and are off; a value set before the migration is kept (the
 -- scaffold sets none; run.sh N5 plants one).
 DO $t$

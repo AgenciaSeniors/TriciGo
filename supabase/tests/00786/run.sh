@@ -104,6 +104,30 @@ if [ "$MIG" != none ]; then
   [ "$won" = 1 ] || fail "R7 twenty concurrent recoveries claim once ($won)"
   rm -f "$DIR"/.r[0-9]*
 
+  # R8 round 2: sms_otp_issue still in flight when the EF's degraded insert of the same id runs.
+  # The insert waits on the key and fails; one row, tracked (the function's).
+  nid=$(db -c "SELECT gen_random_uuid()")
+  ( sv "BEGIN; SELECT public.sms_otp_issue('+5358881008', '004219', 600, false, '$nid')->>'id'; SELECT pg_sleep(1); COMMIT;" > "$DIR/.r8a" ) &
+  sleep 0.3
+  sv "INSERT INTO public.otp_codes (id, phone, code, expires_at) VALUES ('$nid', '+5358881008', '004219', now() + interval '10 minutes')" > "$DIR/.r8b" 2>&1
+  wait
+  row=$(db -c "SELECT count(*) || ':' || bool_and(dispatch_tracked) FROM public.otp_codes WHERE phone = '+5358881008'")
+  grep -q "^$nid\$" "$DIR/.r8a" && grep -q 'duplicate key' "$DIR/.r8b" && [ "$row" = "1:true" ] \
+    || fail "R8 a late function then the degraded insert keep one row ($row / $(tr '\n' ' ' < "$DIR/.r8b"))"
+
+  # R9 the degraded insert commits first; the late function fails on the key and its expire of
+  # the previous code rolls back. One row for the new id, the previous code untouched by it.
+  id=$(seed +5358881009 111111 '1 minute')
+  nid=$(db -c "SELECT gen_random_uuid()")
+  ( sv "BEGIN; INSERT INTO public.otp_codes (id, phone, code, expires_at) VALUES ('$nid', '+5358881009', '815302', now() + interval '10 minutes'); SELECT pg_sleep(1); COMMIT;" > "$DIR/.r9a" ) &
+  sleep 0.3
+  sv "SELECT public.sms_otp_issue('+5358881009', '815302', 600, true, '$nid')->>'id'" > "$DIR/.r9b" 2>&1
+  wait
+  row=$(db -c "SELECT (SELECT count(*) FROM public.otp_codes WHERE id = '$nid') || ':' || (SELECT expires_at > now() FROM public.otp_codes WHERE id = '$id')")
+  grep -q 'duplicate key' "$DIR/.r9b" && [ "$row" = "1:true" ] \
+    || fail "R9 the degraded insert then a late function: the function rolls back ($row / $(tr '\n' ' ' < "$DIR/.r9b"))"
+  rm -f "$DIR"/.r[0-9]*
+
   # ── N1 a CRLF copy (pasted from Windows) applies on a fresh database and passes its checks. ──
   NEG="${DB}_neg"
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
