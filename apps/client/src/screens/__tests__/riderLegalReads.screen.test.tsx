@@ -1,4 +1,5 @@
 import { act } from 'react';
+import { Platform } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { flush, getByText, press, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
@@ -32,7 +33,10 @@ const row = {
 };
 const unavailable = () => json({ message: 'Unavailable' }, { status: 503 });
 
+const originalOS = Platform.OS;
+
 afterEach(() => {
+  (Platform as { OS: string }).OS = originalOS;
   browser.latest = null;
 });
 
@@ -57,6 +61,27 @@ describe.each([
     expect(reads).toEqual(['GET eq.' + slug]);
     return reads;
   }
+
+  it('offers a direct document link and retries a failed CMS read on Expo web', async () => {
+    (Platform as { OS: string }).OS = 'web';
+    const reads = await open(unavailable(), null, row);
+    // The public site refuses all framing, including same-origin embeds.
+    expect(document.querySelector('iframe')).toBeNull();
+    const link = document.querySelector('a');
+    expect(link?.href).toBe(url);
+    expect(link?.textContent).toContain(tr('profile.' + slug));
+    expect(getByText(tr('load_error'))).toBeTruthy();
+    expect(browser.latest).toBeNull();
+
+    await press(getByText(tr('retry')));
+    expect(document.querySelector('a')?.href).toBe(url);
+    await press(getByText(tr('retry')));
+    expect(reads).toEqual(Array(3).fill('GET eq.' + slug));
+    expect(getByText('Primer párrafo')).toBeTruthy();
+    expect(document.querySelector('a')).toBeNull();
+    expect(queryAllByText(tr('load_error'))).toHaveLength(0);
+    expect(queryAllByText(tr('retry'))).toHaveLength(0);
+  });
 
   it.each(['onError', 'onHttpError'] as const)('reopens the fallback after %s and another failed read', async failure => {
     const reads = await open(null, unavailable(), row);
