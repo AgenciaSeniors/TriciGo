@@ -8,13 +8,15 @@
 // ============================================================
 
 import type { ReactNode } from 'react';
+import { act, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
+const route = vi.hoisted(() => ({ ticketId: 'c7320000-0000-4000-8000-000000000001' }));
 vi.mock('next/navigation', () => ({
-  useParams: () => ({ ticketId: 'c7320000-0000-4000-8000-000000000001' }),
+  useParams: () => ({ ticketId: route.ticketId }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => '/support/c7320000-0000-4000-8000-000000000001',
 }));
@@ -36,6 +38,8 @@ let ticket: Record<string, unknown>;
 let messages: Record<string, unknown>[];
 let answerPost: PostAnswer;
 let failReads = false;
+let holdReads = false;
+let heldReads: (() => void)[] = [];
 
 const saved = (req: FakeRequest): Response => {
   const row = { id: `d7320000-0000-4000-8000-00000000000${messages.length + 1}`, created_at: '2026-12-19T10:00:00Z', ...(req.body as object) };
@@ -58,6 +62,7 @@ function held(): { answer: PostAnswer; release: (outcome: 'saved' | 'refused') =
 }
 
 beforeEach(async () => {
+  route.ticketId = 'c7320000-0000-4000-8000-000000000001';
   // jsdom has no scrolling; the page scrolls the thread to its end.
   Element.prototype.scrollIntoView = vi.fn();
   ticket = {
@@ -67,6 +72,8 @@ beforeEach(async () => {
   messages = [];
   answerPost = saved;
   failReads = false;
+  holdReads = false;
+  heldReads = [];
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -74,6 +81,11 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/ticket_messages', (req) => {
     if (req.method === 'POST') return answerPost(req);
     if (failReads) return json({ code: 'XX000', message: 'read failed' }, { status: 400 });
+    if (holdReads) {
+      // The snapshot is taken now, the answer goes out when the test releases it.
+      const snapshot = messages;
+      return new Promise<Response>((resolve) => { heldReads.push(() => resolve(restRowsResponse(req, snapshot))); });
+    }
     return restRowsResponse(req, messages);
   });
   await backend.signIn(RIDER);
@@ -87,6 +99,27 @@ const warning = () => tr('profile.ticket_send_failed');
 async function openTicket() {
   await renderScreen(TicketDetailPage);
   await waitFor(() => getByText('No hay mensajes aún. Escribe el primero.'));
+}
+
+const TICKET_B = 'c7320000-0000-4000-8000-000000000002';
+let switchTicket: (id: string) => void = () => undefined;
+function Switchable() {
+  const [id, setId] = useState(TICKET_ID);
+  switchTicket = setId;
+  route.ticketId = id;
+  return <TicketDetailPage />;
+}
+async function openSwitchable() {
+  await renderScreen(Switchable);
+  await waitFor(() => getByText('No hay mensajes aún. Escribe el primero.'));
+}
+async function switchTo(id: string) {
+  await act(async () => { switchTicket(id); });
+  await settle();
+  await waitFor(() => field());
+}
+async function settle() {
+  for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 }
 
 describe('ticket reply that does not go through', { timeout: 30_000 }, () => {
@@ -171,5 +204,66 @@ describe('ticket reply that does not go through', { timeout: 30_000 }, () => {
     await renderScreen(TicketDetailPage);
     await waitFor(() => expect(screenText()).toContain('Este ticket está cerrado'));
     expect(document.querySelectorAll('textarea, input')).toHaveLength(0);
+  });
+});
+
+describe('ticket reply while the screen changes ticket (TG-328 review)', { timeout: 30_000 }, () => {
+  // F1: an old send settling after the switch must not leave the new ticket unable to send.
+  it.each(['saved', 'refused'] as const)('switching ticket while a send is pending leaves the new ticket able to send once (%s)', async (outcome) => {
+    await openSwitchable();
+    const post = held();
+    answerPost = post.answer;
+    await typeInto(field(), 'Mensaje A');
+    await press(sendButton());
+    await switchTo(TICKET_B);
+    await typeInto(field(), 'Mensaje B');
+    post.release(outcome);
+    await settle();
+    expect(field().value).toBe('Mensaje B');
+    expect(isDisabled(sendButton())).toBe(false);
+    expect(screenText()).not.toContain(warning());
+    answerPost = saved;
+    await press(sendButton());
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    await settle();
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]!.body).toMatchObject({ ticket_id: TICKET_B, message: 'Mensaje B' });
+  });
+
+  // F2: two reloads answering in reverse order must not drop the newer reply.
+  it('two reloads that answer in reverse order keep both saved replies on screen', async () => {
+    await openSwitchable();
+    holdReads = true;
+    await typeInto(field(), 'Primera');
+    await press(sendButton());
+    await waitFor(() => expect(heldReads).toHaveLength(1));
+    await waitFor(() => expect(field().value).toBe(''));
+    await typeInto(field(), 'Segunda');
+    expect(isDisabled(sendButton())).toBe(false);
+    await press(sendButton());
+    await waitFor(() => expect(heldReads).toHaveLength(2));
+    heldReads[1]!();
+    await waitFor(() => getByText('Segunda'));
+    heldReads[0]!();
+    await settle();
+    expect(messages).toHaveLength(2);
+    expect(screenText()).toContain('Primera');
+    expect(screenText()).toContain('Segunda');
+  });
+
+  // F3: coming back to the same ticket does not revive a send started before leaving it.
+  it('A -> B -> A: a late answer of the first send does not touch the current draft', async () => {
+    await openSwitchable();
+    const post = held();
+    answerPost = post.answer;
+    await typeInto(field(), 'Mensaje A');
+    await press(sendButton());
+    await switchTo(TICKET_B);
+    await switchTo(TICKET_ID);
+    await typeInto(field(), 'Mensaje A');
+    post.release('saved');
+    await settle();
+    expect(field().value).toBe('Mensaje A');
+    expect(isDisabled(sendButton())).toBe(false);
   });
 });
