@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar las rutas por provincia y desde el aeropuerto de La Habana",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "pasajero",
   "features": [
     "transport"
@@ -18,7 +18,8 @@
 
 Abre [Transporte en Cuba](https://tricigo.com/transporte) en la web.
 
-- Para buscar por zona, ve a **Elige tu provincia**. Abre tu provincia y, si tu ciudad aparece en la lista, tócala. Puedes usar **Pedir un viaje** desde la provincia o la ciudad.
+- En **Elige tu provincia**, abre la página de tu zona. Consulta **Dónde funcionamos** para revisar la cobertura.
+- En **Municipios**, solo los nombres con enlace abren una página de ciudad. Si el tuyo aparece sin enlace, toca **Pedir un viaje** desde la página de la provincia. El mismo botón aparece en las páginas de ciudad.
 - Si sales del aeropuerto José Martí, sigue el enlace al aeropuerto y elige tu destino si aparece. Toca **Pedir mi viaje** desde la página del aeropuerto o la de la ruta.
 
 En el formulario, indica la recogida exacta y el destino. Comprueba el precio antes de confirmar. La lista de rutas es orientativa. Abrir una página no pide el viaje ni garantiza que haya un conductor disponible.
