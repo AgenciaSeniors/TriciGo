@@ -188,6 +188,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-174 | Announcements | [Change only a title](../superpowers/plans/2026-12-18-tg15-content-editor-qa.md). The update clears the city, making a city-specific card global on activation. Editing text should leave the audience untouched. | Medium | Open |
 | [TG-262](https://edua56621636.atlassian.net/browse/TG-262) | Fraud alerts | [Delay All and return to Unresolved](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-262) on `fa0d993e`. Old rows or an error replace the latest result. Keep only the selected tab's result. [Capture](../superpowers/plans/2026-12-18-tg-262-fraud.png) | Medium | Open |
 | [TG-263](https://edua56621636.atlassian.net/browse/TG-263) | Fraud alerts | [Return 503 at load](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-263) on `fa0d993e`. The summary still says there are no pending alerts. Report zero only after a successful read. [Capture](../superpowers/plans/2026-12-18-tg-263-fraud.png) | Medium | Open |
+| [TG-341](https://edua56621636.atlassian.net/browse/TG-341) | User actions | [Press End at 320 × 160 with 200% text](../superpowers/plans/2026-12-19-tg341-actions-menu-focus.md#browser-check) on `6f4e9bf2`. The focused label was hidden. Keep the focused option visible inside the menu. | Medium | Code review pending |
 | TG-178 | Segments | [Return PGRST202 for counts](../superpowers/plans/2026-12-18-tg15-segment-export-qa.md). The page shows a generic server error. It should explain that segments are temporarily unavailable. | Low | Open |
 | TG-259 | Unmatched requests | [Fail the coupon read on entry or refresh](../superpowers/plans/2026-12-18-tg15-missed-reads.md#tg-259) on `fa0d993e`. The card claimed no coupon exists or advertised the previous one. Fixed on branch `claude/tg-259-coupon-read-states-dsoz51`: the card says the status could not be loaded and offers a reload; "Sin cupón" only after a confirmed empty answer. Pending review and merge. | Medium | In fix |
 | TG-186 | Promotions | [Activate from an outdated edit form](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). Saving replaces a newer discount and activates the old terms. The editor should preserve the newer terms and request review before activation. | Medium | Open |
@@ -197,6 +198,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-324 | Panel search | [Focus a nonempty search in Chromium](../superpowers/plans/2026-12-19-tg324-search-decoration.md#browser-results) on `e53af15b`. The browser and panel draw overlapping clear icons. Only the panel button should appear, clear of the text. | Minor | In progress |
 | TG-233 | Disputes | [Switch from Open to Closed](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-233). On `cc2c5d23` an older reply replaces the current rows or shows a stale error. Only the current filter should update the list. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-tray.png). | Medium | Open |
 | TG-289 | Segments | [Return a province preview after opening the list](../superpowers/plans/2026-12-18-tg15-segment-count.md#tg-289) on `5e2bf3d3`. The card showed 41 while the list and export button showed 2. Both should keep the newer total. | Medium | Code review pending |
+| [TG-348](https://edua56621636.atlassian.net/browse/TG-348) | Panel error banner | [Show the read-only driver error at 320 px and 200% text](../superpowers/plans/2026-12-19-tg348-panel-error-banner.md#browser-check) on `513b6b3a`. Retry extended 137 px outside the viewport. Keep the message and controls visible without horizontal scrolling. | Medium | Code review pending |
 | TG-190 | Referral amounts | [Save only the driver bonus when the passenger key is missing](../superpowers/plans/2026-12-18-tg15-referral-amounts-qa.md). The passenger field drops from 500 to 0 CUP until reload. It should keep showing the default. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-referral-amounts.png) | Low | Open |
 | TG-271 | Driver contract | [Return 403 only for the contract read](../superpowers/plans/2026-12-18-tg15-contract-read.md#tg-271) on `fa0d993e`. The full record reported no contract and offered generation. Fixed on this branch: the record shows the contract as unavailable with a retry and offers generation only after a confirmed empty read. Regression tests in `driverContractRead.screen.test.tsx`. Pending independent review. | Medium | Fixed, pending review |
 | TG-197 | Moto Deportiva | [Select 7 days, then 90, and return the 7-day reply last](../superpowers/plans/2026-12-18-tg15-moto-deportiva-qa.md). The older reply replaces or clears the 90-day totals. Only the latest request should update the selected period. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-moto-deportiva.png) | Medium | Open |
@@ -1289,6 +1291,15 @@ Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with sy
 - **Expected**. Refresh on return and show the latest list. Repeat on a QA device before considering this verified on Android or iOS.
 - [Reproduction](../superpowers/plans/2026-12-18-tg12-driver-device-reads.md) · [Vitest capture](../superpowers/plans/2026-12-18-tg12-driver-device-reads.png).
 - **Fix**. The screen reads on focus and on return to the foreground (`useRefreshOnFocus`). Only the newest read changes the list, and a failed refresh keeps the rows on screen with the error above them. The probes are now regressions in `driverDeviceReads.screen.test.tsx`. Retest on a QA phone with 2.0.0.
+## Before round A · Driver About · TG-12, item 13 (2026-12-19)
+
+| ID | App | Where | Reproduction | Status |
+|---|---|---|---|---|
+| [TG-342](https://edua56621636.atlassian.net/browse/TG-342) | Driver | Profile → About | Open with a saved dark theme. The description between the version and the links has 2.52 to 1 contrast on white. | Fix proposed, device retest pending |
+
+- **Low severity.** Driver 1.8.1 at `6f4e9bf2`, 04:46 UTC. [Synthetic screen measurements and steps](../superpowers/plans/2026-12-19-tg342-driver-about-contrast.md).
+- **Retest.** On Android and iPhone with a saved dark preference, check the paragraph on its navy card. Repeat with the default light theme on both light and dark phones. Require at least 4.5 to 1 and verify the links still open. Capture each result.
+
 ## Before round A · Driver profile blog · TG-12, item 13 (2026-12-18)
 
 Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
@@ -1298,6 +1309,15 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 | --- | --- | --- | --- | --- |
 | [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Fixed locally, device pending |
 | [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed locally, device pending |
+
+## Before round A · Mobile 404 recovery · TG-12 and TG-13 (2026-12-19)
+
+| ID | App | Where | Reproduction | Status |
+|---|---|---|---|---|
+| [TG-347](https://edua56621636.atlassian.net/browse/TG-347) | Rider and driver | Missing route | Open an unmatched local route. The only home link has no minimum touch height. In light mode its rider contrast is 3.33 to 1. | Fix proposed, device checks pending |
+
+- **Low severity.** Both apps at 1.8.1 on `513b6b3a`, 05:25 UTC. [Screen checks, measured colors and device steps](../superpowers/plans/2026-12-19-tg347-not-found-links.md).
+- **Retest.** On Android and iPhone check a 44 point minimum, translated link names, normal text contrast of at least 4.5 to 1 and a working return to Home. Capture the result with normal and enlarged text.
 
 ## Before round A · Driver home · TG-12, case 5 (2026-12-18)
 

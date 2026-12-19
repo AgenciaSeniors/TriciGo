@@ -1180,6 +1180,9 @@
     "vehicle_model_placeholder": "Triciclo elétrico",
     "ticket_resolved_notice": "Este ticket está resolvido",
     "ticket_closed_notice": "Este ticket está fechado",
+    "ticket_loading": "Carregando o ticket",
+    "ticket_unavailable_title": "Não conseguimos carregar este ticket",
+    "ticket_unavailable_body": "Verifique sua conexão e tente novamente.",
     "referral_code_applied_title": "Código aplicado!",
     "referral_enter_manually": "Digitar código manualmente"
   },

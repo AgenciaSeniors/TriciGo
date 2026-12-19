@@ -60,7 +60,11 @@ export default function AboutScreen() {
 
         <View
           className="rounded-2xl p-4 mb-6"
-          style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}
+          style={{
+            backgroundColor: palette.bg.elev1,
+            borderWidth: 1,
+            borderColor: isDark ? cubanDark.border : midnightEmber.screen.line.default,
+          }}
         >
           <Text variant="bodySmall" color="secondary" className="text-center">
             {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de transporte en triciclo para Cuba. Conectamos pasajeros con conductores de forma rápida y segura.' })}
