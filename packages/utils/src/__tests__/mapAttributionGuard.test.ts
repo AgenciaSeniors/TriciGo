@@ -88,9 +88,9 @@ describe('Mapbox logo and attribution stay on every map (TG-8)', () => {
 
   it('every native MapView takes its ornaments from mapboxOrnaments()', () => {
     const missing = SOURCES
-      .filter(({ file, text }) => !isTest(file) && /<MapboxGL\.MapView\b/.test(text))
+      .filter(({ file, text }) => !isTest(file) && /<MapboxGL\.MapView\b/.test(code(text)))
       .filter(({ text }) => {
-        const views = text.match(/<MapboxGL\.MapView\b/g)?.length ?? 0;
+        const views = code(text).match(/<MapboxGL\.MapView\b/g)?.length ?? 0;
         const spreads = text.match(/\{\s*\.\.\.mapboxOrnaments\(/g)?.length ?? 0;
         return spreads < views;
       })
@@ -111,7 +111,7 @@ describe('Mapbox logo and attribution stay on every map (TG-8)', () => {
     for (const { file, text } of SOURCES) {
       const re = /mapboxgl-ctrl-(?:logo|attrib)[^{}]*\{([^}]*)\}/g;
       for (let m = re.exec(text); m; m = re.exec(text)) {
-        if (/display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])/.test(m[1])) hidden.push(`${file}: ${m[0].slice(0, 80)}`);
+        if (/display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])/.test(m[1] ?? '')) hidden.push(`${file}: ${m[0].slice(0, 80)}`);
       }
     }
     expect(hidden).toEqual([]);

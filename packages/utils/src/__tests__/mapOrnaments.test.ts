@@ -33,9 +33,10 @@ describe('mapboxWebOrnaments (TG-8)', () => {
     class AttributionControl { constructor(public options: { compact: boolean }) {} }
     web.addTo({ addControl }, { AttributionControl });
     expect(addControl).toHaveBeenCalledTimes(1);
-    expect(addControl.mock.calls[0][0]).toBeInstanceOf(AttributionControl);
-    expect(addControl.mock.calls[0][0].options).toEqual({ compact: true });
-    expect(addControl.mock.calls[0][1]).toBe('bottom-left');
+    const [control, corner] = addControl.mock.calls[0]!;
+    expect(control).toBeInstanceOf(AttributionControl);
+    expect((control as AttributionControl).options).toEqual({ compact: true });
+    expect(corner).toBe('bottom-left');
   });
 
   it('defaults to the top-left corner', () => {
