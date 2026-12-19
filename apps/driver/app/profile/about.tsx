@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Image, useColorScheme } from 'react-native';
+import { View, Image } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -23,7 +24,7 @@ type RoutePath = Parameters<typeof router.push>[0];
 export default function AboutScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
