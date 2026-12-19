@@ -1403,7 +1403,20 @@ export default function BookPage() {
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
           },
         }),
-      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
+      }, {
+        recoverResponse: guestRidesEnabled,
+        expectedCustomerId: guestRidesEnabled ? user?.id : undefined,
+        // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: an edit made
+        // meanwhile sends nothing, and a changed schedule asks to confirm again
+        // (cross-review pr1434-tg90-v6, B1).
+        stillConfirmed: () => {
+          if (stillCurrent()) return true;
+          if (requestedSchedule !== scheduleGenRef.current) {
+            setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
+          }
+          return false;
+        },
+      });
 
       // Like the app (useRide.ts): counted once the ride is booked, its delivery
       // details included, and a delivery as 'mensajeria', not its vehicle.
@@ -1422,7 +1435,10 @@ export default function BookPage() {
       const msg = err instanceof Error ? err.message : String(err);
 
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'GUEST_RIDES_DISABLED') {
+      if (code === 'BOOKING_CHANGED') {
+        // Nothing was sent; stillConfirmed already asked the rider to confirm again when the
+        // schedule changed. The form stays as the rider left it.
+      } else if (code === 'GUEST_RIDES_DISABLED') {
         setError(t('guest_ride.unavailable'));
       } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
         const occupied = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);

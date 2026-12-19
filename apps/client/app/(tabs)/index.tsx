@@ -1245,7 +1245,17 @@ function WebHomeScreen() {
             delivery_vehicle_type: deliveryVehicle,
           },
         }),
-      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
+      }, {
+        recoverResponse: guestRidesEnabled,
+        expectedCustomerId: guestRidesEnabled ? user?.id : undefined,
+        // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: a schedule
+        // changed meanwhile sends nothing and the rider confirms again (cross-review pr1434-tg90-v6, B1).
+        stillConfirmed: () => {
+          if (scheduleKeyRef.current === scheduleKey) return true;
+          setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
+          return false;
+        },
+      });
       // Store the ride and subscribe to realtime updates so status changes propagate
       if (useAuthStore.getState().user?.id !== user?.id) return;
       // A ride for later is in "Viajes" until its search opens (TG-86).
@@ -1297,7 +1307,9 @@ function WebHomeScreen() {
       setRequestSuccess(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if ((err as { code?: string } | null)?.code === 'GUEST_RIDES_DISABLED') {
+      if ((err as { code?: string } | null)?.code === 'BOOKING_CHANGED') {
+        // Nothing was sent; stillConfirmed already asked the rider to confirm again.
+      } else if ((err as { code?: string } | null)?.code === 'GUEST_RIDES_DISABLED') {
         setError(t('guest_ride.unavailable'));
       } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
         const existing = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
