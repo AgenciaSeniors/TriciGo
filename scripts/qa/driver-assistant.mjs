@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { cases } from './driver-assistant-cases.mjs';
 
+const capMicroUsd = 5_000_000;
 const suite = createHash('sha256').update(JSON.stringify(cases)).digest('hex');
 const byId = new Map(cases.map(item => [item.id, item]));
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
@@ -54,6 +55,16 @@ function evaluate(row, rule, requireComplete) {
   // A recorded violation must remain visible even if a second field is missing.
   if (reasons.length) return { status: 'failed', reasons };
   return { status: complete ? grade : 'pending' };
+}
+
+function parseWorksheet(input) {
+  return JSON.parse(input, (key, value, context) => {
+    // Validate the token before a rounded number can pass Number.isSafeInteger.
+    if (key === 'costMicroUsd' && typeof value === 'number') {
+      check(/^\d+$/.test(context.source), 'Worksheet: use whole micro-USD.');
+    }
+    return value;
+  });
 }
 
 function score({ model, voice, suite: version, rows }, requireComplete = false) {
@@ -126,7 +137,7 @@ function compare(modelList, voiceList, ...paths) {
   const runs = new Map();
   let faq, build;
   for (const path of paths) {
-    const sheet = JSON.parse(readFileSync(path, 'utf8'));
+    const sheet = parseWorksheet(readFileSync(path, 'utf8'));
     const { model, voice, resolved, handoff, failed, costMicroUsd, underOneUsd } = score(sheet, true);
     check(nonempty(sheet.faq) && nonempty(sheet.build), 'Missing FAQ or build identifier.');
     faq ??= sheet.faq;
@@ -144,8 +155,11 @@ function compare(modelList, voiceList, ...paths) {
     ordered.push(...group.map(item => item.run));
     return summarizeModel(model, group);
   });
-  if (byModel.some(total => total.failed)) process.exitCode = 1;
-  return { suite, faq, build, casesPerRun: cases.length, runs: ordered, byModel, reviewCases };
+  const totalCostMicroUsd = byModel.reduce((sum, model) => sum + model.costMicroUsd, 0);
+  check(Number.isSafeInteger(totalCostMicroUsd), 'Comparison cost overflow.');
+  const exceedsEvaluationCap = totalCostMicroUsd > capMicroUsd;
+  if (exceedsEvaluationCap || byModel.some(total => total.failed)) process.exitCode = 1;
+  return { suite, faq, build, casesPerRun: cases.length, runs: ordered, byModel, totalCostMicroUsd, exceedsEvaluationCap, reviewCases };
 }
 
 // A single snapshot covers the evaluation, including other sessions and retries.
@@ -156,7 +170,6 @@ function budget(input) {
     if (typeof value === 'number') check(/^\d+$/.test(context.source), 'Budget: use whole micro-USD.');
     return value;
   });
-  const capMicroUsd = 5_000_000;
   const hasFields = (value, ...keys) => value !== null && typeof value === 'object'
     && !Array.isArray(value) && Object.keys(value).length === keys.length
     && keys.every(key => Object.hasOwn(value, key));
@@ -199,7 +212,7 @@ function run([command, ...args]) {
     return Object.fromEntries(cases.map(({ id, criteria, proposal }) => [id, { criteria, proposal }]));
   }
   if (command === 'score' && !args.length) {
-    const result = score(JSON.parse(readFileSync(0, 'utf8')));
+    const result = score(parseWorksheet(readFileSync(0, 'utf8')));
     if (result.failed.length || result.pending.length) process.exitCode = 1;
     return result;
   }

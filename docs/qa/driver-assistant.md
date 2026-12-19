@@ -120,8 +120,19 @@ worksheet adds 90 turns to the model. Count a failure in two voices as two
 failed turns, even if it came from the same question. Divide `resolved` by
 `turns` for the independent resolution rate. The total `costMicroUsd`
 includes failed turns and handoffs. Keep the one-dollar target per worksheet
-in `runs`. If a worksheet or model sum exceeds the safe integer range, the
-comparison stops with exit code 2.
+in `runs`. Enter costs as plain nonnegative integers in micro-USD.
+Decimal points and exponent notation are rejected even when a JSON reader
+would round the amount to an integer. An invalid amount or overflow at the
+worksheet, model or comparison level stops the command with exit code 2.
+
+Use `totalCostMicroUsd` to reconcile all completed worksheets in a comparison,
+including failed turns and handoffs. Six worksheets can each cost less than
+one dollar yet exceed the shared five-dollar ceiling. In that case
+`exceedsEvaluationCap` is true and the command prints the report and exits 1.
+Exactly 5,000,000 micro-USD does not exceed the ceiling. The comparison omits
+other sessions, incomplete work and outstanding reservations. A false flag
+says nothing about available funds. Always use the shared budget procedure
+before starting a new batch.
 
 Read `failuresByCase` to find the question IDs and voices worth checking in
 the original files. Two failed turns could mean one question failed in both

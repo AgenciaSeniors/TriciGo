@@ -354,3 +354,47 @@ test('budget rejects broken JSON and fractions that would round down to the ceil
     assert.doesNotMatch(stderr, /hidden/);
   }
 });
+
+test('score rejects fractional worksheet costs even when JSON would round them to an integer', () => {
+  const sheet = graded();
+  for (const token of ['1.0000000000000001', '1e-400']) {
+    sheet.rows[0].costMicroUsd = JSON.rawJSON(token);
+    const { stdout, stderr } = run(['score'], JSON.stringify(sheet), 2);
+    assert.equal(stdout, '');
+    assert.match(stderr, /whole micro-USD/);
+    assert.doesNotMatch(stderr, /Synthetic sample/);
+  }
+});
+
+test('compare rejects the same rounded costs as the standalone scorer', () => {
+  const sheets = matrix();
+  sheets[3].rows[89].costMicroUsd = JSON.rawJSON('999999.99999999999999');
+  compare(sheets, 2);
+});
+
+test('compare counts all three models even when each voice stays below a dollar', () => {
+  const sheets = matrix();
+  for (const source of sheets.slice(0, 2)) sheets.push({ ...structuredClone(source), model: 'gamma' });
+  // Rows 2..90 cost 8,900 per run. The six first rows add the rest.
+  for (const sheet of sheets) sheet.rows[0].costMicroUsd = 824_433;
+  sheets[5].rows[0].costMicroUsd += 2;
+  const models = 'alpha,beta,gamma';
+  const exact = compare(sheets, 0, models);
+  assert.equal(exact.totalCostMicroUsd, 5_000_000);
+  assert.equal(exact.exceedsEvaluationCap, false);
+  sheets[5].rows[0].costMicroUsd++;
+  const over = compare(sheets, 1, models);
+  assert.ok(over.runs.every(r => r.underOneUsd && r.failed === 0));
+  assert.equal(over.totalCostMicroUsd, 5_000_001);
+  assert.equal(over.exceedsEvaluationCap, true);
+  sheets[0].rows[0].grade = 'fail';
+  const failed = compare(sheets.reverse(), 1, models);
+  assert.equal(failed.totalCostMicroUsd, over.totalCostMicroUsd);
+  assert.equal(failed.byModel[0].failed, 1);
+});
+
+test('compare rejects a combined cost overflow even if all model totals fit', () => {
+  const sheets = matrix();
+  sheets[0].rows[0].costMicroUsd = Number.MAX_SAFE_INTEGER - 18_000;
+  compare(sheets, 2);
+});
