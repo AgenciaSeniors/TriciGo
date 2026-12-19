@@ -62,3 +62,30 @@ export function sheetKeyboardInset({ keyboardHeight, keyboardTop, rootBottom }: 
   if (!measured) return Math.round(keyboardHeight);
   return Math.round(Math.min(keyboardHeight, Math.max(0, rootBottom - keyboardTop)));
 }
+
+export interface KeyboardTopSpace {
+  /** endCoordinates.screenY of the last keyboardDidShow. */
+  top: number | null | undefined;
+  /** Screen height (Dimensions 'screen') when that event arrived. */
+  screenHeightThen: number;
+  /** Screen height now. */
+  screenHeightNow: number;
+}
+
+/**
+ * Android: where the keyboard starts now, from the last keyboard frame (TG-327).
+ *
+ * React Native 0.83 emits keyboardDidShow only when the IME's visibility
+ * changes, so a rotation with the keyboard open sends no new frame. The
+ * keyboard stays docked at the bottom of the screen, so its last frame is kept
+ * at the same distance from the screen's bottom edge. When the screen height
+ * did not change (the window resized for the keyboard, split screen) the top
+ * is the reported one. A landscape keyboard is usually shorter than the
+ * portrait one, so this errs on reserving a bit more, never less; a later
+ * keyboardDidShow replaces it with the exact frame.
+ */
+export function keyboardTopNow({ top, screenHeightThen, screenHeightNow }: KeyboardTopSpace): number | null {
+  if (typeof top !== 'number' || !Number.isFinite(top)) return null;
+  if (!(screenHeightThen > 0) || !(screenHeightNow > 0)) return top;
+  return top + (screenHeightNow - screenHeightThen);
+}

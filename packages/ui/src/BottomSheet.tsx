@@ -1,12 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform, StyleSheet, Dimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { shouldSheetCloseOnBack } from '@tricigo/utils';
-import { keyboardInset, sheetKeyboardInset } from './keyboardInset';
+import { keyboardInset, keyboardTopNow, sheetKeyboardInset } from './keyboardInset';
 
 /** Share of the space above the keyboard the panel may take. */
 const PANEL_MAX_SHARE = 0.88;
+
+interface KeyboardFrame {
+  height: number;
+  top: number | null;
+  /** Screen height when the frame was reported. */
+  screenHeight: number;
+}
+
+const NO_KEYBOARD: KeyboardFrame = { height: 0, top: null, screenHeight: 0 };
+
+function currentScreenHeight(): number {
+  const height = Dimensions.get('screen')?.height;
+  return typeof height === 'number' && Number.isFinite(height) ? height : 0;
+}
 
 export interface BottomSheetProps {
   visible: boolean;
@@ -37,7 +51,12 @@ export function BottomSheet({
   const keyboardHiddenAt = useRef<number | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  const [keyboard, setKeyboard] = useState<{ height: number; top: number | null }>({ height: 0, top: null });
+  // The keyboard frame of the last keyboardDidShow, with the screen height it
+  // was reported against. Android sends keyboardDidShow only when the IME
+  // appears, not when a rotation moves it (ReactRootView.checkForKeyboardEvents),
+  // so keyboardTopNow re-anchors this frame to the current screen.
+  const [keyboard, setKeyboard] = useState<KeyboardFrame>(NO_KEYBOARD);
+  const [screenHeight, setScreenHeight] = useState(() => currentScreenHeight());
   const [rootHeight, setRootHeight] = useState(0);
   // Where the root ends in the window, measured after every layout and every
   // keyboard frame, so the order of the two never matters (TG-327).
@@ -54,21 +73,28 @@ export function BottomSheet({
   // A keyboard event that arrives after the sheet closed does not carry over
   // to the next time it opens.
   useEffect(() => {
-    if (!visible) setKeyboard({ height: 0, top: null });
+    if (!visible) setKeyboard(NO_KEYBOARD);
   }, [visible]);
 
   useEffect(() => {
     if (!liftsForKeyboard) return;
     const show = Keyboard.addListener('keyboardDidShow', (e) => {
-      if (!visibleRef.current) return setKeyboard({ height: 0, top: null });
+      if (!visibleRef.current) return setKeyboard(NO_KEYBOARD);
       const top = e?.endCoordinates?.screenY;
-      setKeyboard({ height: keyboardInset(e), top: typeof top === 'number' ? top : null });
+      const screen = currentScreenHeight();
+      setScreenHeight(screen);
+      setKeyboard({ height: keyboardInset(e), top: typeof top === 'number' ? top : null, screenHeight: screen });
       measureRoot();
     });
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard({ height: 0, top: null }));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(NO_KEYBOARD));
+    // A rotation also lays the root out again (onLayout re-measures it).
+    const dims = Dimensions.addEventListener('change', ({ screen }) => {
+      setScreenHeight(screen?.height ?? currentScreenHeight());
+    });
     return () => {
       show.remove();
       hide.remove();
+      dims?.remove?.();
     };
   }, [liftsForKeyboard]);
 
@@ -79,7 +105,11 @@ export function BottomSheet({
 
   const androidInset = liftsForKeyboard
     ? Math.min(
-      sheetKeyboardInset({ keyboardHeight: keyboard.height, keyboardTop: keyboard.top, rootBottom }),
+      sheetKeyboardInset({
+        keyboardHeight: keyboard.height,
+        keyboardTop: keyboardTopNow({ top: keyboard.top, screenHeightThen: keyboard.screenHeight, screenHeightNow: screenHeight }),
+        rootBottom,
+      }),
       rootHeight > 0 ? rootHeight : Infinity,
     )
     : 0;

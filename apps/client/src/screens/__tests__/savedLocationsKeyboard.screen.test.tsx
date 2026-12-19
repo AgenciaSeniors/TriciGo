@@ -38,7 +38,13 @@ const work: SavedLocation = {
 
 type Listener = (event: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
-const dimensionListeners = new Set<() => void>();
+const dimensionListeners = new Set<(dims: unknown) => void>();
+/** The synthetic screen Dimensions reports (portrait 360 x 800 until a rotation). */
+let screen = { width: 360, height: 800, scale: 2, fontScale: 1 };
+/** Root height the sheet's frame reports to measureInWindow. */
+let frameHeight = 0;
+/** How many times the sheet read its frame (measureInWindow on web). */
+let frameReads = 0;
 /** Synthetic 360 x 800 Android phone: the keyboard covers 300 dp above the navigation bar. */
 const KEYBOARD = { endCoordinates: { screenX: 0, screenY: 500, width: 360, height: 300 } };
 const BASE_PADDING = 28; // max(insets.bottom 0, 16) + 12
@@ -55,32 +61,54 @@ class FakeResizeObserver {
 }
 vi.stubGlobal('ResizeObserver', FakeResizeObserver);
 
+// The sheet measures where its root ends in the window (measureInWindow, a
+// setTimeout + getBoundingClientRect on web) through a full-size frame. Each
+// read is counted so a helper can wait for the measurement it caused, instead
+// of a fixed delay.
+const realRect = HTMLElement.prototype.getBoundingClientRect;
+HTMLElement.prototype.getBoundingClientRect = function rect(this: HTMLElement) {
+  if (this.dataset?.testid !== 'bottom-sheet-frame') return realRect.call(this);
+  frameReads += 1;
+  return {
+    top: 0, left: 0, width: 360, height: frameHeight, bottom: frameHeight, right: 360, x: 0, y: 0, toJSON: () => ({}),
+  } as DOMRect;
+};
+
+/** Runs `fire` and waits until the sheet has read its frame again (the state update follows in the same callback). */
+async function andMeasure(fire: () => void) {
+  const before = frameReads;
+  await act(async () => fire());
+  await waitFor(() => expect(frameReads).toBeGreaterThan(before));
+}
+
 async function layoutRoot(height: number) {
   // The sheet's root is the panel's parent (the full-height keyboard container).
   const root = editor().parentElement!;
   Object.defineProperty(root, 'offsetHeight', { configurable: true, value: height });
-  // The sheet measures where its root ends in the window (measureInWindow,
-  // getBoundingClientRect on web) through a full-size frame inside it.
-  const frame = document.querySelector<HTMLElement>('[data-testid="bottom-sheet-frame"]');
-  if (frame) {
-    frame.getBoundingClientRect = () => ({
-      top: 0, left: 0, width: 360, height, bottom: height, right: 360, x: 0, y: 0, toJSON: () => ({}),
-    }) as DOMRect;
-  }
-  await act(async () => {
-    observers.forEach((cb) => cb([{ target: root }]));
-    await new Promise((r) => setTimeout(r, 5));
-  });
+  frameHeight = height;
+  // onLayout (UIManager.measure, a setTimeout) then measureInWindow (another one).
+  await andMeasure(() => observers.forEach((cb) => cb([{ target: root }])));
+}
+
+/** A screen change (rotation or not): Dimensions reports it, no keyboard event follows. */
+async function changeScreen(next: { width: number; height: number }) {
+  screen = { ...screen, ...next };
+  await act(async () => dimensionListeners.forEach((l) => l({ screen, window: screen })));
 }
 
 let backend: FakeSupabase;
 const realOS = Platform.OS;
 
-async function keyboard(name: string, event: unknown = KEYBOARD) {
-  await act(async () => {
-    listeners.get(name)?.forEach((l) => l(event));
-    await new Promise((r) => setTimeout(r, 5));
-  });
+/**
+ * Fires a keyboard event. keyboardDidShow on an open Android sheet re-measures
+ * the root, and the helper waits for that read; everything else updates state
+ * synchronously inside act.
+ */
+async function keyboard(name: string, event: unknown = KEYBOARD, { measures = name === 'keyboardDidShow' } = {}) {
+  const fire = () => listeners.get(name)?.forEach((l) => l(event));
+  const hasFrame = document.querySelector('[data-testid="bottom-sheet-frame"]') !== null;
+  if (measures && hasFrame) return andMeasure(fire);
+  await act(async () => fire());
 }
 
 beforeEach(() => {
@@ -92,7 +120,10 @@ beforeEach(() => {
     return { remove: () => set.delete(listener) };
   }) as never);
   dimensionListeners.clear();
-  vi.spyOn(Dimensions, 'addEventListener').mockImplementation(((_name: string, listener: () => void) => {
+  screen = { width: 360, height: 800, scale: 2, fontScale: 1 };
+  frameHeight = 0;
+  vi.spyOn(Dimensions, 'get').mockImplementation((() => screen) as never);
+  vi.spyOn(Dimensions, 'addEventListener').mockImplementation(((_name: string, listener: (dims: unknown) => void) => {
     dimensionListeners.add(listener);
     return { remove: () => dimensionListeners.delete(listener) };
   }) as never);
@@ -175,7 +206,8 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     await openEdit();
     await typeInto(details(), 'Borrador');
     await press(getButton(tr('cancel')));
-    await keyboard('keyboardDidShow');
+    // The sheet is closing: a late event is dropped without a measurement.
+    await keyboard('keyboardDidShow', KEYBOARD, { measures: false });
     await press(getButton(tr('profile.add_location')));
     expect(padding()).toBe(BASE_PADDING);
     expect(writes()).toEqual([]);
@@ -219,7 +251,7 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     await layoutRoot(800);
     await keyboard('keyboardDidShow', { endCoordinates: { screenY: 620, height: 180 } });
     expect(padding()).toBe(BASE_PADDING + 180);
-    await act(async () => dimensionListeners.forEach((l) => l()));
+    await changeScreen({ width: 800, height: 360 });
     // Landscape: the root is 360 dp and Android sends the new keyboard frame.
     await layoutRoot(360);
     await keyboard('keyboardDidShow', { endCoordinates: { screenY: 180, height: 180 } });
@@ -238,6 +270,25 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     const contentEnd = 360 - padding(); // panel anchored at the root's bottom
     expect(contentEnd).toBeLessThanOrEqual(120);
     expect(360 - panelCap()).toBeGreaterThanOrEqual(0);
+    expect(formSpace()).toBeGreaterThan(0);
+  });
+
+  // Cross-review round 3, R1-01: React Native 0.83 emits keyboardDidShow only
+  // when the IME's visibility changes, so a rotation with the keyboard open
+  // sends no new frame. The old frame must not be compared with the new root.
+  it('a rotation without a new keyboard event keeps the end of the form above the keyboard', async () => {
+    await openEdit();
+    await layoutRoot(800);
+    await act(async () => details().focus());
+    await keyboard('keyboardDidShow'); // 300 dp, top at 500
+    expect(padding()).toBe(BASE_PADDING + 300);
+    // Landscape: Dimensions and the root change, the keyboard stays open
+    // (its real top is now 180) and no keyboardDidShow arrives.
+    await changeScreen({ width: 800, height: 360 });
+    await layoutRoot(360);
+    const contentBottom = 360 - padding(); // panel anchored at the root's bottom
+    expect(contentBottom).toBeLessThanOrEqual(180);
+    expect(panelCap()).toBeLessThanOrEqual(360);
     expect(formSpace()).toBeGreaterThan(0);
   });
 
@@ -262,7 +313,7 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     await openEdit();
     await layoutRoot(800);
     await keyboard('keyboardDidShow');
-    await act(async () => dimensionListeners.forEach((l) => l()));
+    await changeScreen({ width: 360, height: 800 });
     await layoutRoot(500);
     expect(padding()).toBe(BASE_PADDING);
     expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);

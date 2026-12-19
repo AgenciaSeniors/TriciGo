@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { keyboardInset, keyboardOverlap } from '@tricigo/ui/keyboardInset';
+import { keyboardInset, keyboardOverlap, keyboardTopNow } from '@tricigo/ui/keyboardInset';
 
 // R2-07 (QA round 2026-11-17): on Android the keyboard covered the ride chat:
 // the messages, the text being typed and the Send button. With edge-to-edge,
@@ -82,5 +82,19 @@ describe('sheetKeyboardInset', () => {
     expect(sheetKeyboardInset({ keyboardHeight: 300, keyboardTop: 500, rootBottom: null })).toBe(300);
     expect(sheetKeyboardInset({ keyboardHeight: 300, keyboardTop: null, rootBottom: 800 })).toBe(300);
     expect(sheetKeyboardInset({ keyboardHeight: 0, keyboardTop: 500, rootBottom: 800 })).toBe(0);
+  });
+});
+
+// TG-327, cross-review round 3 (R1-01): a rotation sends no new keyboardDidShow.
+describe('keyboardTopNow', () => {
+  it('keeps the last keyboard frame at the same distance from the bottom of the rotated screen', () => {
+    expect(keyboardTopNow({ top: 500, screenHeightThen: 800, screenHeightNow: 360 })).toBe(60);
+  });
+  it('is the reported top while the screen height is the same', () => {
+    expect(keyboardTopNow({ top: 500, screenHeightThen: 800, screenHeightNow: 800 })).toBe(500);
+  });
+  it('is the reported top when a screen height is unknown, and null without a frame', () => {
+    expect(keyboardTopNow({ top: 500, screenHeightThen: 0, screenHeightNow: 360 })).toBe(500);
+    expect(keyboardTopNow({ top: null, screenHeightThen: 800, screenHeightNow: 360 })).toBeNull();
   });
 });
