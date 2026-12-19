@@ -53,6 +53,11 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
       const type = new URL('http://x' + req.path).searchParams.get('account_type');
       return restRowsResponse(req, type === 'eq.tricicoin' ? [{ balance: 7350, held_balance: 0 }] : []);
     });
+    // m3 B3: the last ride is among today's rides, as the server has it (2,600 − 390).
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, req.path.includes('completed_at=lt.') ? [] : [{
+      id: 'r1', status: 'completed', final_fare_cup: 2600, estimated_fare_cup: 2600, tip_amount: 0,
+      completed_at: new Date().toISOString(), ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 390 }],
+    }]));
     useAuthStore.getState().setUser(USER as never);
     await backend.signIn(USER);
     useDriverStore.setState({
@@ -71,12 +76,12 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
   });
 
   it('"+2.210 CUP" for this driver\'s last ride; another account\'s is not shown', async () => {
-    useLastRideStore.setState({ last: { driverId: PROFILE, rideId: 'r1', netCup: 2210 } });
+    useLastRideStore.getState().setLast({ driverId: PROFILE, rideId: 'r1', netCup: 2210 });
     const view = await renderScreen(HomeScreen);
     const plus = tr('home.last_ride_earning', { ...D, amount: formatCUP(2210) });
     await waitFor(() => expect(screenText()).toContain(plus));
     await view.unmount();
-    await act(async () => { useLastRideStore.setState({ last: { driverId: 'other', rideId: 'r1', netCup: 2210 } }); });
+    await act(async () => { useLastRideStore.getState().setLast({ driverId: 'other', rideId: 'r1', netCup: 2210 }); });
     await renderScreen(HomeScreen);
     await waitFor(() => expect(summary()).not.toBeNull());
     expect(screenText()).not.toContain(plus);

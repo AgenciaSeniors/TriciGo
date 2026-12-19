@@ -70,7 +70,7 @@ describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () =
     backend.onPath('/rest/v1/rides', (req) => {
       const driver = (param(req, 'driver_id') ?? '').replace('eq.', '');
       const yesterday = req.path.includes('completed_at=lt.');
-      const row = (fare: number, commission: number) => ({ final_fare_cup: fare, estimated_fare_cup: fare, tip_amount: 0,
+      const row = (fare: number, commission: number) => ({ id: driver === PROFILE_A ? 'ra' : 'rb', status: 'completed', final_fare_cup: fare, estimated_fare_cup: fare, tip_amount: 0,
         completed_at: new Date().toISOString(), ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: commission }] });
       const rows = driver === PROFILE_A && !yesterday ? [row(3000, 450)]
         : driver === PROFILE_B && bHasRides ? [yesterday ? row(2000, 300) : row(4000, 450)]
@@ -84,11 +84,12 @@ describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () =
       profile: { id: PROFILE_A, user_id: A.id, status: 'approved', is_online: false } as never,
       isOnline: false, isProfileLoaded: true,
     } as never);
-    useLastRideStore.setState({ last: { driverId: PROFILE_A, rideId: 'ra', netCup: 2210 } });
+    useLastRideStore.getState().setLast({ driverId: PROFILE_A, rideId: 'ra', netCup: 2550 });
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const plusA = () => tr('home.last_ride_earning', { ...D, amount: formatCUP(2210) });
+  // A's last ride is today's ride: 3,000 − 450 (m3 B3: the row as the server has it decides).
+  const plusA = () => tr('home.last_ride_earning', { ...D, amount: formatCUP(2550) });
 
   it('from the switch to B, nothing of A; then B\'s balance', async () => {
     await renderScreen(HomeScreen);

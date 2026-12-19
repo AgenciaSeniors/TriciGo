@@ -22,3 +22,22 @@ export function reliableRideNet(ride: ClosedRide | null | undefined): number | n
   if (fare == null || commission == null) return null;
   return fare - commission + (ride.tip_amount ?? 0);
 }
+
+/**
+ * The home's "+2.210 CUP" (TG-110 m3 B3). The figure stored when the summary closed is only the
+ * answer until the day's earnings read, started after that close, comes back: that read has the
+ * ride's row as the server has it now, with a tip left after the close. Then the row decides, and
+ * a ride the read does not hold (closed before midnight, or no longer paid) shows nothing.
+ * Never a ride of another profile.
+ */
+export function homeLastRideNet(
+  last: { driverId: string; rideId: string; netCup: number | null; seq: number } | null,
+  profileId: string | null | undefined,
+  today: { driverId: string; since: number; nets: Record<string, number | null> } | null,
+): number | null {
+  if (!last || !profileId || last.driverId !== profileId) return null;
+  if (today && today.driverId === profileId && today.since >= last.seq) {
+    return Object.prototype.hasOwnProperty.call(today.nets, last.rideId) ? today.nets[last.rideId] ?? null : null;
+  }
+  return last.netCup;
+}

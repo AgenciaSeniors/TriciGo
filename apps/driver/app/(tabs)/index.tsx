@@ -41,7 +41,8 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { HomeHeader } from '@/components/HomeHeader';
 import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
-import { useLastRideStore } from '@/stores/lastRide.store';
+import { lastRideSeq, useLastRideStore } from '@/stores/lastRide.store';
+import { homeLastRideNet, reliableRideNet } from '@/utils/lastRideEarning';
 import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom, homeMapInsets } from '@/utils/homeSheet';
 import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
 import { latestRead } from '@/utils/latestRead';
@@ -246,7 +247,10 @@ function NativeDriverHomeScreen() {
 
   // DT-2: Today's earnings state. m2 B1: each figure carries the driver it was read for, and is
   // shown only for the profile the session owns now (a late answer of another account never is).
-  const [todayRead, setTodayEarnings] = useState<{ driverId: string; amount: number; trips: number } | null>(null);
+  // m3 B3: with each ride's figure (by id) and the last-ride write it started after (lastRideSeq).
+  const [todayRead, setTodayEarnings] = useState<
+    { driverId: string; amount: number; trips: number; since: number; nets: Record<string, number | null> } | null
+  >(null);
   const todayEarnings = useMemo(
     () => (todayRead && todayRead.driverId === homeProfileId
       ? { amount: todayRead.amount, trips: todayRead.trips }
@@ -466,6 +470,7 @@ function NativeDriverHomeScreen() {
     if (!driverId) return;
     const fetchEarnings = async () => {
       const ticket = todayGate.begin();
+      const since = lastRideSeq();
       try {
         const supabase = getSupabaseClient();
         // The live rate is only the legacy fallback when a trip has no final snapshot.
@@ -478,7 +483,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, status, final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', driverId)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
@@ -491,13 +496,14 @@ function NativeDriverHomeScreen() {
         }
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
-        const { amount, trips, gross } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
-            ...trip,
-            commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
-          })),
-          commissionRate,
-        );
+        const rows = (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          ...trip,
+          commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
+        }));
+        const { amount, trips, gross } = homeEarnings(rows, commissionRate);
+        // m3 B3: each ride's figure as the server has it now, for the last ride's "+2.210 CUP".
+        const nets: Record<string, number | null> = {};
+        for (const row of rows) if (row.id) nets[row.id] = reliableRideNet(row);
         if (__DEV__) console.log('[home/earnings] fetched', {
           driver_id: driverId,
           since_utc: sinceUtc.toISOString(),
@@ -505,7 +511,7 @@ function NativeDriverHomeScreen() {
           gross,
           amount,
         });
-        setTodayEarnings({ driverId, amount, trips });
+        setTodayEarnings({ driverId, amount, trips, since, nets });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
       }
@@ -656,7 +662,8 @@ function NativeDriverHomeScreen() {
   // A closed trip took its commission out of the balance: read it again.
   // m2 B1: only the account the session is on (homeUserId / homeProfileId, above).
   const credit = useHomeCredit(homeUserId, isOnline, homeCreditRefreshKey(activeTrip, lastRide?.rideId));
-  const lastRideEarning = lastRide && homeProfileId && lastRide.driverId === homeProfileId ? lastRide.netCup : null;
+  // m3 B3: reconciled with the day's read (a tip left after the close), by ride id and owner.
+  const lastRideEarning = homeLastRideNet(lastRide, homeProfileId, todayRead);
   const [containerH, setContainerH] = useState(0);
   const [homeSheetH, setHomeSheetH] = useState(0);
   const sheetTopInset = tripSheetTopInset(insets.top);

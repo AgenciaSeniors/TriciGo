@@ -60,7 +60,7 @@ describe('closing the summary leaves the figure for the home', { timeout: 30_000
     await renderScreen(Probe);
     await act(async () => close());
     expect(useDriverRideStore.getState().activeTrip).toBeNull();
-    expect(useLastRideStore.getState().last).toEqual({ driverId: PROFILE_ID, rideId: TRIP.id, netCup: expected });
+    expect(useLastRideStore.getState().last).toMatchObject({ driverId: PROFILE_ID, rideId: TRIP.id, netCup: expected });
   });
 });
 
@@ -120,7 +120,7 @@ describe('the real close keeps the commission the server confirmed (TG-110 B1)',
     await waitFor(() => expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed'));
     expect((useDriverRideStore.getState().activeTrip as { commission_amount?: number }).commission_amount).toBe(390);
     await act(async () => flow.close());
-    await waitFor(() => expect(useLastRideStore.getState().last).toEqual({ driverId: PROFILE_ID, rideId: FLOW_RIDE, netCup: 2210 }));
+    await waitFor(() => expect(useLastRideStore.getState().last).toMatchObject({ driverId: PROFILE_ID, rideId: FLOW_RIDE, netCup: 2210 }));
   });
 
   it('a close confirmed only by reading the ride (lost answer) takes the commission from the final snapshot', async () => {
@@ -165,7 +165,7 @@ describe('the real close keeps the commission the server confirmed (TG-110 B1)',
     await waitFor(() => expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed'));
     await act(async () => flow.close());
     await new Promise((r) => setTimeout(r, 50));
-    expect(useLastRideStore.getState().last).toEqual({ driverId: PROFILE_ID, rideId: FLOW_RIDE, netCup: null });
+    expect(useLastRideStore.getState().last).toMatchObject({ driverId: PROFILE_ID, rideId: FLOW_RIDE, netCup: null });
   });
 });
 
