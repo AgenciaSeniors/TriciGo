@@ -240,9 +240,13 @@ describe('/blog', () => {
     expect(html).toMatch(/<a[^>]*href="\/blog"[^>]*>Ver todas las publicaciones<\/a>/);
   });
 
-  it('shows without the list when nothing was handed over', async () => {
+  // Nothing handed over means the middleware's read failed: the reader gets a
+  // retry, not an empty list (TG-317, TG-361).
+  it('offers a retry when nothing was handed over', async () => {
     posts.view.mockRejectedValue(new Error('Blog read failed'));
-    expect(await render({})).toContain('Sin publicaciones aún');
+    const html = await render({});
+    expect(html).toContain('Reintentar');
+    expect(html).not.toMatch(/Sin publicaciones|No encontramos publicaciones/);
   });
 
   it('keeps the search in the page links', async () => {

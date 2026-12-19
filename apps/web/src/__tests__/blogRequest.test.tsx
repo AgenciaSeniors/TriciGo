@@ -365,10 +365,14 @@ describe('/blog?page=', () => {
   it('has the browser keep neither a failed first page nor a failed search', async () => {
     backend.failure = unavailable;
     for (const path of ['/blog', '/blog?q=moto']) {
-      expect(await visit(path), path).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+      const answer = await visit(path);
+      expect(answer, path).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+      expect(answer.html, path).toContain('Reintentar');
     }
     backend.failure = offline;
-    expect(await visit('/blog')).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+    const offlineAnswer = await visit('/blog');
+    expect(offlineAnswer).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+    expect(offlineAnswer.html).toContain('Reintentar');
   });
 
   it('reads the list of a good first page once, and leaves its caching to next.config.ts', async () => {
