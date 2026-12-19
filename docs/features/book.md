@@ -1,0 +1,9 @@
+# Requesting an immediate passenger ride
+
+The booking feature is on in the inventory. The article covers an immediate passenger request on the native rider home and the public website at /book. Scheduling, guest rides, preferences and delivery are separate paths. Availability of one does not imply availability of any other.
+
+At 211848f6, apps/client/app/(tabs)/index.tsx renders IdleView and SelectingView. Picking a suggestion and confirming a location are distinct from requesting a ride. A pickup may be prefilled. ConfirmLocationScreen handles pin confirmation where required. The selected service, pickup, destination and payment belong to the draft. The button offers a price retry when no fare is available. With a valid fare it names the selected service and can submit the request. Known offline state prevents a request. The useRideActions hook in apps/client/src/hooks/useRide.ts manages estimates and confirmRide. Confirmation rejects expired estimates and points too close together.
+
+The website starts at apps/web/src/app/book/page.tsx. The signed-out redirect in apps/web/src/lib/bookSignedOutRedirect.ts preserves /book as the return target. The web page calls rideService.getLocalFareEstimate. It checks the age of the estimate before submitting. Both clients use rideService.createRide. The native UI switches to searching. The website follows an immediate request at /track/<id> and sends a scheduled one to /rides. The two English buttons use different strings on the landing page and in the form.
+
+For synthetic checks, use bookRide.screen.test.tsx in the rider app and bookAddresses.screen.test.tsx, bookRideRequested.screen.test.tsx and bookSignedOutRedirect.test.ts on the website. Check that a retry only requests a quote, a changed price is visible before submission and an accepted request enters tracking. No real ride or payment is required.
