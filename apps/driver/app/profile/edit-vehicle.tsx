@@ -20,6 +20,8 @@ import {
   VehicleFields,
   EMPTY_VEHICLE_FIELDS,
   validateVehicleFields,
+  liveFieldErrors,
+  VEHICLE_FIELD_KEYS,
   vehicleNumbers,
   isBicycleFields,
   type VehicleFieldsValue,
@@ -143,6 +145,10 @@ export default function EditVehicleScreen() {
         return t('profile.license_photo', { defaultValue: 'Licencia de conducir' });
     }
   };
+
+  // TG-337: a flagged field loses its error as soon as its value is right (a plate kept as saved
+  // included); the photos error stays until the next "Guardar".
+  const shownErrors = liveFieldErrors(errors, validateVehicleFields(fields, t, savedRef.current), VEHICLE_FIELD_KEYS);
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = (): boolean => {
@@ -304,7 +310,7 @@ export default function EditVehicleScreen() {
             <VehicleFields
               value={fields}
               onChange={(patch) => setFields((prev) => ({ ...prev, ...patch }))}
-              errors={errors}
+              errors={shownErrors}
               choices={vehicleChoices(bicycleSupported, savedRef.current?.type)}
               typeLocked={saving}
             />
@@ -331,8 +337,8 @@ export default function EditVehicleScreen() {
                 />
               ))}
 
-              {errors.photos ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{errors.photos}</Text>
+              {shownErrors.photos ? (
+                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{shownErrors.photos}</Text>
               ) : null}
             </Card>
 

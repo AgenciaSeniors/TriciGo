@@ -24,6 +24,7 @@ import { Switch } from '@tricigo/ui/Switch';
 import { driverService } from '@tricigo/api';
 import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
+import { liveFieldErrors } from '@/components/vehicle/VehicleFields';
 import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
@@ -205,7 +206,9 @@ export default function VehicleInfoScreen() {
     if (!canHaveNoPlate(config.vehicleType)) setHasPlate(true);
   };
 
-  const validate = (): Record<string, string> => {
+  // The checks of "Siguiente" on the values as they are now (TG-337: also used to clear an error
+  // as soon as its field is right).
+  const fieldErrors = (): Record<string, string> => {
     const e: Record<string, string> = {};
     if (!selectedSlug) e.type = t('onboarding.error_vehicle_type_required');
     // A bicycle is told apart by its color and photo: make and model are optional.
@@ -228,9 +231,18 @@ export default function VehicleInfoScreen() {
         e.cargo_categories = t('onboarding.error_cargo_categories_required', { defaultValue: 'Selecciona al menos una categoría' });
       }
     }
+    return e;
+  };
+
+  const validate = (): Record<string, string> => {
+    const e = fieldErrors();
     setErrors(e);
     return e;
   };
+  // TG-337: a flagged field loses its error as soon as its value is right; one that is still wrong
+  // keeps it (with its current text, so a new type updates the plate's). Nothing new is flagged
+  // before "Siguiente".
+  const shownErrors = liveFieldErrors(errors, fieldErrors(), FIELD_ORDER);
 
   const handleNext = () => {
     const found = validate();
@@ -382,8 +394,8 @@ export default function VehicleInfoScreen() {
                   {t('onboarding.bicycle_note', { max: BICYCLE_MAX_WEIGHT_KG })}
                 </Text>
               ) : null}
-              {errors.type ? (
-                <Text variant="caption" color="error" className="mb-3 -mt-2">{errors.type}</Text>
+              {shownErrors.type ? (
+                <Text variant="caption" color="error" className="mb-3 -mt-2">{shownErrors.type}</Text>
               ) : null}
             </AnimatedCard>
 
@@ -420,22 +432,22 @@ export default function VehicleInfoScreen() {
                     style={{ backgroundColor: midnightEmber.map.bg.surface }}
                   >
                     <View ref={fieldRef('make')} collapsable={false}>
-                      <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={errors.make} variant="dark" />
+                      <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={shownErrors.make} variant="dark" />
                     </View>
                     <View ref={fieldRef('model')} collapsable={false}>
-                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={errors.model} variant="dark" />
+                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={shownErrors.model} variant="dark" />
                     </View>
                     <View className="flex-row gap-3">
                       {!isBicycle && (
                       <View className="flex-1">
                         <View ref={fieldRef('year')} collapsable={false}>
-                          <Input ref={inputRef('year')} label={t('onboarding.vehicle_year')} placeholder="2024" keyboardType="number-pad" value={year} onChangeText={setYear} error={errors.year} variant="dark" />
+                          <Input ref={inputRef('year')} label={t('onboarding.vehicle_year')} placeholder="2024" keyboardType="number-pad" value={year} onChangeText={setYear} error={shownErrors.year} variant="dark" />
                         </View>
                       </View>
                       )}
                       <View className="flex-1">
                         <View ref={fieldRef('color')} collapsable={false}>
-                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })} value={color} onChangeText={setColor} error={errors.color} variant="dark" />
+                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })} value={color} onChangeText={setColor} error={shownErrors.color} variant="dark" />
                         </View>
                       </View>
                     </View>
@@ -449,7 +461,7 @@ export default function VehicleInfoScreen() {
                         hasPlate={hasPlate}
                         onChangePlate={setPlateNumber}
                         onChangeHasPlate={setHasPlate}
-                        error={errors.plate}
+                        error={shownErrors.plate}
                         variant="dark"
                       />
                     </View>
@@ -465,7 +477,7 @@ export default function VehicleInfoScreen() {
                           keyboardType="number-pad"
                           value={capacity}
                           onChangeText={setCapacity}
-                          error={errors.capacity}
+                          error={shownErrors.capacity}
                           editable={vehicleType !== 'moto'}
                           variant="dark"
                         />
@@ -523,7 +535,7 @@ export default function VehicleInfoScreen() {
                           keyboardType="numeric"
                           value={maxCargoWeight}
                           onChangeText={setMaxCargoWeight}
-                          error={errors.cargo_weight}
+                          error={shownErrors.cargo_weight}
                           variant="dark"
                         />
                         </View>
@@ -576,8 +588,8 @@ export default function VehicleInfoScreen() {
                             );
                           })}
                         </View>
-                        {errors.cargo_categories ? (
-                          <Text variant="caption" color="error" className="mt-1">{errors.cargo_categories}</Text>
+                        {shownErrors.cargo_categories ? (
+                          <Text variant="caption" color="error" className="mt-1">{shownErrors.cargo_categories}</Text>
                         ) : null}
                       </View>
                     )}
