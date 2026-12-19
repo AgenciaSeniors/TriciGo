@@ -802,7 +802,10 @@ export function DriverTripView() {
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetTopInset(insets.top);
   const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
-  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
+  // The footer holds the arrival wait above the step action (TG-160): its measured height sizes the
+  // lowest snap point, so nothing pinned is cut off with 3-button navigation or larger text.
+  const [sheetFooterH, setSheetFooterH] = useState(0);
+  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
@@ -1054,6 +1057,59 @@ export function DriverTripView() {
       />
     ) : null;
 
+  // TG-160: «Llegué» 100 to 500 m from the point waits for the passenger. The wait and its distance
+  // are pinned in the sheet's footer, above the step action, so they stay in view at every snap point
+  // (the lowest one is sized to the measured footer). After 60 s of silence at the destination, and
+  // only when the server allows it, the driver can attest the arrival with a second confirmation.
+  const arrivalPanel = destinationArrival.state.kind !== 'none' && (() => {
+        const arrival = destinationArrival.state;
+        const legMatches = (arrival.target === 'destination' && etaLeg === 'dropoff')
+          || (arrival.target === 'pickup' && etaLeg === 'pickup');
+        const distanceM = legMatches && legProgress ? legProgress.distanceM : null;
+        return (
+          <View
+            testID="arrival-wait"
+            accessibilityLiveRegion="polite"
+            style={{
+              marginBottom: 8, padding: 12, borderRadius: midnightEmber.radius.sheet,
+              backgroundColor: midnightEmber.map.bg.elevated, borderWidth: 1, borderColor: midnightEmber.map.line.strong,
+            }}
+          >
+            <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
+              {arrival.kind === 'rejected'
+                ? t('trip.arrival_rejected')
+                : distanceM !== null
+                  ? t('trip.arrival_waiting', { distance: formatDistance(distanceM) })
+                  : t('trip.arrival_waiting_no_distance')}
+            </Text>
+            {arrival.guidanceSeconds !== null && (
+              <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
+                {t('trip.arrival_manual_guidance', { seconds: arrival.guidanceSeconds })}
+              </Text>
+            )}
+            {arrival.manualAvailable && arrival.requestId && (
+              <Button
+                key={`manual-arrival-${arrival.requestId}`}
+                testID="manual-arrival-action"
+                title={t('trip.arrival_manual_action')}
+                variant="outline"
+                size="md"
+                fullWidth
+                loading={destinationArrival.submitting}
+                style={{ marginTop: 8 }}
+                onPress={() => {
+                  Alert.alert(t('trip.arrival_manual_confirm'), undefined, [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    { text: t('trip.arrival_manual_confirm_yes'), onPress: () => { void destinationArrival.confirmManual(); } },
+                  ]);
+                }}
+              />
+            )}
+          </View>
+        );
+      })();
+  const sheetFooter = arrivalPanel || stepAction ? <>{arrivalPanel || null}{stepAction}</> : null;
+
   return (
     <DraggableSheet
       // Round 5: smaller default sheet so the map dominates the view
@@ -1073,7 +1129,8 @@ export function DriverTripView() {
       // home indicator / gesture bar.
       bottomSafeArea
       topInset={mapSheetTopInset}
-      footer={stepAction}
+      footer={sheetFooter}
+      onFooterHeight={setSheetFooterH}
     >
       {Platform.OS !== 'web' && (
         <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
@@ -1112,57 +1169,6 @@ export function DriverTripView() {
         activeDotColor={actionButtonColor}
         tintBackground={stepperTint}
       />
-
-      {/* TG-160: «Llegué» 100 to 500 m from the point waits for the passenger. The wait stays on
-          the sheet; after 60 s of silence at the destination, and only when the server allows it,
-          the driver can attest the arrival with a second explicit confirmation. */}
-      {destinationArrival.state.kind !== 'none' && (() => {
-        const arrival = destinationArrival.state;
-        const legMatches = (arrival.target === 'destination' && etaLeg === 'dropoff')
-          || (arrival.target === 'pickup' && etaLeg === 'pickup');
-        const distanceM = legMatches && legProgress ? legProgress.distanceM : null;
-        return (
-          <View
-            testID="arrival-wait"
-            accessibilityLiveRegion="polite"
-            style={{
-              marginBottom: 12, padding: 12, borderRadius: midnightEmber.radius.sheet,
-              backgroundColor: midnightEmber.map.bg.elevated, borderWidth: 1, borderColor: midnightEmber.map.line.strong,
-            }}
-          >
-            <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
-              {arrival.kind === 'rejected'
-                ? t('trip.arrival_rejected')
-                : distanceM !== null
-                  ? t('trip.arrival_waiting', { distance: formatDistance(distanceM) })
-                  : t('trip.arrival_waiting_no_distance')}
-            </Text>
-            {arrival.guidanceSeconds !== null && (
-              <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
-                {t('trip.arrival_manual_guidance', { seconds: arrival.guidanceSeconds })}
-              </Text>
-            )}
-            {arrival.manualAvailable && arrival.requestId && (
-              <Button
-                key={`manual-arrival-${arrival.requestId}`}
-                testID="manual-arrival-action"
-                title={t('trip.arrival_manual_action')}
-                variant="outline"
-                size="md"
-                fullWidth
-                loading={destinationArrival.submitting}
-                style={{ marginTop: 8 }}
-                onPress={() => {
-                  Alert.alert(t('trip.arrival_manual_confirm'), undefined, [
-                    { text: t('common.cancel'), style: 'cancel' },
-                    { text: t('trip.arrival_manual_confirm_yes'), onPress: () => { void destinationArrival.confirmManual(); } },
-                  ]);
-                }}
-              />
-            )}
-          </View>
-        );
-      })()}
 
       {/* Round 5: status-aware HERO block. Replaces the standalone
           ETABadge (which was floating below the action button and added

@@ -1476,6 +1476,50 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     expect(backend.requests.some((r) => /complete_ride_and_pay|driver_finish_ride/.test(r.path))).toBe(false);
   });
 
+  it('the wait, its distance and the manual action are pinned in the sheet footer, and the lowest snap holds them (B1)', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    const footer = document.querySelector('[data-testid="sheet-footer"]');
+    expect(footer?.querySelector('[data-testid="arrival-wait"]')).not.toBeNull();
+    expect(footer?.querySelector('[data-testid="manual-arrival-action"]')).not.toBeNull();
+    expect(footer?.textContent).toContain(tr('trip.arrival_waiting_no_distance', D).slice(0, 12));
+    // 360 x 720 with a 48 px bottom inset and a footer grown by larger text: every snap holds it all.
+    const footerH = 72 + 48 + 150;
+    const points = tripSheetSnapPoints({ windowH: 720, topInset: 84, bottomInset: 48, footerH });
+    const below = 720 - (84 + 96);
+    const px = points.map((p) => (typeof p === 'number' ? p : below * parseFloat(p) / 100));
+    for (const h of px) expect(h).toBeGreaterThanOrEqual(24 + footerH);
+  });
+
+  it('an older eligible answer that arrives after a newer refusal never reopens the action (B2)', async () => {
+    let n = 0;
+    let releaseOld: (() => void) | null = null;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      if (n === 1) {
+        return new Promise((resolve) => {
+          releaseOld = () => resolve(json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0, ride_version: 10 })));
+        });
+      }
+      return json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1', ride_version: 11 }));
+    });
+    // The trip poll has not brought the refusal yet: the row still says pending.
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    expect(manualButton()).toBeNull();
+    await act(async () => { releaseOld?.(); });
+    await flush();
+    expect(waitPanel()).toContain(tr('trip.arrival_rejected', D));
+    expect(manualButton()).toBeNull();
+    expect(manualCalls()).toHaveLength(0);
+  });
+
   it('a saved refusal is shown and blocks the manual action', async () => {
     backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' })));
     useDriverRideStore.setState({ activeTrip: ride('in_progress', { ...asked, gps_override_rejection_id: 'r-1' } as Partial<Ride>) });

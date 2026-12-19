@@ -34,6 +34,12 @@ export interface TripSheetSizes {
   topInset: number;
   /** The safe-area bottom: the footer pads by it (bottomSafeArea). */
   bottomInset: number;
+  /**
+   * The pinned footer as measured, safe area included (DraggableSheet onFooterHeight). It grows
+   * when more than the step action is pinned (the arrival wait, TG-160) or with larger text. Zero
+   * or unknown: the step action alone (STEP_FOOTER_H plus the safe area).
+   */
+  footerH?: number;
 }
 
 /** Reserve real map below the floating header, even at a dynamic content-sized snap point. */
@@ -41,10 +47,17 @@ export function tripSheetMapTopInset({ windowH, topInset }: Pick<TripSheetSizes,
   return Math.min(windowH, topInset + 96);
 }
 
-export function tripSheetSnapPoints({ windowH, topInset, bottomInset }: TripSheetSizes): (number | string)[] {
+/**
+ * The lowest snap point holds the handle and the whole pinned footer; the other two never go below
+ * it either, so the footer is in view at every stop. Never more than the room below the header.
+ */
+export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 0 }: TripSheetSizes): (number | string)[] {
   const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
-  const lowest = Math.max(Math.round(below * 0.2), SHEET_HANDLE_H + STEP_FOOTER_H + Math.max(0, bottomInset));
-  return [lowest, '38%', '90%'];
+  const footer = Math.max(STEP_FOOTER_H + Math.max(0, bottomInset), Number.isFinite(footerH) ? Math.ceil(footerH) : 0);
+  const needed = SHEET_HANDLE_H + footer;
+  const lowest = Math.max(Math.round(below * 0.2), below > 0 ? Math.min(needed, below) : needed);
+  const middle = Math.round(below * 0.38);
+  return [lowest, middle > lowest ? '38%' : lowest, '90%'];
 }
 
 /** Pixel height of a settled sheet, using the same snap points as the trip view. */
