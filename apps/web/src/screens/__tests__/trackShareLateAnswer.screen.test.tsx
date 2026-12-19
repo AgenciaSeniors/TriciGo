@@ -9,7 +9,7 @@
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -137,6 +137,44 @@ describe('recipient tracking when a full read returns no ride (TG-18)', () => {
     expect(mapDriver()).toBeNull();
     expect(screenText()).not.toContain('Capitolio');
   });
+});
+
+describe('recipient tracking between live positions (TG-18)', () => {
+  it.each(['failed request', 'sample without GPS'])(
+    'keeps the last marker through a %s and moves it on the next sample',
+    async (gap) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        shared('in_progress');
+        await renderScreen(SharedTrackingPage);
+        const first = { lat: String(DRIVER.lat), lng: String(DRIVER.lng) };
+        const badge = () => document.querySelector('.track-status-badge')?.textContent;
+        await waitFor(() => expect(mapDriver()).toEqual(first));
+        expect(badge()).toBe(web('track.step_in_progress'));
+
+        // An update can advance the step without supplying a new position.
+        backend.onPath(STATE, () => gap === 'failed request'
+          ? json({ message: 'Try again' }, { status: 503 })
+          : json([{ status: 'arrived_at_destination', driver_lat: null, driver_lng: null }]));
+        await advance(3000);
+        expect(stateReads()).toBe(2);
+        expect(screenText()).toContain('Capitolio');
+        expect(mapDriver()).toEqual(first);
+        const step = gap === 'failed request' ? 'track.step_in_progress' : 'track.step_at_destination';
+        expect(badge()).toBe(web(step));
+
+        backend.onPath(STATE, () => json([{
+          status: 'arrived_at_destination', driver_lat: 23.1437, driver_lng: -82.3816,
+        }]));
+        await advance(3000);
+        expect(stateReads()).toBe(3);
+        expect(badge()).toBe(web('track.step_at_destination'));
+        expect(mapDriver()).toEqual({ lat: '23.1437', lng: '-82.3816' });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe('/track/share/<token>: answers that arrive late', () => {
