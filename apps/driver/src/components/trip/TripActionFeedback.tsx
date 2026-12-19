@@ -12,8 +12,18 @@ import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { getPendingTripStep, tripStepStorageError, loadPendingTripStep, subscribeTripStep, tripStepRevision } from '@/services/pendingTripStep';
 
-/** Durable feedback stays with the account and ride across sheet and tab remounts. */
-export function TripActionFeedback({ controls = true, onRetry }: { controls?: boolean; onRetry?: (marker: PendingRideClose) => void }) {
+/**
+ * Durable feedback stays with the account and ride across sheet and tab remounts.
+ *
+ * `connectionNotice`: whether this mount owns the "Necesitas conexión" alert. TG-110 m3 R2: off
+ * shift the home's sheet says it under "Conectarme", so the home passes false then; the trip
+ * screens keep it.
+ */
+export function TripActionFeedback({ controls = true, onRetry, connectionNotice = true }: {
+  controls?: boolean;
+  onRetry?: (marker: PendingRideClose) => void;
+  connectionNotice?: boolean;
+}) {
   const { t } = useTranslation('driver');
   const close = useRideCloseState();
   const reachable = useOnlineStatus();
@@ -33,7 +43,7 @@ export function TripActionFeedback({ controls = true, onRetry }: { controls?: bo
   return <>
     {close.busy && <Text accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>{t('trip.charging')}</Text>}
     {close.storageError && <Text accessibilityRole="alert">{t('common.storage_unavailable')}</Text>}
-    {!reachable && <Text accessibilityRole="alert">{t('common.connection_required')}</Text>}
+    {connectionNotice && !reachable && <Text accessibilityRole="alert">{t('common.connection_required')}</Text>}
     {!close.busy && pending.map((marker) => <Text key={marker.attemptId} accessibilityRole="text" accessibilityLiveRegion="polite">
       {marker.rideId === trip?.id ? t(marker.phase === 'awaiting_rider' ? 'trip.finish_waiting_title' : 'trip.close_pending')
         : t('trip.close_pending_ride', { code: marker.rideId.slice(0, 8), status: t(marker.phase === 'awaiting_rider' ? 'trip.finish_waiting_title' : 'trip.close_pending') })}

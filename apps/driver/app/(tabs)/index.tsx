@@ -1622,7 +1622,8 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       {offerFailure?.driverId === profile?.id && <RNText accessibilityRole="alert">{offerFailure?.message}</RNText>}
-      <TripActionFeedback />
+      {/* m3 R2: off shift, the line under "Conectarme" is the one connection notice. */}
+      <TripActionFeedback connectionNotice={isOnline} />
       <HomeBottomSheet
         isOnline={isOnline}
         isOnBreak={isOnBreak}

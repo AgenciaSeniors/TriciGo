@@ -240,4 +240,24 @@ describe('the real Home uses reachability without changing the shift', () => {
     expect(useDriverStore.getState().isOnline).toBe(false);
     await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
   });
+
+  // m3 R2: off shift, the line under "Conectarme" is the one connection notice on the whole home.
+  it('m3 R2: off shift without a connection, the full home says it once, and Connect stays off until it returns', async () => {
+    const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/rpc/', () => json(null));
+    await backend.signIn(user);
+    useAuthStore.setState({ user: user as never, isInitialized: true });
+    useDriverStore.setState({ profile: { id: '22222222-2222-4222-8222-222222222222', user_id: user.id, status: 'approved', is_online: false } as never,
+      isOnline: false, isProfileLoaded: true });
+    await renderScreen(HomeScreen);
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    const alerts = () => notices().map((n) => n.textContent).filter((text) => text === tr('common.connection_required', D));
+    expect(alerts()).toHaveLength(1);
+    expect(isDisabled(goOnline())).toBe(true);
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+    expect(alerts()).toHaveLength(0);
+    expect(isDisabled(goOnline())).toBe(false);
+  });
 });
