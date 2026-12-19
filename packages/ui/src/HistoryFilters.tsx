@@ -11,6 +11,8 @@ import { Ionicons } from '@expo/vector-icons';
 // the 44 dp touch area (a plain style, never a style function, which can lose
 // its layout on the phone); the pill keeps its size inside it.
 export const HISTORY_FILTER_TOUCH = { minHeight: 44, justifyContent: 'center' } as const;
+// The header row spreads its title and chevron to the two ends, so it keeps space-between.
+export const HISTORY_FILTER_HEADER = { minHeight: 44, justifyContent: 'space-between' } as const;
 
 export interface HistoryFilterState {
   status?: ('completed' | 'canceled')[];
@@ -182,7 +184,7 @@ export function HistoryFilters({
       <Pressable
         onPress={() => setExpanded(!expanded)}
         className="flex-row items-center justify-between"
-        style={HISTORY_FILTER_TOUCH}
+        style={HISTORY_FILTER_HEADER}
         accessibilityRole="button"
         accessibilityLabel={labels.filters}
         accessibilityState={{ expanded }}

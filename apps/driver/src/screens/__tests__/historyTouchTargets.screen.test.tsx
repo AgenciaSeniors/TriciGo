@@ -46,6 +46,7 @@ it('gives the trips filter toggle, its chips and their options a 44 dp touch are
     expect(typeof props!.style, label).not.toBe('function');
     const style = (StyleSheet.flatten(props!.style as never) ?? {}) as Record<string, unknown>;
     expect(Number(style.minHeight), label).toBeGreaterThanOrEqual(44);
-    expect(style.justifyContent, label).toBe('center');
+    // The header keeps its title and chevron at the two ends; every chip centres its pill.
+    expect(style.justifyContent, label).toBe(label === labels.filters ? 'space-between' : 'center');
   }
 });

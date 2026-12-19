@@ -59,7 +59,8 @@ it('gives Filters, every chip and Export CSV a 44 dp touch area', async () => {
   for (const label of labels) {
     const style = touchStyle(label);
     expect(Number(style.minHeight), label).toBeGreaterThanOrEqual(44);
-    expect(style.justifyContent, label).toBe('center');
+    // The header keeps its title and chevron at the two ends; every chip centres its pill.
+    expect(style.justifyContent, label).toBe(label === t('rides_history.filters') ? 'space-between' : 'center');
     expect(style.height, label).toBeUndefined();
   }
   // The options of an open dropdown are chips too.
