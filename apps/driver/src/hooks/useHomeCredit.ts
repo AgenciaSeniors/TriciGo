@@ -4,16 +4,19 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 /**
- * What makes the home read the balance again around a trip (TG-110 B2): the trip on screen and its
- * step (the commission leaves the balance when it completes), or, with no trip on screen, the ride
- * last closed. Closing r1 turns "trip:r1:completed" into "closed:r1", so the read happens at once,
+ * What makes the home read the balance again around a trip (TG-110 B2, m3 R1): only what can move
+ * the balance. The steps of a ride (accepted … arrived at destination) do not; its charge does (the
+ * commission leaves the balance when the trip is completed or disputed after paying), and so does
+ * closing its summary. An active trip keeps the key of the ride last closed, so starting one reads
+ * nothing; "charged:r1" reads at the charge, and closing r1 turns it into "closed:r1", read at once
  * also when the driver goes offline right after (no minute poll then).
  */
 export function homeCreditRefreshKey(
   trip: { id: string; status?: string | null } | null | undefined,
   lastRideId: string | null | undefined,
 ): string {
-  return trip ? `trip:${trip.id}:${trip.status ?? ''}` : `closed:${lastRideId ?? ''}`;
+  const charged = trip && (trip.status === 'completed' || trip.status === 'disputed');
+  return charged ? `charged:${trip.id}` : `closed:${lastRideId ?? ''}`;
 }
 
 /**
@@ -31,18 +34,35 @@ export function useHomeCredit(userId: string | null | undefined, isOnline: boole
   const latest = useRef(0);
   const reachable = useOnlineStatus();
 
+  // m3 R1: one read of a user at a time. A read asked while one is on its way waits for it, and one
+  // more follows it, so the answer shown is never older than the last ask.
+  const inFlight = useRef<{ userId: string; again: boolean } | null>(null);
   const refetch = useCallback(() => {
     if (!userId) {
       latest.current += 1; // a read still on the way for the previous account is now stale
+      inFlight.current = null;
+      return;
+    }
+    if (inFlight.current?.userId === userId) {
+      inFlight.current.again = true;
       return;
     }
     const call = ++latest.current;
+    const slot = { userId, again: false };
+    inFlight.current = slot;
+    const done = () => {
+      if (inFlight.current !== slot) return;
+      inFlight.current = null;
+      if (slot.again) refetchRef.current();
+    };
     walletService.getBalance(userId, 'tricicoin').then((balance) => {
       // The newest read wins; a read for an account no longer on screen is dropped below too.
-      if (call !== latest.current) return;
-      setCredit({ userId, amount: balance.available });
-    }).catch((err) => console.warn('[Driver] Failed to read the TriciCoin balance:', err));
+      if (call === latest.current) setCredit({ userId, amount: balance.available });
+    }).catch((err) => console.warn('[Driver] Failed to read the TriciCoin balance:', err))
+      .finally(done);
   }, [userId]);
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
 
   // m2 B2: a change of account while the home stays focused (sign out → sign in, or the user
   // arriving after the mount). Nothing else re-runs the focus read: useRefreshOnFocus keeps its

@@ -86,6 +86,52 @@ describe('useHomeCredit', () => {
       .not.toEqual(homeCreditRefreshKey({ id: 'r1', status: 'completed' }, null));
   });
 
+  // m3 R1: the steps of a ride do not move the balance; only its charge and its close do.
+  it('m3 R1: a full ride reads at mount, at the charge and at the close, never at the steps between', async () => {
+    const ride = (status: string) => ({ id: 'r1', status });
+    props.key = homeCreditRefreshKey(null, null);
+    await renderScreen(Probe);
+    await flush();
+    expect(reads).toBe(1);
+    for (const status of ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination']) {
+      await update({ isOnline: true, key: homeCreditRefreshKey(ride(status), null) });
+      await flush();
+    }
+    expect(reads).toBe(1);
+    available = 4610; // charged: the commission left the balance
+    await update({ isOnline: true, key: homeCreditRefreshKey(ride('completed'), null) });
+    await flush();
+    expect(reads).toBe(2);
+    await update({ isOnline: true, key: homeCreditRefreshKey(null, 'r1') });
+    await flush();
+    expect(reads).toBe(3);
+    expect(shown).toBe(4610);
+  });
+
+  it('m3 R1: reads asked while one is on its way share it, and one more follows with the newest balance', async () => {
+    let release: () => void = () => {};
+    vi.mocked(walletService.getBalance).mockImplementation(async () => {
+      reads += 1;
+      const at = available;
+      await new Promise<void>((r) => { release = r; });
+      return { available: at } as never;
+    });
+    props.key = 'a';
+    await renderScreen(Probe);
+    await flush();
+    expect(reads).toBe(1);
+    available = 4610;
+    await update({ isOnline: true, key: 'b' });
+    await update({ isOnline: true, key: 'c' });
+    await flush();
+    expect(reads).toBe(1);
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(reads).toBe(2);
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(reads).toBe(2);
+    expect(shown).toBe(4610);
+  });
+
   it('R2: a read that failed offline is retried when the connection comes back, also off shift', async () => {
     props.isOnline = false;
     failing = true;
