@@ -1542,6 +1542,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** Only the most recent marker in the active selection can reach the form.
 - **Retest** Run the [five map checks](../superpowers/plans/2026-12-18-tg13-saved-map-taps.md#tg-290-reproduction). Synthetic HTTP replies exercise both orders, reopening, unmounting and one normal selection.
 
+### TG-310 · The rider's language row omits the current language from its accessibility metadata
+
+- **Status** In review. TG-13 item 12, rider 1.8.1 on master `0665fa4c`, 2026-12-18 at 23:52 UTC. Simulated native props only.
+- **Severity** Low. The selected language and explanation remain visible on screen.
+- **Jira** [TG-310](https://edua56621636.atlassian.net/browse/TG-310), related to TG-13.
+- **Observed** Profile → Settings displays the language but the button supplied only its name. No visible value or subtitle reached the corresponding native fields.
+- **Expected** Keep the name, visible value and explanation separate. Omit values replaced by a custom control.
+- **Retest** Follow the [three-language check](../superpowers/plans/2026-12-18-tg13-profile-row-language.md#tg-310-reproduction) and verify on TalkBack and VoiceOver.
+
 ### TG-179 · A late language update overwrites the latest choice in the rider profile
 
 - **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Local screen test with synthetic HTTP responses, pending Android and iOS.
