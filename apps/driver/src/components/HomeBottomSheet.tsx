@@ -47,6 +47,7 @@ import { DeliveryModeSwitch } from '@/components/DeliveryModeSwitch';
 import type { DeliveryMode } from '@/hooks/useDeliveryMode';
 import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { TripNotice } from '@/components/trip/TripNotice';
 import { workVehicle } from '@/utils/offerVehicle';
 import { firstHomeNotice, type HomeNoticeKey } from '@/utils/homeNotice';
 import {
@@ -102,6 +103,8 @@ export interface HomeBottomSheetProps {
    * dispatch cannot offer him anything. 'retrying' while a new attempt runs.
    */
   locationMissing?: 'missing' | 'retrying' | null;
+  /** What is left of a trip or an offer (TG-113): a close without an answer, an accept that failed. Before the banners. */
+  tripFeedback?: React.ReactNode;
 
   // ── Data ──
   todayEarnings: { amount: number; trips: number };
@@ -496,6 +499,7 @@ function SheetContent({
   selfieLoading,
   notificationsBlocked,
   locationMissing,
+  tripFeedback,
   todayEarnings,
   yesterdayEarnings,
   userName,
@@ -830,7 +834,7 @@ function SheetContent({
       {isOnline ? (
         <>
           {/* TG-113: on a break the break stays the state; the outage is said beside it. */}
-          {isOnBreak && !reachable && <RNText style={{ color: palette.ink.secondary, marginBottom: 6 }}>{t('home.reconnecting')}</RNText>}
+          {isOnBreak && !reachable && <TripNotice surface="home" icon="cloud-offline-outline" text={t('home.reconnecting')} style={{ marginBottom: 10 }} />}
           <StatusPill
             variant={isOnBreak || !reachable ? 'break' : 'online'}
             pulseAnim={!isOnBreak && reachable ? statusDotPulse : undefined}
@@ -859,6 +863,10 @@ function SheetContent({
           {greetingFull}
         </RNText>
       )}
+      {/* TG-113: what is left of a trip or an offer, before the one notice. After the day's numbers,
+          so the lowest snap (homeSheetMustShow) still holds them and the action; the opening height
+          counts these lines too (the peek is measured). */}
+      {tripFeedback}
       {banners}
     </View>
   );

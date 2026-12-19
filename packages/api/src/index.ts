@@ -172,7 +172,9 @@ export {
   type PanelIncident,
   type PanelIncidentDetail,
   type PanelLostItem,
+  type TestAccountsFilter,
 } from './services/panel-read.service';
+export { missingTestAccountColumn, resetTestAccountsProbe } from './services/_test-accounts';
 export {
   marketingStatsService,
   type PromoCodePerformance,
@@ -180,7 +182,11 @@ export {
 } from './services/marketing-stats.service';
 export { paymentService, isCardRegionRefusal } from './services/payment.service';
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
-export { corporateService } from './services/corporate.service';
+export {
+  corporateService,
+  CORPORATE_REQUEST_SESSION_CHANGED,
+  type CorporatePreferredPayment,
+} from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
@@ -228,4 +234,4 @@ export { parsePostgisPoint } from './services/_postgis-point';
 export type { PostgisPoint } from './services/_postgis-point';
 export type { PoiSubmission } from './services/poi.service';
 
-export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';
+export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';

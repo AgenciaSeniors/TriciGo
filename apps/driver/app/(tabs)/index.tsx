@@ -1,4 +1,5 @@
 import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
+import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1630,10 +1631,14 @@ function NativeDriverHomeScreen() {
       )}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
-      {offerFailure?.driverId === profile?.id && <RNText accessibilityRole="alert">{offerFailure?.message}</RNText>}
-      {/* m3 R2: off shift, the line under "Conectarme" is the one connection notice. */}
-      <TripActionFeedback connectionNotice={isOnline} />
       <HomeBottomSheet
+        tripFeedback={<>
+          {offerFailure && offerFailure.driverId === profile?.id && (
+            <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />
+          )}
+          {/* m3 R2: off shift, the line under "Conectarme" is the one connection notice. */}
+          <TripActionFeedback surface="home" connectionNotice={isOnline} style={{ marginBottom: 10 }} />
+        </>}
         isOnline={isOnline}
         isOnBreak={isOnBreak}
         isIneligible={isIneligible}

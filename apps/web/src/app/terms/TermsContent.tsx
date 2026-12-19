@@ -3,6 +3,7 @@
 import { useTranslation } from '@tricigo/i18n/web';
 import { CmsLegalPage } from '@/components/CmsLegalPage';
 import { LegalPage } from '@/components/LegalPage';
+import { LegalPageLoading } from '@/components/LegalPageLoading';
 import { useLegalCmsContent } from '@/lib/useLegalCmsContent';
 import type { LegalCmsContent } from '@/lib/cms-server';
 
@@ -11,11 +12,7 @@ export default function TermsContent({ initialContent }: { initialContent: Legal
   const { loading, title: cmsTitle, body: cmsBody } = useLegalCmsContent('terms', initialContent, i18n.language);
 
   if (loading) {
-    return (
-      <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
-        <p style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>{t('blog.loading')}</p>
-      </main>
-    );
+    return <LegalPageLoading title={t('terms.title')} message={t('blog.loading')} />;
   }
 
   // If CMS content is available, render it

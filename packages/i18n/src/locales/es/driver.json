@@ -369,6 +369,7 @@
     "view_preferences": "Ver preferencias",
     "hide_preferences": "Ocultar preferencias",
     "waiting_passenger": "Esperando",
+    "wait_starts_at": "La espera cuenta desde las {{time}}",
     "wait_starting": "Confirmando la hora de llegada…",
     "wait_free_left": "Espera gratis: quedan {{time}}",
     "wait_then_charged": "Después: {{rate}}/min, hasta {{max}} min",
@@ -732,6 +733,7 @@
     "set_goal_hint": "Define cuánto quieres ganar hoy",
     "daily_goal": "Meta del día",
     "goal_input": "Monto de meta diaria",
+    "goal_invalid": "Escribe una meta de 1 a 999999 CUP usando solo dígitos.",
     "save_goal": "Guardar meta",
     "save_goal_short": "Guardar",
     "cancel": "Cancelar",
@@ -1187,7 +1189,6 @@
   "wallet": {
     "usd_protected_part": "{{amount}} con valor protegido",
     "usd_protected_all": "con valor protegido",
-    "title": "Crédito de comisión",
     "recharge_success_hint": "Tu saldo TriciCoin se actualizó.",
     "view_receipt": "Ver recibo",
     "receipt_generating": "Generando comprobante PDF…",

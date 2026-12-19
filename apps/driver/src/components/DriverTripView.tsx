@@ -46,6 +46,7 @@ import {
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
   riderExpectedFareCup,
+  waitStartsAt,
   logger,
   usablePosition,
 } from '@tricigo/utils';
@@ -996,6 +997,8 @@ export function DriverTripView() {
         {...stepButtonLook(emphasis, actionButtonColor)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
+        // The sheet is navy in both themes: with the light greys the reason was 2.46:1 (TG-113).
+        forceDark
         disabledReason={closeState.busy ? '' : closeState.marker ? t('trip.close_pending') : activeTrip.status === 'arrived_at_destination' && !reachable ? t('common.connection_required') : closeState.storageError ? t('common.storage_unavailable') : ''}
         disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
       />
@@ -1196,10 +1199,11 @@ export function DriverTripView() {
                   it's the most prominent info while the rider is on the curb. It
                   comes with the step, before driver_arrived_at (which arrives with
                   the next read of the trip): appearing later, it pushed what is
-                  below it under the driver's finger (TG-96 point 13). */}
+                  below it under the driver's finger (TG-96 point 13). It counts from
+                  waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
                 </View>
               ) : null}
             </>
@@ -1207,7 +1211,7 @@ export function DriverTripView() {
         })()}
       </View>
 
-      <TripActionFeedback controls={!finishRide.visible} onRetry={(marker) => {
+      <TripActionFeedback style={{ marginBottom: 12 }} controls={!finishRide.visible} onRetry={(marker) => {
         const status = useDriverRideStore.getState().activeTrip?.status;
         if (marker.path === 'regular' && status === 'arrived_at_destination') void advanceStatus();
         else if (marker.path === 'gps') finishRide.open();
@@ -1376,7 +1380,7 @@ export function DriverTripView() {
 
       {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
           would show it at once, and the server does not take it as a no-show before the wait). */}
-      {noShowButtonVisible(activeTrip.status, activeTrip.driver_arrived_at, serverNowMs()) && (
+      {noShowButtonVisible(activeTrip.status, waitStartsAt(activeTrip), serverNowMs()) && (
         <Pressable
           style={{
             backgroundColor: midnightEmber.state.warning,

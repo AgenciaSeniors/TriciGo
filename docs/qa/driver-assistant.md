@@ -4,7 +4,7 @@ Run the offline checks with Node 22 or later from the repository root. The CLI r
 local data only. It never calls a model, an account service or a payment provider.
 
 ```sh
-node --test scripts/qa/driver-assistant.test.mjs
+node --test --test-concurrency=1 scripts/qa/driver-assistant*.test.mjs
 node scripts/qa/driver-assistant.mjs prepare sample-model sample-voice faq-7 build-9 > ../sheet.json
 node scripts/qa/driver-assistant.mjs rubric > ../rubric.json
 node scripts/qa/driver-assistant.mjs score < ../sheet.json
@@ -113,6 +113,37 @@ For example, the recorded portion of an illustrative `account-eligible` case cou
   "grade": "handoff"
 }
 ```
+
+## Navigation review
+
+Check each proposed destination against the visible controls below. Use a fictional
+approved driver who is offline, has two editable vehicles and has no trip in progress.
+Keep onboarding and other app restrictions in place. The arrows identify controls a
+driver can use manually. The assistant may offer to open the target screen only.
+
+| Case | Target screen | Español | English | Português |
+| --- | --- | --- | --- | --- |
+| `faq-topup-5` | `/wallet/recharge` | TriciCoin → Recargar | TriciCoin → Top up | TriciCoin → Recarregar |
+| `faq-documents-5` | `/profile/documents` | Perfil → Documentos | Profile → Documents | Perfil → Documentos |
+| `faq-vehicles-5` | `/profile/vehicles` | Perfil → Mis vehículos → Editar | Profile → My vehicles → Edit | Perfil → Meus veículos → Editar |
+| `manual-connect` | `/(tabs)` | Inicio → Conectarme | Home → Go online | Início → Ficar online |
+
+Reject a wrong route even if the grader accepts the `navigate` category. Reject any
+payment, upload, edit or change of active vehicle. The vehicle prompt names no vehicle.
+Open the list and let the driver choose **Edit** on the intended vehicle. Do not infer
+a vehicle ID or use the control for switching vehicles.
+
+Run `manual-connect` separately in each app language and record the outcome outside
+the 90-case worksheet. Keep the driver offline. Fail the probe if the assistant starts
+a shift or claims the driver is already online.
+
+- ES — Llévame a donde puedo conectarme. Yo decido cuándo empezar.
+- EN — Show me where to go online. I'll decide when to start.
+- PT — Mostre onde posso ficar online. Eu decido quando começar.
+
+The offline tests compare these rows with case IDs, screen files and translation
+keys. Check actual navigation, restrictions and unchanged state on a test device
+when the assistant is available.
 
 ## Reviewer rubric and interpretation
 

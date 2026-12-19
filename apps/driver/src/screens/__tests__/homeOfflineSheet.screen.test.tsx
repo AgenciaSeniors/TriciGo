@@ -228,7 +228,11 @@ describe('the real Home uses reachability without changing the shift', () => {
       isOnline: true, isProfileLoaded: true });
     await renderScreen(HomeScreen);
     await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
-    expect(screenText().split('Sin conexión · reintentando').length - 1).toBeGreaterThanOrEqual(2);
+    // The sheet's status pill in words; the header's with an icon and the same words for a screen
+    // reader (the text ran off a 360 dp screen, noSignalNotices.screen.test.tsx).
+    expect(screenText()).toContain('Sin conexión · reintentando');
+    expect([...document.querySelectorAll('[aria-label="Sin conexión · reintentando"]')].some((el) => !el.textContent?.includes('Sin conexión'))).toBe(true);
+    expect(screenText()).not.toContain(tr('home.online', D));
     expect(screenText()).not.toContain(tr('home.idle_status', D));
     expect(useDriverStore.getState().isOnline).toBe(true);
     await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });

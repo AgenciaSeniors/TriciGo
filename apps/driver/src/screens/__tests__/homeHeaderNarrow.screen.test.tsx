@@ -32,14 +32,15 @@ vi.mock('react-native', async (importOriginal) => {
   return { ...RN, useWindowDimensions: () => ({ width: network.width, height: 800, scale: 2, fontScale: 1 }) };
 });
 
-import { HomeHeader, homeHeaderFits, homeHeaderLayout } from '@/components/HomeHeader';
+import { HomeHeader, NO_SIGNAL_STATUS, homeHeaderFits, homeHeaderLayout } from '@/components/HomeHeader';
 
 const D = { ns: 'driver' };
 const setNet = (up: boolean) => act(async () => {
   for (const fn of network.listeners) fn({ isConnected: up, isInternetReachable: up });
 });
 const logoText = () => document.querySelector('[data-testid="home-header-logo"]')!.textContent ?? '';
-const statusText = () => document.querySelector('[data-testid="home-header-status"]')!.textContent ?? '';
+const statusPill = () => document.querySelector('[data-testid="home-header-status"]')!;
+const statusText = () => statusPill().textContent ?? '';
 const Header = (p: { isOnline: boolean }) => <HomeHeader isOnline={p.isOnline} notifEnabled />;
 
 beforeEach(async () => { await setNet(true); });
@@ -51,8 +52,10 @@ describe('home header on narrow phones', () => {
       await setNet(up);
       const view = await renderScreen(Header, { isOnline });
       const status = statusText();
-      const full = isOnline ? (up ? tr('home.online', D) : tr('home.reconnecting', D)) : tr('home.offline', D);
-      expect([full, tr('home.reconnecting_short', D)], `${width} ${isOnline} ${up}`).toContain(status);
+      // TG-113: without signal the pill is an icon, and its words are for a screen reader.
+      const full = isOnline ? (up ? tr('home.online', D) : NO_SIGNAL_STATUS) : tr('home.offline', D);
+      expect(status, `${width} ${isOnline} ${up}`).toBe(full);
+      if (isOnline && !up) expect(statusPill().getAttribute('aria-label')).toBe(tr('home.reconnecting', D));
       const label = logoText().includes(tr('common.driver_label', D));
       const compact = document.querySelector('[data-testid="home-header-logo"]')!.getAttribute('data-compact') === 'true';
       expect(homeHeaderFits({ width, bell: true, label: label ? tr('common.driver_label', D) : null, status, compact }),
@@ -68,11 +71,12 @@ describe('home header on narrow phones', () => {
     expect(statusText()).toBe(tr('home.offline', D));
   });
 
-  it('320 pt reconnecting: the short form of the state', async () => {
+  it('320 pt reconnecting: an icon, with the state for a screen reader (TG-113)', async () => {
     network.width = 320;
     await setNet(false);
     await renderScreen(Header, { isOnline: true });
-    expect(statusText()).toBe(tr('home.reconnecting_short', D));
+    expect(statusText()).toBe('');
+    expect(statusPill().getAttribute('aria-label')).toBe(tr('home.reconnecting', D));
   });
 
   it('a wide phone keeps the full header', () => {

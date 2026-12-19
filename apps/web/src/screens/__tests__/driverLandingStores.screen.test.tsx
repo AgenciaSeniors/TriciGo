@@ -48,6 +48,16 @@ describe('web /conductores', () => {
     expect(apple.textContent).toContain('TriciGo Conductor');
   });
 
+  // jsdom checks the padding rule. Browser word bounds are in docs/qa/tg17/driver-store.
+  it('limits horizontal padding on both closing links as the text grows', async () => {
+    await renderScreen(ConductoresPage);
+    const links = storeLinks(getByText('Tu vehículo puede trabajar para ti').parentElement!);
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.style.paddingInline).toBe('min(5vw, 1.5rem)');
+    }
+  });
+
   it('links only to the driver app in either store, on the whole page', async () => {
     await renderScreen(ConductoresPage);
     const links = storeLinks(document.body);

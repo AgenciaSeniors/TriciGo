@@ -94,6 +94,8 @@ export function ProfileRow({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={subtitle || undefined}
+      accessibilityValue={right === undefined && value ? { text: value } : undefined}
       style={({ pressed }) => [
         pressed && { opacity: 0.65, backgroundColor: tokens.bg.elev2 },
         disabled && { opacity: 0.5 },
