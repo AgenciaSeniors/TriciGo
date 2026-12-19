@@ -1094,6 +1094,15 @@ The harness checked component props and button activation. Verify actual speech 
 - **Repeat locally** with the [two probes and nine controls](../superpowers/plans/2026-12-18-tg12-offer-expiry.md#tg-185-reproduction). Coordinate the action check with TG-113.
 - **Device check pending.** Record a QA offer that expires between two countdown updates and compare the last displayed second and tap response with the server deadline.
 
+## Before round A · Driver invitation copy feedback · TG-14 item 1 (2026-12-18)
+
+- **Gravedad:** media. **Jira:** [TG-305](https://edua56621636.atlassian.net/browse/TG-305).
+- **Environment** Web 0.0.1 at `db1d03bc`, 23:09 UTC, Linux Chromium 156. Local card with a simulated query and clipboard.
+- **Steps** On `/conductores?ref=QA01`, copy once. Before two seconds pass, deny the next copy or display QA02 in the same card.
+- **Observed** The button still reports success after failure or for a different code. An earlier timer also cuts short a newer confirmation.
+- **Expected** Confirm only a successful copy of the current code for two seconds. Leave the code visible for manual copying on failure.
+- **Retest** The [checks and captures](../superpowers/plans/2026-12-18-tg14-driver-copy-state.md) cover repeated copies and late completion. Integrated navigation and device checks remain pending.
+
 ## Before round A · Web driver landing · TG-14, item 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
