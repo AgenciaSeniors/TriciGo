@@ -35,6 +35,19 @@ const NO_POSITION: DriverPositionState = { position: null, isCached: false, cach
 const STALE_MS = 60_000;
 
 /**
+ * TG-356: after the server refuses the position (42501 forbidden, e.g. a ride status the rider
+ * may not read), polls skipped before asking again: 2, 4, 8, 16, then 30 at most. A success goes
+ * back to one poll a second.
+ */
+export const FORBIDDEN_BACKOFF_POLLS = [2, 4, 8, 16, 30] as const;
+
+/** A refusal: retrying it right away gives the same answer. */
+function isForbidden(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === '42501' || /\bforbidden\b|permission denied/i.test(error.message ?? '');
+}
+
+/**
  * A moment on this phone, on two clocks. The steady one ignores a clock set by hand but can stop
  * while the phone sleeps; the wall clock is the other way round. The longer of the two times
  * since a moment never makes a position look more recent than it is.
@@ -162,6 +175,8 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     // get_driver_position_v2 (00741) says how old the position is. On a server without it
     // (PGRST202) the app asks get_driver_position and compares dates, as it did before.
     let hasAge = true;
+    // Set by fetchPositionWithRetry when the server refused: the poll loop backs off.
+    let refused = false;
     async function fetchPositionWithRetry(): Promise<PositionAnswer | null> {
       if (!driverIdCache) {
         try {
@@ -204,6 +219,11 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
             result = await callOnce();
           }
           const { error, data: rows, sent } = result;
+          if (isForbidden(error)) {
+            // The same question gets the same answer: no retry, the poll loop backs off.
+            refused = true;
+            return null;
+          }
           if (!error && rows) {
             const row = (Array.isArray(rows) ? rows[0] : rows) as Partial<PositionRow> | null;
             if (row && row.latitude != null && row.longitude != null) {
@@ -273,12 +293,33 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
       });
 
     let pollSeq = 0;
+    // One question at a time: on a slow network a tick that finds one in flight does not ask.
+    let inFlight = false;
+    let refusals = 0;
+    let skipPolls = 0;
     const pollInterval = setInterval(async () => {
       pollSeq += 1;
       // The age grows with no new sample, and with no answer at all.
       refreshStale();
+      if (inFlight) return;
+      if (skipPolls > 0) {
+        skipPolls -= 1;
+        return;
+      }
+      inFlight = true;
+      refused = false;
       try {
         const row = await fetchPositionWithRetry();
+        if (cancelled) return;
+        if (refused) {
+          skipPolls = FORBIDDEN_BACKOFF_POLLS[Math.min(refusals, FORBIDDEN_BACKOFF_POLLS.length - 1)]!;
+          refusals += 1;
+          if (refusals === 1 || refusals % 5 === 0) {
+            console.warn('[useDriverPosition] position refused by the server, backing off', { refusals, skipPolls });
+          }
+          return;
+        }
+        if (row) refusals = 0;
         if (!row) {
           // DEBUG-271: log every 5 polls so we know polling is alive even
           // when the RPC has nothing fresh to return.
@@ -334,6 +375,8 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         }
       } catch (err) {
         console.warn('[useDriverPosition] poll failed', String(err));
+      } finally {
+        inFlight = false;
       }
     }, 1_000);
 
