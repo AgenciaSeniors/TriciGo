@@ -1177,7 +1177,7 @@
     "vehicle_load_failed_title": "Couldn't load your vehicle",
     "vehicle_load_failed_body": "Check your connection and try again. If you just registered, wait for your vehicle to be approved.",
     "no_vehicle": "No vehicle registered",
-    "vehicle_model_placeholder": "Electric tricycle",
+    "vehicle_example": "E.g. {{value}}",
     "ticket_resolved_notice": "This ticket is resolved",
     "ticket_closed_notice": "This ticket is closed",
     "ticket_loading": "Loading the ticket",

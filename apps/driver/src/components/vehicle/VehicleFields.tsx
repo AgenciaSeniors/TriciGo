@@ -101,6 +101,14 @@ function FieldError({ message }: { message?: string }) {
   ) : null;
 }
 
+const VEHICLE_EXAMPLES: Record<VehicleType, { make: string; model: string }> = {
+  bicicleta: { make: 'Trek', model: 'Marlin 5' },
+  triciclo: { make: 'Bajaj', model: 'RE' },
+  moto: { make: 'Yamaha', model: 'YBR 125' },
+  auto: { make: 'Lada', model: '2107' },
+  confort: { make: 'Toyota', model: 'Corolla' },
+};
+
 /** The type selector and the vehicle's details (make, model, year, color, plate, capacity). */
 export function VehicleFields({
   value,
@@ -122,6 +130,7 @@ export function VehicleFields({
 }) {
   const { t } = useTranslation('driver');
   const isBicycle = isBicycleFields(value);
+  const example = value.type ? VEHICLE_EXAMPLES[value.type] : undefined;
 
   return (
     <>
@@ -195,7 +204,9 @@ export function VehicleFields({
           value={value.make}
           accessibilityHint={errors.make}
           onChangeText={(make) => onChange({ make })}
-          placeholder={t('onboarding.vehicle_make_placeholder')}
+          placeholder={example
+            ? t('profile.vehicle_example', { value: example.make })
+            : t('onboarding.vehicle_make_placeholder')}
           variant="light"
         />
         <FieldError message={errors.make} />
@@ -205,7 +216,7 @@ export function VehicleFields({
           value={value.model}
           accessibilityHint={errors.model}
           onChangeText={(model) => onChange({ model })}
-          placeholder={t('profile.vehicle_model_placeholder', { defaultValue: 'Triciclo Eléctrico' })}
+          placeholder={example ? t('profile.vehicle_example', { value: example.model }) : undefined}
           variant="light"
         />
         <FieldError message={errors.model} />
