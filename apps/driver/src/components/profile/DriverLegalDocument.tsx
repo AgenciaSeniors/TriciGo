@@ -89,7 +89,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
               <Text
                 key={idx}
                 variant="body"
-                style={{ color: midnightEmber.screen.text.secondary, lineHeight: 22, marginBottom: 16 }}
+                style={{ color: isDark ? palette.ink.secondary : midnightEmber.screen.text.secondary, lineHeight: 22, marginBottom: 16 }}
               >
                 {paragraph.trim()}
               </Text>
