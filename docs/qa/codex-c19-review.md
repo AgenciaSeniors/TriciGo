@@ -80,3 +80,24 @@ Minor, not blocking: a refresh re-reads only the pages already loaded (rider `lo
 ## #1730 `codex/tg-318-uber-estimate-c19` (TG-318): OK
 
 Checked that every "precio en CUP antes de confirmar" became "precio estimado", that "cuánto vas a pagar … sin sorpresas" and "Nada de que te claven" are gone, and that the new line about the hour, distance, duration and the wait over the free time matches how fares and the wait charge work. Tests: 4/4 pass; 2 fail on base. tsc web clean.
+
+## #1731 `codex/tg-32-blog-retry-c19` (TG-32): OK
+
+Compared with master: both blog screens show `load_error` with the `retry` action (Reintentar / Retry / Tentar novamente in `common.json`); a failed refresh keeps the posts already shown; only the rider has paging, with the retry in the list footer (`apps/client/app/profile/blog.tsx:126-127`), and only the rider help mentions it. No code, no tests.
+
+## #1732 `codex/tg-322-driver-legal-contrast-c19` (TG-322): OK
+
+Checked that only the paragraph color changes, to `palette.ink.secondary` when the saved scheme is dark (the same `palette` that paints the paper), and stays the same in light. Tests: 16/16 pass; the 2 contrast cases fail on base. tsc driver clean.
+
+## #1733 `codex/tg-13-rider-legal-web-c19` (TG-323): OK
+
+Checked that on Expo web the fallback no longer mounts an `<iframe>` of tricigo.com (the site sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`, `apps/web/next.config.ts:30,112`, so the frame was always blank), and shows the error, a link that opens the page in a new tab and Retry. The `<a>` only renders when `Platform.OS === 'web'`; native is unchanged. The link text is the translated title plus the host. Tests (plus `untranslatedText`): 14/14 pass; 2 fail on base. tsc client clean.
+
+## #1734 `codex/tg-317-blog-read-retry-c19` (TG-317, TG-321): OK
+
+Checked that a failed page-1 read now gives `null` and shows `BlogReadError` (text and button from `common`, present in es, en, pt) instead of an empty blog, that a repeated `?q=` uses the first value like the middleware, and that pages 2+ are unchanged. Tests (`blogPagination`, `blogRequest`, `webI18n`): 68/68 pass; 5 fail on base. tsc web clean.
+Follow-up, not caused by this PR: `/blog` is sent with `Cache-Control: public, max-age=3600` (`apps/web/next.config.ts:129-133`), and only the middleware sets `no-store` for failed pages 2+. A failed page 1 is a 200 that the browser keeps for an hour, so a visitor who comes back by a link (not a reload) can see the error page again. The Retry button reloads, which revalidates, so the fix in this PR works.
+
+## #1735 `codex/tg-15-filterbar-clear-focus-c19` (TG-319, TG-324, TG-15): OK
+
+Checked that the X button focuses the input before clearing (the button unmounts once the value is empty), that a reset from another control keeps its own focus, and that the browser's own clear button is hidden. Compiled the class with the admin Tailwind config: `[&::-webkit-search-cancel-button]:hidden` does generate `::-webkit-search-cancel-button { display: none }`. Tests (new file plus `panelDataComponents`): 8/8 pass; 2 fail on base. tsc admin clean.
