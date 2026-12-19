@@ -43,22 +43,6 @@ function preferredPaymentOrNull(value: unknown): CorporatePreferredPayment | nul
     : null;
 }
 
-/**
- * How a company says it would like to pay in its request form. Only stored
- * in the request notes; no company ride is paid by card (it always bills the
- * company's corporate_cash wallet, 00625), so there is no 'card' (TG-134).
- */
-export type CorporatePreferredPayment = 'cash' | 'tricicoin' | 'mixed';
-
-const PREFERRED_PAYMENTS: readonly CorporatePreferredPayment[] = ['cash', 'tricicoin', 'mixed'];
-
-/** The stored choice, or null for anything else (an installed build still sends 'card'). */
-function preferredPaymentOrNull(value: unknown): CorporatePreferredPayment | null {
-  return PREFERRED_PAYMENTS.includes(value as CorporatePreferredPayment)
-    ? (value as CorporatePreferredPayment)
-    : null;
-}
-
 // PostgREST's signal that the database does not have the RPC. A generic
 // Postgres "function ... does not exist" (42883) is deliberately not matched:
 // it can come from inside the RPC body, and must surface.
