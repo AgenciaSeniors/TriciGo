@@ -1,3 +1,4 @@
+import { setOnlineStatus } from '@tricigo/api';
 import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -114,5 +115,143 @@ describe('TG-13 rider language picker', () => {
     await flush();
     expect(useAuthStore.getState().user?.preferred_language).toBe(es.code);
     await expectLocalChoice(pt);
+  });
+});
+
+function emailSwitch(): HTMLInputElement {
+  const label = i18n.t('common:profile.marketing_settings_title');
+  const element = document.querySelector(`[aria-label="${label}"]`);
+  const input = element instanceof HTMLInputElement ? element : element?.querySelector('input');
+  if (!input || input.type !== 'checkbox') throw new Error(`Expected an email switch named ${label}`);
+  return input;
+}
+
+async function changeEmailConsent() {
+  await act(async () => emailSwitch().click());
+  await flush();
+}
+
+async function chooseEnglish() {
+  await press(getButton(es.row));
+  await press(option(en));
+}
+
+function profileWithConsent(optIn: boolean, pendingLanguage?: Promise<Response>) {
+  const initial = { ...rider, marketing_opt_in: optIn };
+  useAuthStore.getState().setUser(initial);
+  // The service returns the full profile, including fields changed by earlier writes.
+  let current = initial;
+  backend.onPath(users, req => {
+    if (req.method !== 'PATCH') return json({ sms_notifications_enabled: false });
+    if (pendingLanguage && (req.body as Partial<User>).preferred_language) return pendingLanguage;
+    current = Object.assign({}, current, req.body);
+    return json(current);
+  });
+}
+
+describe('rider language and email consent', () => {
+  it.each([true, false])('keeps consent set to %s when changing language afterwards', async optIn => {
+    profileWithConsent(!optIn);
+    await renderScreen(SettingsScreen);
+    await changeEmailConsent();
+    expect(emailSwitch().checked).toBe(optIn);
+    await chooseEnglish();
+
+    expect(writes()).toEqual([
+      { path: users, id: `eq.${rider.id}`, body: { marketing_opt_in: optIn, marketing_opt_in_source: 'settings' } },
+      { path: users, id: `eq.${rider.id}`, body: { preferred_language: 'en' } },
+    ]);
+    expect(emailSwitch().checked).toBe(optIn);
+    expect(useAuthStore.getState().user).toMatchObject({ marketing_opt_in: optIn, preferred_language: 'en' });
+    await expectLocalChoice(en);
+  });
+
+  it.each([true, false])('keeps a confirmed email choice of %s after an earlier language save fails', async optIn => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    profileWithConsent(!optIn, pending);
+    await renderScreen(SettingsScreen);
+    await chooseEnglish();
+    await expectLocalChoice(en);
+    await changeEmailConsent();
+    expect(emailSwitch().checked).toBe(optIn);
+    expect(useAuthStore.getState().user?.marketing_opt_in).toBe(optIn);
+
+    await act(async () => finish(json({ message: 'Unavailable' }, { status: 503 })));
+    await flush();
+    expect(writes().map(r => r.body)).toEqual([
+      { preferred_language: 'en' },
+      { marketing_opt_in: optIn, marketing_opt_in_source: 'settings' },
+    ]);
+    expect(emailSwitch().checked).toBe(optIn);
+    expect(useAuthStore.getState().user?.marketing_opt_in).toBe(optIn);
+    await expectLocalChoice(en);
+  });
+});
+
+describe('TG-179 language synchronization after connectivity returns', () => {
+  async function firstSaveFails() {
+    let failed = false;
+    backend.onPath(users, req => {
+      if (req.method !== 'PATCH') return json({ sms_notifications_enabled: false });
+      if (!failed) {
+        failed = true;
+        return json({ message: 'Unavailable' }, { status: 503 });
+      }
+      return json(Object.assign({}, rider, req.body));
+    });
+    const screen = await renderScreen(SettingsScreen);
+    await chooseEnglish();
+    await flush();
+    await expectLocalChoice(en);
+    expect(useAuthStore.getState().user?.preferred_language).toBe(es.code);
+    expect(writes()).toEqual([languagePatch(en)]);
+    return screen;
+  }
+
+  function languagePatch(lang: Language) {
+    return { path: users, id: `eq.${rider.id}`, body: { preferred_language: lang.code } };
+  }
+
+  async function reconnect() {
+    // Same application-level signal that AppProviders sends on network changes.
+    for (const online of [false, true, true]) {
+      await act(async () => setOnlineStatus(online));
+      await flush();
+    }
+  }
+
+  it('does not replay a stale choice over a later confirmed language', async () => {
+    await firstSaveFails();
+    await press(getButton(en.row));
+    await press(option(pt));
+    await waitFor(() => expect(useAuthStore.getState().user?.preferred_language).toBe(pt.code));
+    await reconnect();
+    expect(writes()).toEqual([languagePatch(en), languagePatch(pt)]);
+    await expectLocalChoice(pt);
+    expect(useAuthStore.getState().user?.preferred_language).toBe(pt.code);
+  });
+
+  it('does not send the previous account’s failed language after switching users', async () => {
+    const screen = await firstSaveFails();
+    await screen.unmount();
+    const other = { ...rider, id: '22222222-2222-4222-8222-222222222222' };
+    useAuthStore.getState().setUser(other);
+    await renderScreen(SettingsScreen);
+    await reconnect();
+    expect(writes()).toEqual([languagePatch(en)]);
+    expect(useAuthStore.getState().user).toMatchObject({ id: other.id, preferred_language: es.code });
+  });
+
+  it.runIf(process.env.TG179_RECONNECT === '1')('retries the last failed choice once after a remount', async () => {
+    const screen = await firstSaveFails();
+    await screen.unmount();
+    await renderScreen(SettingsScreen);
+    await expectLocalChoice(en);
+    await reconnect();
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()).toEqual([languagePatch(en), languagePatch(en)]);
+    await waitFor(() => expect(useAuthStore.getState().user?.preferred_language).toBe(en.code));
+    await expectLocalChoice(en);
   });
 });
