@@ -50,32 +50,37 @@ describe.each(['chat/[rideId].tsx', 'profile/ticket-detail.tsx'])('%s', (file) =
   });
 });
 
-// R1-01 (TG-327 cross-review): the saved place editor reserved the whole
-// keyboard even when the system had already shrunk the window, so on a 180 dp
-// root with a 180 dp keyboard the padding alone (208) passed the panel cap
-// (158.4) and the form had no room left.
+// TG-327: the saved place editor's inset is what the keyboard covers of the
+// sheet's root as measured now, from the keyboard frame and the root's frame
+// in the window. No resting height and no space kept back for the sheet.
 describe('sheetKeyboardInset', () => {
   it('reserves the whole keyboard when the window was not resized', async () => {
     const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
-    expect(sheetKeyboardInset({ keyboardHeight: 300, rootHeight: 800, restingHeight: 800 })).toBe(300);
-    expect(sheetKeyboardInset({ keyboardHeight: 180, rootHeight: 360, restingHeight: 360 })).toBe(160);
+    expect(sheetKeyboardInset({ keyboardHeight: 300, keyboardTop: 500, rootBottom: 800 })).toBe(300);
   });
 
-  it('reserves only what is left after a partial resize', async () => {
+  // R1-01 (cross-review round 2): a 200 dp floor left 52 dp of the form under
+  // a 240 dp keyboard on a 360 dp window.
+  it('reserves everything the keyboard covers on a short window, with no floor', async () => {
     const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
-    expect(sheetKeyboardInset({ keyboardHeight: 300, rootHeight: 700, restingHeight: 800 })).toBe(200);
+    expect(sheetKeyboardInset({ keyboardHeight: 240, keyboardTop: 120, rootBottom: 360 })).toBe(240);
   });
 
-  it('reserves nothing when the system already took the keyboard off the root', async () => {
+  it('reserves only the overlap left after a partial or full resize', async () => {
     const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
-    expect(sheetKeyboardInset({ keyboardHeight: 180, rootHeight: 180, restingHeight: 360 })).toBe(0);
-    expect(sheetKeyboardInset({ keyboardHeight: 300, rootHeight: 500, restingHeight: 800 })).toBe(0);
+    expect(sheetKeyboardInset({ keyboardHeight: 300, keyboardTop: 500, rootBottom: 700 })).toBe(200);
+    expect(sheetKeyboardInset({ keyboardHeight: 300, keyboardTop: 500, rootBottom: 500 })).toBe(0);
   });
 
-  it('always leaves the minimum space for the sheet, and is 0 without a keyboard', async () => {
-    const { sheetKeyboardInset, MIN_SHEET_SPACE } = await import('@tricigo/ui/keyboardInset');
-    expect(sheetKeyboardInset({ keyboardHeight: 180, rootHeight: 180, restingHeight: null })).toBe(0);
-    expect(600 - sheetKeyboardInset({ keyboardHeight: 900, rootHeight: 600, restingHeight: null })).toBe(MIN_SHEET_SPACE);
-    expect(sheetKeyboardInset({ keyboardHeight: 0, rootHeight: 180, restingHeight: 360 })).toBe(0);
+  it('never reserves more than the keyboard (the nav bar is the safe-area padding)', async () => {
+    const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
+    expect(sheetKeyboardInset({ keyboardHeight: 275, keyboardTop: 501, rootBottom: 800 })).toBe(275);
+  });
+
+  it('reserves the whole keyboard without both frames, and nothing without a keyboard', async () => {
+    const { sheetKeyboardInset } = await import('@tricigo/ui/keyboardInset');
+    expect(sheetKeyboardInset({ keyboardHeight: 300, keyboardTop: 500, rootBottom: null })).toBe(300);
+    expect(sheetKeyboardInset({ keyboardHeight: 300, keyboardTop: null, rootBottom: 800 })).toBe(300);
+    expect(sheetKeyboardInset({ keyboardHeight: 0, keyboardTop: 500, rootBottom: 800 })).toBe(0);
   });
 });

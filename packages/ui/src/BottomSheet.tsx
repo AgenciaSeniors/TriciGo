@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform, Dimensions, type LayoutChangeEvent } from 'react-native';
+import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { shouldSheetCloseOnBack } from '@tricigo/utils';
@@ -16,8 +16,8 @@ export interface BottomSheetProps {
   /**
    * Android: lift the sheet by the keyboard's reported height while it is up
    * (TG-327). Opt-in: an Android Modal is not resized for the keyboard under
-   * edge-to-edge, so a field near the bottom stayed under it. Only the part of
-   * the keyboard the system did not already take off the root is reserved
+   * edge-to-edge, so a field near the bottom stayed under it. Only what the
+   * keyboard covers of the root as measured now is reserved
    * (sheetKeyboardInset). iOS keeps its KeyboardAvoidingView padding, so the
    * inset is counted only once there.
    */
@@ -37,45 +37,51 @@ export function BottomSheet({
   const keyboardHiddenAt = useRef<number | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const keyboardHeightRef = useRef(0);
-  keyboardHeightRef.current = keyboardHeight;
+  const [keyboard, setKeyboard] = useState<{ height: number; top: number | null }>({ height: 0, top: null });
   const [rootHeight, setRootHeight] = useState(0);
-  // Root height with the keyboard hidden, in the current orientation.
-  const restingHeight = useRef<number | null>(null);
+  // Where the root ends in the window, measured after every layout and every
+  // keyboard frame, so the order of the two never matters (TG-327).
+  const [rootBottom, setRootBottom] = useState<number | null>(null);
+  const frameRef = useRef<View>(null);
   const liftsForKeyboard = avoidKeyboard && Platform.OS !== 'ios';
+
+  const measureRoot = () => {
+    frameRef.current?.measureInWindow?.((_x, y, _w, h) => {
+      if (h > 0 && Number.isFinite(y)) setRootBottom(y + h);
+    });
+  };
 
   // A keyboard event that arrives after the sheet closed does not carry over
   // to the next time it opens.
   useEffect(() => {
-    if (!visible) setKeyboardHeight(0);
+    if (!visible) setKeyboard({ height: 0, top: null });
   }, [visible]);
 
   useEffect(() => {
     if (!liftsForKeyboard) return;
     const show = Keyboard.addListener('keyboardDidShow', (e) => {
-      setKeyboardHeight(visibleRef.current ? keyboardInset(e) : 0);
+      if (!visibleRef.current) return setKeyboard({ height: 0, top: null });
+      const top = e?.endCoordinates?.screenY;
+      setKeyboard({ height: keyboardInset(e), top: typeof top === 'number' ? top : null });
+      measureRoot();
     });
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
-    // A rotation with the keyboard up leaves no resting height to compare with.
-    const dims = Dimensions.addEventListener?.('change', () => {
-      if (keyboardHeightRef.current > 0) restingHeight.current = null;
-    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard({ height: 0, top: null }));
     return () => {
       show.remove();
       hide.remove();
-      dims?.remove();
     };
   }, [liftsForKeyboard]);
 
   const onRootLayout = (e: LayoutChangeEvent) => {
-    const height = e.nativeEvent.layout.height;
-    if (keyboardHeightRef.current === 0) restingHeight.current = height;
-    setRootHeight(height);
+    setRootHeight(e.nativeEvent.layout.height);
+    measureRoot();
   };
 
   const androidInset = liftsForKeyboard
-    ? sheetKeyboardInset({ keyboardHeight, rootHeight, restingHeight: restingHeight.current })
+    ? Math.min(
+      sheetKeyboardInset({ keyboardHeight: keyboard.height, keyboardTop: keyboard.top, rootBottom }),
+      rootHeight > 0 ? rootHeight : Infinity,
+    )
     : 0;
   // The panel's white runs behind the keyboard (the inset is its padding), so
   // its cap is the share of the space above the keyboard plus that inset.
@@ -129,6 +135,10 @@ export function BottomSheet({
         onLayout={liftsForKeyboard ? onRootLayout : undefined}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        {liftsForKeyboard && (
+          <View ref={frameRef} testID="bottom-sheet-frame" pointerEvents="none" style={StyleSheet.absoluteFill} />
+        )}
+
         {/* Backdrop */}
         <Pressable
           className="absolute inset-0 bg-black/50"

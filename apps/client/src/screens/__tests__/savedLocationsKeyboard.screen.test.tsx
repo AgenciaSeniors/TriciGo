@@ -59,6 +59,14 @@ async function layoutRoot(height: number) {
   // The sheet's root is the panel's parent (the full-height keyboard container).
   const root = editor().parentElement!;
   Object.defineProperty(root, 'offsetHeight', { configurable: true, value: height });
+  // The sheet measures where its root ends in the window (measureInWindow,
+  // getBoundingClientRect on web) through a full-size frame inside it.
+  const frame = document.querySelector<HTMLElement>('[data-testid="bottom-sheet-frame"]');
+  if (frame) {
+    frame.getBoundingClientRect = () => ({
+      top: 0, left: 0, width: 360, height, bottom: height, right: 360, x: 0, y: 0, toJSON: () => ({}),
+    }) as DOMRect;
+  }
   await act(async () => {
     observers.forEach((cb) => cb([{ target: root }]));
     await new Promise((r) => setTimeout(r, 5));
@@ -71,6 +79,7 @@ const realOS = Platform.OS;
 async function keyboard(name: string, event: unknown = KEYBOARD) {
   await act(async () => {
     listeners.get(name)?.forEach((l) => l(event));
+    await new Promise((r) => setTimeout(r, 5));
   });
 }
 
@@ -205,16 +214,58 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     expect(panelCap()).toBeCloseTo(0.88 * 800);
   });
 
-  it('a rotation with the keyboard up does not count the new size as a resize', async () => {
+  it('a rotation with the keyboard up measures the new frames, not a remembered height', async () => {
     await openEdit();
     await layoutRoot(800);
-    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 180, height: 180 } });
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 620, height: 180 } });
+    expect(padding()).toBe(BASE_PADDING + 180);
     await act(async () => dimensionListeners.forEach((l) => l()));
+    // Landscape: the root is 360 dp and Android sends the new keyboard frame.
     await layoutRoot(360);
-    // No resting height in landscape: 180 dp of keyboard on a 360 dp root,
-    // capped so the sheet keeps its minimum space.
-    expect(padding()).toBe(BASE_PADDING + 160);
-    expect(formSpace()).toBeGreaterThan(100);
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 180, height: 180 } });
+    expect(padding()).toBe(BASE_PADDING + 180);
+    expect(360 - padding()).toBeLessThanOrEqual(180);
+  });
+
+  // R1-01 (cross-review round 2): a 200 dp floor kept the last 52 dp of the form
+  // under the keyboard on a 360 dp window with a 240 dp keyboard.
+  it('on a short window the end of the form stays above the keyboard', async () => {
+    await openEdit();
+    await layoutRoot(360);
+    await act(async () => details().focus());
+    await keyboard('keyboardDidShow', { endCoordinates: { screenY: 120, height: 240 } });
+    await layoutRoot(360);
+    const contentEnd = 360 - padding(); // panel anchored at the root's bottom
+    expect(contentEnd).toBeLessThanOrEqual(120);
+    expect(360 - panelCap()).toBeGreaterThanOrEqual(0);
+    expect(formSpace()).toBeGreaterThan(0);
+  });
+
+  // R1-02: the resize can be laid out before keyboardDidShow is processed.
+  it.each([
+    ['layout before the keyboard event', async () => {
+      await layoutRoot(800); await layoutRoot(500); await keyboard('keyboardDidShow');
+    }],
+    ['keyboard event before the layout', async () => {
+      await layoutRoot(800); await keyboard('keyboardDidShow'); await layoutRoot(500);
+    }],
+  ])('a full resize reserves nothing more: %s', async (_name, run) => {
+    await openEdit();
+    await run();
+    expect(padding()).toBe(BASE_PADDING);
+    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
+  });
+
+  // R1-03: a Dimensions change that is not a rotation (the window resized for
+  // the keyboard) must not discard what the system already removed.
+  it('a Dimensions change without rotation keeps the extra inset at zero after a full resize', async () => {
+    await openEdit();
+    await layoutRoot(800);
+    await keyboard('keyboardDidShow');
+    await act(async () => dimensionListeners.forEach((l) => l()));
+    await layoutRoot(500);
+    expect(padding()).toBe(BASE_PADDING);
+    expect(formSpace()).toBeCloseTo(0.88 * 500 - BASE_PADDING);
   });
 
   it('keeps the iOS behavior: no extra Android inset', async () => {
