@@ -20,7 +20,8 @@ describe('destinationConfirmationState (TG-160)', () => {
   });
 
   it('only the server eligibility for this request shows the manual action', () => {
-    expect(destinationConfirmationState(trip(), null, elig({ eligible: true, reason: 'eligible', remainingS: 0 }), 0).manualAvailable ?? false).toBe(true);
+    const shown = destinationConfirmationState(trip(), null, elig({ eligible: true, reason: 'eligible', remainingS: 0 }), 0);
+    expect(shown.kind === 'waiting' && shown.manualAvailable).toBe(true);
     // Another request, the switch off, or a wrong leg: hidden.
     expect(destinationConfirmationState(trip(), null, elig({ eligible: true, reason: 'eligible', requestId: 'other' }), 0)).toMatchObject({ manualAvailable: false });
     expect(destinationConfirmationState(trip(), null, elig({ eligible: true, manualEnabled: false, reason: 'manual_arrival_disabled' }), 0))
@@ -36,6 +37,14 @@ describe('destinationConfirmationState (TG-160)', () => {
   it('a saved refusal blocks the manual action and says so', () => {
     expect(destinationConfirmationState(trip({ gps_override_rejection_id: 'r' }), null, elig({ eligible: true, reason: 'eligible' }), 0))
       .toMatchObject({ kind: 'rejected', manualAvailable: false });
+  });
+
+  it('a refusal in the eligibility answer blocks the action before the row has it', () => {
+    expect(destinationConfirmationState(trip(), null, elig({ answer: 'rejected', reason: 'rider_rejected', rejectionId: 'r' }), null))
+      .toMatchObject({ kind: 'rejected', manualAvailable: false });
+    // A refusal of another request says nothing about this one.
+    expect(destinationConfirmationState(trip(), null, elig({ answer: 'rejected', rejectionId: 'r', requestId: 'other' }), null))
+      .toMatchObject({ kind: 'waiting' });
   });
 
   it('pickup never has a manual action; a confirmed request or another status shows nothing', () => {

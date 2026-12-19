@@ -22,6 +22,22 @@ interface HeldEligibility {
   requestId: string;
   value: DestinationArrivalEligibility | null;
   receivedAtMs: number;
+  /** The order in which the reads were sent: breaks a tie when the versions do not tell. */
+  seq: number;
+}
+
+/**
+ * Which of two answers for the same ride and request is newer. The ride version the server read
+ * them at decides; only when it cannot (equal, or one of them unknown) does the later-sent read
+ * win. An answer that lost (null) never replaces one that the server gave.
+ */
+export function newerEligibility(held: HeldEligibility | null, next: HeldEligibility): boolean {
+  if (!held || held.rideId !== next.rideId || held.requestId !== next.requestId) return true;
+  if (next.value === null && held.value !== null) return false;
+  const a = held.value?.rideVersion ?? null;
+  const b = next.value?.rideVersion ?? null;
+  if (a !== null && b !== null && a !== b) return b > a;
+  return next.seq > held.seq;
 }
 
 export function useDestinationArrival(): {
@@ -40,11 +56,18 @@ export function useDestinationArrival(): {
   const rideId = trip?.id ?? null;
   const requestId = base.kind !== 'none' && base.target === 'destination' ? base.requestId : null;
 
+  const seqRef = useRef(0);
   const read = useCallback(async (forRide: string, forRequest: string) => {
+    const seq = ++seqRef.current;
+    const driverId = useDriverStore.getState().profile?.id ?? null;
+    const owner = driverId ? tripOwner(driverId, forRide) : null;
     const value = await driverService.getDestinationArrivalEligibility(forRide);
-    const screen = useDriverRideStore.getState().activeTrip;
-    if (screen?.id !== forRide) return;
-    setHeld({ rideId: forRide, requestId: forRequest, value, receivedAtMs: Date.now() });
+    // Only for what it was asked for: the same account and ride still on screen.
+    if (owner ? !ownsTrip(owner) : useDriverRideStore.getState().activeTrip?.id !== forRide) return;
+    // An answer about another request says nothing about this one.
+    if (value?.requestId && value.requestId !== forRequest) return;
+    const next: HeldEligibility = { rideId: forRide, requestId: forRequest, value, receivedAtMs: Date.now(), seq };
+    setHeld((prev) => (newerEligibility(prev, next) ? next : prev));
   }, []);
 
   useEffect(() => {

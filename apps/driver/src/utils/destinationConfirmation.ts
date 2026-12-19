@@ -64,6 +64,9 @@ export function destinationConfirmationState(
   }
   if (trip.status !== ARRIVAL_REQUEST_STATUS[target]) return { kind: 'none' };
 
+  // A refusal the server answered for this request counts even before the trip poll brings the row.
+  if (eligibility && requestId && eligibility.requestId === requestId
+    && (eligibility.answer === 'rejected' || !!eligibility.rejectionId)) rejected = true;
   const forThisRequest = !!eligibility && !!requestId && eligibility.requestId === requestId
     && eligibility.target === 'destination' && target === 'destination';
   const manualAvailable = !rejected && forThisRequest && eligibility!.manualEnabled === true
