@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { tabBarHidden } from '@/lib/tabBar';
+import { homeTabBarHeight } from '@/utils/homeSheet';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
@@ -35,7 +36,7 @@ export default function TabLayout() {
                 borderTopWidth: 1,
                 paddingBottom: 8 + insets.bottom,
                 paddingTop: 8,
-                height: 64 + insets.bottom,
+                height: homeTabBarHeight(insets.bottom),
                 ...(Platform.OS === 'web'
                   ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', backgroundColor: 'rgba(20,20,24,0.92)' } as any
                   : {}),

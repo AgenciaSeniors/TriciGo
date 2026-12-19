@@ -225,13 +225,13 @@ describe('B6: the auto-navigation countdown runs only while "Quedarme aquí" can
     expect(footer()!.contains(button)).toBe(true);
   });
 
-  // m2 round 1, B5. onLayout does not run here, so the sheet sizes itself on the window height:
-  // the tests set it to the room above a 64 pt tab bar (480 → 416, 560 → 496) with a 24 pt status
-  // bar, which is what the sheet measures on a phone.
+  // m2 round 1, B5. onLayout does not run here; since m3 round 2 B4 the home sizes its container
+  // on the window less the tab bar (64 pt plus the bottom safe area), which is what onLayout reports
+  // on a phone: 480 → 416, 560 → 496, with a 24 pt status bar.
   const summary = () => document.querySelector('[data-testid="home-summary"]') as HTMLElement | null;
 
   it('320×480 with tab bar and status bar: the countdown would hide the summary, so auto-navigation waits', async () => {
-    await showIdleOnline({ windowH: 416, statusBar: 24 });
+    await showIdleOnline({ windowH: 480, statusBar: 24 });
     await idleTenMinutes();
     await seconds(30);
     expect(openNavigation).not.toHaveBeenCalled();
@@ -245,7 +245,7 @@ describe('B6: the auto-navigation countdown runs only while "Quedarme aquí" can
   });
 
   it('a medium screen (560 pt): the one-row countdown with "Quedarme aquí" in the footer, and it fires after 10 s', async () => {
-    await showIdleOnline({ windowH: 496, statusBar: 24 });
+    await showIdleOnline({ windowH: 560, statusBar: 24 });
     await idleTenMinutes();
     expect(footer()!.querySelector('#home-auto-nav-compact')).not.toBeNull();
     expect(inFooter(stay())).toBe(true);
@@ -257,7 +257,7 @@ describe('B6: the auto-navigation countdown runs only while "Quedarme aquí" can
   });
 
   it('a medium screen: "Quedarme aquí" in the one-row countdown cancels it', async () => {
-    await showIdleOnline({ windowH: 496, statusBar: 24 });
+    await showIdleOnline({ windowH: 560, statusBar: 24 });
     await idleTenMinutes();
     await press(getButton(stay()));
     await seconds(15);

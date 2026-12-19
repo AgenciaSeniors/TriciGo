@@ -156,6 +156,8 @@ export interface HomeBottomSheetProps {
   containerHeight?: number;
   /** The sheet's height changed (snap or content): for the camera and the recenter button. */
   onSheetHeight?: (height: number) => void;
+  /** m3 round 2 B4: the lowest snap's height, for the map's right column (utils/homeSheet homeMapControlsLayout). */
+  onLowestHeight?: (height: number) => void;
   /** The notice the sheet shows (utils/homeNotice), or null: the auto-navigation countdown runs only while it is 'autoNav'. */
   onNoticeShown?: (key: HomeNoticeKey | null) => void;
   /** For tests: the sheet's ref. */
@@ -276,6 +278,11 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   useEffect(() => {
     onSheetHeight?.(homeSheetHeightAt(points, index));
   }, [onSheetHeight, points, index]);
+  const { onLowestHeight } = props;
+  const lowestH = points[0] ?? 0;
+  useEffect(() => {
+    onLowestHeight?.(lowestH);
+  }, [onLowestHeight, lowestH]);
 
   // reanimated 4.3.0 can leave a settled sheet below the screen after the app was in the
   // background (CLAUDE.md, TG-96; fixed natively in 4.3.3): it drops a settled value after 2 s with

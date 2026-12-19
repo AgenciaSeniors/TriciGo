@@ -7,7 +7,7 @@ import {
   FlatList,
   Animated,
   AppState,
-  Dimensions,
+  useWindowDimensions,
   StyleSheet,
   Platform,
   Linking,
@@ -43,7 +43,7 @@ import { HomeHeader } from '@/components/HomeHeader';
 import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
 import { lastRideSeq, useLastRideStore } from '@/stores/lastRide.store';
 import { homeLastRideNet, reliableRideNet } from '@/utils/lastRideEarning';
-import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom, homeMapInsets } from '@/utils/homeSheet';
+import { homeMapControlsLayout, homeMapInsets, homeTabBarHeight } from '@/utils/homeSheet';
 import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
 import { latestRead } from '@/utils/latestRead';
 import { useCoverHome, useHomeCovered } from '@/stores/homeCover.store';
@@ -85,8 +85,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { SubmitPoiSheet } from '@tricigo/ui';
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort' | 'bicicleta';
 
@@ -665,8 +663,13 @@ function NativeDriverHomeScreen() {
   const credit = useHomeCredit(homeUserId, isOnline, homeCreditRefreshKey(activeTrip, lastRide?.rideId));
   // m3 B3: reconciled with the day's read (a tip left after the close), by ride id and owner.
   const lastRideEarning = homeLastRideNet(lastRide, homeProfileId, todayRead);
+  // m3 round 2 B4: the window as it is now (not as it was when this module loaded), and the home's
+  // container until onLayout reports it: the window less the tab bar with the bottom safe area.
+  const { height: SCREEN_HEIGHT } = useWindowDimensions();
   const [containerH, setContainerH] = useState(0);
+  const homeContainerH = containerH || Math.max(0, SCREEN_HEIGHT - homeTabBarHeight(insets.bottom));
   const [homeSheetH, setHomeSheetH] = useState(0);
+  const [homeSheetLowestH, setHomeSheetLowestH] = useState(0);
   const sheetTopInset = tripSheetTopInset(insets.top);
 
   useNotificationUnreadCount(user?.id, notifCenterEnabled);
@@ -885,19 +888,25 @@ function NativeDriverHomeScreen() {
   // Gated to dev/demo builds — never shown to real drivers in production.
   const vehiclePreviewAvailable =
     __DEV__ || process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
-  const homeMap = homeMapInsets({
-    windowH: SCREEN_HEIGHT,
-    containerH: containerH || SCREEN_HEIGHT,
-    topInset: sheetTopInset,
-    sheetH: homeSheetH,
-    // m2 B6: the round buttons of the right column, so the recenter button never sits on them.
-    columnBottom: homeMapControlsBottom({
-      safeTop: insets.top,
+  // m3 round 2 B4: the right column fits in the room above the sheet's lowest snap; what does not
+  // fit is not drawn, least important first (utils/homeSheet homeMapControlsLayout).
+  const mapControls = homeMapControlsLayout({
+    safeTop: insets.top,
+    sheetTop: homeSheetLowestH > 0 ? homeContainerH - homeSheetLowestH : 0,
+    shown: {
       popular: isOnline && hasPopularLocations,
       simple: isOnline,
       suggest: isOnline && !!driverLocation,
       preview: vehiclePreviewAvailable,
-    }),
+    },
+  });
+  const homeMap = homeMapInsets({
+    windowH: SCREEN_HEIGHT,
+    containerH: homeContainerH,
+    topInset: sheetTopInset,
+    sheetH: homeSheetH,
+    // m2 B6: the round buttons of the right column, so the recenter button never sits on them.
+    columnBottom: mapControls.bottom,
   });
   const [vehiclePreview, setVehiclePreview] = useState(false);
   useEffect(() => {
@@ -1449,7 +1458,7 @@ function NativeDriverHomeScreen() {
            actually has clusters nearby: offline the map overlay is hidden
            anyway, and with an empty aggregate the toggle would paint
            nothing — a dead switch that reads as a broken feature. */}
-      {isOnline && hasPopularLocations && (
+      {mapControls.tops.popular != null && (
         <Pressable
           onPress={() => setPopularLocationsEnabled((p) => !p)}
           accessibilityRole="switch"
@@ -1457,7 +1466,7 @@ function NativeDriverHomeScreen() {
           accessibilityLabel={t('home.popular_zones_toggle', { defaultValue: 'Mostrar zonas populares' })}
           style={{
             position: 'absolute',
-            top: insets.top + HOME_MAP_CONTROL_TOPS.popular,
+            top: mapControls.tops.popular,
             right: 12,
             width: 44,
             height: 44,
@@ -1492,9 +1501,9 @@ function NativeDriverHomeScreen() {
            top-of-screen banners are suppressed so the map reads as
            a calm navigation surface. Visual mirrors the popular zones
            toggle: filled icon when active, outline when off. */}
-      {isOnline && (
+      {mapControls.tops.simple != null && (
         <MapRoundButton
-          top={insets.top + HOME_MAP_CONTROL_TOPS.simple}
+          top={mapControls.tops.simple}
           onPress={toggleSimpleMapMode}
           accessibilityRole="switch"
           checked={simpleMapMode}
@@ -1513,7 +1522,7 @@ function NativeDriverHomeScreen() {
            (never rendered in production). When ON, the map shows
            synthetic moving vehicles so the team can preview how peer
            markers render before real drivers are online. */}
-      {vehiclePreviewAvailable && (
+      {mapControls.tops.preview != null && (
         <Pressable
           onPress={toggleVehiclePreview}
           accessibilityRole="switch"
@@ -1521,7 +1530,7 @@ function NativeDriverHomeScreen() {
           accessibilityLabel="Vehículos de prueba"
           style={({ pressed }) => ({
             position: 'absolute',
-            top: insets.top + HOME_MAP_CONTROL_TOPS.preview,
+            top: mapControls.tops.preview,
             right: 12,
             width: 44,
             height: 44,
@@ -1547,9 +1556,9 @@ function NativeDriverHomeScreen() {
            Lets the driver add a new POI from anywhere they are. Coords
            snapshot at the moment they tap so the form has stable input.
            Sits below the simple-map toggle on the right edge. */}
-      {isOnline && driverLocation && (
+      {mapControls.tops.suggest != null && driverLocation && (
         <MapRoundButton
-          top={insets.top + HOME_MAP_CONTROL_TOPS.suggest}
+          top={mapControls.tops.suggest}
           onPress={() => {
             setSubmitPoiCoords({
               lat: driverLocation.latitude,
@@ -1648,8 +1657,9 @@ function NativeDriverHomeScreen() {
         credit={credit}
         lastRideEarning={lastRideEarning}
         topInset={sheetTopInset}
-        containerHeight={containerH || undefined}
+        containerHeight={homeContainerH || undefined}
         onSheetHeight={setHomeSheetH}
+        onLowestHeight={setHomeSheetLowestH}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
         workVehicleLabel={workVehicleLabel}
         workVehicleType={ownVehicleType}

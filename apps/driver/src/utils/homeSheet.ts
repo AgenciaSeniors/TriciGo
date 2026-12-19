@@ -70,6 +70,61 @@ export function homeSheetHeightAt(points: readonly number[], index: number): num
 export const HOME_MAP_CONTROL_TOPS = { popular: 64, simple: 116, suggest: 168, preview: 220 } as const;
 const CONTROL_H = 44;
 
+/**
+ * The tab bar's height ((tabs)/_layout.tsx): 64 pt plus the bottom safe area. The home's container
+ * is the window less this, which is what its onLayout reports; the home uses it until then.
+ */
+export function homeTabBarHeight(bottomInset: number): number {
+  return 64 + Math.max(0, bottomInset);
+}
+
+type MapControlKey = keyof typeof HOME_MAP_CONTROL_TOPS;
+/**
+ * TG-110 m3 round 2 B4: the right column's buttons, most important first. When the column does not
+ * fit above the sheet, the ones at the end hide first: the vehicle preview (dev builds only), then
+ * «Sugerir lugar», then «Modo de mapa simple»; «Zonas populares» is the last to go.
+ */
+export const HOME_MAP_CONTROL_PRIORITY: readonly MapControlKey[] = ['popular', 'simple', 'suggest', 'preview'];
+/** The gap a round button keeps above the sheet's top edge. */
+const CONTROL_SHEET_GAP = 8;
+
+/**
+ * Where the right column's round buttons go (TG-110 m3 round 2 B4), given the window y of the
+ * sheet's top edge at its lowest snap (`sheetTop`: the container's height, i.e. the window less the
+ * tab bar with the bottom safe area, less that snap; 0 or less while unknown).
+ *  - When every shown button fits at its usual place, ending 8 pt above the sheet: unchanged.
+ *  - Otherwise the slots that fit are counted, the most important buttons
+ *    (HOME_MAP_CONTROL_PRIORITY) take them from the top down, and the rest are not drawn. A button
+ *    is never drawn under the sheet. Nothing moves to the left edge: the hot-zone banner runs
+ *    across under the header, and the bottom-left corner is the map's attribution (TG-8).
+ * `tops` holds a window y for each button to draw; `bottom` is the column's lowest edge (0: none).
+ */
+export function homeMapControlsLayout({
+  safeTop,
+  sheetTop,
+  shown,
+}: {
+  safeTop: number;
+  sheetTop: number;
+  shown: Record<MapControlKey, boolean>;
+}): { tops: Partial<Record<MapControlKey, number>>; bottom: number } {
+  const wanted = HOME_MAP_CONTROL_PRIORITY.filter((key) => shown[key]);
+  const natural = (key: MapControlKey) => safeTop + HOME_MAP_CONTROL_TOPS[key];
+  const limit = sheetTop - CONTROL_SHEET_GAP;
+  const tops: Partial<Record<MapControlKey, number>> = {};
+  if (sheetTop <= 0 || wanted.every((key) => natural(key) + CONTROL_H <= limit)) {
+    for (const key of wanted) tops[key] = natural(key);
+  } else {
+    const slots = Object.values(HOME_MAP_CONTROL_TOPS)
+      .map((top) => safeTop + top)
+      .sort((a, b) => a - b)
+      .filter((top) => top + CONTROL_H <= limit);
+    wanted.slice(0, slots.length).forEach((key, i) => { tops[key] = slots[i]!; });
+  }
+  const bottom = Math.max(0, ...Object.values(tops).map((top) => top + CONTROL_H));
+  return { tops, bottom };
+}
+
 /** The bottom edge (window y) of the lowest round button shown in the right column, or 0. */
 export function homeMapControlsBottom({
   safeTop,
