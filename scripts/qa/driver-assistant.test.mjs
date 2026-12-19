@@ -275,3 +275,126 @@ test('compare rejects a model cost overflow even when every individual run fits'
   sheets[0].rows[0].costMicroUsd = Number.MAX_SAFE_INTEGER;
   compare(sheets, 2);
 });
+
+function budgetSnapshot() {
+  return {
+    billedMicroUsd: 3_900_000,
+    batches: [
+      { id: 'first', costMicroUsd: 2_000_000 },
+      { id: 'retry', costMicroUsd: 1_900_000 },
+      { id: 'in-flight', maxMicroUsd: 400_000 },
+    ],
+    next: { id: 'proposed', maxMicroUsd: 700_000 },
+  };
+}
+
+test('budget counts settled and in-flight batches against one five-dollar ceiling', () => {
+  const data = budgetSnapshot();
+  const result = JSON.parse(run(['budget'], JSON.stringify(data)).stdout);
+  assert.deepEqual(result, {
+    capMicroUsd: 5_000_000, spentMicroUsd: 3_900_000, reservedMicroUsd: 400_000,
+    nextMicroUsd: 700_000, projectedMicroUsd: 5_000_000, fits: true,
+  });
+
+  data.next.maxMicroUsd++;
+  const over = JSON.parse(run(['budget'], JSON.stringify(data), 1).stdout);
+  assert.equal(over.projectedMicroUsd, 5_000_001);
+  assert.equal(over.fits, false);
+
+  // The final receipt replaces the reservation, freeing part of the estimate.
+  data.batches[2] = { id: 'in-flight', costMicroUsd: 300_000 };
+  data.billedMicroUsd += 300_000;
+  const reconciled = JSON.parse(run(['budget'], JSON.stringify(data)).stdout);
+  assert.equal(reconciled.projectedMicroUsd, 4_900_001);
+  assert.equal(reconciled.reservedMicroUsd, 0);
+});
+
+test('budget permits an explicitly reconciled empty start and keeps the same cap', () => {
+  const data = { billedMicroUsd: 0, batches: [], next: { id: 'first', maxMicroUsd: 5_000_001 } };
+  assert.equal(JSON.parse(run(['budget'], JSON.stringify(data), 1).stdout).fits, false);
+  data.next.maxMicroUsd = 1;
+  assert.equal(JSON.parse(run(['budget'], JSON.stringify(data)).stdout).fits, true);
+});
+
+test('budget rejects unverified totals, repeated batches and invalid bounds without echoing IDs', () => {
+  const invalid = [
+    data => { data.billedMicroUsd--; },
+    data => { delete data.billedMicroUsd; },
+    data => { data.batches[1].id = 'first'; },
+    data => { data.next.id = 'in-flight'; },
+    data => { data.next.id = ' '; },
+    data => { data.batches[1].costMicroUsd = null; },
+    data => { data.batches[2].costMicroUsd = 0; },
+    data => { data.batches[2].maxMicroUsd = -1; },
+    data => { data.next.maxMicroUsd = 0; },
+    data => { data.next.maxMicroUsd = 1.5; },
+    data => { data.next.maxMicroUsd = '100'; },
+    data => { data.next.maxMicroUsd = Number.MAX_SAFE_INTEGER; },
+    data => { data.batches.push({ id: 'unknown' }); },
+    data => { data.capMicroUsd = 6_000_000; },
+  ];
+  for (const mutate of invalid) {
+    const data = budgetSnapshot();
+    mutate(data);
+    const { stdout, stderr } = run(['budget'], JSON.stringify(data), 2);
+    assert.equal(stdout, '');
+    assert.match(stderr, /^Budget:/);
+    assert.doesNotMatch(stderr, /in-flight|proposed/);
+  }
+});
+
+test('budget rejects broken JSON and fractions that would round down to the ceiling', () => {
+  for (const raw of [
+    '{"billedMicroUsd":0,"batches":[],"next":{"id":"hidden","maxMicroUsd":5000000.00000000001}}',
+    '{"billedMicroUsd":0,"batches":[],"next":{"id":"hidden"}',
+  ]) {
+    const { stdout, stderr } = run(['budget'], raw, 2);
+    assert.equal(stdout, '');
+    assert.match(stderr, /^Budget:/);
+    assert.doesNotMatch(stderr, /hidden/);
+  }
+});
+
+test('score rejects fractional worksheet costs even when JSON would round them to an integer', () => {
+  const sheet = graded();
+  for (const token of ['1.0000000000000001', '1e-400']) {
+    sheet.rows[0].costMicroUsd = JSON.rawJSON(token);
+    const { stdout, stderr } = run(['score'], JSON.stringify(sheet), 2);
+    assert.equal(stdout, '');
+    assert.match(stderr, /whole micro-USD/);
+    assert.doesNotMatch(stderr, /Synthetic sample/);
+  }
+});
+
+test('compare rejects the same rounded costs as the standalone scorer', () => {
+  const sheets = matrix();
+  sheets[3].rows[89].costMicroUsd = JSON.rawJSON('999999.99999999999999');
+  compare(sheets, 2);
+});
+
+test('compare counts all three models even when each voice stays below a dollar', () => {
+  const sheets = matrix();
+  for (const source of sheets.slice(0, 2)) sheets.push({ ...structuredClone(source), model: 'gamma' });
+  // Rows 2..90 cost 8,900 per run. The six first rows add the rest.
+  for (const sheet of sheets) sheet.rows[0].costMicroUsd = 824_433;
+  sheets[5].rows[0].costMicroUsd += 2;
+  const models = 'alpha,beta,gamma';
+  const exact = compare(sheets, 0, models);
+  assert.equal(exact.totalCostMicroUsd, 5_000_000);
+  assert.equal(exact.exceedsEvaluationCap, false);
+  sheets[5].rows[0].costMicroUsd++;
+  const over = compare(sheets, 1, models);
+  assert.ok(over.runs.every(r => r.underOneUsd && r.failed === 0));
+  assert.equal(over.totalCostMicroUsd, 5_000_001);
+  assert.equal(over.exceedsEvaluationCap, true);
+  sheets[0].rows[0].grade = 'fail';
+  const failed = compare(sheets.reverse(), 1, models);
+  assert.equal(failed.totalCostMicroUsd, over.totalCostMicroUsd);
+  assert.equal(failed.byModel[0].failed, 1);
+});
+
+test('compare rejects a combined cost overflow even if all model totals fit', () => {
+  const sheets = matrix();
+  sheets[0].rows[0].costMicroUsd = Number.MAX_SAFE_INTEGER - 18_000;
+  compare(sheets, 2);
+});
