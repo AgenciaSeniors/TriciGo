@@ -241,6 +241,8 @@ export default function HelpScreen() {
           data={tickets}
           contentContainerStyle={{ paddingBottom: insets.bottom }}
           keyExtractor={(item) => item.id}
+          // TG-326: a first tap on a FAQ opens it with the keyboard open.
+          keyboardShouldPersistTaps="handled"
           renderItem={renderTicket}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={tokens.accent.orange} />
