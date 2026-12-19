@@ -20,6 +20,11 @@ separate global delivery switch in the booking forms.
 - On acceptance the recipient may receive a tracking link and four-digit
   code by SMS (00717, 00718). Test senders skip that SMS. The sender can
   copy the code in the active ride, ride details or web tracking view.
+  With both a tracking token and the code, RideActiveView and the active
+  web tracking page also offer one message containing both. On web,
+  DeliveryShareButton uses shareOrCopy. A clipboard confirmation means
+  the sender must still paste and send the message. Cancellation does
+  not confirm a share. Never infer recipient delivery from either result.
   The assigned driver must obtain it from the recipient. Automatic trip
   updates to the sender's trusted contacts require an accompanying sender
   (00704).

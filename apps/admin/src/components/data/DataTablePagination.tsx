@@ -57,7 +57,7 @@ export function DataTablePagination({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-[12px] text-ink-muted">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono tabular" aria-live="polite" data-tabular>
           {loading && rowCount === 0 ? null : summary}
         </span>
@@ -81,7 +81,7 @@ export function DataTablePagination({
         )}
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           onClick={() => onChange({ ...state, page: page - 1 })}

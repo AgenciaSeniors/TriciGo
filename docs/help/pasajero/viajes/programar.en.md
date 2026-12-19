@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Check whether you have a scheduled ride",
-  "date": "2026-12-18",
+  "title": "Schedule a ride and check the pickup time",
+  "date": "2026-12-19",
   "audience": "pasajero",
   "features": [
     "scheduled-rides"
@@ -15,12 +15,16 @@
 }
 ---
 
-The rider app does not yet have a button to schedule a ride on your phone. On the website, **Schedule ride** appears only when enabled. If you want to travel later but cannot select a date and time, do not confirm the request. You could request an immediate ride.
+To book ahead, look for **Schedule ride** when choosing a service on the website or in version 2.0.0 or later of the rider app. If the option is missing, avoid confirming the request. You could end up requesting a ride for now.
 
-If you already submitted a request for a future time, check it before requesting another ride.
+1. Turn on **Schedule ride**. Choose a pickup date and time at least 30 minutes and up to 7 days ahead.
+2. Check the date and **Cuba time**, even if you are abroad. For a 9 a.m. pickup in Havana, choose 9 a.m.
+3. Check the route, service and price. Tap the button that starts with **Schedule**. If you change the time, check the details again before confirming.
 
-1. In the app, open **My rides**. On the website, open **Ride history**.
-2. Find **Scheduled rides** and open your ride card. This section lists future requests still waiting for a driver.
-3. Check the route and time. When you schedule on the website, the browser uses its own time zone. Ride history on the website shows Cuban time. If you are outside Cuba, check the date too.
+## Check or cancel your ride
 
-If the card is missing, refresh the list and check for an active ride. If you are still unsure, contact support before submitting the request again.
+Open **My rides** in the app or **Ride history** on the website. Find **Scheduled rides** and open the ride card. Scheduling a ride does not guarantee a driver. The search starts 20 minutes before pickup.
+
+If you see **Cancel ride**, read the prompt and confirm to cancel for free. If the card says you cannot cancel there, contact support. If a driver accepted while you were trying to cancel, your ride is still active. Tap **View ride** to check your options.
+
+If the card is missing, refresh the list and check for an active ride. If you are unsure, contact support before requesting the ride again.

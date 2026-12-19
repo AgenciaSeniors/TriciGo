@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import AirportHubPage, { metadata as hubMetadata } from '../app/transporte/aeropuerto-la-habana/page';
-import AirportRoutePage from '../app/transporte/aeropuerto-la-habana/[destino]/page';
+import AirportRoutePage, { generateMetadata } from '../app/transporte/aeropuerto-la-habana/[destino]/page';
 import { AIRPORT, AIRPORT_ROUTES } from '../lib/airport-routes';
 
 vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => [] }));
@@ -107,4 +107,32 @@ it('gives concrete pickup steps before booking even without published guides', a
     expect.stringMatching(/matrícula/i)]);
   expect(section!.compareDocumentPosition(page.querySelector('a[href="/book"]')!))
     .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+
+it.each(AIRPORT_ROUTES)('shares the actual destination and how to check an estimate for $slug', async route => {
+  const metadata = await generateMetadata({ params: Promise.resolve({ destino: route.slug }) });
+  expect(metadata.description).toContain(route.destino);
+  expect(metadata.description).not.toMatch(/precio orientativo|tarifa fija/i);
+  expect(metadata.description).toMatch(/estimado en CUP/i);
+  expect(metadata.openGraph?.description).toBe(metadata.description);
+  expect(metadata.twitter?.description).toBe(metadata.description);
+  expect(metadata.alternates?.canonical).toBe(`https://tricigo.com${AIRPORT.hubPath}/${route.slug}`);
+});
+
+it.each(AIRPORT_ROUTES)('makes no live inventory promise for the static $slug route', async route => {
+  const main = renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: route.slug }) }));
+  const entities = Array.from(main.querySelectorAll('script[type="application/ld+json"]'),
+    script => JSON.parse(script.textContent!));
+  const service = entities.find(item => item['@type'] === 'Service');
+  expect(service?.name).toContain(route.destino);
+  expect(service?.offers).toMatchObject({ '@type': 'Offer', priceCurrency: 'CUP' });
+  expect(service.offers).not.toHaveProperty('availability');
+  expect(service.offers).not.toHaveProperty('price');
+});
+
+it.each(AIRPORT_ROUTES)('does not compare $slug with an unpriced ride or attribute fares to supply', async route => {
+  const main = renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: route.slug }) }));
+  expect(main.textContent).not.toMatch(/cuesta más que|rango orientativo|hora y (?:la )?disponibilidad/i);
+  expect(main.textContent).toContain('estimado en CUP');
 });

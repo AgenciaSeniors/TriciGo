@@ -45,8 +45,8 @@ describe('rider Help search (TG-266)', () => {
     ['en', 'CANCELLATION', 3],
   ] as const)('finds %s text for "%s" without changing the displayed wording', expectMatch);
 
-  // Keep these cases on the same assertion path. Remove the guard with the filter fix.
-  it.runIf(process.env.TG266_REPLAY === '1').each([
+  // Accent variants on the same assertion path (TG-266).
+  it.each([
     ['es', 'PERDI UN OBJETO', 6],
     ['pt', 'COMO FUNCIONA O PRECO', 2],
     ['es', 'CANCELACION', 3],

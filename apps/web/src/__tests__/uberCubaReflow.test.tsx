@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import UberCubaPage from '../app/uber-cuba/page';
+import UberCubaPage, { metadata } from '../app/uber-cuba/page';
 import { APP_STORE_CLIENT, PLAY_STORE_CLIENT } from '../lib/storeLinks';
 import { UBER_CUBA } from '../lib/uber-cuba-content';
 
@@ -32,4 +32,22 @@ it('keeps room for the download text and both store links at enlarged sizes', as
     APP_STORE_CLIENT,
   ]);
   expect(card.getAttribute('style')).toContain('padding:2rem min(5vw, 2rem)');
+});
+
+it('describes an estimate in search and social previews', () => {
+  for (const preview of [metadata, metadata.openGraph, metadata.twitter]) {
+    expect(preview?.description).toMatch(/estimado en CUP antes de confirmar/);
+  }
+});
+
+it('explains what can change the estimate without promising a final price', async () => {
+  const page = await renderPage();
+  const copy = page.textContent!;
+  expect(copy).not.toMatch(/cuánto vas a pagar|sin sorpresas al bajarte/i);
+  expect(copy).toMatch(/hora del viaje/i);
+  expect(copy).toMatch(/espera.*sin costo.*puede aumentar/i);
+  const quotes = [...page.querySelectorAll('p')].map((p) => p.textContent!)
+    .filter((text) => text.includes('en CUP antes de confirmar'));
+  expect(quotes.length).toBeGreaterThan(1);
+  for (const quote of quotes) expect(quote).toContain('estimado en CUP antes de confirmar');
 });

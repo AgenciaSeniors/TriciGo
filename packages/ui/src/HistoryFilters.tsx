@@ -59,7 +59,7 @@ function Chip({
       className={`px-3 py-1.5 rounded-full mr-2 ${active ? bgActive : bgInactive}`}
       accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
+      aria-checked={active}
     >
       <Text
         variant="caption"
