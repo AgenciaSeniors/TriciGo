@@ -367,6 +367,7 @@
     "view_preferences": "Ver preferencias",
     "hide_preferences": "Ocultar preferencias",
     "waiting_passenger": "Esperando",
+    "wait_starts_at": "La espera cuenta desde las {{time}}",
     "wait_starting": "Confirmando la hora de llegada…",
     "wait_free_left": "Espera gratis: quedan {{time}}",
     "wait_then_charged": "Después: {{rate}}/min, hasta {{max}} min",

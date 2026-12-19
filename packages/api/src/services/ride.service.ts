@@ -91,6 +91,8 @@ const pendingBookings = new Map<string, {
   id: string;
   params: ReturnType<typeof createRideSchema.parse>;
   waypointIds: string[];
+  /** Sent through create_ride_with_delivery: a saved ride has its package details and stops. */
+  atomic?: boolean;
 }>();
 
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
@@ -104,6 +106,20 @@ function bookingDraftText(value: unknown): string {
     return '{' + entries.map(([key, field]) => JSON.stringify(key) + ':' + bookingDraftText(field)).join(',') + '}';
   }
   return JSON.stringify(value) ?? 'undefined';
+}
+
+/** The fields of a booking the sheet recomputes when it refreshes the price. */
+const QUOTE_FIELDS = [
+  'estimated_fare_cup', 'estimated_distance_m', 'estimated_duration_s', 'base_fare_cup',
+  'per_km_rate_cup', 'per_minute_rate_cup', 'min_fare_cup', 'surge_multiplier',
+  'stops_surcharge_cup', 'pricing_rule_id', 'discount_amount_cup', 'insurance_premium_cup',
+] as const;
+
+/** A booking draft without its quote: what the rider chose. */
+function withoutQuote(params: ReturnType<typeof createRideSchema.parse>): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...params };
+  for (const field of QUOTE_FIELDS) delete rest[field];
+  return rest;
 }
 
 function newBookingId(): string {
@@ -617,6 +633,13 @@ interface CancelRideResult {
   redispatched?: boolean;
 }
 
+// TG-90 B2: whether cancel_scheduled_ride exists, per client (a new client is a new session).
+const NIL_RIDE_ID = '00000000-0000-0000-0000-000000000000';
+const scheduledCancelProbes = new WeakMap<object, Promise<boolean | null>>();
+function isMissingScheduledCancel(error: { code?: string; message?: string } | null): boolean {
+  return !!error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_scheduled_ride/.test(error.message ?? '');
+}
+
 function parseCancelRideResult(data: unknown): CancelRideResult {
   const result = data as {
     success?: boolean;
@@ -643,6 +666,12 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
     // failure — the ride IS cancelled, just not by this call.
     if (code === 'ride_already_closed') {
       throw new AppError(`cancel_ride failed: ${code}`, 'RIDE_ALREADY_CLOSED', 409, {
+        status: result?.status ?? null,
+      });
+    }
+    // A driver took the scheduled ride before this call (00739): nothing was cancelled.
+    if (code === 'ride_changed') {
+      throw new AppError(`cancel_scheduled_ride refused: ${code}`, 'RIDE_CHANGED', 409, {
         status: result?.status ?? null,
       });
     }
@@ -713,6 +742,8 @@ export const rideService = {
     for_user_id?: string;
     /** IANA zone for the time band. Default: Cuba's official clock (cubaTimeZone). */
     time_zone?: string;
+    /** A ride for later (TG-90): priced with the time band of this instant, not of now. */
+    scheduled_at?: string;
   }): Promise<FareEstimate> {
     // Moto Deportiva: the moto fare for the same trip plus a configurable offset
     // (−200 CUP), floored at its own minimum. Both reads are best-effort: with the
@@ -845,8 +876,10 @@ export const rideService = {
     // The time band follows Cuba's official clock read on the server's time,
     // not the phone's clock or zone: phones disagree with Cuba on both since
     // 2026-11-01 (see cubaTimeZone, serverClock.ts), and the server picks the
-    // band for the snapshot the same way.
-    const pricingAt = new Date(serverNowMs());
+    // band for the snapshot the same way. A scheduled ride is priced for its
+    // own hour (TG-90).
+    const scheduledMs = params.scheduled_at ? Date.parse(params.scheduled_at) : Number.NaN;
+    const pricingAt = new Date(Number.isFinite(scheduledMs) ? scheduledMs : serverNowMs());
     const { hhmm: currentHour, day: currentDay } = pricingClock(pricingAt, params.time_zone ?? cubaTimeZone(pricingAt));
 
     let baseFare = svcConfig.base_fare_cup;
@@ -1128,7 +1161,17 @@ export const rideService = {
   /**
    * Request a new ride.
    */
-  async createRide(params: CreateRideParams, options?: { recoverResponse: boolean; expectedCustomerId?: string }): Promise<Ride> {
+  async createRide(params: CreateRideParams, options?: {
+    recoverResponse?: boolean;
+    expectedCustomerId?: string;
+    /**
+     * Asked right before the first write (TG-90 B2, cross-review round 2): createRide
+     * awaits GoTrue and the earlier booking before it, and the rider can change the draft
+     * meanwhile (turn "Programar" on or off, change the hour). False sends nothing and
+     * throws BOOKING_CHANGED; the caller has already told the rider to confirm again.
+     */
+    stillConfirmed?: () => boolean;
+  }): Promise<Ride> {
     // Validate coordinates are within Cuba (skipped in demo mode for testing abroad).
     //
     // This MUST run before validate(): createRideSchema bounds the coordinates
@@ -1173,14 +1216,31 @@ export const rideService = {
       throw new ForbiddenError('The rider changed while booking');
     }
     const guest = validParams.requester_rides_along === false;
-    const recoveryKey = guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
-      ? user.id + '/' + (guest ? 'guest' : 'standard') : null;
+    // A scheduled ride is always recoverable, under a key that includes its time
+    // (TG-90 B3). The one-active-ride index (00739) lets a rider keep several pending
+    // scheduled rides, and getActiveRide skips them, so a confirmation whose INSERT
+    // committed but whose answer was lost booked a second ride for the same time when
+    // the rider tapped again. The booking id chosen here is reused by that retry, which
+    // finds the committed ride instead of creating another. Booking another time is
+    // another key; the same time after the first one was booked (or canceled) gets a
+    // fresh id, because a booking that finishes clears its key.
+    // A scheduled delivery is recoverable too (cross-review pr1434-tg90-v6, B3): it goes through
+    // create_ride_with_delivery with the booking id, and the key holds its package details.
+    //
+    // The key also holds the rest of the draft except its quote (cross-review round 2, B3):
+    // the booking sheet refreshes its price every 60 s, and a retry with the refreshed fare
+    // is still the same confirmation. Other addresses, payment or passengers are another ride.
+    const scheduledKey = !guest && validParams.scheduled_at
+      ? user.id + '/scheduled/' + validParams.scheduled_at + '/' + bookingDraftText(withoutQuote(validParams)) : null;
+    const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
+      ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
     const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
-    const draftChanged = !!previous && bookingDraftText(previous.params) !== bookingDraftText(validParams);
+    // Under a scheduled key only the quote can differ, and that is not another draft.
+    const draftChanged = !!previous && !scheduledKey && bookingDraftText(previous.params) !== bookingDraftText(validParams);
     if (recoveryKey && previous && draftChanged && !recovered) {
       // Nothing of the earlier request is saved: book the new draft. If that request still
       // commits, the one-active-ride-per-slot index refuses this one (CUSTOMER_HAS_ACTIVE_RIDE).
@@ -1189,7 +1249,14 @@ export const rideService = {
     }
     // The earlier request is saved: it is finished as it was, and the rider is told (below).
     const earlierBookingKept = draftChanged && !!recovered;
-    if (previous) validParams = previous.params;
+    // A scheduled ride not saved yet is sent at the refreshed quote, under the same ids: if
+    // the earlier request still commits, this one meets its rides_pkey and reads it back.
+    const requoted = !!(scheduledKey && previous && !recovered);
+    if (previous && !requoted) validParams = previous.params;
+    if (requoted && recoveryKey) {
+      previous = { ...previous!, params: validParams };
+      pendingBookings.set(recoveryKey, previous);
+    }
     const booking = recoveryKey ? previous ?? {
       id: newBookingId(),
       params: validParams,
@@ -1285,34 +1352,60 @@ export const rideService = {
       location: `POINT(${wp.longitude} ${wp.latitude})`,
       address: wp.address,
     }));
+    // A draft changed while an earlier await was pending sends nothing. Asked right before every
+    // write: the first one, and each one that follows a request that saved nothing (a missing
+    // RPC, a missing notes column), because the rider can edit the draft while it is answered
+    // (cross-review pr1434-tg90-v6, B2).
+    const confirmBeforeWrite = () => {
+      if (options?.stillConfirmed && !options.stillConfirmed()) {
+        if (recoveryKey && booking && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
+        throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
+      }
+    };
+    confirmBeforeWrite();
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
     let insertedAtomically = false;
-    if (deliveryParams) {
-      const res = await supabase.rpc('create_ride_with_delivery', {
-        p_ride: rideRow,
-        p_delivery: deliveryDetailsRow(deliveryParams),
-        ...(waypointRows.length > 0 && { p_waypoints: waypointRows }),
-      });
-      if (res.error && isMissingRpc(res.error)) {
-        // 00733 not applied yet: fall back to the two requests below.
-        logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
-      } else {
+    if (recovered && deliveryParams) {
+      // The earlier request of this confirmation is saved. Through create_ride_with_delivery it
+      // has its details and stops; through the two-request fallback the details may be missing.
+      if (previous?.atomic) {
         insertedAtomically = true;
-        error = res.error;
-        data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
-        deliverySaved = !res.error;
-        if (!error && !data) {
-          throw new Error('createRide failed: create_ride_with_delivery returned no ride');
-        }
+        deliverySaved = true;
+      } else {
+        deliverySaved = !!(await deliveryService.getDeliveryDetails((recovered as Ride).id).catch(() => null));
       }
     }
-    if (!insertedAtomically && !recovered) {
+    if (!recovered) {
       if (recoveryKey && booking) {
         const pending = pendingBookings.get(recoveryKey);
         if (pending && pending !== booking) throw new NetworkError();
         pendingBookings.set(recoveryKey, booking);
+      }
+      const stopsWithIds = waypointRows.map((wp, index) => ({
+        ...(booking && { id: booking.waypointIds[index] }),
+        ...wp,
+      }));
+      if (deliveryParams) {
+        const res = await supabase.rpc('create_ride_with_delivery', {
+          p_ride: rideRow,
+          p_delivery: deliveryDetailsRow(deliveryParams),
+          ...(stopsWithIds.length > 0 && { p_waypoints: stopsWithIds }),
+        });
+        if (res.error && isMissingRpc(res.error)) {
+          // 00733 not applied yet: fall back to the two requests below.
+          logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
+        } else {
+          insertedAtomically = true;
+          if (booking) booking.atomic = true;
+          error = res.error;
+          data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
+          deliverySaved = !res.error;
+          if (!error && !data) {
+            throw new Error('createRide failed: create_ride_with_delivery returned no ride');
+          }
+        }
       }
       // A ride with stops is created with them in one call (00773, TG-10 cross-review B1).
       // Written as two requests, a lost answer to the first one left the ride searching
@@ -1320,13 +1413,11 @@ export const rideService = {
       // memory (pendingBookings) could finish it: a restarted app followed the half booking.
       // The stops keep the ids of the booking, so a retry after a lost answer finds them.
       // A delivery is never created here: create_ride_with_delivery (00733) or its fallback.
-      if (waypointRows.length > 0 && validParams.ride_mode !== 'cargo') {
+      if (!insertedAtomically && waypointRows.length > 0 && validParams.ride_mode !== 'cargo') {
+        confirmBeforeWrite();
         const res = await supabase.rpc('create_ride_with_stops', {
           p_ride: rideRow,
-          p_waypoints: waypointRows.map((wp, index) => ({
-            ...(booking && { id: booking.waypointIds[index] }),
-            ...wp,
-          })),
+          p_waypoints: stopsWithIds,
         });
         if (res.error && isMissingRpc(res.error)) {
           // 00773 not applied yet: fall back to the two requests below.
@@ -1344,9 +1435,12 @@ export const rideService = {
         const columns = guest ? RIDE_COLUMNS_WITH_GUEST : RIDE_COLUMNS;
         const insertRideRow = (row: Record<string, unknown>, projection = columns) =>
           supabase.from('rides').insert(row).select(projection).single();
+        // After a missing RPC above nothing was saved, and the draft may have changed meanwhile.
+        confirmBeforeWrite();
         ({ data, error } = await insertRideRow(rideRow));
         if (error && isMissingNotesColumn(error)) {
           console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
+          confirmBeforeWrite();
           const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
           ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
         }
@@ -1357,6 +1451,8 @@ export const rideService = {
           if (existing) {
             data = existing;
             error = null;
+            // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
+            if (deliveryParams && insertedAtomically) deliverySaved = true;
           } else if (error.code === '23505') {
             if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
             if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
@@ -1398,11 +1494,14 @@ export const rideService = {
       // An estimate above what the tariff could produce (00631): the server's
       // message is a sentence for the rider; the HINT carries the numbers.
       // A ride without a price, or a sixth pending scheduled ride (00655): same.
+      // A ride scheduled too soon or too far ahead (00739): same.
       // A fare under the zone minimum (00725, only with the floor switch on): same.
       if (
         (error.details === 'fare_above_ceiling'
           || error.details === 'fare_required'
           || error.details === 'scheduled_limit'
+          || error.details === 'schedule_too_soon'
+          || error.details === 'schedule_too_far'
           || error.details === 'moto_deportiva_unavailable'
           || error.details === 'zone_fare_minimum')
         && error.message
@@ -2092,6 +2191,12 @@ export const rideService = {
       .select<string, ProjectedRide>(columns)
       .eq('customer_id', userId)
       .in('status', activeStatuses)
+      // TG-90: a ride booked for later is 'searching' from the moment it is
+      // booked, but nobody looks for a driver until the server opens its search
+      // (scheduled_notified). Before that it is not the active ride: it would
+      // hold the app on "Buscando conductor" for hours and hide the ride in
+      // progress. getScheduledRides returns it.
+      .or('is_scheduled.is.false,scheduled_notified.is.true,status.neq.searching')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle());
@@ -2148,6 +2253,54 @@ export const rideService = {
     }
     if (error) throw error;
     return parseCancelRideResult(data);
+  },
+
+  /**
+   * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
+   * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
+   * can cost stars: it cancels nothing and this throws RIDE_CHANGED. Without the RPC (a server before
+   * 00739) it throws SCHEDULED_CANCEL_UNAVAILABLE. There is no fallback to
+   * cancel_ride: it would cancel an accepted ride on the strength of "it is free".
+   */
+  async cancelScheduledRide(
+    rideId: string,
+    reason = 'rider_canceled',
+  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('cancel_scheduled_ride', { p_ride_id: rideId, p_reason: reason });
+    // A server without 00739: nothing was canceled and nothing can be here. Not a connection problem,
+    // and never cancel_ride instead (it does not promise the cancellation is free).
+    if (isMissingScheduledCancel(error)) {
+      scheduledCancelProbes.set(client, Promise.resolve(false));
+      throw new AppError('cancel_scheduled_ride is not deployed', 'SCHEDULED_CANCEL_UNAVAILABLE', 503);
+    }
+    if (error) throw error;
+    return parseCancelRideResult(data);
+  },
+
+  /**
+   * Whether this server can cancel a ride booked for later for free (cancel_scheduled_ride, 00739),
+   * so the detail never offers a free cancel it cannot keep (TG-90 B2). Asked once per client with a
+   * ride that cannot exist (the nil UUID, which gen_random_uuid never gives): the function answers
+   * ride_not_found and changes nothing; a server without it answers PGRST202. null when no answer
+   * could be read: nothing is kept, and the next call asks again.
+   */
+  canCancelScheduledForFree(): Promise<boolean | null> {
+    const client = getSupabaseClient();
+    const known = scheduledCancelProbes.get(client);
+    if (known) return known;
+    const asked = (async () => {
+      try {
+        const { error } = await client.rpc('cancel_scheduled_ride', { p_ride_id: NIL_RIDE_ID, p_reason: 'probe' });
+        if (isMissingScheduledCancel(error)) return false;
+        return error ? null : true;
+      } catch {
+        return null;
+      }
+    })();
+    scheduledCancelProbes.set(client, asked);
+    void asked.then((v) => { if (v === null && scheduledCancelProbes.get(client) === asked) scheduledCancelProbes.delete(client); });
+    return asked;
   },
 
   /**
@@ -2393,8 +2546,8 @@ export const rideService = {
   },
 
   /**
-   * Upcoming one-off scheduled rides for a customer (still in 'searching',
-   * is_scheduled, scheduled_at in the future). getRideHistoryFiltered CANNOT
+   * Upcoming one-off scheduled rides for a customer, whose search has not
+   * opened yet (then it is the active ride: getActiveRide). getRideHistoryFiltered CANNOT
    * return these — it restricts the query to completed/canceled/disputed — so the
    * "Programados" lists (web + móvil) need their own fetch. Additive: does not
    * touch getActiveRide or the dispatch/lock path.
@@ -2407,12 +2560,9 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
-      // 'now' is read by Postgres with its own clock, on each request (PostgREST sends the
-      // value as a bound parameter, so it is not frozen in a prepared statement). A time
-      // worked out on the phone hid the next hour's rides on a phone set an hour ahead, and
-      // serverNowMs() is the phone's time until an answer brings a readable Date header,
-      // which browsers hide (R9-04).
-      .gt('scheduled_at', 'now')
+      // No clock here: the server says whether the search opened. A phone an hour ahead (R9-04) lost
+      // the next hour's rides when this compared scheduled_at with "now".
+      .eq('scheduled_notified', false)
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []).map(transformRideCoordinates);

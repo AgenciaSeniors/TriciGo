@@ -32,6 +32,7 @@ vi.mock('@tricigo/utils', () => ({
   trackEvent: vi.fn(),
   deliveryVehicleToSlug: (v: string) => v,
   RIDE_CONFIG: { MAX_WAYPOINTS: 3 },
+  isWaitingForItsTime: () => false,
 }));
 
 const fireRideStatusEffects = vi.fn();

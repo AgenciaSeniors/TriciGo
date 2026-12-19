@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -75,7 +75,7 @@ import { rideService } from '../ride.service';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
 import { AppError } from '../../errors';
-import { noteServerDate, resetServerClock, serverClockOffsetMs } from '../../serverClock';
+import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
   id: 'config-1',
@@ -3672,6 +3672,8 @@ describe('createRide — other rides the server refuses (00655)', () => {
   it.each([
     ['fare_required', 'FARE_REQUIRED', 'No pudimos calcular el precio de este viaje. Vuelve a calcularlo e inténtalo de nuevo.'],
     ['scheduled_limit', 'SCHEDULED_LIMIT', 'Puedes tener hasta 5 viajes programados pendientes. Cancela alguno para programar otro.'],
+    ['schedule_too_soon', 'SCHEDULE_TOO_SOON', SCHEDULE_PROBLEM_TEXT.too_soon],
+    ['schedule_too_far', 'SCHEDULE_TOO_FAR', SCHEDULE_PROBLEM_TEXT.too_far],
   ])("%s is shown with the server's Spanish message", async (details, code, message) => {
     mockFrom.mockReturnValue({
       insert: vi.fn().mockReturnValue({
@@ -4373,35 +4375,28 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () 
 // QA R9-04: since 2026-11-01 many phones in Cuba have their clock set an hour ahead by hand.
 // Which scheduled rides are still due is decided by the database's own clock, never the phone's:
 // with the phone's time as the limit, a ride due in 30 minutes left VIAJES PROGRAMADOS.
-describe('rideService.getScheduledRides (R9-04: the database clock decides, not the phone)', () => {
-  const SERVER_NOW = Date.parse('2026-12-04T05:27:00Z');
-  const PHONE_NOW = SERVER_NOW + 60 * 60 * 1000; // the phone's UTC is an hour ahead
-  const soon = { id: 'next-ride', scheduled_at: '2026-12-04T05:57:00Z' };
-  const past = { id: 'past-ride', scheduled_at: '2026-12-04T05:10:00Z' };
-
-  // A Supabase answer: it applies the scheduled_at limit it was sent, reading 'now' with the
-  // database clock as Postgres does. The shared fetch learns the server's time from the answer
-  // only when its Date header can be read (a browser hides it).
-  function scheduledChain(rows: Array<{ id: string; scheduled_at: string }>, readableDate: boolean) {
+describe('rideService.getScheduledRides (R9-04 and 00739: the server says whether the search opened)', () => {
+  // The list holds the rides whose search the server has not opened (scheduled_notified false). It
+  // sends no time worked out on the phone: a phone an hour ahead hid the next hour's rides (R9-04).
+  function scheduledChain(rows: Array<{ id: string; status: string; scheduled_notified: boolean }>) {
     const chain = createMockQueryChain();
-    let limit: string | null = null;
-    chain.gt.mockImplementation((column: string, value: string) => {
-      if (column === 'scheduled_at') limit = value;
+    const filters: Array<[string, unknown]> = [];
+    chain.eq.mockImplementation((column: string, value: unknown) => {
+      filters.push([column, value]);
       return chain;
     });
-    chain.then.mockImplementation((resolve: (v: unknown) => unknown) => {
-      noteServerDate(readableDate ? new Date(SERVER_NOW).toUTCString() : null, Date.now());
-      const limitMs = limit === 'now' ? SERVER_NOW : limit === null ? -Infinity : Date.parse(limit);
-      return resolve({ data: rows.filter((r) => Date.parse(r.scheduled_at) > limitMs), error: null });
-    });
-    return chain;
+    chain.then.mockImplementation((resolve: (v: unknown) => unknown) =>
+      resolve({
+        data: rows.filter((r) => filters.every(([c, v]) => !(c in r) || (r as Record<string, unknown>)[c] === v)),
+        error: null,
+      }));
+    return { chain, filters };
   }
 
   beforeEach(() => {
     vi.clearAllMocks();
     resetServerClock();
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(PHONE_NOW);
   });
   afterEach(() => {
     resetServerClock();
@@ -4409,43 +4404,33 @@ describe('rideService.getScheduledRides (R9-04: the database clock decides, not 
   });
 
   it.each([
-    ['without a readable Date header, as in a browser', false],
-    ['with a readable Date header', true],
-  ])('lists a ride due in 30 minutes and not a past one, on the first load, %s', async (_case, readableDate) => {
-    expect(serverClockOffsetMs()).toBe(0);
-    mockFrom.mockImplementation(() => scheduledChain([soon, past], readableDate));
+    ['an hour ahead', 60 * 60 * 1000],
+    ['an hour behind', -60 * 60 * 1000],
+  ])('lists the rides still waiting for their search, with the phone %s', async (_case, skewMs) => {
+    vi.setSystemTime(Date.parse('2026-12-04T05:27:00Z') + skewMs);
+    const { chain } = scheduledChain([
+      { id: 'next-ride', status: 'searching', scheduled_notified: false },
+      { id: 'opened', status: 'searching', scheduled_notified: true },
+      { id: 'taken', status: 'accepted', scheduled_notified: false },
+    ]);
+    mockFrom.mockImplementation(() => chain);
 
     const rides = await rideService.getScheduledRides('user-1');
 
     expect(rides.map((r) => r.id)).toEqual(['next-ride']);
   });
 
-  it('lists it the same once an answer has said the server time', async () => {
-    noteServerDate(new Date(SERVER_NOW).toUTCString(), PHONE_NOW);
-    mockFrom.mockImplementation(() => scheduledChain([soon, past], true));
-
-    const rides = await rideService.getScheduledRides('user-1');
-
-    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
-  });
-
-  it('does not depend on a phone that runs late either', async () => {
-    vi.setSystemTime(SERVER_NOW - 60 * 60 * 1000);
-    mockFrom.mockImplementation(() => scheduledChain([soon, past], false));
-
-    const rides = await rideService.getScheduledRides('user-1');
-
-    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
-  });
-
-  it("sends Postgres's own 'now' as the limit, not a time worked out on the phone", async () => {
-    const chain = scheduledChain([], false);
+  it('sends no time limit at all', async () => {
+    const { chain, filters } = scheduledChain([]);
     mockFrom.mockImplementation(() => chain);
 
     await rideService.getScheduledRides('user-1');
 
-    expect(chain.gt).toHaveBeenCalledTimes(1);
-    expect(chain.gt).toHaveBeenCalledWith('scheduled_at', 'now');
+    expect(filters).toContainEqual(['scheduled_notified', false]);
+    expect(chain.gt).not.toHaveBeenCalled();
+    expect(chain.gte).not.toHaveBeenCalled();
+    expect(chain.lt).not.toHaveBeenCalled();
+    expect(chain.lte).not.toHaveBeenCalled();
   });
 });
 

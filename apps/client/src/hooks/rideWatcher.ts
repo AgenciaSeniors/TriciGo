@@ -11,7 +11,7 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { rideService } from '@tricigo/api';
-import { triggerHaptic, trackEvent, logger } from '@tricigo/utils';
+import { triggerHaptic, trackEvent, logger, isWaitingForItsTime } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore, rideVehicleKey, rideDetailKey, unresolvedDetailGroups } from '@/stores/ride.store';
 import { shouldSendSearchHeartbeat } from '@/hooks/searchHeartbeat';
@@ -767,6 +767,10 @@ export function startGuestRideWatcher(userId: string): () => void {
           announce(ride.status, exact);
         } else if (!exact || exact.status === 'canceled' || exact.status === 'disputed') {
           if (exact?.status === 'canceled') announce(ride.status, exact);
+          state.dismissRide(ride.id);
+        } else if (isWaitingForItsTime(exact)) {
+          // TG-90: a ride for later taken early and given back before its search opened waits for
+          // its time again. It is not an active ride; it comes back when its search opens.
           state.dismissRide(ride.id);
         }
         if (!useRideStore.getState().activeRidesById[ride.id]) {

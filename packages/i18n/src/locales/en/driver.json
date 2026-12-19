@@ -367,6 +367,7 @@
     "view_preferences": "View preferences",
     "hide_preferences": "Hide preferences",
     "waiting_passenger": "Waiting",
+    "wait_starts_at": "The wait counts from {{time}}",
     "wait_starting": "Confirming the arrival time…",
     "wait_free_left": "Free wait: {{time}} left",
     "wait_then_charged": "Then: {{rate}}/min, up to {{max}} min",

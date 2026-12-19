@@ -46,6 +46,7 @@ import {
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
   riderExpectedFareCup,
+  waitStartsAt,
   logger,
   usablePosition,
 } from '@tricigo/utils';
@@ -1196,10 +1197,11 @@ export function DriverTripView() {
                   it's the most prominent info while the rider is on the curb. It
                   comes with the step, before driver_arrived_at (which arrives with
                   the next read of the trip): appearing later, it pushed what is
-                  below it under the driver's finger (TG-96 point 13). */}
+                  below it under the driver's finger (TG-96 point 13). It counts from
+                  waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
                 </View>
               ) : null}
             </>
@@ -1376,7 +1378,7 @@ export function DriverTripView() {
 
       {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
           would show it at once, and the server does not take it as a no-show before the wait). */}
-      {noShowButtonVisible(activeTrip.status, activeTrip.driver_arrived_at, serverNowMs()) && (
+      {noShowButtonVisible(activeTrip.status, waitStartsAt(activeTrip), serverNowMs()) && (
         <Pressable
           style={{
             backgroundColor: midnightEmber.state.warning,
