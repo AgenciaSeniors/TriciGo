@@ -24,6 +24,7 @@ afterEach(() => {
 function review(n: number, rating = 5, createdAt = '2026-01-10T12:00:00.000Z') {
   return {
     id: id(n), reviewer_id: 'rider', reviewee_id: 'driver', rating,
+    reviewer: { is_test: false }, reviewee: { is_test: false },
     comment: 'Reseña ' + id(n), created_at: createdAt, is_visible: true,
   };
 }

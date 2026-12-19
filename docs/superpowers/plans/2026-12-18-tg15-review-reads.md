@@ -96,7 +96,7 @@ it.each(['complete', 'first', 'last', 'count', 'today'] as const)(
           return new Response(null, { status: 400 });
         }
       }
-      if (q.get('select') === 'rating' && req.method === 'GET') {
+      if (q.get('select')?.split(',')[0] === 'rating' && req.method === 'GET') {
         const ratings = matches.map(({ rating }) => ({ rating }));
         if (mode === 'first') return json(ratings.slice(0, 1000));
         if (mode === 'last') return json(ratings.slice(-1000));
@@ -141,3 +141,22 @@ it.each(['complete', 'first', 'last', 'count', 'today'] as const)(
    review before implementation, and code review afterward. Repeat
    the commands above and check all four roles with authorized QA
    accounts in an isolated environment before closing the findings.
+
+## Compatibility after TG-143
+
+The 0fd088a5 page reads the two embedded account flags when computing
+statistics. The old fixture has neither flag, so both ratings disappear
+from the aggregate and the global-average case sees a dash. Give both
+parties a non-test flag on ordinary rows. Keep the expectation at 3.0.
+Check the effect of removing each embedded field independently in a
+temporary copy. The partial-response probe must target the rating
+projection even when it includes the account joins. Verify that the
+complete case passes and the four original failure probes still fail.
+Leave the shared paging fixture and the page unchanged.
+
+On the combined tree with 0fd088a5, all 28 cases in reviewReads,
+moderationRoles and panelMetrics passed. Omitting either embedded
+account flag independently made the global-average check fail again.
+The complete probe passed and both partial responses and both failed
+counts still reproduced the open issues. The shared test log preserves
+both original review rows and all existing entries from master.
