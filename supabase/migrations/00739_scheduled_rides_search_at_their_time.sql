@@ -42,12 +42,14 @@
 -- with push_only: an older one writes the notice in the inbox a second time.
 -- REQUIRES 00769 (guest ride slots, TG-10), applied in production on 2026-12-13: section 2b reads
 -- rides.requester_rides_along and stops the whole migration, with nothing applied, when it is
--- missing. Works before or after 00781 (TG-4), applied in production on 2026-12-18.
--- ORDER WITH 00781 (TG-4): both patch admin_offer_ride_to_driver, admin_assign_ride_to_driver and
--- notify_offline_drivers_for_searching_rides. Either may run first: each also knows the body the other
--- leaves, and both orders end on the same bodies (offer bb359cab, assign 71499ed4, notify 4cd079f1),
--- with the "-- 00739" and "-- 00781" lines. A migration that changes one of the patches of either
--- updates the expected md5 in both files. Rehearsal of the pair: supabase/tests/00739/composite.sh.
+-- missing.
+-- ORDER WITH 00781 (TG-4): 00781 is applied in production (2026-12-18) and runs FIRST; it is in master
+-- and is not edited. Both patch admin_offer_ride_to_driver, admin_assign_ride_to_driver and
+-- notify_offline_drivers_for_searching_rides: this migration also knows the bodies 00781 leaves
+-- (offer 849c0a48, assign 33fc7f1c, notify c5af3ecb) and ends on offer bb359cab, assign 71499ed4,
+-- notify 4cd079f1, keeping the "-- 00781" lines. The order 00739 then 00781 no longer happens: 00781
+-- does not know the bodies this one leaves. Rehearsal of the production order (00769 and 00781, then
+-- 00739, then 00740): supabase/tests/00739/composite.sh.
 -- Plan: docs/superpowers/plans/2026-12-10-scheduled-rides.md
 -- Rehearsal: supabase/tests/00739/run.sh
 -- ============================================================

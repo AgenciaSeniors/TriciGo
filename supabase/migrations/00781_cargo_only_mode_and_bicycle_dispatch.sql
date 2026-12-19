@@ -3,12 +3,6 @@
 --
 -- Plan: docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md
 -- Needs 00780, 00726 (the bodies patched here) and 00721 (the offer shows the weight).
--- ORDER WITH 00739 (TG-90, which needs 00769, the one-slot-per-rider index): both patch
--- admin_offer_ride_to_driver, admin_assign_ride_to_driver and notify_offline_drivers_for_searching_rides.
--- Either may run first: each also knows the body the other leaves, and both orders end on the same
--- bodies (offer bb359cab, assign 71499ed4, notify 4cd079f1), keeping the "-- 00739" and "-- 00781"
--- lines. A change to one of the patches of either updates the expected md5 in both files. Rehearsal of
--- the pair: supabase/tests/00739/composite.sh.
 --
 -- A driver has three choices: only rides (vehicles.accepts_cargo off, as today), rides and
 -- deliveries, or only deliveries (driver_profiles.cargo_only). A bicycle is always the third.
@@ -441,7 +435,7 @@ $p$      AND public._md_driver_allowed(p_driver_id, p_service_type)  -- 00679
         SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))  -- 00781
       AND (v.type <> 'bicicleta' OR p_service_type = 'bicicleta_envio')  -- 00781: 15 kg is checked only there$p$]);
 
-SELECT pg_temp.m00781_patch('public.notify_offline_drivers_for_searching_rides()', ARRAY['169dbc8b959c8366565eca55a08ab6fc', 'fdfce805ae305a0e4e545afc3e5ea4a1'], ARRAY['c5af3ecbb9eb15cc1e1eae38ab0d0d03', '4cd079f1748e2e78648c2a8b4a64456b'], ARRAY[
+SELECT pg_temp.m00781_patch('public.notify_offline_drivers_for_searching_rides()', ARRAY['169dbc8b959c8366565eca55a08ab6fc'], ARRAY['c5af3ecbb9eb15cc1e1eae38ab0d0d03'], ARRAY[
 $p$        WHEN r.service_type = 'mensajeria'   THEN 'mensajeria'
 $p$,
 $p$        WHEN r.service_type = 'bicicleta_envio' THEN 'bicicleta'  -- 00781
@@ -549,7 +543,7 @@ $p$  SELECT COUNT(*) INTO v_total
     AND withdrawn_at IS NULL;  -- 00781: taken back when he turned on "Solo mensajería"
 $p$]);
 
-SELECT pg_temp.m00781_patch('public.admin_offer_ride_to_driver(uuid,uuid)', ARRAY['1ad34cdaf337de25bcaab755cf3b1b7d', '36a04b119c44fcdaffa316d20f90b84a'], ARRAY['849c0a485ed366f16f4462b962e38659', 'bb359cab986b094fbc92888df330af6a'], ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_offer_ride_to_driver(uuid,uuid)', ARRAY['1ad34cdaf337de25bcaab755cf3b1b7d'], ARRAY['849c0a485ed366f16f4462b962e38659'], ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
 $p$    -- 00781: say when the reason is "Solo mensajería".
@@ -571,7 +565,7 @@ $p$  -- 00781: the driver turned on "Solo mensajería" meanwhile and the offer w
   INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values)
 $p$]);
 
-SELECT pg_temp.m00781_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', ARRAY['f5e0a0a60d22890ed01e7559e8d51da0', 'd4f1fabc8cf76bf1be10009fa509953b'], ARRAY['33fc7f1c5ee2cc4d9962381872afaad2', '71499ed45801a9d1fa7f3140ef9b4691'], ARRAY[
+SELECT pg_temp.m00781_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)', ARRAY['f5e0a0a60d22890ed01e7559e8d51da0'], ARRAY['33fc7f1c5ee2cc4d9962381872afaad2'], ARRAY[
 $p$    RETURN jsonb_build_object('error', 'wrong_vehicle_type');
 $p$,
 $p$    -- 00781: say when the reason is "Solo mensajería".

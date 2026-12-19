@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Composite rehearsal of 00739 (TG-90) and 00781 (TG-4). Both patch admin_offer_ride_to_driver,
-# admin_assign_ride_to_driver and notify_offline_drivers_for_searching_rides with md5 guards; each must
-# also accept the body the other leaves, so they apply in either order and end on the same bodies.
-#   supabase/tests/00739/composite.sh   -> 00739 then 00781, and on a fresh database 00781 then 00739,
-#                                          each twice; the same final bodies; then composite.sql
+# Composite rehearsal of 00739 (TG-90) and 00781 (TG-4) in the production order. 00769 and 00781 are
+# applied in production (00781 on 2026-12-18) and 00781 is not edited; 00739 runs on top of the bodies
+# 00781 left (it knows them), then 00740. Both 00739 and 00781 patch admin_offer_ride_to_driver,
+# admin_assign_ride_to_driver and notify_offline_drivers_for_searching_rides with md5 guards.
+#   supabase/tests/00739/composite.sh   -> 00781, then 00739 twice, then 00740 twice; the final bodies
+#                                          keep the "-- 00739" and "-- 00781" lines; then composite.sql
 # Exit 0 pass, 1 a check or a migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -17,6 +18,8 @@ BASE="$DIR/../00683"
 M="$ROOT/supabase/migrations"
 M739="$M/00739_scheduled_rides_search_at_their_time.sql"
 M781="$M/00781_cargo_only_mode_and_bicycle_dispatch.sql"
+M740="$M/00740_scheduled_rides_search_early.sql"
+B740="$DIR/../00740"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
@@ -33,6 +36,11 @@ out = [p for p in parts if not any(re.match(r'CREATE (?:OR REPLACE )?FUNCTION pu
 sys.stdout.write(''.join(out))
 PY
 
+# 00726's no-show check, as that migration creates it (00740 patches it).
+awk '/^CREATE OR REPLACE FUNCTION public._driver_cancellation_assess/{f=1} f{print} f&&/^\$fn\$;/{exit}' \
+  "$M/00726_driver_cancellation_pause.sql" > "$TMP/assess.sql"
+[ -s "$TMP/assess.sql" ] || { echo "could not find _driver_cancellation_assess in 00726"; exit 2; }
+
 fresh() {
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null 2>&1 || { echo "could not create $DB"; exit 2; }
@@ -47,7 +55,10 @@ fresh() {
     db -f "$DIR/triggers.sql" &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/after-00753.sql" &&
     db -f "$DIR/with-00781.sql" &&
-    db -1 -c "SET SESSION AUTHORIZATION postgres" -c "SET check_function_bodies = off" -f "$TMP/bodies-00781.sql"; } \
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -c "SET check_function_bodies = off" -f "$TMP/bodies-00781.sql" &&
+    db -f "$B740/scaffold-extra.sql" &&
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$B740/live-bodies.sql" &&
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/assess.sql"; } \
     >/dev/null 2>"$TMP/err" || { grep -v NOTICE "$TMP/err" | head -5; echo "scaffold failed"; exit 2; }
   # The production bodies both migrations start from.
   local bad
@@ -66,17 +77,18 @@ apply739() { db "${OWNER[@]}" -f "$M739" >/dev/null 2>"$TMP/err" || { echo "FAIL
 apply781() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$M781" >/dev/null 2>"$TMP/err" || { echo "FAIL 00781 ($1): $(grep -m1 ERROR "$TMP/err")"; exit 1; }; }
 shared_md5() { db -c "SELECT string_agg(oid::regprocedure::text || '=' || md5(prosrc), ' ' ORDER BY oid::regprocedure::text) FROM pg_proc WHERE oid IN ($SHARED)"; }
 
-# Order B: 00781 (TG-4, before it on master) then 00739.
-fresh
-apply781 "B, pass 1"; apply739 "B, pass 1"; apply781 "B, pass 2"; apply739 "B, pass 2"
-order_b=$(shared_md5) || exit 2
+apply740() { db "${OWNER[@]}" -f "$M740" >/dev/null 2>"$TMP/err" || { echo "FAIL 00740 ($1): $(grep -m1 ERROR "$TMP/err")"; exit 1; }; }
 
-# Order A: in file order, 00739 then 00781. The checks run on this database.
+# The production order: 00769 (in the scaffold) and 00781 applied, then 00739, then 00740. The order
+# 00739 then 00781 no longer happens (00781 is applied and is not edited).
 fresh
-apply739 "A, pass 1"; apply781 "A, pass 1"; apply739 "A, pass 2"; apply781 "A, pass 2"
-order_a=$(shared_md5) || exit 2
+apply781 "00781 in production"
+apply739 "pass 1"; apply739 "pass 2"
+apply740 "pass 1"; apply740 "pass 2"
 fails=""
-[ "$order_a" = "$order_b" ] || fails="O1 the two orders leave other bodies: A $order_a / B $order_b"
+final=$(shared_md5) || exit 2
+want="admin_assign_ride_to_driver(uuid,uuid,text)=71499ed45801a9d1fa7f3140ef9b4691 admin_offer_ride_to_driver(uuid,uuid)=bb359cab986b094fbc92888df330af6a notify_offline_drivers_for_searching_rides()=4cd079f1748e2e78648c2a8b4a64456b"
+[ "$final" = "$want" ] || fails="O1 not the expected bodies after 00781, 00739, 00740: $final"
 
 # The dispatch stand-in of the 00739 scaffold, back in place of production's (PostGIS) body.
 db -1 -c "SET SESSION AUTHORIZATION postgres" \
