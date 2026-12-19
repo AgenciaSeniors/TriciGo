@@ -3,6 +3,7 @@ import {
   CORPORATE_REQUEST_KEY_CORRUPT,
   CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
   CORPORATE_REQUEST_KEY_STORAGE_FAILED,
+  processLock,
   webLocks,
   corporateRequestKeyName,
   corporateRequestKeys,
@@ -156,6 +157,15 @@ describe('two consumers of one storage (TG-273, B1)', () => {
     const [a, b] = await Promise.all([tabA.claim(ALICE), tabB.claim(ALICE)]);
     expect(a).toBe(b);
     expect(JSON.parse(items.get(corporateRequestKeyName(ALICE))!)).toEqual({ id: a, status: 'pending' });
+  });
+
+  it.each(['single-helper', 'shared-lock', 'independent-defaults'])('%s: one id (one request)', async (mode) => {
+    const store = asyncStore(new Map(), 5);
+    const lock = processLock();
+    const a = corporateRequestKeys(store, mode === 'shared-lock' ? lock : undefined);
+    const b = mode === 'single-helper' ? a : corporateRequestKeys(store, mode === 'shared-lock' ? lock : undefined);
+    const ids = await Promise.all([a.claim(ALICE), b.claim(ALICE)]);
+    expect(new Set(ids).size).toBe(1);
   });
 
   it('refuses to claim when the browser has no lock manager', async () => {

@@ -193,8 +193,8 @@ The design after the review:
   even after another tab confirmed the request and dropped the stored pointer
   (B2). The stored record is only a recovery pointer.
 - **Pointer under a lock.** Reading and creating the pointer run under
-  `navigator.locks` on the web (an in-process lock in the app). A browser
-  without it does not send (B1).
+  `navigator.locks` on the web; in the app, one in-process lock per storage
+  shared by every helper. A browser without locks does not send (B1).
 - **Corrupt is not empty.** A stored record that cannot be parsed is kept and
   blocks the send with a message (B6).
 - **The active screen confirms.** A form that was left drops a late answer
@@ -214,9 +214,8 @@ The design after the review:
 - Preexisting: `untranslatedText` on the web fails with
   `allowed but not found: "Avatar" in src/app/profile/page.tsx`, the same
   with these changes stashed (it is not from this branch).
-- Two web tabs: the claim writes and reads back, so a tab that wrote first
-  wins (unit test). Two tabs writing in the same instant can still pick
-  different ids; each is then its own request.
+- Fixed, not open: two tabs or two helpers reading "empty" at once now get
+  one id (Web Locks and the shared in-process lock, unit tests).
 - Not done: authorized QA on a device and a browser, the cross-review, and
   the rollout order (00793 first, then the clients; keep 00791 during the
   client rollout).
