@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
@@ -1034,10 +1034,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {ride.status === 'searching' && userId === ride.customer_id && shouldOfferMotoFallback({
             serviceType: ride.service_type,
             status: ride.status,
-            elapsedSeconds: Math.max(0, (nowMs - Math.max(
-              new Date(ride.created_at).getTime(),
-              ride.scheduled_at ? new Date(ride.scheduled_at).getTime() : 0,
-            )) / 1000),
+            elapsedSeconds: searchElapsedSeconds(ride, nowMs) ?? 0,
           }) && (
             <div className="track-card" style={{ border: '1px solid var(--border)' }}>
               <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
@@ -1097,10 +1094,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               rideId={ride.id}
               pickupAddress={ride.pickup_address ?? null}
               dropoffAddress={ride.dropoff_address ?? null}
-              startedAtMs={Math.max(
-                new Date(ride.created_at).getTime(),
-                ride.scheduled_at ? new Date(ride.scheduled_at).getTime() : 0,
-              )}
+              startedAtMs={searchStartedAtMs(ride) ?? Number.NaN}
               sharedRide={!!ride.shared_ride}
               onChanged={fetchRide}
             />
