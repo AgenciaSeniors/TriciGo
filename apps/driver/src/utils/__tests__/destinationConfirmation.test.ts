@@ -96,6 +96,16 @@ describe('holdsDestinationArrival (TG-160)', () => {
     expect(holdsDestinationArrival(waiting(), null, { latitude: null, longitude: null })).toBe(false);
     expect(holdsDestinationArrival(waiting(), wait, null)).toBe(false);
   });
+  it('lets a tap go out while the wait has no request UUID (legacy gate), so the server can create one (review B1)', () => {
+    const legacyWait: ArrivalWait = { rideId: 'ride-1', target: 'destination', requestId: null, answer: 'pending', rejectionId: null };
+    const before00783 = trip({ dropoff_location: dropoff, gps_override_request_id: undefined, gps_override_target: undefined,
+      gps_override_rejection_id: undefined });
+    expect(holdsDestinationArrival(before00783, legacyWait, at(0.00234))).toBe(false);
+    const after00783 = trip({ dropoff_location: dropoff, gps_override_request_id: null, gps_override_target: null,
+      gps_override_rejection_id: null });
+    expect(holdsDestinationArrival(after00783, legacyWait, at(0.00234))).toBe(false);
+    expect(destinationConfirmationState(after00783, legacyWait, null, null)).toEqual({ kind: 'none' });
+  });
   it('lets the tap go out once the passenger answered', () => {
     expect(holdsDestinationArrival(waiting({ gps_override_rejection_id: 'r-1' }), null, at(0.00234))).toBe(false);
     expect(holdsDestinationArrival(waiting({ gps_override_confirmed_at: '2026-12-18T05:43:30Z' }), null, at(0.00234))).toBe(false);

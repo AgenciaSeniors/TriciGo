@@ -58,6 +58,9 @@ export function destinationConfirmationState(
   } else if (wait && wait.rideId === trip.id) {
     // The row has not caught up yet, or the server lacks 00783: the gated answer speaks.
     if (trip.gps_override_confirmed_at && !wait.requestId) return { kind: 'none' };
+    // A wait without a UUID (gated before 00783) is stale once the row has the 00783 columns: the
+    // server has no identified request the passenger could answer, so the sheet stops waiting.
+    if (!wait.requestId && hasArrivalRequestColumns(trip)) return { kind: 'none' };
     target = wait.target ?? (trip.status === 'in_progress' ? 'destination' : 'pickup');
     requestId = wait.requestId;
     rejected = wait.answer === 'rejected';
@@ -111,7 +114,9 @@ export function holdsDestinationArrival(
 ): boolean {
   if (trip?.driver_gps_status === 'rider_consented') return false;
   const state = destinationConfirmationState(trip, wait, null, null);
-  if (state.kind !== 'waiting' || state.target !== 'destination') return false;
+  // Only an identified request (00783 UUID) is held. A legacy wait without one goes out, so the
+  // server can create or renew a request the passenger can answer.
+  if (state.kind !== 'waiting' || state.target !== 'destination' || !state.requestId) return false;
   const here = position ? usablePosition(position.latitude, position.longitude) : null;
   const dropoff = trip?.dropoff_location ? usablePosition(trip.dropoff_location.latitude, trip.dropoff_location.longitude) : null;
   if (!here || !dropoff) return false;

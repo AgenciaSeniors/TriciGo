@@ -16,7 +16,7 @@ import { act } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { logger } from '@tricigo/utils';
+import { logger, riderArrivalPrompt } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText, isDisabled, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -1814,6 +1814,38 @@ describe('a gated arrival waits for the passenger (TG-160)', () => {
     expect(stepCalls()).toHaveLength(2);
     expect((stepCalls()[1]!.body as { p_confirm_far?: boolean }).p_confirm_far).not.toBe(true);
     await waitFor(() => expect(useDriverRideStore.getState().farPinPrompt).not.toBeNull());
+    expect(screenStatus()).toBe('in_progress');
+    expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+  });
+
+  // Review B1: a wait gated before 00783 has no UUID. Once 00783 is there, the next tap must reach the
+  // server, so it creates a request the passenger can answer; it never arrives or charges by itself.
+  it('a legacy wait without a UUID lets the next tap create an identified request after 00783', async () => {
+    let answer: () => Response = () => json({ success: false, gated: true, reason: 'pending_rider_confirmation',
+      threshold_m: 100, distance_m: 260, requested_at: '2026-12-18T05:43:00Z' });
+    onStep(() => answer());
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    expect(useDriverRideStore.getState().arrivalWait?.requestId).toBeNull();
+    // 00783 is applied: the row now carries its columns, still without a request.
+    const newShape = { gps_override_requested_at: '2026-12-18T05:43:00Z', gps_override_confirmed_at: null,
+      gps_override_request_id: null, gps_override_target: null, gps_override_rejection_id: null, gps_override_rejected_at: null };
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'in_progress', version: 9, ...newShape } as Partial<Ride>), store.tripTicket());
+    });
+    expect(riderArrivalPrompt(useDriverRideStore.getState().activeTrip)).toEqual({ kind: 'none' });
+    answer = gated;
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+    expect(useDriverRideStore.getState().arrivalWait?.requestId).toBe(Q);
+    // The row the server then returns can be answered by the passenger.
+    expect(riderArrivalPrompt({ ...useDriverRideStore.getState().activeTrip!, ...newShape,
+      gps_override_request_id: Q, gps_override_target: 'destination' })).toEqual({ kind: 'pending', requestId: Q, target: 'destination' });
     expect(screenStatus()).toBe('in_progress');
     expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
   });
