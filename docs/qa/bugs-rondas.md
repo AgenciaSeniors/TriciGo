@@ -1596,6 +1596,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** An earlier failure must leave the last confirmed choice in effect. A single failed write must still restore the previous state.
 - **Retest** Use the [delayed failure probe](../superpowers/plans/2026-12-18-tg13-notification-categories.md). Check stored state after reopening the screen and compare with the account in an authorized device round.
 
+### TG-323 · The rider's browser cannot display the legal fallback
+
+- **Status** Fix proposed in `codex/tg-13-rider-legal-web-c19`. TG-13 item 12, rider Expo web 1.8.1 on `d9899c48`, 2026-12-19 at 03:07 UTC. Before device QA.
+- **Severity** Medium. Both public pages remain reachable by entering their addresses manually.
+- **Jira** [TG-323](https://edua56621636.atlassian.net/browse/TG-323), related to TG-13.
+- **Observed** After a CMS failure, Profile → About embeds Terms or Privacy in a frame. The public pages prohibit framing. No retry action appears.
+- **Expected** Offer the corresponding document as a link and let the rider repeat the CMS read.
+- **Retest** Run the [browser fallback checks](../superpowers/plans/2026-12-19-tg323-rider-legal-web.md#retest). The native WebView follows a different path.
+
 ### TG-228 · Retry abandons the web fallback
 
 - **Status** Fix proposed in `codex/tg-13-rider-legal-reads`. TG-13 item 12, rider 1.8.1 on master `cc2c5d23`, 2026-12-18 at 16:09 UTC. Terms and Privacy screen tests, pending Android and iOS.

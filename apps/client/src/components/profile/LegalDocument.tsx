@@ -80,10 +80,7 @@ export function LegalDocument({ slug, defaultTitle }: LegalDocumentProps) {
         </ScrollView>
       );
     }
-    if (typeof result === 'object' && 'fallback' in result) {
-      if (Platform.OS === 'web') {
-        return <iframe src={fallbackUrl} style={{ flex: 1, border: 'none', width: '100%', height: '100%' }} />;
-      }
+    if (Platform.OS !== 'web' && typeof result === 'object' && 'fallback' in result) {
       // A native error from a previous WebView can arrive after a retry.
       const failed = () => {
         if (latestRead.current === result.fallback) setResult('error');
@@ -104,7 +101,19 @@ export function LegalDocument({ slug, defaultTitle }: LegalDocumentProps) {
         <Text variant="body" color="tertiary" className="mt-4 mb-4 text-center">
           {t('load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
         </Text>
+        {/* The public pages forbid framing. Keep Retry available in this tab. */}
+        {Platform.OS === 'web' && (
+          <a
+            href={fallbackUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: tokens.ink.primary, textAlign: 'center', padding: 12, marginBottom: 12 }}
+          >
+            {defaultTitle} · {new URL(fallbackUrl).hostname}
+          </a>
+        )}
         <Pressable
+          accessibilityRole="button"
           onPress={() => void loadCms()}
           className="px-6 py-3 rounded-xl"
           style={{ backgroundColor: colors.brand.orange }}
