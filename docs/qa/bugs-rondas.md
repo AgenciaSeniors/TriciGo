@@ -1462,6 +1462,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 
 ## Automated findings awaiting a device round
 
+### TG-301 · Trip history options lack a checked state
+
+- **Status** Fix proposed. Rider and driver 1.8.1, master `1f02fec4`, 2026-12-18 at 23:01 UTC. React Native Web and jsdom only.
+- **Severity** Medium. The filters work visually, but radio controls lack the checked state used by assistive technology.
+- **Jira** [TG-301](https://edua56621636.atlassian.net/browse/TG-301), related to TG-11, TG-12 and TG-13.
+- **Observed** Open the status options or reopen a selected service. All three status controls and the chosen service lack `aria-checked` in both themes.
+- **Expected** The active option is checked and the others are unchecked. Clearing one choice preserves the other filters.
+- **Retest** Run the [automated checks and pending device steps](../superpowers/plans/2026-12-18-tg11-history-radio.md#device-follow-up) on both apps.
+
 ### TG-170 · Driver or plate missing after an interrupted secondary read
 
 - **Status** Open. TG-13 item 15, rider 1.8.1 on master `97b084b7`, 2026-12-18 at 05:28 UTC. Local screen harness only. No device round number assigned.
