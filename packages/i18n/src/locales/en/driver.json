@@ -582,6 +582,8 @@
     "title": "My performance",
     "no_profile": "No driver profile",
     "no_data": "No data available",
+    "load_error": "We could not load your performance. Check your connection and try again.",
+    "retry": "Try again",
     "acceptance_label": "Acceptance",
     "acceptance_hint": "Recent offered rides",
     "cancellation_label": "Cancellations",

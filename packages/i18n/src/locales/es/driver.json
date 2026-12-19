@@ -582,6 +582,8 @@
     "title": "Mi desempeño",
     "no_profile": "Sin perfil de conductor",
     "no_data": "Sin datos disponibles",
+    "load_error": "No pudimos cargar tu desempeño. Revisa tu conexión e inténtalo de nuevo.",
+    "retry": "Reintentar",
     "acceptance_label": "Aceptación",
     "acceptance_hint": "Últimos viajes ofrecidos",
     "cancellation_label": "Cancelaciones",
