@@ -1,13 +1,39 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Wordmark } from '@/components/ui/Wordmark';
 import { useTranslation } from '@tricigo/i18n/web';
 import { useFeatureFlag } from '@tricigo/api';
 import { PLAY_STORE_CLIENT, APP_STORE_CLIENT } from '@/lib/storeLinks';
 
+const currentPageStyle = {
+  color: 'var(--text)',
+  textDecoration: 'underline',
+  textDecorationThickness: '0.125em',
+  textUnderlineOffset: '0.2em',
+};
+
 export function WebFooter() {
   const { t } = useTranslation('web');
   const rechargeOn = useFeatureFlag('diaspora_recharge_enabled');
+  const pathname = usePathname();
+  const [mounted, setMounted] = useState(false);
+
+  // Keep the server and first browser render neutral, as in the header.
+  useEffect(() => { setMounted(true); }, []);
+  const currentPath = mounted ? pathname?.replace(/\/$/, '') : null;
+
+  // Keep document navigation when leaving the camera-enabled gift scanner.
+  function publicLink(href: string) {
+    const current = currentPath === href;
+    return {
+      href,
+      className: 'footer-link',
+      'aria-current': current ? 'page' as const : undefined,
+      style: current ? currentPageStyle : undefined,
+    };
+  }
 
   return (
     <footer className="footer-enhanced">
@@ -36,29 +62,29 @@ export function WebFooter() {
         <div>
           <div className="footer-section-title">{t('footer.quick_links')}</div>
           {rechargeOn && <a href="/recargar" className="footer-link">{t('recharge.nav')}</a>}
-          <a href="/conductores" className="footer-link">{t('footer.drivers', { defaultValue: 'Conductores' })}</a>
-          <a href="/blog" className="footer-link">{t('footer.blog')}</a>
-          <a href="/empresas" className="footer-link">{t('footer.empresas', { defaultValue: 'Empresas' })}</a>
+          <a {...publicLink('/conductores')}>{t('footer.drivers', { defaultValue: 'Conductores' })}</a>
+          <a {...publicLink('/blog')}>{t('footer.blog')}</a>
+          <a {...publicLink('/empresas')}>{t('footer.empresas', { defaultValue: 'Empresas' })}</a>
         </div>
 
         <div>
           <div className="footer-section-title">{t('footer.services', { defaultValue: 'Servicios' })}</div>
-          <a href="/triciclo" className="footer-link">{t('home.service_triciclo', { defaultValue: 'Triciclo' })}</a>
-          <a href="/moto" className="footer-link">{t('home.service_moto', { defaultValue: 'Moto' })}</a>
-          <a href="/auto" className="footer-link">{t('home.service_auto', { defaultValue: 'Auto' })}</a>
-          <a href="/mensajeria" className="footer-link">{t('home.service_mensajeria', { defaultValue: 'Mensajería' })}</a>
+          <a {...publicLink('/triciclo')}>{t('home.service_triciclo', { defaultValue: 'Triciclo' })}</a>
+          <a {...publicLink('/moto')}>{t('home.service_moto', { defaultValue: 'Moto' })}</a>
+          <a {...publicLink('/auto')}>{t('home.service_auto', { defaultValue: 'Auto' })}</a>
+          <a {...publicLink('/mensajeria')}>{t('home.service_mensajeria', { defaultValue: 'Mensajería' })}</a>
         </div>
 
         <div>
           <div className="footer-section-title">{t('footer.legal', { defaultValue: 'Legal' })}</div>
-          <a href="/privacy" className="footer-link">{t('footer.privacy')}</a>
-          <a href="/terms" className="footer-link">{t('footer.terms')}</a>
+          <a {...publicLink('/privacy')}>{t('footer.privacy')}</a>
+          <a {...publicLink('/terms')}>{t('footer.terms')}</a>
           <a href="/refunds" className="footer-link">{t('footer.refunds', { defaultValue: 'Reembolsos' })}</a>
-          <a href="/delivery-policy" className="footer-link">{t('footer.delivery_policy', { defaultValue: 'Prestación del servicio' })}</a>
+          <a {...publicLink('/delivery-policy')}>{t('footer.delivery_policy', { defaultValue: 'Prestación del servicio' })}</a>
           <a href="/account/delete" className="footer-link">{t('footer.delete_account', { defaultValue: 'Eliminar cuenta' })}</a>
-          <a href="/aml" className="footer-link">{t('footer.aml', { defaultValue: 'Política AML' })}</a>
-          <a href="/cookies" className="footer-link">{t('footer.cookies', { defaultValue: 'Cookies' })}</a>
-          <a href="/contact" className="footer-link">{t('footer.contact', { defaultValue: 'Contacto' })}</a>
+          <a {...publicLink('/aml')}>{t('footer.aml', { defaultValue: 'Política AML' })}</a>
+          <a {...publicLink('/cookies')}>{t('footer.cookies', { defaultValue: 'Cookies' })}</a>
+          <a {...publicLink('/contact')}>{t('footer.contact', { defaultValue: 'Contacto' })}</a>
         </div>
       </div>
 
