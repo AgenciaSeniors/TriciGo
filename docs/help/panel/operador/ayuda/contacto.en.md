@@ -1,0 +1,21 @@
+---
+{
+  "title": "Reply to a ticket in the inbox",
+  "date": "2026-12-18",
+  "audience": "panel/operador",
+  "features": [
+    "panel-support"
+  ],
+  "screens": [
+    "apps/admin/src/app/support/page.tsx"
+  ]
+}
+---
+
+This guide uses the Spanish panel labels.
+
+1. In **Soporte**, choose **Abiertos**. Check priority and select a subject. Wait for messages from **Usuario** and **Soporte** to load. If loading fails, reopen the ticket before replying.
+2. Check the recipient and write up to 4,000 characters. Pressing Enter sends the reply just like **Enviar**. Wait for **Respuesta enviada** before switching tickets. Clear any unsent draft before moving on.
+3. To resume the open ticket you just answered, look under **En progreso**. Use **Resolver** when you have solved the issue or **Cerrar** to close the case.
+
+If you opened the ticket as a user, ask a teammate to handle it.
