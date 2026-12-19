@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Alert, useColorScheme } from 'react-native';
+import { View, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -60,7 +61,7 @@ const INITIAL_DOCS: DocSlot[] = [
  */
 export default function AddVehicleScreen() {
   const { t } = useTranslation('driver');
-  const isDark = useColorScheme() === 'dark';
+  const isDark = usePageScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
 

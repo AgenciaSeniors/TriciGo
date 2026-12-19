@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { View, Pressable, FlatList, TextInput, ActivityIndicator, useColorScheme } from 'react-native';
+import { View, Pressable, FlatList, TextInput, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -26,7 +27,7 @@ const STATUS_LABELS: Record<string, string> = {
 export default function DriverTicketDetailScreen() {
   const { t } = useTranslation('common');
   const { t: td } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const { ticketId } = useLocalSearchParams<{ ticketId: string }>();

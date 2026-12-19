@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Image, Pressable, Alert, ActivityIndicator, useColorScheme } from 'react-native';
+import { View, Image, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -32,7 +33,7 @@ const TRIP_IN_PROGRESS = new Set(['accepted', 'driver_en_route', 'arrived_at_pic
 export default function VehiclesScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
-  const isDark = useColorScheme() === 'dark';
+  const isDark = usePageScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
   const driverStatus = useDriverStore((s) => s.profile?.status);
