@@ -59,6 +59,10 @@ export default function TicketDetailScreen() {
     setStateScope(scopeKey);
     setSending(false);
     setSendFailed(false);
+    // The read state too: the new scope shows nothing of the old one and loads on its own.
+    setTicket(null);
+    setMessages([]);
+    setLoading(true);
   }
   React.useEffect(() => () => { generationRef.current += 1; }, []);
   // Only the newest read of the current generation may change the screen.
@@ -88,6 +92,14 @@ export default function TicketDetailScreen() {
   // Again on every return to the screen and to the app: support answers and changes the status
   // from the panel (TG-94).
   useRefreshOnFocus(fetchData);
+  // A scope change is not a focus event: the new scope starts its own read here, while the old
+  // read's answer is dropped by its generation (TG-328 review, round 2).
+  const readScopeRef = useRef(scopeKey);
+  React.useEffect(() => {
+    if (readScopeRef.current === scopeKey) return;
+    readScopeRef.current = scopeKey;
+    void fetchData();
+  }, [scopeKey, fetchData]);
 
   // TG-328: the send is locked until it settles, a failed send says so beside the composer and keeps
   // the field as it is, and a success only clears the field if it still holds what was sent.

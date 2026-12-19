@@ -269,3 +269,43 @@ describe('ticket reply while the screen changes ticket (TG-328 review)', { timeo
     expect(isDisabled(sendButton())).toBe(false);
   });
 });
+
+describe('ticket detail reads while the scope changes (TG-328 review, round 2)', { timeout: 30_000 }, () => {
+  // F1: a scope change during the first read must start the new scope's own read, and the old
+  // answer must not reach the new scope, whichever answers first.
+  const OTHER = { ...RIDER, id: '22222222-2222-4222-8222-222222222222', phone: '+5350000002' };
+  const A_MESSAGE = {
+    id: 'e7320000-0000-4000-8000-000000000001', ticket_id: TICKET_ID, sender_id: RIDER.id,
+    message: 'Mensaje de A', is_admin: false, created_at: '2026-12-19T09:00:00Z',
+  };
+  const EMPTY = 'No hay mensajes aún. Escribe el primero.';
+
+  async function holdFirstRead() {
+    messages = [A_MESSAGE];
+    holdReads = true;
+    await renderScreen(Switchable);
+    await waitFor(() => expect(heldReads).toHaveLength(1));
+    // What the next scope reads: no messages.
+    messages = [];
+  }
+
+  const switches = {
+    ticket: async () => { await act(async () => { switchTicket(TICKET_B); }); },
+    account: async () => { await act(async () => { useAuthStore.getState().setUser(OTHER as never); }); },
+  };
+
+  it.each([
+    ['ticket', 'old first'], ['ticket', 'new first'], ['account', 'old first'], ['account', 'new first'],
+  ] as const)('a %s change during the first read loads the new scope (%s)', async (kind, order) => {
+    await holdFirstRead();
+    await switches[kind]();
+    await waitFor(() => expect(heldReads).toHaveLength(2));
+    const [oldRead, newRead] = heldReads;
+    if (order === 'old first') { oldRead!(); await settle(); newRead!(); }
+    else { newRead!(); await settle(); oldRead!(); }
+    await waitFor(() => getByText(EMPTY));
+    await settle();
+    expect(screenText()).not.toContain('Mensaje de A');
+    expect(field()).toBeTruthy();
+  });
+});
