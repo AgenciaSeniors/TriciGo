@@ -46,3 +46,45 @@ starts with an empty reason, `confirmDecision` snapshots once and locks with `de
 passes the reason, dialog says the user will see it). Spanish uses tú, no dashes as punctuation, es/en/pt
 changed in step. `notificationRecipient` + `walletRejectReason` 38/38 pass; `scripts/check-docs.mjs`
 passes.
+
+## #1763 `codex/tg-349-toast-width-c21` (head b8eaddb3718e, unchanged)
+
+**OK.** One style line (`maxWidth: '100%'`) in `packages/ui/src/BrandToast.tsx` plus comments; 340 × 60
+kept when it fits. `brandToast.screen.test.tsx` 23/23 pass; with `BrandToast.tsx` reverted to the base
+the 4 new cases fail. Client and `packages/ui` `tsc` clean. JS only, no `app.json` or native change:
+ships by OTA.
+
+## #1764 `codex/tg-347-not-found-links-c21` (head c4544dafa5f8, unchanged)
+
+**OK.** Both `+not-found.tsx` wrap the link in `Link asChild` + `Pressable` with `minHeight: 44`; rider
+light text moves to `primary[700]`. Client 5/5 and driver 3/3 pass; with the screens reverted to the
+base client fails 4/5 (3 height + light contrast) and driver 3/3. Client and driver `tsc` clean. JS
+only, no `app.json`, plugin or dependency change: ships by OTA. Nit: the rider screen reads the scheme
+from `nativewind` while the rest of the app uses `useThemeStore`; they are kept in sync by
+`themeSync.ts`, and the `dark:` background on the same screen also comes from NativeWind, so the
+colors agree.
+
+## #1765 `codex/tg-350-book-error-plan-c21` (head d97973a64da1, unchanged)
+
+**OK.** Plan only, says "No booking code changes" and claims nothing done. Matches master:
+`apps/web/src/app/book/error.tsx` has the single `display: flex` row with no wrap and `1.5rem` padding;
+`bookError.test.tsx` does not exist yet; `review-areas` classifies the file as dispatch as stated.
+`bookWithoutWebGl.screen.test.tsx` 11/11 pass. Screenshots are synthetic.
+
+## #1766 `codex/tg-32-read-recovery-c21` (head ce929b0f14a7, unchanged)
+
+**BLOCK.** Behaviour described matches master (`missed-rides/page.tsx` settles list and coupon with
+`Promise.allSettled`, retry calls `load()` with no contact; `drivers/[id]/page.tsx` separate contract
+read with token, unavailable state hides generation; operator has `detail.full`, marketing gets the
+read-only view and its guide is correctly untouched). `driverContractRead` + `missedRideReads` 36/36
+pass, `check-docs` passes. Problem:
+
+- `docs/help/panel/admin/operacion/conductores.en.md:24`, `.../conductores.pt.md:24`,
+  `docs/help/panel/operador/operacion/conductores.en.md:24`, `.../conductores.pt.md:24`: these guides
+  state at line 18 "This guide uses the Spanish panel labels" / "Este guia usa os nomes que aparecem no
+  painel em espanhol", and every other label in them is Spanish (**Marcar revisada**, **Quitar
+  pausa**). The new line names the button **Try again** / **Tentar de novo**, which is the en/pt
+  catalog value. A reader following the guide on the Spanish panel looks for a button that is not
+  there. Fix: write **Reintentar** in those four lines (`drivers.contract_retry` in es). The
+  `sin-conductor.*` guides are fine: they do not declare Spanish labels and use the catalog label of
+  their own language (**Reload the coupon**, **Recarregar o cupom**).
