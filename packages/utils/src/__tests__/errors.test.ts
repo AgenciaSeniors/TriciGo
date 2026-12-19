@@ -173,4 +173,16 @@ describe('getErrorMessage', () => {
       expect(getErrorMessage(cityRefusal, t)).toBe('t:common:errors.city_not_active');
     });
   });
+
+  // TG-357: a trip over the longest ride priced says what to change, never the English reason.
+  describe('RIDE_TOO_FAR', () => {
+    const tooFar = { code: 'RIDE_TOO_FAR', statusCode: 400, message: 'whatever the server says', details: { max_km: 50 } };
+    it('falls back to Spanish with the limit', () => {
+      expect(getErrorMessage(tooFar)).toBe('El viaje mide más de 50 km, el máximo que hacemos. Cambia la recogida o el destino.');
+    });
+    it('is translated with the limit when a t is given', () => {
+      const t = (key: string, opts?: Record<string, unknown>) => `t:${key}:${String(opts?.km)}`;
+      expect(getErrorMessage(tooFar, t)).toBe('t:common:errors.ride_too_far:50');
+    });
+  });
 });

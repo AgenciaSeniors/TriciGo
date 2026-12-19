@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '../bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, isTooFarToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M } from '../bookingCta';
 
 const complete = {
   packageDescription: 'Una caja de zapatos',
@@ -92,6 +92,22 @@ describe('bookingCtaState', () => {
     // A missing place still comes first: there is no trip yet.
     expect(bookingCtaState({ ...base, tooClose: true, hasDropoff: false })).toEqual({ kind: 'select_locations', disabled: true });
     expect(bookingCtaState({ ...base, tooClose: false })).toEqual({ kind: 'request', disabled: false });
+  });
+
+  // TG-357: a trip over the longest ride priced is not retried: trying again cannot shorten it.
+  it('a trip too long says so and is not retried', () => {
+    expect(bookingCtaState({ ...base, tooFar: true, hasEstimate: false })).toEqual({ kind: 'too_far', disabled: true });
+    expect(bookingCtaState({ ...base, tooFar: true, hasEstimate: false, estimating: true })).toEqual({ kind: 'too_far', disabled: true });
+    expect(bookingCtaState({ ...base, tooFar: true, hasDropoff: false })).toEqual({ kind: 'select_locations', disabled: true });
+  });
+
+  it('isTooFarToRide uses the limit of getLocalFareEstimate (50 km, straight line)', () => {
+    expect(MAX_RIDE_DISTANCE_M).toBe(50_000);
+    const havana = { latitude: 23.1352, longitude: -82.3597 };
+    expect(isTooFarToRide(havana, { latitude: 23.1557, longitude: -81.2442 })).toBe(true); // Varadero
+    expect(isTooFarToRide(havana, { latitude: 23.1375, longitude: -82.3964 })).toBe(false); // Hotel Nacional
+    expect(isTooFarToRide(havana, null)).toBe(false);
+    expect(isTooFarToRide(havana, { latitude: Number.NaN, longitude: 0 })).toBe(false);
   });
 
   it('keeps a delivery disabled until its form is complete (QA R5-11)', () => {

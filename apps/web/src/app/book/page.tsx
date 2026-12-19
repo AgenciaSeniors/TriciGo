@@ -14,7 +14,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
@@ -202,6 +202,8 @@ export default function BookPage() {
   const [isEstimating, setIsEstimating] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // TG-357: the "trip too long" notice on screen, so a shorter route can clear it.
+  const tooFarNoticeRef = useRef<string | null>(null);
 
   /* ─── Route & address state ─── */
   // TG-126 review round 1 (B10): each endpoint is one pick (name, original
@@ -947,7 +949,8 @@ export default function BookPage() {
       if (gen !== scheduleGenRef.current) return;
       setEstimate(result);
     } catch (err) {
-      setError(t('book.error_estimate'));
+      // TG-357: a trip over the longest ride priced: say what to change, not "try again".
+      setError(isRideTooFarError(err) ? getErrorMessage(err, t) : t('book.error_estimate'));
       console.error(err);
     } finally {
       setIsEstimating(false);
@@ -991,6 +994,19 @@ export default function BookPage() {
       // Another hour was chosen meanwhile: these are the prices of the old one, and
       // the effect below asks again.
       if (gen !== scheduleGenRef.current) return;
+      // TG-357: a trip over the longest ride priced has no price for any vehicle, and
+      // trying again cannot change that: say to change the pickup or the destination.
+      // A shorter route afterwards clears that notice (and only that one).
+      const tooFar = results.find((r): r is PromiseRejectedResult => r.status === 'rejected' && isRideTooFarError(r.reason));
+      if (tooFar) {
+        const text = getErrorMessage(tooFar.reason, t);
+        tooFarNoticeRef.current = text;
+        setError(text);
+      } else if (tooFarNoticeRef.current) {
+        const shown = tooFarNoticeRef.current;
+        tooFarNoticeRef.current = null;
+        setError((prev) => (prev === shown ? null : prev));
+      }
       setAllEstimates(estimates);
       fareEstimatedAtRef.current = Date.now();
     } catch {

@@ -744,6 +744,7 @@
   },
 
   "errors": {
+    "ride_too_far": "El viaje mide más de {{km}} km, el máximo que hacemos. Cambia la recogida o el destino.",
     "city_not_active": "Todavía no hay viajes en esta ciudad.",
     "contact_phone_invalid": "Revisa el teléfono: un móvil cubano tiene 8 dígitos y empieza por 5 o 6, y uno de otro país empieza con +.",
     "generic": "Algo salió mal. Inténtalo de nuevo.",

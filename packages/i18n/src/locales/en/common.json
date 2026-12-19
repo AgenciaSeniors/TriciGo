@@ -744,6 +744,7 @@
   },
 
   "errors": {
+    "ride_too_far": "This trip is over {{km}} km, the longest we do. Change the pickup or the destination.",
     "city_not_active": "There are no rides in this city yet.",
     "contact_phone_invalid": "Check the phone: a Cuban mobile has 8 digits and starts with 5 or 6, and one from another country starts with +.",
     "generic": "Something went wrong. Please try again.",
