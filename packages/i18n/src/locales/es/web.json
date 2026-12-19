@@ -1341,6 +1341,7 @@
     "missing_phone": "Escribe el teléfono de contacto para enviar.",
     "phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6.",
     "session_changed": "Tu sesión cambió mientras llenabas la solicitud. No enviamos nada. Recarga la página para empezar de nuevo con tu cuenta actual.",
+    "page_session_changed": "Tu sesión cambió. Ya no mostramos los datos de la cuenta anterior. Recarga la página para ver los de tu cuenta actual.",
     "storage_failed": "No pudimos guardar tu solicitud en este navegador, así que no la enviamos. Revisa que el navegador permita guardar datos y vuelve a intentarlo.",
     "request_changed": "Ya recibimos esta solicitud con otros datos. Recarga la página para ver su estado.",
     "comment_too_long": "El comentario puede tener hasta {{max}} caracteres.",

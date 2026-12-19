@@ -375,3 +375,51 @@ describe.each(['replay', 'recover'] as const)('profile screen, approved before t
     expect(server.committed).toHaveLength(1);
   });
 });
+
+// Round 3, B1: A's request is approved while the account list is still empty,
+// and the profile screen stays mounted through a switch of account or a sign
+// out. A's approval and company name disappear, A's pointer stays, and A sees
+// its own request again when it signs in.
+describe.each(['other account', 'signed out'] as const)('profile screen, approved for A, then %s', (change) => {
+  const other = '00000000-0000-4000-8000-000000000274';
+  it('hides the approval and the company name, keeps the key, and A recovers it', { timeout: 30_000 }, async () => {
+    const server = await companyRequestServer('after');
+    useAuthStore.setState({ user: { id: companyApplicant } as never });
+    const first = await renderScreen(CorporateProfileScreen);
+    await waitFor(() => getField(name));
+    await fill();
+    await press(send());
+    await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+    await first.unmount();
+    server.setStatus(server.committed[0]!, 'approved');
+    server.statusReads.mode = 'rows';
+    await renderScreen(CorporateProfileScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_title_approved')));
+    expect(screenText()).toContain(tr('rider:corporate.result_name', { name: 'Empresa de prueba' }));
+    const key = await AsyncStorage.getItem(storageKey);
+    expect(key).not.toBeNull();
+    await act(async () => {
+      if (change === 'other account') {
+        await server.backend.signIn({ id: other });
+        useAuthStore.setState({ user: { id: other } as never });
+      } else {
+        await server.backend.client.auth.signOut({ scope: 'local' });
+        useAuthStore.setState({ user: null });
+      }
+    });
+    await waitFor(() => expect(screenText()).not.toContain(tr('rider:corporate.result_title_approved')));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => undefined);
+    expect(screenText()).not.toContain(tr('rider:corporate.result_title_approved'));
+    expect(screenText()).not.toContain('Empresa de prueba');
+    expect(await AsyncStorage.getItem(storageKey)).toBe(key);
+    await act(async () => {
+      await server.backend.signIn({ id: companyApplicant });
+      useAuthStore.setState({ user: { id: companyApplicant } as never });
+    });
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_title_approved')));
+    expect(screenText()).toContain(tr('rider:corporate.result_name', { name: 'Empresa de prueba' }));
+    expect(await AsyncStorage.getItem(storageKey)).toBe(key);
+    expect(server.committed).toHaveLength(1);
+  });
+});

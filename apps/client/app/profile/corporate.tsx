@@ -57,10 +57,17 @@ export default function CorporateProfileScreen() {
 
   // Pending/rejected request status — only shown when the user has no
   // approved memberships to render the dashboard for.
-  const [requestStatus, setRequestStatus] = useState<CorporateAccount | null>(null);
+  // Each status read keeps the account it was read for. Only the signed-in
+  // account's read is shown: after a sign out or another account signs in,
+  // the previous account's request (approved, pending or rejected) and its
+  // company name are never shown, and they come back if it signs in again
+  // (TG-273 B1).
+  const [requestRead, setRequestRead] = useState<{ ownerId: string; row: CorporateAccount | null; failed: boolean } | null>(null);
+  const requestOwn = userId && requestRead?.ownerId === userId ? requestRead : null;
+  const requestStatus = requestOwn?.row ?? null;
+  const requestReadFailed = requestOwn?.failed ?? false;
   const [requestLoading, setRequestLoading] = useState(true);
   const [requestVersion, setRequestVersion] = useState(0);
-  const [requestReadFailed, setRequestReadFailed] = useState(false);
   // A request the form sent or recovered (TG-273). Shown here until the status
   // read shows that same account, and its stored pointer is dropped only then:
   // a failed status read never turns it back into an empty form.
@@ -73,10 +80,11 @@ export default function CorporateProfileScreen() {
   useEffect(() => {
     let cancelled = false;
     if (!userId) return;
+    const ownerId = userId;
     setRequestLoading(true);
-    corporateService.getRequestStatus(userId)
-      .then((data) => { if (!cancelled) { setRequestStatus(data); setRequestReadFailed(false); } })
-      .catch(() => { if (!cancelled) { setRequestStatus(null); setRequestReadFailed(true); } })
+    corporateService.getRequestStatus(ownerId)
+      .then((data) => { if (!cancelled) setRequestRead({ ownerId, row: data, failed: false }); })
+      .catch(() => { if (!cancelled) setRequestRead({ ownerId, row: null, failed: true }); })
       .finally(() => { if (!cancelled) setRequestLoading(false); });
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
@@ -586,7 +594,7 @@ export default function CorporateProfileScreen() {
         </Text>
       )}
 
-      {!loading && accounts.length === 0 && !requestLoading && (
+      {!loading && accounts.length === 0 && !!userId && requestOwn && !requestLoading && (
         <>
           {showConfirmed && ownConfirmed && (
             <ConfirmedRequest
@@ -599,7 +607,7 @@ export default function CorporateProfileScreen() {
           {/* Approved, the account is not in the list yet: never a new form. */}
           {!showConfirmed && requestStatus?.status === 'approved' && (
             <ConfirmedRequest
-              outcome={{ ownerId: userId ?? '', requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
+              outcome={{ ownerId: requestOwn.ownerId, requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
               statusUnavailable={false}
               onRefresh={refreshRequest}
             />

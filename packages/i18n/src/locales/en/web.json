@@ -1341,6 +1341,7 @@
     "missing_phone": "Enter the contact phone to send.",
     "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
     "session_changed": "Your session changed while you were filling in the request. Nothing was sent. Reload the page to start again with your current account.",
+    "page_session_changed": "Your session changed. We no longer show the previous account's details. Reload the page to see the ones for your current account.",
     "storage_failed": "We couldn't save your request in this browser, so we didn't send it. Check that your browser allows saving data and try again.",
     "request_changed": "We already received this request with different details. Reload the page to see its status.",
     "comment_too_long": "The comment can have up to {{max}} characters.",

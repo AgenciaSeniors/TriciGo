@@ -401,3 +401,46 @@ describe.each(['replay', 'recover'] as const)('/profile/corporate, approved befo
     expect(server.committed).toHaveLength(1);
   });
 });
+
+// Round 3, B1: the status read said approved for A while the account list was
+// still empty. Another account (or no session) must never see A's approval or
+// company name, A's pointer stays, and A sees its own request again.
+describe.each(['other account', 'signed out'] as const)('/profile/corporate, approved for A, then %s', (change) => {
+  const field = 'Ej: Hotel Palmares S.A.';
+  it('hides the approval and the company name, keeps the key, and A recovers it', async () => {
+    const server = await companyRequestServer('after');
+    const first = await renderScreen(Corporate);
+    await fillAndSend(field);
+    await waitFor(() => expect(server.submissions()).toHaveLength(1));
+    await waitFor(() => expect(isDisabled(send())).toBe(false));
+    await first.unmount();
+    server.setStatus(server.committed[0]!, 'approved');
+    server.statusReads.mode = 'rows';
+    await renderScreen(Corporate);
+    await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_approved')));
+    expect(screenText()).toContain('Empresa de prueba');
+    const key = window.localStorage.getItem(storageKey);
+    expect(key).not.toBeNull();
+    if (change === 'other account') {
+      await switchTo(server, otherApplicant);
+    } else {
+      await act(async () => {
+        await server.backend.client.auth.signOut({ scope: 'local' });
+      });
+      await waitFor(() => undefined);
+    }
+    await waitFor(() => expect(screenText()).not.toContain(tr('web:corporate_request.result_title_approved')));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => undefined);
+    expect(screenText()).not.toContain(tr('web:corporate_request.result_title_approved'));
+    expect(screenText()).not.toContain('Empresa de prueba');
+    expect(screenText()).toContain(tr('web:corporate_request.page_session_changed'));
+    expect(window.localStorage.getItem(storageKey)).toBe(key);
+    // A signs in again with the page still open: its own request is back.
+    await switchTo(server, companyApplicant);
+    await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_approved')));
+    expect(screenText()).toContain('Empresa de prueba');
+    expect(window.localStorage.getItem(storageKey)).toBe(key);
+    expect(server.committed).toHaveLength(1);
+  });
+});
