@@ -1,7 +1,7 @@
 ---
 {
   "title": "Review a recharge request and find a card receipt",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/admin",
   "features": [
     "panel-wallet"
@@ -13,7 +13,7 @@
 }
 ---
 
-1. Open **Wallets** and select **Pending recharges**. Check the person, date and amount. Confirming **Approve** credits the balance. Avoid using **Reject** on this screen until the issue is fixed. The panel can lose the reason you entered or save the text from a previous rejection.
+1. Open **Wallets** and select **Pending recharges**. Check the person, date and amount. Confirming **Approve** credits the balance. If you choose **Reject**, explain why before confirming. The requester will see the reason. After you cancel or open a different request, the field starts blank. Wait for the result before handling another recharge.
 2. Check that the list refreshes. If confirmation fails, check the request and the **Ledger** before repeating an action. Filter by type, status and Havana dates.
 3. For **Reference**, enter the full identifier of the linked operation. The table abbreviates it. **Export CSV** includes only the current page. Use **Clear filters** to remove the criteria.
 4. For a card recharge, open **Receipts**. Enter part of the TG- number or payment identifier and click **Search**. If **PDF** is disabled, refresh the list later. The file can still be in preparation after a recharge succeeds.
