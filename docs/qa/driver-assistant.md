@@ -28,6 +28,53 @@ sample from both channels. Update the rubric when product rules change. The mult
 vehicle cases already account for TG-6 (#1459 and #1460), which superseded the older
 single-vehicle FAQ. The case set is a test artifact and must never seed the live FAQ.
 
+## Check the shared evaluation budget
+
+TG-38 has one initial USD 5 ceiling for the evaluation of the 90 scenarios,
+including all models, voices, retries, machines and sessions. The per-worksheet
+target below is a separate metric. Scored worksheets alone can miss charges
+from failed or unfinished runs.
+
+One coordinator must serialize reservations against a shared record outside
+the repository. Before each batch, reconcile the record across machines and
+pass a current snapshot to the offline check:
+
+```sh
+node scripts/qa/driver-assistant.mjs budget < ../snapshot.json
+```
+
+Example with synthetic amounts in whole micro-USD (1 USD = 1,000,000):
+
+```json
+{
+  "billedMicroUsd": 3900000,
+  "batches": [
+    { "id": "first", "costMicroUsd": 2000000 },
+    { "id": "retry", "costMicroUsd": 1900000 },
+    { "id": "in-flight", "maxMicroUsd": 400000 }
+  ],
+  "next": { "id": "proposed", "maxMicroUsd": 700000 }
+}
+```
+
+- Use unique, non-sensitive batch IDs. Enter amounts as decimal digits without
+  quotes, fractions or exponents. Give each settled batch its actual
+  `costMicroUsd`, including retries and cache charges. Check the sum against
+  `billedMicroUsd` from independent billing evidence for those settled batches.
+  Use zero and an empty list only after verifying there is no prior activity.
+- Keep every outstanding batch at its full positive `maxMicroUsd` until the
+  charge is final, then replace that reservation with the actual cost.
+  Supply a conservative upper bound for `next` including all calls in the batch.
+  Stop if the bill, shared record or a reliable upper bound is unavailable.
+- Here the projection exactly reaches 5,000,000 and exits 0. One more micro-USD
+  would exceed the ceiling and exit 1. Invalid or unreconciled input exits 2
+  without a report. Stop on either nonzero exit.
+- A fit is arithmetic only. The CLI cannot detect omitted batches, verify a
+  bill, lock a file or authorize spending. Two stale copies could both pass.
+  The coordinator must record the accepted `next` reservation in `batches`
+  before releasing the shared record to another operator or starting any work.
+  Actual execution needs separate authorization and enforced spending limits.
+
 ## Run a comparison
 
 1. Pin the same approved FAQ snapshot and assistant build for all candidates. Replace

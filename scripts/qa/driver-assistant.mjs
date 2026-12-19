@@ -148,7 +148,51 @@ function compare(modelList, voiceList, ...paths) {
   return { suite, faq, build, casesPerRun: cases.length, runs: ordered, byModel, reviewCases };
 }
 
+// A single snapshot covers the evaluation, including other sessions and retries.
+// This checks a coordinator's arithmetic. It cannot reserve funds or verify receipts.
+function budget(input) {
+  const snapshot = JSON.parse(input, (_key, value, context) => {
+    // A fraction just over the cap can round to an integer before validation.
+    if (typeof value === 'number') check(/^\d+$/.test(context.source), 'Budget: use whole micro-USD.');
+    return value;
+  });
+  const capMicroUsd = 5_000_000;
+  const hasFields = (value, ...keys) => value !== null && typeof value === 'object'
+    && !Array.isArray(value) && Object.keys(value).length === keys.length
+    && keys.every(key => Object.hasOwn(value, key));
+  check(hasFields(snapshot, 'billedMicroUsd', 'batches', 'next') && Array.isArray(snapshot.batches),
+    'Budget: provide a billed total, all batches and the next request.');
+
+  const seen = new Set();
+  function amount(batch, field) {
+    check(hasFields(batch, 'id', field), 'Budget: provide one amount per batch.');
+    const { id } = batch;
+    check(nonempty(id) && id === id.trim() && !seen.has(id), 'Budget: missing or repeated batch ID.');
+    seen.add(id);
+    const value = batch[field];
+    check(Number.isSafeInteger(value) && value >= (field === 'costMicroUsd' ? 0 : 1),
+      'Budget: invalid batch cost or upper bound.');
+    return value;
+  }
+
+  const { billedMicroUsd, batches, next } = snapshot;
+  let spentMicroUsd = 0;
+  let reservedMicroUsd = 0;
+  for (const batch of batches) {
+    if (hasFields(batch, 'id', 'costMicroUsd')) spentMicroUsd += amount(batch, 'costMicroUsd');
+    else reservedMicroUsd += amount(batch, 'maxMicroUsd');
+  }
+  check(spentMicroUsd === billedMicroUsd, 'Budget: reconcile settled batches with the billed total.');
+  const nextMicroUsd = amount(next, 'maxMicroUsd');
+  const projectedMicroUsd = spentMicroUsd + reservedMicroUsd + nextMicroUsd;
+  check(Number.isSafeInteger(projectedMicroUsd), 'Budget: total cost overflow.');
+  const fits = projectedMicroUsd <= capMicroUsd;
+  if (!fits) process.exitCode = 1;
+  return { capMicroUsd, spentMicroUsd, reservedMicroUsd, nextMicroUsd, projectedMicroUsd, fits };
+}
+
 function run([command, ...args]) {
+  if (command === 'budget' && !args.length) return budget(readFileSync(0, 'utf8'));
   if (command === 'prepare' && [2, 4].includes(args.length)) return prepare(...args);
   if (command === 'compare' && args.length >= 2) return compare(...args);
   if (command === 'rubric' && !args.length) {
@@ -159,12 +203,13 @@ function run([command, ...args]) {
     if (result.failed.length || result.pending.length) process.exitCode = 1;
     return result;
   }
-  throw new Error('Usage: node scripts/qa/driver-assistant.mjs prepare MODEL VOICE [FAQ BUILD] | rubric | score < sheet.json | compare MODELS VOICES SHEET...');
+  throw new Error('Usage: node scripts/qa/driver-assistant.mjs prepare MODEL VOICE [FAQ BUILD] | rubric | score < sheet.json | compare MODELS VOICES SHEET... | budget < snapshot.json');
 }
 
 try {
   console.log(JSON.stringify(run(process.argv.slice(2)), null, 2));
 } catch (error) {
-  console.error(error instanceof SyntaxError ? 'Invalid JSON worksheet.' : error.message);
+  const invalid = process.argv[2] === 'budget' ? 'Budget: invalid JSON snapshot.' : 'Invalid JSON worksheet.';
+  console.error(error instanceof SyntaxError ? invalid : error.message);
   process.exitCode = 2;
 }
