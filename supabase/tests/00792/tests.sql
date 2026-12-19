@@ -381,7 +381,7 @@ BEGIN
      OR NOT has_function_privilege('service_role', 'public.anonymize_old_rides()', 'EXECUTE') THEN
     INSERT INTO rehearsal._t_fail VALUES ('T11 security definer, search_path, owner and grants unchanged', NULL);
   END IF;
-  IF v_fn.md5 <> 'c28700dc7ec3c53c4341f9c2ebfff113' THEN
+  IF v_fn.md5 <> 'aff120be6d5ad951077577052e985ac4' THEN
     INSERT INTO rehearsal._t_fail VALUES ('T12 the body is the 00792 one', v_fn.md5);
   END IF;
 END

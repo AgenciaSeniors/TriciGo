@@ -21,9 +21,11 @@
 --   dropoff_notes        passenger writes   ("call Juan at 5..."), so they can hold a name or phone.
 --   passenger_name,      guest contact      cleared by rides_guest_contact_guard (00769) in this same
 --   passenger_phone      (00769)            UPDATE; not written here, that guard rejects other writes.
--- Kept: coordinates, fares, times, status, service, codes (cancellation_reason_code,
--- excess_distance_reason), city, promotion, partner place, corporate_account_id (a company) and
--- payment_intent_id (money audit trail). See the PR for the open questions.
+--   excess_distance_reason  mixed (round 5): kept only when it is one of the driver app's codes;
+--                           the app sends 'other: <what the driver typed>', which is cleared.
+-- Kept: coordinates, fares, times, status, service, cancellation_reason_code (CHECK), city,
+-- promotion, partner place, corporate_account_id (a company) and payment_intent_id (money audit
+-- trail). See the PR for the open questions.
 --
 -- Cross-review of PR #1640, round 3 (B1): the policy also promises the addresses and the notes are
 -- gone, and two tables of the ride kept them. For the same rides (older than 730 days, closed):
@@ -62,6 +64,13 @@
 --   reviews                  comment NULL (trg_update_rating_avg recomputes from the same ratings)
 --   cancellation_rating_events  reason NULL (its trigger recomputes from the same values)
 --   poi_import_queue         done/failed: name 'ANONYMIZED' (a pending venue is still curated)
+-- Round 5 (cross-review B1, B2): the sweep is redone from the producers, not the column names.
+-- Two columns mix catalog codes with free text and keep only an exact code:
+--   rides.excess_distance_reason       in the rides UPDATE above (and its recovery predicate);
+--                                      codes of ExcessDistanceSheet. Counter excess_reasons_cleared.
+--   driver_cancellations.reason_code   _driver_cancellation_record (00726) stores p_reason with no
+--                                      check; codes of rides_cancellation_reason_code_chk. Only
+--                                      out of review, like note. Counter driver_cancel_reasons_cleared.
 -- No UPDATE sets a status, so the status triggers (00673 escalations, 00457 lost item push) do
 -- not fire, and the client guards (00653, 00663) let this owner-run UPDATE through; the 00400
 -- dispute lockdown lets a caller without JWT through (the cron has none). The result keeps every
@@ -75,7 +84,7 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 DECLARE
   c_old CONSTANT text := 'fbb4851ce609f02b4f137da49a57dc0f';  -- 00427, as live in production
-  c_new CONSTANT text := 'c28700dc7ec3c53c4341f9c2ebfff113';  -- this migration
+  c_new CONSTANT text := 'aff120be6d5ad951077577052e985ac4';  -- this migration
   v_md5 text;
 BEGIN
   SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5
@@ -118,37 +127,54 @@ DECLARE
   v_reviews bigint;
   v_cancel_events bigint;
   v_poi bigint;
+  v_excess bigint;
+  v_drv_reasons bigint;
+  -- The four options of the driver app's ExcessDistanceSheet; 'other' is sent as 'other: <text>'.
+  c_excess_codes CONSTANT text[] := ARRAY['extra_stop', 'street_blocked', 'destination_changed',
+                                          'traffic_long_detour', 'other'];
+  -- The reason codes of the rides_cancellation_reason_code_chk CHECK (00726).
+  c_cancel_codes CONSTANT text[] := ARRAY['changed_plans', 'driver_delay', 'wrong_price', 'other',
+                                          'no_show', 'passenger_gone', 'breakdown', 'safety', 'emergency',
+                                          'too_far', 'accepted_by_mistake', 'rider_asked', 'cant_find_rider'];
   v_anon_id CONSTANT uuid := '00000000-0000-0000-0000-000000000099';
   v_threshold timestamptz := now() - interval '730 days';
 BEGIN
   -- 00792: nothing left that links the ride to an account (canceled_by, vehicle_id, the notes).
+  -- excess_distance_reason keeps only a code of c_excess_codes: the driver can type the rest.
+  -- o is the row before this UPDATE, so the count of cleared reasons is exact.
   WITH upd AS (
-    UPDATE public.rides SET
-      customer_id         = v_anon_id,
-      driver_id           = NULL,
-      vehicle_id          = NULL,
-      canceled_by         = NULL,
-      pickup_address      = 'ANONYMIZED',
-      dropoff_address     = 'ANONYMIZED',
-      pickup_notes        = NULL,
-      dropoff_notes       = NULL,
-      cancellation_reason = NULL,
-      share_token         = NULL
-    WHERE created_at < v_threshold
-      AND status IN ('completed', 'canceled', 'disputed')
-      AND (customer_id <> v_anon_id
-           OR driver_id IS NOT NULL
-           OR vehicle_id IS NOT NULL
-           OR canceled_by IS NOT NULL
-           OR pickup_address <> 'ANONYMIZED'
-           OR dropoff_address <> 'ANONYMIZED'
-           OR pickup_notes IS NOT NULL
-           OR dropoff_notes IS NOT NULL
-           OR cancellation_reason IS NOT NULL
-           OR share_token IS NOT NULL)
-    RETURNING id
+    UPDATE public.rides r SET
+      customer_id            = v_anon_id,
+      driver_id              = NULL,
+      vehicle_id             = NULL,
+      canceled_by            = NULL,
+      pickup_address         = 'ANONYMIZED',
+      dropoff_address        = 'ANONYMIZED',
+      pickup_notes           = NULL,
+      dropoff_notes          = NULL,
+      cancellation_reason    = NULL,
+      share_token            = NULL,
+      excess_distance_reason = CASE WHEN r.excess_distance_reason = ANY (c_excess_codes)
+                                    THEN r.excess_distance_reason END
+    FROM public.rides o
+    WHERE o.id = r.id
+      AND r.created_at < v_threshold
+      AND r.status IN ('completed', 'canceled', 'disputed')
+      AND (r.customer_id <> v_anon_id
+           OR r.driver_id IS NOT NULL
+           OR r.vehicle_id IS NOT NULL
+           OR r.canceled_by IS NOT NULL
+           OR r.pickup_address <> 'ANONYMIZED'
+           OR r.dropoff_address <> 'ANONYMIZED'
+           OR r.pickup_notes IS NOT NULL
+           OR r.dropoff_notes IS NOT NULL
+           OR r.cancellation_reason IS NOT NULL
+           OR r.share_token IS NOT NULL
+           OR (r.excess_distance_reason IS NOT NULL
+               AND r.excess_distance_reason <> ALL (c_excess_codes)))
+    RETURNING r.id, (o.excess_distance_reason IS DISTINCT FROM r.excess_distance_reason) AS excess_cleared
   )
-  SELECT COUNT(*) INTO v_updated FROM upd;
+  SELECT COUNT(*), COUNT(*) FILTER (WHERE excess_cleared) INTO v_updated, v_excess FROM upd;
 
   -- 00792: the stops of those rides lose their address (NOT NULL since 00029); coordinates,
   -- order and times stay.
@@ -265,6 +291,15 @@ BEGIN
     RETURNING c.id
   ) SELECT COUNT(*) INTO v_drv_cancels FROM x;
 
+  -- 00792 (round 5): _driver_cancellation_record (00726) writes p_reason as it comes, and the
+  -- compatible cancel_ride path accepts free text, so reason_code keeps only a catalog code.
+  WITH x AS (
+    UPDATE public.driver_cancellations c SET reason_code = NULL
+    WHERE c.ride_id = ANY (v_old) AND (NOT c.needs_review OR c.reviewed_at IS NOT NULL)
+      AND c.reason_code IS NOT NULL AND c.reason_code <> ALL (c_cancel_codes)
+    RETURNING c.id
+  ) SELECT COUNT(*) INTO v_drv_reasons FROM x;
+
   -- The AFTER triggers of these two tables recompute the rating from the same ratings.
   WITH x AS (
     UPDATE public.reviews rv SET comment = NULL
@@ -300,6 +335,8 @@ BEGIN
     'reviews_cleared', v_reviews,
     'cancellation_events_cleared', v_cancel_events,
     'poi_queue_cleared', v_poi,
+    'excess_reasons_cleared', v_excess,
+    'driver_cancel_reasons_cleared', v_drv_reasons,
     'threshold_date', v_threshold,
     'ran_at', now()
   );
@@ -316,7 +353,7 @@ BEGIN
          md5(replace(p.prosrc, chr(13), '')) AS md5
     INTO v_after
   FROM pg_proc p WHERE p.oid = 'public.anonymize_old_rides()'::regprocedure;
-  IF v_after.md5 <> 'c28700dc7ec3c53c4341f9c2ebfff113' THEN
+  IF v_after.md5 <> 'aff120be6d5ad951077577052e985ac4' THEN
     RAISE EXCEPTION '00792 check: anonymize_old_rides ended with md5 %', v_after.md5;
   END IF;
   IF v_after.acl IS DISTINCT FROM v_before.acl OR v_after.proowner <> v_before.proowner
