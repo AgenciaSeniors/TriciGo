@@ -75,8 +75,8 @@ the confirmed email response broke four.
 - **R4.** In a separate probe, English succeeded and Portuguese failed
   with HTTP 503. Simulated startup and a Settings remount kept Portuguese
   locally, English on the in-memory profile and exactly two requests.
-  Eduardo still needs to decide whether returning to Settings should
-  retry a failed final choice. No automatic retry policy is asserted.
+  The approved recovery trigger is connectivity returning. Merely opening
+  Settings is not sufficient to authorize a retry on behalf of another account.
 
 Before shipping, repeat with a sign-out and account change during a save,
 rapid language changes and genuine Android and iOS relaunches. Check the
@@ -145,3 +145,33 @@ describe('TG-179 confirmed profile fields during delayed saves', () => {
   }
 });
 ```
+
+## R4 follow-up plan on 0fd088a5
+
+Retry the most recent unconfirmed language after connectivity returns.
+A successful newer selection replaces pending work. Do not transfer the
+pending choice across accounts. Exercise a remount and a repeated online
+signal using synthetic profile responses. Keep the expected failure
+separate until the access plan and implementation pass independent review.
+
+
+### Reproduce the R4 gap
+
+From apps/client run
+`TG179_RECONNECT=1 ../../node_modules/.bin/vitest run --maxWorkers=1 settingsLanguage.screen`.
+The diagnostic expects a second PATCH with only preferred_language for
+the original account. On 0fd088a5 it observes just the first PATCH. English
+remains visible after HTTP 503 and a Settings remount. The test feeds
+the offline-to-online transition and a duplicate online signal into
+setOnlineStatus, the boundary used by AppProviders. This models the app
+signal, without mounting the provider or exercising a real radio.
+
+Two regular controls reject replay after a later confirmed Portuguese
+choice and after an account switch. In a disposable copy, forcing an
+extra English update on reconnect made both controls fail. Removing
+the mutation restored all eleven regular tests. These negative controls
+cannot establish that retry works. Enable the diagnostic in normal CI
+when the implementation lands. Confirm one write on an actual reconnect,
+including a newer choice while the retry is in flight, app restart, a
+permanent rejection and switching accounts. Keep the retry specific to
+the last unsynchronized choice. Never replay the whole profile.
