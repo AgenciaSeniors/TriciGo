@@ -1,7 +1,7 @@
-import { AppError, isUploadFailedError } from '@tricigo/api';
+import { AppError } from '@tricigo/api';
 import { NO_PLATE_TEXT, getErrorMessage } from '@tricigo/utils';
 import type { Vehicle, VehicleType } from '@tricigo/types';
-import { isMissingUploadFileError } from './documentUploadError';
+import { isMissingUploadFileError, uploadFailedText } from './documentUploadError';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -45,9 +45,5 @@ export function vehicleErrorText(err: unknown, t: Translate): string {
   if (isMissingUploadFileError(err)) {
     return t('errors.upload_file_missing', { ns: 'driver' });
   }
-  // TG-357: storage-upload did not take it; never the transport's own text.
-  if (isUploadFailedError(err)) {
-    return t('errors.upload_failed', { ns: 'common' });
-  }
-  return getErrorMessage(err);
+  return uploadFailedText(err, t) ?? getErrorMessage(err);
 }

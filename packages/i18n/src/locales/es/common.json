@@ -745,7 +745,10 @@
 
   "errors": {
     "ride_too_far": "El viaje mide más de {{km}} km, el máximo que hacemos. Cambia la recogida o el destino.",
-    "upload_failed": "No pudimos subir la foto. Revisa tu conexión e inténtalo de nuevo.",
+    "upload_failed": "No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.",
+    "upload_too_large": "El archivo pesa más de {{mb}} MB. Elige uno más liviano o toma una foto nueva.",
+    "upload_unsupported_type": "No podemos subir ese tipo de archivo. Elige una foto (JPG, PNG, WEBP o HEIC) o un PDF.",
+    "upload_refused": "No pudimos subir el archivo. Vuelve a elegirlo y, si sigue fallando, escríbenos a Soporte.",
     "city_not_active": "Todavía no hay viajes en esta ciudad.",
     "contact_phone_invalid": "Revisa el teléfono: un móvil cubano tiene 8 dígitos y empieza por 5 o 6, y uno de otro país empieza con +.",
     "generic": "Algo salió mal. Inténtalo de nuevo.",

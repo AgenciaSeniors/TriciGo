@@ -648,14 +648,14 @@ describe('Agregar vehículo: the server fails the photo upload', () => {
 
   it('the row says it in Spanish, never the SDK text', async () => {
     await failUploadAndSubmit();
-    await waitFor(() => expect(screenText()).toContain('No pudimos subir la foto. Revisa tu conexión e inténtalo de nuevo.'));
+    await waitFor(() => expect(screenText()).toContain('No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.'));
     expect(screenText()).not.toContain('non-2xx');
   }, 20000);
 
   it('and in English with the app in English', async () => {
     try {
       await failUploadAndSubmit('en');
-      await waitFor(() => expect(screenText()).toContain("We couldn't upload the photo. Check your connection and try again."));
+      await waitFor(() => expect(screenText()).toContain("We couldn't upload the file. Check your connection and try again."));
       expect(screenText()).not.toContain('non-2xx');
     } finally {
       await i18n.changeLanguage('es');
