@@ -1061,6 +1061,14 @@ Medium severity. Driver 1.8.1, simulated screens on `d9899c48`, 03:09 UTC.
 Medium severity. Driver 1.8.1, 16:22 UTC, baseline `373eda8d`.
 [Reproduction and expected results](../superpowers/plans/2026-12-18-tg12-driver-legal-reads.md) · [Vitest evidence](../superpowers/plans/2026-12-18-tg12-driver-legal-reads.png).
 Synthetic CMS and simulated WebView callbacks. Device confirmation remains open.
+
+## Before round A · Public blog index · TG-14 item 1 (2026-12-19)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-317](https://edua56621636.atlassian.net/browse/TG-317) | Web | A failed first read at `/blog` or `/blog?q=viaje` reports an empty list. [Retry check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-317) | Medium | Fix proposed |
+| [TG-321](https://edua56621636.atlassian.net/browse/TG-321) | Web | Visit `/blog?q=viaje&q=otro`. Page and metadata throw before rendering. [Query check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-321) | Medium | Fix proposed |
+
 ## Before round A · Web Profile Help · TG-14, item 10 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |

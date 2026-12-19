@@ -265,7 +265,7 @@ describe('/blog', () => {
 });
 
 describe('/blog metadata', () => {
-  async function meta(searchParams: { page?: string; q?: string }) {
+  async function meta(searchParams: { page?: string; q?: string | string[] }) {
     return generateMetadata({ searchParams: Promise.resolve(searchParams) });
   }
 
@@ -279,6 +279,11 @@ describe('/blog metadata', () => {
       title: 'Blog, página 2',
       alternates: { canonical: 'https://tricigo.com/blog?page=2' },
     });
+  });
+
+  it('indexes repeated searches according to their first value', async () => {
+    expect(await meta({ q: ['viaje', ''] })).toEqual({ robots: { index: false, follow: true } });
+    expect(await meta({ q: ['  ', 'viaje'], page: '2' })).toEqual(await meta({ page: '2' }));
   });
 
   it('keeps search results out of the index', async () => {
