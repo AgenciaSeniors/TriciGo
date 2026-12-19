@@ -8,6 +8,8 @@ Qué rondas hay para la versión 2.0.0, cuándo y qué cubre cada una está en `
 
 **Todo pasa en producción.** Las apps hablan con la base real, y los viajes, pushes, SMS y correos son reales. Por eso existen las reglas de la sección 4.
 
+**[TG-75 · Check account isolation before starting a round](tg75-round-isolation.md)**
+
 ## 1. Cómo trabajamos
 
 Una ronda es una pasada por la app como la haría una persona, buscando lo que está mal. Las rondas no arreglan nada: el arreglo va aparte. El ciclo completo es este:
