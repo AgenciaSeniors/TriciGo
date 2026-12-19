@@ -99,6 +99,8 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState({ ...base, tooFar: true, hasEstimate: false })).toEqual({ kind: 'too_far', disabled: true });
     expect(bookingCtaState({ ...base, tooFar: true, hasEstimate: false, estimating: true })).toEqual({ kind: 'too_far', disabled: true });
     expect(bookingCtaState({ ...base, tooFar: true, hasDropoff: false })).toEqual({ kind: 'select_locations', disabled: true });
+    // A point outside Cuba is also far: that reason first.
+    expect(bookingCtaState({ ...base, tooFar: true, outOfArea: true })).toEqual({ kind: 'out_of_area', disabled: true });
   });
 
   it('isTooFarToRide uses the limit of getLocalFareEstimate (50 km, straight line)', () => {
