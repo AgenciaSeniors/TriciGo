@@ -54,11 +54,13 @@ export default function ReferralScreen() {
 
   // Focus, foreground, pull-to-refresh and Retry can overlap: only the latest
   // read may change the screen, and a full successful read clears the error.
+  // The latest read also ends the loading and pull-to-refresh indicators,
+  // whichever started it; an older read never touches them.
   const latestRead = useRef(0);
 
   const fetchData = useCallback(async () => {
     const read = ++latestRead.current;
-    if (!userId) { setLoading(false); return; }
+    if (!userId) { setLoading(false); setRefreshing(false); return; }
     try {
       const [code, history, referred, bonusRaw, welcomeRaw] = await Promise.all([
         referralService.getOrCreateReferralCode(userId),
@@ -80,7 +82,10 @@ export default function ReferralScreen() {
       if (read !== latestRead.current) return;
       setError(getErrorMessage(err));
     } finally {
-      if (read === latestRead.current) setLoading(false);
+      if (read === latestRead.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [userId]);
 
@@ -91,10 +96,9 @@ export default function ReferralScreen() {
   // Stale-on-mount: refetch code + history + bonus on focus / app foreground.
   useRefreshOnFocus(fetchData);
 
-  const handleRefresh = useCallback(async () => {
+  const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    await fetchData();
-    setRefreshing(false);
+    return fetchData();
   }, [fetchData]);
 
   const handleCopyCode = async () => {
