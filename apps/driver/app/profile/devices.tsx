@@ -282,22 +282,24 @@ export default function DriverDevicesScreen() {
                         <Pressable
                           onPress={() => handleRemove(device)}
                           hitSlop={8}
-                          style={({ pressed }) => ({
+                          // TG-360: plain style object; a style function can lose its layout on device.
+                          style={{
                             flexDirection: 'row',
                             alignItems: 'center',
                             paddingVertical: 8,
                             paddingHorizontal: 12,
-                            opacity: pressed ? 0.7 : 1,
-                          })}
+                          }}
                           accessibilityRole="button"
                           accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                         >
-                          <Text
-                            variant="caption"
-                            style={{ color: colors.neutral[600], fontWeight: '600' }}
-                          >
-                            {t('devices.revoke', { defaultValue: 'Quitar' })}
-                          </Text>
+                          {({ pressed }) => (
+                            <Text
+                              variant="caption"
+                              style={{ color: colors.neutral[600], fontWeight: '600', opacity: pressed ? 0.7 : 1 }}
+                            >
+                              {t('devices.revoke', { defaultValue: 'Quitar' })}
+                            </Text>
+                          )}
                         </Pressable>
                       )}
                     </View>
@@ -313,7 +315,10 @@ export default function DriverDevicesScreen() {
               <Pressable
                 onPress={handleSignOutAll}
                 disabled={signingOut}
-                style={({ pressed }) => ({
+                // TG-360: the box lives in a plain style object. Given from a style
+                // function, Android/iOS dropped it in some places (icon above the
+                // text, no border); only the press feedback stays dynamic.
+                style={{
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -323,23 +328,27 @@ export default function DriverDevicesScreen() {
                   borderWidth: 1,
                   borderColor: `${midnightEmber.state.danger}4D`,
                   minHeight: 48,
-                  opacity: signingOut ? 0.6 : pressed ? 0.7 : 1,
-                })}
+                  opacity: signingOut ? 0.6 : 1,
+                }}
                 android_ripple={{ color: `${midnightEmber.state.danger}26` }}
                 accessibilityRole="button"
                 accessibilityLabel={t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
               >
-                {signingOut ? (
-                  <ActivityIndicator size="small" color={midnightEmber.state.danger} />
-                ) : (
-                  <Ionicons name="log-out-outline" size={18} color={midnightEmber.state.danger} />
+                {({ pressed }) => (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.7 : 1 }}>
+                    {signingOut ? (
+                      <ActivityIndicator size="small" color={midnightEmber.state.danger} />
+                    ) : (
+                      <Ionicons name="log-out-outline" size={18} color={midnightEmber.state.danger} />
+                    )}
+                    <Text
+                      variant="body"
+                      style={{ color: midnightEmber.state.danger, marginLeft: 8, fontWeight: '600' }}
+                    >
+                      {t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
+                    </Text>
+                  </View>
                 )}
-                <Text
-                  variant="body"
-                  style={{ color: midnightEmber.state.danger, marginLeft: 8, fontWeight: '600' }}
-                >
-                  {t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
-                </Text>
               </Pressable>
             </View>
           )}
