@@ -47,6 +47,10 @@ export default function BlogScreen() {
       const data = await blogService.getPublishedPosts(page, limit);
       if (activeRead.current !== request) return;
       setPosts(prev => page === 0 ? data : appendNewById(prev, data));
+      // Only a refresh replaces all loaded pages. An append omits the open post.
+      if (page === 0) {
+        setSelectedPost(current => current && (data.find(post => post.id === current.id) ?? null));
+      }
       setNextPage(data.length === limit ? page + limit / PAGE_SIZE : null);
     } catch (err) {
       if (activeRead.current !== request) return;

@@ -12,6 +12,8 @@ import CorporateRequestForm from './CorporateRequestForm';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { DISABLED_BUTTON_STYLE, TIME_INPUT_STYLE } from '@/components/FormField';
 
 // Keys of the web namespace, translated where the services render (serviceLabel).
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
@@ -34,6 +36,7 @@ export default function CorporatePage() {
     const label = SERVICE_LABELS[svc];
     return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
   };
+  const { confirm, dialog } = useConfirmDialog();
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
@@ -215,7 +218,13 @@ export default function CorporatePage() {
   };
 
   const handleRemoveEmployee = async (accountId: string, empUserId: string) => {
-    if (!window.confirm(t('corporate_remove_employee_confirm', { defaultValue: '¿Quitar a este empleado?' }))) return;
+    // A dialog on the page, not the browser's confirm() (TG-135).
+    const ok = await confirm({
+      title: t('corporate_remove_employee_confirm', { defaultValue: '¿Quitar a este empleado?' }),
+      confirmLabel: t('common:delete', { defaultValue: 'Eliminar' }),
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await corporateService.removeEmployee(accountId, empUserId);
@@ -493,6 +502,7 @@ export default function CorporatePage() {
 
   return (
     <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
+      {dialog}
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '2rem' }}>
         <Link href="/profile" aria-label={t('back_to_profile', { defaultValue: 'Volver al perfil' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
@@ -896,16 +906,18 @@ export default function CorporatePage() {
                       <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                         <input
                           type="time"
+                          aria-label={t('corporate_hours_from', { defaultValue: 'Desde' })}
                           value={policyForm.allowed_hours_start}
                           onChange={(e) => setPolicyForm((p) => ({ ...p, allowed_hours_start: e.target.value }))}
-                          style={{ ...inputStyle, width: 'auto', flex: 1 }}
+                          style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
                         />
                         <span style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>—</span>
                         <input
                           type="time"
+                          aria-label={t('corporate_hours_to', { defaultValue: 'Hasta' })}
                           value={policyForm.allowed_hours_end}
                           onChange={(e) => setPolicyForm((p) => ({ ...p, allowed_hours_end: e.target.value }))}
-                          style={{ ...inputStyle, width: 'auto', flex: 1 }}
+                          style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
                         />
                       </div>
                       <p style={{ margin: '0.25rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
@@ -1061,10 +1073,11 @@ export default function CorporatePage() {
                                 onClick={() => handleAddEmployee(acc.id)}
                                 disabled={addingEmployee || !newEmpPhone.trim()}
                                 style={{
-                                  flex: 1, padding: '0.6rem', background: 'var(--primary)', color: 'var(--on-primary)',
+                                  flex: 1, minHeight: 44, padding: '0.6rem', background: 'var(--primary)', color: 'var(--on-primary)',
                                   border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600,
-                                  cursor: addingEmployee || !newEmpPhone.trim() ? 'not-allowed' : 'pointer',
-                                  opacity: addingEmployee || !newEmpPhone.trim() ? 0.6 : 1,
+                                  cursor: 'pointer',
+                                  // Readable while disabled, not faded to 0.6 (TG-135).
+                                  ...(addingEmployee || !newEmpPhone.trim() ? DISABLED_BUTTON_STYLE : {}),
                                 }}
                               >
                                 {addingEmployee ? t('corporate_adding', { defaultValue: 'Agregando...' }) : t('corporate_add_employee', { defaultValue: 'Agregar empleado' })}

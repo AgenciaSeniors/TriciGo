@@ -28,10 +28,12 @@ vi.mock('@tricigo/api', () => ({
   },
 }));
 
+import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { startGuestRideWatcher } from '../rideWatcher';
-import type { Ride } from '@tricigo/types';
+import type { Ride, User } from '@tricigo/types';
 
+const INITIAL_AUTH = useAuthStore.getState();
 const INITIAL_STATE = useRideStore.getState();
 
 const ride = (over: Partial<Ride>): Ride => ({
@@ -57,6 +59,7 @@ let stop: (() => void) | null = null;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-18T16:00:00Z'));
+  useAuthStore.getState().setUser({ id: 'rider-1' } as User);
   useRideStore.setState(INITIAL_STATE, true);
   // The plural watcher runs with the rides followed by slot.
   useRideStore.setState({ trackingRideSlots: true });
@@ -66,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   stop?.();
   stop = null;
+  useAuthStore.setState(INITIAL_AUTH, true);
   vi.useRealTimers();
 });
 
@@ -95,6 +99,7 @@ describe('startGuestRideWatcher, a ride for later given back before its search o
     stop = startGuestRideWatcher('rider-1');
     await settle();
 
+    expect(getRideWithDriver).toHaveBeenCalledWith(booking.id);
     expect(Object.keys(useRideStore.getState().activeRidesById)).toEqual(['booking']);
   });
 

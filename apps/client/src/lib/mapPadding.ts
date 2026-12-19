@@ -39,3 +39,11 @@ export function bookingMapPadding(m: {
 export function deliverySheetMaxHeight(mapHeight: number, topReserved: number): number {
   return Math.max(0, mapHeight - topReserved - (MAP_BAND_MIN + 2 * MAP_PAD));
 }
+
+/**
+ * The tallest a sheet raised `raised` points by the keyboard may be: half the
+ * screen, and on a short phone what is left under the status bar (TG-84).
+ */
+export function keyboardSheetMaxHeight(mapHeight: number, raised: number, topInset: number): number {
+  return Math.max(0, Math.min(mapHeight / 2, mapHeight - raised - topInset));
+}

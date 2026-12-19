@@ -43,7 +43,10 @@ export default function BlogScreen() {
     setLoading(true);
     try {
       const data = await blogService.getPublishedPosts(0, 20);
-      if (request === latestRead.current) setPosts(data);
+      if (request !== latestRead.current) return;
+      setPosts(data);
+      // The reader may have closed or switched articles during the refresh.
+      setSelectedPost(current => current && (data.find(post => post.id === current.id) ?? null));
     } catch (err) {
       if (request !== latestRead.current) return;
       setFailed(true);
