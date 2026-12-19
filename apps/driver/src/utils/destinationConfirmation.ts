@@ -7,7 +7,7 @@
 // never because the RPC exists, never from the phone's clock alone.
 import type { Ride } from '@tricigo/types';
 import type { DestinationArrivalEligibility } from '@tricigo/api';
-import { ARRIVAL_REQUEST_STATUS, isArrivalTarget, hasArrivalRequestColumns, type ArrivalTarget } from '@tricigo/utils';
+import { ARRIVAL_REQUEST_STATUS, FINISH_RIDE_RADIUS_M, haversineDistance, isArrivalTarget, hasArrivalRequestColumns, usablePosition, type ArrivalTarget } from '@tricigo/utils';
 
 /** What «Llegué» answered when the server gated it (pending_rider_confirmation). */
 export interface ArrivalWait {
@@ -30,7 +30,7 @@ export type DestinationConfirmationState =
     manualAvailable: boolean;
   };
 
-type TripFields = Pick<Ride, 'id' | 'status'> & Partial<Pick<Ride,
+type TripFields = Pick<Ride, 'id' | 'status'> & Partial<Pick<Ride, 'dropoff_location'>> & Partial<Pick<Ride,
   'gps_override_request_id' | 'gps_override_target' | 'gps_override_rejection_id' | 'gps_override_confirmed_at' | 'gps_override_requested_at'>>;
 
 /**
@@ -85,4 +85,25 @@ export function secondsLeft(remainingS: number | null, receivedAtMs: number, now
   if (remainingS === null || !Number.isFinite(remainingS)) return null;
   const elapsed = Math.max(0, (nowMs - receivedAtMs) / 1000);
   return Math.max(0, Math.ceil(remainingS - elapsed));
+}
+
+/**
+ * Whether an ordinary «Llegué al destino» would only repeat a request the passenger has not answered
+ * yet. While the destination request waits, a tap from farther than the radius the server accepts
+ * (update_ride_status_v2, 100 m) is held on the phone: the server would gate it again. A tap inside
+ * the radius goes out (the server takes it as a normal arrival), and once the passenger confirmed or
+ * refused, the state is no longer "waiting" and the tap goes out too. An unknown position is held:
+ * the server cannot accept it without the passenger either.
+ */
+export function holdsDestinationArrival(
+  trip: TripFields | null | undefined,
+  wait: ArrivalWait | null,
+  position: { latitude: unknown; longitude: unknown } | null,
+): boolean {
+  const state = destinationConfirmationState(trip, wait, null, null);
+  if (state.kind !== 'waiting' || state.target !== 'destination') return false;
+  const here = position ? usablePosition(position.latitude, position.longitude) : null;
+  const dropoff = trip?.dropoff_location ? usablePosition(trip.dropoff_location.latitude, trip.dropoff_location.longitude) : null;
+  if (!here || !dropoff) return true;
+  return haversineDistance(here, dropoff) > FINISH_RIDE_RADIUS_M;
 }

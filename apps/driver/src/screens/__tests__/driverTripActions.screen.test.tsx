@@ -1718,14 +1718,79 @@ describe('a gated arrival waits for the passenger (TG-160)', () => {
     const before = backend.requests.length;
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
     try {
+      // Both readings come from the simulated clock, so the real time the test takes does not count.
+      const startedAt = Date.now();
       for (let elapsed = 0; elapsed < 240_000; elapsed += 10_000) {
         await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
       }
-      expect(Date.now() - (vi.getRealSystemTime())).toBeGreaterThanOrEqual(240_000 - 1);
+      expect(Date.now() - startedAt).toBe(240_000);
     } finally {
       vi.useRealTimers();
     }
     expect(backend.requests.slice(before).filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
     expect(stepCalls()).toHaveLength(1);
+  });
+
+  const gated = () => json({ success: false, gated: true, reason: 'pending_rider_confirmation', target: 'destination',
+    threshold_m: 100, distance_m: 260, request_id: Q, requested_at: '2026-12-18T05:43:00Z', answer: 'pending',
+    rejection_id: null, deadline: '2026-12-18T05:44:00Z', remaining_s: 60 });
+  // Taps at 0, 60, 180 and 300 s while the request waits, 260 m from the dropoff.
+  async function tapFourTimes(): Promise<void> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      let at = 0;
+      for (const t of [0, 60_000, 180_000, 300_000]) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(t - at); });
+        at = t;
+        await press(getButton(NEXT_STEP));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('sends one arrival request for four taps while the passenger has not answered', async () => {
+    onStep(gated);
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: 23.13, longitude: -82.35, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await tapFourTimes();
+    expect(stepCalls()).toHaveLength(1);
+    expect(screenStatus()).toBe('in_progress');
+    expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+  });
+
+  it('sends the arrival again once the passenger confirmed the request', async () => {
+    onStep(gated);
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: 23.13, longitude: -82.35, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'in_progress', version: 9, gps_override_request_id: Q, gps_override_target: 'destination',
+        gps_override_requested_at: '2026-12-18T05:43:00Z', gps_override_confirmed_at: '2026-12-18T05:43:30Z' } as Partial<Ride>), store.tripTicket());
+    });
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+  });
+
+  it('sends the arrival again once the driver is within 100 m of the dropoff', async () => {
+    onStep(gated);
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: 23.13, longitude: -82.35, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    // 23.1436, -82.3815 is the dropoff; about 60 m north of it.
+    await act(async () => { useLocationStore.setState({ latitude: 23.14414, longitude: -82.3815 }); });
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
   });
 });

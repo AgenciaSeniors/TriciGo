@@ -20,6 +20,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { useDriverStore } from '@/stores/driver.store';
 import { offerAttemptKey, DRIVER_ACTIVE_STATUSES, useDriverRideStore } from '@/stores/ride.store';
 import { isAccountSignedIn, ownsTrip, tripOwner, type TripOwner } from '@/stores/tripOwner';
+import { holdsDestinationArrival } from '@/utils/destinationConfirmation';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
 import type {
@@ -1305,6 +1306,18 @@ export function useDriverRideActions() {
     if (!nextStatus) {
       console.warn('[DriverRide] No valid next status for:', activeTrip.status);
       return;
+    }
+
+    // TG-160: a destination request still waits for the passenger. Another ordinary «Llegué» from
+    // outside the radius would only be gated again: nothing is sent, and the sheet keeps the wait.
+    // "El pasajero ya llegó" (confirmFar) and the audited manual arrival are their own paths.
+    if (nextStatus === 'arrived_at_destination' && !confirmFar) {
+      const loc = useLocationStore.getState();
+      if (holdsDestinationArrival(activeTrip, useDriverRideStore.getState().arrivalWait, loc)) {
+        if (resend) clearPendingTripStep(profile.id);
+        else Toast.show({ type: 'info', text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }), visibilityTime: 4000 });
+        return;
+      }
     }
 
     // Immediate visual feedback: the spinner on the button. The button is shared by every mounted
