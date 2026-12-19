@@ -92,13 +92,17 @@ beforeEach(async () => {
   await backend.signIn(DRIVER);
 });
 
-/** The amount shown next to a label (the label's row holds exactly two texts). */
+/**
+ * The amount shown next to a label (the label's row holds exactly two texts). Only the first amount
+ * of the text counts: the commission is followed by its TriciCoin equivalent (TG-81).
+ */
 function amountOf(label: string): number {
   const row = getByText(label).parentElement!;
   const texts = Array.from(row.children).map((el) => el.textContent ?? '');
   expect(texts).toHaveLength(2);
-  const n = Number((texts[1] ?? '').replace(/[^0-9-]/g, ''));
-  return n;
+  const first = (texts[1] ?? '').match(/-?\d[\d.,]*/);
+  expect(first).not.toBeNull();
+  return Number(first![0].replace(/[^0-9-]/g, ''));
 }
 
 describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {

@@ -261,7 +261,7 @@ export default function TripDetailScreen() {
               {t('trip.platform_commission_pct', { pct: Math.round(commissionRate * 100) })}
             </Text>
             <Text variant="bodySmall" className="text-red-400">
-              -{formatCUP(commissionAmount)}
+              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
             </Text>
           </View>
           {tipAmount > 0 && (
