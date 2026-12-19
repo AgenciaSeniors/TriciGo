@@ -244,6 +244,45 @@ describe('TG-355: the automatic pickup is where the rider is now', { timeout: 30
     expect(vi.mocked(Alert.alert).mock.calls[1]?.[0]).toBe(tr('home.pickup_changed_title', { ns: 'rider' }));
   });
 
+  // B5 (round 2): an older geocode released after a newer same-spot read.
+  it('an older address lookup released after a newer read on the current spot writes nothing', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toContain('Prado'), 15_000);
+
+    // A Miramar point no earlier test looked up (the address cache is per module).
+    const PLAYA = { latitude: 23.1110, longitude: -82.4400 };
+    let releaseMiramar!: () => void;
+    const gate = new Promise<void>((r) => { releaseMiramar = r; });
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', async (req) => {
+      const lat = Number((req.body as { p_lat?: number }).p_lat);
+      if (lat < 23.13) {
+        await gate;
+        return json([{ main_street: 'Quinta Avenida', cross_streets: ['60', '62'], municipality: 'Playa' }]);
+      }
+      return json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }]);
+    });
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (o?: { maxAge?: number }) =>
+      (o?.maxAge ? null : fix(HAVANA))) as never);
+    let calls = 0;
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation((async () => {
+      calls += 1;
+      return calls === 1 ? fix(PLAYA) : fix(HAVANA);
+    }) as never);
+
+    await backToTheApp(); // Miramar: its address lookup hangs
+    await waitFor(() => expect(getLatestFix()?.latitude).toBeCloseTo(PLAYA.latitude, 3));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(useRideStore.getState().draft.pickup?.address).toContain('Prado');
+    await backToTheApp(); // back at the pickup's spot: same_spot
+    await waitFor(() => expect(getLatestFix()?.latitude).toBeCloseTo(HAVANA.latitude, 3));
+    await act(async () => { releaseMiramar(); });
+    await new Promise((r) => setTimeout(r, 800));
+
+    expect(pickupLat()).toBeCloseTo(HAVANA.latitude, 3);
+    expect(getLatestFix()?.latitude).toBeCloseTo(HAVANA.latitude, 3);
+    expect(await cachedLat()).toBeCloseTo(HAVANA.latitude, 3);
+  });
+
   // B4: confirmed on the automatic point without moving the pin, then a note.
   it('a pickup confirmed on the same point keeps its address, point and note', async () => {
     await renderScreen(HomeScreen);

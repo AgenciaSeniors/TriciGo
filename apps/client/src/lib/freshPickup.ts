@@ -12,7 +12,8 @@
 //    (beginPositionRead), whatever screen starts it;
 //  - a fix (acceptFix) or an automatic pickup (claimAutoPickupWrite) is taken
 //    only from a read that started no earlier than the last one taken, so an
-//    older read that answers late never replaces a newer one;
+//    older read that answers late never replaces a newer one; an accepted fix
+//    also closes the pickup to every older read, whether or not it writes one;
 //  - a newer read never waits for an older one, so a return to the app while
 //    another read runs is never dropped;
 //  - whether the pickup is automatic is a flag on the pickup itself (`auto`),
@@ -141,6 +142,10 @@ export function beginPositionRead(): number {
 export function acceptFix(readId: number, pos: RecentPosition, now: number = Date.now()): boolean {
   if (!pos.fresh || !usable(pos.location) || readId < lastFixRead) return false;
   lastFixRead = readId;
+  // A newer accepted position is where the rider is now, even when this read
+  // then writes nothing (same spot, a pickup the rider chose): an older read
+  // still waiting for its address must not write its own point afterwards.
+  if (readId > lastPickupRead) lastPickupRead = readId;
   latestFix = { location: pos.location, accuracy: pos.accuracy ?? null, at: now };
   return true;
 }

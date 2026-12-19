@@ -3,6 +3,7 @@ import {
   FRESH_FIX_TIMEOUT_MS,
   acceptFix,
   beginPositionRead,
+  canWriteAutoPickup,
   claimAutoPickupWrite,
   getLatestFix,
   resetPositionOwnerForTests,
@@ -103,6 +104,50 @@ describe('position owner', () => {
     expect(acceptFix(first, { location: CAPITOLIO, fresh: true })).toBe(true);
     expect(acceptFix(second, { location: MIRAMAR, fresh: true })).toBe(true);
     expect(getLatestFix()).toEqual(MIRAMAR);
+  });
+
+  // B5 (round 2): a newer read that only accepts a fix (same spot, no write)
+  // still invalidates an older read's pending pickup write.
+  it('a newer accepted fix invalidates an older read that has not written yet', () => {
+    const miramar = beginPositionRead();
+    expect(acceptFix(miramar, { location: MIRAMAR, fresh: true })).toBe(true);
+    const havana = beginPositionRead();
+    expect(acceptFix(havana, { location: CAPITOLIO, fresh: true })).toBe(true);
+    expect(canWriteAutoPickup(miramar)).toBe(false);
+    expect(claimAutoPickupWrite(miramar)).toBe(false);
+    expect(getLatestFix()).toEqual(CAPITOLIO);
+  });
+
+  it('the real refresh: an older geocode released after a newer same-spot read writes nothing', async () => {
+    let pickup: PickupDraft | null = { address: 'Prado e/ Dragones y San José', location: CAPITOLIO, auto: true };
+    const written: LatLng[] = [];
+    const run = (loc: LatLng, geocode: () => Promise<string | null>) => {
+      const id = beginPositionRead();
+      return refreshAutomaticPickup({
+        reader: phone({ recent: loc }),
+        pickup: () => pickup,
+        detectingText: DETECTING,
+        canUpdatePickup: () => true,
+        reverseGeocode: geocode,
+        onPosition: (pos) => acceptFix(id, pos),
+        fill: (address, l) => {
+          if (!claimAutoPickupWrite(id)) return false;
+          pickup = { address, location: l, auto: true };
+          written.push(l);
+          return true;
+        },
+        stillLatest: () => canWriteAutoPickup(id),
+      });
+    };
+    let releaseMiramar!: (v: string) => void;
+    const older = run(MIRAMAR, () => new Promise((r) => { releaseMiramar = r; }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await run(CAPITOLIO, async () => 'unused')).toBe('same_spot');
+    releaseMiramar('Quinta Avenida e/ 60 y 62, Playa');
+    expect(await older).toBe('superseded');
+    expect(written).toHaveLength(0);
+    expect(pickup!.location).toEqual(CAPITOLIO);
+    expect(getLatestFix()).toEqual(CAPITOLIO);
   });
 
   it('an old fix is never the latest; a fix expires by age', () => {
