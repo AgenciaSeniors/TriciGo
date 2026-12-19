@@ -151,7 +151,7 @@ export default function DriverReferralScreen() {
             <View>
               {/* My Code Section */}
               <Card theme="light" variant="filled" padding="lg" className="mb-6 bg-white items-center">
-                <Text variant="bodySmall" color="primary" className="mb-2 opacity-50">
+                <Text variant="bodySmall" color="secondary" className="mb-2">
                   {t('profile.referral_your_code')}
                 </Text>
                 <Text variant="h2" color="accent" className="mb-3 tracking-widest">
