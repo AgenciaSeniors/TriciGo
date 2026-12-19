@@ -270,3 +270,108 @@ describe('profile screen after the status read fails', { timeout: 30_000 }, () =
     expect(server.committed).toHaveLength(1);
   });
 });
+
+// Round 2, B3: an answer that arrives after another account signed in, with
+// the form still mounted. It is never shown to, or confirmed for, the new
+// account, and the first account's pointer stays for it to recover.
+describe('session change while a company request is in flight', { timeout: 30_000 }, () => {
+  const other = '00000000-0000-4000-8000-000000000274';
+
+  async function switchTo(server: Awaited<ReturnType<typeof companyRequestServer>>, id: string) {
+    await act(async () => {
+      await server.backend.signIn({ id });
+      useAuthStore.setState({ user: { id } as never });
+    });
+  }
+
+  it('the form gives no success callback for the new account and keeps the pointer', async () => {
+    const server = await open('none');
+    const held = gate();
+    server.holds.submit = held;
+    await press(send());
+    await waitFor(() => expect(server.backend.requests.filter(r => r.path.startsWith(companyKeyedRequestPath))).toHaveLength(1));
+    const key = await AsyncStorage.getItem(storageKey);
+    expect(key).not.toBeNull();
+    await switchTo(server, other);
+    held.open();
+    await waitFor(() => expect(server.committed).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => undefined);
+    expect(server.submitted).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(storageKey)).toBe(key);
+  });
+
+  it('the profile screen shows no confirmation of the first account after the switch', async () => {
+    const server = await companyRequestServer('none');
+    useAuthStore.setState({ user: { id: companyApplicant } as never });
+    await renderScreen(CorporateProfileScreen);
+    await waitFor(() => getField(name));
+    await fill();
+    const held = gate();
+    server.holds.submit = held;
+    await press(send());
+    await waitFor(() => expect(server.backend.requests.filter(r => r.path.startsWith(companyKeyedRequestPath))).toHaveLength(1));
+    const key = await AsyncStorage.getItem(storageKey);
+    await switchTo(server, other);
+    held.open();
+    await waitFor(() => expect(server.committed).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => undefined);
+    expect(screenText()).not.toContain(tr('rider:corporate.result_title_pending'));
+    expect(screenText()).not.toContain(tr('rider:corporate.result_name', { name: 'Empresa de prueba' }));
+    expect(await AsyncStorage.getItem(storageKey)).toBe(key);
+  });
+
+  it('hides a confirmation already visible when another account signs in', async () => {
+    const server = await companyRequestServer('after');
+    useAuthStore.setState({ user: { id: companyApplicant } as never });
+    await renderScreen(CorporateProfileScreen);
+    await waitFor(() => getField(name));
+    await fill();
+    await press(send());
+    await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isDisabled(send())).toBe(false));
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_name', { name: 'Empresa de prueba' })));
+    const key = await AsyncStorage.getItem(storageKey);
+    expect(key).not.toBeNull();
+    await switchTo(server, other);
+    await waitFor(() => expect(screenText()).not.toContain(tr('rider:corporate.result_name', { name: 'Empresa de prueba' })));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await AsyncStorage.getItem(storageKey)).toBe(key);
+  });
+});
+
+// Round 2, B4: the status read says approved while the account list is still
+// empty. The confirmation stays (approved), the pointer stays, no new form,
+// and every retry keeps one account.
+describe.each(['replay', 'recover'] as const)('profile screen, approved before the list has it (%s)', (path) => {
+  it('keeps the confirmation and the pointer, never a new form', { timeout: 30_000 }, async () => {
+    const server = await companyRequestServer('after');
+    useAuthStore.setState({ user: { id: companyApplicant } as never });
+    const first = await renderScreen(CorporateProfileScreen);
+    await waitFor(() => getField(name));
+    await fill();
+    await press(send());
+    await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isDisabled(send())).toBe(false));
+    if (path === 'replay') {
+      await press(send());
+    } else {
+      await first.unmount();
+      await renderScreen(CorporateProfileScreen);
+    }
+    await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_status_unavailable')));
+    server.setStatus(server.committed[0]!, 'approved');
+    server.statusReads.mode = 'rows';
+    for (let i = 0; i < 2; i++) {
+      await press(getButton(tr('rider:corporate.result_refresh')));
+      await waitFor(() => expect(screenText()).toContain(tr('rider:corporate.result_title_approved')));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await waitFor(() => undefined);
+      expect(document.querySelector(`input[placeholder="${name}"]`)).toBeNull();
+      expect(await AsyncStorage.getItem(storageKey)).not.toBeNull();
+    }
+    expect(server.committed).toHaveLength(1);
+  });
+});

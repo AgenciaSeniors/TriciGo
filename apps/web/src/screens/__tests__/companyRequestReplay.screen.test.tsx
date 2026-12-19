@@ -2,7 +2,7 @@
 // must not create a second company, on either web route. Both routes share one
 // request id per owner in localStorage and recover a committed request on
 // remount through the owner-only receipt lookup (00793).
-import type { ComponentType, ReactNode } from 'react';
+import { act, type ComponentType, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   companyApplicant,
@@ -315,6 +315,87 @@ describe('/profile/corporate after the status read fails', () => {
     await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_status_unavailable')));
     expect(document.querySelector(`input[placeholder="${field}"]`)).toBeNull();
     expect(window.localStorage.getItem(storageKey)).not.toBeNull();
+    expect(server.committed).toHaveLength(1);
+  });
+});
+
+// Round 2, B3: an answer that arrives after another account signed in, with
+// the page still mounted. It is never shown to, or confirmed for, the new
+// account, and the first account's pointer stays for it to recover.
+const otherApplicant = '00000000-0000-4000-8000-000000000274';
+async function switchTo(server: Awaited<ReturnType<typeof companyRequestServer>>, id: string) {
+  await act(async () => {
+    await server.backend.signIn({ id });
+  });
+  await waitFor(() => undefined);
+}
+
+describe.each(routes)('Session change on $route', ({ Page, name, showsResult }) => {
+  it('does not show the first account\'s late answer and keeps its pointer', async () => {
+    const server = await companyRequestServer('none');
+    const held = gate();
+    server.holds.submit = held;
+    await renderScreen(Page);
+    await fillAndSend(name);
+    await waitFor(() => expect(server.backend.requests.filter(r => r.path.startsWith(companyKeyedRequestPath))).toHaveLength(1));
+    const key = window.localStorage.getItem(storageKey);
+    expect(key).not.toBeNull();
+    await switchTo(server, otherApplicant);
+    held.open();
+    await waitFor(() => expect(server.committed).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => undefined);
+    expect(screenText()).not.toContain(tr('web:corporate_request.result_title_pending'));
+    expect(window.localStorage.getItem(storageKey)).toBe(key);
+    server.holds.submit = null;
+    // The first account recovers it when it signs in again.
+    await switchTo(server, companyApplicant);
+    await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
+    expect(server.committed).toHaveLength(1);
+  });
+
+  it('hides a confirmation already visible when another account signs in', async () => {
+    const server = await companyRequestServer('none');
+    await renderScreen(Page);
+    await fillAndSend(name);
+    await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
+    const key = window.localStorage.getItem(storageKey);
+    if (!showsResult) expect(key).not.toBeNull();
+    await switchTo(server, otherApplicant);
+    await waitFor(() => expect(screenText()).not.toContain(tr('web:corporate_request.result_title_pending')));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(window.localStorage.getItem(storageKey)).toBe(key);
+  });
+});
+
+// Round 2, B4: the status read says approved while the account list is still
+// empty. The confirmation stays (approved), the pointer stays, no new form,
+// and every retry keeps one account.
+describe.each(['replay', 'recover'] as const)('/profile/corporate, approved before the list has it (%s)', (path) => {
+  const field = 'Ej: Hotel Palmares S.A.';
+  it('keeps the confirmation and the pointer, never a new form', async () => {
+    const server = await companyRequestServer('after');
+    const first = await renderScreen(Corporate);
+    await fillAndSend(field);
+    await waitFor(() => expect(server.submissions()).toHaveLength(1));
+    await waitFor(() => expect(isDisabled(send())).toBe(false));
+    if (path === 'replay') {
+      await press(send());
+    } else {
+      await first.unmount();
+      await renderScreen(Corporate);
+    }
+    await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_status_unavailable')));
+    server.setStatus(server.committed[0]!, 'approved');
+    server.statusReads.mode = 'rows';
+    for (let i = 0; i < 2; i++) {
+      await press(getButton(tr('web:corporate_request.result_refresh')));
+      await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_approved')));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await waitFor(() => undefined);
+      expect(document.querySelector(`input[placeholder="${field}"]`)).toBeNull();
+      expect(window.localStorage.getItem(storageKey)).not.toBeNull();
+    }
     expect(server.committed).toHaveLength(1);
   });
 });
