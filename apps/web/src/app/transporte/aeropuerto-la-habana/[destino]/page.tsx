@@ -63,7 +63,8 @@ export default async function AirportRoutePage({
     description: r.intro,
     provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: 'La Habana, Cuba' },
-    offers: { '@type': 'Offer', availability: 'https://schema.org/InStock', priceCurrency: 'CUP' },
+    // This page is static. Only a driver accepting the request confirms pickup.
+    offers: { '@type': 'Offer', priceCurrency: 'CUP' },
   };
 
   const breadcrumbJsonLd = {
