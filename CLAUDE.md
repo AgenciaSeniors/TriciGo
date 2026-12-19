@@ -1423,6 +1423,13 @@ Con `adjustsFontSizeToFit` y `numberOfLines={1}`, iOS también mira el alto. Si 
 - **Si la cámara siguió al conductor, no vuelve al viaje entero** cuando termina el seguimiento, cuando se pierde la posición ni cuando alguien toca el mapa.
 - **Un mapa con alto y sin ancho mide 0 en una lista que centra su contenido** (`alignItems: 'center'`): así «Buscando conductor» nunca mostró el mapa en iPhone. `RideMapView` se estira solo (`alignSelf: 'stretch'`).
 
+### El logo y la atribución de Mapbox se ven en todos los mapas (TG-8, 2026-12-18)
+
+Los términos de Mapbox (docs.mapbox.com/help/getting-started/attribution) piden en todo mapa con un estilo o datos de Mapbox el logo y la atribución («© Mapbox © OpenStreetMap Improve this map»). Se pueden mover a otra esquina, pero quedan sobre el mapa y visibles; no hay excepción para mapas chicos. Hasta TG-8 casi todos los mapas los escondían.
+- **Nativo (`@rnmapbox/maps`):** todo `MapboxGL.MapView` lleva `{...mapboxOrnaments(alto)}` (`@tricigo/utils`): logo y botón «i» abajo a la izquierda, uno al lado del otro, justo encima de lo que tapa el borde de abajo. El pasajero pasa la hoja de reserva (el `fitPadding` menos `MAP_PAD`) o el aviso de proximidad (`bottomOverlay`); el selector de punto, el botón Confirmar; el conductor, la hoja del viaje o la altura de «Recentrar» del inicio (`recenterBottom`). Un control nuevo abajo a la izquierda tiene que dejarles lugar.
+- **Web (mapbox-gl):** todo mapa se arma con `createWebMap` (`apps/web/src/lib/createWebMap.ts`), que pone el logo y una atribución compacta juntos arriba a la izquierda (abajo hay barras y paneles; el zoom está arriba a la derecha). La versión web de las apps usa `mapboxWebOrnaments('bottom-left')`. No se pasa `attributionControl: false` en ningún mapa: solo `mapOrnaments.ts`, que agrega el control propio.
+- **El guard** `packages/utils/src/__tests__/mapAttributionGuard.test.ts` lee las apps y falla con `logoEnabled={false}`, `attributionEnabled={false}`, `attributionControl: false`, un `MapView` sin `mapboxOrnaments(`, un `new mapboxgl.Map(` sin `mapboxWebOrnaments(` o CSS que esconda `.mapboxgl-ctrl-logo` o `.mapboxgl-ctrl-attrib`.
+
 ### Un `useTranslation` que se renderiza antes de `initI18n` tira la app (1.8.0 del pasajero, verificado 2026-10-17)
 
 **Síntoma:** al abrir la 1.8.0 del pasajero aparece "App Error: Should have a queue. You are likely calling Hooks conditionally…" (Sentry `TRICIGO-MOBILE-19`, stack `AppProviders → useDeepLinkHandler → useTranslation → useState`). Hubo 9 eventos en 8 dispositivos desde el 16/10, prácticamente todas las instalaciones de esa versión.
