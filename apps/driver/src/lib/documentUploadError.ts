@@ -1,4 +1,4 @@
-import { isDocumentLockedError } from '@tricigo/api';
+import { isDocumentLockedError, isUploadFailedError } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
@@ -29,6 +29,10 @@ export function documentUploadErrorMessage(err: unknown, tc: Translate): string 
   }
   if (isDocumentLockedError(err)) {
     return tc('common:errors.document_locked', { defaultValue: (err as Error).message });
+  }
+  // TG-357: storage-upload did not take it; never the transport's own text.
+  if (isUploadFailedError(err)) {
+    return tc('common:errors.upload_failed');
   }
   return getErrorMessage(err);
 }

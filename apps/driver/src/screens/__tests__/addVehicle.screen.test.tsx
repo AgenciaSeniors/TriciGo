@@ -13,6 +13,7 @@
 
 import type { DriverProfile, Vehicle } from '@tricigo/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
@@ -624,4 +625,40 @@ describe('Agregar vehículo: the license and the documents of the type chosen', 
 
     expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
   });
+});
+
+// TG-357: with storage-upload failing, the photo row said «Edge Function returned a non-2xx status
+// code», supabase-js's own text. It says the upload failed, in the app's language.
+describe('Agregar vehículo: the server fails the photo upload', () => {
+  async function failUploadAndSubmit(language = 'es') {
+    statefulServer();
+    // A gateway error, no JSON body: supabase-js answers with its own English text.
+    backend.onFunction('storage-upload', () => new Response('Bad Gateway', { status: 502 }));
+    await renderScreen(AddVehicleScreen);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circulacion.jpg');
+    const submitButton = getButton(driver('vehicles.submit'));
+    // The labels above are found in Spanish; the failure happens in the app's language.
+    await act(async () => { await i18n.changeLanguage(language); });
+    vi.mocked(Alert.alert).mockClear();
+    await press(submitButton);
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled(), 8000);
+  }
+
+  it('the row says it in Spanish, never the SDK text', async () => {
+    await failUploadAndSubmit();
+    await waitFor(() => expect(screenText()).toContain('No pudimos subir la foto. Revisa tu conexión e inténtalo de nuevo.'));
+    expect(screenText()).not.toContain('non-2xx');
+  }, 20000);
+
+  it('and in English with the app in English', async () => {
+    try {
+      await failUploadAndSubmit('en');
+      await waitFor(() => expect(screenText()).toContain("We couldn't upload the photo. Check your connection and try again."));
+      expect(screenText()).not.toContain('non-2xx');
+    } finally {
+      await i18n.changeLanguage('es');
+    }
+  }, 20000);
 });

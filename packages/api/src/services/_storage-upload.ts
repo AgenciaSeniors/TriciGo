@@ -96,8 +96,27 @@ const UPLOAD_RETRY_DELAY_MS = 2_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * TG-357: an upload storage-upload did not take (an Edge Function answer that is not 2xx, a
+ * gateway error, a timeout). The message keeps the transport's text for logs; screens show a
+ * translated "could not upload" text, never this message (supabase-js says "Edge Function
+ * returned a non-2xx status code"). `reason` is the function's `{ error }` code, when it sent one.
+ */
+export class UploadFailedError extends Error {
+  readonly code = 'UPLOAD_FAILED';
+  constructor(message: string, public readonly reason?: string) {
+    super(message);
+    this.name = 'UploadFailedError';
+  }
+}
+
+/** Whether an upload failed in storage-upload (see UploadFailedError). */
+export function isUploadFailedError(err: unknown): boolean {
+  return err instanceof UploadFailedError;
+}
+
 /** Marks an error as a transient timeout/network failure worth retrying. */
-class UploadTransientError extends Error {}
+class UploadTransientError extends UploadFailedError {}
 
 export async function uploadFileFromUri(
   bucket: string,
@@ -202,10 +221,10 @@ async function invokeStorageUpload(
       if (!hasJsonBody && /FunctionsFetchError|fetch|network/i.test(error.name ?? '')) {
         throw Object.assign(new UploadTransientError(detail), { cause: error });
       }
-      throw Object.assign(new Error(detail), { cause: error });
+      throw Object.assign(new UploadFailedError(detail, typeof code === 'string' ? code : undefined), { cause: error });
     }
     const errBody = (data as { error?: string } | null)?.error;
-    if (errBody) throw new Error(String(errBody));
+    if (errBody) throw new UploadFailedError(String(errBody), String(errBody));
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
   }
