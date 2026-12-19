@@ -1222,6 +1222,16 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 - **Expected:** expose the error and show an alert icon after failure. Reserve the success check for a confirmed upload.
 - **Evidence:** [synthetic comparison in three locales](../superpowers/plans/2026-12-18-tg12-photo-status.md). Device speech and real uploads remain unverified.
 
+## Before round A · Driver filtered CSV · TG-12 items 10 and 14 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-312 | Driver | Mis viajes | CSV still exports a completed trip while the canceled filter is pending or has failed | abierto |
+
+- **Gravedad** Media. [TG-312](https://edua56621636.atlassian.net/browse/TG-312) · driver 1.8.1, synthetic screen on `0665fa4c`, 23:52 UTC.
+- **Reproduce** Load completed trips, select Cancelado, then export during the next read and again after a 503. The old row reaches the mock writer each time. Export should require results for the selected filter.
+- **Evidence** [Screen, intercepted rows and replay steps](../superpowers/plans/2026-12-18-tg12-filter-export.md). Product fix, independent review and device checks pending.
+
 ## Notas de la ronda 3 (2026-11-20)
 
 No son bugs todavía. Quedan anotadas para decidir.
