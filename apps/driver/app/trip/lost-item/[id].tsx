@@ -99,9 +99,12 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   const [readState, setReadState] = useState<ReadState>('loading');
   const reading = useRef(true);
   const mounted = useRef(true);
-  // Each read, and each written report, takes the next number. Only the
-  // newest one is shown: a late answer to an older read is dropped.
+  // Each read and each write takes the next number when it starts. A response
+  // is shown only if nothing that started later was shown already: a late
+  // answer, to a read or to a write, never replaces a newer server state.
   const seq = useRef(0);
+  const shown = useRef(0);
+  const lastRead = useRef(0);
 
   // Response form
   const [response, setResponse] = useState('');
@@ -121,17 +124,19 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   // first read or a retry says the read failed.
   const read = useCallback(async (mode: 'show' | 'refresh') => {
     const mine = ++seq.current;
+    lastRead.current = mine;
     reading.current = true;
     try {
       const data = await lostItemService.getLostItemByRide(rideId);
-      if (!mounted.current || mine !== seq.current) return;
+      if (!mounted.current || mine < shown.current) return;
+      shown.current = mine;
       setItem(data);
       setReadState('ready');
     } catch (err) {
       console.error('Error loading lost item for ride', rideId, err);
-      if (mounted.current && mine === seq.current && mode === 'show') setReadState('failed');
+      if (mounted.current && mine > shown.current && mode === 'show') setReadState('failed');
     } finally {
-      if (mine === seq.current) reading.current = false;
+      if (mine === lastRead.current) reading.current = false;
     }
   }, [rideId]);
 
@@ -155,18 +160,25 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   }, [read]);
   useRefreshOnFocus(refresh);
 
-  // A report the driver just wrote is newer than any read still on its way.
-  const showWritten = (updated: LostItem) => {
-    seq.current += 1;
-    reading.current = false;
-    setItem(updated);
+  // Every write goes through here. It takes its number before it is sent, so
+  // a read that started after it (support closed the report meanwhile) wins.
+  // A dropped write response reads the report again to show the newest state.
+  const write = async (send: () => Promise<LostItem | null>) => {
+    const mine = ++seq.current;
+    const updated = await send();
+    if (!updated || !mounted.current) return;
+    if (mine > shown.current) {
+      shown.current = mine;
+      setItem(updated);
+    } else {
+      refresh();
+    }
   };
 
   const handleRespond = async (found: boolean) => {
     setSubmitting(true);
     try {
-      const updated = await answerLostItem(item, user?.id, found, response);
-      if (updated && mounted.current) showWritten(updated);
+      await write(() => answerLostItem(item, user?.id, found, response));
     } catch (err: any) {
       // A failure that arrives after the screen left (another trip, Back)
       // says nothing on the screen now shown.
@@ -182,12 +194,11 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     if (!item) return;
     setSubmitting(true);
     try {
-      const updated = await lostItemService.arrangeReturn(item.id, {
+      await write(() => lostItemService.arrangeReturn(item.id, {
         return_fee_cup: returnFee ? parseInt(returnFee, 10) : undefined,
         return_location: returnLocation.trim() || undefined,
         return_notes: returnNotes.trim() || undefined,
-      });
-      if (mounted.current) showWritten(updated);
+      }));
     } catch (err: any) {
       // A failure that arrives after the screen left (another trip, Back)
       // says nothing on the screen now shown.
@@ -203,8 +214,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     if (!item || !user?.id) return;
     setSubmitting(true);
     try {
-      const updated = await lostItemService.markReturned(item.id, user.id);
-      if (mounted.current) showWritten(updated);
+      await write(() => lostItemService.markReturned(item.id, user.id));
     } catch (err: any) {
       // A failure that arrives after the screen left (another trip, Back)
       // says nothing on the screen now shown.
