@@ -148,6 +148,7 @@ export function DataTable<T>({
     (c) => !c.primary && !c.secondary && !c.hideInCard,
   );
 
+  const sortedColumn = sort && onSortChange ? columns.find((col) => col.sortKey === sort.columnId) : undefined;
   const renderHeader = (col: DataColumn<T>) => {
     const sortable = Boolean(col.sortKey) && Boolean(onSortChange);
     // Sort by the declared sortKey (a real row property), not the display id.
@@ -155,7 +156,7 @@ export function DataTable<T>({
     // 'estimated_fare_cup') emitted a columnId that isn't a row key and the
     // consumer's `row[sort.columnId]` sort was a silent no-op.
     const sortId = col.sortKey ?? col.id;
-    const active = sort?.columnId === sortId;
+    const active = col === sortedColumn;
     const Icon = active ? (sort!.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
 
     const content = (
@@ -242,6 +243,7 @@ export function DataTable<T>({
                     {columns.map((col) => (
                       <th
                         key={col.id}
+                        aria-sort={col === sortedColumn ? (sort?.direction === 'asc' ? 'ascending' : 'descending') : undefined}
                         className={`border-b border-line px-4 py-2.5 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''} ${alignClass(col.align)} ${col.stickyRight ? STICKY_ACTION_CELL : ''}`}
                         style={col.width ? { width: col.width } : undefined}
                       >
