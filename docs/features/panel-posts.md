@@ -22,9 +22,14 @@ The notification action requires an active card in its open time
 window. The panel checks again at confirmation. A future start does
 not schedule a push.
 
-At master fa0d993e the edit payload sets `city_id` to null. Until the
-TG-174 fix is verified, avoid editing city-specific cards. The card
-audience and notification recipients are separate concerns.
+The editor has no city field. Creating a card sets `city_id: null`
+(all cities). Since #1648 the edit payload omits `city_id`. The service
+passes the patch through, so a city change made while the editor was
+open survives the save. Editing cannot restore a previously lost city.
+Verify the current audience independently before saving or activating
+a local message.
+
+The card's city does not restrict the notification audience.
 `broadcastToActiveUsers` calls `activePushUserIds()` without a city
 filter. The target count is not a delivery receipt.
 
