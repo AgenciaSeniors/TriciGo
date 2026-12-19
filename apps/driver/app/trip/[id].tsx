@@ -153,11 +153,13 @@ export default function TripDetailScreen() {
   // siempre `fare * rate`, causando drift de centavos cuando el snapshot
   // tenía el monto exacto en CUP enteros.
   const commissionRate = pricing?.commission_rate ?? 0.15;
-  // The commission of an 'estimate' snapshot was never charged (CLAUDE.md, TG-123):
-  // for a paid ride without a 'final' snapshot it comes from the rate.
-  const commissionAmount = pricing?.snapshot_type === 'final' && pricing.commission_amount != null
-    ? pricing.commission_amount
-    : Math.round(fare * commissionRate);
+  // TG332-R1-01: the commission is shown as deducted only when a 'final' snapshot
+  // confirms it (CLAUDE.md, TG-123). An 'estimate' snapshot's commission was never
+  // charged, and computing one from the rate would present a guess as definitive,
+  // so without a final snapshot the card keeps the charged fare and leaves out the
+  // commission, the deduction line and what the driver keeps.
+  const commissionConfirmed = paid && pricing?.snapshot_type === 'final' && pricing.commission_amount != null;
+  const commissionAmount = commissionConfirmed ? (pricing?.commission_amount ?? 0) : 0;
   // Tip: 100% para el driver, suma al neto. Antes "Ganancia neta" omitía
   // el tip aunque se renderizaba como banner separado más abajo.
   const tipAmount = ride.tip_amount ?? 0;
@@ -183,7 +185,7 @@ export default function TripDetailScreen() {
   const moneyRows: FareRow[] = [];
   if (paid) {
     moneyRows.push({ key: 'total', label: t('trip.total_fare', { defaultValue: 'Tarifa total' }), value: formatCUP(fare), tone: 'main' });
-    moneyRows.push({
+    if (commissionConfirmed) moneyRows.push({
       key: 'commission',
       label: t('trip.platform_commission_pct', { pct: Math.round(commissionRate * 100) }),
       value: `-${formatCUP(commissionAmount)} ${t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}`,
@@ -201,7 +203,7 @@ export default function TripDetailScreen() {
     : charge.kind === 'cancellation_fee'
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
-  const keepRow = paid ? { label: t('trip.you_keep'), value: formatCUP(netEarnings) } : null;
+  const keepRow = commissionConfirmed ? { label: t('trip.you_keep'), value: formatCUP(netEarnings) } : null;
   const fareCardLabel = [
     paid ? t('a11y.fare_amount', { ns: 'common', amount: heading }) : [headingNote, heading].filter(Boolean).join(': '),
     ...[...rows, ...moneyRows, ...(keepRow ? [keepRow] : [])].map((r) => `${r.label}: ${r.value}`),
@@ -302,17 +304,19 @@ export default function TripDetailScreen() {
                   </View>
                 );
               })}
-              <View className="h-px bg-[#E2E8F0] my-2" />
               {keepRow && (
-                <View className="flex-row justify-between mb-2">
-                  <Text variant="bodySmall" color="primary">{keepRow.label}</Text>
-                  <Text variant="bodySmall" color="primary">{keepRow.value}</Text>
-                </View>
+                <>
+                  <View className="h-px bg-[#E2E8F0] my-2" />
+                  <View className="flex-row justify-between mb-2">
+                    <Text variant="bodySmall" color="primary">{keepRow.label}</Text>
+                    <Text variant="bodySmall" color="primary">{keepRow.value}</Text>
+                  </View>
+                  <Text variant="caption" color="primary" className="opacity-40 mt-1">
+                    {/* La comisión de un viaje cobrado se descuenta del saldo TriciCoin del conductor. */}
+                    {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
+                  </Text>
+                </>
               )}
-              <Text variant="caption" color="primary" className="opacity-40 mt-1">
-                {/* La comisión de un viaje cobrado se descuenta del saldo TriciCoin del conductor. */}
-                {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
-              </Text>
             </>
           )}
         </Card>

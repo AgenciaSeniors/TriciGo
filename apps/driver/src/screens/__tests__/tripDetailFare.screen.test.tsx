@@ -218,6 +218,37 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     expect(amountOf(tr('trip.you_keep', { ns: 'driver' }))).toBe(0);
   });
 
+  // TG332-R1-01 (round 2): a paid ride whose commission was never confirmed by a 'final'
+  // snapshot keeps the charged fare, but no computed commission, deduction or net earnings.
+  function expectNoConfirmedCommission() {
+    const text = screenText();
+    expect(text).not.toContain(tr('trip.platform_commission_pct', { ns: 'driver', pct: 15 }));
+    expect(text).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
+    expect(text).not.toContain(tr('trip.commission_deducted', { ns: 'driver' }));
+    expect(text).not.toContain(formatCUP(456));
+    expect(text).not.toContain(formatCUP(2684));
+    expect(text).not.toMatch(/TriciCoin\)/);
+    expect(cardLabel()).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
+  }
+
+  it('a paid ride with only an estimate snapshot shows no confirmed commission', async () => {
+    await openWith(RIDE, ESTIMATE_SNAPSHOT);
+    expectNoConfirmedCommission();
+    expect(amountOf(tr('trip.total_fare', { ns: 'driver' }))).toBe(3040);
+    expect(amountOf(tr('trip.wait_charge', { ns: 'driver' }))).toBe(140);
+    expect(amountOf(tr('trip.tip', { ns: 'driver' }))).toBe(100);
+  });
+
+  it('a paid ride with no snapshot shows no confirmed commission', async () => {
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) => emptyRestResponse(req));
+    ride = RIDE;
+    setSearchParams({ id: RIDE_ID });
+    await renderScreen(TripDetailScreen);
+    await waitFor(() => getByText(tr('trip.total_fare', { ns: 'driver' })));
+    expectNoConfirmedCommission();
+    expect(amountOf(tr('trip.total_fare', { ns: 'driver' }))).toBe(3040);
+  });
+
   // TG332-R1-02: the card groups its children for a screen reader, so its label carries every line.
   function cardLabel(): string {
     const el = getByText(tr('trip.distance_time', { ns: 'driver' })).closest('[aria-label]');
