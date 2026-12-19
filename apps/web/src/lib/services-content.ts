@@ -85,7 +85,7 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
     faqs: [
       {
         q: '¿Qué puedo enviar?',
-        a: 'Paquetes, documentos y encargos de un punto a otro de la misma ciudad. Al pedir el envío indicas qué mandas, su tamaño y su peso, y la app te muestra los vehículos que pueden llevarlo.',
+        a: 'Paquetes, documentos y encargos dentro de la misma ciudad. Para pedir el envío, describe qué mandas e indica el nombre y el teléfono del destinatario. El peso y las medidas son opcionales. Elige un vehículo que pueda llevar tu paquete.',
       },
       {
         q: '¿De qué depende el precio del envío?',
