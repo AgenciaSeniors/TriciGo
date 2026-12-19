@@ -51,7 +51,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatRideAmount, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -522,13 +522,14 @@ function IncomingRideCardInner({
           marginBottom: 10,
         }}
           accessible
-          accessibilityLabel={`${t('trip.total_fare')}: ${formatCUP(fare)}`}
+          accessibilityLabel={`${t('trip.total_fare')}: ${formatRideAmount(ride, fare)}`}
         >
           <RNText style={{
             ...midnightEmber.text.hero,
             color: midnightEmber.accent.warm,
           }}>
-            {formatCUP(fare)}
+            {/* TG-102 R1-02: the ride's unit, as on the trip and its summary. */}
+            {formatRideAmount(ride, fare)}
           </RNText>
           {surgePercent > 0 && (
             <View style={{
@@ -562,7 +563,7 @@ function IncomingRideCardInner({
                 color: midnightEmber.accent[800],
                 fontWeight: '700',
               }}>
-                {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
+                {t('home.offer_raised_label', { amount: formatRideAmount(ride, ride.fare_raise_cup ?? 0) })}
               </RNText>
             </View>
           )}

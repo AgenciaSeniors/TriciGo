@@ -34,8 +34,7 @@ import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
   cubaTimeZone,
-  formatCUP,
-  formatTRC,
+  formatRideAmount,
   formatDistance,
   triggerHaptic,
   haversineDistance,
@@ -1484,7 +1483,7 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate))) })}
+          accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatRideAmount(activeTrip, Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate))) })}
         >
           <Text
             variant="bodySmall"
@@ -1497,16 +1496,11 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate)))}
+              {/* TG-102 R1-02: in the trip's unit, from the CUP field (TriciCoin for a trip paid in
+                  full with TriciCoin, CUP for the rest). The "~X TriciCoin" line under it read
+                  estimated_fare_trc, which holds USD cents on rides from before 00379. */}
+              {formatRideAmount(activeTrip, Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate)))}
             </Text>
-            {activeTrip.estimated_fare_trc != null && (
-              <Text
-                variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
-              >
-                ~{formatTRC(Math.round(activeTrip.estimated_fare_trc * (1 - commissionRate)))}
-              </Text>
-            )}
           </View>
         </View>
       )}

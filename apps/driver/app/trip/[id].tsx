@@ -12,7 +12,7 @@ import { colors } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { formatCUP, getErrorMessage, formatTimestamp } from '@tricigo/utils';
+import { formatCUP, rideAmountFormatter, getErrorMessage, formatTimestamp } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
@@ -134,6 +134,10 @@ export default function TripDetailScreen() {
   }
 
   const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
+  // TG-102 R1-02: the fare, its breakdown and the tip in the trip's unit, as the trip summary and the
+  // trips list: TriciCoin for a trip paid in full with TriciCoin, CUP for the rest. The commission
+  // stays in CUP with its TriciCoin equivalent: it comes off the driver's balance whatever the method.
+  const fmtAmount = rideAmountFormatter(ride);
   // A disputed ride was completed and paid, and is under review: its own pill,
   // not the red "Cancelado" one.
   const rowStatus = tripHistoryStatus(ride.status);
@@ -202,8 +206,8 @@ export default function TripDetailScreen() {
         </Card>
 
         {/* Fare + Commission */}
-        <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4" accessible={true} accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(fare) })}>
-          <Text variant="h2" color="accent" className="text-center mb-4">{formatCUP(fare)}</Text>
+        <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4" accessible={true} accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: fmtAmount(fare) })}>
+          <Text variant="h2" color="accent" className="text-center mb-4">{fmtAmount(fare)}</Text>
 
           {/* Fare breakdown */}
           {pricing && (
@@ -212,14 +216,14 @@ export default function TripDetailScreen() {
                 <Text variant="caption" color="primary" className="opacity-40">
                   {t('trip.base_fare', { defaultValue: 'Tarifa base' })}
                 </Text>
-                <Text variant="caption" color="primary" className="opacity-40">{formatCUP(pricing.base_fare ?? 0)}</Text>
+                <Text variant="caption" color="primary" className="opacity-40">{fmtAmount(pricing.base_fare ?? 0)}</Text>
               </View>
               <View className="flex-row justify-between mb-1">
                 <Text variant="caption" color="primary" className="opacity-40">
                   {t('trip.distance_charge', { defaultValue: 'Distancia' })} ({((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000).toFixed(1)} km)
                 </Text>
                 <Text variant="caption" color="primary" className="opacity-40">
-                  {formatCUP(Math.round(((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000) * (pricing.per_km_rate ?? 0)))}
+                  {fmtAmount(Math.round(((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000) * (pricing.per_km_rate ?? 0)))}
                 </Text>
               </View>
               <View className="flex-row justify-between mb-1">
@@ -227,7 +231,7 @@ export default function TripDetailScreen() {
                   {t('trip.time_charge', { defaultValue: 'Tiempo' })} ({Math.round((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60)} min)
                 </Text>
                 <Text variant="caption" color="primary" className="opacity-40">
-                  {formatCUP(Math.round(((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60) * (pricing.per_minute_rate ?? 0)))}
+                  {fmtAmount(Math.round(((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60) * (pricing.per_minute_rate ?? 0)))}
                 </Text>
               </View>
               {(ride.surge_multiplier ?? 1) > 1 && (
@@ -235,7 +239,7 @@ export default function TripDetailScreen() {
                   <Text variant="caption" className="text-orange-400">
                     {t('trip.surge', { defaultValue: 'Mal tiempo' })} {(ride.surge_multiplier ?? 1).toFixed(1)}x
                   </Text>
-                  <Text variant="caption" className="text-orange-400">+{formatCUP(Math.round(fare * (1 - 1 / (ride.surge_multiplier ?? 1))))}</Text>
+                  <Text variant="caption" className="text-orange-400">+{fmtAmount(Math.round(fare * (1 - 1 / (ride.surge_multiplier ?? 1))))}</Text>
                 </View>
               )}
               {(ride.tip_amount ?? 0) > 0 && (
@@ -243,7 +247,7 @@ export default function TripDetailScreen() {
                   <Text variant="caption" className="text-green-400">
                     {t('trip.tip', { defaultValue: 'Propina' })}
                   </Text>
-                  <Text variant="caption" className="text-green-400">+{formatCUP(ride.tip_amount ?? 0)}</Text>
+                  <Text variant="caption" className="text-green-400">+{fmtAmount(ride.tip_amount ?? 0)}</Text>
                 </View>
               )}
               <View className="h-px bg-[#E2E8F0] my-2" />
@@ -254,7 +258,7 @@ export default function TripDetailScreen() {
             <Text variant="bodySmall" color="primary" className="opacity-60">
               {t('trip.total_fare', { defaultValue: 'Tarifa total' })}
             </Text>
-            <Text variant="bodySmall" color="primary">{formatCUP(fare)}</Text>
+            <Text variant="bodySmall" color="primary">{fmtAmount(fare)}</Text>
           </View>
           <View className="flex-row justify-between mb-2">
             <Text variant="bodySmall" color="primary" className="opacity-60">

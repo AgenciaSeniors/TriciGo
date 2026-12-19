@@ -33,11 +33,11 @@ import {
   isUsableUsdCupRate,
   formatTRC,
   formatUSDWithCode,
-  formatCUP,
   generateHistoryCSV,
   getRelativeDay,
   formatTime,
   riderChargedTotal,
+  rideAmountFormatter,
   getErrorMessage,
   useWalletExchangeRate,
 } from '@tricigo/utils';
@@ -327,6 +327,9 @@ function NativeTripsScreen() {
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
     const primaryUsd = isUsableUsdCupRate(usdCupRate) ? (isCompleted ? netEarningsCup : chargedCup) / usdCupRate : null;
     const deduction = item.quota_deduction_amount ?? 0;
+    // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail:
+    // TriciCoin for a trip paid in full with TriciCoin, CUP for cash, mixed, corporate and split.
+    const fmtAmount = rideAmountFormatter(item);
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const statusLabel = tripStatusLabel(rowStatus);
@@ -339,8 +342,8 @@ function NativeTripsScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
-            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
-            : formatCUP(chargedCup)
+            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + fmtAmount(netEarningsCup)
+            : fmtAmount(chargedCup)
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
@@ -449,7 +452,7 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {formatCUP(netEarningsCup)}
+                  {fmtAmount(netEarningsCup)}
                 </Text>
                 <Text
                   style={{
@@ -459,11 +462,11 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {formatCUP(chargedCup)}
+                  {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {fmtAmount(chargedCup)}
                 </Text>
                 {(item.tip_amount ?? 0) > 0 && (
                   <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                    {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{formatCUP(item.tip_amount ?? 0)}
+                    {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{fmtAmount(item.tip_amount ?? 0)}
                   </Text>
                 )}
               </>
@@ -477,7 +480,7 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {formatCUP(chargedCup)}
+                  {fmtAmount(chargedCup)}
                 </Text>
                 {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                   ≈ {formatUSDWithCode(primaryUsd)}
@@ -508,7 +511,10 @@ function NativeTripsScreen() {
                 style={{ marginRight: 4 }}
               />
               <Text style={{ color: palette.ink.secondary, fontSize: 11, fontWeight: '600' }}>
-                {item.payment_method === 'cash' ? t('common.cash', { defaultValue: 'Efectivo' }) : t('trip.tricicoin')}
+                {/* The method, as the trip detail names it: a mixed trip is not "TriciCoin" (TG-102 R1-02). */}
+                {item.payment_method === 'cash' ? t('common.cash', { defaultValue: 'Efectivo' })
+                  : item.payment_method === 'mixed' ? t('rider:payment.mixed', { defaultValue: 'Mixto' })
+                  : t('trip.tricicoin')}
               </Text>
             </View>
           </View>

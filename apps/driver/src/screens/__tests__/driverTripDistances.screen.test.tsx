@@ -1364,3 +1364,24 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(label('call_requester'));
   });
 });
+
+// TG-102 R1-02: "Vas a ganar" on an accepted trip is in the trip's unit, as the summary, the detail
+// and the trips list (rideAmountParity.screen.test.tsx): TriciCoin for a trip paid in full with
+// TriciCoin, CUP for the rest. The number is the CUP field: the "~X TriciCoin" line under it read
+// estimated_fare_trc, which holds USD cents on rides from before 00379 (466 for 4,568).
+describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 30_000 }, () => {
+  const earned = () => screenText().match(/Vas a ganar([\d,]+ (?:TriciCoin|CUP))/)?.[1];
+  it.each([
+    ['tricicoin', { payment_method: 'tricicoin', estimated_fare_trc: 4568 }, 'TriciCoin'],
+    ['tricicoin with a legacy estimated_fare_trc', { payment_method: 'tricicoin', estimated_fare_trc: 466 }, 'TriciCoin'],
+    ['cash', { payment_method: 'cash', estimated_fare_trc: 4568 }, 'CUP'],
+    ['mixed', { payment_method: 'mixed', estimated_fare_trc: 4568 }, 'CUP'],
+  ] as const)('a %s trip', async (_name, fields, unit) => {
+    useLocationStore.setState({ ...westOf(PICKUP, 1200), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('accepted', { estimated_fare_cup: 4568, ...fields } as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(earned()).toMatch(new RegExp(`^[\\d,]+ ${unit}$`)));
+    expect(screenText()).not.toMatch(/~[\d,]+ TriciCoin/);
+    expect(screenText()).not.toMatch(/\b396\b/);
+  });
+});

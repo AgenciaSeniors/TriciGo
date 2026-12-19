@@ -1,0 +1,128 @@
+// ============================================================
+// TG-102 R1-02: one unit for a trip's money on every driver screen.
+//
+// The cross-review found the same TriciCoin trip as "Tarifa total 4,268
+// TriciCoin" on the trip summary, "Tarifa total 4,268 CUP" and "Propina +40
+// CUP" on its detail, and "Cobrado al cliente: 4,308 CUP" in the trips list.
+//
+// The rule (formatRideAmount, @tricigo/utils): a trip paid in full with
+// TriciCoin and not split shows its fare, its breakdown, the tip and the totals
+// in TriciCoin; cash, mixed, corporate and split in CUP. The number always comes
+// from the CUP fields. The commission line stays "-X CUP (= X TriciCoin)" on
+// every screen: it comes off the driver's TriciCoin balance whatever the method.
+//
+// The reviewer's trip: estimated 4,568, discount 300, final 4,268, tip 40,
+// charged to the rider 4,308. (The active trip's "Vas a ganar" is checked in
+// driverTripDistances.screen.test.tsx, which has the mocks that screen needs.)
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Ride } from '@tricigo/types';
+import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { exchangeRateService } from '@tricigo/api';
+import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { useDriverRideStore } from '@/stores/ride.store';
+import TripDetailScreen from '../../../app/trip/[id]';
+import TripsScreen from '../../../app/(tabs)/trips';
+import { TripCompleteView } from '@/components/trip/TripCompleteView';
+import { IncomingRideCard } from '@/components/IncomingRideCard';
+
+vi.mock('@/hooks/useDriverRide', () => ({ useDriverRideActions: () => ({ clearCompletedTrip: vi.fn() }) }));
+vi.mock('expo-sharing', () => ({ shareAsync: vi.fn(), isAvailableAsync: vi.fn(() => Promise.resolve(false)) }));
+
+const DRIVER_USER = 'd0000000-0000-4000-8000-000000000001';
+const DRIVER_PROFILE = 'dp000000-0000-4000-8000-000000000001';
+const RIDE_ID = 'r0000000-0000-4000-8000-000000000001';
+
+const BASE = {
+  id: RIDE_ID, customer_id: 'c0000000-0000-4000-8000-000000000001', driver_id: DRIVER_PROFILE, status: 'completed',
+  service_type: 'triciclo_basico', payment_method: 'tricicoin', is_split: false, ride_mode: 'passenger',
+  estimated_fare_cup: 4568, estimated_fare_trc: 4568, final_fare_cup: 4268, final_fare_trc: 4268,
+  discount_amount_cup: 300, tip_amount: 40, wait_time_charge_cup: 0,
+  estimated_distance_m: 3200, actual_distance_m: 3100, estimated_duration_s: 900, actual_duration_s: 840,
+  pickup_address: 'Capitolio', dropoff_address: 'Hotel Nacional', exchange_rate_usd_cup: 980,
+  created_at: new Date().toISOString(), completed_at: new Date().toISOString(),
+  ride_pricing_snapshots: [],
+};
+/** Rides completed before 00379 hold USD cents in the *_trc fields (435 = $4.35). */
+const LEGACY = { ...BASE, estimated_fare_trc: 466, final_fare_trc: 435 };
+
+const CASES = [
+  { name: 'tricicoin', ride: BASE, unit: 'TriciCoin' },
+  { name: 'tricicoin, legacy *_trc', ride: LEGACY, unit: 'TriciCoin' },
+  { name: 'cash', ride: { ...BASE, payment_method: 'cash' }, unit: 'CUP' },
+  { name: 'mixed', ride: { ...BASE, payment_method: 'mixed' }, unit: 'CUP' },
+] as const;
+const OTHER = (unit: string) => (unit === 'CUP' ? 'TriciCoin' : 'CUP');
+/** The commission line names both units on every trip: take it out before checking the rest. */
+const withoutCommission = (text: string) => text.replace(/-[\d,]+ CUP \(= [\d,]+ TriciCoin\)/g, '').replace(/1 CUP = 1 TriciCoin/g, '');
+const LEGACY_NUMBERS = /\b(?:435|466|475|506|396)\b/;
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  exchangeRateService.invalidateCache();
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
+  await backend.signIn({ id: DRIVER_USER });
+  useAuthStore.setState({ user: { id: DRIVER_USER } as never, isAuthenticated: true });
+  useDriverStore.setState({ profile: { id: DRIVER_PROFILE, user_id: DRIVER_USER } as never });
+  useDriverRideStore.setState({ activeTrip: null });
+});
+
+describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }) => {
+  const other = OTHER(unit);
+  const amounts = () => withoutCommission(screenText());
+
+  it('the trip summary: total fare and tip in one unit', async () => {
+    useDriverRideStore.setState({ activeTrip: ride as never });
+    await renderScreen(TripCompleteView);
+    await waitFor(() => expect(screenText()).toContain(`Tarifa total4,268 ${unit}`));
+    expect(screenText()).toContain(`+40 ${unit}`);
+    expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
+    expect(amounts()).not.toMatch(LEGACY_NUMBERS);
+  }, 30000);
+
+  it('the trip detail: hero, breakdown, tip and total in one unit', async () => {
+    setSearchParams({ id: RIDE_ID });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
+      restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', base_fare: 500, per_km_rate: 300, per_minute_rate: 20, commission_rate: 0.15, commission_amount: 640 }]),
+    );
+    await renderScreen(TripDetailScreen);
+    await waitFor(() => expect(screenText()).toContain(`Tarifa total4,268 ${unit}`));
+    expect(screenText()).toContain(`Propina+40 ${unit}`);
+    expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
+    expect(amounts()).not.toMatch(LEGACY_NUMBERS);
+    expect(screenText()).toContain('-640 CUP (= 640 TriciCoin)');
+  }, 30000);
+
+  it('the trips list: earned, charged to the rider and tip in one unit, the method named', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(screenText()).toContain(`Cobrado al cliente: 4,308 ${unit}`));
+    expect(screenText()).toContain(`Incluye propina +40 ${unit}`);
+    expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
+    expect(amounts()).not.toMatch(LEGACY_NUMBERS);
+    const method = { tricicoin: 'TriciCoin', cash: 'Efectivo', mixed: 'Mixto' }[ride.payment_method];
+    expect(screenText()).toMatch(new RegExp(`propina \\+40 ${unit}${method}`));
+  }, 30000);
+
+  it('the offer card: the fare in the ride unit', async () => {
+    const offer = {
+      ...ride, status: 'searching', final_fare_cup: null, final_fare_trc: null, tip_amount: 0,
+      pickup_location: { latitude: 23.1352, longitude: -82.3597 }, dropoff_location: { latitude: 23.1436, longitude: -82.3828 },
+      offer_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    } as unknown as Ride;
+    await renderScreen(IncomingRideCard, { onAccept: () => {}, driverCustomRateCup: null, serviceConfig: null, ride: offer });
+    await waitFor(() => expect(screenText()).toContain('Hotel Nacional'), 3000);
+    const label = document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label') ?? '';
+    expect(label).toMatch(new RegExp(`^Tarifa total: [\\d,]+ ${unit}$`));
+    expect(label).not.toMatch(LEGACY_NUMBERS);
+  }, 30000);
+});

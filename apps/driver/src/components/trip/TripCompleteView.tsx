@@ -28,7 +28,7 @@ import * as Sharing from 'expo-sharing';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { formatCUP, formatTRC, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, rideAmountFormatter, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
@@ -176,11 +176,10 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   const tipAmount = activeTrip.tip_amount ?? 0;
   const netEarnings = fare - commissionAmount + tipAmount;
   const isCash = activeTrip.payment_method === 'cash' || activeTrip.payment_method === 'mixed';
-  // Viajes en TriciCoin: mostrar los montos con etiqueta TRC (1 TRC = 1 CUP,
-  // mismo número) — el conductor cobra en su saldo TriciCoin. Espeja
-  // RideCompleteView (showTrc = payment_method === 'tricicoin').
-  const isTrc = activeTrip.payment_method === 'tricicoin';
-  const fmtMoney = (cup: number) => (isTrc ? formatTRC(cup) : formatCUP(cup));
+  // TG-102 R1-02: the trip's amounts in its unit (formatRideAmount), as the trip detail, the trips
+  // list and the rider's screens: TriciCoin for a trip paid in full with TriciCoin (1 TriciCoin =
+  // 1 CUP, the CUP number), CUP for cash, mixed, corporate and split.
+  const fmtMoney = rideAmountFormatter(activeTrip);
 
   // BUG-291: defensive display clamp. If actual_distance_m landed on a
   // garbage value (e.g. corrupt GPS samples summed to thousands of km)
@@ -470,7 +469,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
                 />
                 <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>
                   {t('trip.tip_received', {
-                    amount: formatTRC(activeTrip.tip_amount!),
+                    amount: fmtMoney(activeTrip.tip_amount!),
                     defaultValue: '¡Recibiste una propina de {{amount}}!',
                   })}
                 </Text>
@@ -479,7 +478,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
                 variant="body"
                 style={{ color: midnightEmber.accent[500], fontWeight: '700' }}
               >
-                +{formatTRC(activeTrip.tip_amount!)}
+                +{fmtMoney(activeTrip.tip_amount!)}
               </Text>
             </View>
           </View>
