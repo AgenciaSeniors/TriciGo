@@ -42,16 +42,41 @@ export default function DriverTicketDetailScreen() {
   const [messageText, setMessageText] = useState('');
   const [sending, setSending] = useState(false);
 
+  // TG-328: every operation belongs to one scope (account + ticket) and one generation of it. The
+  // generation moves on every scope change, also back to a ticket seen before (A -> B -> A), and on
+  // unmount, so a late answer of an old send or read never touches what the screen shows now.
+  const scopeKey = `${userId ?? ''}:${ticketId ?? ''}`;
+  const generationRef = useRef(0);
+  const scopeKeyRef = useRef(scopeKey);
+  const sendingRef = useRef(false);
+  if (scopeKeyRef.current !== scopeKey) {
+    scopeKeyRef.current = scopeKey;
+    generationRef.current += 1;
+    sendingRef.current = false;
+  }
+  const [stateScope, setStateScope] = useState(scopeKey);
+  const [sendFailed, setSendFailed] = useState(false);
+  if (stateScope !== scopeKey) {
+    // The send state is of the scope it started in: a new ticket starts free to send.
+    setStateScope(scopeKey);
+    setSending(false);
+    setSendFailed(false);
+  }
+  React.useEffect(() => () => { generationRef.current += 1; }, []);
+
   const fetchData = useCallback(async () => {
     if (!ticketId) return;
-    // Only the newest read may change the screen: a late answer of an older one is dropped.
+    // Only the newest read of the current generation may change the screen: a late answer of an
+    // older one is dropped.
+    const generation = generationRef.current;
     const seq = ++readSeq.current;
+    const stale = () => seq !== readSeq.current || generation !== generationRef.current;
     try {
       const [ticketData, messagesData] = await Promise.all([
         supportService.getTicket(ticketId),
         supportService.getMessages(ticketId),
       ]);
-      if (seq !== readSeq.current) return;
+      if (stale()) return;
       if (!ticketData) {
         setTicket(null);
         setMessages([]);
@@ -62,7 +87,7 @@ export default function DriverTicketDetailScreen() {
       setMessages(messagesData);
       setLoadState('ready');
     } catch (err) {
-      if (seq !== readSeq.current) return;
+      if (stale()) return;
       console.warn('[TicketDetail] Failed to load:', err);
       // Any read that fails confirms nothing, also a refresh after a good read: the ticket may have
       // been resolved meanwhile, so the screen stops showing its status and the reply box (TG-245).
@@ -81,19 +106,15 @@ export default function DriverTicketDetailScreen() {
 
   // TG-328: the send is locked until it settles, a failed send says so beside the composer and keeps
   // the field as it is, and a success only clears the field if it still holds what was sent.
-  const sendingRef = useRef(false);
-  const [sendFailed, setSendFailed] = useState(false);
   const draftRef = useRef(messageText);
   draftRef.current = messageText;
-  const scopeRef = useRef('');
-  scopeRef.current = `${userId ?? ''}:${ticketId ?? ''}`;
-  React.useEffect(() => () => { scopeRef.current = ''; }, []);
 
   const handleSend = async () => {
     const draft = messageText;
     const body = draft.trim();
     if (!userId || !ticketId || !body || sendingRef.current) return;
-    const scope = scopeRef.current;
+    const generation = generationRef.current;
+    const current = () => generation === generationRef.current;
     sendingRef.current = true;
     setSending(true);
     setSendFailed(false);
@@ -103,12 +124,15 @@ export default function DriverTicketDetailScreen() {
       sent = true;
     } catch {
       console.warn('[TicketDetail] Failed to send message');
-      if (scopeRef.current === scope) setSendFailed(true);
+      if (current()) setSendFailed(true);
     } finally {
-      sendingRef.current = false;
-      if (scopeRef.current === scope) setSending(false);
+      // An old send releases nothing: the lock and the button now belong to the new scope.
+      if (current()) {
+        sendingRef.current = false;
+        setSending(false);
+      }
     }
-    if (!sent || scopeRef.current !== scope) return;
+    if (!sent || !current()) return;
     if (draftRef.current === draft) setMessageText('');
     // A failed reload after a saved reply is not a failed send: fetchData handles its own errors (TG-245).
     await fetchData();
