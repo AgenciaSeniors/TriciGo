@@ -46,6 +46,7 @@ import { homeLastRideNet, reliableRideNet } from '@/utils/lastRideEarning';
 import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom, homeMapInsets } from '@/utils/homeSheet';
 import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
 import { latestRead } from '@/utils/latestRead';
+import { useCoverHome, useHomeCovered } from '@/stores/homeCover.store';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -982,7 +983,13 @@ function NativeDriverHomeScreen() {
   // m2 round 1, B4: a surface over the whole home hides "Quedarme aquí" while the notice, the focus
   // and the app state stay as they were: the suggest-a-place form and the location-permission
   // sheet (both Modals) and an incoming ride's card over the map. While any is up, nothing counts.
-  const homeCovered = submitPoiOpen || showLocationSheet || incomingRequests.length > 0;
+  // m3 B5: one shared state of the modal surfaces over the home (stores/homeCover): the home's own
+  // form and permission sheet, and the sheets the tab layout mounts over it (update, notifications,
+  // marketing consent). An incoming ride's card is not a modal; it still stops the countdown.
+  useCoverHome('suggest-place', submitPoiOpen);
+  useCoverHome('location-permission', showLocationSheet);
+  const modalOverHome = useHomeCovered();
+  const homeCovered = modalOverHome || incomingRequests.length > 0;
   const autoNavShown = shownNotice === 'autoNav' && homeFocused && appActive && !homeCovered;
   useEffect(() => {
     if (navCountdown === null) return;

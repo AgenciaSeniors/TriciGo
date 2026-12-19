@@ -13,7 +13,7 @@ import { act } from 'react';
 import { AppState, Dimensions } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, press, renderScreen } from '@tricigo/screen-test/dom';
+import { advance, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -23,6 +23,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
 import { openNavigation } from '@/utils/navigation';
 import HomeScreen from '../../../app/(tabs)/index';
+import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
@@ -62,7 +63,7 @@ function captureAppState() {
   return (state: string) => act(async () => { for (const fn of [...listeners]) fn(state); });
 }
 
-async function showIdleOnline(opts: { notifications?: 'granted' | 'denied'; windowH?: number; statusBar?: number } = {}) {
+async function showIdleOnline(opts: { notifications?: 'granted' | 'denied'; windowH?: number; statusBar?: number; withUpdateSheet?: boolean } = {}) {
   vi.useFakeTimers({ now });
   const emit = captureAppState();
   if (opts.statusBar) setSafeAreaInsets({ top: opts.statusBar });
@@ -82,12 +83,25 @@ async function showIdleOnline(opts: { notifications?: 'granted' | 'denied'; wind
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [profile]));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  // m3 B5: a newer store version, so the update sheet the tab layout mounts shows.
+  backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req,
+    opts.withUpdateSheet && req.path.includes('driver_latest_version') ? [{ value: '9.0.0' }] : []));
   await backend.signIn(user);
   useAuthStore.getState().setUser(user as never);
   useDriverStore.setState({ profile: profile as never, isOnline: true, isProfileLoaded: true });
   useLocationStore.setState({ latitude: 23.11, longitude: -82.31 } as never);
-  await renderScreen(HomeScreen);
+  await renderScreen(opts.withUpdateSheet ? HomeWithTabLayoutSheets : HomeScreen);
   return emit;
+}
+
+/** The home with the update sheet the tab layout mounts over it ((tabs)/_layout.tsx). */
+function HomeWithTabLayoutSheets() {
+  return (
+    <>
+      <HomeScreen />
+      <UpdateAvailableSheet />
+    </>
+  );
 }
 
 /** Ten idle minutes: the hot zone is found and the ten-second countdown starts. */
@@ -279,6 +293,27 @@ describe('B6: the auto-navigation countdown runs only while "Quedarme aquí" can
     expect(openNavigation).not.toHaveBeenCalled();
     await press(formCancel());
     expect(inFooter(countdownText(10))).toBe(true);
+    await seconds(9);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await seconds(1);
+    expect(openNavigation).toHaveBeenCalledTimes(1);
+  });
+
+  // m3 B5: the update sheet the tab layout mounts is a native Modal over the whole home. While it
+  // is up, "Quedarme aquí" cannot be pressed: nothing counts; dismissed, ten full seconds again.
+  const updateOpen = () => screenText().includes(tr('update.available_title', { ns: 'common' }));
+  it('m3 B5: the update sheet open past the deadline: no navigation; dismissed, ten full seconds', async () => {
+    await showIdleOnline({ withUpdateSheet: true });
+    await advance(3000);
+    expect(updateOpen()).toBe(true);
+    await idleTenMinutes();
+    await seconds(10);
+    expect(updateOpen()).toBe(true);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await press(getButton(tr('update.later_button', { ns: 'common' })));
+    expect(updateOpen()).toBe(false);
+    expect(inFooter(countdownText(10))).toBe(true);
+    expect(inFooter(stay())).toBe(true);
     await seconds(9);
     expect(openNavigation).not.toHaveBeenCalled();
     await seconds(1);
