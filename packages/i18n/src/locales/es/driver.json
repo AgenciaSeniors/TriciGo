@@ -911,6 +911,9 @@
     "cargo_length_placeholder": "L (cm)",
     "cargo_width_placeholder": "A (cm)",
     "cargo_height_placeholder": "H (cm)",
+    "cargo_length_name": "Largo máximo en centímetros",
+    "cargo_width_name": "Ancho máximo en centímetros",
+    "cargo_height_name": "Alto máximo en centímetros",
     "step_personal_short": "Tus datos",
     "vehicle_details_title": "Detalles del vehículo"
   },

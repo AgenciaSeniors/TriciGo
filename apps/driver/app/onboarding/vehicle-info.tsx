@@ -533,13 +533,13 @@ export default function VehicleInfoScreen() {
                         </Text>
                         <View className="flex-row gap-2 mb-3">
                           <View className="flex-1">
-                            <Input placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })} keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
+                            <Input accessibleName={t('onboarding.cargo_length_name')} placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })} keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })} keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
+                            <Input accessibleName={t('onboarding.cargo_width_name')} placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })} keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })} keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
+                            <Input accessibleName={t('onboarding.cargo_height_name')} placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })} keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
                           </View>
                         </View>
 
