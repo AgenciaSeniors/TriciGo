@@ -39,6 +39,10 @@ interface LocationDraft {
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
+  /** TG-355: set only by the automatic pickup writers (setAutoPickup). Any
+   *  choice of the rider (setPickup, a note, a swap, a confirmation) drops it,
+   *  so nothing automatic moves a pickup the rider chose. */
+  auto?: boolean;
 }
 
 interface WaypointDraft {
@@ -369,6 +373,11 @@ interface RideState {
   setDropoff: (address: string, location: GeoPoint, notes?: string | null) => void;
   /** Edit ONLY the note of an endpoint. Keeps the fare estimate. */
   setPickupNotes: (notes: string | null) => void;
+  /** TG-355: the pickup the app fills in from the GPS (keeps `auto`). Only
+   *  lib/autoPickup and the prefetched-pickup copies call it. */
+  setAutoPickup: (address: string, location: GeoPoint) => void;
+  /** TG-355: the rider accepted the pickup as it is: nothing automatic moves it now. */
+  markPickupManual: () => void;
   setDropoffNotes: (notes: string | null) => void;
   /** Update ONLY the label of an endpoint — used after a marker drag, once
    *  the reverse geocode of the new point lands. Keeps the fare estimate:
@@ -643,7 +652,23 @@ export const useRideStore = create<RideState>((set, get) => {
   setPickupNotes: (notes) =>
     set((s) => {
       if (!s.draft.pickup || s.activeRide) return s;
-      return { draft: { ...s.draft, pickup: { ...s.draft.pickup, notes: notes ?? undefined } } };
+      // TG-355: a note is a choice of the rider; the pickup is theirs now.
+      const { auto: _auto, ...pickup } = s.draft.pickup;
+      return { draft: { ...s.draft, pickup: { ...pickup, notes: notes ?? undefined } } };
+    }),
+
+  setAutoPickup: (address, location) =>
+    set((s) => {
+      if (s.activeRide) return s;
+      const notes = s.draft.pickup?.auto ? s.draft.pickup.notes : undefined;
+      return withTrip(s, { ...s.draft, pickup: { address, location, auto: true, ...(notes ? { notes } : {}) } });
+    }),
+
+  markPickupManual: () =>
+    set((s) => {
+      if (!s.draft.pickup?.auto || s.activeRide) return s;
+      const { auto: _auto, ...pickup } = s.draft.pickup;
+      return { draft: { ...s.draft, pickup } };
     }),
 
   setDropoffNotes: (notes) =>
@@ -989,7 +1014,11 @@ export const useRideStore = create<RideState>((set, get) => {
   setPrefetchedPickup: (prefetchedPickup) => set({ prefetchedPickup }),
 
   swapPickupDropoff: () =>
-    set((s) => withTrip(s, { ...s.draft, pickup: s.draft.dropoff, dropoff: s.draft.pickup })),
+    set((s) => {
+      // TG-355: a swapped pickup is the rider's choice.
+      const strip = (e: LocationDraft | null) => (e ? (({ auto: _a, ...rest }) => rest)(e) : null);
+      return withTrip(s, { ...s.draft, pickup: strip(s.draft.dropoff), dropoff: strip(s.draft.pickup) });
+    }),
 
   setSplits: (splits) => {
     splitReader.invalidate();
