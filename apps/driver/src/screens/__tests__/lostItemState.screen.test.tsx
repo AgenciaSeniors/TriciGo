@@ -425,3 +425,111 @@ describe('a write that fails after the trip changed', () => {
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledOnce());
   });
 });
+
+// Support can close a report and the passenger open another on the same trip
+// (00041 keeps one open report per trip). The drafts belong to one report.
+describe('a newer report on the same trip, read on focus', () => {
+  const draft = 'Encontré las llaves bajo el asiento';
+  const place = 'Parque Central, frente al hotel';
+  const reportC = {
+    id: '00000000-0000-4000-8000-0000000002d2',
+    ride_id: rideA,
+    category: 'phone',
+    description: 'Teléfono de prueba con funda roja',
+    status: 'reported',
+    driver_found: null,
+  };
+  const patches = () => backend.requests.filter(req => req.method === 'PATCH');
+  const patchesTo = (id: string) => patches().filter(req => req.path.includes('id=eq.' + id));
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: '00000000-0000-4000-8000-0000000002c1' } as never });
+  });
+
+  it('starts the newer report with an empty answer and never sends the old draft to it', async () => {
+    let rows: object[] = [reportA];
+    backend.onPath(path, req => (req.method === 'PATCH'
+      ? restRowsResponse(req, [{ ...reportC, status: 'found', driver_found: true }])
+      : restRowsResponse(req, rows)));
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await typeInto(getField(label('response_placeholder')), draft);
+    rows = [reportC];
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(reportC.description));
+    expect(getField(label('response_placeholder')).value).toBe('');
+    await press(getButton(label('found_item')));
+    await waitFor(() => expect(patchesTo(reportC.id)).toHaveLength(1));
+    expect(JSON.stringify(patches().map(req => req.body))).not.toContain(draft);
+  });
+
+  it('starts the return details empty for the newer report', async () => {
+    const foundA = { ...reportA, status: 'found', driver_found: true };
+    let rows: object[] = [foundA];
+    backend.onPath(path, req => {
+      if (req.method !== 'PATCH') return restRowsResponse(req, rows);
+      return restRowsResponse(req, [req.path.includes('id=eq.' + reportC.id)
+        ? { ...reportC, status: 'found', driver_found: true }
+        : foundA]);
+    });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await typeInto(getField(label('return_location_label')), place);
+    await typeInto(getField(label('return_notes_label')), draft);
+    rows = [reportC];
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(reportC.description));
+    await press(getButton(label('found_item')));
+    await waitFor(() => getField(label('return_location_label')));
+    expect(getField(label('return_location_label')).value).toBe('');
+    expect(getField(label('return_notes_label')).value).toBe('');
+    await press(getButton(label('arrange_return')));
+    await waitFor(() => expect(patchesTo(reportC.id)).toHaveLength(2));
+    const sent = JSON.stringify(patches().map(req => req.body));
+    expect(sent).not.toContain(place);
+    expect(sent).not.toContain(draft);
+  });
+
+  it('keeps the draft when the same report is read again, as a control', async () => {
+    backend.onPath(path, req => restRowsResponse(req, [reportA]));
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await typeInto(getField(label('response_placeholder')), draft);
+    const before = readsFor(rideA).length;
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(readsFor(rideA).length).toBe(before + 1));
+    await act(async () => undefined);
+    expect(getField(label('response_placeholder')).value).toBe(draft);
+  });
+});
+
+describe('a late answer to a write after support closed the report', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: '00000000-0000-4000-8000-0000000002c1' } as never });
+  });
+
+  it('keeps «Cerrado» on screen and offers no return', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let status = 'reported';
+    backend.onPath(path, async req => {
+      if (req.method === 'PATCH') {
+        await gate;
+        return restRowsResponse(req, [{ ...reportA, status: 'found', driver_found: true }]);
+      }
+      return restRowsResponse(req, [{ ...reportA, status }]);
+    });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    await press(getButton(label('found_item')));
+    await waitFor(() => expect(backend.requests.some(req => req.method === 'PATCH')).toBe(true));
+    status = 'closed';
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(label('status_closed')));
+    await act(async () => release());
+    await act(async () => undefined);
+    expect(screenText()).toContain(label('status_closed'));
+    expect(screenText()).not.toContain(label('status_found'));
+    expect(queryAllButtons(label('arrange_return'))).toHaveLength(0);
+  });
+});

@@ -112,6 +112,25 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   const [returnLocation, setReturnLocation] = useState('');
   const [returnNotes, setReturnNotes] = useState('');
 
+  // The drafts belong to one report. A trip can have a closed report and a
+  // newer one (00041 only keeps one open per trip), so a read on focus can
+  // bring another report: its drafts start empty, in the same update that
+  // shows it, and nothing typed for the first report can be sent to the second.
+  const draftsOf = useRef<string | null>(null);
+  const shown = useRef<LostItem | null>(null);
+  const showReport = useCallback((next: LostItem | null) => {
+    shown.current = next;
+    const nextId = next?.id ?? null;
+    if (nextId !== draftsOf.current) {
+      draftsOf.current = nextId;
+      setResponse('');
+      setReturnFee('');
+      setReturnLocation('');
+      setReturnNotes('');
+    }
+    setItem(next);
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -125,7 +144,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     try {
       const data = await lostItemService.getLostItemByRide(rideId);
       if (!mounted.current || mine !== seq.current) return;
-      setItem(data);
+      showReport(data);
       setReadState('ready');
     } catch (err) {
       console.error('Error loading lost item for ride', rideId, err);
@@ -133,7 +152,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     } finally {
       if (mine === seq.current) reading.current = false;
     }
-  }, [rideId]);
+  }, [rideId, showReport]);
 
   useEffect(() => {
     read('show');
@@ -155,11 +174,19 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   }, [read]);
   useRefreshOnFocus(refresh);
 
-  // A report the driver just wrote is newer than any read still on its way.
+  // A report the driver just wrote is newer than any read still on its way,
+  // but not newer than a close already on screen: closed and returned are
+  // final, so a late answer to a write never takes the report back from them.
   const showWritten = (updated: LostItem) => {
+    const current = shown.current;
+    if (
+      current?.id === updated.id
+      && NO_ANSWER_STATUSES.has(current.status)
+      && !NO_ANSWER_STATUSES.has(updated.status)
+    ) return;
     seq.current += 1;
     reading.current = false;
-    setItem(updated);
+    showReport(updated);
   };
 
   const handleRespond = async (found: boolean) => {
