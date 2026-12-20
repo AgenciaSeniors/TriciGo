@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Alert, ScrollView, RefreshControl, useColorScheme } from 'react-native';
+import { View, Pressable, Alert, ScrollView, RefreshControl } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,7 +27,7 @@ const MAX_CONTACTS = 5;
 export default function TrustedContactsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const user = useAuthStore((s) => s.user);
