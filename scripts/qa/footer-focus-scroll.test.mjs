@@ -46,3 +46,45 @@ test('Tab reveals the entire footer link focus ring', async (t) => {
     });
   }
 });
+
+// TG-413. At 360px wide and a 24px root font the signed-out header wraps
+// to 135px. A link above the 80px scroll padding can still be behind it.
+test('Shift+Tab clears a wrapped sticky header above the footer', async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  for (const forcedColors of ['none', 'active']) {
+    await t.test(forcedColors, async (t) => {
+      const page = await browser.newPage({ viewport: { width: 360, height: 800 }, forcedColors, offline: true });
+      t.after(() => page.close());
+      await page.setContent(`
+        <style>${css}
+          html { font-size: 24px; scroll-behavior: auto; }
+          header { position: sticky; top: 0; height: 135px; z-index: 50; }
+          footer { margin-block: 1200px; }
+        </style>
+        <header></header>
+        <footer class="footer-enhanced">
+          <div class="footer-grid"><div>
+            <a class="footer-link" href="/terms">Terms</a>
+            <a class="footer-link" href="/refunds">Refunds</a>
+          </div></div>
+        </footer>`);
+      await page.getByRole('link', { name: 'Refunds' }).focus();
+      const link = page.getByRole('link', { name: 'Terms' });
+      await link.evaluate(a => scrollBy(0, a.getBoundingClientRect().top - 90));
+      await page.keyboard.press('Shift+Tab');
+      const result = await link.evaluate(a => {
+        const box = a.getBoundingClientRect();
+        const style = getComputedStyle(a);
+        const rim = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        return {
+          focused: a.matches(':focus-visible'),
+          clear: rim > 0 && box.top - rim >= document.querySelector('header').getBoundingClientRect().bottom
+            && box.bottom + rim <= innerHeight,
+          reachable: document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === a,
+        };
+      });
+      assert.deepEqual(result, { focused: true, clear: true, reachable: true });
+    });
+  }
+});

@@ -1134,6 +1134,16 @@ The harness checked component props and button activation. Verify actual speech 
 - **Expected** Confirm only a successful copy of the current code for two seconds. Leave the code visible for manual copying on failure.
 - **Retest** The [checks and captures](../superpowers/plans/2026-12-18-tg14-driver-copy-state.md) cover repeated copies and late completion. Integrated navigation and device checks remain pending.
 
+## Before round A · Web footer keyboard focus · TG-14, item 1 (2026-12-20)
+
+| ID | App | Where | Observed | Status |
+| --- | --- | --- | --- | --- |
+| TG-413 | Web | /contact | Shift+Tab places the focused footer link under the wrapped guest header | In progress |
+
+- **Severity** Medium. **Jira** [TG-413](https://edua56621636.atlassian.net/browse/TG-413).
+- **Reproduce** At 15:01 UTC on web 0.0.1, Chromium 156 on Linux, base `f60c0ff7`, use a 360 × 800 viewport and 24px root text. With cookies answered, Tab to App Store and return to Terms. The sticky header covers the link.
+- **Expected** The target and its focus ring stay below the header. [Browser results and captures](../superpowers/plans/2026-12-20-tg14-footer-reverse.md). Integrated and device QA pending.
+
 ## Before round A · Web driver landing · TG-14, item 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |

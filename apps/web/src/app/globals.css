@@ -2382,9 +2382,10 @@ a.bento-tile:hover {
   transition: color var(--transition-fast);
 }
 
-/* Leave room for the focus outline and its offset when tabbing near an edge. */
-.footer-grid .footer-link {
-  scroll-margin-block: 6px;
+/* Like the contact links, clear a wrapped header above the 80px scroll
+   padding. Keep room for the focus ring below, even on short screens. */
+.footer-enhanced a {
+  scroll-margin-block: min(6rem, 35vh) 6px;
 }
 
 .footer-link:hover {
