@@ -8,8 +8,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { serverNowMs } from '@tricigo/api';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import {
-  defaultScheduleAt, formatScheduledAt, scheduleFromPicker, scheduleLimits, scheduleProblem, scheduleToPicker,
-  SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_PROBLEM_TEXT, triggerHaptic,
+  defaultScheduleAt, formatScheduledAt, scheduleDayToCalendar, scheduleFromPicker, scheduleLimits, scheduleProblem, scheduleToPicker,
+  scheduleWithDay, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_PROBLEM_TEXT, triggerHaptic,
 } from '@tricigo/utils';
 import { useThemeStore } from '@/stores/theme.store';
 
@@ -21,7 +21,7 @@ interface Props {
 /**
  * "Programar viaje" on the booking sheet (TG-86). The picker is the one the app already ships, so
  * this goes out by OTA. It shows Cuba's clock whatever the phone's zone (scheduleToPicker, in
- * SCHEDULE_PICKER_TIME_ZONE).
+ * SCHEDULE_PICKER_TIME_ZONE; Android's calendar, scheduleDayToCalendar).
  */
 export function ScheduleRideRow({ value, onChange }: Props) {
   const { t, i18n } = useTranslation('common');
@@ -46,12 +46,15 @@ export function ScheduleRideRow({ value, onChange }: Props) {
   // Both stay the same function on every drawing. Android opens its dialog again, on the saved
   // hour, when the picker's `onChange` changes (datetimepicker 8.6.0), and this sheet is drawn
   // again every few seconds: the day just tapped went back by itself (TG-90).
-  const latestOnChange = useRef(onChange);
-  latestOnChange.current = onChange;
+  // Android's calendar only chooses a day, and its limits need the phone's zone (scheduleDayToCalendar).
+  const calendar = editing === 'date' && Platform.OS !== 'ios';
+  const latest = useRef({ onChange, value, calendar });
+  latest.current = { onChange, value, calendar };
 
   const commit = useCallback((picked: Date) => {
-    const at = scheduleFromPicker(picked);
-    if (at) latestOnChange.current(at);
+    const now = latest.current;
+    const at = now.calendar && now.value ? scheduleWithDay(now.value, picked) : scheduleFromPicker(picked);
+    if (at) now.onChange(at);
   }, []);
 
   const onPicked = useCallback((event: DateTimePickerEvent, picked?: Date) => {
@@ -81,6 +84,7 @@ export function ScheduleRideRow({ value, onChange }: Props) {
   // "vie, 11 dic, 8:30 p. m.": the hour is what follows the last comma.
   const when = value ? formatScheduledAt(value, i18n.language) : '';
   const cut = when.lastIndexOf(',');
+  const toPicker = calendar ? scheduleDayToCalendar : scheduleToPicker;
 
   return (
     <View style={{ marginBottom: 8 }}>
@@ -122,13 +126,13 @@ export function ScheduleRideRow({ value, onChange }: Props) {
           </View>
           {editing && (
             <DateTimePicker
-              value={turning ?? scheduleToPicker(value)}
+              value={turning ?? toPicker(value)}
               mode={editing}
               // Cuba's wall clock, written in UTC: an hour the phone's clock skips still exists (R1).
-              timeZoneName={SCHEDULE_PICKER_TIME_ZONE}
+              timeZoneName={calendar ? undefined : SCHEDULE_PICKER_TIME_ZONE}
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              minimumDate={editing === 'date' ? scheduleToPicker(limits.min) : undefined}
-              maximumDate={editing === 'date' ? scheduleToPicker(limits.max) : undefined}
+              minimumDate={editing === 'date' ? toPicker(limits.min) : undefined}
+              maximumDate={editing === 'date' ? toPicker(limits.max) : undefined}
               themeVariant={mode}
               onChange={onPicked}
             />
