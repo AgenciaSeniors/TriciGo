@@ -1,7 +1,7 @@
 ---
 {
   "title": "Review and save a legal page in both languages",
-  "date": "2026-12-18",
+  "date": "2026-12-20",
   "audience": "panel/admin",
   "features": [
     "panel-content"
@@ -12,8 +12,10 @@
 }
 ---
 
-1. Open **Legal pages and FAQ**. Check whether you need **Terms and Conditions** or **Privacy Policy** before selecting **Edit**.
-2. Compare the Spanish and English titles and bodies with the approved copy. Both languages are saved together. If a translation or approval is missing, select **Cancel**.
-3. Select **Save changes** only when both versions are ready. This saves the change directly without a draft. Reopen the entry and check both texts.
+Use **Legal pages and FAQ** to review terms and privacy. Despite the page title, frequently asked questions cannot be edited here. Use **Blog** to publish news.
 
-The help questions in the apps are maintained separately from **Frequently Asked Questions**. To publish news, use **Blog**.
+1. Find **Terms and Conditions** or **Privacy Policy** and select **Edit** on the correct entry.
+2. Compare both titles and texts in Spanish and English with the approved versions. If a translation or legal review is missing, select **Cancel**.
+3. If you change the terms, coordinate the Romanian contract update with the technical team before saving. The reminder appears only for terms. Saving this page does not update the Romanian annex.
+4. For a material change, agree on how to request renewed acceptance before publication. If that step is pending, select **Cancel**.
+5. Select **Save changes** when everything is ready. Both languages are saved together without a draft. Reopen the entry and check both versions.
