@@ -14,8 +14,8 @@ Exercise the two web forms and the passenger app with synthetic values using
 the existing service and fake HTTP. Verify the exact request keys, whether an
 entered contact name reaches the RPC and the distinction between a field that
 is absent from the UI and one that is silently dropped. Inspect the committed
-00791 function and its trigger rehearsal separately. Check the pending TG-273
-interface at a pinned commit without changing that branch. Identify where
+00791 function and its trigger rehearsal separately. Check the integrated TG-273
+interface in a disposable checkout. Identify where
 the panel could display the details without broadening access.
 
 ## Findings at 0fd088a5
@@ -36,7 +36,7 @@ No production row counts were collected.
 
 1. **Schema and write.** Once the protected plan is accepted, start a new numbered
    migration from the verified live definition, after checking other migrations.
-   Keep 00791 and existing rehearsals immutable. Create a one-to-one
+   Keep 00791, 00793 and existing rehearsals immutable. Create a one-to-one
    `corporate_request_details` table keyed by the new corporate account ID
    (foreign key with delete cascade). Use typed columns and no raw JSON fallback.
    Enable RLS, explicitly revoke direct access for PUBLIC, anon and authenticated,
@@ -102,25 +102,53 @@ per escaped unit, 1,000 comment units and 200 name units use 7,200. Recheck the
 fixed overhead and enforce the total on the server. The proposed name limit
 and parity input are implementation recommendations for technical review.
 
-## Coordination with TG-273
+## Replay after TG-273
 
-[PR #1728](https://github.com/AgenciaSeniors/TriciGo/pull/1728), read at
-`265dd5bd`, owns request replay. Its proposed 00793 calls the existing
-00791 function on a new claim, and the receipt comparison includes all of
-`p_request`. Keep the write in the inner transaction so both entry points
-receive the same behavior. Do not patch the pending branch or allocate its
-migration number. Refresh the final interface before implementation.
+[Server #1728](https://github.com/AgenciaSeniors/TriciGo/pull/1728)
+(`ba64e21d`) and [forms #1856](https://github.com/AgenciaSeniors/TriciGo/pull/1856)
+(`c6818227`) are integrated on `f60c0ff7`. The changed-name tests exercise
+the **company** name, a separate RPC parameter. They can pass while edits
+to the **responsible person** silently disappear.
 
-- Once that branch lands, pass the new value through the existing draft
-  submission flow in `packages/api/src/services/corporate-request-flow.ts`.
-  Preserve the existing six-key object for an empty name: adding even a null
-  key changes the payload of an outstanding request.
-- Repeating the same key and identical fields must return the original account
-  with one details row. A changed name on the same key must surface the existing
-  changed-data conflict, without rewriting the details or retrying unkeyed.
-  Existing receipts created before the change may have no details. Do not
-  manufacture them on replay. Test concurrent identical submissions, changing
-  accounts mid-flight, and a lost response before and after commit.
+On that base, the two profile forms omit the contact when calling
+`draft.submit`. The service still builds a six-key `p_request`.
+The keyed RPC in 00793 compares the entire request object as part of
+the submission, then calls 00791 only for a new claim. A lost reply keeps
+the same request ID in the open form. Editing only the contact from
+`QA A` to `QA B` produces two identical HTTP bodies. The app reports
+`accepted` and the web shows a pending result without the changed-data
+notice. One account exists. Neither name reached the service.
+
+### Synthetic retry matrix
+
+Both profile fixtures yielded the same results. Each row starts with a
+fresh form. Interruption before commit means no receipt exists yet.
+
+| Interruption | Edit in the same form | Observed on both profiles | Required after TG-251 |
+| --- | --- | --- | --- |
+| After commit | Contact only | Same payload, no warning | Preserve A and report the conflict. Do not present B as saved. |
+| After commit | Company only | Conflict and one account | Preserve that behavior. |
+| After commit | None | One account and no conflict | Return the original receipt without a second write. |
+| Before commit | Contact only | One account, neither name sent | Save B on the first successful claim without a conflict. |
+
+These are fake HTTP observations. The fixture compares serialized request
+bodies. Verify normalization and atomicity separately in PostgreSQL.
+
+### Implementation constraints
+
+- Pass a trimmed optional contact through the existing draft and service.
+  Omit the key entirely for a blank name. A null key would change the
+  six-key payload on an outstanding legacy request.
+- Write the details in the inner transaction so a failed insert rolls back
+  the receipt too. Never fall back to an unkeyed submission.
+- Keep the receipt lookup limited to the account ID, name and status.
+  Recovering the company does not establish which contact was saved.
+  Never copy the current form's contact into an existing receipt or
+  backfill legacy rows on replay. Verify the original details through
+  the dedicated review read with an authorized reviewer fixture.
+- Rehearse concurrent identical submissions, a changed contact under
+  the same key, a trimmed equivalent value, switching applicants mid-flight
+  and a lost response on each side of commit.
 
 ## Acceptance and release gates
 
@@ -148,7 +176,7 @@ migration number. Refresh the final interface before implementation.
   the new UI first, leave stored details intact and keep compatible write
   behavior until a reviewed database recovery is available.
 
-## Verification commands for the reviewer
+## Historical checks before TG-273
 
 Run from the root of a disposable, dependency-installed checkout of
 `0fd088a5` with network access disabled. The five unmodified suites passed
@@ -254,3 +282,67 @@ The operator control passed. For the implementation suite, replace the legacy
 no-input expectation with a filled contact field and supply the panel fixture
 through the reviewed dedicated read. Do not put contact data on the account
 type to satisfy a diagnostic probe.
+
+## Contact-only regression probes at f60c0ff7
+
+Run in a fresh, disposable checkout of `f60c0ff7` with dependencies installed
+and unmocked network access disabled. The commands copy the existing screen
+fixtures, then run only the added probes. Each fixture simulates a committed
+request whose first reply is lost. Both checks should fail on this baseline.
+The existing company-name controls should still pass.
+
+```sh
+for app in client web; do
+  tests="apps/$app/src/screens/__tests__"
+  cp "$tests/companyRequestReplay.screen.test.tsx" "$tests/contactReplay.screen.test.tsx"
+done
+cat >> apps/client/src/screens/__tests__/contactReplay.screen.test.tsx <<'TSX'
+
+it('TG251 warns when only the contact changed', async () => {
+  const server = await open('after');
+  const field = getField('Nombre del responsable');
+  await typeInto(field, 'QA A');
+  expect(field.value).toBe('QA A');
+  await press(send());
+  await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+  await typeInto(field, 'QA B');
+  expect(field.value).toBe('QA B');
+  await press(send());
+  await waitFor(() => expect(server.submitted).toHaveBeenCalledTimes(1));
+  expect(server.committed).toHaveLength(1);
+  expect(server.requestKeys()).toEqual([server.requestKeys()[0], server.requestKeys()[0]]);
+  expect(server.submitted.mock.calls[0][0].kind).toBe('conflict');
+});
+TSX
+cat >> apps/web/src/screens/__tests__/contactReplay.screen.test.tsx <<'TSX'
+
+it('TG251 warns when only the contact changed', async () => {
+  const server = await companyRequestServer('after');
+  await renderScreen(Corporate);
+  await waitFor(() => getField('Ej: Hotel Palmares S.A.'));
+  const label = Array.from(document.querySelectorAll('label'))
+    .find(node => node.textContent === 'Nombre del responsable');
+  const field = label!.nextElementSibling as HTMLInputElement;
+  await typeInto(field, 'QA A');
+  expect(field.value).toBe('QA A');
+  await fillAndSend('Ej: Hotel Palmares S.A.');
+  await waitFor(() => expect(server.submissions()).toHaveLength(1));
+  await waitFor(() => expect(isDisabled(send())).toBe(false));
+  await typeInto(field, 'QA B');
+  expect(field.value).toBe('QA B');
+  await press(send());
+  await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
+  expect(server.committed).toHaveLength(1);
+  expect(server.requestKeys()).toEqual([server.requestKeys()[0], server.requestKeys()[0]]);
+  expect(screenText()).toContain(tr('web:corporate_request.result_conflict_note'));
+});
+TSX
+for app in client web; do
+  (cd "apps/$app" && ../../node_modules/.bin/vitest run --maxWorkers=1 contactReplay.screen -t TG251)
+done
+```
+
+The two failures are the app's accepted outcome and the absent web conflict
+notice. After implementation, require both checks to pass and assert that
+each outgoing request includes its respective contact. A changed contact
+must never create a second account.
