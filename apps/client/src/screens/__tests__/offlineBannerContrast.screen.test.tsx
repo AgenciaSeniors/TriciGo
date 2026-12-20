@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen } from '@tricigo/screen-test/dom';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
 import { contrast, over, parseColour, sameColour } from './colour';
@@ -26,8 +26,9 @@ afterEach(() => {
   fixture.syncing = false;
 });
 
-function background() {
-  return getComputedStyle(document.querySelector('[aria-live="polite"]')!).backgroundColor;
+function noticeStyles() {
+  const inset = document.querySelector('[aria-live="polite"]')!;
+  return { inset: getComputedStyle(inset), banner: getComputedStyle(inset.firstElementChild!) };
 }
 
 function checkCaption(label: string | RegExp, bg: string) {
@@ -37,12 +38,16 @@ function checkCaption(label: string | RegExp, bg: string) {
 }
 
 describe.each(['light', 'dark'] as const)('rider connection colors in %s', (mode) => {
-  it('keeps an opaque orange notice with a readable offline state', async () => {
+  it('uses the arrival notice treatment below theme-aware status bar space', async () => {
     setThemeMode(mode);
     await renderScreen(OfflineBanner);
-    const bg = background();
-    expect(sameColour(bg, mode === 'dark' ? colors.primary[950] : colors.primary[50])).toBe(true);
-    checkCaption(/Sin conexión/, bg);
+    const { inset, banner } = noticeStyles();
+    const paper = (mode === 'dark' ? cubanDark : cubanLight).bg.paper;
+    expect(sameColour(inset.backgroundColor, paper)).toBe(true);
+    expect(sameColour(banner.backgroundColor, colors.brand.black)).toBe(true);
+    expect(sameColour(banner.borderLeftColor, colors.brand.orange)).toBe(true);
+    expect(banner.borderLeftWidth).toBe('4px');
+    checkCaption(/Sin conexión/, banner.backgroundColor);
   });
 
   it('keeps sync progress, elapsed time and retries distinct', async () => {
@@ -60,7 +65,7 @@ describe.each(['light', 'dark'] as const)('rider connection colors in %s', (mode
     expect(parseColour(track)[3]).toBe(1);
     expect(sameColour(fill, colors.brand.orange)).toBe(true);
     expect(contrast(over(fill, track), track)).toBeGreaterThanOrEqual(3);
-    const bg = background();
+    const bg = noticeStyles().banner.backgroundColor;
     for (const label of [/Sincronizando 1\/2/, 'Enviar reseña', 'hace 5 min', '1/3']) {
       checkCaption(label, bg);
     }

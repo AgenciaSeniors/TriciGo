@@ -10,7 +10,7 @@ import {
 } from '@tricigo/api';
 import { getOfflineActionIcon, getOfflineActionKey, timeAgoUnits } from '@tricigo/utils/offlineLabels';
 import { colors } from '@tricigo/theme';
-import { useThemeStore } from '@/stores/theme.store';
+import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
@@ -36,12 +36,9 @@ export function OfflineBanner() {
       ? t('offline_banner.queued_minutes_ago', { defaultValue: 'hace {{count}} min', count: ago.count })
       : t('offline_banner.queued_hours_ago', { defaultValue: 'hace {{count}} h', count: ago.count });
   };
-  const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
-  const isDark = resolvedScheme === 'dark';
-  // Opaque fills keep the status legible over both the map and sheet.
-  const backgroundColor = isDark ? colors.primary[950] : colors.primary[50];
-  const accent = isDark ? colors.primary[300] : colors.primary[800];
-  const detail = isDark ? colors.neutral[200] : colors.neutral[700];
+  const tokens = useTokens();
+  const accent = colors.brand.orange;
+  const detail = colors.neutral[200];
   const isOnline = useOnlineStatus();
   const [mutations, setMutations] = useState<QueuedMutation[]>(getPendingMutations);
   const [processing, setProcessing] = useState<ProcessingStatus>(getProcessingStatus);
@@ -74,17 +71,19 @@ export function OfflineBanner() {
     ? Math.round((processing.currentIndex / processing.total) * 100)
     : 0;
 
-  return (
-    <View style={{ paddingTop: insets.top, backgroundColor }} accessibilityLiveRegion="polite">
+  // Match the rider's ArrivalBanner. The leading edge takes 4 px of the
+  // existing 16 px gutter, keeping the status and queue icons aligned.
+  const notice = (
+    <View style={{ backgroundColor: colors.brand.black, borderLeftWidth: 4, borderLeftColor: accent }}>
       {/* Header */}
-      <Header className="px-4 py-2 flex-row items-center justify-between" {...disclosure}>
+      <Header className="pl-3 pr-4 py-2 flex-row items-center justify-between" {...disclosure}>
         <View className="flex-row items-center gap-2 flex-1">
           <Ionicons
             name={!isOnline ? 'cloud-offline-outline' : 'sync-outline'}
             size={14}
             color={accent}
           />
-          <Text variant="caption" className="font-semibold flex-1" style={{ color: accent }} numberOfLines={1}>
+          <Text variant="caption" className="font-semibold flex-1" style={{ color: colors.brand.white }} numberOfLines={1}>
             {!isOnline
               ? pending > 0
                 ? t('offline_banner.reconnecting_pending', { count: pending })
@@ -113,10 +112,10 @@ export function OfflineBanner() {
 
       {/* Progress bar */}
       {processing.isProcessing && (
-        <View className="h-0.5" style={{ backgroundColor: isDark ? colors.brand.black : colors.brand.white }}>
+        <View className="h-0.5" style={{ backgroundColor: colors.neutral[800] }}>
           <View
             className="h-full"
-            style={{ width: `${progressPct}%`, backgroundColor: colors.brand.orange }}
+            style={{ width: `${progressPct}%`, backgroundColor: accent }}
             accessibilityRole="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -127,7 +126,7 @@ export function OfflineBanner() {
 
       {/* Expanded queue */}
       {expanded && mutations.length > 0 && (
-        <View className="px-4 pb-2">
+        <View className="pl-3 pr-4 pb-2">
           {mutations.map((m) => (
             <View key={m.id} className="flex-row items-center py-1.5 gap-2">
               <Ionicons
@@ -150,6 +149,12 @@ export function OfflineBanner() {
           ))}
         </View>
       )}
+    </View>
+  );
+
+  return (
+    <View style={{ paddingTop: insets.top, backgroundColor: tokens.bg.paper }} accessibilityLiveRegion="polite">
+      {notice}
     </View>
   );
 }

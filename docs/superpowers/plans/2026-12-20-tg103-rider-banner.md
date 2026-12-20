@@ -10,8 +10,9 @@ the replay policy separately.
    in-progress queue with an elapsed time and a retry in both themes. Measure
    rendered colors. NativeWind classes are unavailable in the screen harness,
    so assert opaque backgrounds and matching theme tokens as well as ratios.
-2. Use brand orange shades for the status notice and progress, opaque neutral
-   text for the queue, and an orange emphasis on the retry count. Preserve all
+2. Match the redesigned ArrivalBanner and BrandToast (#1493). Use a black
+   surface, 4 px orange leading edge, white title and orange progress. Use
+   the rider paper token behind the clock in each theme. Preserve all
    copy, icons, counts, safe-area space, disclosure and live-region semantics.
    A retry is a pending status, not an emergency.
 3. From apps/client run `pnpm exec vitest run offlineBanner riderOfflineWallet`.
