@@ -12,33 +12,31 @@ type ConfigEntry = { key: string; value: string };
 
 interface AutomationRule {
   enabledKey: string;
-  thresholdKey: string;
   titleKey: string;
   descKey: string;
-  thresholdLabel: string;
+  /** Absent when the rule has no number to set. */
+  threshold?: { key: string; label: string };
 }
 
 const RULES: AutomationRule[] = [
   {
+    // No threshold: auto-admin approves on the five verified documents alone. The face score
+    // gate was removed (CC-04) and its key deleted in 00790 (TG-138).
     enabledKey: 'auto_approve_drivers_enabled',
-    thresholdKey: 'auto_approve_drivers_face_threshold',
     titleKey: 'automation.driver_approval',
     descKey: 'automation.driver_approval_desc',
-    thresholdLabel: 'automation.face_threshold',
   },
   {
     enabledKey: 'auto_resolve_fraud_enabled',
-    thresholdKey: 'auto_resolve_fraud_hours',
     titleKey: 'automation.fraud_resolve',
     descKey: 'automation.fraud_resolve_desc',
-    thresholdLabel: 'automation.hours',
+    threshold: { key: 'auto_resolve_fraud_hours', label: 'automation.hours' },
   },
   {
     enabledKey: 'auto_close_incidents_enabled',
-    thresholdKey: 'auto_close_incidents_hours',
     titleKey: 'automation.incident_close',
     descKey: 'automation.incident_close_desc',
-    thresholdLabel: 'automation.hours',
+    threshold: { key: 'auto_close_incidents_hours', label: 'automation.hours' },
   },
 ];
 
@@ -171,7 +169,8 @@ export default function AutomationPage() {
       <div className="space-y-4">
         {RULES.map((rule) => {
           const enabled = isOn(configs[rule.enabledKey]);
-          const thresholdVal = String(configs[rule.thresholdKey] ?? '');
+          const threshold = rule.threshold;
+          const thresholdVal = threshold ? String(configs[threshold.key] ?? '') : '';
 
           return (
             <div
@@ -213,29 +212,31 @@ export default function AutomationPage() {
               </div>
 
               {/* Threshold setting */}
-              <div className="mt-4 flex items-center gap-3">
-                <label className="text-sm text-ink-muted">
-                  {t(rule.thresholdLabel)}:
-                </label>
-                <input
-                  type="number"
-                  aria-label={t(rule.thresholdLabel)}
-                  className="w-24 px-3 py-1.5 border border-line bg-surface text-ink rounded-lg text-sm font-mono text-right"
-                  value={thresholdVal}
-                  onChange={(e) => handleThresholdChange(rule.thresholdKey, e.target.value)}
-                />
-                <button
-                  onClick={() => saveThreshold(rule.thresholdKey, thresholdVal)}
-                  disabled={savingKey === rule.thresholdKey || !isSuperAdmin}
-                  title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {savingKey === rule.thresholdKey ? t('automation.saving') : t('common.save')}
-                </button>
-                {savedKey === rule.thresholdKey && (
-                  <span className="text-xs text-green-700 dark:text-green-600">{t('automation.saved')}</span>
-                )}
-              </div>
+              {threshold && (
+                <div className="mt-4 flex items-center gap-3">
+                  <label className="text-sm text-ink-muted">
+                    {t(threshold.label)}:
+                  </label>
+                  <input
+                    type="number"
+                    aria-label={t(threshold.label)}
+                    className="w-24 px-3 py-1.5 border border-line bg-surface text-ink rounded-lg text-sm font-mono text-right"
+                    value={thresholdVal}
+                    onChange={(e) => handleThresholdChange(threshold.key, e.target.value)}
+                  />
+                  <button
+                    onClick={() => saveThreshold(threshold.key, thresholdVal)}
+                    disabled={savingKey === threshold.key || !isSuperAdmin}
+                    title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {savingKey === threshold.key ? t('automation.saving') : t('common.save')}
+                  </button>
+                  {savedKey === threshold.key && (
+                    <span className="text-xs text-green-700 dark:text-green-600">{t('automation.saved')}</span>
+                  )}
+                </div>
+              )}
 
               {/* Status indicator */}
               <div className="mt-3">

@@ -911,6 +911,9 @@
     "cargo_length_placeholder": "C (cm)",
     "cargo_width_placeholder": "L (cm)",
     "cargo_height_placeholder": "A (cm)",
+    "cargo_length_name": "Comprimento máximo em centímetros",
+    "cargo_width_name": "Largura máxima em centímetros",
+    "cargo_height_name": "Altura máxima em centímetros",
     "step_personal_short": "Seus dados",
     "vehicle_details_title": "Detalhes do veículo"
   },
@@ -1177,7 +1180,7 @@
     "vehicle_load_failed_title": "Não foi possível carregar seu veículo",
     "vehicle_load_failed_body": "Verifique sua conexão e tente novamente. Se acabou de se registrar, aguarde a aprovação do seu veículo.",
     "no_vehicle": "Nenhum veículo cadastrado",
-    "vehicle_model_placeholder": "Triciclo elétrico",
+    "vehicle_example": "Ex.: {{value}}",
     "ticket_resolved_notice": "Este ticket está resolvido",
     "ticket_closed_notice": "Este ticket está fechado",
     "ticket_loading": "Carregando o ticket",

@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleFromField, scheduleFromPicker, scheduleLimits,
-  scheduleProblem, scheduleToField, scheduleToPicker, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
+  defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleDayToCalendar, scheduleFromField, scheduleFromPicker, scheduleLimits,
+  scheduleProblem, scheduleToField, scheduleToPicker, scheduleWithDay, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
   waitStartsAt,
 } from '../scheduleRide';
 
@@ -77,6 +77,17 @@ describe("the hour is Cuba's, whatever the zone of the device", () => {
     expect(scheduleFromPicker(day)!.toISOString()).toBe('2027-03-29T06:45:00.000Z');
     // And each round trip keeps the hour.
     expect(scheduleToField(scheduleFromPicker(scheduleToPicker(new Date(instant)))!)).toBe('2027-03-28T02:30');
+  });
+
+  // TG-90: Android's calendar chooses only the day, in the phone's zone.
+  it.each(['America/Havana', 'UTC', 'Europe/Madrid', 'Pacific/Auckland'])("the calendar gets Cuba's day at noon of the phone, and keeps the hour (%s)", (zone) => {
+    process.env.TZ = zone;
+    const at = scheduleFromField('2027-03-27T02:30')!;
+    const shown = scheduleDayToCalendar(at);
+    expect([shown.getFullYear(), shown.getMonth() + 1, shown.getDate(), shown.getHours()]).toEqual([2027, 3, 27, 12]);
+    // The 28th at 02:30: an hour a phone in Madrid does not have that day.
+    expect(scheduleToField(scheduleWithDay(at, new Date(2027, 2, 28, 12))!)).toBe('2027-03-28T02:30');
+    expect(scheduleWithDay(at, new Date(Number.NaN))).toBeNull();
   });
 
   it('an empty or impossible date is no date', () => {

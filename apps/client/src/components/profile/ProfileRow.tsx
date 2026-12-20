@@ -22,6 +22,9 @@ export interface ProfileRowProps {
   disabled?: boolean;
 }
 
+// The value keeps a gap from the label and never takes more than ~half the row.
+export const VALUE_SLOT = { flexDirection: 'row', alignItems: 'center', marginLeft: 12, maxWidth: '45%' } as const;
+
 /**
  * Cuban Modern menu row: 36x36 tinted icon-box + label (+ optional subtitle)
  * + right slot (value/chevron or custom). Mirrors the driver profile rows.
@@ -68,7 +71,8 @@ export function ProfileRow({
         <Ionicons name={icon} size={18} color={effectiveTint} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={{ color: labelColor, fontSize: 15, fontWeight: '500' }}>{label}</Text>
+        {/* TG-336: the label wraps instead of truncating ("Método de pago predeter..." at 360 dp). */}
+        <Text style={{ color: labelColor, fontSize: 15, fontWeight: '500' }}>{label}</Text>
         {subtitle ? (
           <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>{subtitle}</Text>
         ) : null}
@@ -76,9 +80,9 @@ export function ProfileRow({
       {right !== undefined ? (
         right
       ) : (
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={VALUE_SLOT}>
           {value ? (
-            <Text style={{ color: tokens.ink.secondary, fontSize: 14, marginRight: 6 }}>{value}</Text>
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: tokens.ink.secondary, fontSize: 14, marginRight: 6 }}>{value}</Text>
           ) : null}
           {onPress ? <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} /> : null}
         </View>

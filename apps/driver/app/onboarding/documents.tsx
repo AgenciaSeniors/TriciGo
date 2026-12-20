@@ -14,7 +14,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
-import { documentUploadErrorMessage } from '@/lib/documentUploadError';
+import { documentUploadErrorMessage, uploadFailedText } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
 import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
@@ -160,7 +160,9 @@ export default function DocumentsScreen() {
       console.error('[Documents] Upload failed:', docType, msg);
       // The tile takes taps during an upload: a pick that failed meanwhile must not hide this.
       setPickErrors((prev) => ({ ...prev, [docType]: undefined }));
-      setDocumentError(docType, `${t('onboarding.error_upload_failed')} (${msg})`);
+      // TG-357: an upload the server refused already says what to do; the generic "try again"
+      // in front of "the file is too large" would contradict it.
+      setDocumentError(docType, uploadFailedText(err, tc) ?? `${t('onboarding.error_upload_failed')} (${msg})`);
       setDocumentUploading(docType, false);
     }
   };

@@ -98,7 +98,7 @@ export function DeliveryDetailsCard({ details }: DeliveryDetailsCardProps) {
       <View style={{ marginBottom: 8 }}>
         <Text
           variant="caption"
-          style={{ color: midnightEmber.map.text.tertiary, marginBottom: 2 }}
+          style={{ color: midnightEmber.map.text.secondary, marginBottom: 2 }}
         >
           {t('delivery.package_description')}
         </Text>
@@ -163,7 +163,7 @@ export function DeliveryDetailsCard({ details }: DeliveryDetailsCardProps) {
             <Ionicons name="people" size={10} color={midnightEmber.state.info} />
             <Text
               variant="caption"
-              style={{ color: midnightEmber.state.info }}
+              style={{ color: midnightEmber.map.text.secondary }}
             >
               {t('delivery.client_accompanies')}
             </Text>

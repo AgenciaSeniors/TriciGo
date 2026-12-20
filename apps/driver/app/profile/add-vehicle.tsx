@@ -17,6 +17,8 @@ import {
   VehicleFields,
   EMPTY_VEHICLE_FIELDS,
   validateVehicleFields,
+  liveFieldErrors,
+  VEHICLE_FIELD_KEYS,
   vehicleNumbers,
   isBicycleFields,
   type VehicleFieldsValue,
@@ -114,6 +116,10 @@ export default function AddVehicleScreen() {
         });
     }
   };
+
+  // TG-337: a flagged field loses its error as soon as its value is right, also when an older
+  // "Enviar a revisión" writes its errors after the driver kept typing.
+  const shownErrors = liveFieldErrors(errors, validateVehicleFields(fields, t), VEHICLE_FIELD_KEYS);
 
   const updateFields = (patch: Partial<VehicleFieldsValue>) => {
     setFields((prev) => ({ ...prev, ...patch }));
@@ -218,7 +224,7 @@ export default function AddVehicleScreen() {
           <VehicleFields
             value={fields}
             onChange={updateFields}
-            errors={errors}
+            errors={shownErrors}
             choices={vehicleChoices(bicycleSupported)}
             typeLocked={saving}
           />
@@ -249,8 +255,8 @@ export default function AddVehicleScreen() {
               />
             ))}
 
-            {errors.photos ? (
-              <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{errors.photos}</Text>
+            {shownErrors.photos ? (
+              <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{shownErrors.photos}</Text>
             ) : null}
           </Card>
 

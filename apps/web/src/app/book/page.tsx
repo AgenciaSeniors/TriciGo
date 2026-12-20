@@ -14,7 +14,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
@@ -202,6 +202,10 @@ export default function BookPage() {
   const [isEstimating, setIsEstimating] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // TG-357: the route the pricing refused as longer than the longest ride, with the
+  // refusal. It belongs to the route, not to `error`: changing the vehicle, a request
+  // that failed or a cleared error leave it, and only another route removes it.
+  const [tooFarRoute, setTooFarRoute] = useState<{ route: string; err: unknown } | null>(null);
 
   /* ─── Route & address state ─── */
   // TG-126 review round 1 (B10): each endpoint is one pick (name, original
@@ -947,7 +951,9 @@ export default function BookPage() {
       if (gen !== scheduleGenRef.current) return;
       setEstimate(result);
     } catch (err) {
-      setError(t('book.error_estimate'));
+      // TG-357: a trip over the longest ride priced: a notice of the route, not "try again".
+      if (isRideTooFarError(err)) setTooFarRoute({ route: routeKeyRef.current, err });
+      else setError(t('book.error_estimate'));
       console.error(err);
     } finally {
       setIsEstimating(false);
@@ -991,6 +997,11 @@ export default function BookPage() {
       // Another hour was chosen meanwhile: these are the prices of the old one, and
       // the effect below asks again.
       if (gen !== scheduleGenRef.current) return;
+      // TG-357: a trip over the longest ride priced has no price for any vehicle, and
+      // trying again cannot change that: say to change the pickup or the destination.
+      // The notice is kept for this route; another route never shows it (see tooFarText).
+      const tooFar = results.find((r): r is PromiseRejectedResult => r.status === 'rejected' && isRideTooFarError(r.reason));
+      setTooFarRoute(tooFar ? { route, err: tooFar.reason } : null);
       setAllEstimates(estimates);
       fareEstimatedAtRef.current = Date.now();
     } catch {
@@ -1498,9 +1509,18 @@ export default function BookPage() {
 
   // By the request button, inline and in the bar fixed on a phone: an error in
   // the middle of the page was hidden behind that bar (F32).
+  // TG-357: shown while the route on screen is the one refused, in the current language.
+  const tooFarText = tooFarRoute && tooFarRoute.route === routeKeyRef.current
+    ? getErrorMessage(tooFarRoute.err, t)
+    : null;
   const requestNotices = (
     <>
-      {error && (
+      {tooFarText && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {tooFarText}
+        </p>
+      )}
+      {error && error !== tooFarText && (
         <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
           {error}
         </p>
