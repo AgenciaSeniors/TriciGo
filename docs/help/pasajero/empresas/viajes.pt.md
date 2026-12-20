@@ -1,7 +1,7 @@
 ---
 {
   "title": "Solicitar uma conta para viagens da empresa",
-  "date": "2026-12-18",
+  "date": "2026-12-20",
   "audience": "pasajero",
   "features": [
     "corporate"
@@ -20,6 +20,14 @@
 3. Informe o nome da empresa e um número de celular cubano para contato. Selecione o setor e o porte da empresa. Confira os dados e selecione **Enviar solicitação**.
 4. No site, selecione **Ver minha solicitação**. Você também pode voltar a **Corporativo** no aplicativo. Se aparecer **Solicitação em análise**, aguarde a resposta. Em caso de **Solicitação recusada**, confira o motivo, se houver, e corrija os dados em **Contas corporativas** no site.
 
-Se a conexão cair durante o envio, a empresa pode já ter sido cadastrada. Quando a conexão voltar, consulte o status da solicitação. Enviar o formulário novamente pode duplicar o cadastro. Se ainda houver dúvida, fale com o suporte antes de tentar outra vez.
+## Se o envio for interrompido
+
+Se o formulário ainda estiver aberto, tente de novo com os mesmos dados quando a conexão voltar. Se já recebemos a solicitação, você verá a original. Se fechou o formulário, abra de novo com a mesma conta no mesmo aplicativo ou navegador. Evite iniciar outra solicitação em outro dispositivo para conferir.
+
+- Se o perfil confirmar o recebimento, mas não mostrar o status atual, toque em **Atualizar status**. Não é preciso enviar de novo.
+- Se aparecer um aviso de que já recebemos outros dados, confira a solicitação original. As alterações posteriores não foram aplicadas.
+- Se não for possível ler a solicitação salva ou se ainda houver dúvida sobre o envio, fale com o suporte antes de iniciar outra.
+
+## Após a aprovação da conta
 
 Quando tiver acesso à conta aprovada, procure o nome da empresa no aplicativo. Quem administra a conta pode acessar **Funcionários**, **Editar políticas** e **Faturamento**. Para gerenciar um grupo de motoristas, abra **Frota de motoristas**.
