@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, Alert, useColorScheme } from 'react-native';
+import { View, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -63,7 +64,7 @@ export default function EditVehicleScreen() {
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const { vehicleId: vehicleIdParam } = useLocalSearchParams<{ vehicleId?: string }>();
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);

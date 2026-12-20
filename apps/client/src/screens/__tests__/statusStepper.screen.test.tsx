@@ -43,3 +43,34 @@ it.each(['es', 'en', 'pt'])('marks only the current step without adding controls
     expect(container.querySelector('button, [role="button"]')).toBeNull();
   }
 });
+
+// jsdom cannot measure glyphs. Check what the native renderer is allowed
+// to do when a translated label outgrows its column at large font sizes.
+for (const { ns, variant, keys } of [
+  {
+    ns: 'rider',
+    variant: 'light',
+    keys: ['ride.step_searching', 'ride.status_accepted', 'ride.status_driver_en_route', 'delivery_trip.status_in_progress'],
+  },
+  {
+    ns: 'driver',
+    variant: 'dark',
+    keys: ['onboarding.step_personal_short', 'onboarding.step_vehicle', 'onboarding.step_docs', 'onboarding.step_review'],
+  },
+] as const) {
+  it.each(['es', 'en', 'pt'])(`lets ${ns} labels wrap at up to double size (%s)`, async language => {
+    const steps = keys.map(key => ({ key, label: i18n.t(key, { lng: language, ns }) }));
+    labels.clear();
+    const { container } = await renderScreen(() => (
+      <StatusStepper steps={steps} currentStep={keys[0]} variant={variant} />
+    ));
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toBe(steps[0]?.label);
+    expect([...labels.keys()]).toEqual(steps.map(step => step.label));
+    for (const props of labels.values()) {
+      expect(props.numberOfLines ?? 0).toBe(0);
+      expect(props.allowFontScaling).not.toBe(false);
+      expect(props.adjustsFontSizeToFit).not.toBe(true);
+      expect(props.maxFontSizeMultiplier).toBe(2);
+    }
+  });
+}

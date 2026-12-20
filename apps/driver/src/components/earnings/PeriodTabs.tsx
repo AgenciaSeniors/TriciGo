@@ -13,7 +13,7 @@ import React from 'react';
 import { View, Pressable } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 
 export type Period = 'day' | 'week' | 'month';
 
@@ -57,7 +57,7 @@ export function PeriodTabs({ period, onChange }: PeriodTabsProps) {
               className="font-semibold"
               style={{
                 color: active
-                  ? midnightEmber.screen.text.inverse
+                  ? colors.brand.black
                   : midnightEmber.screen.text.secondary,
               }}
             >

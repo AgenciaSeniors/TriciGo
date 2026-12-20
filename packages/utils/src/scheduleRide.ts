@@ -84,6 +84,29 @@ export function scheduleFromPicker(picked: Date): Date | null {
   );
 }
 
+/**
+ * The date to give Android's calendar, for the value and for both limits: noon, in the phone's zone,
+ * of the day `at` has on Cuba's clock. The calendar gets no `timeZoneName`.
+ *
+ * The library takes each limit to the start (or the end) of its day in the zone it was told to show,
+ * but the system's calendar reads the result in the phone's zone. With UTC, a phone west of it (any
+ * phone in Cuba) offered yesterday, and one east of it, a day past the last. In the phone's own zone
+ * both agree. No clock change skips noon, and the hour is not chosen here (scheduleWithDay keeps it).
+ */
+export function scheduleDayToCalendar(at: Date): Date {
+  const [y, mo, d] = scheduleToField(at).slice(0, 10).split('-').map(Number) as [number, number, number];
+  return new Date(y, mo - 1, d, 12);
+}
+
+/** `at` moved to the day chosen in that calendar, at the same hour of Cuba. */
+export function scheduleWithDay(at: Date, picked: Date): Date | null {
+  if (!Number.isFinite(picked.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return scheduleFromField(
+    `${picked.getFullYear()}-${pad(picked.getMonth() + 1)}-${pad(picked.getDate())}${scheduleToField(at).slice(10)}`,
+  );
+}
+
 /** "vie, 11 dic, 8:30 p. m." on Cuba's clock, in the app's language. */
 export function formatScheduledAt(at: Date | string, locale = 'es'): string {
   const instant = typeof at === 'string' ? new Date(at) : at;
