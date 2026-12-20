@@ -125,7 +125,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
               className="px-6 py-3 rounded-xl"
               style={{ backgroundColor: midnightEmber.accent[500] }}
             >
-              <Text variant="body" color="primary" className="font-semibold">
+              <Text variant="body" style={{ color: midnightEmber.screen.text.onAccent }} className="font-semibold">
                 {t('retry', { defaultValue: 'Reintentar' })}
               </Text>
             </Pressable>

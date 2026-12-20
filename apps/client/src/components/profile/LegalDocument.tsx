@@ -118,7 +118,7 @@ export function LegalDocument({ slug, defaultTitle }: LegalDocumentProps) {
           className="px-6 py-3 rounded-xl"
           style={{ backgroundColor: colors.brand.orange }}
         >
-          <Text variant="body" color="primary" className="font-semibold">
+          <Text variant="body" style={{ color: colors.neutral[950] }} className="font-semibold">
             {t('retry', { defaultValue: 'Reintentar' })}
           </Text>
         </Pressable>

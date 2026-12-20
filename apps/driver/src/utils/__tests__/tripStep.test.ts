@@ -49,7 +49,7 @@ describe('finishHasAnswer', () => {
 describe('stepButtonLook', () => {
   it('is the full button in the phase\'s color at full weight', () => {
     expect(stepButtonLook('primary', '#f97316')).toEqual({
-      variant: 'primary', forceDark: false, style: { backgroundColor: '#f97316', minHeight: 56 },
+      variant: 'primary', forceDark: false, labelColor: '#111111', style: { backgroundColor: '#f97316', minHeight: 56 },
     });
   });
 
