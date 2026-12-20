@@ -67,7 +67,7 @@ describe('TG-129 explicit service and restored route', () => {
   });
 });
 CASES
-pnpm exec vitest run --maxWorkers=1 --no-cache "$probe" -t 'TG-129'
+../../node_modules/.bin/vitest run --maxWorkers=1 --no-cache "$probe" -t 'TG-129'
 ```
 
 Two fresh runs reproduced the same three failures. All seven cases restored
@@ -106,7 +106,7 @@ draft and a restricted vehicle. Repeat the following unaffected controls
 
 ```sh
 cd apps/web
-pnpm exec vitest run --maxWorkers=1 --no-cache bookSummary.screen \
+../../node_modules/.bin/vitest run --maxWorkers=1 --no-cache bookSummary.screen \
   bookSignedOutRedirect bookAddresses.screen bookDeliveryForm.screen bookZoneMinimum.screen
 ```
 
