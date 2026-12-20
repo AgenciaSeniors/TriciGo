@@ -13,9 +13,9 @@ pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection 
 
 | Case | Evidence or related suite | Repeat on a test build with synthetic accounts |
 | --- | --- | --- |
-| R6-01 | qaRound6, qaRound7 | Without Cuban GPS, search for “reparto bahia” and check that the Havana result comes first. |
+| R6-01 | qaRound6, qaRound7, addressSearchHistoryCap.screen | Without a Cuban origin, search for “reparto bahia”. Check that Havana is reachable with and without matching history and that selecting the neighborhood requests pin confirmation. Camagüey may appear first. |
 | R7-01 | autoFocusInput, bookRide.screen | Open destination and stop search repeatedly on a slow phone. Watch for a disappearing keyboard. |
-| R7-02 | searchRowSelection | Search for an existing history result and confirm it appears only once. |
+| R7-02 | searchRowSelection, addressSearchHistoryCap.screen | Search for a recent place. Check that a result under 100 m away with the same normalized name appears only once. Keep places with different names distinct. |
 | R8-01 | qaRound8Copy, transactionTitle | Walk through wallet, top-up, gift, history and detail in Spanish, English and Portuguese. |
 | R8-02 | qaRound8Ui, walletTab.screen | On a 360 × 800 display, scroll from the first transaction to the last. |
 | R8-03 | rideHistoryFilters.screen checks both option lists and combined requests | Open both menus and check for clipping. Switch from motorcycle to delivery with mixed payment selected. |

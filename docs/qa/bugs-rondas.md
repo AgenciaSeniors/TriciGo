@@ -70,6 +70,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | verificado (ronda 6) |
 | R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | verificado (ronda 6) |
 | R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | arreglado (#1265) |
+| TG-408 | Rider | Pickup and destination search | Matching history hides the Havana result in a national search | en arreglo |
 | R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | verificado (ronda 7) |
 | R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | verificado (ronda 7) |
 | R6-04 | Pasajero | Viaje en curso | Al empezar el viaje, "4.7 km restantes · ~1 min": sigue el tiempo que faltaba hasta la recogida | verificado (ronda 7) |
@@ -709,6 +710,14 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para arreglar:** el rescate tiene que contar también la fila de Google que absorbió a nuestra mejor fila, o mirar `poiResults` antes de la deduplicación.
 - **Arreglado en #1265:** si nuestra mejor fila desapareció en la deduplicación, `capSearchResults` deja a la vista la fila más cercana que es el mismo lugar, con la regla con que deduplica `dedupeSearchResults` (ahora `isSameSearchPlace`, compartida). La app nativa le pasa sus filas de antes de la deduplicación, como ya hacían la web y la versión web de la app. Lo cubre `packages/utils/src/__tests__/qaRound7.test.ts`, que repite la búsqueda con las filas reales.
 - **Probado en el teléfono con el código de la rama (GPS real en Foz do Iguaçu):** "reparto bahia", en el buscador de destino (dos veces) y en el de recogida, muestra como sexta fila "Reparto Bahía · Reparto Antonio Güiteras, La Habana", el lugar de Habana del Este, en lugar de "El Bahía". Al tocarla abre "Es una zona amplia — ajusta el pin al lugar exacto". La fila de Google en Camagüey sigue primera.
+
+### TG-408 · Search history pushes Havana out of the final list
+
+- **Jira** [TG-408](https://edua56621636.atlassian.net/browse/TG-408), related to TG-43. Medium severity.
+- **Observed** on 2026-12-20 at 14:53 UTC in the rider 1.8.1 screen harness, master `52b8b410`, with simulated HTTP and location. This is a separate variant of R6-01.
+- **Reproduce** with GPS outside Cuba. Search for “reparto bahia” as in R6-01. Repeat with a different recent match such as “Reparto Bahía Norte”. The final list drops the Havana neighborhood even though the search kept it. Camagüey remains.
+- **Expected** the Havana row stays reachable with or without matching history. Selecting the neighborhood still requests pin confirmation.
+- **Retest** on Android and iOS with the keyboard open. Check pickup and destination, scrolling to the end with two recent matches, then repeat from a Cuban origin. No device verdict yet.
 
 ### R6-02 · Direcciones con la ciudad repetida
 
