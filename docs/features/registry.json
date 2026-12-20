@@ -39,6 +39,21 @@
         "conductor": "viajes/conectarse"
       }
     },
+    "arrival-confirmation": {
+      "state": "on",
+      "flags": [
+        "destination_manual_arrival_enabled"
+      ],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/driver/app/(tabs)/index.tsx",
+        "apps/web/src/app/track/[id]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/llegada",
+        "conductor": "viajes/llegada"
+      }
+    },
     "blocked-users": {
       "state": "on",
       "flags": [],
