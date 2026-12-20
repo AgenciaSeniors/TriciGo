@@ -22,6 +22,8 @@
 --     column) is not kept, and no change of stops takes a ride over it when the server's own
 --     measure does not: the distance is that measure, as before. Booked minutes over 8 hours (the
 --     same function's limit) are not kept either.
+--   * tg_rides_validate_actuals multiplies the ride's estimates in bigint, so a huge stored one no
+--     longer stops the driver from finishing the ride.
 --   * The duration moves only when the distance moves, with _vehicle_trip_duration_s, a copy of
 --     calculateTripDuration (packages/utils/src/__tests__/tripDurationSql.test.ts compares them).
 --   * Fare, surcharge and commission are computed as before. A ride without an estimate snapshot
@@ -339,6 +341,31 @@ BEGIN
   END IF;
 END;
 $function$;
+
+-- ── The check of a finished ride does not overflow ───────────────────────────
+-- tg_rides_validate_actuals (00671) compares the real distance and duration with 2 x and 3 x the
+-- ride's estimates, which the rider writes. In integer, a huge one stored in a ride gave 22003 and
+-- the driver could not finish the ride. The live body, with those two products in bigint: every
+-- limit and warning stays.
+DO $validate$
+DECLARE
+  v_def text;
+  v_md5 text;
+BEGIN
+  SELECT pg_get_functiondef(p.oid), md5(p.prosrc) INTO v_def, v_md5
+  FROM pg_proc p WHERE p.oid = to_regprocedure('public.tg_rides_validate_actuals()');
+  IF v_md5 IS NULL OR v_md5 NOT IN ('801600c034effe8a139944be5c4ec82a', '90f23c96831272ff9e05faf06c8b3c01') THEN
+    RAISE EXCEPTION '00795: tg_rides_validate_actuals has an unknown body (md5 %)', v_md5;
+  END IF;
+  v_def := replace(v_def, 'GREATEST(OLD.estimated_distance_m * 2, 5000)', 'GREATEST(OLD.estimated_distance_m::bigint * 2, 5000)');
+  v_def := replace(v_def, 'GREATEST(OLD.estimated_duration_s * 3, 600)', 'GREATEST(OLD.estimated_duration_s::bigint * 3, 600)');
+  EXECUTE v_def;
+  SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = 'public.tg_rides_validate_actuals()'::regprocedure;
+  IF v_md5 <> '90f23c96831272ff9e05faf06c8b3c01' THEN
+    RAISE EXCEPTION '00795: the tg_rides_validate_actuals body is not this migration''s (md5 %)', v_md5;
+  END IF;
+END
+$validate$;
 
 -- ── Checks ───────────────────────────────────────────────────────────────────
 DO $checks$

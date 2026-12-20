@@ -503,3 +503,37 @@ BEGIN
   END LOOP;
 END
 $u$;
+
+-- U5-U7 (round 2 of the same review): a ride that already carries a huge estimate and never goes
+-- through the recalc again (no stops) can be finished too, and the validator's limits still hold.
+DO $u5$
+DECLARE
+  r record;
+  v_id uuid;
+BEGIN
+  PERFORM set_config('x.uid', 'd0000000-0000-4000-8000-000000000001', true);
+  FOR r IN SELECT * FROM (VALUES (5, 5100, 715827883), (6, 2147483647, 2147483647), (7, 1073741824, 962)) AS t(n, m, s) LOOP
+    v_id := ('e0000000-0000-4000-8000-00000000006' || r.n)::uuid;
+    PERFORM rehearsal.book(v_id, 'in_progress', r.m, r.s, 2000);
+    BEGIN
+      UPDATE public.rides SET status = 'completed', actual_distance_m = 5200, actual_duration_s = 1000 WHERE id = v_id;
+    EXCEPTION WHEN OTHERS THEN
+      INSERT INTO rehearsal._t_fail VALUES (format('U%s a stored estimate of %s m and %s s does not stop the driver', r.n, r.m, r.s), SQLSTATE || ' ' || SQLERRM);
+    END;
+    PERFORM rehearsal.chk(format('U%sb finished with its fare', r.n),
+                          (SELECT status || '|' || estimated_fare_cup FROM public.rides WHERE id = v_id), 'completed|2000');
+  END LOOP;
+  -- The limits: 200 km, 8 h and negatives are still refused; more than 2x or 3x the estimate is not.
+  v_id := 'e0000000-0000-4000-8000-000000000068';
+  PERFORM rehearsal.book(v_id, 'in_progress', 5100, 962, 2000);
+  FOR r IN SELECT * FROM (VALUES (200001, 1000, false), (5200, 28801, false), (-1, 1000, false), (5200, -1, false), (200000, 28800, true)) AS t(m, s, ok) LOOP
+    BEGIN
+      UPDATE public.rides SET actual_distance_m = r.m, actual_duration_s = r.s WHERE id = v_id;
+      PERFORM rehearsal.chk(format('U8 %s m and %s s are accepted', r.m, r.s), true, r.ok);
+    EXCEPTION WHEN raise_exception THEN
+      PERFORM rehearsal.chk(format('U8 %s m and %s s are refused', r.m, r.s), false, r.ok);
+    END;
+  END LOOP;
+  PERFORM set_config('x.uid', '', true);
+END
+$u5$;

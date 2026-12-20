@@ -215,3 +215,7 @@ the old measure).
   up to 5 m off and, at the edge of a minute, say one minute less than the trip will show. Fixing
   it means redefining the preview RPC.
 - R2, not caused by this change: the address mirror test on a CRLF checkout.
+
+Round 2 of the same work-id (FIX_NAO_CONFIRMADO) accepted the recalc's part and asked for the other
+half: the check of a finished ride itself. `tg_rides_validate_actuals` now multiplies the ride's
+estimates in bigint; its limits and warnings stay (U5-U8). No round has reviewed that last change.
