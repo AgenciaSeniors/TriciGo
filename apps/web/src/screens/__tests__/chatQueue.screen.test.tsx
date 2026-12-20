@@ -1,0 +1,201 @@
+import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { AppError, chatService } from '@tricigo/api';
+import { flush, renderScreen } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest } from '@tricigo/screen-test/fakeSupabase';
+import { useChat } from '@/hooks/useChat';
+
+function saveQueue(queue: QueueItem[]) {
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+}
+function loadQueue(): QueueItem[] {
+  return JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]');
+}
+async function reconnect(count = 1) {
+  for (let i = 0; i < count; i++) window.dispatchEvent(new Event('online'));
+}
+
+const RIDE_ID = '33333333-3333-4333-8333-333333333402';
+const USER_ID = '11111111-1111-4111-8111-111111111402';
+const QUEUE_KEY = 'tricigo_chat_outgoing_queue';
+
+interface QueueItem {
+  localId: string;
+  rideId: string;
+  senderId: string;
+  body: string;
+  attemptCount: number;
+  queuedAt: number;
+}
+
+function item(localId = 'local-first', rideId = RIDE_ID): QueueItem {
+  return { localId, rideId, senderId: USER_ID, body: localId, attemptCount: 1, queuedAt: 1 };
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+let answer: (req: FakeRequest) => Response | Promise<Response>;
+let sent: string[];
+let sendSpy: MockInstance<typeof chatService.sendMessage>;
+
+function success(req: FakeRequest) {
+  const body = req.body as { ride_id: string; sender_id: string; body: string };
+  return json({
+    ...body,
+    id: `77777777-7777-4777-8777-${String(sent.length).padStart(12, '0')}`,
+    created_at: new Date().toISOString(),
+    read_at: null,
+  }, { status: 201 });
+}
+
+function Probe({ rideId = RIDE_ID }: { rideId?: string }) {
+  const { messages } = useChat(rideId, USER_ID);
+  return <div data-testid="thread">{messages.map((m) => m.body).join(',')}</div>;
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  sent = [];
+  answer = success;
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', emptyRestResponse);
+  backend.onPath('/rest/v1/ride_messages', (req) => {
+    if (req.method !== 'POST') return restRowsResponse(req, []);
+    sent.push((req.body as { body: string }).body);
+    return answer(req);
+  });
+  vi.spyOn(chatService, 'subscribeToMessages').mockReturnValue({ unsubscribe: vi.fn() } as never);
+  vi.spyOn(chatService, 'subscribeToTyping').mockReturnValue({ unsubscribe: vi.fn() } as never);
+  sendSpy = vi.spyOn(chatService, 'sendMessage');
+  await backend.signIn({ id: USER_ID, phone: '+5350000402' });
+});
+
+describe('chat queue drains once per connection burst (TG-402)', () => {
+  it.each([1, 2])('sends once with %i mounted hook instances and three simultaneous notices', async (instances) => {
+    for (let i = 0; i < instances; i++) await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    answer = async (req) => { await gate.promise; return success(req); };
+
+    const draining = reconnect(3);
+    try {
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(sent).toEqual(['local-first']);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect([...document.querySelectorAll('[data-testid="thread"]')].map((el) => el.textContent))
+      .toEqual(Array(instances).fill('local-first'));
+  });
+
+  it('increments a transient failure once and releases the lock for the next notice', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    answer = async () => {
+      await gate.promise;
+      return json({ message: 'upstream unavailable' }, { status: 503 });
+    };
+    const draining = reconnect(3);
+    try {
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item(), attemptCount: 2 }]));
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    answer = success;
+    await reconnect();
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    await flush();
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes another pass for a message queued while the first send is in flight', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    answer = async (req) => { await gate.promise; return success(req); };
+    const draining = reconnect();
+    try {
+      await vi.waitFor(() => expect(sent).toEqual(['local-first']));
+      await saveQueue([...await loadQueue(), item('local-second')]);
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(sent).toEqual(['local-first', 'local-second']);
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('discards final send errors without retrying them', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    sendSpy.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
+    await reconnect(3);
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    await flush();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a queued message for another ride without echoing it in the open thread', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item('local-other', 'other-ride')]);
+    await reconnect(3);
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    await flush();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-testid="thread"]')?.textContent).toBe('');
+  });
+});
+
+it('shares the drain between mount while online and an online event', async () => {
+  await saveQueue([item()]);
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  const gate = deferred();
+  answer = async (req) => { await gate.promise; return success(req); };
+  await renderScreen(Probe);
+  try {
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    await reconnect();
+  } finally {
+    gate.resolve();
+    await flush();
+  }
+  await vi.waitFor(() => expect(loadQueue()).toEqual([]));
+  expect(sendSpy).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the lock and updates the active hook when the drain owner unmounts', async () => {
+  const first = await renderScreen(Probe);
+  await saveQueue([item()]);
+  const gate = deferred();
+  answer = async (req) => { await gate.promise; return success(req); };
+  await reconnect();
+  try {
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    await first.unmount();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await renderScreen(Probe);
+    await reconnect();
+  } finally {
+    gate.resolve();
+    await flush();
+  }
+  await vi.waitFor(() => expect(loadQueue()).toEqual([]));
+  expect(sendSpy).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('[data-testid="thread"]')?.textContent).toBe('local-first');
+});

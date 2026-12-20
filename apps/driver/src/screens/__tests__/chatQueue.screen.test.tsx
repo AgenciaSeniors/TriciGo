@@ -1,0 +1,225 @@
+import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { AppError, chatService } from '@tricigo/api';
+import { flush, renderScreen } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest } from '@tricigo/screen-test/fakeSupabase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useChatActions } from '@/hooks/useChat';
+import { useChatStore } from '@/stores/chat.store';
+import { useAuthStore } from '@/stores/auth.store';
+
+const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean }) => void | Promise<void>>() }));
+vi.mock('@react-native-community/netinfo', () => ({
+  default: {
+    addEventListener: (listener: (state: { isConnected: boolean }) => void | Promise<void>) => {
+      net.listeners.add(listener);
+      return () => net.listeners.delete(listener);
+    },
+  },
+}));
+
+async function saveQueue(queue: QueueItem[]) {
+  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+}
+async function loadQueue(): Promise<QueueItem[]> {
+  return JSON.parse(await AsyncStorage.getItem(QUEUE_KEY) ?? '[]');
+}
+async function reconnect(count = 1) {
+  const pending: (void | Promise<void>)[] = [];
+  for (let i = 0; i < count; i++) {
+    for (const listener of net.listeners) pending.push(listener({ isConnected: true }));
+  }
+  await Promise.all(pending);
+}
+
+const RIDE_ID = '33333333-3333-4333-8333-333333333402';
+const USER_ID = '11111111-1111-4111-8111-111111111402';
+const QUEUE_KEY = '@tricigo/chat_outgoing_queue';
+
+interface QueueItem {
+  localId: string;
+  rideId: string;
+  senderId: string;
+  body: string;
+  attemptCount: number;
+  queuedAt: number;
+}
+
+function item(localId = 'local-first', rideId = RIDE_ID): QueueItem {
+  return { localId, rideId, senderId: USER_ID, body: localId, attemptCount: 1, queuedAt: 1 };
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+let answer: (req: FakeRequest) => Response | Promise<Response>;
+let sent: string[];
+let sendSpy: MockInstance<typeof chatService.sendMessage>;
+
+function success(req: FakeRequest) {
+  const body = req.body as { ride_id: string; sender_id: string; body: string };
+  return json({
+    ...body,
+    id: `77777777-7777-4777-8777-${String(sent.length).padStart(12, '0')}`,
+    created_at: new Date().toISOString(),
+    read_at: null,
+  }, { status: 201 });
+}
+
+let actions: ReturnType<typeof useChatActions>;
+
+function Probe({ rideId = RIDE_ID }: { rideId?: string }) {
+  actions = useChatActions(rideId);
+  return null;
+}
+
+beforeEach(async () => {
+  net.listeners.clear();
+  useAuthStore.getState().setUser({ id: USER_ID } as never);
+  useChatStore.getState().reset();
+  sent = [];
+  answer = success;
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', emptyRestResponse);
+  backend.onPath('/rest/v1/ride_messages', (req) => {
+    if (req.method !== 'POST') return restRowsResponse(req, []);
+    sent.push((req.body as { body: string }).body);
+    return answer(req);
+  });
+  vi.spyOn(chatService, 'subscribeToMessages').mockReturnValue({ unsubscribe: vi.fn() } as never);
+  vi.spyOn(chatService, 'subscribeToTyping').mockReturnValue({ unsubscribe: vi.fn() } as never);
+  sendSpy = vi.spyOn(chatService, 'sendMessage');
+  await backend.signIn({ id: USER_ID, phone: '+5350000402' });
+});
+
+describe('chat queue drains once per connection burst (TG-402)', () => {
+  it.each([1, 2])('sends once with %i mounted hook instances and three simultaneous notices', async (instances) => {
+    for (let i = 0; i < instances; i++) await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    answer = async (req) => { await gate.promise; return success(req); };
+
+    const draining = reconnect(3);
+    try {
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(sent).toEqual(['local-first']);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(useChatStore.getState().messages.map((m) => m.body)).toEqual(['local-first']);
+  });
+
+  it('increments a transient failure once and releases the lock for the next notice', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    answer = async () => {
+      await gate.promise;
+      return json({ message: 'upstream unavailable' }, { status: 503 });
+    };
+    const draining = reconnect(3);
+    try {
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item(), attemptCount: 2 }]));
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    answer = success;
+    await reconnect();
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    await flush();
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes another pass for a message queued while the first send is in flight', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    answer = async (req) => { await gate.promise; return success(req); };
+    const draining = reconnect();
+    try {
+      await vi.waitFor(() => expect(sent).toEqual(['local-first']));
+      await saveQueue([...await loadQueue(), item('local-second')]);
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(sent).toEqual(['local-first', 'local-second']);
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('discards final send errors without retrying them', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    sendSpy.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
+    await reconnect(3);
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    await flush();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a queued message for another ride without echoing it in the open thread', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item('local-other', 'other-ride')]);
+    await reconnect(3);
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    await flush();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(useChatStore.getState().messages).toEqual([]);
+  });
+});
+
+it('preserves an enqueue whose storage write overlaps removal of a delivered message', async () => {
+  await renderScreen(Probe);
+  await saveQueue([item()]);
+  const sendGate = deferred();
+  answer = async (req) => {
+    if ((req.body as { body: string }).body === 'local-second') {
+      return json({ message: 'upstream unavailable' }, { status: 503 });
+    }
+    await sendGate.promise;
+    return success(req);
+  };
+  const draining = reconnect();
+  const writeGate = deferred();
+  const writeStarted = deferred();
+  const setItem = AsyncStorage.setItem.bind(AsyncStorage);
+  let sending: Promise<void> | undefined;
+  let writeSpy: MockInstance<typeof AsyncStorage.setItem> | undefined;
+  try {
+    await vi.waitFor(() => expect(sent).toEqual(['local-first']));
+    writeSpy = vi.spyOn(AsyncStorage, 'setItem').mockImplementationOnce(async (key, value) => {
+      writeStarted.resolve();
+      await writeGate.promise;
+      await setItem(key, value);
+    });
+    sending = actions.sendMessage('local-second');
+    await writeStarted.promise;
+    // Only this direct send fails; its queued retry will succeed.
+    answer = success;
+    sendGate.resolve();
+    await flush();
+  } finally {
+    sendGate.resolve();
+    writeGate.resolve();
+    await sending;
+    await draining;
+    await flush();
+    writeSpy?.mockRestore();
+  }
+  await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+  expect(sent).toEqual(['local-first', 'local-second', 'local-second']);
+  expect(sendSpy).toHaveBeenCalledTimes(3);
+});
