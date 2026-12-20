@@ -1134,12 +1134,6 @@ The harness checked component props and button activation. Verify actual speech 
 - **Expected** Confirm only a successful copy of the current code for two seconds. Leave the code visible for manual copying on failure.
 - **Retest** The [checks and captures](../superpowers/plans/2026-12-18-tg14-driver-copy-state.md) cover repeated copies and late completion. Integrated navigation and device checks remain pending.
 
-## Before round A · Web Help and rider parity · TG-18 (2026-12-20)
-
-| Jira | App | Reproduction | Severity | Status |
-| --- | --- | --- | --- | --- |
-| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. [Search and retest](../superpowers/plans/2026-12-20-tg434-ride-help.md) | High | Fix proposed |
-
 ## Before round A · Web driver landing · TG-14, item 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1218,6 +1212,12 @@ example. VoiceOver is pending; iOS ignores the link.
 - **Expected:** “Llamar a quien viaja” and “Llamar a quien pidió el viaje” are distinct on the driver screen. The panel labels the requester “Quien pidió el viaje”.
 - **Local reproduction** at 09:36 and 09:37 UTC (driver 1.8.1 and admin, jsdom, base `97b084b7`). The independent Spanish assertions failed in both screens. With the accent restored, the driver case and both guest detail cases passed. [Steps and limits](../superpowers/plans/2026-12-18-tg12-guest-call-label.md).
 - **Still to verify** after integration. Open a QA ride for another person in Spanish, compare the two call labels on a phone and the requester heading in the panel, and record both screens without contact details. No call is needed.
+
+## Before round A · Web Help and rider parity · TG-18 (2026-12-20)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. [Search and retest](../superpowers/plans/2026-12-20-tg434-ride-help.md) | High | Fix proposed |
 
 ## Before round A · Rider FAQ search · TG-18 item 10 (2026-12-18)
 
