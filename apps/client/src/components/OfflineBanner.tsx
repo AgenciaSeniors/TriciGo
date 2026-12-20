@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Pressable, Animated } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { Text } from '@tricigo/ui';
 import {
   getPendingMutations,
@@ -9,7 +9,7 @@ import {
   type ProcessingStatus,
 } from '@tricigo/api';
 import { getOfflineActionIcon, getOfflineActionKey, timeAgoUnits } from '@tricigo/utils/offlineLabels';
-import { darkColors } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -38,6 +38,10 @@ export function OfflineBanner() {
   };
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
+  // Opaque fills keep the status legible over both the map and sheet.
+  const backgroundColor = isDark ? colors.primary[950] : colors.primary[50];
+  const accent = isDark ? colors.primary[300] : colors.primary[800];
+  const detail = isDark ? colors.neutral[200] : colors.neutral[700];
   const isOnline = useOnlineStatus();
   const [mutations, setMutations] = useState<QueuedMutation[]>(getPendingMutations);
   const [processing, setProcessing] = useState<ProcessingStatus>(getProcessingStatus);
@@ -71,16 +75,16 @@ export function OfflineBanner() {
     : 0;
 
   return (
-    <View className="bg-yellow-500 dark:bg-yellow-900/80" style={{ paddingTop: insets.top }} accessibilityLiveRegion="polite">
+    <View style={{ paddingTop: insets.top, backgroundColor }} accessibilityLiveRegion="polite">
       {/* Header */}
       <Header className="px-4 py-2 flex-row items-center justify-between" {...disclosure}>
         <View className="flex-row items-center gap-2 flex-1">
           <Ionicons
             name={!isOnline ? 'cloud-offline-outline' : 'sync-outline'}
             size={14}
-            color={isDark ? '#fbbf24' : '#1a1a1a'}
+            color={accent}
           />
-          <Text variant="caption" className="font-semibold text-neutral-900 dark:text-yellow-100 flex-1" numberOfLines={1}>
+          <Text variant="caption" className="font-semibold flex-1" style={{ color: accent }} numberOfLines={1}>
             {!isOnline
               ? pending > 0
                 ? t('offline_banner.reconnecting_pending', { count: pending })
@@ -102,19 +106,21 @@ export function OfflineBanner() {
           <Ionicons
             name={expanded ? 'chevron-up' : 'chevron-down'}
             size={14}
-            color={isDark ? '#fbbf24' : '#1a1a1a'}
+            color={accent}
           />
         )}
       </Header>
 
       {/* Progress bar */}
       {processing.isProcessing && (
-        <View className="h-0.5 bg-yellow-600">
+        <View className="h-0.5" style={{ backgroundColor: isDark ? colors.brand.black : colors.brand.white }}>
           <View
-            className="h-full bg-green-600"
-            style={{ width: `${progressPct}%` }}
+            className="h-full"
+            style={{ width: `${progressPct}%`, backgroundColor: colors.brand.orange }}
             accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: 100, now: progressPct }}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPct}
           />
         </View>
       )}
@@ -127,16 +133,16 @@ export function OfflineBanner() {
               <Ionicons
                 name={getOfflineActionIcon(m.action) as any}
                 size={14}
-                color={isDark ? '#d4d4d4' : '#44403c'}
+                color={detail}
               />
-              <Text variant="caption" className="text-neutral-800 dark:text-neutral-200 flex-1">
+              <Text variant="caption" className="flex-1" style={{ color: detail }}>
                 {actionLabel(m.action)}
               </Text>
-              <Text variant="caption" className="text-neutral-600 dark:text-neutral-400 opacity-70">
+              <Text variant="caption" style={{ color: detail }}>
                 {queuedAgo(m.timestamp)}
               </Text>
               {m.retries > 0 && (
-                <Text variant="caption" className="text-red-800 dark:text-red-300 font-medium">
+                <Text variant="caption" className="font-medium" style={{ color: accent }}>
                   {m.retries}/3
                 </Text>
               )}
