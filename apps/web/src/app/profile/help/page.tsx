@@ -17,11 +17,12 @@ export default function HelpPage() {
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const answerId = useId();
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
 
   // FAQ items live inside the component so each question/answer resolves
   // through the active locale (es/en/pt). Defaults keep the exact Spanish
   // copy as the fallback when a key is missing.
+  // Identify each question before filtering. Restoring the saved language can reorder matches.
   const faqItems = [
     {
       question: t('help.q1_question', { defaultValue: '¿Cómo pido un viaje?' }),
@@ -53,7 +54,7 @@ export default function HelpPage() {
       question: t('help.q7_question', { defaultValue: '¿Cómo funciona el botón SOS?' }),
       answer: t('help.q7_answer', { defaultValue: 'Durante un viaje, puedes presionar el botón SOS para alertar a tus contactos de confianza y compartir tu ubicación en tiempo real.' }),
     },
-  ];
+  ].map((item, id) => ({ ...item, id }));
 
   const query = searchable(search.trim());
   const shownItems = query
@@ -110,7 +111,7 @@ export default function HelpPage() {
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
-            setOpenIndex(null);
+            setOpenId(null);
           }}
           placeholder={t('profile.help_search_faqs', { ns: 'common' })}
           aria-label={t('profile.help_search_faqs', { ns: 'common' })}
@@ -140,12 +141,12 @@ export default function HelpPage() {
             </p>
           )}
           {shownItems.map((item, index) => (
-            <div key={item.question} style={{ borderBottom: index < shownItems.length - 1 ? '1px solid var(--border-light)' : 'none' }}>
+            <div key={item.id} style={{ borderBottom: index < shownItems.length - 1 ? '1px solid var(--border-light)' : 'none' }}>
               <button
                 type="button"
-                aria-expanded={openIndex === index}
-                aria-controls={`${answerId}-${index}`}
-                onClick={() => setOpenIndex(openIndex === index ? null : index)}
+                aria-expanded={openId === item.id}
+                aria-controls={`${answerId}-${item.id}`}
+                onClick={() => setOpenId(openId === item.id ? null : item.id)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -172,7 +173,7 @@ export default function HelpPage() {
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   style={{
-                    transform: openIndex === index ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transform: openId === item.id ? 'rotate(180deg)' : 'rotate(0deg)',
                     transition: 'transform 0.2s',
                     flexShrink: 0,
                   }}
@@ -181,11 +182,11 @@ export default function HelpPage() {
                 </svg>
               </button>
               <div
-                id={`${answerId}-${index}`}
-                hidden={openIndex !== index}
+                id={`${answerId}-${item.id}`}
+                hidden={openId !== item.id}
                 style={{ padding: '0 1.25rem 1rem', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}
               >
-                {openIndex === index && item.answer}
+                {openId === item.id && item.answer}
               </div>
             </div>
           ))}
