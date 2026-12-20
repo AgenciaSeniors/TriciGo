@@ -1121,6 +1121,8 @@
     "mark_returned": "Marcar como devolvido",
     "your_items": "Objetos reportados",
     "no_items": "Não há objetos reportados",
+    "load_error": "Não conseguimos carregar o relatório. Verifique sua conexão e tente novamente.",
+    "invalid_trip": "Não encontramos esta viagem. Volte e tente de novo pelo seu histórico.",
     "status_reported": "Reportado",
     "status_found": "Encontrado",
     "status_not_found": "Não encontrado",
