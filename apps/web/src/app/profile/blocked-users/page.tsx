@@ -151,7 +151,7 @@ export default function BlockedUsersPage() {
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </Link>
-        <h1 ref={titleRef} tabIndex={-1} style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, outline: 'none' }}>
+        <h1 ref={titleRef} tabIndex={-1} style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>
           {t('block.blocked_users', { ns: 'common' })}
         </h1>
       </div>

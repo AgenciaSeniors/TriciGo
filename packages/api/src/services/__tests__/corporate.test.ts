@@ -27,10 +27,13 @@ type Failure =
   | 'corporate_employees'
   | 'ensure_wallet_account'
   | 'register_corporate_account'
-  | 'submit_corporate_client_request';
+  | 'submit_corporate_client_request'
+  | 'submit_corporate_client_request_keyed'
+  | 'get_corporate_client_request_receipt';
 
 const OWNER = '00000000-0000-4000-8000-000000000011';
 const ACCOUNT = '00000000-0000-4000-8000-0000000000a1';
+const REQUEST_ID = '7c1f3c1e-2d0a-4b4e-9b1e-3f6a0d27a273';
 
 function queryError(code: string, message: string, details: string | null = null): QueryError {
   return { code, message, details, hint: null };
@@ -48,6 +51,7 @@ let registerRpcApplied: boolean;
 let submitRpcApplied: boolean;
 let rpcCalls: Array<{ fn: string; args: Row }>;
 let tablesWritten: string[];
+let receiptAnswer: unknown;
 
 // The row register_corporate_account returns when it exists (00601).
 const serverAccount = {
@@ -93,11 +97,14 @@ function rpc(fn: string, args: Row): Promise<Result> {
   if (fn === 'register_corporate_account' && registerRpcApplied) {
     return Promise.resolve({ data: { ...serverAccount }, error: null });
   }
-  if (fn === 'submit_corporate_client_request' && submitRpcApplied) {
+  if (fn === 'submit_corporate_client_request_keyed' && submitRpcApplied) {
     return Promise.resolve({
       data: { ...serverAccount, allowed_hours_start: args.p_hours_start, allowed_hours_end: args.p_hours_end },
       error: null,
     });
+  }
+  if (fn === 'get_corporate_client_request_receipt' && submitRpcApplied) {
+    return Promise.resolve({ data: receiptAnswer, error: null });
   }
   const names = Object.keys(args).sort().join(', ');
   return Promise.resolve({
@@ -191,7 +198,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after the mock is set up.
-import { corporateService } from '../corporate.service';
+import { CORPORATE_REQUEST_KEY_CONFLICT, corporateService } from '../corporate.service';
 
 const request = { name: 'Clínica Sol', contact_phone: '+5351234567', created_by: OWNER };
 
@@ -225,6 +232,7 @@ beforeEach(() => {
   submitRpcApplied = true;
   rpcCalls = [];
   tablesWritten = [];
+  receiptAnswer = null;
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -311,6 +319,7 @@ const clientRequest = {
   preferred_payment: 'cash' as const,
   requires_invoice: true,
   comments: 'Hola',
+  request_id: REQUEST_ID,
 };
 const requestNotes = {
   sector: 'salud',
@@ -321,16 +330,17 @@ const requestNotes = {
   comments: 'Hola',
 };
 
-describe('corporateService.submitClientRequest with submit_corporate_client_request (00791, TG-234)', () => {
+describe('corporateService.submitClientRequest with submit_corporate_client_request_keyed (00793, TG-273)', () => {
   it('registers the account and stores its details in one server call', async () => {
     const account = await corporateService.submitClientRequest(clientRequest);
 
     expect(account).toMatchObject({ id: ACCOUNT, created_by: OWNER, allowed_hours_start: '08:00' });
     expect(rpcCalls).toEqual([
       {
-        fn: 'submit_corporate_client_request',
+        fn: 'submit_corporate_client_request_keyed',
         args: {
           p_expected_user_id: OWNER,
+          p_request_id: REQUEST_ID,
           p_name: 'Clínica Sol',
           p_contact_phone: '+5351234567',
           p_contact_email: null,
@@ -345,19 +355,19 @@ describe('corporateService.submitClientRequest with submit_corporate_client_requ
   });
 
   it('sends the argument names the migration declares, and the draft owner only as a check', async () => {
-    const declared = declaredParams('submit_corporate_client_request');
+    const declared = declaredParams('submit_corporate_client_request_keyed');
     expect(declared).not.toHaveLength(0);
 
     await corporateService.submitClientRequest(clientRequest);
 
-    const call = rpcCalls.find((c) => c.fn === 'submit_corporate_client_request');
+    const call = rpcCalls.find((c) => c.fn === 'submit_corporate_client_request_keyed');
     expect(Object.keys(call?.args ?? {}).sort()).toEqual(declared);
     expect(call?.args).not.toHaveProperty('p_created_by');
     expect(call?.args).toMatchObject({ p_expected_user_id: OWNER });
   });
 
   it('sends no hours when the form has none', async () => {
-    await corporateService.submitClientRequest({ ...request });
+    await corporateService.submitClientRequest({ ...request, request_id: REQUEST_ID });
 
     expect(rpcCalls[0]?.args).toMatchObject({ p_hours_start: null, p_hours_end: null });
   });
@@ -372,12 +382,13 @@ describe('corporateService.submitClientRequest with submit_corporate_client_requ
     ['a transport error whose message says "could not find the function"', queryError('', 'TypeError: could not find the function')],
     // B1: PostgREST missing the function is no reason to write another way.
     ['PostgREST missing the function (PGRST202)', queryError('PGRST202', 'Could not find the function public.submit_corporate_client_request in the schema cache')],
+    ['PostgREST missing the keyed function (PGRST202)', queryError('PGRST202', 'Could not find the function public.submit_corporate_client_request_keyed in the schema cache')],
   ])('surfaces %s, with one server call and nothing else written', async (_label, failure) => {
-    failures.submit_corporate_client_request = failure;
+    failures.submit_corporate_client_request_keyed = failure;
 
     await expect(corporateService.submitClientRequest(clientRequest)).rejects.toBe(failure);
 
-    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request']);
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request_keyed']);
     expect(tablesWritten).toEqual([]);
     expect(db.corporate_accounts).toEqual([]);
   });
@@ -389,7 +400,7 @@ describe('corporateService.submitClientRequest with submit_corporate_client_requ
       await expect(corporateService.submitClientRequest(clientRequest)).rejects.toMatchObject({ code: 'PGRST202' });
     }
 
-    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request', 'submit_corporate_client_request']);
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request_keyed', 'submit_corporate_client_request_keyed']);
     expect(tablesWritten).toEqual([]);
     expect(db.corporate_accounts).toEqual([]);
   });
@@ -413,7 +424,7 @@ describe('corporateService.submitClientRequest is bound to the user who filled i
   });
 
   it('reports the server refusing a different user the same way', async () => {
-    failures.submit_corporate_client_request = queryError(
+    failures.submit_corporate_client_request_keyed = queryError(
       '42501',
       'Tu sesión cambió mientras llenabas la solicitud. No enviamos nada.',
       'corporate_request_session_changed',
@@ -427,7 +438,7 @@ describe('corporateService.submitClientRequest is bound to the user who filled i
 
   it('sends once when the session is the one that filled it', async () => {
     await corporateService.submitClientRequest(clientRequest);
-    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request']);
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request_keyed']);
   });
 });
 
@@ -450,7 +461,7 @@ describe('corporateService.submitClientRequest comment limit (R3)', () => {
 // preferred payment, even when an installed build still sends it.
 describe('corporateService.submitClientRequest, preferred payment (TG-134)', () => {
   function storedPayment() {
-    const call = rpcCalls.find((c) => c.fn === 'submit_corporate_client_request');
+    const call = rpcCalls.find((c) => c.fn === 'submit_corporate_client_request_keyed');
     return (call?.args.p_request as Row | undefined)?.preferred_payment;
   }
 
@@ -466,5 +477,69 @@ describe('corporateService.submitClientRequest, preferred payment (TG-134)', () 
       preferred_payment: payment,
     });
     expect(storedPayment()).toBeNull();
+  });
+});
+
+// TG-273: one request id per logical submission, sent only to the keyed
+// function. A replay is safe because the server keeps a receipt per id.
+describe('corporateService.submitClientRequest request id (00793, TG-273)', () => {
+  it.each([
+    ['no request id', undefined],
+    ['an empty request id', ''],
+    ['a request id that is not a UUID', 'not-a-uuid'],
+  ])('sends nothing with %s', async (_label, requestId) => {
+    await expect(
+      corporateService.submitClientRequest({ ...clientRequest, request_id: requestId as string }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('sends the same request id on every retry of the same submission', async () => {
+    failures.submit_corporate_client_request_keyed = CONNECTION_LOST;
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toBe(CONNECTION_LOST);
+    delete failures.submit_corporate_client_request_keyed;
+    await corporateService.submitClientRequest(clientRequest);
+    expect(rpcCalls.map((c) => [c.fn, c.args.p_request_id])).toEqual([
+      ['submit_corporate_client_request_keyed', REQUEST_ID],
+      ['submit_corporate_client_request_keyed', REQUEST_ID],
+    ]);
+  });
+
+  it('never calls the unkeyed 00791 function', async () => {
+    failures.submit_corporate_client_request_keyed = queryError('PGRST202', 'Could not find the function');
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toMatchObject({ code: 'PGRST202' });
+    expect(rpcCalls.map((c) => c.fn)).not.toContain('submit_corporate_client_request');
+  });
+
+  it('reports changed fields under a used request id with a stable code', async () => {
+    failures.submit_corporate_client_request_keyed = queryError(
+      'P0001',
+      'Ya recibimos esta solicitud con otros datos.',
+      'corporate_request_key_conflict',
+    );
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toMatchObject({
+      code: CORPORATE_REQUEST_KEY_CONFLICT,
+    });
+  });
+});
+
+describe('corporateService.findClientRequestByKey (00793, TG-273)', () => {
+  it('returns the account a request id produced', async () => {
+    receiptAnswer = { account_id: ACCOUNT, status: 'rejected', name: 'Acme' };
+    await expect(corporateService.findClientRequestByKey(REQUEST_ID)).resolves.toEqual({
+      account_id: ACCOUNT,
+      status: 'rejected',
+      name: 'Acme',
+    });
+    expect(rpcCalls).toEqual([{ fn: 'get_corporate_client_request_receipt', args: { p_request_id: REQUEST_ID } }]);
+  });
+
+  it('returns null when the id produced nothing', async () => {
+    await expect(corporateService.findClientRequestByKey(REQUEST_ID)).resolves.toBeNull();
+  });
+
+  it('throws when the lookup cannot answer, so the form keeps the id', async () => {
+    failures.get_corporate_client_request_receipt = CONNECTION_LOST;
+    await expect(corporateService.findClientRequestByKey(REQUEST_ID)).rejects.toBe(CONNECTION_LOST);
   });
 });

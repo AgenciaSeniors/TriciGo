@@ -16,7 +16,7 @@
 
 import { act } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Keyboard, Platform, TextInput } from 'react-native';
+import { Keyboard, Platform, TextInput, type View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, getField, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
@@ -298,6 +298,72 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
 
     await focus(next);
     await expectInView(next);
+  });
+
+  it.each([PHONE, 569])('reveals just the hidden top when switching back on a %i point phone', async height => {
+    phone = height;
+    await openDelivery();
+    const first = getField(DELIVERY_FIELDS[0]!);
+    const next = getField(DELIVERY_FIELDS[1]!);
+    await focus(next);
+    await keyboard('keyboardDidShow');
+    const { top } = fields.get(first)!;
+    scrolled = top + 12;
+    scrollTo.mockClear();
+
+    await focus(first);
+    assertInView(first);
+    expect(scrolled).toBe(top);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    // Neither edge should cause another movement when it fits exactly.
+    await focus(next);
+    await focus(first);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await focus(next);
+    scrollToTheEndOfTheList(first);
+    await focus(first);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the start of a field taller than the visible list', async () => {
+    await openDelivery();
+    const first = getField(DELIVERY_FIELDS[0]!);
+    await focus(getField(DELIVERY_FIELDS[1]!));
+    await keyboard('keyboardDidShow');
+    const { top } = fields.get(first)!;
+    fields.set(first, { top, height: listBox().bottom - listBox().top + 50 });
+    scrolled = top + 12;
+    await focus(first);
+    expect(fieldBox(first).top).toBe(listBox().top);
+  });
+
+  it.each(['hide', 'refocus'])('ignores a late list measurement after %s', async action => {
+    await openDelivery();
+    const first = getField(DELIVERY_FIELDS[0]!);
+    const next = getField(DELIVERY_FIELDS[1]!);
+    await focus(next);
+    await keyboard('keyboardDidShow');
+    const { top } = fields.get(first)!;
+    scrolled = top + 12;
+    const bounds = listBox();
+    let finish!: () => void;
+    vi.spyOn(sheetList() as unknown as View, 'measure').mockImplementationOnce(callback => {
+      finish = () => callback(0, 0, 360, bounds.bottom - bounds.top, 0, bounds.top);
+    });
+    await focus(first);
+    if (action === 'hide') {
+      await keyboard('keyboardDidHide');
+    } else {
+      // A fresh focus on the same input must invalidate the original measurement.
+      scrolled = top - 4;
+      await focus(next);
+      await focus(first);
+      assertInView(first);
+    }
+    scrollTo.mockClear();
+    finish();
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 
   it('does not move a list that already shows the field', async () => {

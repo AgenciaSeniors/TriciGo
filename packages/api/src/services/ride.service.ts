@@ -72,6 +72,7 @@ import { corporatePreCheckRejection, corporateServerRejection } from './_corpora
 import { notificationService } from './notification.service';
 import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
+import type { ArrivalAnswerResult } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
@@ -722,6 +723,9 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
     ...(typeof result.redispatched === 'boolean' ? { redispatched: result.redispatched } : {}),
   };
 }
+
+/** respondDriverArrival: the saved answer, or `legacy` when the server has no request UUIDs. */
+export type RiderArrivalResponse = { legacy: true } | ({ legacy: false } & ArrivalAnswerResult);
 
 export const rideService = {
   /**
@@ -2077,8 +2081,8 @@ export const rideService = {
    * Get the active ride for the current user (if any).
    */
   /**
-   * BUG-244: rider confirms driver arrived (used when GPS gate fired).
-   * Called from the "Tu conductor llegó? [Sí]" prompt.
+   * BUG-244 legacy adapter: the ride-only "Sí" of servers without 00783. The apps call
+   * respondDriverArrival, which falls back here only when rider_respond_driver_arrival is missing.
    */
   async riderConfirmDriverArrival(rideId: string): Promise<void> {
     const supabase = getSupabaseClient();
@@ -2086,6 +2090,63 @@ export const rideService = {
       p_ride_id: rideId,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
+  },
+
+  /**
+   * TG-160 (00783): the booking customer answers the driver's arrival request, bound to its
+   * opaque request UUID. A yes after a saved no names that refusal's UUID. Refusals from the
+   * server become AppError codes ARRIVAL_<ERROR> (ARRIVAL_REQUEST_CHANGED, ARRIVAL_REFUSAL_CHANGED,
+   * ARRIVAL_REQUEST_ALREADY_ANSWERED, ...). Without 00783 (no request UUID, or the RPC missing)
+   * only a yes falls back to the legacy RPC; a no throws ARRIVAL_RESPONSE_UNAVAILABLE, because it
+   * cannot be saved and must never be reported as saved.
+   */
+  async respondDriverArrival(
+    rideId: string,
+    answer: { requestId: string | null; confirm: boolean; reversesRejectionId?: string | null },
+  ): Promise<RiderArrivalResponse> {
+    const legacy = async (): Promise<RiderArrivalResponse> => {
+      if (!answer.confirm) {
+        throw new AppError('arrival response unavailable', 'ARRIVAL_RESPONSE_UNAVAILABLE', 503);
+      }
+      await this.riderConfirmDriverArrival(rideId);
+      return { legacy: true };
+    };
+    if (!answer.requestId) return legacy();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('rider_respond_driver_arrival', {
+      p_ride_id: rideId,
+      p_request_id: answer.requestId,
+      p_confirm: answer.confirm,
+      p_reverses_rejection_id: answer.reversesRejectionId ?? null,
+    });
+    if (error) {
+      if (isMissingRpc(error)) return legacy();
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      throw new AppError(error.message || 'arrival response failed', 'ARRIVAL_RESPONSE_FAILED', 400);
+    }
+    const result = (data ?? {}) as Record<string, unknown>;
+    if (typeof result.error === 'string') {
+      const { error: code, ...details } = result as { error: string } & Record<string, unknown>;
+      throw new AppError(code, `ARRIVAL_${code.toUpperCase()}`, 409, details);
+    }
+    const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+    const requestId = text(result.request_id);
+    const saved = result.answer === 'confirmed' || result.answer === 'rejected' ? result.answer : null;
+    // A reply for another request, or without an answer, is not a saved answer.
+    if (requestId !== answer.requestId || !saved || saved !== (answer.confirm ? 'confirmed' : 'rejected')) {
+      throw new AppError('unexpected arrival response', 'ARRIVAL_RESPONSE_FAILED', 502);
+    }
+    const target = result.target === 'pickup' || result.target === 'destination' ? result.target : null;
+    return {
+      legacy: false,
+      requestId,
+      target,
+      answer: saved,
+      rejectionId: text(result.rejection_id),
+      confirmedAt: text(result.confirmed_at),
+      rejectedAt: text(result.rejected_at),
+      rideVersion: typeof result.ride_version === 'number' ? result.ride_version : null,
+    };
   },
 
   /**
@@ -2575,6 +2636,30 @@ export const rideService = {
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []).map(transformRideCoordinates);
+  },
+
+  /**
+   * TG332-R1-01: the promo subsidy the server credited to the caller (the driver) for a ride, in CUP
+   * (1 TriciCoin = 1 CUP). complete_ride_and_pay (00481/00537, gate widened by 00560) tops the driver
+   * up to the earnings of the undiscounted fare in its own ledger transaction, keyed
+   * `promo_subsidy:<ride id>` and created by the driver, so lt_select shows it to them and le_select
+   * shows only their own (credit) entry. The subsidy runs in a block that can fail without failing
+   * the ride, so a promo on the ride proves nothing: only that posted transaction does. Returns 0
+   * when none was posted; throws when it could not be read, so the caller can tell "not paid" from
+   * "unknown".
+   */
+  async getDriverPromoSubsidy(rideId: string): Promise<number> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('ledger_transactions')
+      .select('id, ledger_entries(amount)')
+      .eq('idempotency_key', `promo_subsidy:${rideId}`)
+      .eq('status', 'posted')
+      .limit(1);
+    if (error) throw error;
+    const row = (data ?? [])[0] as { ledger_entries?: { amount: number }[] | null } | undefined;
+    if (!row) return 0;
+    return (row.ledger_entries ?? []).reduce((sum, e) => sum + Math.max(0, Number(e.amount) || 0), 0);
   },
 
   /**
