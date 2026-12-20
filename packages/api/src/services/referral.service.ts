@@ -265,11 +265,12 @@ export const referralService = {
    */
   async hasBeenReferred(userId: string): Promise<boolean> {
     const supabase = getSupabaseClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('referrals')
       .select('id')
       .eq('referee_id', userId)
       .limit(1);
+    if (error) throw error;
     return (data?.length ?? 0) > 0;
   },
 
