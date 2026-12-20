@@ -25,13 +25,13 @@ while their first driver is on the road? These are three separate questions.
 
 ## What exists in the repository
 
-Source baseline `5f505512`, checked again against `f563086c`. These are repository observations, with no
+Source baseline `5f505512`, checked again against `f563086c` and `52b8b410`. These are repository observations, with no
 assumption about deployment. Migration numbers refer to
 [the SQL history](../../../supabase/migrations).
 
 | Step | Evidence | Consequence for this option |
 | --- | --- | --- |
-| Apply | [Web registration](../../../apps/web/src/app/empresas/registro/page.tsx) and the [profile form](../../../apps/web/src/app/profile/corporate/CorporateRequestForm.tsx) use [submitClientRequest](../../../packages/api/src/services/corporate.service.ts). Migration 00791 wraps 00601 in one transaction. | An ordinary applicant's extra answers do not persist in the suspension field. [TG-251 / #1828](https://github.com/AgenciaSeniors/TriciGo/pull/1828) proposes separate storage. [TG-273 / #1728](https://github.com/AgenciaSeniors/TriciGo/pull/1728) addresses lost replies. Both were open at inspection. Do not depend on either for pickup ownership or safe replay. |
+| Apply | [Web registration](../../../apps/web/src/app/empresas/registro/page.tsx) and the [profile form](../../../apps/web/src/app/profile/corporate/CorporateRequestForm.tsx) use [submitClientRequest](../../../packages/api/src/services/corporate.service.ts). Migration 00791 wraps 00601 in one transaction. | An ordinary applicant's extra answers do not persist in the suspension field. [TG-251 / #1828](https://github.com/AgenciaSeniors/TriciGo/pull/1828) proposes separate storage. TG-273 now handles lost registration replies. Pickup ownership and parcel replay remain separate. |
 | Approve and locate | [Business details](../../../apps/admin/src/app/businesses/%5Bid%5D/page.tsx) distinguishes fleet review from ordinary approval and reads employees, rides and balance. Migration 00532 models admin-managed destinations. | A partner place can suggest address fields. It supplies no proof that the signed-in employee owns or may use a pickup. |
 | Book | [Web booking](../../../apps/web/src/app/book/page.tsx) sets corporate payment when choosing a company and clears the company when switching back to personal cash. [Ride creation](../../../packages/api/src/services/ride.service.ts) sends cargo and delivery details to `create_ride_with_delivery` (00733) with a compatibility path if the RPC is missing. | Company attribution and payer are coupled in this UI. The pilot must retain the selected company through confirmation or require a fresh choice if it changes. Never fall back to a personal charge. Check the atomic RPC before relying on all-or-nothing creation. |
 | Describe and price | [Form validation](../../../packages/utils/src/deliveryForm.ts) requires description, recipient name and phone. Weight and dimensions are optional. [TG-129 / #1839](https://github.com/AgenciaSeniors/TriciGo/pull/1839) concerns public copy. [TG-9 / #1360](https://github.com/AgenciaSeniors/TriciGo/pull/1360) aligned [company policy](../../../packages/utils/src/corporatePolicy.ts) and 00722. | The old vehicle-slug issue in TG-5 is resolved on this base. Cargo counts as `mensajeria` across vehicles for company eligibility. An empty list allows all kinds. The vehicle still matters for the quote and capacity. |
@@ -55,12 +55,66 @@ still needs review.
 | A canceled order receives a late completion event. | Release its hold once. The late event cannot debit the canceled order. |
 | The route is outside service range. | Preserve the behavior in #1780. Require corrected endpoints before reserving funds. |
 
+### Registration and parcel requests have different lifetimes
+
+On `52b8b410`, [#1728](https://github.com/AgenciaSeniors/TriciGo/pull/1728)
+(`ba64e21d`) and [#1856](https://github.com/AgenciaSeniors/TriciGo/pull/1856)
+(`c6818227`) are integrated. Migration 00793 keys company registration by
+applicant and request ID. The service calls `submit_corporate_client_request_keyed`
+without falling back to an unkeyed submission. The form can recover the
+result through `get_corporate_client_request_receipt`. A matching retry
+returns the company. Changed input with the same ID is a conflict. A
+missing account behind an existing receipt cannot start another company.
+
+That receipt only identifies an application. A shop can have many parcels,
+even to the same recipient. A future booking must distinguish a retry of the
+same intent from a new parcel after the first one closes. Test a lost reply,
+a retry in a second tab and a later identical shipment. Expect two completed
+deliveries in total, each with its own settlement. Recheck membership before
+returning a saved result. An employee who has left the shop should see no
+recipient information on reopening the tab.
+
+### Proposed role matrix for approval
+
+The profile loads balances for company admins. Migration 00624 provides
+company readers and 00675 protects the creator's membership. Neither
+defines the following pilot permissions. These proposed defaults separate
+the person placing an order from the person reconciling it.
+
+| Actor in shop A | Pickup and booking | Tracking and history | People and money |
+| --- | --- | --- | --- |
+| Applicant awaiting approval | See application status only | None | None |
+| Active employee allowed to book | Select an approved pickup and place one active parcel | Recover own parcels and share their recipient links | See the quoted fare and the result of the funds check |
+| Company admin | Maintain pickups. Booking requires the same authorization and capacity as staff | View A's shipments and revoke links during staff handoff | Manage A's staff and reconcile A's balance and charges |
+| Former employee | None | No further company reads or link management | None |
+| Recipient with a valid link | None | Track that parcel only | None |
+
+Check an owner of A and B with a staff member who works only for A.
+Switching to B must clear A's pickup, recipient and quote. Removing a staff
+member during a delivery must leave an authorized person in A able to find
+the shipment. Decide whether another employee may take over and whether a
+previously shared recipient link should survive that change. Test direct
+reads and writes as well as the visible controls in an isolated environment.
+
+### Settlement cases for approval
+
+Use a synthetic shop with 100 units available and a single 80-unit estimate.
+These figures exercise reconciliation and set no prices or credit limits.
+
+| Event | Check independent of commercial policy | Decision still needed |
+| --- | --- | --- |
+| Final fare is 70 | One debit for 70 and 30 available. None of the estimate remains reserved. | How to display the released difference on the statement |
+| Final fare is 110 | Identify the 10-unit shortfall before dispatching another parcel against those funds. Never draw from a second shop or personal wallet. | Who approves extra cost and what happens if the shop cannot cover it |
+| Cancellation races with completion | One terminal outcome. A repeated event cannot release funds twice or add another charge. | Any cancellation fee and when it applies |
+| Recipient unavailable after pickup | Preserve parcel custody and the original reservation history. Reconcile any authorized return separately and only once. | Return destination, payer and approval for a return |
+| Support corrects a settled charge | Preserve the original ledger entry and tie any adjustment to that parcel. Retrying an adjustment must not apply it twice. | Which reviewer can approve the adjustment |
+
 ### Proposed work packages
 
 1. **Registration and permissions.** Separate pickup ownership from public
    places. Specify who can invite staff, edit pickups, see colleagues'
-   deliveries, share tracking links and reconcile accounts. Coordinate the
-   registration and recovery work with TG-251 and TG-273.
+   deliveries, share tracking links and reconcile accounts. Check TG-251 against the
+   integrated TG-273 recovery flow.
 2. **Funding and creation.** Prove isolation between shops and atomic
    admission under concurrency. Define recovery for missing, failed and
    delayed delivery RPCs. Require parcel details before dispatch.
@@ -71,8 +125,8 @@ still needs review.
    statement. Specify policy for a fare increase after booking, a canceled
    order and an undeliverable parcel before enabling the pilot.
 
-Commission and recharge limits remain deferred. The detailed role matrix,
-notification channels and exceptional settlement policies remain open.
+Commission and recharge limits remain deferred. The proposed roles and
+settlement rules need approval. Notification channels remain open.
 
 ## Verification before release
 
@@ -108,10 +162,23 @@ Baseline checks from the repository root with dependencies installed.
 (cd packages/api && ../../node_modules/.bin/vitest run --maxWorkers=1 corporate-ride-kind.test.ts corporate-readers.test.ts corporate-limits.test.ts)
 ```
 
-All 40 utility tests and 37 API tests passed. The reader suite needs
+On `f563086c`, 40 utility tests and 37 API tests passed. The reader suite needs
 the 00624 migration source. These checks
 cover existing rules and service contracts only. No SQL rehearsal, device
 run or merchant workflow was exercised.
+
+For the TG-273 registration baseline, run these additional checks on
+`52b8b410` or later. The fixtures simulate a committed submission whose
+reply never reaches the applicant.
+
+```sh
+(cd apps/client && ../../node_modules/.bin/vitest run --maxWorkers=1 companyRequestReplay.screen)
+(cd apps/web && ../../node_modules/.bin/vitest run --maxWorkers=1 companyRequestReplay.screen)
+(cd packages/api && ../../node_modules/.bin/vitest run --maxWorkers=1 corporate-request-key corporate-request-flow-release corporate-request-weblock)
+```
+
+On `52b8b410`, all 20 client, 34 web and 21 API checks passed offline.
+None of these exercises a parcel booking or a money movement.
 
 D15 settles the pilot direction. Obtain approval of the detailed
 specification before splitting implementation work in Jira. A separate implementation plan
