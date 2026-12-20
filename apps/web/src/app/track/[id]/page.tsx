@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
@@ -31,6 +31,7 @@ import { CancelRideDialog } from './CancelRideDialog';
 import { FareSplitCard } from './FareSplitCard';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
+import { ArrivalRequestCard } from './ArrivalRequestCard';
 import { StopPickerMap } from './StopPickerMap';
 import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
@@ -307,7 +308,6 @@ function TrackedRide({ rideId, userId, authLoading }: {
     | null
   >(null);
   const [maxStopsReached, setMaxStopsReached] = useState(false);
-  const [gpsCheckSaidNo, setGpsCheckSaidNo] = useState(false);
   const [finishBusy, setFinishBusy] = useState(false);
   const finishSubmittingRef = useRef(false);
   const [dismissedFinishRequests, setDismissedFinishRequests] = useState<ReadonlySet<string>>(() => new Set());
@@ -652,7 +652,6 @@ function TrackedRide({ rideId, userId, authLoading }: {
     setDriverStuck(false);
     lastMovePosRef.current = null;
     lastMoveAtRef.current = Date.now();
-    setGpsCheckSaidNo(false);
     setDismissedFinishRequests(new Set());
     setAddStopOpen(false);
     setShowStopMap(false);
@@ -1183,37 +1182,12 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {guest.isGuest && <div className="track-card">
             {t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}
           </div>}
-          {ride.gps_override_requested_at && !ride.gps_override_confirmed_at && ride.driver_gps_status !== 'unavailable' && (
-            <div className="track-card" style={{ background: 'rgba(255,77,0,0.08)', border: '1px solid var(--primary, #FF4D00)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <span style={{ color: 'var(--primary-text)', flexShrink: 0 }}><IconNavigate /></span>
-                <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 700 }}>
-                  {t('track.gps_check_title', { defaultValue: '¿Tu conductor está aquí?' })}
-                </span>
-              </div>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
-                {ride.requester_rides_along === false ? t('guest_ride.confirm_arrival') : t('track.gps_check_body', {
-                  driverName: ride.driver_name ?? t('track.your_driver', { defaultValue: 'Tu conductor' }),
-                  distance: ride.gps_check_distance_m ?? '?',
-                })}
-              </p>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button type="button" onClick={() => { rideService.riderConfirmDriverArrival(rideId).then(() => fetchRide()).catch(() => {}); }}
-                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
-                  {ride.requester_rides_along === false ? t('guest_ride.arrival_yes') : t('track.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
-                </button>
-                <button type="button" onClick={() => setGpsCheckSaidNo(true)}
-                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {ride.requester_rides_along === false ? t('guest_ride.arrival_no') : t('track.gps_check_no', { defaultValue: 'No lo veo' })}
-                </button>
-              </div>
-              {gpsCheckSaidNo && (
-                <p style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', margin: '0.6rem 0 0', textAlign: 'center' }}>
-                  {t('track.gps_check_dismissed', { defaultValue: 'Le pedimos que se acerque más.' })}
-                </p>
-              )}
-            </div>
-          )}
+          <ArrivalRequestCard
+            ride={ride}
+            rideId={rideId}
+            onAnswer={(result) => setRide((held) => (held ? rideWithArrivalAnswer(held, result) : held))}
+            refresh={fetchRide}
+          />
 
           {/* Tracking health banner — single banner, priority stuck > stale >
               waiting (parity con la versión colapsada de RideActiveView).

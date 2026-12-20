@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Alert, ScrollView, RefreshControl, Image, useColorScheme, ActivityIndicator } from 'react-native';
+import { View, Pressable, Alert, ScrollView, RefreshControl, Image, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -18,7 +19,7 @@ import type { BlockedUser } from '@tricigo/types';
 export default function BlockedUsersScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const user = useAuthStore((s) => s.user);

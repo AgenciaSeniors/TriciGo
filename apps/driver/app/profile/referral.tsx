@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, FlatList, Alert, Share, useColorScheme } from 'react-native';
+import { View, FlatList, Alert, Share } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -28,7 +29,7 @@ export default function DriverReferralScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
@@ -150,7 +151,7 @@ export default function DriverReferralScreen() {
             <View>
               {/* My Code Section */}
               <Card theme="light" variant="filled" padding="lg" className="mb-6 bg-white items-center">
-                <Text variant="bodySmall" color="primary" className="mb-2 opacity-50">
+                <Text variant="bodySmall" color="secondary" className="mb-2">
                   {t('profile.referral_your_code')}
                 </Text>
                 <Text variant="h2" color="accent" className="mb-3 tracking-widest">
