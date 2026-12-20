@@ -26,26 +26,32 @@ records. These are alternatives by language for the same paragraph.
 
 ### ES
 
-Guardamos durante dos años las fotos de la recogida y la entrega de paquetes,
-las que aporte cualquiera de las partes en una disputa y las de objetos
-perdidos. Pasado ese plazo, eliminamos cada foto salvo si hay un caso abierto
-relacionado con ella o si la ley exige conservarla. En esos casos, la guardamos
-mientras se mantenga al menos uno de esos motivos.
+Durante dos años desde la creación del viaje, guardamos las fotos de la
+recogida y la entrega de paquetes, las que aporte cualquiera de las partes
+en una disputa y las de objetos perdidos. Si el viaje se creó un 29 de
+febrero, el plazo se cumple el 1 de marzo del segundo año siguiente. Pasado
+ese plazo, eliminamos cada foto salvo si hay un caso abierto relacionado con
+ella o si la ley exige conservarla. En esos casos, la guardamos mientras se
+mantenga al menos uno de esos motivos.
 
 ### EN
 
 We keep photos of parcel pickup and delivery, photos submitted by either
-party in a dispute and photos of lost items for two years. At the end of
-that period, we delete each photo unless it relates to an open case or the
-law requires us to keep it. We retain it while either reason still applies.
+party in a dispute and photos of lost items for two years from the date the
+ride was created. For rides created on February 29, the period ends on March
+1 two years later. At the end of that period, we delete each photo unless it
+relates to an open case or the law requires us to keep it. We retain it
+while either reason still applies.
 
 ### PT
 
-Guardamos por dois anos as fotos da coleta e da entrega de pacotes, as que
-qualquer uma das partes apresentar em uma disputa e as de objetos perdidos.
-Ao fim desse prazo, excluímos cada foto, exceto se houver um caso em aberto
-relacionado a ela ou se a lei exigir que seja mantida. Nesses casos, guardamos
-a foto enquanto pelo menos um desses motivos continuar válido.
+Por dois anos a partir da criação da viagem, guardamos as fotos da coleta e
+da entrega de pacotes, as que qualquer uma das partes apresentar em uma
+disputa e as de objetos perdidos. Se a viagem foi criada em 29 de fevereiro,
+o prazo termina em 1º de março dois anos depois. Ao fim desse prazo,
+excluímos cada foto, exceto se houver um caso em aberto relacionado a ela ou
+se a lei exigir que seja mantida. Nesses casos, guardamos a foto enquanto
+pelo menos um desses motivos continuar válido.
 
 ## Scope checks at 0fd088a5
 
@@ -74,9 +80,11 @@ between uploaded documents and ride photos with the policy reviewer.
 
 ## Before any publication
 
-Confirm how the two years are measured, including the starting event
-and leap years. The related text sweep uses ride creation and 730 days.
-That alone cannot establish the photo rule. Test a photo with both holds
+[The calendar decision](https://edua56621636.atlassian.net/browse/TG-354?focusedCommentId=13332)
+starts at ride creation, even for photos submitted later. Verify the
+anniversary date and exact cutoff with legal counsel, including the
+applicable time zone, exceptions and final wording. The text sweep's
+730-day interval can end one day before the photo anniversary. Test a photo with both holds
 and release just one. It must remain protected. If both expire early,
 the original two-year period still applies. Verify the approved text
 against the actual retention behavior before releasing it in any channel.
@@ -88,6 +96,6 @@ to synthetic Spanish and English CMS bodies. Verify that ES, EN and PT
 readers see ES, EN and ES respectively, and a blank Spanish body gives
 the PT reader English. With the CMS absent, add each candidate only to
 the in-memory translation store. Expect that language's original paragraph
-and its addition. All seven checks passed locally. These checks cover web
+and its addition. The server first returns Spanish when available. The hydrated page then follows the selected language. All seven checks passed locally. These checks cover web
 rendering only. They supply no evidence of file removal, publication or
 behavior on a physical device.
