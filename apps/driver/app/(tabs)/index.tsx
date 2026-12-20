@@ -1659,11 +1659,11 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
 
         {/* Online status pill */}
         {noSignal ? (
-          <View accessible accessibilityRole="text" accessibilityLabel={t('home.reconnecting')} style={[styles.statusPill, styles.statusPillOffline]}>
+          <View key="reconnecting" accessible accessibilityRole="text" accessibilityLabel={t('home.reconnecting')} style={[styles.statusPill, styles.statusPillOffline]}>
             <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
           </View>
         ) : (
-          <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
+          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLabel={isOnline ? t('home.online') : t('home.offline')} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
             <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
             <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
               {isOnline ? t('home.online') : t('home.offline')}

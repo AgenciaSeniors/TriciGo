@@ -1024,7 +1024,9 @@ export function DriverTripView() {
         title={closeState.busy ? t('trip.charging') : actionLabel}
         size="lg"
         fullWidth
-        {...stepButtonLook(emphasis, actionButtonColor)}
+        // While charging, loading keeps white text instead of the disabled grey palette.
+        // This darker green gives it 5.02:1 contrast (TG-406).
+        {...stepButtonLook(closeState.busy ? 'primary' : emphasis, closeState.busy ? '#15803D' : actionButtonColor)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
         // The sheet is navy in both themes: with the light greys the reason was 2.46:1 (TG-113).

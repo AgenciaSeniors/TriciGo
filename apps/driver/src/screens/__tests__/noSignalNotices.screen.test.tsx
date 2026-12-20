@@ -14,14 +14,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import type { Ride } from '@tricigo/types';
 import { cubanDark, cubanLight, midnightEmber } from '@tricigo/theme';
-import { advance, flush, getButton, press, queryAllByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, isDisabled, press, queryAllByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { contrast, over, parseColor, type Rgba } from './support/nativewindColors';
+import {
+  allClasses, backgroundBehind, classesOf, compileNativewind, contrast, hex, over, paints, parseColor, type Rgba,
+} from './support/nativewindColors';
 
 const network = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean }) => void>() }));
 const look = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
-vi.mock('react-native', async (original) => ({ ...await original<Record<string, unknown>>(), useColorScheme: () => look.scheme }));
+vi.mock('react-native', async (original) => ({
+  ...(await import('./support/nativewindColors')).classNameRecorder(await original<Record<string, unknown>>()),
+  useColorScheme: () => look.scheme,
+}));
 vi.mock('@react-native-community/netinfo', () => ({ default: {
   configure: vi.fn(), refresh: vi.fn(async () => ({})), addEventListener: vi.fn((fn) => { network.listeners.add(fn); return () => network.listeners.delete(fn); }), fetch: vi.fn(async () => ({ isConnected: true })),
 } }));
@@ -162,6 +167,22 @@ describe('the trip sheet says what the missing signal means, in a colour that ca
     await renderScreen(DriverTripView);
     await press(getButton('Finalizar viaje'));
     expect(screenText()).toContain(tr('trip.charging', D));
+    const button = getButton(tr('trip.charging', D));
+    expect(isDisabled(button)).toBe(true);
+    const line = [...button.querySelectorAll('*')].find((el) => !el.children.length && el.textContent === tr('trip.charging', D))!;
+    const nw = await compileNativewind(allClasses(document.body));
+    const sheet = parseColor(SHEET)!;
+    const bg = backgroundBehind(line, nw, 'light', sheet);
+    const ink = paints(line, 'color', nw, 'light')!.color;
+    // Group opacity fades both the text and the fill into the navy sheet.
+    let opacity = 1;
+    for (let el: Element | null = line; el; el = el.parentElement) {
+      const inline = (el as HTMLElement).style.opacity;
+      opacity *= inline ? Number(inline) : nw.opacity(classesOf(el), 'light');
+    }
+    const face = over({ ...bg, a: opacity }, sheet);
+    const fg = over({ ...over(ink, bg), a: opacity }, sheet);
+    expect(contrast(fg, face), `${hex(fg)} on ${hex(face)}, opacity ${opacity}`).toBeGreaterThanOrEqual(4.5);
     await advance(34_000);
     expectReadable(PENDING_CLOSE, SHEET);
   });
@@ -234,6 +255,14 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
     await renderScreen(HomeScreen);
     await signal(false);
     expect(screenText()).not.toContain(NO_SIGNAL);
+    expectReadable(tr('home.reconnecting', D), paper);
+  });
+
+  it('the break status can be read on its warning tint', async () => {
+    await backendFor(null).signIn({ id: USER });
+    await renderScreen(HomeScreen);
+    await press(getButton(tr('home.pause', D)));
+    expectReadable(tr('home.break_status', D), paper);
   });
 
   it('off shift without signal, the reason «Conectarme» is off shows once and can be read', async () => {
@@ -256,6 +285,27 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
 });
 
 describe('the header pill without signal', () => {
+  it.each([true, false])('keeps its accessible name and replaces its native view across signal changes (online: %s)', async (online) => {
+    await backendFor(null).signIn({ id: USER });
+    await renderScreen(HomeScreen);
+    const name = tr('home.online', D);
+    const initial = document.querySelector(`[aria-label="${name}"]`);
+    expect(initial).not.toBeNull();
+    expect(initial!.textContent).toContain(name);
+    await signal(false);
+    const reconnecting = [...document.querySelectorAll(`[aria-label="${tr('home.reconnecting', D)}"]`)].find((el) => !el.textContent?.includes(tr('home.reconnecting', D)))!;
+    expect(reconnecting).toBeDefined();
+    expect(initial!.isConnected).toBe(false);
+    await act(async () => { useDriverStore.setState({ isOnline: online }); });
+    await signal(true);
+    const restoredName = tr(online ? 'home.online' : 'home.offline', D);
+    const restored = document.querySelector(`[aria-label="${restoredName}"]`);
+    expect(restored).not.toBeNull();
+    expect(restored!.textContent).toContain(restoredName);
+    expect(reconnecting.isConnected).toBe(false);
+    expect(restored).not.toBe(initial);
+  });
+
   it('is an icon: the text did not fit next to the logo, the language and the bell at 360 dp', async () => {
     await backendFor(null).signIn({ id: USER });
     await renderScreen(HomeScreen);
