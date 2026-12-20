@@ -80,6 +80,11 @@ export default function SettingsScreen() {
   // Bumped on every category toggle; a load that started before the bump
   // discards its result instead of overwriting the user's choice.
   const prefsGenerationRef = useRef(0);
+  const categorySavesRef = useRef(new Map<ServerNotifPref, {
+    latest: number;
+    confirmed: number;
+    value: boolean;
+  }>());
 
   const loadSettings = useCallback(() => {
     // Load master toggle
@@ -120,6 +125,9 @@ export default function SettingsScreen() {
           payment_updates: prefs.payment_updates,
           promotions: prefs.promotions,
         };
+        for (const { key } of NOTIF_CATEGORIES) {
+          categorySavesRef.current.set(key, { latest: 0, confirmed: 0, value: next[key] !== false });
+        }
         setCategoryPrefs(next);
         // The server is the cross-device source of truth, but the
         // handler only reads AsyncStorage — mirror it down, otherwise a
@@ -284,6 +292,10 @@ export default function SettingsScreen() {
   const handleCategoryToggle = useCallback(async (key: ServerNotifPref, enabled: boolean) => {
     // Invalidate any load already in flight — its data predates this choice.
     prefsGenerationRef.current += 1;
+    const saves = categorySavesRef.current;
+    const save = saves.get(key) ?? { latest: 0, confirmed: 0, value: categoryPrefs[key] !== false };
+    saves.set(key, save);
+    const request = ++save.latest;
     setCategoryPrefs((prev) => ({ ...prev, [key]: enabled }));
 
     // Write the on-device key first: it is the one the notification
@@ -295,13 +307,19 @@ export default function SettingsScreen() {
     if (userId) {
       try {
         await notificationService.updatePreferences(userId, { [key]: enabled });
+        // An earlier success can still be the fallback for a pending save.
+        if (request > save.confirmed) {
+          save.confirmed = request;
+          save.value = enabled;
+        }
       } catch {
-        // Revert both sides together so they can't disagree.
-        setCategoryPrefs((prev) => ({ ...prev, [key]: !enabled }));
-        await syncNotifPrefsToDevice({ [key]: !enabled });
+        if (saves.get(key) !== save || request !== save.latest) return;
+        const restored = save.value;
+        setCategoryPrefs((prev) => ({ ...prev, [key]: restored }));
+        await syncNotifPrefsToDevice({ [key]: restored });
       }
     }
-  }, [userId]);
+  }, [categoryPrefs, userId]);
 
   const languageLabel =
     currentLang === 'es' ? t('profile.spanish') : currentLang === 'en' ? t('profile.english') : t('profile.portuguese', { defaultValue: 'Portugués' });

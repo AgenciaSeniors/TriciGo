@@ -128,6 +128,11 @@ export default function DriverSettingsScreen() {
   // Bumped on every category toggle; a load that started before the bump
   // discards its result instead of overwriting the user's choice.
   const prefsGenerationRef = useRef(0);
+  const categorySavesRef = useRef(new Map<string, {
+    latest: number;
+    confirmed: number;
+    value: boolean;
+  }>());
   // What the driver chose. The phone can still block them: the switch shows both.
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const phonePermission = useNotificationPermission();
@@ -200,6 +205,9 @@ export default function DriverSettingsScreen() {
         const fromServer = Object.fromEntries(
           NOTIF_CATEGORIES.map((cat) => [cat.key, prefs[cat.serverPref] !== false]),
         );
+        for (const { key } of NOTIF_CATEGORIES) {
+          categorySavesRef.current.set(key, { latest: 0, confirmed: 0, value: fromServer[key] !== false });
+        }
         setCategoryPrefs(fromServer);
         // Mirror down: the notification handler only reads AsyncStorage.
         Promise.all(
@@ -339,6 +347,10 @@ export default function DriverSettingsScreen() {
   const handleCategoryToggle = useCallback(async (key: string, enabled: boolean) => {
     // Invalidate any load in flight — its data predates this choice.
     prefsGenerationRef.current += 1;
+    const saves = categorySavesRef.current;
+    const save = saves.get(key) ?? { latest: 0, confirmed: 0, value: categoryPrefs[key] !== false };
+    saves.set(key, save);
+    const request = ++save.latest;
     setCategoryPrefs((prev) => ({ ...prev, [key]: enabled }));
 
     // On-device first: this is what suppresses a foreground notification.
@@ -350,14 +362,19 @@ export default function DriverSettingsScreen() {
     if (!userId || !serverPref) return;
     try {
       await notificationService.updatePreferences(userId, { [serverPref]: enabled });
+      // An earlier success can still be the fallback for a pending save.
+      if (request > save.confirmed) {
+        save.confirmed = request;
+        save.value = enabled;
+      }
     } catch (err) {
-      // Keep the two sides in agreement rather than leaving the device
-      // suppressing something the server still sends.
-      setCategoryPrefs((prev) => ({ ...prev, [key]: !enabled }));
-      await AsyncStorage.setItem(key, String(!enabled)).catch(() => {});
+      if (saves.get(key) !== save || request !== save.latest) return;
+      const restored = save.value;
+      setCategoryPrefs((prev) => ({ ...prev, [key]: restored }));
+      await AsyncStorage.setItem(key, String(restored)).catch(() => {});
       logger.warn('[DriverSettings] Failed to save notification preference', { error: String(err) });
     }
-  }, [userId]);
+  }, [categoryPrefs, userId]);
 
   /**
    * Persist a matching preference and keep the store in sync, so the
