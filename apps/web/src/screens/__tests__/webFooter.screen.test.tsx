@@ -90,7 +90,16 @@ describe('web footer', () => {
     expect(hrefs()).toContain('https://anpc.ro/ce-este-sal/');
   });
 
-  it('keeps both store links together, so they do not break across lines', async () => {
+  it('lets the narrow layout hide just the decorative store separator (TG-314)', async () => {
+    await render();
+    const stores = document.querySelector('.footer-stores');
+    const separator = stores?.querySelector('.footer-store-separator[aria-hidden="true"]');
+    expect(separator?.textContent?.trim()).toBe('·');
+    expect(separator?.previousElementSibling?.textContent).toBe('Google Play');
+    expect(separator?.nextElementSibling?.textContent).toBe('App Store');
+  });
+
+  it('keeps both store links in one group in reading order', async () => {
     await render();
     const stores = document.querySelector('.footer-stores');
     expect(stores).not.toBeNull();

@@ -43,6 +43,7 @@ vi.mock('@tricigo/api', () => ({
 }));
 
 import { useRideStore } from '@/stores/ride.store';
+import { useAuthStore } from '@/stores/auth.store';
 import { startRideWatcher } from '../rideWatcher';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
 
@@ -57,6 +58,8 @@ const ride = (over: Record<string, unknown>) =>
 
 let stop: (() => void) | null = null;
 beforeEach(() => {
+  // The watcher runs only for a signed-in account, and drops answers for any other (B3).
+  useAuthStore.setState({ user: { id: 'rider-1' } as never });
   vi.useFakeTimers();
   useRideStore.setState(INITIAL_STATE, true);
   getActiveRide.mockReset();

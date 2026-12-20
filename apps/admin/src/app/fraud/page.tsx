@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Shield, ShieldCheck, X } from 'lucide-react';
 import { caseOpsService, fraudService } from '@tricigo/api';
 import type { FraudAlert } from '@tricigo/types';
@@ -18,6 +18,17 @@ import { FRAUD_TYPE_LABEL, SEVERITY_LABEL, labelFor } from '@/lib/labels';
 
 type Filter = 'unresolved' | 'all';
 
+// Rows per read. A full page of resolved rows cannot confirm that nothing is pending.
+const PAGE_LIMIT = 100;
+
+/** The last read that finished, or the one in flight, with the tab it was for. */
+interface AlertRead {
+  filter: Filter;
+  status: 'loading' | 'ok' | 'error';
+  alerts: FraudAlert[];
+  error: string | null;
+}
+
 const SEVERITY_CLASS: Record<string, string> = {
   low: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
   medium: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
@@ -30,10 +41,12 @@ export default function FraudAlertsPage() {
   const { can } = usePanelCan();
   const { showToast } = useToast();
 
-  const [alerts, setAlerts] = useState<FraudAlert[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('unresolved');
+  const [read, setRead] = useState<AlertRead>({ filter: 'unresolved', status: 'loading', alerts: [], error: null });
+  // TG-262: only the newest read of the selected tab may change what the page shows.
+  const filterRef = useRef<Filter>('unresolved');
+  const readIdRef = useRef(0);
+  const mountedRef = useRef(false);
   const [resolving, setResolving] = useState<string | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');
   const [resolveModalId, setResolveModalId] = useState<string | null>(null);
@@ -43,28 +56,62 @@ export default function FraudAlertsPage() {
     { id: 'all', label: t('fraud.filter_label_all', { defaultValue: 'Todas' }) },
   ], [t]);
 
+  // A finished read whose ID is no longer current is ignored.
+  const invalidateRead = useCallback(() => {
+    readIdRef.current += 1;
+  }, []);
+
+  // Reads the tab selected when it runs, so a late action refreshes the tab on screen.
   const fetchAlerts = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    if (!mountedRef.current) return;
+    const id = ++readIdRef.current;
+    const current = filterRef.current;
+    setRead({ filter: current, status: 'loading', alerts: [], error: null });
     try {
       const data = await fraudService.getFraudAlerts({
-        resolved: filter === 'unresolved' ? false : undefined,
-        limit: 100,
+        resolved: current === 'unresolved' ? false : undefined,
+        limit: PAGE_LIMIT,
       });
-      setAlerts(data);
+      if (!mountedRef.current || id !== readIdRef.current) return;
+      setRead({ filter: current, status: 'ok', alerts: data, error: null });
     } catch (err) {
-      setAlerts([]);
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
+      if (!mountedRef.current || id !== readIdRef.current) return;
+      setRead({ filter: current, status: 'error', alerts: [], error: getErrorMessage(err) });
     }
-  }, [filter]);
+  }, []);
 
   useEffect(() => {
-    void fetchAlerts();
-  }, [fetchAlerts]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      invalidateRead();
+    };
+  }, [invalidateRead]);
 
-  const unresolvedCount = useMemo(() => alerts.filter((a) => !a.resolved).length, [alerts]);
+  // Initial load and every tab change. The cleanup drops the read of the tab being left.
+  useEffect(() => {
+    void fetchAlerts();
+    return invalidateRead;
+  }, [filter, fetchAlerts, invalidateRead]);
+
+  const handleTabChange = (next: Filter) => {
+    if (next === filterRef.current) return;
+    filterRef.current = next;
+    setFilter(next);
+  };
+
+  const current = read.filter === filter;
+  const alerts = current ? read.alerts : [];
+  const loading = !current || read.status === 'loading';
+  const error = current ? read.error : null;
+
+  // TG-263: a count only from a successful read of this tab. null hides the summary.
+  const unresolvedCount = useMemo(() => {
+    if (!current || read.status !== 'ok') return null;
+    const count = read.alerts.filter((a) => !a.resolved).length;
+    if (count === 0 && read.alerts.length >= PAGE_LIMIT) return null;
+    return count;
+  }, [current, read]);
 
   const handleResolve = async (alertId: string) => {
     setResolving(alertId);
@@ -160,13 +207,15 @@ export default function FraudAlertsPage() {
           <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
             {t('fraud.title', { defaultValue: 'Alertas de fraude' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
-            {unresolvedCount > 0
-              ? `${unresolvedCount} ${unresolvedCount === 1
-                  ? t('fraud.pending_one', { defaultValue: 'alerta pendiente' })
-                  : t('fraud.pending_many', { defaultValue: 'alertas pendientes' })} ${t('fraud.pending_suffix', { defaultValue: 'de revisión' })}`
-              : t('fraud.zero_pending', { defaultValue: 'Sin alertas pendientes. Buena señal.' })}
-          </p>
+          {unresolvedCount !== null && (
+            <p className="mt-0.5 text-[12.5px] text-ink-muted">
+              {unresolvedCount > 0
+                ? `${unresolvedCount} ${unresolvedCount === 1
+                    ? t('fraud.pending_one', { defaultValue: 'alerta pendiente' })
+                    : t('fraud.pending_many', { defaultValue: 'alertas pendientes' })} ${t('fraud.pending_suffix', { defaultValue: 'de revisión' })}`
+                : t('fraud.zero_pending', { defaultValue: 'Sin alertas pendientes. Buena señal.' })}
+            </p>
+          )}
         </div>
       </div>
 
@@ -174,7 +223,7 @@ export default function FraudAlertsPage() {
         sticky
         tabs={TABS}
         activeTab={filter}
-        onTabChange={setFilter}
+        onTabChange={handleTabChange}
       />
 
       <DataTable<FraudAlert>

@@ -14,7 +14,8 @@ import { BLOG_VIEW_HEADER, encodeBlogView, type BlogIndexView, type BlogPostView
 // noindex, so an address that has nothing to show is sent to one.
 //
 // So only this file decides whether a post, or a page of the index after the
-// first, exists. It hands what it read to the page (lib/blogView.ts), and the
+// first, exists. It reads the first page too, so that a failed read of its list
+// can carry no-store (TG-361). It hands what it read to the page (lib/blogView.ts), and the
 // page does not read again: a second read could find the post gone, with no way
 // left to answer well. For the same reason the pages are not in the route
 // cache, which keeps a 404 like any other answer. What is remembered is here,
@@ -140,7 +141,7 @@ async function copyEveryPost(): Promise<void> {
   }
 }
 
-/** A page of the index after the first, or null when there is none. Throws when nobody knows. */
+/** A page of the index, or null when there is none (never for page 1). Throws when nobody knows. */
 async function findIndexPage(page: number, query: string): Promise<BlogIndexView | null> {
   const all = await within(LONG_WAIT_MS, (signal) => getPublishedPostListServer(signal, blogSearchNeedsBody(query)));
   return blogPageSlice(withoutBody(searchBlogPosts(all, query)), page);
@@ -156,15 +157,16 @@ async function answer(request: NextRequest): Promise<NextResponse> {
   const headers = new Headers(request.headers);
   headers.delete(BLOG_VIEW_HEADER);
 
-  // Page 1 of the index always exists, so it reads its own list.
-  if (!slug && page === 1) return NextResponse.next({ request: { headers } });
-
   let view: BlogPostView | BlogIndexView | null = null;
   try {
     if (slug) view = await findPost(decodeURIComponent(slug));
     else if (page !== null) view = await findIndexPage(page, searchParams.get('q') ?? '');
   } catch (error) {
-    // Nobody knows whether it exists. The page gets nothing and fails: a 500.
+    // Nobody knows whether it exists. The page gets nothing: a post or a later
+    // page fails with a 500, and page 1, which always exists, shows without
+    // its list. Either way the browser must not keep the answer: next.config.ts
+    // lets it keep /blog for an hour, and a 200 without the list would stay
+    // up after the blog works again (TG-361). Hence page 1 is read here too.
     console.error(error);
     return NextResponse.next({ request: { headers }, headers: { 'Cache-Control': 'no-store' } });
   }

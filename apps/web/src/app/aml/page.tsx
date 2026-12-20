@@ -48,8 +48,8 @@ export default function AmlPage() {
                 utilizarse para pagar viajes dentro de la plataforma TriciGo y no son convertibles a efectivo. Pueden
                 enviarse como regalo a otra persona usuaria registrada de TriciGo mediante la función «Regalo», pero el
                 saldo regalado mantiene su carácter de circuito cerrado (solo gastable en viajes, no canjeable por
-                dinero). Está prohibido usar la plataforma o los créditos para cualquier fin distinto del transporte —en
-                particular, para mover, ocultar o convertir valor en dinero entre personas. Monitoreamos los regalos y
+                dinero). Está prohibido usar la plataforma o los créditos para cualquier fin distinto del transporte (en
+                particular, para mover, ocultar o convertir valor en dinero entre personas). Monitoreamos los regalos y
                 nos reservamos el derecho de revertir o congelar saldos ante cualquier indicio de uso indebido.
               </p>
             </>

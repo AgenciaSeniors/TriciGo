@@ -1,0 +1,30 @@
+---
+{
+  "title": "Check a place and review a suggestion",
+  "date": "2026-12-18",
+  "audience": "panel/admin",
+  "features": [
+    "panel-places"
+  ],
+  "screens": [
+    "apps/admin/src/app/pois/page.tsx",
+    "apps/admin/src/app/pois/submissions/page.tsx",
+    "apps/admin/src/app/validation/page.tsx"
+  ]
+}
+---
+
+Admins and super admins can change the places shown on the map. Check for an existing entry before adding one. Some controls and badges appear in Spanish.
+
+1. In **Points of interest**, search by name and compare the address and municipality. If the place is missing, clear the category and source filters and uncheck **Solo activos** (active only). **CERRADO** marks an inactive entry.
+2. To correct a place, select **Editar** (edit), check the coordinates and save. **EDITADO** means automatic updates preserve the team's changes. Unlocking an imported place lets a later update overwrite those changes.
+3. To hide a place from searches, open **More actions**, select **Deactivate** and confirm. To restore it, uncheck **Solo activos** and select the eye button on its row.
+
+## Review a suggestion
+
+Open **Suggested places**. The list starts with pending suggestions and shows up to 100 per filter. Check the name, category and location before deciding.
+
+- **Approve** asks for confirmation and adds the place to the map and search results for everyone.
+- **Reject** requires a reason. Explain what is missing or incorrect. The person who suggested the place can read your explanation.
+
+If the list fails to load, select **Try again**. **Automated validation** reports automatic ride acceptance and navigation over 7, 14 or 30 days. Return to **Suggested places** to review a place.

@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST } from '../_ride-projection';
+import { OPTIONAL_RIDE_COLUMNS, RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST, readRideWithGuest, resetRideProjectionSchemaCache } from '../_ride-projection';
 
 /** Fields of Ride that are not columns of rides: rows of other tables, or values computed in the apps. */
 const NOT_COLUMNS = new Set(['waypoints', 'splits', 'estimated_fare_usd', 'final_fare_usd', 'offer_expires_at']);
@@ -19,8 +19,27 @@ const columns = (list: string) => new Set(list.split(',').map((column) => column
 describe('RIDE_COLUMNS', () => {
   it('reads every field of Ride that is a column of rides', () => {
     expect(rideFields.length).toBeGreaterThan(50);
-    const read = columns(RIDE_COLUMNS_WITH_GUEST);
+    // A column of a migration that may not be applied yet is read by readRideWithGuest only.
+    const read = new Set([...columns(RIDE_COLUMNS_WITH_GUEST), ...OPTIONAL_RIDE_COLUMNS]);
     expect(rideFields.filter((field) => !read.has(field) && !NOT_COLUMNS.has(field))).toEqual([]);
+  });
+
+  it('asks for when the search of a scheduled ride opened (00739), and stops asking once the server says it has no such column', async () => {
+    resetRideProjectionSchemaCache();
+    const asked: string[] = [];
+    const missing = { code: '42703', message: 'column rides.search_started_at does not exist' };
+    const read = (list: string) => {
+      asked.push(list);
+      return Promise.resolve(list.includes('search_started_at') ? { data: null, error: missing } : { data: { id: 'r' }, error: null });
+    };
+    expect((await readRideWithGuest(read)).error).toBeNull();
+    expect(asked).toHaveLength(2);
+    expect(columns(asked[0] ?? '').has('search_started_at')).toBe(true);
+    expect(columns(asked[1] ?? '').has('search_started_at')).toBe(false);
+    expect(columns(asked[1] ?? '').has('driver_redispatch_at')).toBe(true);
+    await readRideWithGuest(read);
+    expect(asked).toHaveLength(3);
+    resetRideProjectionSchemaCache();
   });
 
   it('reads the arrival marked far from the pin, with or without the guest column', () => {

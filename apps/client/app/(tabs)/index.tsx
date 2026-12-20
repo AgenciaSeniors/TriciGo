@@ -21,11 +21,11 @@ import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, isTooFarToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -107,16 +107,19 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { ScheduleRideRow } from '@/components/ScheduleRideRow';
+import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
@@ -782,6 +785,15 @@ function WebHomeScreen() {
   const [promoCode, setPromoCode] = useState('');
   const [promoResult, setPromoResult] = useState<{ valid: boolean; discount: number; promoId?: string; error?: string } | null>(null);
   const [promoValidating, setPromoValidating] = useState(false);
+  // A discount is for the code, the hour and the price it was asked for. When one
+  // of them changes it goes, and so does the answer still on its way: it used to
+  // land afterwards and bring back the discount of the previous hour (TG-90).
+  const promoReqRef = useRef(0);
+  const dropPromo = useCallback(() => {
+    promoReqRef.current++;
+    setPromoResult(null);
+    setPromoValidating(false);
+  }, []);
   const restoredPromoRef = useRef<{ serviceType: ServiceTypeSlug; result: typeof promoResult } | null>(null);
 
   // PASS #3 PROMO-STALE (web): clear a validated promo when the service type
@@ -790,12 +802,32 @@ function WebHomeScreen() {
   useEffect(() => {
     const restored = restoredPromoRef.current;
     restoredPromoRef.current = null;
-    setPromoResult(restored?.serviceType === serviceType ? restored.result : null);
-  }, [serviceType]);
+    if (restored?.serviceType === serviceType) {
+      // A paused booking coming back keeps the discount it had (TG-10); an answer still on its way does not land.
+      promoReqRef.current++;
+      setPromoValidating(false);
+      setPromoResult(restored.result);
+      return;
+    }
+    dropPromo();
+  }, [serviceType, dropPromo]);
 
   // Schedule
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('');
+  // The field is Cuba's clock, not the browser's (TG-90).
+  const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
+  // TG-90 B3: a price or a request belongs to the switch and the field as the rider left them. A ride
+  // for now and "Programar viaje" with the field emptied both have no ISO, so the ISO alone let a
+  // quote for now book while the screen said "Programar".
+  const scheduleKey = isScheduled ? `later:${scheduleDate}` : 'now';
+  const scheduleKeyRef = useRef(scheduleKey);
+  scheduleKeyRef.current = scheduleKey;
+  // Another hour, another price: a discount computed on the previous one goes.
+  useEffect(() => {
+    dropPromo();
+  }, [scheduleKey, dropPromo]);
+  const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
 
   // Delivery details
   const [deliveryName, setDeliveryName] = useState('');
@@ -825,6 +857,16 @@ function WebHomeScreen() {
   // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
   const selectedEstimate = serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
   const hasBothLocations = !!(pickup && dropoff);
+
+  // Another price for any other reason (the route, the delivery vehicle, a new
+  // tariff) drops it too. No price while it is asked again is not another price.
+  const promoFareCup: number | undefined = selectedEstimate?.estimated_fare_cup;
+  const promoFareRef = useRef(promoFareCup);
+  useEffect(() => {
+    if (promoFareCup == null || promoFareCup === promoFareRef.current) return;
+    promoFareRef.current = promoFareCup;
+    dropPromo();
+  }, [promoFareCup, dropPromo]);
 
   // Partner-place discount for this destination (00559). Display only: the
   // charged amount is recomputed server-side from the ride's dropoff, so
@@ -966,6 +1008,7 @@ function WebHomeScreen() {
             dropoff_lat: dropoff.latitude,
             dropoff_lng: dropoff.longitude,
             service_type: st,
+            scheduled_at: scheduledIso,
             waypoints: fallbackStopPoints,
           }),
         ),
@@ -979,11 +1022,13 @@ function WebHomeScreen() {
         if (!r) { estimates[st] = null; return; }
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
       });
-      if (estimateGeneration.current === generation) setAllEstimates(estimates);
+      // Another hour was chosen meanwhile, or another booking took the form: these are
+      // the prices of the old one. An empty set asks again (the effect on allEstimates below).
+      if (estimateGeneration.current === generation) setAllEstimates(scheduleKeyRef.current === scheduleKey ? estimates : {});
     } catch { /* silent */ } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading, fallbackStopPoints]);
+  }, [pickup, dropoff, estimateLoading, scheduledIso, scheduleKey, fallbackStopPoints]);
 
   useEffect(() => {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
@@ -1013,6 +1058,7 @@ function WebHomeScreen() {
   const handleApplyPromo = async () => {
     const code = promoCode.trim();
     if (!code || !selectedEstimate) return;
+    const req = ++promoReqRef.current;
     setPromoValidating(true);
     setPromoResult(null);
     try {
@@ -1021,6 +1067,7 @@ function WebHomeScreen() {
         userId: user?.id || '',
         fareAmount: discountableFare,
       });
+      if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
       } else {
@@ -1035,13 +1082,15 @@ function WebHomeScreen() {
         setPromoResult({ valid: false, discount: 0, error: msgs[result.error || 'invalid'] || t('ride.promo_error_invalid', { defaultValue: 'Código no válido' }) });
       }
     } catch {
-      setPromoResult({
-        valid: false,
-        discount: 0,
-        error: t('ride.promo_error_generic', { defaultValue: 'Error al validar código' }),
-      });
+      if (req === promoReqRef.current) {
+        setPromoResult({
+          valid: false,
+          discount: 0,
+          error: t('ride.promo_error_generic', { defaultValue: 'Error al validar código' }),
+        });
+      }
     } finally {
-      setPromoValidating(false);
+      if (req === promoReqRef.current) setPromoValidating(false);
     }
   };
 
@@ -1099,6 +1148,10 @@ function WebHomeScreen() {
         return;
       }
     }
+    if (isScheduled) {
+      const problem = scheduleProblem(scheduleFromField(scheduleDate), serverNowMs());
+      if (problem) { setError(t(`common:schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })); return; }
+    }
     setIsRequesting(true);
     setError(null);
     try {
@@ -1112,8 +1165,12 @@ function WebHomeScreen() {
           pickup_lng: pickup.longitude,
           dropoff_lat: dropoff.latitude,
           dropoff_lng: dropoff.longitude,
+          scheduled_at: scheduledIso,
           waypoints: fallbackStopPoints,
         });
+        // TG-90: the hour (or "Programar viaje") changed while this price was asked: it is not the
+        // price of what is on screen, and the booking waits for a new confirm.
+        if (scheduleKeyRef.current !== scheduleKey) return;
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
@@ -1129,6 +1186,7 @@ function WebHomeScreen() {
           return;
         }
       } catch { /* proceed with original */ }
+      if (scheduleKeyRef.current !== scheduleKey) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -1173,7 +1231,7 @@ function WebHomeScreen() {
         min_fare_cup: freshEstimate.min_fare_cup,
         surge_multiplier: freshEstimate.surge_multiplier,
         pricing_rule_id: freshEstimate.pricing_rule_id || undefined,
-        ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
+        ...(scheduledIso && { scheduled_at: scheduledIso }),
         ...(promoResult?.valid && promoResult.promoId && { promo_code_id: promoResult.promoId, discount_amount_cup: promoResult.discount }),
         ...(serviceType === 'mensajeria' && {
           ride_mode: 'cargo' as const,
@@ -1187,9 +1245,31 @@ function WebHomeScreen() {
             delivery_vehicle_type: deliveryVehicle,
           },
         }),
-      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
+      }, {
+        recoverResponse: guestRidesEnabled,
+        expectedCustomerId: guestRidesEnabled ? user?.id : undefined,
+        // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: a schedule
+        // changed meanwhile sends nothing and the rider confirms again (cross-review pr1434-tg90-v6, B1).
+        stillConfirmed: () => {
+          if (scheduleKeyRef.current === scheduleKey) return true;
+          setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
+          return false;
+        },
+      });
       // Store the ride and subscribe to realtime updates so status changes propagate
       if (useAuthStore.getState().user?.id !== user?.id) return;
+      // A ride for later is in "Viajes" until its search opens (TG-86).
+      if (scheduledIso) {
+        const restoreBooking = pausedWebBookingRef.current;
+        pausedWebBookingRef.current = null;
+        if (restoreBooking) restoreBooking();
+        else {
+          setIsScheduled(false);
+          setScheduleDate('');
+        }
+        router.push('/(tabs)/rides');
+        return;
+      }
       // The searching panel draws the route of the ride this form booked (TG-10 review v6, B1).
       bookedRoutesRef.current[ride.id] = { pickup, dropoff, routeCoords, guest: contact };
       useRideStore.getState().setActiveRide(ride);
@@ -1227,7 +1307,9 @@ function WebHomeScreen() {
       setRequestSuccess(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if ((err as { code?: string } | null)?.code === 'GUEST_RIDES_DISABLED') {
+      if ((err as { code?: string } | null)?.code === 'BOOKING_CHANGED') {
+        // Nothing was sent; stillConfirmed already asked the rider to confirm again.
+      } else if ((err as { code?: string } | null)?.code === 'GUEST_RIDES_DISABLED') {
         setError(t('guest_ride.unavailable'));
       } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
         const existing = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
@@ -1241,6 +1323,8 @@ function WebHomeScreen() {
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
       } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
         setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
+      } else if ((err as { code?: string } | null)?.code === 'CITY_NOT_ACTIVE') {
+        setError(t('common:errors.city_not_active', { defaultValue: 'Todavía no hay viajes en esta ciudad.' }));
       } else if (isNetworkError(err)) setError(getErrorMessage(err));
       else if (msg.includes('Not authenticated')) setError(t('home.web_sign_in_required', { defaultValue: 'Debes iniciar sesión.' }));
       else if (msg.includes('outside the service area')) {
@@ -2046,7 +2130,7 @@ function WebHomeScreen() {
                 <input
                   type="text"
                   value={promoCode}
-                  onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); setPromoResult(null); }}
+                  onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); dropPromo(); }}
                   placeholder={t('home.web_promo_placeholder', { defaultValue: 'Ingresa un código' })}
                   disabled={promoResult?.valid === true}
                   style={{
@@ -2057,7 +2141,7 @@ function WebHomeScreen() {
                   }}
                 />
                 {promoResult?.valid ? (
-                  <button type="button" onClick={() => { setPromoCode(''); setPromoResult(null); }}
+                  <button type="button" onClick={() => { setPromoCode(''); dropPromo(); }}
                     style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${c.border}`, background: c.panel, fontSize: 13, cursor: 'pointer', color: c.textMuted }}>
                     {t('home.web_promo_remove', { defaultValue: 'Quitar' })}
                   </button>
@@ -2105,23 +2189,23 @@ function WebHomeScreen() {
             </div>
 
             {/* ═══ Schedule toggle ═══ */}
-            <div style={{ marginBottom: 16 }}>
+            {scheduledRidesEnabled && <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                <input type="checkbox" checked={isScheduled} onChange={(e) => { setIsScheduled(e.target.checked); if (!e.target.checked) setScheduleDate(''); }} />
-                <span style={{ fontSize: 13, fontWeight: 600, color: c.text }}>
-                  {t('ride.schedule_ride', { defaultValue: 'Programar viaje' })}
-                </span>
+                <input type="checkbox" checked={isScheduled} onChange={(e) => { setAllEstimates({}); setIsScheduled(e.target.checked); setScheduleDate(e.target.checked ? scheduleToField(defaultScheduleAt(serverNowMs())) : ''); }} />
+                <span style={{ fontSize: 13, fontWeight: 600, color: c.text }}>{t('common:schedule.toggle', { defaultValue: 'Programar viaje' })}{isScheduled ? ` (${t('common:schedule.cuba_time', { defaultValue: 'Hora de Cuba' })})` : ''}</span>
               </label>
               {isScheduled && (
                 <input
                   type="datetime-local"
                   value={scheduleDate}
-                  onChange={(e) => setScheduleDate(e.target.value)}
-                  min={new Date().toISOString().slice(0, 16)}
+                  aria-label={t('common:schedule.toggle_hint', { defaultValue: 'Elige el día y la hora de la recogida' })}
+                  onChange={(e) => { setAllEstimates({}); setScheduleDate(e.target.value); }}
+                  min={scheduleToField(scheduleLimits(serverNowMs()).min)}
+                  max={scheduleToField(scheduleLimits(serverNowMs()).max)}
                   style={{ width: '100%', marginTop: 8, padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, boxSizing: 'border-box', background: c.inputBg, color: c.text, colorScheme: isDark ? 'dark' : 'light' }}
                 />
               )}
-            </div>
+            </div>}
 
             {showGuestRideForm && <GuestRideForm value={guest} onChange={(contact) =>
               setGuest(fallbackGuestRequired && !contact ? { name: '', phone: '' } : contact)} />}
@@ -2887,7 +2971,10 @@ function IdleView({ online }: { online: boolean }) {
       >
         {/* ── Top bar ── */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+          {/* TG-336: at 360 dp the right cluster overflowed (avatar 4 pt from the edge,
+              weather touching the logo). The logo keeps its width, the cluster shrinks
+              and keeps 12 dp from the logo; the weather chip is what gives way. */}
+          <View testID="home-logo" style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 0 }}>
             <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.ink.primary }}>
               Trici
             </Text>
@@ -2895,7 +2982,7 @@ function IdleView({ online }: { online: boolean }) {
               Go
             </Text>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <View testID="home-header-actions" style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexShrink: 1, minWidth: 0, marginLeft: 12 }}>
             {/* Weather chip — hides when no data; uses GPS-resolved coords */}
             {weather && (
               <WeatherChip
@@ -2946,8 +3033,8 @@ function IdleView({ online }: { online: boolean }) {
                 {unreadCount > 0 && (
                   // primary[700] (#BF3800), not accent.orange: the 10 px cream count
                   // reaches 5.4:1 on it and only 3.2:1 on #FF4D00 (TG-84).
-                  <View style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
+                  <View testID="home-unread-badge" style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, maxWidth: 28, height: 18, paddingHorizontal: 3, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
+                    <Text numberOfLines={1} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </Text>
                   </View>
@@ -3682,8 +3769,8 @@ const SERVICE_META: Record<string, { defaultLabel: string; defaultDesc: string; 
   triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Hasta 3 personas', maxPax: 3, slug: 'triciclo_basico' },
   auto_standard: { defaultLabel: 'Auto', defaultDesc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
   auto_confort: { defaultLabel: 'Confort', defaultDesc: 'Premium', maxPax: 4, slug: 'auto_confort' },
-  mensajeria: { defaultLabel: 'Envío', defaultDesc: 'Delivery', maxPax: 0, slug: 'mensajeria' },
-  bicicleta_envio: { defaultLabel: 'Bicicleta', defaultDesc: 'Delivery', maxPax: 0, slug: 'bicicleta_envio' },
+  mensajeria: { defaultLabel: 'Mensajería', defaultDesc: 'Paquetes', maxPax: 0, slug: 'mensajeria' },
+  bicicleta_envio: { defaultLabel: 'Bicicleta', defaultDesc: 'Paquetes', maxPax: 0, slug: 'bicicleta_envio' },
 };
 
 // Vehicle selection icons (used in service cards)
@@ -3704,6 +3791,9 @@ const VEHICLE_ICONS: Record<string, any> = {
 
 // ── Selecting View ─────────────────────────────────────────
 
+/** The fade over the end of the booking sheet's list: its last line clears it, scrolled to the end. */
+const SHEET_LIST_FADE = 20;
+
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
@@ -3721,11 +3811,14 @@ function SelectingView({ openPicker }: {
   // Permission was already requested in IdleView, so this only reads it.
   const userCenter = useTwoStageUserCenter(true);
   const mapRef = useRef<RideMapViewHandle>(null);
-  // TG-150: on an iPhone the keyboard covered the delivery form in the sheet;
-  // the sheet sits on the keyboard while it is open. Android stays as it was.
+  // The keyboard covered the fields in the sheet (TG-150 on an iPhone, TG-84 on
+  // Android): the sheet sits on the keyboard while it is open. Android counts the
+  // keyboard from the top of the navigation bar, and this screen ends under it.
   const rootRef = useRef<View>(null);
-  const keyboardHeight = useKeyboardInset(rootRef);
-  const sheetBottom = Platform.OS === 'ios' ? keyboardHeight : 0;
+  const sheetRef = useRef<View>(null);
+  const keyboardHeight = useKeyboardInset(rootRef, sheetRef);
+  const insets = useSafeAreaInsets();
+  const sheetBottom = Platform.OS === 'android' && keyboardHeight > 0 ? keyboardHeight + insets.bottom : keyboardHeight;
   const { mapDetail } = useMapDetail();
   const { locate: locateMe, isLocating } = useLocateMe(
     useCallback((lng: number, lat: number) => {
@@ -3752,6 +3845,7 @@ function SelectingView({ openPicker }: {
     setShareRide,
     setCorporateAccount,
     setWalletRatio,
+    setScheduledAt,
     setFlowStep,
     resetDraft,
     addWaypoint,
@@ -3766,6 +3860,7 @@ function SelectingView({ openPicker }: {
     fareEstimate,
   } = useRideStore();
   const isFareEstimating = useRideStore(isSelectedFarePending);
+  const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
   const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   // "Avísame": ask for push permission only while it is still undetermined
@@ -3912,7 +4007,6 @@ function SelectingView({ openPicker }: {
     triggerHaptic('medium');
     void confirmRide();
   });
-  const insets = useSafeAreaInsets();
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
     () => draft.waypoints
@@ -4188,6 +4282,8 @@ function SelectingView({ openPicker }: {
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
+  const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
+  const revealTypedField = useRevealTypedField(sheetListRef, sheetBottom, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   // Read again on focus: the rider can leave to recharge and come back (TG-81).
@@ -4381,7 +4477,7 @@ function SelectingView({ openPicker }: {
       requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey]);
+  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
 
   // BUG-223: auto-refresh fare estimate every 60s while the user is still
   // selecting a service. Surge multiplier and time-of-day rules can change
@@ -4416,6 +4512,8 @@ function SelectingView({ openPicker }: {
   // TG-83: a trip shorter than the minimum gets no price. Say so, never
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
+  // TG-357: a trip over the longest ride priced gets no price either, and "Reintentar" cannot change it.
+  const tooFar = isTooFarToRide(draft.pickup?.location, draft.dropoff?.location);
   // TG-106: a point outside Cuba gets no price, and trying again cannot change that.
   // The same rule (and demo-mode skip) as requestEstimate.
   const outsideCuba = (p: { latitude: number; longitude: number } | undefined) =>
@@ -4427,6 +4525,7 @@ function SelectingView({ openPicker }: {
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
     tooClose,
+    tooFar,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
@@ -4449,10 +4548,12 @@ function SelectingView({ openPicker }: {
   // While the sheet is not on screen (searching an address) the last framing stays.
   const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop }) : 'hold';
   // A delivery's form is long: its sheet may grow, as long as the band for the
-  // trip stays (deliverySheetMaxHeight). On the keyboard it keeps today's half screen.
+  // trip stays (deliverySheetMaxHeight). On the keyboard it is half the screen at most.
   const sheetMaxHeight: number | `${number}%` =
     isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
       ? deliverySheetMaxHeight(mapHeight, topBarBottom)
+      : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
+      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
@@ -4466,6 +4567,8 @@ function SelectingView({ openPicker }: {
       ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
       : ctaState.kind === 'too_close'
       ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
+      : ctaState.kind === 'too_far'
+      ? t('ride.too_far_cta', { defaultValue: 'El viaje es demasiado largo' })
       : ctaState.kind === 'out_of_area'
       ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
       : ctaState.kind === 'choose_vehicle'
@@ -4478,9 +4581,11 @@ function SelectingView({ openPicker }: {
       ? t('home.retry_estimate', { defaultValue: 'Reintentar' })
       : isDelivery
       ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' })
-      : `${t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
+      : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
   // TG-106: why there is no price, above the button that tries again.
-  const fareProblem = ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
+  const fareProblem = ctaState.kind === 'too_far'
+    ? t('common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
+    : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
     : null;
 
@@ -4851,13 +4956,19 @@ function SelectingView({ openPicker }: {
       {!searchingField && (draft.pickup && draft.dropoff) && (
         // On the keyboard it goes over the address card and the map's buttons, and needs no safe area.
         <View
+          ref={sheetRef}
           testID="booking-sheet"
           onLayout={(e) => setSheetTop(e.nativeEvent.layout.y)}
           style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: sheetMaxHeight }}
         >
+          {/* Android says how tall the keyboard is as it opens, and the number pad ends up lower:
+              the gap shows the sheet's colour, not a strip of the map. */}
+          {Platform.OS === 'android' && sheetBottom > 0 && (
+            <View testID="booking-sheet-underlay" pointerEvents="none" style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: sheetBottom, backgroundColor: tokens.bg.elev1 }} />
+          )}
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
+          <ScrollView ref={sheetListRef} onFocus={revealTypedField} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -5163,6 +5274,11 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
+            {/* TG-86: a ride for later. The hour changes the price (its time band), so it goes above
+                the fare: the box below leaves and comes back with every new price, and under it the
+                day and the hour moved while the rider was tapping them (TG-90). */}
+            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}
             {selectedEstimate && !tooClose && (
@@ -5304,7 +5420,8 @@ function SelectingView({ openPicker }: {
               <Ionicons name={promoExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.neutral[400]} />
             </Pressable>
             {promoExpanded && (
-              <>
+              // TG-84: the list scrolls to it when it opens; it stayed half behind the fade and the footer.
+              <View ref={promoFieldRef} collapsable={false}>
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
                   <View style={{ flex: 1, backgroundColor: colors.neutral[100], borderRadius: 10, paddingHorizontal: 12, justifyContent: 'center', minHeight: 44 }}>
                     <TextInput
@@ -5327,7 +5444,7 @@ function SelectingView({ openPicker }: {
                     })}
                   </Text>
                 )}
-              </>
+              </View>
             )}
             {/* TG-106: an applied code is a line of the price above, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
@@ -5393,7 +5510,7 @@ function SelectingView({ openPicker }: {
           <View pointerEvents="none" style={{ height: 0 }}>
             <LinearGradient
               colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 20 }}
+              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
             />
           </View>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
@@ -5451,7 +5568,7 @@ function SelectingView({ openPicker }: {
 // ── Reviewing View (BottomSheet) ───────────────────────────
 
 function ReviewingView() {
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const online = useOnlineStatus();
   const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
@@ -5861,7 +5978,7 @@ function ReviewingView() {
                 <Ionicons name="calendar-outline" size={16} color={colors.brand.orange} />
                 <Text variant="bodySmall" color="accent" className="ml-2">
                   {t('ride.scheduled_for', { defaultValue: 'Programado' })}:{' '}
-                  {draft.scheduledAt.toLocaleDateString('es-CU', { day: 'numeric', month: 'short' })} — {draft.scheduledAt.toLocaleTimeString('es-CU', { hour: '2-digit', minute: '2-digit' })}
+                  {formatScheduledAt(draft.scheduledAt, i18n.language)} ({t('common:schedule.cuba_time', { defaultValue: 'Hora de Cuba' })})
                 </Text>
               </View>
             )}
@@ -6795,7 +6912,8 @@ function SearchingView() {
           const current = useRideStore.getState();
           if (current.isLoading || current.activeRide?.id !== cancelSearchId || !isSameSearch(cancelSearchDisplayed, current.activeRide)) return;
           setCancelSearchTried(true);
-          void cancelRide(t('ride.canceled_by_passenger'), cancelSearchDisplayed ?? undefined, cancelSearchId);
+          // TG-95: a code, not the sentence in the app's language (the web sends the same one).
+          void cancelRide('rider_canceled', cancelSearchDisplayed ?? undefined, cancelSearchId);
         }}
       />
     </View>

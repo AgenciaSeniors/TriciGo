@@ -44,8 +44,10 @@ const ALLOWED: Allowed[] = [
   { text: 'Período: ${}', file: 'src/app/profile/corporate/page.tsx', reason: 'text of the corporate invoice PDF (jsPDF), a fiscal document issued in Spanish with es-CU formats; translating it is a product and legal decision' },
   { text: 'Teléfono', file: 'src/app/profile/corporate/page.tsx', reason: 'column of the corporate invoice PDF (jsPDF), a fiscal document issued in Spanish; translating it is a product and legal decision' },
   { text: 'TriciCoin', file: 'src/app/profile/corporate/page.tsx', reason: 'the currency\'s name, the same in every language' },
-  { text: 'soporte@tricigo.com', file: 'src/app/profile/help/page.tsx', reason: 'an e-mail address' },
-  { text: 'Avatar', file: 'src/app/profile/page.tsx', reason: 'the same word in es, en and pt (alt text of the profile photo)' },
+  // helpFaq.screen checks the complete address and mailto target across the word break.
+  ...['soporte@', 'tricigo.com'].map((text) => ({
+    text, file: 'src/app/profile/help/page.tsx', reason: 'the support address wraps at <wbr /> after @',
+  })),
   { text: 'TriciGo', file: 'src/app/profile/safety/page.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Español', file: 'src/app/profile/settings/page.tsx', reason: 'a language in its own language' },
   { text: 'Juan Pérez', file: 'src/app/profile/trusted-contacts/page.tsx', reason: 'a person\'s name used as a placeholder' },
@@ -111,6 +113,8 @@ const IGNORED_FILES: IgnoredFile[] = [
     'src/app/transporte/aeropuerto-la-habana/page.tsx',
     'src/app/transporte/aeropuerto-la-habana/[destino]/page.tsx',
     'src/components/ServiceLanding.tsx',
+    'src/components/CoverageNote.tsx',
+    'src/lib/coverageClaim.ts',
   ].map((file) => ({ file, reason: MARKETING })),
   ...['src/app/cookies/page.tsx', 'src/app/refunds/page.tsx', 'src/app/aml/page.tsx', 'src/app/delivery-policy/page.tsx'].map(
     (file) => ({ file, reason: LEGAL }),

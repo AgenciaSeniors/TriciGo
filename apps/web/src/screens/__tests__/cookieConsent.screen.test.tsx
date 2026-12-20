@@ -92,6 +92,31 @@ describe('cookie banner', () => {
     expect(analytics.start).not.toHaveBeenCalled();
   });
 
+  it('keeps the fixed notice scrollable inside a short viewport before and after a failed save', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    try {
+      await renderScreen(CookieConsent);
+      const checkBounds = () => {
+        // jsdom has no layout engine. Chromium measurements are in docs/qa/tg17/cookie-zoom.
+        const notice = document.querySelector<HTMLElement>('section[role="region"]')!;
+        expect(notice.style.maxHeight).toBe('calc(100dvh - 32px)');
+        expect(notice.style.overflowY).toBe('auto');
+        expect(notice.querySelector('a')?.getAttribute('href')).toBe('/cookies');
+      };
+      checkBounds();
+      await press(getButton('Solo esenciales'));
+      checkBounds();
+      expect(readConsent()).toBeNull();
+      expect(analytics.start).not.toHaveBeenCalled();
+      await press(getButton('Entendido'));
+      expect(document.querySelector('section[role="region"]')).toBeNull();
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
   it('asks without an answer, and starts nothing', async () => {
     await renderScreen(CookieConsent);
     expect(screenText()).toContain('Cookies en TriciGo');

@@ -31,6 +31,16 @@ function daysParam(d: Days): number | null {
   return d === 'all' ? null : Number(d);
 }
 
+/**
+ * What the panel knows about the apology coupon (TG-259). "none" only comes from a successful
+ * empty answer: a failed or pending read never claims that no coupon exists.
+ */
+type CouponRead =
+  | { state: 'loading' }
+  | { state: 'unavailable' }
+  | { state: 'none' }
+  | { state: 'present'; coupon: MissedRideCoupon };
+
 export default function MissedRidesPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -40,7 +50,7 @@ export default function MissedRidesPage() {
   const [view, setView] = useState<MissedRiderView>('pending');
   const [days, setDays] = useState<Days>('30');
   const [rows, setRows] = useState<MissedRider[]>([]);
-  const [coupon, setCoupon] = useState<MissedRideCoupon | null>(null);
+  const [couponRead, setCouponRead] = useState<CouponRead>({ state: 'loading' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -50,23 +60,33 @@ export default function MissedRidesPage() {
   /** `silent` keeps the table on screen (the reload after a contact). */
   const load = useCallback(async (silent = false) => {
     const id = ++request.current;
-    if (!silent) setLoading(true);
-    try {
-      const [list, current] = await Promise.all([
-        missedRideService.list(view, daysParam(days)),
-        missedRideService.currentCoupon(),
-      ]);
-      if (id !== request.current) return;
-      setRows(list);
-      setCoupon(current);
-      setError(null);
-    } catch (err) {
-      if (id !== request.current) return;
-      if (!silent) setRows([]);
-      setError(opsErrorMessage(err, t));
-    } finally {
-      if (id === request.current) setLoading(false);
+    if (!silent) {
+      setLoading(true);
+      setCouponRead({ state: 'loading' });
     }
+    // Both reads always settle, so the coupon card learns its own result even when the list
+    // fails, and the other way round. The table still reports a failure of either read.
+    const [list, current] = await Promise.allSettled([
+      missedRideService.list(view, daysParam(days)),
+      missedRideService.currentCoupon(),
+    ]);
+    if (id !== request.current) return;
+    setCouponRead(
+      current.status === 'rejected'
+        ? { state: 'unavailable' }
+        : current.value
+          ? { state: 'present', coupon: current.value }
+          : { state: 'none' },
+    );
+    const failure = list.status === 'rejected' ? list.reason : current.status === 'rejected' ? current.reason : null;
+    if (list.status === 'fulfilled' && failure === null) {
+      setRows(list.value);
+      setError(null);
+    } else {
+      if (!silent) setRows([]);
+      setError(opsErrorMessage(failure, t));
+    }
+    setLoading(false);
   }, [view, days, t]);
 
   const latestLoad = useRef(load);
@@ -242,6 +262,7 @@ export default function MissedRidesPage() {
     },
   ], [busy, canWrite, couponText, t, write]);
 
+  const coupon = couponRead.state === 'present' ? couponRead.coupon : null;
   const discount = coupon
     ? apologyDiscountText({
         type: coupon.type,
@@ -286,6 +307,24 @@ export default function MissedRidesPage() {
                   ].filter(Boolean).join(' · ')}
                 </p>
               </>
+            ) : couponRead.state === 'loading' ? (
+              <p className="mt-1 text-[13px] text-ink-muted" role="status">
+                {t('missed_rides.coupon_loading', { defaultValue: 'Cargando el cupón…' })}
+              </p>
+            ) : couponRead.state === 'unavailable' ? (
+              <p className="mt-1 text-[13px] text-ink" role="status">
+                {t('missed_rides.coupon_unavailable', {
+                  defaultValue: 'No se pudo cargar el estado del cupón. No sabemos si hay uno activo.',
+                })}{' '}
+                <button
+                  type="button"
+                  onClick={() => void load()}
+                  disabled={loading}
+                  className="font-medium text-primary-700 underline disabled:cursor-not-allowed disabled:opacity-60 dark:text-primary-400"
+                >
+                  {t('missed_rides.coupon_retry', { defaultValue: 'Volver a cargar el cupón' })}
+                </button>
+              </p>
             ) : (
               <p className="mt-1 text-[13px] text-ink">
                 {t('missed_rides.coupon_none', { defaultValue: 'No hay cupón de disculpa activo: los mensajes salen sin descuento.' })}{' '}

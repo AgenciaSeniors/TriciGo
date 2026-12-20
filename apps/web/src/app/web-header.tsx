@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, type CSSProperties } from 'react';
+import { useState, useEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -61,13 +61,30 @@ export function WebHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [pathname, setPathname] = useState('/');
+  // False in the server HTML and the first client render, so the marker is
+  // neutral until hydration is over, as it was before TG-309.
+  const [mounted, setMounted] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const rechargeOn = useFeatureFlag('diaspora_recharge_enabled');
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    setPathname(window.location.pathname);
+    setMounted(true);
   }, []);
+
+  // A Next link, Back or Forward changes the route without remounting the
+  // header: the open menu closes (TG-309). Focus is left where it is.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [currentPath]);
+
+  /** Escape inside the header closes the open menu and returns focus to its button (TG-309). */
+  const onHeaderKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || !menuOpen || e.defaultPrevented) return;
+    e.preventDefault();
+    setMenuOpen(false);
+    menuButtonRef.current?.focus();
+  };
 
   // Follows the system theme and the other tabs while a page is open. What
   // changes with the theme here is CSS on [data-theme] (TG-125), so the logo is
@@ -189,7 +206,11 @@ export function WebHeader() {
     );
   }
 
-  const isActive = (l: NavLink) => l.highlight !== false && pathname.startsWith(l.href);
+  /** The current page or one inside it: /blog/x marks Blog, /motoneta does not mark Moto. */
+  const isActive = (l: NavLink) =>
+    mounted
+    && l.highlight !== false
+    && (currentPath === l.href || (currentPath?.startsWith(`${l.href}/`) ?? false));
 
   /** «Pedir viaje», first in every menu (TG-135, F08 and F09). /book sends a visitor without a session to the login. */
   const bookLink: NavLink = { href: '/book', label: t('nav.book_ride') };
@@ -368,6 +389,7 @@ export function WebHeader() {
       // menu up to 900 px for header-signed-in (review of #1406, R2).
       className={isAuthenticated ? 'header-glass header-signed-in' : 'header-glass'}
       style={{ position: 'sticky', top: 0, zIndex: 50 }}
+      onKeyDown={onHeaderKeyDown}
     >
       <div className="header-bar" style={{
         display: 'flex',
@@ -408,6 +430,7 @@ export function WebHeader() {
           <LoginLink />
           <DarkToggle />
           <button
+            ref={menuButtonRef}
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label={menuOpen ? t('nav.close_menu') : t('nav.open_menu')}
             aria-expanded={menuOpen}

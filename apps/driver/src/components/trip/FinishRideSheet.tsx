@@ -1,4 +1,5 @@
 import { TripActionFeedback } from './TripActionFeedback';
+import { TripNotice } from './TripNotice';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRideCloseState } from '@/hooks/useRideCloseState';
 import React from 'react';
@@ -65,10 +66,11 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
           borderTopLeftRadius: midnightEmber.radius.sheet, borderTopRightRadius: midnightEmber.radius.sheet }}>
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: Math.max(insets.bottom, 20), gap: 14 }}>
             <Text variant="h4" accessibilityRole="header" style={{ color: midnightEmber.map.text.primary }}>{title}</Text>
-            {p.busy && <Text accessibilityRole="text" accessibilityState={{ busy: true }}>{t('trip.charging')}</Text>}
-            {!reachable && <Text accessibilityRole="alert">{t('common.connection_required')}</Text>}
+            {/* Pending, TripActionFeedback below says both. */}
+            {p.busy && !pending && <TripNotice tone="info" icon="sync-outline" busy text={t('trip.charging')} />}
+            {!reachable && !pending && <TripNotice icon="cloud-offline-outline" alert text={t('common.connection_required')} />}
             {pending ? <>
-              {p.phase === 'not_saved' && <Text accessibilityRole="alert">{t('trip.close_not_sent')}</Text>}
+              {p.phase === 'not_saved' && <TripNotice tone="danger" alert text={t('trip.close_not_sent')} />}
               <TripActionFeedback onRetry={() => p.onClose()} />
             </> : confirming ? (
               <>

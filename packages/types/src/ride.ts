@@ -127,7 +127,10 @@ export interface Ride {
   // Scheduling
   scheduled_at: string | null;
   is_scheduled: boolean;
-  scheduled_notified?: boolean;
+  /** The search of a scheduled ride is open: the server looks for a driver. */
+  scheduled_notified?: boolean | null;
+  /** 00739: when that search opened. Null for a ride asked for now, and before its time. */
+  search_started_at?: string | null;
   /** Absent on a server from before 00769. Only explicit false identifies a guest ride. */
   requester_rides_along?: boolean;
 
