@@ -1884,6 +1884,7 @@ function NativeWalletScreen() {
 
       {/* Recharge BottomSheet */}
       <BottomSheet
+        avoidKeyboard
         visible={rechargeSheetVisible}
         onClose={() => setRechargeSheetVisible(false)}
       >
