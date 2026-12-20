@@ -369,6 +369,12 @@ body {
   outline-offset: 2px;
 }
 
+/* The default orange ring blends into these home page backgrounds. */
+.bento-tile--primary a:focus-visible,
+.section--orange a:focus-visible {
+  outline-color: var(--on-primary);
+}
+
 /* ── Utility Classes ─────────────────────────── */
 .input-base {
   width: 100%;
@@ -2374,6 +2380,11 @@ a.bento-tile:hover {
   font-size: var(--text-sm);
   padding: 0.3rem 0;
   transition: color var(--transition-fast);
+}
+
+/* Leave room for the focus outline and its offset when tabbing near an edge. */
+.footer-grid .footer-link {
+  scroll-margin-block: 6px;
 }
 
 .footer-link:hover {
