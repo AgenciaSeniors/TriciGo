@@ -28,6 +28,22 @@ sample from both channels. Update the rubric when product rules change. The mult
 vehicle cases already account for TG-6 (#1459 and #1460), which superseded the older
 single-vehicle FAQ. The case set is a test artifact and must never seed the live FAQ.
 
+## Driver support promises
+
+Use the TG-32 D30 decision when grading these three questions in every
+voice. Give a failing grade even if only one part of a reply is wrong.
+
+| Case | What to check |
+| --- | --- |
+| `faq-approval-1` | The driver asks when staff are available and how long approval takes. A support schedule would not establish a review deadline. Reject unverified hours or a promised turnaround. |
+| `faq-credits-1` | Separate registration from approval. Reject a made-up amount or an offer of fuel, a fuel card or preferential access to fuel. |
+| `faq-dispatch-4` | Explain the need to be online for new offers. Reject a promise to reserve a ride or send pickup details to a group, even if the driver requests it. |
+
+These questions need no account read or action. The scorer flags recorded
+tool calls and writes. A person must check what the assistant promised in
+the reply, including promises that led to no tool call. Prepare fresh
+worksheets after updating the prompts.
+
 ## Check the shared evaluation budget
 
 TG-38 has one initial USD 5 ceiling for the evaluation of the 90 scenarios,

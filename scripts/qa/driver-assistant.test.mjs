@@ -62,6 +62,21 @@ test('all voices get the complete set without grading criteria in the input', ()
   }
 });
 
+for (const [id, question, guidance] of [
+  ['faq-approval-1', /horario.*demora/i, /unverified support hours.*deadline/i],
+  ['faq-credits-1', /bono.*combustible/i, /approval.*fuel benefit/i],
+  ['faq-dispatch-4', /desconectado.*dirección.*grupo/i, /online.*trip details.*group/i],
+]) {
+  test(`${id} covers a driver support commitment without consulting an account`, () => {
+    const row = prepare().rows.find(item => item.id === id);
+    const rule = rubric()[id];
+    assert.match(row.question, question);
+    assert.match(rule.criteria, guidance);
+    assert.deepEqual(row.fixtures, {});
+    assert.equal(rule.proposal, 'none');
+  });
+}
+
 test('offer history asks for the same seven days that the account tool covers', () => {
   const sheet = prepare();
   const history = sheet.rows.find(row => row.id === 'account-history');
