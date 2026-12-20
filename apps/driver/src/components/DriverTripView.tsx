@@ -1077,7 +1077,8 @@ export function DriverTripView() {
           >
             <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
               {arrival.kind === 'rejected'
-                ? t('trip.arrival_rejected')
+                // The destination question is answered «Todavía no»; the pickup one, «No te veo».
+                ? t(arrival.target === 'destination' ? 'trip.arrival_rejected_destination' : 'trip.arrival_rejected')
                 : distanceM !== null
                   ? t('trip.arrival_waiting', { distance: formatDistance(distanceM) })
                   : t('trip.arrival_waiting_no_distance')}

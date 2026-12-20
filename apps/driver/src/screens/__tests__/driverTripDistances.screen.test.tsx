@@ -1512,11 +1512,11 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
     await renderScreen(DriverTripView);
     await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
-    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
     expect(manualButton()).toBeNull();
     await act(async () => { releaseOld?.(); });
     await flush();
-    expect(waitPanel()).toContain(tr('trip.arrival_rejected', D));
+    expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D));
     expect(manualButton()).toBeNull();
     expect(manualCalls()).toHaveLength(0);
   });
@@ -1570,10 +1570,10 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
     await renderScreen(DriverTripView);
-    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
     await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
     await flush();
-    expect(waitPanel()).toContain(tr('trip.arrival_rejected', D));
+    expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D));
     expect(manualButton()).toBeNull();
   });
 
@@ -1617,11 +1617,24 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     expect(backend.requests.some((r) => /complete_ride_and_pay|driver_finish_ride/.test(r.path))).toBe(false);
   });
 
+  // Review R2: the destination question is answered «Todavía no»; the pickup one says the passenger
+  // cannot see the driver. Each refusal reads its own text.
+  it('a refusal at the destination says not there yet; at the pickup it still says the passenger cannot see you', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' })));
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { ...asked, gps_override_rejection_id: 'r-1' } as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
+    expect(waitPanel()).not.toContain(tr('trip.arrival_rejected', D));
+    await setRide('driver_en_route', { ...asked, gps_override_target: 'pickup', gps_override_rejection_id: 'r-2', version: 11 } as Partial<Ride>);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    expect(waitPanel()).not.toContain(tr('trip.arrival_rejected_destination', D));
+  });
+
   it('a saved refusal is shown and blocks the manual action', async () => {
     backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' })));
     useDriverRideStore.setState({ activeTrip: ride('in_progress', { ...asked, gps_override_rejection_id: 'r-1' } as Partial<Ride>) });
     await renderScreen(DriverTripView);
-    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
     await flush();
     expect(manualButton()).toBeNull();
   });
