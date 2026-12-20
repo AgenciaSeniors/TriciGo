@@ -18,7 +18,9 @@
     "sos_body": "Você vai ligar para a emergência e enviar um relato sobre esta viagem. Confirma?",
     "sos_started": "SOS ativado.",
     "arrival_yes": "Sim, chegou",
-    "arrival_no": "Não consigo confirmar"
+    "arrival_no": "Não consigo confirmar",
+    "confirm_destination": "Confirme com quem viaja se já chegou ao destino.",
+    "destination_yes": "Sim, já chegou"
   },
   "moto_deportiva": {
     "busy": "Ocupada · em uma viagem",
@@ -877,7 +879,15 @@
     "stop_picker_title": "Marcar parada no mapa",
     "stop_picker_hint": "Toque no mapa para escolher o ponto.",
     "stop_picker_resolving": "Buscando o endereço…",
-    "stop_picker_none": "Nenhum ponto selecionado"
+    "stop_picker_none": "Nenhum ponto selecionado",
+    "arrival_destination_title": "Você já chegou ao seu destino?",
+    "arrival_destination_yes": "Sim, já cheguei",
+    "arrival_destination_no": "Ainda não",
+    "arrival_refusal_saved_pickup": "Avisamos ao seu motorista que você ainda não o vê.",
+    "arrival_refusal_saved_destination": "Avisamos ao seu motorista que você ainda não chegou.",
+    "arrival_answer_failed": "Não conseguimos salvar sua resposta. Tente de novo.",
+    "arrival_no_not_sent": "Não conseguimos avisar seu motorista. Ligue para ele ou escreva no chat.",
+    "arrival_request_changed": "A solicitação mudou. Confira a tela e tente de novo."
   },
   "blog": {
     "title": "Blog",
@@ -1341,7 +1351,24 @@
     "missing_phone": "Digite o telefone de contato para enviar.",
     "phone_invalid": "Digite um celular cubano: 8 dígitos começando com 5 ou 6.",
     "session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Recarregue a página para começar de novo com sua conta atual.",
-    "comment_too_long": "O comentário pode ter até {{max}} caracteres."
+    "page_session_changed": "Sua sessão mudou. Não mostramos mais os dados da conta anterior. Recarregue a página para ver os da sua conta atual.",
+    "storage_failed": "Não conseguimos salvar sua solicitação neste navegador, então não a enviamos. Verifique se o navegador permite salvar dados e tente de novo.",
+    "request_changed": "Já recebemos esta solicitação com outros dados. Recarregue a página para ver o status.",
+    "comment_too_long": "O comentário pode ter até {{max}} caracteres.",
+    "storage_corrupt": "Não conseguimos ler a solicitação salva neste navegador, então não enviamos nada para não duplicá-la. Fale com o suporte para revisá-la.",
+    "lock_unavailable": "Este navegador não permite enviar a solicitação sem risco de duplicá-la. Atualize-o ou use outro navegador.",
+    "checking": "Verificando se você já enviou esta solicitação…",
+    "result_title_pending": "Solicitação enviada",
+    "result_title_approved": "Sua solicitação já foi aprovada",
+    "result_title_rejected": "Sua solicitação foi recusada",
+    "result_name": "Empresa: {{name}}",
+    "result_pending_desc": "Um administrador vai revisá-la em menos de 24 horas úteis e você receberá uma notificação quando for aprovada.",
+    "result_approved_desc": "Você já pode usar sua conta corporativa no seu perfil.",
+    "result_rejected_desc": "Veja o motivo no seu perfil. Se corrigir os dados, você pode enviar uma nova solicitação.",
+    "result_recovered_note": "Você já tinha enviado esta solicitação.",
+    "result_conflict_note": "Já tínhamos uma solicitação sua com outros dados, então as alterações não foram aplicadas. Estes são os dados que recebemos.",
+    "result_status_unavailable": "Não conseguimos atualizar o status da sua solicitação. Já a recebemos, então não é preciso enviá-la de novo.",
+    "result_refresh": "Atualizar status"
   },
   "driver_landing": {
     "store_play": "TriciGo Conductor no Google Play",
