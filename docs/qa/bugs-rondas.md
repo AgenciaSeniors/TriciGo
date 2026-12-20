@@ -1160,6 +1160,17 @@ The harness checked component props and button activation. Verify actual speech 
 - **Expected:** wait for saved progress or offer a retry after a failed read. Never skip a required step.
 - **Retest:** use the [two synthetic network probes](../superpowers/plans/2026-12-18-tg12-delivery-recovery.md#tg-172-reproduction), then repeat on a QA phone after a cold start at each step. Device video and camera testing are pending.
 
+## Before round A · Safety Center history · TG-12 and TG-13 (2026-12-20)
+
+- [TG-416](https://edua56621636.atlassian.net/browse/TG-416). Both apps 1.8.1,
+  `f60c0ff7`, 15:05 UTC. Synthetic screens only. A failed report read leaves
+  a false empty message in both apps. Only the rider receives an error toast.
+- **High priority**. Hold that read pending in the rider profile. The emergency
+  number buttons are absent until it settles. Keep them available while
+  loading, show a retry on failure and reserve empty copy for confirmed reads.
+- [Evidence, proposed checks and pending device steps](../superpowers/plans/2026-12-20-safety-history-recovery.md).
+  Plan awaiting independent review. No fix yet.
+
 ## Before round A · Driver penalty history · TG-12, item 13 (2026-12-18)
 
 | ID | Severity | Where | Reproduction | Status |
