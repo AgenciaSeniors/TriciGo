@@ -4,6 +4,7 @@ import Image from 'next/image';
 import BlogReadError from './BlogReadError';
 import { blogPageHref, parseBlogPage } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
 // Server-rendered so crawlers get the full post list (titles, excerpts, links)
@@ -46,9 +47,16 @@ export async function generateMetadata({
   if (searchQuery(q)) return { robots: { index: false, follow: true } };
   const n = parseBlogPage(page);
   if (n === null || n === 1) return {};
+  const title = `Blog, página ${n}`;
+  const canonical = `https://tricigo.com/blog?page=${n}`;
   return {
-    title: `Blog, página ${n}`,
-    alternates: { canonical: `https://tricigo.com/blog?page=${n}` },
+    title,
+    alternates: { canonical },
+    ...pageShareMetadata({
+      title: `${title} | TriciGo`,
+      description: 'Noticias, consejos y actualizaciones sobre movilidad urbana.',
+      url: canonical,
+    }),
   };
 }
 

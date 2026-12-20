@@ -1149,6 +1149,19 @@ The harness checked component props and button activation. Verify actual speech 
   with the local patch on `codex/tg-14-driver-landing-size`. Repeat in the
   full site layout and on mobile devices before closing.
 
+## Before round A · Blog index share metadata · TG-14 item 11 (2026-12-20)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-430 | Web | /blog?page=2 | Later blog pages share the title and URL of page one | en arreglo · `codex/tg-14-blog-page-share-c28` |
+
+- **Gravedad:** menor. **Jira:** [TG-430](https://edua56621636.atlassian.net/browse/TG-430).
+- **Environment** Linux Chromium 156, web 0.0.1, 16:26 UTC. Local build with 25 synthetic articles.
+- **Steps** Read page two and page three. Compare the document title and canonical with `og:title`, `og:url` and `twitter:title` in the HTML and loaded page.
+- **Observed** Both pages declare the first page's title and URL in preview metadata.
+- **Expected** Both preview titles match the numbered page title. The Open Graph URL matches its canonical.
+- **Retest** [Local measurements and commands](../superpowers/plans/2026-12-20-tg14-blog-page-share.md). Check the next integrated build before closing.
+
 ## Before round A · Driver deliveries · TG-12, item 7 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |

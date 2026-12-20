@@ -300,10 +300,15 @@ describe('/blog metadata', () => {
     expect(await meta({ page: '1' })).toEqual({});
   });
 
-  it('gives page 2 onwards its own title and canonical', async () => {
-    expect(await meta({ page: '2' })).toEqual({
-      title: 'Blog, página 2',
-      alternates: { canonical: 'https://tricigo.com/blog?page=2' },
+  it.each(['2', '3'])('identifies page %s in the document and share previews', async (page) => {
+    const title = `Blog, página ${page}`;
+    const canonical = `https://tricigo.com/blog?page=${page}`;
+    const shareTitle = `${title} | TriciGo`;
+    expect(await meta({ page })).toEqual({
+      title,
+      alternates: { canonical },
+      openGraph: expect.objectContaining({ title: shareTitle, url: canonical }),
+      twitter: expect.objectContaining({ title: shareTitle, card: 'summary_large_image' }),
     });
   });
 
