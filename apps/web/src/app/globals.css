@@ -369,6 +369,12 @@ body {
   outline-offset: 2px;
 }
 
+/* The default orange ring blends into these home page backgrounds. */
+.bento-tile--primary a:focus-visible,
+.section--orange a:focus-visible {
+  outline-color: var(--on-primary);
+}
+
 /* ── Utility Classes ─────────────────────────── */
 .input-base {
   width: 100%;
