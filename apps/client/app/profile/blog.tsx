@@ -10,7 +10,6 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
 import { blogService } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
-import i18next from 'i18next';
 import { colors } from '@tricigo/theme';
 import { appendNewById, logger, formatTimestamp } from '@tricigo/utils';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -22,8 +21,8 @@ const PAGE_SIZE = 10;
 
 export default function BlogScreen() {
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation('common');
-  const lang = i18next.language === 'en' ? 'en' : 'es';
+  const { t, i18n } = useTranslation('common');
+  const isEnglish = i18n.language?.startsWith('en');
 
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,9 +86,15 @@ export default function BlogScreen() {
     />
   ) : null;
 
-  const getTitle = (post: BlogPost) => lang === 'en' ? post.title_en : post.title_es;
-  const getExcerpt = (post: BlogPost) => lang === 'en' ? post.excerpt_en : post.excerpt_es;
-  const getBody = (post: BlogPost) => lang === 'en' ? post.body_en : post.body_es;
+  // Posts can be partially translated. Portuguese prefers Spanish, as before.
+  const localized = (es: string, en: string) => {
+    const preferred = isEnglish ? en : es;
+    const fallback = isEnglish ? es : en;
+    return preferred?.trim() ? preferred : fallback?.trim() ? fallback : '';
+  };
+  const getTitle = (post: BlogPost) => localized(post.title_es, post.title_en);
+  const getExcerpt = (post: BlogPost) => localized(post.excerpt_es, post.excerpt_en);
+  const getBody = (post: BlogPost) => localized(post.body_es, post.body_en);
 
   const renderPost = ({ item }: { item: BlogPost }) => (
     <Pressable onPress={() => setSelectedPost(item)}>
