@@ -149,7 +149,7 @@ describe('tabBarHidden', () => {
   });
 
   it('keeps hiding it on every tab during a ride (BUG-235)', () => {
-    for (const step of ['searching', 'active', 'reviewing']) {
+    for (const step of ['searching', 'active']) {
       expect(tabBarHidden(step, 'index')).toBe(true);
       expect(tabBarHidden(step, 'wallet')).toBe(true);
     }

@@ -169,3 +169,15 @@ Work id `tg419-plan`, reviewed by Codex on `4d8bd3723`.
     `rideStatusEffects.ts` added to the list.
   - R2 (P2): the final grep ran inside `apps/client` after the suite's `cd`, so its root-relative
     pathspec found nothing. Fixed: the suite runs in a subshell and the grep from the root.
+
+## Implementation notes
+
+- The comment at 6050 that the plan placed in WebHomeScreen was inside ReviewingView, so it went
+  with the component.
+- Besides the three `@tricigo/utils` imports, the deletion left `Input`, `RouteSummary` and
+  `FareBreakdownCard` unused in the file; the four are removed. Imports that were already unused on
+  master stay (compared name by name against `757db753e`).
+- `docs/features/registry.json` marks `trip-insurance` as `off` and `docs/features/trip-insurance.md`
+  says no screen offers the switch any more: ReviewingView was its only control, so turning
+  `trip_insurance_enabled` on now shows nothing. The help articles stay as they are: they already
+  say the option is only there when it appears.

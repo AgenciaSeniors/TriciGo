@@ -27,7 +27,6 @@ import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from
 export type RideFlowStep =
   | 'idle'
   | 'selecting'
-  | 'reviewing'
   | 'searching'
   | 'active'
   | 'completed';
@@ -166,14 +165,6 @@ export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' |
 }
 
 /** No price, neither shown nor on its way. */
-/**
- * Where a paused booking resumes. A confirmation with no price left would render empty, so the trip
- * form, which prices it again, takes its place (TG-10 review v5, B1).
- */
-function pausedBookingStep(s: { bookingStep: 'selecting' | 'reviewing' | null; fareEstimate: unknown }) {
-  return s.bookingStep === 'reviewing' && !s.fareEstimate ? 'selecting' : s.bookingStep;
-}
-
 const NO_FARES = {
   fareEstimate: null,
   fareEstimatedAt: null,
@@ -301,7 +292,7 @@ interface RideState {
   /** Rides whose rating the rider gave or closed in this session: a late read never queues them again. */
   closedReviewIds: Record<string, true>;
   selectedRideId: string | null;
-  bookingStep: 'selecting' | 'reviewing' | null;
+  bookingStep: 'selecting' | null;
   motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
   startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
@@ -475,7 +466,7 @@ export const useRideStore = create<RideState>((set, get) => {
   setFlowStep: (flowStep) => set((s) => ({
     flowStep,
     bookingStep: !s.guestRidesEnabled && !s.trackingRideSlots ? null
-      : flowStep === 'selecting' || flowStep === 'reviewing' ? flowStep
+      : flowStep === 'selecting' ? flowStep
       : flowStep === 'idle' ? null : s.bookingStep,
   })),
 
@@ -589,7 +580,7 @@ export const useRideStore = create<RideState>((set, get) => {
     if (next) s.selectRide(next.id);
     else {
       s.setActiveRide(null);
-      s.setFlowStep(pausedBookingStep(get()) ?? 'idle');
+      s.setFlowStep(get().bookingStep ?? 'idle');
     }
   },
 
@@ -604,7 +595,7 @@ export const useRideStore = create<RideState>((set, get) => {
       }
     }
     s.setActiveRide(null);
-    s.setFlowStep(pausedBookingStep(get()) ?? 'selecting');
+    s.setFlowStep(get().bookingStep ?? 'selecting');
   },
 
   // BUG-253 (Capa 3.4): refuse to mutate pickup/dropoff while a ride is

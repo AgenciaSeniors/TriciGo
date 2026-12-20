@@ -262,7 +262,7 @@ interface AuthState {
 ### ride.store.ts
 ```typescript
 interface RideState {
-  flowStep: 'idle' | 'selecting' | 'reviewing' | 'searching' | 'active' | 'completed'
+  flowStep: 'idle' | 'selecting' | 'searching' | 'active' | 'completed'
   draft: RideRequestDraft     // pickup, dropoff, serviceType, paymentMethod
   fareEstimate: FareEstimate | null
   activeRide: Ride | null
