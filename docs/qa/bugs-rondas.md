@@ -1092,6 +1092,12 @@ compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
   At 360 × 780 with 32 px root text, the original document reached 488 px
   wide. Verify that the entire email fits and its link still works on a device.
 
+## Before round A · Web Help language restoration · TG-18 (2026-12-20)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-431](https://edua56621636.atlassian.net/browse/TG-431) | Web | Search Help for `can` in Spanish and open cancellation. Restoring saved English opens payment methods instead. [Retest](../superpowers/plans/2026-12-20-tg18-web-help-language.md) | Medium | Fix proposed |
+
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
