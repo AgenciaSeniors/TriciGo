@@ -30,7 +30,7 @@ pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection 
 | R9-02 | fareSplit, rideComplete.screen | Simulate a guest with insufficient funds. Compare payer totals, unpaid state and units on both devices. |
 | R9-03 | tabsRefreshOnFocus | Change the fixture while away and return to Wallet and Trips without pulling to refresh. |
 | R9-05 | deliveryCopy, proximityMessage, rideStatusEffects | Follow a delivery as sender. Check the arrival wording, proof of delivery and notification. |
-| R9-06 | qaRound2Copy, bookDelivery.screen | Check vehicle types, categories and name fields in English. |
+| R9-06 | qaRound2Copy, bookDelivery.screen, deliveryCategory.screen (English and Portuguese) | Check vehicle types, categories and name fields in English. |
 | R9-07 | qaRound9, deliveryCategory.screen | Use TalkBack to confirm it announces the selected category after switching. |
 | R9-08 | qaRound9, rideReportFallback.screen | Disable the features in a test environment. Check lost item and dispute screens in all languages. |
 
