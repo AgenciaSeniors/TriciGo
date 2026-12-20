@@ -4,11 +4,11 @@ import UsersPage from '@/app/users/page';
 import SegmentsPage from '@/app/segments/page';
 import type { ComponentProps, ComponentType } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getSelect, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
-import { at, id, params, serve } from './pagingFixture';
+import { at, countResponse, deferred, id, params, serve } from './pagingFixture';
 
 const nav = vi.hoisted(() => ({ role: 'operator', router: { push: vi.fn() } }));
 vi.mock('next/navigation', () => ({
@@ -17,6 +17,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => window.location.pathname,
 }));
 vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...props} /> }));
+vi.mock('@/lib/supabase-server', () => ({ createBrowserClient: () => backend.client }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: nav.role, loading: false }) }));
 
 let backend: FakeSupabase;
@@ -76,6 +77,47 @@ describe('/rides', () => {
     expect(rows()).toHaveLength(1);
     expect(screenText()).not.toContain(admin('common.load_error'));
   });
+
+  it.each(['operator', 'marketing', 'admin', 'super_admin'])(
+    'ignores a late count after a failed filtered read and retries the same city and day for %s',
+    async role => {
+      nav.role = role;
+      const start = '2026-12-31T04:00:00.000Z';
+      serve(backend, 'cities', [{ id: 'north', name: 'North', is_active: true }]);
+      const late = deferred();
+      let fail = true;
+      const api = serve(backend, 'panel_rides', [
+        { ...ride(1), city_id: 'north', created_at: start },
+        { ...ride(2), city_id: 'south', created_at: start },
+      ], req => {
+        if (!fail || params(req).get('city_id') !== 'eq.north') return;
+        if (req.method === 'HEAD') return late.promise;
+        if (getRows(req)) return unavailable();
+      });
+      await render(RidesPage);
+      const toggle = document.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+      if (toggle.getAttribute('aria-expanded') !== 'true') await press(toggle);
+      const since = getByText(admin('rides.filter_desde')).closest('label')!.querySelector('input')!;
+      await typeInto(since, '2026-12-31');
+      await selectOption(getSelect(admin('rides.filter_by_city_aria')), 'north');
+      await waitFor(() => expect(screenText()).toContain(admin('common.load_error')));
+      expect(params(api.heads().at(-1)!).get('city_id')).toBe('eq.north');
+      late.release(countResponse(1));
+      await flush();
+      expectFailedRead(emptyTexts());
+
+      fail = false;
+      await press(getButton(admin('common.retry')));
+      await waitFor(() => expect(summary()).toBe('1 a 1 de 1'));
+      for (const query of [api.lastPage(), params(api.heads().at(-1)!)]) {
+        expect(query.get('city_id')).toBe('eq.north');
+        expect(query.get('created_at')).toBe('gte.' + start);
+      }
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]!.textContent).toContain('Origin ' + id(1));
+      expect(screenText()).not.toContain(admin('common.load_error'));
+    },
+  );
 
   it('still announces «Sin resultados» after a successful empty read', async () => {
     serve(backend, 'panel_rides', []);
