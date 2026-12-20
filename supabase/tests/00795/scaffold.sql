@@ -46,6 +46,8 @@ CREATE TABLE public.rides (
   estimated_fare_trc integer,
   fare_raise_cup integer DEFAULT 0,
   corporate_account_id uuid,
+  actual_distance_m integer,
+  actual_duration_s integer,
   created_at timestamptz DEFAULT now()
 );
 
@@ -233,6 +235,75 @@ $function$;
 CREATE TRIGGER trg_recalc_fare_on_waypoint_change AFTER INSERT OR DELETE OR UPDATE ON public.ride_waypoints
   FOR EACH ROW EXECUTE FUNCTION tg_recalc_fare_on_waypoint_change();
 
+-- What a driver's app goes through when it finishes a ride: production's check of the real distance
+-- and duration. auth.uid() is the x.uid setting; nobody here is an admin or support.
+RESET ROLE;
+CREATE SCHEMA IF NOT EXISTS auth;
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('x.uid', true), '')::uuid $$;
+GRANT USAGE ON SCHEMA auth TO PUBLIC;
+SET ROLE postgres;
+CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public._ops_acting_on(p_id uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+
+CREATE OR REPLACE FUNCTION public.tg_rides_validate_actuals()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00671: ops staff inside an ops function acting on this ride.
+  IF is_admin() OR public._ops_acting_on(NEW.id) THEN
+    RETURN NEW;
+  END IF;
+
+  IF auth.uid() IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.actual_distance_m IS NOT DISTINCT FROM OLD.actual_distance_m
+     AND NEW.actual_duration_s IS NOT DISTINCT FROM OLD.actual_duration_s THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.actual_distance_m IS NOT NULL THEN
+    IF NEW.actual_distance_m < 0 THEN
+      RAISE EXCEPTION 'actual_distance_m cannot be negative (got %)', NEW.actual_distance_m;
+    END IF;
+    IF NEW.actual_distance_m > 200000 THEN
+      RAISE EXCEPTION 'actual_distance_m exceeds 200km absolute limit (got % m)', NEW.actual_distance_m;
+    END IF;
+    IF OLD.estimated_distance_m IS NOT NULL
+       AND OLD.estimated_distance_m > 0
+       AND NEW.actual_distance_m > GREATEST(OLD.estimated_distance_m * 2, 5000) THEN
+      RAISE WARNING 'actual_distance_m (%) exceeds 2x estimate (% m) for ride %. Flagged for review; completion allowed.',
+        NEW.actual_distance_m, OLD.estimated_distance_m, NEW.id;
+    END IF;
+  END IF;
+
+  IF NEW.actual_duration_s IS NOT NULL THEN
+    IF NEW.actual_duration_s < 0 THEN
+      RAISE EXCEPTION 'actual_duration_s cannot be negative (got %)', NEW.actual_duration_s;
+    END IF;
+    IF NEW.actual_duration_s > 28800 THEN
+      RAISE EXCEPTION 'actual_duration_s exceeds 8h absolute limit (got % s)', NEW.actual_duration_s;
+    END IF;
+    IF OLD.estimated_duration_s IS NOT NULL
+       AND OLD.estimated_duration_s > 0
+       AND NEW.actual_duration_s > GREATEST(OLD.estimated_duration_s * 3, 600) THEN
+      RAISE WARNING 'actual_duration_s (%) exceeds 3x estimate (% s) for ride %. Flagged for review; completion allowed.',
+        NEW.actual_duration_s, OLD.estimated_duration_s, NEW.id;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE TRIGGER trg_rides_validate_actuals BEFORE UPDATE ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_actuals();
+
 -- Production's grants (00591): only the owner and service_role.
 REVOKE ALL ON FUNCTION public._waypoint_pricing(uuid, double precision, double precision) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.recalc_ride_estimate_with_waypoints(uuid) FROM PUBLIC, anon, authenticated;
@@ -250,7 +321,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public._waypoint_pricing(uuid, double precision, double precision)', '4f31a24cb67d82b2e8dd240eb45f5501'),
     ('public.recalc_ride_estimate_with_waypoints(uuid)', '07dc4362dd5d8dff434bd950b9c8e67f'),
-    ('public.tg_recalc_fare_on_waypoint_change()', 'dee7178bdff433ee931ba8bcc90b45fb')
+    ('public.tg_recalc_fare_on_waypoint_change()', 'dee7178bdff433ee931ba8bcc90b45fb'),
+    ('public.tg_rides_validate_actuals()', '801600c034effe8a139944be5c4ec82a')
   ) AS v(fn, md5) LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = r.fn::regprocedure) <> r.md5 THEN
       RAISE EXCEPTION 'scaffold: % is not the production body', r.fn;

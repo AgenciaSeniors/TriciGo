@@ -471,3 +471,35 @@ SELECT rehearsal.chk('V6 over 200 km both ways: the server''s measure, as before
        rehearsal.chk('V6b which is over 200 km', rehearsal.path(id) > 200000, true),
        rehearsal.chk('V6c the moto''s minutes', estimated_duration_s, rehearsal.trip_s(estimated_distance_m))
 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000056';
+
+-- ── U: declared minutes (cross-review, extra round 5, B1) ──
+-- The rider writes estimated_duration_s too. Over the 8 h of a finished ride it is not kept: when
+-- the driver finishes, tg_rides_validate_actuals multiplies it by 3, and a huge one overflowed and
+-- stopped the ride from being finished and charged. The old recalc replaced it.
+DO $u$
+DECLARE
+  r record;
+  v_id uuid;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES (1, 715827883, 962), (2, 2147483647, 962), (3, 28801, 962), (4, 28800, 28800)) AS t(n, s, want) LOOP
+    v_id := ('e0000000-0000-4000-8000-00000000006' || r.n)::uuid;
+    PERFORM rehearsal.book(v_id, 'searching', 5100, r.s, 2000);
+    INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
+      (v_id, 0, 'POINT(-82.3577 23.1397)', 'Parque Central'), (v_id, 1, 'POINT(-82.3800 23.1450)', 'Parada 2');
+    PERFORM rehearsal.chk(format('U%s booked with %s s: the distance and the minutes', r.n, r.s),
+                          (SELECT estimated_distance_m || '|' || estimated_duration_s FROM public.rides WHERE id = v_id), '5100|' || r.want);
+    UPDATE public.rides SET status = 'in_progress' WHERE id = v_id;
+    UPDATE public.ride_waypoints SET arrived_at = now() WHERE ride_id = v_id AND sort_order = 0;
+    PERFORM set_config('x.uid', 'd0000000-0000-4000-8000-000000000001', true);
+    BEGIN
+      UPDATE public.rides SET status = 'completed', actual_distance_m = 5200, actual_duration_s = 1000 WHERE id = v_id;
+    EXCEPTION WHEN OTHERS THEN
+      INSERT INTO rehearsal._t_fail VALUES (format('U%sb the driver finishes it', r.n), SQLSTATE || ' ' || SQLERRM);
+    END;
+    PERFORM set_config('x.uid', '', true);
+    PERFORM rehearsal.chk(format('U%sc finished, with the fare and the commission of its stops', r.n),
+                          (SELECT status || '|' || estimated_fare_cup || '|' || (rehearsal.snap(id)->>'commission_amount') FROM public.rides WHERE id = v_id),
+                          'completed|' || (2000 + rehearsal.surcharge(v_id)) || '|' || ROUND((2000 + rehearsal.surcharge(v_id)) * 0.15)::int);
+  END LOOP;
+END
+$u$;

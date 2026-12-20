@@ -201,3 +201,17 @@ the ride has the distance the server measured before. TG-397 is only about rides
 - P3: the migration now checks that clients cannot execute any of its three functions. Production's
   grants were read on 2026-12-20 and are closed.
 - Another finding is already on master and not caused by this change; it is reported to the team apart.
+
+## After extra round 5 (Codex, work-id tg353-stop-duration-r7, BLOQUEADO)
+
+It accepted the 200 km cap as bounded by this change (3.5 million combinations, none worse than
+the old measure).
+
+- B1: the booked minutes had the same problem as the booked distance: kept with no upper limit,
+  a huge declared value overflowed `tg_rides_validate_actuals` when the driver finished the ride.
+  Now minutes over 8 hours (that function's own limit) are replaced by the vehicle's. The
+  rehearsal has the live validator and a driver finishing the ride (U1-U4).
+- R1, accepted: the web's preview gets the detour from the RPC in km with two decimals, so it can be
+  up to 5 m off and, at the edge of a minute, say one minute less than the trip will show. Fixing
+  it means redefining the preview RPC.
+- R2, not caused by this change: the address mirror test on a CRLF checkout.

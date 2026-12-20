@@ -20,7 +20,8 @@
 --     left, measured like the app (_haversine_m, a copy of haversineDistance).
 --   * A booked distance over 200 km (the limit of tg_rides_validate_actuals; the rider writes the
 --     column) is not kept, and no change of stops takes a ride over it when the server's own
---     measure does not: the distance is that measure, as before.
+--     measure does not: the distance is that measure, as before. Booked minutes over 8 hours (the
+--     same function's limit) are not kept either.
 --   * The duration moves only when the distance moves, with _vehicle_trip_duration_s, a copy of
 --     calculateTripDuration (packages/utils/src/__tests__/tripDurationSql.test.ts compares them).
 --   * Fare, surcharge and commission are computed as before. A ride without an estimate snapshot
@@ -41,7 +42,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints(uuid) is missing';
   END IF;
-  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '524677998afc7bc9cccb3ad080757b65') THEN
+  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '6aeb8724195c124f266c974b3767acf5') THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints has an unknown body (md5 %)', v_md5;
   END IF;
   IF to_regprocedure('public._waypoint_pricing(uuid, double precision, double precision)') IS NULL THEN
@@ -189,6 +190,7 @@ DECLARE
   v_booking              boolean := false;  -- 00795
   v_orig_m               int;      -- 00795
   c_max_trip_m           constant int := 200000;  -- 00795: tg_rides_validate_actuals
+  c_max_trip_s           constant int := 28800;   -- 00795: tg_rides_validate_actuals
 BEGIN
   -- 00795: one recalc of a ride at a time, before reading anything: a stop written by another
   -- transaction meanwhile is seen, so the surcharge, the detour, the line and the stored base all
@@ -298,8 +300,10 @@ BEGIN
       v_new_m := v_path_road_m;
     END IF;
     v_base_m := v_new_m - v_extra_road_m;                -- 00795: the next detour adds to what is shown
-    IF v_new_m = v_ride.estimated_distance_m AND COALESCE(v_ride.estimated_duration_s, 0) > 0 THEN
-      v_dur_s := v_ride.estimated_duration_s;            -- 00795: same distance, same minutes
+    -- 00795: same distance, same minutes. The rider writes them too: over the limit of a finished
+    -- ride they are not kept (a huge one overflows when the driver finishes the ride).
+    IF v_new_m = v_ride.estimated_distance_m AND v_ride.estimated_duration_s BETWEEN 1 AND c_max_trip_s THEN
+      v_dur_s := v_ride.estimated_duration_s;
     ELSE
       v_dur_s := public._vehicle_trip_duration_s(v_new_m, v_ride.service_type);  -- 00795
     END IF;
@@ -344,7 +348,7 @@ DECLARE
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure;
-  IF v_md5 <> '524677998afc7bc9cccb3ad080757b65' THEN
+  IF v_md5 <> '6aeb8724195c124f266c974b3767acf5' THEN
     RAISE EXCEPTION '00795: the recalc body is not this migration''s (md5 %)', v_md5;
   END IF;
   IF position(chr(13) IN (SELECT prosrc FROM pg_proc WHERE oid = 'public._vehicle_trip_duration_s(double precision, text)'::regprocedure)) > 0 THEN
