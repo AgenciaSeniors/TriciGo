@@ -504,6 +504,7 @@
     "support_label": "Suporte",
     "ticket_no_messages": "Ainda sem mensagens. Escreva a primeira.",
     "ticket_message_placeholder": "Escreva uma mensagem...",
+    "ticket_send_failed": "Não foi possível enviar sua mensagem. Confira a conversa caso ela já tenha chegado e toque em enviar para tentar de novo.",
     "ticket_closed_message": "Este ticket está {{status}}",
     "location_label_placeholder": "Casa, Trabalho...",
     "location_kind_home": "Casa",

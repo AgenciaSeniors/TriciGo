@@ -3,10 +3,10 @@
 // (rides.completed_far_from_pin, 00537) lost its warning that way (TG-10
 // cross-review R2). Every field of the type is a column the list reads, or one of
 // the few that are not columns of rides.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { OPTIONAL_RIDE_COLUMNS, RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST, readRideWithGuest, resetRideProjectionSchemaCache } from '../_ride-projection';
+import { MISSING_COLUMN_RETRY_MS, OPTIONAL_RIDE_COLUMNS, RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST, readRideWithGuest, resetRideProjectionSchemaCache } from '../_ride-projection';
 
 /** Fields of Ride that are not columns of rides: rows of other tables, or values computed in the apps. */
 const NOT_COLUMNS = new Set(['waypoints', 'splits', 'estimated_fare_usd', 'final_fare_usd', 'offer_expires_at']);
@@ -40,6 +40,62 @@ describe('RIDE_COLUMNS', () => {
     await readRideWithGuest(read);
     expect(asked).toHaveLength(3);
     resetRideProjectionSchemaCache();
+  });
+
+  it('asks for the arrival request columns of 00783 and drops all four after the first missing one (TG-160)', async () => {
+    resetRideProjectionSchemaCache();
+    const asked: string[] = [];
+    const missing = { code: '42703', message: 'column rides.gps_override_target does not exist' };
+    const read = (list: string) => {
+      asked.push(list);
+      return Promise.resolve(list.includes('gps_override_') && list.includes('gps_override_target')
+        ? { data: null, error: missing } : { data: { id: 'r' }, error: null });
+    };
+    expect((await readRideWithGuest(read)).error).toBeNull();
+    expect(asked).toHaveLength(2);
+    for (const column of ['gps_override_request_id', 'gps_override_target', 'gps_override_rejection_id', 'gps_override_rejected_at']) {
+      expect(columns(asked[0] ?? '').has(column)).toBe(true);
+      expect(columns(asked[1] ?? '').has(column)).toBe(false);
+    }
+    // The legacy request columns stay in the base list, so the old prompt keeps working.
+    expect(columns(asked[1] ?? '').has('gps_override_requested_at')).toBe(true);
+    expect(columns(RIDE_COLUMNS).has('gps_override_request_id')).toBe(false);
+    resetRideProjectionSchemaCache();
+  });
+
+  it('asks for a missing column again after the retry window, so a migration applied in the session is picked up (review B2)', async () => {
+    resetRideProjectionSchemaCache();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-18T05:40:00Z'));
+      let migrated = false;
+      const asked: string[] = [];
+      const read = (list: string) => {
+        asked.push(list);
+        return Promise.resolve(!migrated && list.includes('gps_override_request_id')
+          ? { data: null, error: { code: '42703', message: 'column rides.gps_override_request_id does not exist' } }
+          : { data: { id: 'r' }, error: null });
+      };
+      await readRideWithGuest(read);
+      migrated = true;
+      // Inside the window the column stays out: one failed read is not repeated on every poll.
+      vi.setSystemTime(new Date(Date.now() + MISSING_COLUMN_RETRY_MS - 1));
+      await readRideWithGuest(read);
+      expect(columns(asked.at(-1) ?? '').has('gps_override_request_id')).toBe(false);
+      vi.setSystemTime(new Date(Date.now() + 2));
+      await readRideWithGuest(read);
+      expect(columns(asked.at(-1) ?? '').has('gps_override_request_id')).toBe(true);
+      // A clock moved backwards does not keep a column out for ever either.
+      migrated = false;
+      await readRideWithGuest(read);
+      vi.setSystemTime(new Date(Date.now() - MISSING_COLUMN_RETRY_MS - 1));
+      migrated = true;
+      await readRideWithGuest(read);
+      expect(columns(asked.at(-1) ?? '').has('gps_override_request_id')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      resetRideProjectionSchemaCache();
+    }
   });
 
   it('reads the arrival marked far from the pin, with or without the guest column', () => {
