@@ -72,7 +72,9 @@ export default function HelpScreen() {
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
   const primaryPhoneLabel = formatPhoneForDisplay(primarySupportPhone(supportPhones));
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  // The open question, by its FAQ key: an index into the filtered list points at another question
+  // once a pending search narrows it (R1 of #1789).
+  const [expandedKey, setExpandedKey] = useState<(typeof FAQ_KEYS)[number] | null>(null);
   const [faqSearch, setFaqSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   // Bugfix: `NodeJS.Timeout` isn't available in React-Native's global
@@ -85,7 +87,7 @@ export default function HelpScreen() {
 
   const handleSearchChange = (text: string) => {
     setFaqSearch(text);
-    setExpandedIdx(null);
+    setExpandedKey(null);
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     searchTimeoutRef.current = setTimeout(() => setDebouncedSearch(text), 300);
   };
@@ -241,6 +243,8 @@ export default function HelpScreen() {
           data={tickets}
           contentContainerStyle={{ paddingBottom: insets.bottom }}
           keyExtractor={(item) => item.id}
+          // TG-326: a first tap on a FAQ opens it with the keyboard open.
+          keyboardShouldPersistTaps="handled"
           renderItem={renderTicket}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={tokens.accent.orange} />
@@ -278,13 +282,13 @@ export default function HelpScreen() {
                   );
                 }
 
-                return filtered.map((key, idx) => {
+                return filtered.map((key) => {
                   const answerKey = key.replace('_q', '_a');
-                  const isExpanded = expandedIdx === idx;
+                  const isExpanded = expandedKey === key;
                   return (
                     <View key={key} style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 12, ...CARD_SHADOW }}>
                       <Pressable
-                        onPress={() => setExpandedIdx(isExpanded ? null : idx)}
+                        onPress={() => setExpandedKey(isExpanded ? null : key)}
                         className="flex-row items-center justify-between"
                         accessibilityRole="button"
                         accessibilityState={{ expanded: isExpanded }}
