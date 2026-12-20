@@ -76,8 +76,19 @@ export default function BlockedUsersScreen() {
     );
   };
 
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
-    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
+    return (
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+          <ScreenHeader
+            title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />
+        </View>
+      </Screen>
+    );
   }
 
   return (
