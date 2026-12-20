@@ -1,7 +1,7 @@
 ---
 {
   "title": "Verificar um alerta de fraude e confirmar a resolução",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/admin",
   "features": [
     "panel-fraud"
@@ -17,4 +17,4 @@
 3. Ao terminar a análise, clique em **Resolver** na linha do alerta pendente. Você pode resumir o que verificou em **Nota de resolução**. Confira a nota antes de clicar em **Marcar como resolvido**.
 4. Aguarde a confirmação e confira se a linha saiu de **Não resolvidos**. Em **Todas**, o alerta aparece como **Resolvido** se ainda estiver entre os últimos 100. A resolução mantém o saldo e o acesso à conta inalterados.
 
-Se a tabela mostrar um erro, clique em **Tentar novamente** antes de encerrar a análise, mesmo que o contador indique zero. Peça a outra pessoa da equipe que analise os alertas sobre a sua própria conta.
+O contador fica oculto durante o carregamento ou se a consulta falhar. Em caso de erro, clique em **Tentar novamente**. Se **Todas** mostrar 100 alertas e nenhum estiver pendente, o contador também fica oculto. Abra **Não resolvidos** para conferir se há alertas anteriores. Peça a outra pessoa da equipe que analise os alertas sobre a sua própria conta.

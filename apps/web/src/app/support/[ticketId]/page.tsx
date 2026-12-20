@@ -55,19 +55,51 @@ export default function TicketDetailPage() {
     if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
+  // TG-328: every operation belongs to one scope (account + ticket) and one generation of it. The
+  // generation moves on every scope change, also back to a ticket seen before (A -> B -> A), and on
+  // unmount, so a late answer of an old send or read never touches what the page shows now.
+  const scopeKey = `${userId ?? ''}:${ticketId ?? ''}`;
+  const generationRef = useRef(0);
+  const scopeKeyRef = useRef(scopeKey);
+  const sendingRef = useRef(false);
+  if (scopeKeyRef.current !== scopeKey) {
+    scopeKeyRef.current = scopeKey;
+    generationRef.current += 1;
+    sendingRef.current = false;
+  }
+  const [stateScope, setStateScope] = useState(scopeKey);
+  const [sendFailed, setSendFailed] = useState(false);
+  if (stateScope !== scopeKey) {
+    // The send state is of the scope it started in: a new ticket starts free to send.
+    setStateScope(scopeKey);
+    setSending(false);
+    setSendFailed(false);
+    // The read state too: the new scope shows nothing of the old one and loads on its own.
+    setTicket(null);
+    setMessages([]);
+    setLoading(true);
+  }
+  useEffect(() => () => { generationRef.current += 1; }, []);
+  // Only the newest read of the current generation may change the page.
+  const readSeq = useRef(0);
+
   const fetchData = useCallback(async () => {
     if (!ticketId) return;
+    const generation = generationRef.current;
+    const seq = ++readSeq.current;
+    const current = () => generation === generationRef.current && seq === readSeq.current;
     try {
       const [ticketData, messagesData] = await Promise.all([
         supportService.getTicket(ticketId),
         supportService.getMessages(ticketId),
       ]);
+      if (!current()) return;
       setTicket(ticketData);
       setMessages(messagesData);
     } catch {
       /* silent — empty state covers it */
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [ticketId]);
 
@@ -79,20 +111,39 @@ export default function TicketDetailPage() {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  // TG-328: the field keeps what the rider typed while the reply is on its way. A failed send says
+  // so beside the composer and leaves the field as it is; a success only clears the field if it
+  // still holds what was sent. One send at a time, until it settles.
+  const draftRef = useRef(messageText);
+  draftRef.current = messageText;
+
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!userId || !ticketId || !messageText.trim() || sending) return;
+    const draft = messageText;
+    const body = draft.trim();
+    if (!userId || !ticketId || !body || sendingRef.current) return;
+    const generation = generationRef.current;
+    const current = () => generation === generationRef.current;
+    sendingRef.current = true;
     setSending(true);
-    const body = messageText.trim();
-    setMessageText('');
+    setSendFailed(false);
+    let sent = false;
     try {
       await supportService.sendMessage({ ticket_id: ticketId, sender_id: userId, message: body });
-      await fetchData();
+      sent = true;
     } catch {
-      setMessageText(body); // restore so the user can retry
+      if (current()) setSendFailed(true);
     } finally {
-      setSending(false);
+      // An old send releases nothing: the lock and the button now belong to the new scope.
+      if (current()) {
+        sendingRef.current = false;
+        setSending(false);
+      }
     }
+    if (!sent || !current()) return;
+    if (draftRef.current === draft) setMessageText('');
+    // A failed reload after a saved reply is not a failed send: fetchData handles its own errors.
+    await fetchData();
   }
 
   if (authLoading || !userId) {
@@ -189,6 +240,12 @@ export default function TicketDetailPage() {
           </p>
         </div>
       ) : (
+        <>
+        {sendFailed && (
+          <p role="alert" aria-live="polite" style={{ padding: '0.5rem 0.75rem', margin: '0.5rem 1rem 0', fontSize: '0.82rem', color: 'var(--text-primary)', borderLeft: '3px solid var(--error)', background: 'var(--bg-card)' }}>
+            {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
+          </p>
+        )}
         <form onSubmit={handleSend} style={{ display: 'flex', gap: '0.5rem', padding: '0.75rem 1rem', borderTop: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
           <input
             type="text"
@@ -196,7 +253,7 @@ export default function TicketDetailPage() {
             onChange={(e) => setMessageText(e.target.value)}
             placeholder={t('profile.ticket_message_placeholder', { defaultValue: 'Escribe un mensaje...' })}
             aria-label={t('type_message', { defaultValue: 'Escribe un mensaje...' })}
-            style={{ flex: 1, padding: '0.75rem 1rem', borderRadius: '1.5rem', border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none' }}
+            style={{ flex: 1, padding: '0.75rem 1rem', borderRadius: '1.5rem', border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-primary)', fontSize: '0.9rem' }}
           />
           <button
             type="submit"
@@ -207,6 +264,7 @@ export default function TicketDetailPage() {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
           </button>
         </form>
+        </>
       )}
     </main>
   );

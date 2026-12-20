@@ -2011,7 +2011,7 @@ export default function BookPage() {
             const inputBase = {
               width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
               fontSize: '0.85rem', boxSizing: 'border-box' as const, marginTop: '0.25rem',
-              outline: 'none', transition: 'border-color 0.15s',
+              transition: 'border-color 0.15s',
               background: 'var(--bg-card)', color: 'var(--text-primary)',
             };
             const labelStyle = { fontSize: '0.75rem', fontWeight: 600 as const, color: 'var(--text-secondary)', letterSpacing: '0.02em' };
@@ -2041,7 +2041,7 @@ export default function BookPage() {
                 </div>
               </div>
               {/* Vehicle selector for delivery */}
-              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem', outline: 'none' }}>
+              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem' }}>
                 <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Elige vehículo para tu envío' })} *</label>
                 <DeliveryVehiclePicker
                   selected={deliveryVehicle}
