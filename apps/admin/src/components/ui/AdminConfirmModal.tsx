@@ -37,6 +37,25 @@ export function AdminConfirmModal({
     setConfirming(false);
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCancel();
+      if (e.key !== 'Tab' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+
+      // The portal is a sibling of the panel. Without wrapping at the ends,
+      // Tab can reach a background control while the dialog is still open.
+      const dialog = cancelRef.current?.closest('[role="dialog"]');
+      if (!dialog) return;
+      const controls = dialog.querySelectorAll<HTMLElement>('input:enabled, button:enabled');
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || !last) return;
+      // During a pending confirmation Chromium can report either the newly
+      // disabled button or the body as focused. Only recover our own focus.
+      const active = document.activeElement;
+      const disabled = dialog.contains(active) && active?.matches(':disabled');
+      const lostFocus = active === document.body
+        && document.querySelectorAll('[role="dialog"][aria-modal="true"]').length === 1;
+      if (!disabled && !lostFocus && active !== (e.shiftKey ? first : last)) return;
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
     };
     document.addEventListener('keydown', handleKey);
     cancelRef.current?.focus();
