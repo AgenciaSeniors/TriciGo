@@ -1180,7 +1180,7 @@
     "vehicle_load_failed_title": "No se pudo cargar tu vehículo",
     "vehicle_load_failed_body": "Revisa tu conexión e inténtalo de nuevo. Si acabas de registrarte, espera la aprobación de tu vehículo.",
     "no_vehicle": "No hay vehículo registrado",
-    "vehicle_model_placeholder": "Triciclo Eléctrico",
+    "vehicle_example": "Ej.: {{value}}",
     "ticket_resolved_notice": "Este ticket está resuelto",
     "ticket_closed_notice": "Este ticket está cerrado",
     "ticket_loading": "Cargando el ticket",
