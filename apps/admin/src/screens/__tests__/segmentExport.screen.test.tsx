@@ -44,6 +44,26 @@ beforeEach(() => {
 });
 
 describe('passenger segments', () => {
+  it('limits confirmed email width without losing the full address or adding an empty tab stop', async () => {
+    const email = `${'w'.repeat(60)}@${'m'.repeat(40)}.example.org`;
+    backend.onPath(users, () => json([{ ...passenger(1, 2), email }, passenger(2, 2)]));
+    await open();
+    await press(card('never_rode').button);
+
+    const [first, second] = document.querySelectorAll('tbody tr');
+    const cell = first!.querySelectorAll('td')[2]!;
+    const empty = second!.querySelectorAll('td')[2]!;
+    expect(cell.title).toBe(email);
+    expect(cell.querySelector<HTMLElement>('.truncate')!.style.maxWidth).toBe('14rem');
+    const address = cell.querySelector<HTMLElement>('[tabindex="0"]')!;
+    address.focus();
+    expect(document.activeElement).toBe(address);
+    expect(address.textContent).toBe(email);
+    expect(empty.textContent).toBe('—');
+    expect(empty.querySelector('[tabindex]')).toBeNull();
+    expect(queryAllByText(email).some(el => el.closest('li'))).toBe(true);
+  });
+
   it.each(Object.entries(counts))('%s uses its own count and drops the province filter', async (segment, count) => {
     backend.onPath(users, req => (req.body as Query).p_segment === 'by_city'
       ? json([passenger(99)]) : json(Array.from({ length: count }, (_, i) => passenger(i, count))));
