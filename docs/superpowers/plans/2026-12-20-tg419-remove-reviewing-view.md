@@ -115,9 +115,9 @@ On a PC with the repository installed (the Mac has 8 GB and runs no suites):
 
 ```bash
 pnpm --filter @tricigo/client exec tsc --noEmit
-pnpm exec eslint "apps/client/app/(tabs)/index.tsx" apps/client/src/stores/ride.store.ts apps/client/src/hooks/useRide.ts apps/client/src/lib/tabBar.ts apps/client/src/hooks/rideWatcher.ts
-cd apps/client && node ../../node_modules/vitest/vitest.mjs run --no-cache --maxWorkers=2
-git grep -nE "'reviewing'|\"reviewing\"|ReviewingView" -- apps/client   # only drivers_reviewing-like i18n keys may remain
+pnpm exec eslint --config tools/lint-rules.config.mjs "apps/client/app/(tabs)/index.tsx" apps/client/src/stores/ride.store.ts apps/client/src/hooks/useRide.ts apps/client/src/lib/tabBar.ts apps/client/src/hooks/rideWatcher.ts apps/client/src/hooks/rideStatusEffects.ts
+(cd apps/client && node ../../node_modules/vitest/vitest.mjs run --no-cache --maxWorkers=2)
+git grep -nE "'reviewing'|\"reviewing\"|ReviewingView" -- apps/client   # from the root: expect no output
 ```
 
 The full passenger suite must have no new failure (on Windows `sentryStoreBuild.test.ts` fails
@@ -155,3 +155,17 @@ grep -n "getRecommendedService" "apps/client/app/(tabs)/index.tsx"   # expect: t
 # 5. The insurance payload that stays.
 sed -n '830,837p' apps/client/src/hooks/useRide.ts
 ```
+
+## Plan review
+
+Work id `tg419-plan`, reviewed by Codex on `4d8bd3723`.
+
+- Round 1: `APROVADO_COM_RESSALVAS`. The premises were confirmed (no setter outside tests, no
+  persistence, `RideFlowStep` only in the store, the component bounds and the helper used only by
+  it), with no P0 or P1. Type check, lint and the suite were inconclusive in the reviewer's sandbox
+  (no dependencies installed); they run on a PC before the PR.
+  - R1 (P2): the lint command ran eslint without the project config (`tools/lint-rules.config.mjs`
+    has a deliberately unconventional name). Fixed: `--config tools/lint-rules.config.mjs`, and
+    `rideStatusEffects.ts` added to the list.
+  - R2 (P2): the final grep ran inside `apps/client` after the suite's `cd`, so its root-relative
+    pathspec found nothing. Fixed: the suite runs in a subshell and the grep from the root.
