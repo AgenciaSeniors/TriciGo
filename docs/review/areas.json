@@ -241,7 +241,7 @@
         "^apps/driver/src/services/(currentPosition|locationBackgroundTask|locationBuffer|locationSettingsDialog|openTrip|pendingTripStep|statusTransitionBuffer|systemOfflineRecovery|workVehicle|driverQueueStorage|pendingRideClose)\\.ts$",
         "^apps/client/src/services/driverPositionCache\\.ts$",
         "^apps/client/src/hooks/(rideStatusEffects|rideWatcher|searchHeartbeat|useDriverPosition|useSearchingDrivers|useServiceProposal|useTripProgress|useProximityAlert|useDriverToPickupRoute|useETA|etaRecalc|useRideOfferStats|useSearchElapsed|useMotoDeportivaStatus|useOfflineSync)\\.ts$",
-        "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase|useOnlineStatus|useRideCloseState|useDestinationArrival)\\.ts$",
+        "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase|useOnlineStatus|useRideCloseState)\\.ts$",
         "^apps/(client|driver)/src/stores/ride\\.store\\.ts$",
         "^apps/driver/src/stores/tripOwner\\.ts$",
         "^apps/driver/src/stores/(driver|location|offerPause)\\.store\\.ts$",
