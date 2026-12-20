@@ -14,6 +14,7 @@ const buttonStyle: React.CSSProperties = {
   borderRadius: '0.75rem',
   background: '#fff',
   color: 'var(--primary-on-white)',
+  outlineColor: 'var(--on-primary)',
   fontWeight: 800,
   fontSize: '0.95rem',
   textDecoration: 'none',
