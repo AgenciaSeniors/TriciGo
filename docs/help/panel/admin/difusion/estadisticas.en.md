@@ -1,0 +1,24 @@
+---
+{
+  "title": "Compare completed rides by request date and acceptance date",
+  "date": "2026-12-18",
+  "audience": "panel/admin",
+  "features": [
+    "panel-marketing"
+  ],
+  "screens": [
+    "apps/admin/src/app/funnel/page.tsx",
+    "apps/admin/src/app/code-performance/page.tsx"
+  ]
+}
+---
+
+This guide uses the Spanish panel labels.
+
+1. In **Crecimiento**, open **Embudo de conversión**. Choose 7, 30 or 90 days to include today. For the previous Monday through Sunday, choose **Última semana completa**. Dates follow Cuban time.
+2. Under **Resumen numérico**, compare **Solicitudes creadas** with **Aceptaciones registradas**. A ride requested on Sunday and accepted on Monday counts as a request in one week and an acceptance in the next.
+3. Under **Resultados de cada cohorte**, use **Completadas de los pedidos creados** to see how many requests made in that period ended in a completed ride. Go back to the table above for rides drivers accepted during those dates. Check **Completadas de las aceptadas**.
+
+If a value shows **No disponible**, leave it blank in your report. If the page fails to load, select **Reintentar**. The funnel period does not carry over to **Rendimiento de códigos**. Each row under **Códigos de origen** includes all signups attributed to that code over time.
+
+Historical activity for a code does not guarantee that its discount is still available. For now, leave codes out of campaigns.

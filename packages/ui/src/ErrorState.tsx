@@ -13,6 +13,8 @@ export interface ErrorStateProps {
   icon?: ComponentProps<typeof Ionicons>['name'];
   onRetry?: () => void;
   retryLabel?: string;
+  /** A retry is pending: the button shows a spinner and ignores taps. */
+  retrying?: boolean;
   className?: string;
   /** Force dark background mode (light text on dark bg) */
   forceDark?: boolean;
@@ -24,6 +26,7 @@ export function ErrorState({
   icon = 'alert-circle-outline',
   onRetry,
   retryLabel: retryLabelProp,
+  retrying = false,
   className,
   forceDark = false,
 }: ErrorStateProps) {
@@ -76,6 +79,7 @@ export function ErrorState({
           variant="outline"
           size="md"
           forceDark={forceDark}
+          loading={retrying}
           onPress={onRetry}
         />
       )}

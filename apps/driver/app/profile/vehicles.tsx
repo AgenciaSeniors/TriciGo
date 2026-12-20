@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Image, Pressable, Alert, ActivityIndicator, useColorScheme } from 'react-native';
+import { View, Image, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -32,7 +33,7 @@ const TRIP_IN_PROGRESS = new Set(['accepted', 'driver_en_route', 'arrived_at_pic
 export default function VehiclesScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
-  const isDark = useColorScheme() === 'dark';
+  const isDark = usePageScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
   const driverStatus = useDriverStore((s) => s.profile?.status);
@@ -113,8 +114,19 @@ export default function VehiclesScreen() {
     );
   }, [act, t]);
 
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error && !vehicles) {
-    return <ErrorState title={t('common:errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={load} />;
+    return (
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: 32 + insets.bottom }} className="pt-4">
+          <ProfileScreenHeader
+            title={t('vehicles.title', { defaultValue: 'Mis vehículos' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState title={t('common:errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={load} />
+        </View>
+      </Screen>
+    );
   }
 
   const chosen = vehicles?.find((v) => v.is_active) ?? null;

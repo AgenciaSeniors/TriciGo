@@ -15,6 +15,8 @@ export interface SearchRow {
   address: string;
   /** Set on POI search results; history rows carry none. */
   displayName?: string;
+  /** A cross-street completion still needs a point before selection. */
+  needsResolution?: boolean;
   latitude: number;
   longitude: number;
   /** 1 prediction, 2 saved, 3 recent, 4 search result. */
@@ -36,6 +38,12 @@ export const HISTORY_SLOTS = 2;
 
 const isHistory = (row: SearchRow) => row.priority < 4;
 
+// Match AddressSearchInput.handleSelectMerged. A missing point would otherwise
+// count as zero metres from every place.
+function isTextChoice(row: SearchRow): boolean {
+  return !!row.needsResolution || !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude);
+}
+
 function distanceM(a: SearchRow, b: SearchRow): number {
   return haversineDistance({ latitude: a.latitude, longitude: a.longitude }, { latitude: b.latitude, longitude: b.longitude });
 }
@@ -47,6 +55,10 @@ function distanceM(a: SearchRow, b: SearchRow): number {
  * spot (the entrance of "Hotel Bruzón" is on "Calle 25").
  */
 function sameGroupDuplicate(rowA: SearchRow, rowB: SearchRow): boolean {
+  const textA = isTextChoice(rowA);
+  const textB = isTextChoice(rowB);
+  if (textA || textB) return textA && textB && rowA.address === rowB.address;
+
   const a = asReceived(rowA);
   const b = asReceived(rowB);
   if ((a.source === 'poi') !== (b.source === 'poi')) return false;
@@ -71,6 +83,7 @@ function placeName(row: SearchRow): string {
  * same name. The history may hold the text of before TG-105 or of after it.
  */
 export function sameHistoryAndSearchPlace(history: SearchRow, search: SearchRow): boolean {
+  if (isTextChoice(history) || isTextChoice(search)) return false;
   const name = placeName(history);
   return name !== '' && [search, asReceived(search)].some((x) => name === placeName(x)) && distanceM(history, search) < 100;
 }

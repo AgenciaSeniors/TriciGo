@@ -453,7 +453,7 @@ export default function HomeClient() {
             <span className="bento-eyebrow">Para empresas</span>
             <h2 className="section-title">Movilidad para tu empresa</h2>
             <p className="section-subtitle">
-              Mueve a tu personal o a tus clientes por toda la ciudad, con todo facturado y bajo control.
+              Mueve a tu personal o a tus clientes por la ciudad, con todo facturado y bajo control.
             </p>
           </div>
 
@@ -465,7 +465,7 @@ export default function HomeClient() {
                   <path d="M3 21h18" /><path d="M5 21V7l8-4v18" /><path d="M19 21V11l-6-4" /><line x1="9" y1="9" x2="9" y2="9.01" /><line x1="9" y1="12" x2="9" y2="12.01" /><line x1="9" y1="15" x2="9" y2="15.01" />
                 </svg>
               </div>
-              <h3 style={{ fontSize: '1.4rem' }}>Cuenta corporativa, sin mensualidad</h3>
+              <h3>Cuenta corporativa, sin mensualidad</h3>
               <p>Pagas solo los viajes que tu empresa consume. Una factura mensual, todo el equipo en una sola cuenta.</p>
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
@@ -622,7 +622,15 @@ export default function HomeClient() {
             {HOME_FAQS.map((f, i) => (
               <details key={i} className="faq-item">
                 <summary>{f.q}</summary>
-                <p>{f.a}</p>
+                <p>
+                  {f.a}
+                  {f.link && (
+                    <>
+                      {' '}
+                      <Link href={f.link.href}>{f.link.label}</Link>
+                    </>
+                  )}
+                </p>
               </details>
             ))}
           </div>

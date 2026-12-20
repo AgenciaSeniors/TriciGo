@@ -64,12 +64,27 @@ export function isTooCloseToRide(a: LatLng | null | undefined, b: LatLng | null 
   return haversineDistance(a, b) < MIN_RIDE_DISTANCE_M;
 }
 
+/** TG-357: the longest ride TriciGo prices, in metres (straight line). */
+export const MAX_RIDE_DISTANCE_M = RIDE_CONFIG.MAX_DISTANCE_M;
+
+/**
+ * TG-357: pickup and destination farther apart than the longest ride TriciGo prices.
+ * getLocalFareEstimate refuses such a trip (RIDE_TOO_FAR) on the same straight line, so
+ * trying again cannot give a price: the sheet says what to change instead of "Reintentar".
+ */
+export function isTooFarToRide(a: LatLng | null | undefined, b: LatLng | null | undefined): boolean {
+  if (!a || !b) return false;
+  if (![a.latitude, a.longitude, b.latitude, b.longitude].every(Number.isFinite)) return false;
+  return haversineDistance(a, b) > MAX_RIDE_DISTANCE_M;
+}
+
 export type BookingCtaKind =
   | 'request'
   | 'calculating'
   | 'updating'
   | 'select_locations'
   | 'too_close'
+  | 'too_far'
   | 'out_of_area'
   | 'no_price'
   | 'choose_vehicle'
@@ -85,6 +100,8 @@ export function bookingCtaState(input: {
   hasDropoff: boolean;
   /** TG-83: isTooCloseToRide(pickup, dropoff). No price comes for such a trip. */
   tooClose?: boolean;
+  /** TG-357: isTooFarToRide(pickup, dropoff). No price comes, and trying again cannot change that. */
+  tooFar?: boolean;
   /** TG-106: a point outside Cuba. No price comes, and trying again cannot change that. */
   outOfArea?: boolean;
   hasEstimate: boolean;
@@ -97,6 +114,8 @@ export function bookingCtaState(input: {
   if (!input.hasPickup || !input.hasDropoff) return { kind: 'select_locations', disabled: true };
   if (input.tooClose) return { kind: 'too_close', disabled: true };
   if (input.outOfArea) return { kind: 'out_of_area', disabled: true };
+  // After outside Cuba: a point abroad is also far, and that is the reason to give.
+  if (input.tooFar) return { kind: 'too_far', disabled: true };
   if (input.isDelivery && input.deliveryVehicleChosen === false) return { kind: 'choose_vehicle', disabled: true };
   if (!input.hasEstimate) {
     // TG-106: a price that could not be calculated: the button tries again, the reason goes above it.

@@ -38,6 +38,33 @@ run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+
+# Composite case (TG-143 B1): panel_driver_profiles as 00777 left it in production, with is_test as its
+# last column. 00781 must append cargo_only after it, keep every column in place, keep the grants.
+if [ "$MIG" != none ]; then
+  DB2="${DB}_after_00777"
+  db2() { "$BIN/psql" "${CONN[@]}" -d "$DB2" -qAt -v ON_ERROR_STOP=1 "$@"; }
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$DB2\" WITH (FORCE)" -c "CREATE DATABASE \"$DB2\"" >/dev/null || { echo "could not create $DB2"; exit 2; }
+  db2 -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($DB2)"; exit 2; }
+  db2 -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
+          GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail ($DB2)"; exit 2; }
+  db2 -f "$DIR/after-00777.sql" >/dev/null || { echo "after-00777.sql failed"; exit 2; }
+  for pass in 1 2; do
+    if ! err=$(db2 -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" 2>&1 >/dev/null); then
+      echo "$err" | grep -E 'ERROR|DETAIL|CONTEXT' | head -5
+      echo "FAIL migration after 00777 (pass $pass)"; exit 1
+    fi
+  done
+  rc=0; db2 -f "$DIR/after-00777-tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run after-00777-tests.sql (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || fails+="${fails:+$'\n'}after-00777-tests.sql raised an error"
+  fails2=$(db2 -c "SELECT 'after 00777: ' || name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail ($DB2)"; exit 2; }
+  fails2=${fails2//$'\r'/}
+  [ -z "$fails2" ] || fails+="${fails:+$'\n'}$fails2"
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB2\" WITH (FORCE)" >/dev/null 2>&1
+fi
+
 if [ -n "$fails" ]; then
   while IFS= read -r line; do echo "FAIL $line"; done <<< "$fails"
   exit 1

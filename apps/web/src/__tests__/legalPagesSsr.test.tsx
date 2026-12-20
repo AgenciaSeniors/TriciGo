@@ -79,6 +79,33 @@ describe('legal pages render the CMS text on the server', () => {
     expect(screenText()).not.toContain(PRIVACY.body_es);
   });
 
+  it.each([
+    ['terms', TermsContent, TERMS],
+    ['privacy', PrivacyContent, PRIVACY],
+  ] as const)('%s identifies the document and exposes a status only while waiting', async (slug, Page, content) => {
+    const title = i18n.t(`web:${slug}.title`);
+    const loading = i18n.t('web:blog.loading');
+    const server = document.createElement('div');
+    server.innerHTML = renderToString(<Page initialContent={null} />);
+    expect(server.querySelector('main h1')?.textContent).toBe(title);
+    expect(server.querySelector('[role="status"]')?.textContent).toBe(loading);
+
+    let release!: () => void;
+    cms.getContent.mockReturnValue(new Promise(resolve => {
+      release = () => resolve(content);
+    }));
+    await renderScreen(Page, { initialContent: null });
+    expect(document.querySelector('main h1')?.textContent).toBe(title);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(loading);
+    expect(cms.getContent).toHaveBeenCalledWith(slug);
+
+    release();
+    await waitFor(() => expect(document.querySelector('[role="status"]')).toBeNull());
+    expect(document.querySelectorAll('main h1')).toHaveLength(1);
+    expect(document.querySelector('main h1')?.textContent).toBe(content.title_es);
+    expect(screenText()).toContain(content.body_es.split('\n').at(-1)!);
+  });
+
   it('when the server could not read the CMS, the browser asks for it', async () => {
     cms.getContent.mockResolvedValue({ id: 'x', slug: 'terms', updated_at: '', updated_by: null, ...TERMS });
     const html = renderToString(<TermsContent initialContent={null} />);
@@ -93,6 +120,46 @@ describe('legal pages render the CMS text on the server', () => {
     cms.getContent.mockResolvedValue(null);
     await renderScreen(TermsContent, { initialContent: null });
     await waitFor(() => expect(screenText()).toContain(i18n.t('web:terms.acceptance_title')));
+  });
+});
+
+// TG-345: blank CMS fields are truthy but produce no readable blocks.
+describe.each([
+  ['terms', TermsContent, TERMS, 'terms.acceptance_title'],
+  ['privacy', PrivacyContent, PRIVACY, 'privacy.intro_title'],
+] as const)('%s with missing translations', (slug, Page, content, fallbackHeading) => {
+  const blank = ' \t\n\u00a0 ';
+  const spanishOnly = { ...content, title_en: blank, body_en: blank };
+
+  it('renders the available translation on the server when Spanish is blank', () => {
+    const initialContent = { ...content, title_es: blank, body_es: blank };
+    const html = renderToString(<Page initialContent={initialContent} />);
+    expect(html).toContain(content.title_en);
+    expect(html).toContain(content.body_en.split('\n').at(-1)!);
+  });
+
+  it('keeps a readable Spanish document after the saved English language loads', async () => {
+    await i18n.changeLanguage('en');
+    await renderScreen(Page, { initialContent: spanishOnly });
+    await flush();
+    expect(document.querySelector('main h1')?.textContent).toBe(content.title_es);
+    expect(screenText()).toContain(content.body_es.split('\n').at(-1)!);
+    expect(cms.getContent).not.toHaveBeenCalled();
+  });
+
+  it('uses the built-in document when both bodies are blank', () => {
+    const initialContent = { ...spanishOnly, body_es: blank };
+    const html = renderToString(<Page initialContent={initialContent} />);
+    expect(html).toContain(i18n.t(`web:${fallbackHeading}`));
+  });
+
+  it('keeps an English body and uses the built-in title when neither CMS title is readable', async () => {
+    await i18n.changeLanguage('en');
+    cms.getContent.mockResolvedValue({ ...content, title_es: '', title_en: blank });
+    await renderScreen(Page, { initialContent: null });
+    await waitFor(() => expect(screenText()).toContain(content.body_en.split('\n').at(-1)!));
+    expect(document.querySelector('main h1')?.textContent).toBe(i18n.t(`web:${slug}.title`));
+    expect(cms.getContent).toHaveBeenCalledTimes(1);
   });
 });
 

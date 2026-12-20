@@ -369,6 +369,12 @@ body {
   outline-offset: 2px;
 }
 
+/* The default orange ring blends into these home page backgrounds. */
+.bento-tile--primary a:focus-visible,
+.section--orange a:focus-visible {
+  outline-color: var(--on-primary);
+}
+
 /* ── Utility Classes ─────────────────────────── */
 .input-base {
   width: 100%;
@@ -683,6 +689,7 @@ body {
 
 /* Section typography */
 .section-title {
+  overflow-wrap: anywhere;
   font-size: clamp(1.75rem, 3vw, 2.5rem);
   font-weight: 800;
   line-height: 1.2;
@@ -753,6 +760,19 @@ body {
   margin-bottom: 1.5rem;
 }
 
+/* The same two downloads appear under the hero and inside the invitation.
+   Keep their flex/grid items within their cards when text grows. */
+.hero > :first-child,
+.bento-tile--primary.bento-tile--row > :last-child {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.bento-tile--primary.bento-tile--row {
+  padding-inline: min(1.75rem, 5vw);
+}
+
 .hero__store-buttons {
   display: flex;
   gap: 0.75rem;
@@ -762,14 +782,15 @@ body {
 /* Steps grid (How it works) */
 .steps-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 3rem;
   margin-top: 3.5rem;
 }
 
 .step-card {
   text-align: center;
-  padding: 2rem 1.5rem;
+  padding: 2rem min(1.5rem, 4vw);
 }
 
 .step-number {
@@ -801,14 +822,15 @@ body {
 /* Services grid */
 .services-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 2rem;
   margin-top: 3.5rem;
 }
 
 .service-card {
   text-align: center;
-  padding: 2rem 1.5rem;
+  padding: 2rem min(1.5rem, 4vw);
   border-radius: 1rem;
   border: 1px solid var(--border-light);
   background: var(--bg-card);
@@ -843,7 +865,8 @@ body {
 /* Features grid */
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  /* Fit one or two cards as text grows, never three on a wide screen. */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(40%, 21rem, 100%), 1fr));
   gap: 2rem;
   margin-top: 3.5rem;
 }
@@ -851,7 +874,8 @@ body {
 .feature-card {
   display: flex;
   gap: 1.25rem;
-  padding: 2rem;
+  padding: 2rem min(2rem, 4vw);
+  overflow-wrap: anywhere;
   border-radius: 1rem;
   background: var(--bg-card);
   border: 1px solid var(--border-light);
@@ -884,6 +908,8 @@ body {
 /* Download CTA */
 .download-cta {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 3rem;
@@ -901,8 +927,15 @@ body {
   line-height: 1.6;
 }
 
+@media (min-width: 769px) {
+  .download-cta > :first-child { flex: 1 1 11rem; }
+}
+
 .download-cta__buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: min(23rem, 100%);
   gap: 1rem;
   flex-shrink: 0;
 }
@@ -931,11 +964,14 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 11rem;
+  min-width: min(11rem, 100%);
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
   gap: 0.5rem;
   background: #111;
   color: #fff;
-  padding: 0.875rem 1.75rem;
+  padding: 0.875rem min(1.75rem, 4vw);
   border-radius: 0.75rem;
   text-decoration: none;
   font-size: 0.9rem;
@@ -994,7 +1030,12 @@ body {
 
 @media (max-width: 768px) {
   .section {
-    padding: 3.5rem 1.25rem;
+    padding: 3.5rem min(1.25rem, 5vw);
+  }
+
+  /* Keep full heading words together when the text outgrows a phone. */
+  .section-title {
+    font-size: clamp(1.5rem, 14vw, 1.75rem);
   }
 
   .features-grid {
@@ -1039,6 +1080,7 @@ body {
    Bento grid — modern home sections
    ══════════════════════════════════════════════════ */
 .bento {
+  container: home-cards / inline-size;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-auto-rows: minmax(150px, auto);
@@ -1059,6 +1101,7 @@ body {
   border: 1px solid var(--border-light);
   background: var(--bg-card);
   padding: 1.75rem;
+  overflow-wrap: anywhere;
   overflow: hidden;
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
@@ -1139,7 +1182,11 @@ a.bento-tile:hover {
   background: #07070e;
   border: 1px solid var(--border);
 }
-.bento-tile--dark h3 { color: #fff; }
+.bento-tile--dark h3 {
+  color: #fff;
+  font-size: 1.4rem;
+  font-size: clamp(1.15rem, 12.8cqi, 1.4rem);
+}
 .bento-tile--dark p { color: rgba(255, 255, 255, 0.7); }
 .bento-tile--dark .bento-icon {
   background: rgba(255, 255, 255, 0.1);
@@ -1249,6 +1296,25 @@ a.bento-tile:hover {
   .bento-tile--row { flex-direction: column; align-items: flex-start; text-align: left; }
 }
 
+/* At larger text sizes, a desktop viewport may only fit two cards.
+   Widen the spans without creating implicit columns in the mobile grid. */
+@media (width > 768px) {
+  @container home-cards (width < 45rem) {
+    .bento-tile { grid-column: span 2; }
+    .bento-2, .bento-3, .bento-4 { grid-column: 1 / -1; }
+    .bento-tall { grid-row: span 1; }
+  }
+}
+@container home-cards (width <= 27rem) {
+  .bento-tile { grid-column: 1 / -1; }
+  .bento-tile--row { flex-direction: column; align-items: flex-start; text-align: left; }
+}
+
+@container home-cards (width < 14rem) {
+  .bento-tile { padding-inline: 5cqi; }
+  .bento-btn { padding-inline: 6cqi; }
+}
+
 /* ── FAQ accordion (native <details>, no JS) ── */
 .faq-list {
   display: flex;
@@ -1274,6 +1340,14 @@ a.bento-tile:hover {
   font-weight: 600;
   font-size: var(--text-lg);
   color: var(--text-primary);
+}
+/* Home has a padded section around its FAQ. Support has its own layout. */
+.section > .container > .faq-list .faq-item {
+  padding-inline: min(1.25rem, 4vw);
+  overflow-wrap: anywhere;
+}
+.section > .container > .faq-list summary {
+  gap: min(1rem, 3vw);
 }
 .faq-item summary::-webkit-details-marker { display: none; }
 .faq-item summary::after {
@@ -2308,6 +2382,11 @@ a.bento-tile:hover {
   transition: color var(--transition-fast);
 }
 
+/* Leave room for the focus outline and its offset when tabbing near an edge. */
+.footer-grid .footer-link {
+  scroll-margin-block: 6px;
+}
+
 .footer-link:hover {
   color: var(--primary-text);
 }
@@ -2371,10 +2450,23 @@ a.bento-tile:hover {
   font-size: inherit;
 }
 
-/* The two stores stay together on one line. */
+/* The two names and divider take 8.75rem in Montserrat (TG-314). */
 .footer-stores {
   display: inline-block;
   white-space: nowrap;
+}
+
+@container site-footer (width < 9rem) {
+  .footer-stores {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .footer-store-separator {
+    display: none;
+  }
 }
 
 @media (max-width: 768px) {

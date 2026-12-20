@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
@@ -225,7 +225,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // the GPS loop only writes via update_driver_position). Active only while a
   // driver is assigned and the ride is in flight.
   const driverActive = !!ride && ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'].includes(ride.status);
-  const driverPos = useDriverPosition(ride?.driver_id, driverActive);
+  // TG-356: the marker stays until the ride is completed, as in the app. At arrived_at_destination
+  // the server still answers the rider (00794); the ETA, the stuck and signal banners and the chat
+  // keep following driverActive.
+  const driverOnMap = driverActive || ride?.status === 'arrived_at_destination';
+  const driverPos = useDriverPosition(ride?.driver_id, driverOnMap);
   // Memoized on the primitive coords: useDriverPosition re-renders ~1/s even
   // with an unchanged position (lastSampleAt), and a fresh object identity per
   // render re-fired every effect depending on it (the ETA effect cancelled its
@@ -239,8 +243,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const driverLat = sampleMatchesDriver ? driverPos.position?.latitude : undefined;
   const driverLng = sampleMatchesDriver ? driverPos.position?.longitude : undefined;
   const driverLocation = useMemo(
-    () => (driverActive && driverLat != null && driverLng != null ? { lat: driverLat, lng: driverLng } : null),
-    [driverActive, driverLat, driverLng],
+    () => (driverOnMap && driverLat != null && driverLng != null ? { lat: driverLat, lng: driverLng } : null),
+    [driverOnMap, driverLat, driverLng],
   );
 
   // Unread in-app chat badge (parity con useUnreadChatCount móvil) — polls while
@@ -745,10 +749,12 @@ function TrackedRide({ rideId, userId, authLoading }: {
     return () => { cancelled = true; };
   }, [ride, tripRoute]);
 
+  const progressDriverLocation = useMemo(
+    () => (driverLat != null && driverLng != null ? { latitude: driverLat, longitude: driverLng } : null),
+    [driverLat, driverLng],
+  );
   const tripProgress = useTripProgress({
-    driverLocation: driverPos.position
-      ? { latitude: driverPos.position.latitude, longitude: driverPos.position.longitude }
-      : null,
+    driverLocation: progressDriverLocation,
     routeCoordinates: tripRoute?.coordinates ?? null,
     totalDistanceM: tripRoute?.distanceM ?? null,
     etaMinutes: dynamicEtaMin ?? (ride && ride.estimated_duration_s > 0 ? Math.ceil(ride.estimated_duration_s / 60) : null),
@@ -1034,10 +1040,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {ride.status === 'searching' && userId === ride.customer_id && shouldOfferMotoFallback({
             serviceType: ride.service_type,
             status: ride.status,
-            elapsedSeconds: Math.max(0, (nowMs - Math.max(
-              new Date(ride.created_at).getTime(),
-              ride.scheduled_at ? new Date(ride.scheduled_at).getTime() : 0,
-            )) / 1000),
+            elapsedSeconds: searchElapsedSeconds(ride, nowMs) ?? 0,
           }) && (
             <div className="track-card" style={{ border: '1px solid var(--border)' }}>
               <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
@@ -1097,10 +1100,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               rideId={ride.id}
               pickupAddress={ride.pickup_address ?? null}
               dropoffAddress={ride.dropoff_address ?? null}
-              startedAtMs={Math.max(
-                new Date(ride.created_at).getTime(),
-                ride.scheduled_at ? new Date(ride.scheduled_at).getTime() : 0,
-              )}
+              startedAtMs={searchStartedAtMs(ride) ?? Number.NaN}
               sharedRide={!!ride.shared_ride}
               onChanged={fetchRide}
             />

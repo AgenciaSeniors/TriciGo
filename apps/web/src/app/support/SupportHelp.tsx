@@ -46,7 +46,9 @@ export default function SupportHelp() {
   const configPhones = useSupportPhones();
   const whatsAppPhone = primarySupportPhone(orderSupportPhones(contactPhone, configPhones));
   return (
-    <main style={{ maxWidth: 720, margin: '0 auto', padding: '2.5rem 1rem 3rem' }}>
+    <main
+      style={{ maxWidth: 720, margin: '0 auto', paddingBlock: '2.5rem 3rem', paddingInline: 'min(1rem, 5vw)' }}
+    >
       <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.5rem', color: 'var(--text-primary)' }}>
         {t('support.title')}
       </h1>
@@ -90,7 +92,11 @@ export default function SupportHelp() {
         </h2>
         <div className="faq-list" style={{ margin: 0, maxWidth: 'none' }}>
           {SUPPORT_FAQ_NUMBERS.map((n) => (
-            <details key={n} className="faq-item">
+            <details
+              key={n}
+              className="faq-item"
+              style={{ paddingInline: 'min(1.25rem, 5vw)', overflowWrap: 'anywhere' }}
+            >
               <summary>{t(`support.faq_q${n}`)}</summary>
               <p>{t(`support.faq_a${n}`)}</p>
             </details>

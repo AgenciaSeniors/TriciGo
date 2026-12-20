@@ -7,9 +7,16 @@
 // native form exactly.
 
 import { useState } from 'react';
-import { corporateService } from '@tricigo/api';
+import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getErrorMessage, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateRequestCommentTooLong,
+  getErrorMessage,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+} from '@tricigo/utils';
+import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
 
 // Labels are keys of the web namespace, translated where the chips render.
 const SECTORS = [
@@ -81,6 +88,9 @@ interface Props {
 
 export default function CorporateRequestForm({ userId, onSubmitted, initialError }: Props) {
   const { t } = useTranslation('web');
+  // The draft belongs to the account that opened the form. The service
+  // refuses to send it if the session is now another account or none.
+  const [draftOwner] = useState(userId);
   const [name, setName] = useState('');
   const [taxId, setTaxId] = useState('');
   const [sector, setSector] = useState('');
@@ -99,7 +109,23 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
-  const canSubmit = !!name.trim() && !!contactPhone.trim() && !phoneInvalid && !!sector && !!size && !submitting;
+  // The server caps the whole request (00791); this limit always fits in it.
+  const commentTooLong = corporateRequestCommentTooLong(comments);
+  // What the form still needs, said below the disabled button (TG-135).
+  const missing = !name.trim()
+    ? t('corporate_request.missing_name')
+    : !sector
+      ? t('corporate_request.missing_sector')
+      : !size
+        ? t('corporate_request.missing_size')
+        : !contactPhone.trim()
+          ? t('corporate_request.missing_phone')
+          : phoneInvalid
+            ? t('corporate_request.phone_invalid')
+            : commentTooLong
+              ? t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })
+              : null;
+  const canSubmit = missing === null && !submitting;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -111,7 +137,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         contact_phone: normalizeCubanPhone(contactPhone.trim()),
         contact_email: contactEmail.trim() || undefined,
         tax_id: taxId.trim() || undefined,
-        created_by: userId,
+        created_by: draftOwner,
         sector,
         employees_count_range: size,
         estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
@@ -123,7 +149,11 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       });
       onSubmitted();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(
+        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
+          ? t('corporate_request.session_changed')
+          : getErrorMessage(err),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -217,9 +247,10 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         <input style={inputStyle} type="number" value={estimatedRides} onChange={(e) => setEstimatedRides(e.target.value)} placeholder={t('corporate_form.rides_placeholder', { defaultValue: 'Ej: 200' })} />
         <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.hours_label', { defaultValue: 'Horarios habituales (HH:MM)' })}</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <input style={{ ...inputStyle, flex: 1 }} type="time" value={hoursStart} onChange={(e) => setHoursStart(e.target.value)} />
+          {/* Fits the card and uses the page font (V13). */}
+          <input style={{ ...inputStyle, ...TIME_INPUT_STYLE }} type="time" aria-label={t('corporate_hours_from')} value={hoursStart} onChange={(e) => setHoursStart(e.target.value)} />
           <span style={{ color: 'var(--text-tertiary)' }}>—</span>
-          <input style={{ ...inputStyle, flex: 1 }} type="time" value={hoursEnd} onChange={(e) => setHoursEnd(e.target.value)} />
+          <input style={{ ...inputStyle, ...TIME_INPUT_STYLE }} type="time" aria-label={t('corporate_hours_to')} value={hoursEnd} onChange={(e) => setHoursEnd(e.target.value)} />
         </div>
       </div>
 
@@ -234,6 +265,8 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         </div>
         <button
           type="button"
+          role="checkbox"
+          aria-checked={requiresInvoice}
           onClick={() => setRequiresInvoice((v) => !v)}
           style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.85rem', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
         >
@@ -255,20 +288,26 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           onChange={(e) => setComments(e.target.value)}
           placeholder={t('corporate_form.comments_placeholder', { defaultValue: 'Cualquier detalle adicional…' })}
           rows={4}
+          aria-invalid={commentTooLong || undefined}
         />
+        {commentTooLong && (
+          <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#c53030' }}>
+            {t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })}
+          </p>
+        )}
       </div>
 
-      <button
-        onClick={handleSubmit}
+      {/* Readable while disabled, and it says what is missing (TG-135). */}
+      <FormButton
+        id="corp-request-submit"
+        onClick={() => { void handleSubmit(); }}
         disabled={!canSubmit}
-        style={{
-          width: '100%', padding: '0.8rem', background: 'var(--primary)', color: 'var(--on-primary)',
-          border: 'none', borderRadius: '0.5rem', fontSize: '0.95rem', fontWeight: 700,
-          cursor: canSubmit ? 'pointer' : 'not-allowed', opacity: canSubmit ? 1 : 0.55,
-        }}
+        busy={submitting}
+        missing={submitting ? null : missing}
+        style={{ borderRadius: '0.5rem', fontWeight: 700 }}
       >
         {submitting ? t('corporate_form.submitting', { defaultValue: 'Enviando…' }) : t('corporate_form.submit', { defaultValue: 'Enviar solicitud' })}
-      </button>
+      </FormButton>
     </div>
   );
 }

@@ -89,6 +89,18 @@ export function startPhone(scheme: Scheme): void {
   interop = loadInterop();
 }
 
+/**
+ * The state the Android emulator showed with a dark theme saved by an older
+ * build (TG-358): Appearance.getColorScheme() answers the phone's own scheme
+ * again while NativeWind keeps the scheme it last heard in a `change` event,
+ * because no event follows. How the phone gets there is not pinned down; this
+ * only puts the two libraries in the disagreement that was measured.
+ */
+export function appearanceForgetsAppScheme(): void {
+  override = null;
+  answer = setting;
+}
+
 /** What each library answers now. */
 export function schemes() {
   return { reactNative: Appearance.getColorScheme(), nativewind: interop.get() };
