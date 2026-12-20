@@ -20,6 +20,12 @@ type Props = {
   summaryLabel?: (args: { from: number; to: number; total?: number }) => string;
   pageSizes?: number[];
   loading?: boolean;
+  /**
+   * The page read failed: the rows are unknown, not empty. The live region stays (so the next
+   * successful read is announced) but says nothing, and the page position is hidden: «Sin
+   * resultados» or a count would describe rows nobody read (TG-222). The buttons keep working.
+   */
+  failed?: boolean;
 };
 
 export const ADMIN_PAGE_SIZES = [10, 20, 25, 50, 100];
@@ -32,6 +38,7 @@ export function DataTablePagination({
   summaryLabel,
   pageSizes,
   loading,
+  failed,
 }: Props) {
   const { t } = useTranslation('admin');
   const { page, pageSize, total, hasMore, rowCount } = state;
@@ -59,7 +66,7 @@ export function DataTablePagination({
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-[12px] text-ink-muted">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono tabular" aria-live="polite" data-tabular>
-          {loading && rowCount === 0 ? null : summary}
+          {failed || (loading && rowCount === 0) ? null : summary}
         </span>
         {!!pageSizes?.length && total !== 0 && (
           <label className="inline-flex items-center gap-1.5">
@@ -92,7 +99,7 @@ export function DataTablePagination({
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           {t('common.previous')}
         </button>
-        {totalPages !== undefined && page < totalPages && (
+        {!failed && totalPages !== undefined && page < totalPages && (
           <span className="px-2 text-center font-mono text-[11px] text-ink-muted" data-tabular>
             {page + 1} / {totalPages}
           </span>
