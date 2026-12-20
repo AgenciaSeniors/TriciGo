@@ -97,7 +97,17 @@ export default function TrustedContactsScreen() {
     );
   };
 
-  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
+          <ScreenHeader title={t('trusted_contacts.title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>

@@ -135,7 +135,16 @@ export default function RecurringRidesScreen() {
     fetchRides();
   }, [fetchRides]);
 
-  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchRides(); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  // No create action while the list could not load.
+  if (error) {
+    return (
+      <Screen edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
+        <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
+        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchRides(); }} />
+      </Screen>
+    );
+  }
 
   if (!enabled) {
     return (

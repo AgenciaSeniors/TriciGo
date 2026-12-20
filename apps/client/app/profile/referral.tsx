@@ -178,7 +178,17 @@ export default function ReferralScreen() {
     );
   };
 
-  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
+          <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>

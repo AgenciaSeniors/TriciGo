@@ -413,7 +413,6 @@ function RideChat({ rideId, userId, authLoading }: {
             background: 'var(--bg-page)',
             color: 'var(--text-primary)',
             fontSize: '0.9rem',
-            outline: 'none',
           }}
         />
         <button

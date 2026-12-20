@@ -127,7 +127,7 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={loading ? { disabled: isDisabled, busy: true } : { disabled: isDisabled }}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       className={`
         flex-row items-center justify-center
         ${s.container} ${v.container}
