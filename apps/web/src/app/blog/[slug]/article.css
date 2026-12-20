@@ -10,3 +10,8 @@
 .blog-article-body pre {
   white-space: pre-wrap;
 }
+
+/* Constrain an authored width without stretching smaller tables. */
+.blog-article-body table {
+  max-width: 100%;
+}

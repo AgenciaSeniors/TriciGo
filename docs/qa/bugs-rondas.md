@@ -1125,6 +1125,19 @@ The harness checked component props and button activation. Verify actual speech 
 - **Repeat locally** with the [two probes and nine controls](../superpowers/plans/2026-12-18-tg12-offer-expiry.md#tg-185-reproduction). Coordinate the action check with TG-113.
 - **Device check pending.** Record a QA offer that expires between two countdown updates and compare the last displayed second and tap response with the server deadline.
 
+## Before round A · Blog table width · TG-14 item 1 (2026-12-20)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-427 | Web | /blog/[slug] | Fixed table width makes the entire article scroll sideways | en arreglo · `codex/tg-14-blog-table-c28` |
+
+- **Gravedad:** media. **Jira:** [TG-427](https://edua56621636.atlassian.net/browse/TG-427).
+- **Environment** Web 0.0.1 at `757db753`, 16:18 UTC, Linux Chromium 156. Local article rendered with synthetic data.
+- **Steps** At 360 × 800 with 16px text, read an article containing a three-column table with `width="960"` or `style="width: 960px"`.
+- **Observed** The document reaches 978px wide. The last column is off screen.
+- **Expected** All three columns fit within 324px. The document stays 360px wide.
+- **Retest** See [browser measurements and captures](../superpowers/plans/2026-12-20-tg14-blog-tables.md). Integrated and device checks remain open.
+
 ## Before round A · Driver invitation copy feedback · TG-14 item 1 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-305](https://edua56621636.atlassian.net/browse/TG-305).
