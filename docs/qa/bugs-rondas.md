@@ -1272,6 +1272,10 @@ accent variants now run in every test run. Phone keyboard checks are pending.
 - **Expected:** keep 750, show the permitted range, and allow correction or cancellation. This preference never changes the driver's actual earnings.
 - **Retest:** [synthetic storage comparison and device checks](../superpowers/plans/2026-12-18-tg12-daily-goal.md). Physical keyboards and screen readers remain unverified.
 
+## Before round A · Rider welcome tour · TG-115 (2026-12-20)
+
+[**TG-440**](https://edua56621636.atlassian.net/browse/TG-440) · High. At large text sizes a short screen could hide both Skip and Next, blocking entry. Rider 1.8.1, 17:19 UTC. The inset scroll area passed all 24 synthetic layout cases, up from 8 on 757db753. [Screenshots and steps](../superpowers/plans/2026-12-20-tg115-tour-m28.md). Retest large type, gestures and both exits on Android and iOS.
+
 ## Before round A · Driver vehicle field hints · TG-12, item 13 (2026-12-18)
 
 [**TG-276**](https://edua56621636.atlassian.net/browse/TG-276) · Medium. Add and Edit vehicle showed validation messages for make, model, year, color and passenger capacity without an accessible hint on their inputs. The form now passes the same localized errors to those fields. [Test and device steps](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.md) · [Native prop comparison](../superpowers/plans/2026-12-18-tg12-vehicle-field-errors.png). Driver 1.8.1, Linux jsdom at 21:05 UTC. Pending TalkBack and VoiceOver checks.

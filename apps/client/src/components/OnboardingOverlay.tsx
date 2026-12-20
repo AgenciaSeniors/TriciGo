@@ -4,10 +4,12 @@ import {
   Modal,
   Pressable,
   Animated,
-  Dimensions,
+  ScrollView,
   StyleSheet,
   PanResponder,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
@@ -60,10 +62,11 @@ function buildSteps(isDark: boolean): OnboardingStep[] {
   ];
 }
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
   const { t } = useTranslation('rider');
+  const insets = useSafeAreaInsets();
+  const tokens = useTokens();
+  const scroll = useRef<ScrollView>(null);
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const STEPS = useMemo(() => buildSteps(isDark), [isDark]);
   const [currentStep, setCurrentStep] = useState(0);
@@ -73,6 +76,11 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
 
   // Animated dot widths — one per step
   const dotWidths = useRef(STEPS.map((_, i) => new Animated.Value(i === 0 ? 24 : 8))).current;
+
+  // A reader who scrolled to Next should see the new step from its start.
+  useEffect(() => {
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [currentStep]);
 
   // Animate dots whenever currentStep changes
   useEffect(() => {
@@ -146,8 +154,10 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
   // Swipe gesture support for horizontal navigation
   const panResponder = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gestureState) => Math.abs(gestureState.dx) > 20,
+      onMoveShouldSetPanResponder: (_, { dx, dy }) =>
+        Math.abs(dx) > 20 && Math.abs(dx) > Math.abs(dy),
       onPanResponderRelease: (_, gestureState) => {
+        if (Math.abs(gestureState.dy) >= Math.abs(gestureState.dx)) return;
         if (gestureState.dx < -50) handleNextRef.current();
         else if (gestureState.dx > 50) handlePrevRef.current();
       },
@@ -165,8 +175,20 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent>
-      <View style={styles.backdrop}>
-        <View style={[styles.card, { backgroundColor: isDark ? darkColors.background.secondary : '#ffffff' }]}>
+      <ScrollView
+        ref={scroll}
+        style={styles.backdrop}
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingTop: insets.top + 16,
+            paddingBottom: insets.bottom + 16,
+            paddingLeft: insets.left + 16,
+            paddingRight: insets.right + 16,
+          },
+        ]}
+      >
+        <View style={[styles.card, { backgroundColor: tokens.bg.elev1, paddingTop: isLastStep ? 24 : 8 }]}>
           {/* Skip button */}
           {!isLastStep && (
             <Pressable
@@ -194,10 +216,10 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
             </Animated.View>
 
             {/* Title */}
-            <Text style={[styles.title, { color: isDark ? darkColors.text.primary : '#111111' }]}>{t(step.titleKey)}</Text>
+            <Text style={[styles.title, { color: tokens.ink.primary }]}>{t(step.titleKey)}</Text>
 
             {/* Description */}
-            <Text style={[styles.description, { color: isDark ? darkColors.text.secondary : '#555555' }]}>{t(step.descKey)}</Text>
+            <Text style={[styles.description, { color: tokens.ink.secondary }]}>{t(step.descKey)}</Text>
           </Animated.View>
 
           {/* Animated dots indicator */}
@@ -209,9 +231,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
                   styles.dot,
                   {
                     width: dotWidths[i],
-                    backgroundColor: i === currentStep
-                      ? colors.brand.orange
-                      : isDark ? darkColors.background.tertiary : '#d4d4d8',
+                    backgroundColor: i === currentStep ? tokens.accent.orange : tokens.accent.dusk,
                   },
                 ]}
               />
@@ -227,7 +247,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
             accessibilityLabel={isLastStep ? t('onboarding.start') : t('onboarding.next')}
           />
         </View>
-      </View>
+      </ScrollView>
     </Modal>
   );
 }
@@ -235,25 +255,26 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: colors.surface.overlay,
+  },
+  container: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 24,
   },
   card: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: '#ffffff', // overridden inline for dark mode
-    borderRadius: 20,
-    paddingHorizontal: 28,
-    paddingTop: 40,
-    paddingBottom: 28,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingBottom: 16,
     alignItems: 'center',
   },
   skipButton: {
-    position: 'absolute',
-    top: 16,
-    right: 20,
+    alignSelf: 'flex-end',
+    minHeight: 44,
+    minWidth: 44,
+    justifyContent: 'center',
     padding: 4,
   },
   skipText: {
@@ -275,14 +296,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontWeight: '700',
-    color: '#111111',
+    fontFamily: 'Montserrat_700Bold',
+    letterSpacing: -0.4,
     textAlign: 'center',
     marginBottom: 12,
   },
   description: {
     fontSize: 15,
-    color: '#555555',
     textAlign: 'center',
     lineHeight: 22,
     marginBottom: 28,
