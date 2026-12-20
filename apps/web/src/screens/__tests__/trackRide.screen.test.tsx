@@ -602,7 +602,9 @@ describe('the arrival request on /track/[id] (TG-160)', () => {
     serverAnswers();
     await renderScreen(TrackRidePage);
     await waitFor(() => expect(screenText()).toContain(web('track.arrival_destination_title')));
-    await press(getButton(web('track.gps_check_no')));
+    // The destination no is its own text, never the pickup's "No lo veo".
+    expect(screenText()).not.toContain(web('track.gps_check_no'));
+    await press(getButton(web('track.arrival_destination_no')));
     await waitFor(() => expect(screenText()).toContain(web('track.arrival_refusal_saved_destination')));
     await press(getButton(web('track.arrival_destination_yes')));
     await waitFor(() => expect(card()).toBeNull());
@@ -617,7 +619,9 @@ describe('the arrival request on /track/[id] (TG-160)', () => {
     backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', () => json({ message: 'boom' }, { status: 500 }));
     await renderScreen(TrackRidePage);
     await waitFor(() => expect(screenText()).toContain(web('track.arrival_destination_title')));
-    await press(getButton(web('track.gps_check_no')));
+    // The destination no is its own text, never the pickup's "No lo veo".
+    expect(screenText()).not.toContain(web('track.gps_check_no'));
+    await press(getButton(web('track.arrival_destination_no')));
     await waitFor(() => expect(screenText()).toContain(web('track.arrival_answer_failed')));
     expect(screenText()).not.toContain(web('track.arrival_refusal_saved_destination'));
   });

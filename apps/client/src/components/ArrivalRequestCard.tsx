@@ -93,7 +93,9 @@ export function ArrivalRequestCard({ ride, userId, driverName, isDark }: Props) 
   const yesLabel = guest
     ? (destination ? t('guest_ride.destination_yes') : t('guest_ride.arrival_yes'))
     : destination ? t('ride.arrival_destination_yes') : t('ride.gps_check_yes', { defaultValue: 'Sí, lo veo' });
-  const noLabel = guest ? t('guest_ride.arrival_no') : t('ride.gps_check_no', { defaultValue: 'No lo veo' });
+  const noLabel = guest
+    ? t('guest_ride.arrival_no')
+    : destination ? t('ride.arrival_destination_no') : t('ride.gps_check_no', { defaultValue: 'No lo veo' });
 
   return (
     <View

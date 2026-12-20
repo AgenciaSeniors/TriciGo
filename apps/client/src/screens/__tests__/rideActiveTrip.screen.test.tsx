@@ -245,7 +245,9 @@ describe('the arrival request (TG-160)', () => {
     // An earlier pickup yes does not hide the new destination question.
     await startAt('in_progress', point(4), destinationAsk);
     await waitFor(() => expect(screenText()).toContain('¿Ya llegaste a tu destino?'), 3000);
-    await press('No lo veo');
+    // The destination no is its own text, never the pickup's "No lo veo".
+    expect(screenText()).not.toContain('No lo veo');
+    await press('Todavía no');
     await waitFor(() => expect(screenText()).toContain('Le avisamos a tu conductor que todavía no llegaste.'), 3000);
     expect(answers()[0]?.body).toMatchObject({ p_request_id: Q, p_confirm: false, p_reverses_rejection_id: null });
     // A delayed poll from before the answer (version 20) does not reopen the question.
@@ -260,10 +262,10 @@ describe('the arrival request (TG-160)', () => {
     backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', () => json({ message: 'boom' }, { status: 500 }));
     await startAt('in_progress', point(4), destinationAsk);
     await waitFor(() => expect(screenText()).toContain('¿Ya llegaste a tu destino?'), 3000);
-    await press('No lo veo');
+    await press('Todavía no');
     await waitFor(() => expect(screenText()).toContain('No pudimos guardar tu respuesta. Inténtalo de nuevo.'), 3000);
     expect(screenText()).not.toContain('Le avisamos a tu conductor');
-    expect(getButton('No lo veo')).toBeTruthy();
+    expect(getButton('Todavía no')).toBeTruthy();
   }, 15_000);
 
   it('a stale request asks to look again, without saving anything', async () => {

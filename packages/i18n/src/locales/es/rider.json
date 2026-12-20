@@ -845,6 +845,7 @@
     "receipt_dialog_title": "Recibo de TriciGo",
     "arrival_destination_title": "¿Ya llegaste a tu destino?",
     "arrival_destination_yes": "Sí, ya llegué",
+    "arrival_destination_no": "Todavía no",
     "arrival_refusal_saved_pickup": "Le avisamos a tu conductor que todavía no lo ves.",
     "arrival_refusal_saved_destination": "Le avisamos a tu conductor que todavía no llegaste.",
     "arrival_answer_failed": "No pudimos guardar tu respuesta. Inténtalo de nuevo.",

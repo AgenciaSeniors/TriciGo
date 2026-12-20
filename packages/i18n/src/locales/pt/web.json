@@ -882,6 +882,7 @@
     "stop_picker_none": "Nenhum ponto selecionado",
     "arrival_destination_title": "Você já chegou ao seu destino?",
     "arrival_destination_yes": "Sim, já cheguei",
+    "arrival_destination_no": "Ainda não",
     "arrival_refusal_saved_pickup": "Avisamos ao seu motorista que você ainda não o vê.",
     "arrival_refusal_saved_destination": "Avisamos ao seu motorista que você ainda não chegou.",
     "arrival_answer_failed": "Não conseguimos salvar sua resposta. Tente de novo.",
