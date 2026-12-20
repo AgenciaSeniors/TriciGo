@@ -43,16 +43,45 @@ export default function DriverTicketDetailScreen() {
   const [messageText, setMessageText] = useState('');
   const [sending, setSending] = useState(false);
 
+  // TG-328: every operation belongs to one scope (account + ticket) and one generation of it. The
+  // generation moves on every scope change, also back to a ticket seen before (A -> B -> A), and on
+  // unmount, so a late answer of an old send or read never touches what the screen shows now.
+  const scopeKey = `${userId ?? ''}:${ticketId ?? ''}`;
+  const generationRef = useRef(0);
+  const scopeKeyRef = useRef(scopeKey);
+  const sendingRef = useRef(false);
+  if (scopeKeyRef.current !== scopeKey) {
+    scopeKeyRef.current = scopeKey;
+    generationRef.current += 1;
+    sendingRef.current = false;
+  }
+  const [stateScope, setStateScope] = useState(scopeKey);
+  const [sendFailed, setSendFailed] = useState(false);
+  if (stateScope !== scopeKey) {
+    // The send state is of the scope it started in: a new ticket starts free to send.
+    setStateScope(scopeKey);
+    setSending(false);
+    setSendFailed(false);
+    // The read state too: the new scope shows nothing of the old one and loads on its own.
+    setTicket(null);
+    setMessages([]);
+    setLoadState('loading');
+  }
+  React.useEffect(() => () => { generationRef.current += 1; }, []);
+
   const fetchData = useCallback(async () => {
     if (!ticketId) return;
-    // Only the newest read may change the screen: a late answer of an older one is dropped.
+    // Only the newest read of the current generation may change the screen: a late answer of an
+    // older one is dropped.
+    const generation = generationRef.current;
     const seq = ++readSeq.current;
+    const stale = () => seq !== readSeq.current || generation !== generationRef.current;
     try {
       const [ticketData, messagesData] = await Promise.all([
         supportService.getTicket(ticketId),
         supportService.getMessages(ticketId),
       ]);
-      if (seq !== readSeq.current) return;
+      if (stale()) return;
       if (!ticketData) {
         setTicket(null);
         setMessages([]);
@@ -63,7 +92,7 @@ export default function DriverTicketDetailScreen() {
       setMessages(messagesData);
       setLoadState('ready');
     } catch (err) {
-      if (seq !== readSeq.current) return;
+      if (stale()) return;
       console.warn('[TicketDetail] Failed to load:', err);
       // Any read that fails confirms nothing, also a refresh after a good read: the ticket may have
       // been resolved meanwhile, so the screen stops showing its status and the reply box (TG-245).
@@ -79,26 +108,50 @@ export default function DriverTicketDetailScreen() {
   // Again on every return to the screen and to the app: support answers and changes the status
   // from the panel (TG-94).
   useRefreshOnFocus(fetchData);
+  // A scope change is not a focus event: the new scope starts its own read here, while the old
+  // read's answer is dropped by its generation (TG-328 review, round 2).
+  const readScopeRef = useRef(scopeKey);
+  React.useEffect(() => {
+    if (readScopeRef.current === scopeKey) return;
+    readScopeRef.current = scopeKey;
+    void fetchData();
+  }, [scopeKey, fetchData]);
+
+  // TG-328: the send is locked until it settles, a failed send says so beside the composer and keeps
+  // the field as it is, and a success only clears the field if it still holds what was sent.
+  const draftRef = useRef(messageText);
+  draftRef.current = messageText;
 
   const handleSend = async () => {
-    if (!userId || !ticketId || !messageText.trim()) return;
+    const draft = messageText;
+    const body = draft.trim();
+    if (!userId || !ticketId || !body || sendingRef.current) return;
+    const generation = generationRef.current;
+    const current = () => generation === generationRef.current;
+    sendingRef.current = true;
     setSending(true);
+    setSendFailed(false);
+    let sent = false;
     try {
-      await supportService.sendMessage({
-        ticket_id: ticketId,
-        sender_id: userId,
-        message: messageText.trim(),
-      });
-      setMessageText('');
-      await fetchData();
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    } catch (err) {
-      console.warn('[TicketDetail] Failed to send message:', err);
+      await supportService.sendMessage({ ticket_id: ticketId, sender_id: userId, message: body });
+      sent = true;
+    } catch {
+      console.warn('[TicketDetail] Failed to send message');
+      if (current()) setSendFailed(true);
     } finally {
-      setSending(false);
+      // An old send releases nothing: the lock and the button now belong to the new scope.
+      if (current()) {
+        sendingRef.current = false;
+        setSending(false);
+      }
     }
+    if (!sent || !current()) return;
+    if (draftRef.current === draft) setMessageText('');
+    // A failed reload after a saved reply is not a failed send: fetchData handles its own errors (TG-245).
+    await fetchData();
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
   };
 
   const renderMessage = ({ item }: { item: TicketMessage }) => {
@@ -199,6 +252,18 @@ export default function DriverTicketDetailScreen() {
           )}
 
           {/* Input bar */}
+          {ready && !isClosed && sendFailed ? (
+            <View
+              className="px-4 pt-3"
+              style={{ backgroundColor: midnightEmber.screen.bg.surface }}
+              accessibilityLiveRegion="polite"
+              accessibilityRole="alert"
+            >
+              <Text variant="caption" color="error">
+                {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
+              </Text>
+            </View>
+          ) : null}
           {!ready ? null : !isClosed ? (
             <View className="flex-row items-end px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <TextInput
