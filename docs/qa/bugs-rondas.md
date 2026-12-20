@@ -1074,6 +1074,12 @@ Synthetic CMS and simulated WebView callbacks. Device confirmation remains open.
 | [TG-317](https://edua56621636.atlassian.net/browse/TG-317) | Web | A failed first read at `/blog` or `/blog?q=viaje` reports an empty list. [Retry check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-317) | Medium | Fix proposed |
 | [TG-321](https://edua56621636.atlassian.net/browse/TG-321) | Web | Visit `/blog?q=viaje&q=otro`. Page and metadata throw before rendering. [Query check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-321) | Medium | Fix proposed |
 
+## Before round A · Web legal index · TG-17 (2026-12-20)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-424](https://edua56621636.atlassian.net/browse/TG-424) | Web | At 360 × 800 with 24px root text, tab out of the delivery policy index. Shift+Tab back to the first link. The wrapped header hides it. [Retest and captures](../superpowers/plans/2026-12-20-tg424-legal-index-focus.md#verification) | Medium | Fix proposed |
+
 ## Before round A · Web Profile Help · TG-14, item 10 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |

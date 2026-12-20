@@ -81,7 +81,16 @@ export function LegalPage({
           <ol style={{ paddingLeft: '1.25rem', margin: 0, lineHeight: 1.8, fontSize: '0.9rem' }}>
             {withIds.map((s) => (
               <li key={s.id}>
-                <a href={`#${s.id}`} style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
+                <a
+                  href={`#${s.id}`}
+                  style={{
+                    color: 'var(--primary-text)',
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    // The sticky header can wrap above the document's 80px scroll padding.
+                    scrollMarginBlock: 'min(6rem, 35vh) 6px',
+                  }}
+                >
                   {s.title}
                 </a>
               </li>

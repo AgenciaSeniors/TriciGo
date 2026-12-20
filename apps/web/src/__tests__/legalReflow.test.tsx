@@ -30,6 +30,16 @@ it('leaves room for long words in the refunds heading and section links', () => 
   expect(nav.getAttribute('style')).toContain('padding:1.25rem min(5vw, 1.5rem)');
 });
 
+it('leaves space for the wrapping sticky header and focus outline on each index link', () => {
+  const page = renderPage(<RefundsPage />);
+  const links = page.querySelectorAll<HTMLAnchorElement>('nav a[href^="#"]');
+  expect(links.length).toBeGreaterThan(2);
+  links.forEach(link => {
+    expect(link.getAttribute('style')).toContain('scroll-margin-block:min(6rem, 35vh) 6px');
+    expect(page.querySelector<HTMLElement>(link.hash)!.style.scrollMarginTop).toBe('5rem');
+  });
+});
+
 const reference = 'referencia'.repeat(10);
 
 it.each([
