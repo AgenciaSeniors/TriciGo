@@ -432,7 +432,14 @@ export function DataTable<T>({
       )}
 
       {pagination && onPaginationChange && (
-        <DataTablePagination state={pagination} onChange={onPaginationChange} pageSizes={pageSizes} loading={loading} />
+        // `error` means the rows were not read, so the footer must not call the list empty or count it.
+        <DataTablePagination
+          state={pagination}
+          onChange={onPaginationChange}
+          pageSizes={pageSizes}
+          loading={loading}
+          failed={Boolean(error)}
+        />
       )}
     </div>
   );
