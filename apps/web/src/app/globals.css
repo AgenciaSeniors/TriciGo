@@ -2382,6 +2382,11 @@ a.bento-tile:hover {
   transition: color var(--transition-fast);
 }
 
+/* Leave room for the focus outline and its offset when tabbing near an edge. */
+.footer-grid .footer-link {
+  scroll-margin-block: 6px;
+}
+
 .footer-link:hover {
   color: var(--primary-text);
 }
