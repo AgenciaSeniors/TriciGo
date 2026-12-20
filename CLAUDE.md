@@ -1405,7 +1405,8 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 ### En Android el lector de pantalla lee el texto del campo, no `accessibilityLabel` (TG-315, 2026-12-18)
 
 El texto de un campo vacío es su ejemplo (`placeholder`): TalkBack decía «Triciclo Eléctrico. Editar casilla» y nunca «Modelo». Un campo lleno tampoco decía su nombre. `Input` une el campo a su etiqueta con `accessibilityLabelledBy`, y TalkBack la lee al final («… de Modelo»).
-- **Un campo propio** (un `TextInput` suelto, o un `Input` sin `label`) necesita lo mismo: `nativeID` en el texto que lo nombra y `accessibilityLabelledBy` en el campo. iOS lo ignora y sigue leyendo `accessibilityLabel`.
+- **Un `Input` sin `label` visible** (solo un ejemplo corto, como «L (cm)»): pasa `accessibleName` (TG-315). `Input` lo pone como texto oculto, sin ocupar lugar ni ser una parada propia del lector, y une el campo a ese texto igual que a una etiqueta.
+- **Un `TextInput` suelto** necesita lo mismo a mano: `nativeID` en el texto que lo nombra y `accessibilityLabelledBy` en el campo. iOS lo ignora y sigue leyendo `accessibilityLabel`.
 - **Poner el nombre en `accessibilityHint` no sirve:** TalkBack descarta una ayuda igual al nombre.
 - **No quitar el enlace después de montado:** React Native 0.83 no lo borra.
 - **Las pruebas solo ven las propiedades.** Lo que se oye se comprueba con TalkBack en el emulador, que ya lo trae: se activa con `settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService` y `settings put secure accessibility_enabled 1`.

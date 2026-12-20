@@ -9,7 +9,7 @@
 // date dialog are replaced. The phone is in Madrid: its zone must not matter.
 // ============================================================
 
-import { act } from 'react';
+import { act, useReducer } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Platform } from 'react-native';
@@ -18,10 +18,11 @@ import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
+import { dialogOpenings, dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleFromField, scheduleToField } from '@tricigo/utils';
+import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -163,6 +164,54 @@ describe('rider app, "Programar viaje"', () => {
     await waitFor(() => expect(inserts()).toHaveLength(1));
     expect((inserts()[0]!.body as { scheduled_at?: string | null }).scheduled_at ?? null).toBeNull();
   }, 30000);
+});
+
+// Android opens the dialog again, on the saved hour, when its `onChange` changes: the day a rider
+// had tapped went back by itself before "Aceptar" (TG-90, seen on the emulator).
+describe('rider app, the sheet is drawn again while the dialog is open', () => {
+  it.each([['date', /^Día:/], ['time', /^Hora:/]] as const)('the %s dialog is not opened again', async (mode, field) => {
+    const every = vi.spyOn(globalThis, 'setInterval');
+    await openBookingSheet();
+    await waitFor(() => expect(toggle()).not.toBeNull());
+    await press(toggle()!);
+    await press(getButton(field));
+    expect(openPicker().mode).toBe(mode);
+
+    // The vehicles nearby are read every 15 seconds, and each answer draws the sheet again.
+    const read = every.mock.calls.filter(([, ms]) => ms === 15_000).at(-1)![0] as () => Promise<void>;
+    every.mockRestore();
+    const opened = dialogOpenings();
+    const reads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/find_nearby_vehicles')).length;
+    const before = reads();
+    await act(async () => { await read(); });
+    await act(async () => { await read(); });
+    expect(reads()).toBe(before + 2);
+    expect(dialogOpenings()).toBe(opened);
+
+    await pickWallClock(year, month, day, 12, 0);
+    expect(useRideStore.getState().draft.scheduledAt).toEqual(scheduleFromField(`${DAY}T12:00`));
+    expect(() => openPicker()).toThrow();
+  }, 30000);
+
+  it('a choice goes to the onChange of the last drawing', async () => {
+    const chosen = vi.fn();
+    const value = scheduleFromField(`${DAY}T09:00`);
+    await renderScreen(() => {
+      const [drawing, draw] = useReducer((n: number) => n + 1, 1);
+      return (
+        <>
+          <ScheduleRideRow value={value} onChange={(at) => chosen(drawing, at)} />
+          <button onClick={draw}>otra vez</button>
+        </>
+      );
+    });
+    await press(getButton(/^Hora:/));
+    const opened = dialogOpenings();
+    await press(getButton('otra vez'));
+    await pickWallClock(year, month, day, 12, 0);
+    expect(dialogOpenings()).toBe(opened);
+    expect(chosen).toHaveBeenCalledExactlyOnceWith(2, scheduleFromField(`${DAY}T12:00`));
+  });
 });
 
 describe('rider app, the detail of a scheduled ride', () => {

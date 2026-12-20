@@ -21,7 +21,7 @@ import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, isTooFarToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
@@ -4512,6 +4512,8 @@ function SelectingView({ openPicker }: {
   // TG-83: a trip shorter than the minimum gets no price. Say so, never
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
+  // TG-357: a trip over the longest ride priced gets no price either, and "Reintentar" cannot change it.
+  const tooFar = isTooFarToRide(draft.pickup?.location, draft.dropoff?.location);
   // TG-106: a point outside Cuba gets no price, and trying again cannot change that.
   // The same rule (and demo-mode skip) as requestEstimate.
   const outsideCuba = (p: { latitude: number; longitude: number } | undefined) =>
@@ -4523,6 +4525,7 @@ function SelectingView({ openPicker }: {
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
     tooClose,
+    tooFar,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
@@ -4564,6 +4567,8 @@ function SelectingView({ openPicker }: {
       ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
       : ctaState.kind === 'too_close'
       ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
+      : ctaState.kind === 'too_far'
+      ? t('ride.too_far_cta', { defaultValue: 'El viaje es demasiado largo' })
       : ctaState.kind === 'out_of_area'
       ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
       : ctaState.kind === 'choose_vehicle'
@@ -4578,7 +4583,9 @@ function SelectingView({ openPicker }: {
       ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' })
       : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
   // TG-106: why there is no price, above the button that tries again.
-  const fareProblem = ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
+  const fareProblem = ctaState.kind === 'too_far'
+    ? t('common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
+    : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
     : null;
 
