@@ -2578,6 +2578,30 @@ export const rideService = {
   },
 
   /**
+   * TG332-R1-01: the promo subsidy the server credited to the caller (the driver) for a ride, in CUP
+   * (1 TriciCoin = 1 CUP). complete_ride_and_pay (00481/00537, gate widened by 00560) tops the driver
+   * up to the earnings of the undiscounted fare in its own ledger transaction, keyed
+   * `promo_subsidy:<ride id>` and created by the driver, so lt_select shows it to them and le_select
+   * shows only their own (credit) entry. The subsidy runs in a block that can fail without failing
+   * the ride, so a promo on the ride proves nothing: only that posted transaction does. Returns 0
+   * when none was posted; throws when it could not be read, so the caller can tell "not paid" from
+   * "unknown".
+   */
+  async getDriverPromoSubsidy(rideId: string): Promise<number> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('ledger_transactions')
+      .select('id, ledger_entries(amount)')
+      .eq('idempotency_key', `promo_subsidy:${rideId}`)
+      .eq('status', 'posted')
+      .limit(1);
+    if (error) throw error;
+    const row = (data ?? [])[0] as { ledger_entries?: { amount: number }[] | null } | undefined;
+    if (!row) return 0;
+    return (row.ledger_entries ?? []).reduce((sum, e) => sum + Math.max(0, Number(e.amount) || 0), 0);
+  },
+
+  /**
    * Get pricing snapshot for a ride.
    */
   async getPricingSnapshot(rideId: string): Promise<RidePricingSnapshot | null> {
