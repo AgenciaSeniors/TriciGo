@@ -764,7 +764,7 @@ export function RideCompleteView() {
            receipt are one tap away. */}
       <Pressable
         onPress={() => setReceiptActionsOpen((v) => !v)}
-        className="w-full mb-3 flex-row items-center justify-between py-2 px-3 rounded-lg bg-neutral-100 dark:bg-neutral-800"
+        className="w-full mb-3 flex-row items-center justify-between py-2 px-3 rounded-lg bg-neutral-100 dark:bg-cuban-dark-elev1"
         accessibilityRole="button"
         accessibilityState={{ expanded: receiptActionsOpen }}
       >

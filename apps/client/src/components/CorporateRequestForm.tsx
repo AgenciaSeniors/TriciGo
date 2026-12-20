@@ -190,7 +190,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
       className={`px-3 py-2 rounded-lg border ${
         selected
           ? 'bg-primary-500 border-primary-500'
-          : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+          : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
       }`}
       accessibilityRole="radio"
       accessibilityState={{ selected }}
