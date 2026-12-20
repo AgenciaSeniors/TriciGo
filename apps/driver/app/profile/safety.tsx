@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Pressable, Linking, Alert, useColorScheme } from 'react-native';
+import { View, Pressable, Linking, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -23,7 +24,7 @@ const DRIVER_TIPS = ['tip_driver_1', 'tip_driver_2', 'tip_driver_3', 'tip_driver
 export default function DriverSafetyCenterScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const user = useAuthStore((s) => s.user);

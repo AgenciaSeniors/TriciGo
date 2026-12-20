@@ -169,22 +169,29 @@ describe('answers that overlap or arrive late', () => {
     expect(new Set(seen.slice(5))).toEqual(new Set(['stale']));
   });
 
-  it('an answer to an earlier question does not replace a newer one', async () => {
+  it('a slow answer is awaited: no newer question overtakes it (TG-356)', async () => {
+    // Before TG-356 a tick sent a new question while one was in flight, and an answer to an
+    // earlier question could arrive after a newer one. Now there is one question at a time.
     let n = 0;
     answerV2(async () => {
       n += 1;
       if (n !== 2) return json([{ ...row(START + n * 1000, 23.2), age_s: 1 }]);
       await after(2_500);
-      return json([{ ...row(START - 5_000, 23.9), age_s: 1 }]);
+      return json([{ ...row(START + 2_000, 23.3), age_s: 1 }]);
     });
     sendPoint();
     await renderScreen(Probe);
-    await advance(1_000);
-    // Also between two polls: the next one would hide a car that jumped back.
-    for (let i = 0; i < 30; i++) {
+    await advance(2_100); // the first answer is shown and the second question is in flight
+    expect(screenText()).toBe('live 23.2');
+    const asked = calls('get_driver_position_v2');
+    expect(asked).toBe(2);
+    for (let i = 0; i < 8; i++) {
       await advance(250);
       expect(screenText()).toBe('live 23.2');
+      expect(calls('get_driver_position_v2')).toBe(asked);
     }
+    await advance(500); // the slow answer arrives at 4.5 s, before the next question
+    expect(screenText()).toBe('live 23.3');
   });
 
   it('an answer the phone reads after sleeping ten minutes is ten minutes older', async () => {

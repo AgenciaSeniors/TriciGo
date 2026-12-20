@@ -140,6 +140,9 @@ export function CookieConsent() {
           bottom: 16,
           zIndex: 9000,
           maxWidth: 560,
+          // A fixed notice cannot be recovered by scrolling the page. Keep 16px above and below.
+          maxHeight: 'calc(100dvh - 32px)',
+          overflowY: 'auto',
           margin: '0 auto',
           padding: '1rem 1.1rem',
           background: 'var(--bg-card)',

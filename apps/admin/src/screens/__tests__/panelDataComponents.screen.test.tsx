@@ -1,10 +1,34 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { getButton, getSelect, press, renderScreen, screenText, selectOption } from '@tricigo/screen-test/dom';
-import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { FilterBar } from '@/components/data/FilterBar';
 
 describe('panel data components', () => {
+  it('exposes the controlled sort on just the active column, including aliased keys', async () => {
+    const rows = [{ id: 'one', full_name: 'Registro 1', created_at: '2026-12-18' }];
+    const columns: DataColumn<(typeof rows)[number]>[] = [
+      { id: 'name', header: 'Nombre', sortKey: 'full_name', cell: (row) => row.full_name },
+      { id: 'created_at', header: 'Registrado', sortKey: 'created_at', cell: (row) => row.created_at },
+      { id: 'id', header: 'ID', cell: (row) => row.id },
+    ];
+    function Directory() {
+      const [sort, setSort] = useState<SortState | null>(null);
+      return <DataTable columns={columns} rows={rows} keyField="id" sort={sort} onSortChange={setSort} />;
+    }
+
+    const { container } = await renderScreen(Directory);
+    const directions = () => Array.from(container.querySelectorAll('th'), (th) => th.getAttribute('aria-sort'));
+    expect(directions()).toEqual([null, null, null]);
+    await press(getButton('Nombre'));
+    expect(directions()).toEqual(['ascending', null, null]);
+    await press(getButton('Nombre'));
+    expect(directions()).toEqual(['descending', null, null]);
+    await press(getButton('Registrado'));
+    expect(directions()).toEqual([null, 'ascending', null]);
+  });
+
   it('keeps both generated and custom action columns at the right edge', async () => {
     const rows = [{ id: 'one' }];
     const columns: DataColumn<(typeof rows)[number]>[] = [

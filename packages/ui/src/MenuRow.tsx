@@ -82,6 +82,8 @@ export function MenuRow({
       })}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={subtitle || undefined}
+      accessibilityValue={!right && value ? { text: value } : undefined}
     >
       {/* Icon with optional colored background */}
       {iconBg ? (

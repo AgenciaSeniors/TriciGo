@@ -43,7 +43,7 @@ it('opens service and payment options and keeps both selections in the ride hist
 
   await press(getButton(t('rides_history.service_type')));
   expect(options().map(el => el.textContent)).toEqual([
-    'triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria',
+    'triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria', 'bicicleta_envio',
   ].map(slug => t(`service_type.${slug}`)));
   const moto = t('service_type.moto_standard');
   const service = await choose(moto);
@@ -63,4 +63,12 @@ it('opens service and payment options and keeps both selections in the ride hist
   expect(delivery.has('service_type')).toBe(false);
   expect(delivery.has('ride_mode')).toBe(false);
   expect(delivery.get('payment_method')).toBe('eq.mixed');
+
+  // TG-286: a bicycle ride is a delivery stored as service_type bicicleta_envio, ride_mode cargo.
+  await press(getButton(t('service_type.mensajeria')));
+  const bicycle = await choose(t('service_type.bicicleta_envio'));
+  expect(bicycle.get('service_type')).toBe('eq.bicicleta_envio');
+  expect(bicycle.has('ride_mode')).toBe(false);
+  expect(bicycle.has('or')).toBe(false);
+  expect(bicycle.get('payment_method')).toBe('eq.mixed');
 });

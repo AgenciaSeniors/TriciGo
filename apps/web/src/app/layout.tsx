@@ -36,10 +36,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             NEXT_PUBLIC_DEMO_MODE=true. Mirrors the mobile DemoBanner. */}
         <DemoBanner />
         <I18nProvider>
-          {/* Global "no connection" indicator (parity with the mobile
-              OfflineBanner). Inside I18nProvider so it can use t(). */}
-          <WebOfflineBanner />
-          <WebHeader />
+          {/* Reserve the live warning's actual height above the header. Let
+              the mobile menu scroll within the remaining viewport space. */}
+          <div
+            style={{
+              position: 'sticky',
+              top: 0,
+              zIndex: 50,
+              display: 'grid',
+              gridTemplateRows: 'auto minmax(0, 1fr)',
+              maxHeight: '100dvh',
+            }}
+          >
+            <WebOfflineBanner />
+            <WebHeader />
+          </div>
           {/* The rider's ride in progress, from any page: closing /track/<id>
               no longer loses it. Inside I18nProvider for useAuth and t(). */}
           <ActiveRideBanner />

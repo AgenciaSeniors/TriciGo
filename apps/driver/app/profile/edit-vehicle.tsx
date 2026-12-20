@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, Alert, useColorScheme } from 'react-native';
+import { View, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -20,6 +21,8 @@ import {
   VehicleFields,
   EMPTY_VEHICLE_FIELDS,
   validateVehicleFields,
+  liveFieldErrors,
+  VEHICLE_FIELD_KEYS,
   vehicleNumbers,
   isBicycleFields,
   type VehicleFieldsValue,
@@ -61,7 +64,7 @@ export default function EditVehicleScreen() {
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const { vehicleId: vehicleIdParam } = useLocalSearchParams<{ vehicleId?: string }>();
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
@@ -143,6 +146,10 @@ export default function EditVehicleScreen() {
         return t('profile.license_photo', { defaultValue: 'Licencia de conducir' });
     }
   };
+
+  // TG-337: a flagged field loses its error as soon as its value is right (a plate kept as saved
+  // included); the photos error stays until the next "Guardar".
+  const shownErrors = liveFieldErrors(errors, validateVehicleFields(fields, t, savedRef.current), VEHICLE_FIELD_KEYS);
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = (): boolean => {
@@ -304,7 +311,7 @@ export default function EditVehicleScreen() {
             <VehicleFields
               value={fields}
               onChange={(patch) => setFields((prev) => ({ ...prev, ...patch }))}
-              errors={errors}
+              errors={shownErrors}
               choices={vehicleChoices(bicycleSupported, savedRef.current?.type)}
               typeLocked={saving}
             />
@@ -331,8 +338,8 @@ export default function EditVehicleScreen() {
                 />
               ))}
 
-              {errors.photos ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{errors.photos}</Text>
+              {shownErrors.photos ? (
+                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{shownErrors.photos}</Text>
               ) : null}
             </Card>
 

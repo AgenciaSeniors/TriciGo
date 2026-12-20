@@ -28,17 +28,18 @@ export interface ActiveRideLike {
   id: string;
   status: string;
   is_scheduled?: boolean | null;
-  scheduled_notified?: boolean | null;
   scheduled_at?: string | null;
+  scheduled_notified?: boolean | null;
 }
 
 /**
  * Is `ride` happening now, rather than booked for later?
  *
  * A scheduled ride is created with status 'searching' (tg_rides_normalize_scheduling)
- * long before its time, so the active-ride lookup returns it too. Until its
- * time comes, or a driver takes it, it is not a ride in progress. Same rule as
- * the rides list of the passenger app (apps/client/app/(tabs)/rides.tsx).
+ * long before its time. Until the server opens its search (scheduled_notified,
+ * scheduled_search_lead_min, 00739) or a driver takes it, it is not a ride in
+ * progress; a ride read without scheduled_notified falls back to its time.
+ * getActiveRide already leaves it out; this holds for any other source.
  */
 export function isLiveActiveRide(ride: ActiveRideLike, now: number): boolean {
   // Only a scheduled ride still searching can be "for later". Once a driver has it (accepted,

@@ -17,6 +17,7 @@ import * as Notifications from 'expo-notifications';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import ProfileScreen from '../../../app/(tabs)/profile';
@@ -40,6 +41,25 @@ vi.mock('@/hooks/useNotifications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/useNotifications')>()),
   registerPushTokenForUser: register,
 }));
+
+// What reaches the native Switch: react-native-web drops the hint (TG-335).
+const nativeSwitch = vi.hoisted(() => new Map<string, { hint?: string; value?: boolean; disabled?: boolean }>());
+vi.mock('react-native', async (original) => {
+  const rn = await original<typeof import('react-native')>();
+  return {
+    ...rn,
+    Switch: (props: import('react-native').SwitchProps) => {
+      if (props.accessibilityLabel) {
+        nativeSwitch.set(props.accessibilityLabel, {
+          hint: props.accessibilityHint,
+          value: props.value,
+          disabled: props.disabled ?? undefined,
+        });
+      }
+      return <rn.Switch {...props} />;
+    },
+  };
+});
 
 let backend: FakeSupabase;
 
@@ -445,5 +465,84 @@ describe('rider notification categories', () => {
     expect(await stored('promos')).toBe('false');
     expect(control('wallet').checked).toBe(true);
     expect(await stored('wallet')).toBe('true');
+  });
+});
+
+// TG-335: a passenger focusing a switch did not hear the explanation written
+// next to it, nor why the phone blocks notifications.
+describe('rider settings: switch hints', () => {
+  let backToFront: () => Promise<void>;
+  beforeEach(() => {
+    nativeSwitch.clear();
+    const listeners = new Set<(state: string) => void>();
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    }) as never);
+    backToFront = async () => {
+      await act(async () => listeners.forEach((listener) => listener('active')));
+      await flush();
+    };
+    useAuthStore.setState({
+      user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'Ana Pérez', marketing_opt_in: true } as never,
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const text = (key: string) => i18n.t(key, { ns: 'common' });
+  const native = (key: string) => {
+    const got = nativeSwitch.get(text(key));
+    if (!got) throw new Error(`no native switch named ${text(key)}`);
+    return got;
+  };
+
+  /** The visible explanation is on screen and is also the switch's hint; the state matches the control. */
+  function expectHint(labelKey: string, hintKey: string) {
+    expect(screenText()).toContain(text(hintKey));
+    expect(native(labelKey).hint).toBe(text(hintKey));
+    const sw = getSwitch(text(labelKey));
+    expect(native(labelKey).value).toBe(sw.checked);
+    expect(!!native(labelKey).disabled).toBe(sw.disabled);
+  }
+
+  it.each(['es', 'en', 'pt'])('every switch with an explanation carries it as its hint in %s', async (lang) => {
+    await i18n.changeLanguage(lang);
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    await flush();
+
+    expectHint('profile.notifications_toggle', 'profile.notif_phone_off');
+    expectHint('profile.map_detail', 'profile.map_detail_desc');
+    expectHint('profile.notif_sms', 'profile.notif_sms_desc');
+    expectHint('profile.marketing_settings_title', 'profile.marketing_settings_subtitle');
+  });
+
+  it('drops the blocked warning when the permission comes back, and brings it back when it goes', async () => {
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    await flush();
+    expect(native('profile.notifications_toggle').hint).toBe(text('profile.notif_phone_off'));
+
+    phoneSays('granted');
+    await backToFront();
+    expect(getSwitch(text('profile.notifications_toggle')).checked).toBe(true);
+    expect(native('profile.notifications_toggle').hint).toBeUndefined();
+    expect(native('profile.notifications_toggle').value).toBe(true);
+    // An ordinary category has no explanation, so no hint.
+    expect(native('profile.notif_rides').hint).toBeUndefined();
+
+    phoneSays('denied');
+    await backToFront();
+    expect(native('profile.notifications_toggle').hint).toBe(text('profile.notif_phone_off'));
+  });
+
+  it('has no email row, and so no hint, while the consent is unknown', async () => {
+    useAuthStore.setState({
+      user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'Ana Pérez' } as never,
+    });
+    await renderScreen(SettingsScreen);
+    await flush();
+    expect(nativeSwitch.has(text('profile.marketing_settings_title'))).toBe(false);
+    expect(native('profile.notifications_toggle').hint).toBeUndefined();
   });
 });
