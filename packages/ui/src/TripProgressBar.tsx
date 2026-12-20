@@ -189,6 +189,8 @@ const styles = StyleSheet.create({
   },
   infoRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 12,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 6,

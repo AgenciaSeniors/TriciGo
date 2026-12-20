@@ -180,10 +180,20 @@ export default function DisputesPage() {
   const escalation = fullData && loadedEscalation && loadedEscalation.disputeId === selectedId
     && loadedEscalation.row.dispute_id === selectedId ? loadedEscalation.row : null;
 
-  /** After a refusal saying the dispute moved: drop the stale selection and load the tray again. */
-  const reloadIfStale = (err: unknown) => {
+  // An action awaits the server while the person may pick another dispute. Its result only ever
+  // touches the dispute it was started for: these leave any other selection, and its form, as they
+  // are (TG-252). The form is reset only by handleSelect, so a draft never moves between disputes.
+  /** Patch the selected dispute, if it is still `disputeId`. */
+  const patchSelected = (disputeId: string, patch: Partial<PanelDispute>) =>
+    setSelected((prev) => (prev && prev.id === disputeId ? { ...prev, ...patch } : prev));
+  /** Close the detail, if it still shows `disputeId`. */
+  const deselect = (disputeId: string) =>
+    setSelected((prev) => (prev && prev.id === disputeId ? null : prev));
+
+  /** After a refusal saying the dispute moved: drop that dispute if still selected and reload the tray. */
+  const reloadIfStale = (err: unknown, disputeId: string) => {
     if (!isOpsStaleError(err)) return;
-    setSelected(null);
+    deselect(disputeId);
     void refreshTray();
   };
 
@@ -211,6 +221,7 @@ export default function DisputesPage() {
   const handleResolve = async () => {
     if (!selected) return;
     if (!validateResolveForm()) return;
+    const disputeId = selected.id;
     setResolving(true);
     try {
       if (resolution === 'no_action' || resolution === 'warning_issued') {
@@ -229,14 +240,14 @@ export default function DisputesPage() {
         if (!canRefund) {
           // The operator proposes it; an admin pays it from this same page.
           await caseOpsService.escalateDispute(selected.id, resolution as RefundResolution, amount, selected.status, resolutionNotes);
-          setSelected(null);
+          deselect(disputeId);
           await refreshTray();
           showToast('success', t('disputes.toast_escalated', { defaultValue: 'Propuesta enviada. Un administrador decide el reembolso.' }));
           return;
         }
         await disputeService.resolveDispute(selected.id, adminUserId, resolution as RefundResolution, amount, resolutionNotes);
       }
-      setSelected(null);
+      deselect(disputeId);
       // Refetch instead of patching in place: the server maps resolution →
       // status (warning_issued → resolved_driver, mig 00167), and a resolved
       // dispute must drop out of the active "Abiertas" tab.
@@ -244,7 +255,7 @@ export default function DisputesPage() {
       showToast('success', t('disputes.toast_resolved', { defaultValue: 'Disputa resuelta' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
-      reloadIfStale(err);
+      reloadIfStale(err, disputeId);
     } finally {
       setResolving(false);
     }
@@ -253,15 +264,16 @@ export default function DisputesPage() {
   /** Admins: pay the proposal as it is on screen (the server refuses with amount_changed if it moved). */
   const handleRefundEscalation = async () => {
     if (!escalation) return;
+    const disputeId = escalation.dispute_id;
     setRefundingEscalation(true);
     try {
       await caseOpsService.refundEscalation(escalation.id, escalation.suggested_trc);
-      setSelected(null);
+      deselect(disputeId);
       await refreshTray();
       showToast('success', t('disputes.toast_resolved', { defaultValue: 'Disputa resuelta' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
-      reloadIfStale(err);
+      reloadIfStale(err, disputeId);
     } finally {
       setRefundingEscalation(false);
     }
@@ -269,34 +281,35 @@ export default function DisputesPage() {
 
   const handleAssignToMe = async () => {
     if (!selected) return;
+    const disputeId = selected.id;
     try {
       // The server assigns it to the caller and tells both parties.
-      await caseOpsService.takeDispute(selected.id, selected.status);
-      const updated: PanelDispute = {
-        ...selected,
-        status: 'under_review' as DisputeStatus,
-        assigned_to: adminUserId,
-      };
-      setSelected(updated);
+      await caseOpsService.takeDispute(disputeId, selected.status);
+      patchSelected(disputeId, { status: 'under_review' as DisputeStatus, assigned_to: adminUserId });
       // Refetch so the dispute drops out of the "Abiertas" tab now that it
       // moved to under_review.
       await refreshTray();
       showToast('success', t('disputes.toast_assigned', { defaultValue: 'Asignada a ti' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
-      reloadIfStale(err);
+      reloadIfStale(err, disputeId);
     }
   };
 
   const handleSaveAdminNotes = async () => {
     if (!selected) return;
+    const disputeId = selected.id;
+    // The notes this call saves, not whatever the field holds when it returns.
+    const saved = adminNotes.trim() || null;
     try {
-      await caseOpsService.saveDisputeNotes(selected.id, selected.status, adminNotes);
-      setSelected((prev) => (prev ? { ...prev, admin_notes: adminNotes.trim() || null } : null));
+      await caseOpsService.saveDisputeNotes(disputeId, selected.status, adminNotes);
+      patchSelected(disputeId, { admin_notes: saved });
+      // The tray row too: picking this dispute again fills the notes field from it.
+      setDisputes((rows) => rows.map((r) => (r.id === disputeId ? { ...r, admin_notes: saved } : r)));
       showToast('success', t('disputes.toast_notes_saved', { defaultValue: 'Notas guardadas' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
-      reloadIfStale(err);
+      reloadIfStale(err, disputeId);
     }
   };
 

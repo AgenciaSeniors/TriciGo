@@ -16,6 +16,13 @@ vi.mock('react-native', async (importOriginal) => {
   const rn = await importOriginal<Record<string, unknown>>();
   return { ...rn, useColorScheme: () => scheme };
 });
+// The page and the cards follow NativeWind's scheme (usePageScheme, TG-358).
+vi.mock('nativewind', () => ({
+  useColorScheme: () => ({ colorScheme: scheme, setColorScheme: () => undefined, toggleColorScheme: () => undefined }),
+  cssInterop: <T,>(component: T) => component,
+  remapProps: <T,>(component: T) => component,
+  vars: (v: Record<string, string>) => v,
+}));
 vi.mock('@/hooks/useDriverPerformanceTrend', () => ({
   useDriverPerformanceTrend: () => ({ trend: [], loading: false }),
 }));

@@ -424,7 +424,7 @@ export default function RideDisputePage() {
           width: '100%', minHeight: 120, padding: '0.75rem 1rem', marginBottom: '1.25rem',
           border: '1px solid var(--border)', borderRadius: '0.75rem',
           fontSize: '0.95rem', background: 'var(--bg-card)', color: 'var(--text-primary)',
-          boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', outline: 'none',
+          boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit',
         }}
       />
 

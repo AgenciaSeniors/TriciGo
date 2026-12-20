@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, FlatList, RefreshControl, useColorScheme, Pressable, Alert } from 'react-native';
+import { View, FlatList, RefreshControl, Pressable, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,7 +50,7 @@ export default function DriverReviewsScreen() {
   const userId = useAuthStore((s) => s.user?.id);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const CARD_SHADOW = {
