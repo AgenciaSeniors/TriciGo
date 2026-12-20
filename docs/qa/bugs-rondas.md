@@ -1236,6 +1236,14 @@ query, question and answer separately with `stripAccents`, as the web does
 ([plan](../superpowers/plans/2026-12-18-tg266-rider-faq-controls.md)). The six
 accent variants now run in every test run. Phone keyboard checks are pending.
 
+## Before round A · Lost items in web Help · TG-18 item 10 (2026-12-20)
+
+[**TG-439**](https://edua56621636.atlassian.net/browse/TG-439) · Medium.
+Open Profile → Help after signing in and expand the lost item question.
+The answer assumes a ride always has a report button. Riders without it
+need the ticket path. [Reproduction in three languages and route check](../superpowers/plans/2026-12-20-tg439-lost-help.md).
+**Status** · Fix proposed. Browser and phone verification pending.
+
 ## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |

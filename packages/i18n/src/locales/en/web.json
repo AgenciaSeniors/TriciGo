@@ -374,7 +374,7 @@
     "q5_question": "How do I contact my driver?",
     "q5_answer": "Once the driver is assigned, you can call or message them directly from the app.",
     "q6_question": "What do I do if I left something in the vehicle?",
-    "q6_answer": "Go to your ride history, select the ride, and use the \"Lost item report\" option. We'll connect you with the driver.",
+    "q6_answer": "Open the ride in your history. If you see “Report lost item”, select it. Otherwise, go to Profile → Support → New ticket, identify the ride and describe the item.",
     "q7_question": "How does the SOS button work?",
     "q7_answer": "During a ride, you can press the SOS button to alert your trusted contacts and share your location in real time.",
     "contact_title": "Need more help?",
