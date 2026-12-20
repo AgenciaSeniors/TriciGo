@@ -48,6 +48,22 @@ describe('web /conductores', () => {
     expect(apple.textContent).toContain('TriciGo Conductor');
   });
 
+  it('contrasts focus with the orange closing panel and leaves the opening links alone', async () => {
+    await renderScreen(ConductoresPage);
+    const closing = getByText('Tu vehículo puede trabajar para ti').parentElement!;
+    const links = storeLinks(closing);
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      link.focus();
+      expect(document.activeElement).toBe(link);
+      expect(link.style.outlineColor).toBe('var(--on-primary)');
+    }
+
+    const opening = storeLinks(document.body).filter((link) => !closing.contains(link));
+    expect(opening).toHaveLength(2);
+    for (const link of opening) expect(link.style.outlineColor).toBe('');
+  });
+
   // jsdom checks the padding rule. Browser word bounds are in docs/qa/tg17/driver-store.
   it('limits horizontal padding on both closing links as the text grows', async () => {
     await renderScreen(ConductoresPage);
