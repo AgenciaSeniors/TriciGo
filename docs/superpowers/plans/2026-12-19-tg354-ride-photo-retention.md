@@ -2,11 +2,15 @@
 
 ## Decision before implementation
 
-Eduardo must decide the retention period for each photo type, any
-evidence or legal holds, and whether the privacy notice should name the
-photos. The two-year option below is a test case. The default while
-policy or review is missing is to retain everything. No scheduled task,
-storage call, product edit or legal change is part of this PR.
+The [retention decision](https://edua56621636.atlassian.net/browse/TG-354?focusedCommentId=13101)
+covers both delivery phases, both parties' dispute evidence and lost items.
+[The calendar rule](https://edua56621636.atlassian.net/browse/TG-354?focusedCommentId=13332)
+measures two years from ride creation. A ride created on February 29
+reaches its anniversary on March 1 two years later. Open cases and legal
+holds each extend retention independently. See the [privacy draft](https://github.com/AgenciaSeniors/TriciGo/pull/1823).
+Dates, exceptions and wording still need legal validation before implementation.
+Retain everything while policy, evidence or approval is missing. This document
+changes no jobs, storage objects, application behavior or published policy.
 
 ## Scope
 
@@ -37,10 +41,10 @@ separate investigation. Never derive a removal list by scanning a folder.
 
 ## Proposed constraints for review
 
-1. Require an explicit policy and a reliable source of holds. If the policy
-   uses the TG-128 cutoff, compare ride creation time strictly before the
-   database's current time minus 730 days. Freeze the clock once per batch.
-   Confirm the owner intends that boundary, especially across leap years.
+1. Derive the anniversary from ride creation, regardless of upload date.
+   Freeze the clock once per batch. Get legal confirmation of the calendar
+   time zone and the exact eligibility instant before implementing the
+   comparison. A pending decision or an unavailable hold record blocks removal.
    A longer evidence period or a hold takes precedence. Only consider
    completed, canceled or disputed rides. A ride status alone cannot prove
    that its dispute is over.
@@ -78,16 +82,55 @@ separate investigation. Never derive a removal list by scanning a folder.
    after an interrupted success. Isolate failures, bound retries and allow
    unrelated items to proceed. A permanent error requires manual review.
 
-## Synthetic checks
+## Calendar boundary checks
+
+The 00792 text sweep uses a strict comparison against a 730-day interval.
+A successful sweep alone cannot establish photo age. For a ride created
+on 2027-03-01, 730 days lands on 2029-02-28, one day before the anniversary.
+For 2028-02-29, day 730 lands on 2030-02-28. Clamping the day to the last
+day in February would also be early. For 2028-02-28 the anniversary is
+2030-02-28. Never shift all February dates to March.
+
+Run this offline calendar check with Python 3. It compares the explicit
+anniversary with the elapsed days including February 29 when present.
+Across 146,097 creation dates in a full Gregorian cycle there are 97 leap
+day creations and 70,907 dates where day 730 precedes the anniversary.
+These are calendar dates only. Neither a timestamp cutoff nor a removal
+decision follows from this check.
+
+~~~sh
+python3 - <<'PYTHON'
+from datetime import date, timedelta
+from calendar import isleap
+
+start = date(2000, 1, 1)
+days = (date(2400, 1, 1) - start).days
+different = leap_days = 0
+for i in range(days):
+    created = start + timedelta(days=i)
+    leap_day = created.month == 2 and created.day == 29
+    leap_days += leap_day
+    expected = date(created.year + 2, 3, 1) if leap_day else created.replace(year=created.year + 2)
+    counts_leap = any(isleap(y) and created <= date(y, 2, 29) < expected
+                      for y in range(created.year, expected.year + 1))
+    assert expected == created + timedelta(days=730 + counts_leap)
+    different += expected != created + timedelta(days=730)
+print(days, leap_days, different)
+PYTHON
+~~~
+
+## Earlier synthetic checks
 
 An offline decision table compared an age-only rule to the proposed
 constraints using an artificial UTC clock on 2028-03-01. The age-only rule
-missed 13 of 22 expectations. The proposal matched all 22. These are
-requirements examples. They exercise no service or database.
+missed 13 of 22 expectations. The proposal matched all 22. That run predates
+the calendar decision. Its old threshold case below is historical. Repeat
+the scenarios around the approved anniversary instant once legally
+confirmed. No service or database was exercised.
 
 | Inputs with all other prerequisites satisfied | Expected handling |
 | --- | --- |
-| Created one second before, exactly at, one second after cutoff | Allow only the first. |
+| Original 730-day rule only, one second before, exactly at, one second after cutoff | Allow only the first. |
 | Old canceled ride, active ride, missing policy, no sweep proof | Allow only the first. |
 | Disputed ride under review, resolved for rider, resolved for driver | Retain the first. Allow the two resolved cases. |
 | Delivery proof, same with an open sibling, hold | Allow only the first. |
@@ -109,8 +152,8 @@ git grep -nF 'photo_urls: []' HEAD -- ':(literal)apps/client/app/ride/lost-item/
 
 ## Acceptance before any rollout
 
-- Obtain separate decisions on retention, privacy copy, historical
-  eligibility and hold handling. Require the opposite-model plan review
+- Obtain legal validation and confirm historical eligibility, the hold
+  register and the final privacy wording. Require the opposite-model plan review
   before implementation. Review future migration privileges, RLS, trigger
   behavior and server-only worker authorization. Use a new migration,
   two-pass rehearsal, a disabled schedule and the repository's
