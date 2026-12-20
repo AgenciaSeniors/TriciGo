@@ -56,6 +56,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 
+const EXPORT_TOUCH = { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
+
 const PAGE_SIZE = 20;
 const NO_TRIPS: Ride[] = [];
 
@@ -577,21 +579,27 @@ function NativeTripsScreen() {
           {canExport && (
             <Pressable
               onPress={handleExportCSV}
-              style={({ pressed }) => [
-                {
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
-                  backgroundColor: palette.bg.elev2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                },
-                pressed && { transform: [{ scale: 0.94 }] },
-              ]}
+              // TG-336: a style function lost its box on the phone (18 x 18.5 dp).
+              // The Pressable is a plain 44 dp area; the 40 dp tile is inside.
+              style={EXPORT_TOUCH}
               accessibilityRole="button"
               accessibilityLabel={t('trips_history.export_csv', { defaultValue: 'Exportar CSV' })}
             >
-              <Ionicons name="download-outline" size={18} color={palette.ink.secondary} />
+              {({ pressed }) => (
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: palette.bg.elev2,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transform: [{ scale: pressed ? 0.94 : 1 }],
+                  }}
+                >
+                  <Ionicons name="download-outline" size={18} color={palette.ink.secondary} />
+                </View>
+              )}
             </Pressable>
           )}
         </Animated.View>

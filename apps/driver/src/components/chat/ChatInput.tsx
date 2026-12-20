@@ -54,6 +54,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
       {/* Quick reply pills */}
       {quickReplies.length > 0 && (
         <ScrollView
+          keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.quickRepliesContainer}

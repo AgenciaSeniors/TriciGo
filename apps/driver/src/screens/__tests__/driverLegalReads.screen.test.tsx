@@ -17,6 +17,7 @@ vi.mock('react-native', async (original) => ({
   ...(await import('./support/nativewindColors')).classNameRecorder(await original<Record<string, unknown>>()),
   ...(await import('./support/phoneAppearance')).reactNative,
 }));
+vi.mock('nativewind', async () => (await import('./support/phoneAppearance')).nativewind);
 
 interface FallbackProps {
   source: { uri: string };
