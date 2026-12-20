@@ -1,8 +1,29 @@
-# TG-33 · Count drivers near the passenger pickup
+# TG-33 · Show a safe availability range for the pickup area
 
-**Draft for review, point 4.** The Matanzas pilot needs a local count.
-Neither the radius nor the treatment of small counts is decided. No
-change here enables a province or modifies matching, fares or the app.
+**Draft for review, point 4.** [D16 and D17](https://edua56621636.atlassian.net/browse/TG-33?focusedCommentId=13319)
+limit the pilot to an Operations-confirmed area and time window in the
+pickup province. Use the applicable service area and display availability
+in ranges. Hide the indicator until the rule is validated. No change here
+enables a province or modifies matching, fares or the app.
+
+## Updated acceptance criteria
+
+1. A point in another service area is outside the cohort even if it is
+   nearer than an eligible driver. Use the pickup and service, independent
+   of the destination. If the pickup or zone is ambiguous, hide the indicator.
+   A matching province alone does not establish coverage.
+2. Return only an approved range code or no display. Keep the exact number
+   off the response and out of telemetry. Suppress small cohorts server-side.
+   Zero, a suppressed result, a disabled or expired pilot and an unrecognized
+   code must all leave the chip absent. Do not infer a range from the old
+   integer RPC. Check installed clients separately before enabling anything.
+3. Clear the chip on pickup, service, account or coverage-window changes.
+   Ignore earlier results even if the rider switches from A to B and back
+   to A. Exercise a late failure after a newer valid range as well.
+4. Confirm zone ownership, operational window, cohort minimum and band
+   boundaries before release. Test below, at and above each threshold with
+   synthetic fixtures. Exercise ES, EN and PT with a visible approved range
+   and a suppressed response. No threshold or date is set by this plan.
 
 ## Two independent failures on 5f505512
 
@@ -21,7 +42,7 @@ and 640 km as synthetic distances, 30 and 60 seconds as heartbeat ages.
 Use 5 km **only as a test parameter**. Compare returning the count of
 fresh online profiles with returning that same count filtered by distance.
 
-| Input | Current contract | Distance-filtered fixture | Desired |
+| Input | Current contract | Distance-filtered fixture | Earlier isolation check |
 | --- | --- | --- | --- |
 | Near only | 1 | 1 | 1 |
 | Remote only | 1 | hidden | hidden |
@@ -38,9 +59,21 @@ and assert again. Four of eight checks failed on the current contract.
 Two still failed with distance filtering. This exercised the real screen
 with synthetic HTTP, without executing PostGIS or using a device.
 
+## D17 regression evidence
+
+The table above isolates the original proximity and ordering bugs. Its
+exact numbers are diagnostic inputs and historical assertions, never
+acceptance criteria for the new UI. Rerunning on f60c0ff7 exposed four
+more failures. With a synthetic reply of two, the actual home rendered
+the exact count in Spanish, English and Portuguese. A delayed response
+also restored that chip after a different pickup was committed to the
+draft. The probe verifies that the replacement persisted across the reply.
+The handler for these four cases returns the same legacy integer in both
+modes. The local switch changes only the earlier distance fixtures.
+
 ## Proposed sequence
 
-1. Agree on the pickup source, radius and eligibility. Count distinct
+1. Resolve the pickup area and eligibility on the server. Count distinct
    fresh drivers once even when they have multiple vehicles. Decide
    explicitly how a busy driver, a cargo-only vehicle, test accounts,
    sparse areas and missing location affect display. The home count is
@@ -49,13 +82,13 @@ with synthetic HTTP, without executing PostGIS or using a device.
    Migration 00645 caps those pins at 50 and varies their locations.
 2. After plan review, add an authenticated, aggregate-only RPC under a
    new name. Preserve the existing signature for installed clients.
-   Validate coordinates, bind the distance limit on the server, use the
+   Validate coordinates, bind the approved service area on the server, use the
    indexed geography predicate and server clock, and return no individual
    rows. Review repeated-query privacy, minimum cohort and rate limits
    before exposing the result. Explicit grants, a fixed search path and
    test-account isolation need dedicated SQL tests. Inspect the query
    plan on representative synthetic data before enabling polling.
-3. In IdleView key reads by current pickup and session. Clear the old
+3. In IdleView key reads by pickup, service, session and window. Clear the old
    chip immediately on a change or invalid pickup. Apply success **and**
    failure only from the latest read for the same key while mounted.
    Invalidate pending reads on blur, sign-out and unmount. Refresh once
@@ -63,9 +96,9 @@ with synthetic HTTP, without executing PostGIS or using a device.
    A national fallback would reintroduce the first failure. Confirm
    that failure telemetry can distinguish a failed read from a real zero
    without logging coordinates.
-4. Run the matrix against the implementation. Add location switches
-   during a read, late success after logout, both sides of the radius
-   and a driver across a provincial boundary but within range. Verify
+4. Run the updated acceptance cases against the implementation. Add
+   location switches during a read, late success after logout and a driver
+   across a service boundary but geographically closer. Verify
    the actual badge on Android and iOS in all three locales. Test old
    clients with the new server and a new client without the RPC.
    Roll back by disabling the new display, retaining both contracts.
@@ -89,8 +122,8 @@ vitest=../../node_modules/.bin/vitest
 ```
 
 In the same shell, create a diagnostic file only in the disposable copy.
-The first run should fail four cases, the second only the two late
-responses. The distance filter runs on the synthetic rows in the fake
+The first run should fail eight of twelve cases. The second should
+fail six, including the four additional D17 cases. The distance filter runs on the synthetic rows in the fake
 handler. It does not patch the screen or call the database.
 
 ```sh
@@ -160,6 +193,35 @@ describe('TG-33 driver count', { timeout: 30_000 }, () => {
     await act(async () => { settle(failed ? failure() : json(2)); });
     await flush();
     expect(badge()).toBe(expected);
+  });
+});
+
+describe('D17 pickup changes and legacy counts', { timeout: 30_000 }, () => {
+  it.each(['es', 'en', 'pt'])('never discloses a small exact count in %s', async lang => {
+    backend.onPath(countPath, () => json(2));
+    await mountCount();
+    await act(async () => { await i18n.changeLanguage(lang); });
+    await flush();
+    const exact = i18n.t('home.drivers_active_short', { ns: 'rider', lng: lang, count: 2 });
+    expect(exact).toContain('2');
+    expect(screenText()).not.toContain(exact);
+  });
+
+  it('drops a late national result after replacing the pickup', async () => {
+    let release!: (r: Response) => void;
+    const delayed = new Promise<Response>(resolve => { release = resolve; });
+    backend.onPath(countPath, () => delayed);
+    await mountCount();
+    expect(backend.requests.filter(r => r.path.startsWith(countPath))).toHaveLength(1);
+    expect(badge()).toBe('');
+    await act(async () => {
+      useRideStore.getState().setPickup('Fixture B', { latitude: 23.04, longitude: -81.58 });
+    });
+    expect(useRideStore.getState().draft.pickup?.address).toBe('Fixture B');
+    release(json(2));
+    await flush();
+    expect(useRideStore.getState().draft.pickup?.address).toBe('Fixture B');
+    expect(badge()).toBe('');
   });
 });
 PROBE
