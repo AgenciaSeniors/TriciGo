@@ -14,20 +14,20 @@ export function SortableHeader({ label, sortKey, currentSortKey, sortDirection, 
   const isActive = currentSortKey === sortKey;
   return (
     <th
-      className={`cursor-pointer select-none hover:bg-surface-sunken transition-colors ${className}`}
-      onClick={() => onSort(sortKey)}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSort(sortKey); } }}
-      role="button"
-      tabIndex={0}
+      scope="col"
       aria-sort={isActive ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}
-      aria-label={`Sort by ${label}`}
     >
-      <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        aria-label={label}
+        className={`inline-flex w-full items-center gap-1 select-none hover:bg-surface-sunken transition-colors focus-visible:-outline-offset-4 ${className}`}
+      >
         {label}
         <span className={`text-xs ${isActive ? 'text-primary-500' : 'text-neutral-400'}`}>
           {isActive ? (sortDirection === 'asc' ? '▲' : '▼') : '↕'}
         </span>
-      </span>
+      </button>
     </th>
   );
 }
