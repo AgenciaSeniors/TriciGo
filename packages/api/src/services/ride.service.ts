@@ -60,6 +60,7 @@ import {
   applyMotoDeportivaOffset,
   MOTO_DEPORTIVA_OFFSET_KEY,
   MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP,
+  RIDE_CONFIG,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST, missingGuestColumn, readRideWithGuest, type ProjectedRide } from './_ride-projection';
@@ -776,13 +777,21 @@ export const rideService = {
       };
     }
 
-    // Validate ride distance is within reasonable bounds (50km max)
+    // Validate ride distance is within reasonable bounds (50km max).
+    // TG-357: a typed code, so screens say it in the rider's language and do
+    // not offer a retry that cannot change the distance (getErrorMessage maps it).
     const directDistance = haversineDistance(
       { latitude: params.pickup_lat, longitude: params.pickup_lng },
       { latitude: params.dropoff_lat, longitude: params.dropoff_lng },
     );
-    if (directDistance > 50_000) {
-      throw new ValidationError('Ride distance exceeds maximum allowed (50km)');
+    if (directDistance > RIDE_CONFIG.MAX_DISTANCE_M) {
+      const maxKm = RIDE_CONFIG.MAX_DISTANCE_M / 1000;
+      throw new AppError(
+        `El viaje mide más de ${maxKm} km, el máximo que hacemos. Cambia la recogida o el destino.`,
+        'RIDE_TOO_FAR',
+        400,
+        { max_km: maxKm, distance_m: Math.round(directDistance) },
+      );
     }
 
     const supabase = getSupabaseClient();

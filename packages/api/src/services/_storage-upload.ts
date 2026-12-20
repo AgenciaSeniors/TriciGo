@@ -96,8 +96,51 @@ const UPLOAD_RETRY_DELAY_MS = 2_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * TG-357: an upload storage-upload did not take (an Edge Function answer that is not 2xx, a
+ * gateway error, a timeout). The message keeps the transport's text for logs; screens show a
+ * translated "could not upload" text, never this message (supabase-js says "Edge Function
+ * returned a non-2xx status code"). `reason` is the function's `{ error }` code, when it sent one.
+ */
+export class UploadFailedError extends Error {
+  readonly code = 'UPLOAD_FAILED';
+  constructor(message: string, public readonly reason?: string, public readonly status?: number) {
+    super(message);
+    this.name = 'UploadFailedError';
+  }
+}
+
+/** Whether an upload failed in storage-upload (see UploadFailedError). */
+export function isUploadFailedError(err: unknown): boolean {
+  return err instanceof UploadFailedError;
+}
+
+/** storage-upload's size cap (MAX_BYTES in supabase/functions/storage-upload/index.ts). */
+export const UPLOAD_MAX_MB = 15;
+
+/**
+ * TG-357 (review R1): what the person can do about an upload that failed. Sending the same
+ * file again fixes neither a file that is too big nor one in a format the bucket refuses,
+ * so only `connection` asks to check the connection and try again:
+ *  - `too_large`: HTTP 413, from storage-upload (file_too_large) or the gateway.
+ *  - `unsupported_type`: HTTP 415 (unsupported_media_type).
+ *  - `connection`: no answer, a timeout, a network failure or a 5xx.
+ *  - `refused`: any other answer (4xx) the function gave on purpose.
+ * Null for an error that is not an upload failure.
+ */
+export type UploadFailureKind = 'too_large' | 'unsupported_type' | 'connection' | 'refused';
+
+export function uploadFailureKind(err: unknown): UploadFailureKind | null {
+  if (!(err instanceof UploadFailedError)) return null;
+  const status = err.status;
+  if (status === 413 || err.reason === 'file_too_large') return 'too_large';
+  if (status === 415 || err.reason === 'unsupported_media_type') return 'unsupported_type';
+  if (err instanceof UploadTransientError || status === undefined || status >= 500) return 'connection';
+  return 'refused';
+}
+
 /** Marks an error as a transient timeout/network failure worth retrying. */
-class UploadTransientError extends Error {}
+class UploadTransientError extends UploadFailedError {}
 
 export async function uploadFileFromUri(
   bucket: string,
@@ -181,10 +224,12 @@ async function invokeStorageUpload(
       // the opaque "Edge Function returned a non-2xx status code". Best-effort:
       // gateway-level errors have no JSON body, so fall back to error.message.
       let detail = error.message;
+      const context = (error as { context?: Response }).context;
+      const status = typeof context?.status === 'number' ? context.status : undefined;
       let hasJsonBody = false;
       let code: unknown;
       try {
-        const body = await (error as { context?: Response }).context?.json?.();
+        const body = await context?.json?.();
         if (body?.error) {
           hasJsonBody = true;
           code = body.error;
@@ -202,10 +247,10 @@ async function invokeStorageUpload(
       if (!hasJsonBody && /FunctionsFetchError|fetch|network/i.test(error.name ?? '')) {
         throw Object.assign(new UploadTransientError(detail), { cause: error });
       }
-      throw Object.assign(new Error(detail), { cause: error });
+      throw Object.assign(new UploadFailedError(detail, typeof code === 'string' ? code : undefined, status), { cause: error });
     }
     const errBody = (data as { error?: string } | null)?.error;
-    if (errBody) throw new Error(String(errBody));
+    if (errBody) throw new UploadFailedError(String(errBody), String(errBody));
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
   }

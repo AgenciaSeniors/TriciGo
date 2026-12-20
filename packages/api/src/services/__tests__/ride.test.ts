@@ -74,7 +74,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 import { rideService } from '../ride.service';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError } from '../../errors';
+import { AppError, isRideTooFarError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -129,6 +129,19 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(estimate.estimated_duration_s).toBeGreaterThan(0);
     expect(estimate.surge_multiplier).toBe(1.0);
     expect(estimate.pricing_rule_id).toBe('config-1');
+  });
+
+  // TG-357: a typed code the screens translate, not an English sentence.
+  it('refuses a trip over 50 km with RIDE_TOO_FAR', async () => {
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'triciclo_basico',
+      pickup_lat: 23.1352, // Capitolio
+      pickup_lng: -82.3599,
+      dropoff_lat: 23.1557, // Varadero
+      dropoff_lng: -81.2442,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50 } });
+    expect(isRideTooFarError(err)).toBe(true);
   });
 
   it('respects min_fare_cup for very short distances', async () => {
