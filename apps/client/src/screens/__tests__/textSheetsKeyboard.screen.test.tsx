@@ -3,16 +3,25 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dimensions, Keyboard, Platform, TextInput } from 'react-native';
-import { cleanupScreens, getButton, getField, press, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, getByText, getField, press, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { rideService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { FareSplitSheet } from '@/components/FareSplitSheet';
+import { RideActiveView } from '@/components/RideActiveView';
+import { CreateRecurringRideSheet } from '@/components/CreateRecurringRideSheet';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import CorporateScreen from '../../../app/profile/corporate';
 import HelpScreen from '../../../app/profile/help';
+
+vi.mock('@/services/mapbox.service', () => ({ getRouteETA: vi.fn(async () => null) }));
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
+vi.mock('@tricigo/utils', async (original) => ({
+  ...await original<typeof import('@tricigo/utils')>(), fetchRoute: vi.fn(async () => null),
+}));
 
 vi.mock('@/components/NetopiaCheckout', () => ({
   useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
@@ -73,6 +82,37 @@ afterEach(async () => {
 });
 
 const cases = [
+  {
+    name: 'add stop during a ride',
+    open: async () => {
+      vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(() => backend.client.channel('test-keyboard-stops'));
+      backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([]));
+      const ride = {
+        id: ACCOUNT, customer_id: USER, driver_id: '33333333-3333-4333-8333-333333333333',
+        status: 'in_progress', service_type: 'triciclo_basico', ride_mode: 'passenger', payment_method: 'cash',
+        pickup_address: 'Test pickup', dropoff_address: 'Test destination',
+        pickup_location: { latitude: 23.1352, longitude: -82.3597 },
+        dropoff_location: { latitude: 23.1436, longitude: -82.3815 },
+        estimated_fare_cup: 2500, estimated_distance_m: 2500, estimated_duration_s: 600,
+        created_at: new Date().toISOString(),
+      };
+      useRideStore.getState().setActiveRide(ride as never);
+      useRideStore.getState().setRideWithDriver({ ...ride, driver_name: 'Test driver', driver_rating: 5 } as never);
+      await renderScreen(RideActiveView);
+      await press(await waitFor(() => getButton(riderText('ride.add_stop'))));
+      await act(async () => getField(riderText('ride.search_address')).focus());
+    },
+    field: () => getField(riderText('ride.search_address')),
+    action: () => getByText(riderText('ride.pick_on_map')),
+  },
+  {
+    name: 'recurring ride',
+    open: async () => { await renderScreen(CreateRecurringRideSheet, {
+      visible: true, onClose: vi.fn(), onCreated: vi.fn(),
+    }); },
+    field: () => getField(riderText('ride.dropoff_placeholder')),
+    action: () => getButton(riderText('recurring.save')),
+  },
   {
     name: 'wallet recharge',
     open: async () => {

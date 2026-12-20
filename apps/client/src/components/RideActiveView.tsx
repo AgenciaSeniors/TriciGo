@@ -1930,6 +1930,7 @@ export function RideActiveView() {
           flicker or fail to appear. */}
       <BottomSheet
         visible={addStopVisible || !!pendingStop}
+        avoidKeyboard
         onClose={() => { setAddStopVisible(false); setPendingStop(null); }}
       >
         {pendingStop ? (

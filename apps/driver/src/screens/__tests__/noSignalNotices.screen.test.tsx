@@ -12,6 +12,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
+import { AccessibilityInfo, Platform } from 'react-native';
 import type { Ride } from '@tricigo/types';
 import { cubanDark, cubanLight, midnightEmber } from '@tricigo/theme';
 import { advance, flush, getButton, isDisabled, press, queryAllByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
@@ -285,22 +286,53 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
 });
 
 describe('the header pill without signal', () => {
+  it.each(['ios', 'android'] as const)('announces connection changes once on iOS, with no initial announcement (%s)', async (os) => {
+    const previousOS = Platform.OS;
+    const announce = vi.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    try {
+      (Platform as { OS: string }).OS = os;
+      await backendFor(null).signIn({ id: USER });
+      await signal(false);
+      await renderScreen(HomeScreen);
+      expect(announce).not.toHaveBeenCalled();
+      await signal(true);
+      await signal(true);
+      if (os === 'ios') {
+        expect(announce).toHaveBeenCalledExactlyOnceWith('En l\u00ednea');
+        await act(async () => { useDriverStore.setState({ isOnline: false }); });
+        expect(announce).toHaveBeenLastCalledWith(tr('home.offline', D));
+        await act(async () => { useDriverStore.setState({ isOnline: true }); });
+        await signal(false);
+        expect(announce).toHaveBeenLastCalledWith(tr('home.reconnecting', D));
+        expect(announce).toHaveBeenCalledTimes(4);
+      } else {
+        expect(announce).not.toHaveBeenCalled();
+      }
+    } finally {
+      (Platform as { OS: string }).OS = previousOS;
+      announce.mockRestore();
+    }
+  });
+
   it.each([true, false])('keeps its accessible name and replaces its native view across signal changes (online: %s)', async (online) => {
     await backendFor(null).signIn({ id: USER });
     await renderScreen(HomeScreen);
     const name = tr('home.online', D);
     const initial = document.querySelector(`[aria-label="${name}"]`);
     expect(initial).not.toBeNull();
+    expect(initial!.getAttribute('aria-live')).toBe('polite');
     expect(initial!.textContent).toContain(name);
     await signal(false);
     const reconnecting = [...document.querySelectorAll(`[aria-label="${tr('home.reconnecting', D)}"]`)].find((el) => !el.textContent?.includes(tr('home.reconnecting', D)))!;
     expect(reconnecting).toBeDefined();
+    expect(reconnecting.getAttribute('aria-live')).toBe('polite');
     expect(initial!.isConnected).toBe(false);
     await act(async () => { useDriverStore.setState({ isOnline: online }); });
     await signal(true);
     const restoredName = tr(online ? 'home.online' : 'home.offline', D);
     const restored = document.querySelector(`[aria-label="${restoredName}"]`);
     expect(restored).not.toBeNull();
+    expect(restored!.getAttribute('aria-live')).toBe('polite');
     expect(restored!.textContent).toContain(restoredName);
     expect(reconnecting.isConnected).toBe(false);
     expect(restored).not.toBe(initial);

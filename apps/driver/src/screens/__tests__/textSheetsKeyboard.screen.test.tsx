@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import { DeleteAccountSheet } from '@/components/DeleteAccountSheet';
+import { SubmitPoiSheet } from '@tricigo/ui';
 import HelpScreen from '../../../app/profile/help';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -40,6 +41,15 @@ afterEach(() => {
 });
 
 const cases = [
+  {
+    name: 'submit place',
+    open: async () => { await renderScreen(SubmitPoiSheet, {
+      visible: true, onClose: vi.fn(), lat: 23.1352, lng: -82.3597,
+      supabase: { rpc: vi.fn(async () => ({ data: null, error: null })) },
+    }); },
+    field: () => getField(tr('ui.submit_poi_sheet.name_placeholder')),
+    action: () => getButton(tr('send')),
+  },
   {
     name: 'support ticket',
     open: async () => {
