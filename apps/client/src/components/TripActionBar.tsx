@@ -18,7 +18,7 @@ import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { borderRadius, colors, shadows } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 
 interface TripActionBarProps {
@@ -67,24 +67,28 @@ function BarButton({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
     >
-      <View style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name={icon} size={24} color={color} />
+      {/* Keep the count in flow so Android measures it against the button, not the icon. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        <View style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={icon} size={24} color={color} />
+        </View>
         {showBadge && (
           <View
             style={{
-              position: 'absolute',
-              top: -6,
-              right: -10,
               minWidth: 18,
-              height: 18,
-              borderRadius: 9,
+              minHeight: 18,
+              borderRadius: borderRadius.full,
               paddingHorizontal: 4,
-              backgroundColor: colors.error.DEFAULT,
+              paddingVertical: 2,
+              backgroundColor: colors.error.dark,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>
+            <Text
+              numberOfLines={1}
+              style={{ color: colors.brand.white, fontSize: 10, lineHeight: 14, fontWeight: '800' }}
+            >
               {badgeCount > 9 ? '9+' : String(badgeCount)}
             </Text>
           </View>
@@ -123,12 +127,12 @@ export function TripActionBar({
       style={{
         flexDirection: 'row',
         alignItems: 'stretch',
-        backgroundColor: isDark ? colors.neutral[900] : '#FFFFFF',
+        backgroundColor: isDark ? colors.neutral[900] : colors.brand.white,
         borderBottomWidth: 1,
         borderBottomColor: isDark ? colors.neutral[800] : colors.neutral[200],
         paddingHorizontal: 8,
         // Lift the bar above the scrolling panel below it.
-        shadowColor: '#000',
+        shadowColor: shadows.md.shadowColor,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: isDark ? 0.4 : 0.08,
         shadowRadius: 4,

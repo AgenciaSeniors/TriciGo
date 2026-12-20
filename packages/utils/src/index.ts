@@ -160,6 +160,15 @@ export { logger, setLogContext, clearLogContext } from './logger';
 export { formatRating } from './rating';
 export { isVersionOutdated } from './version';
 export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from './finishRide';
+export {
+  riderArrivalPrompt,
+  riderArrivalPromptKey,
+  rideWithArrivalAnswer,
+  hasArrivalRequestColumns,
+  isArrivalTarget,
+  ARRIVAL_REQUEST_STATUS,
+} from './arrivalRequest';
+export type { ArrivalTarget, ArrivalRequestRide, RiderArrivalPrompt, ArrivalAnswerResult } from './arrivalRequest';
 export type { FinishRideOfferInput, FinishRideRequestState } from './finishRide';
 export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
@@ -233,8 +242,10 @@ export {
   scheduleLimits,
   scheduleFromField,
   scheduleToField,
+  scheduleDayToCalendar,
   scheduleFromPicker,
   scheduleToPicker,
+  scheduleWithDay,
   SCHEDULE_PICKER_TIME_ZONE,
   formatScheduledAt,
   isWaitingForItsTime,

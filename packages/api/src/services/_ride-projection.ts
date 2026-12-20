@@ -31,13 +31,42 @@ export function missingGuestColumn(error: { code?: string; message?: string } | 
     && /requester_rides_along|passenger_(name|phone)/.test(error.message ?? '');
 }
 
+/** TG-160 (00783). Readers that need them go through readRideWithGuest. */
+export const ARRIVAL_REQUEST_COLUMNS = [
+  'gps_override_request_id', 'gps_override_target', 'gps_override_rejection_id', 'gps_override_rejected_at',
+] as const;
+
 /**
  * Columns a read asks for only while the server has them: rides.driver_redispatch_at (00753) and
  * rides.search_started_at (00739, when the search of a scheduled ride opened). A read that finds one
- * missing remembers it for the session, so the apps' frequent ride reads do not each fail first.
+ * missing remembers it for MISSING_COLUMN_RETRY_MS, so the apps' frequent ride reads do not each fail
+ * first, and a migration applied later is picked up in the same session.
  */
-export const OPTIONAL_RIDE_COLUMNS = ['driver_redispatch_at', 'search_started_at'] as const;
-const missingOptionalColumns = new Set<string>();
+export const OPTIONAL_RIDE_COLUMNS = [
+  'driver_redispatch_at',
+  'search_started_at',
+  // TG-160 (00783): the arrival request, its leg and the saved refusal.
+  ...ARRIVAL_REQUEST_COLUMNS,
+] as const;
+/** Columns one migration adds together: when the server lacks one, it lacks them all. */
+const OPTIONAL_COLUMN_GROUPS: readonly (readonly string[])[] = [ARRIVAL_REQUEST_COLUMNS];
+/**
+ * How long a read trusts that a column is missing. Short on purpose: a migration applied while the
+ * app is open (00783 during a session) must reach that session without a restart, so each column
+ * is asked for again after this long. One failed read per column per window is the whole cost.
+ */
+export const MISSING_COLUMN_RETRY_MS = 60_000;
+/** Column -> when (phone clock) a read learned it is missing. */
+const missingOptionalColumns = new Map<string, number>();
+
+function stillMissing(column: string, nowMs: number): boolean {
+  const learnedAt = missingOptionalColumns.get(column);
+  if (learnedAt === undefined) return false;
+  // Math.abs: a phone clock moved backwards must not keep the column out for ever.
+  if (Math.abs(nowMs - learnedAt) < MISSING_COLUMN_RETRY_MS) return true;
+  missingOptionalColumns.delete(column);
+  return false;
+}
 
 /** For tests: forget what earlier reads learned about the schema. */
 export function resetRideProjectionSchemaCache(): void {
@@ -50,15 +79,17 @@ export async function readRideWithGuest<T extends { error: { code?: string; mess
 ): Promise<T> {
   const readWithRedispatch = async (columns: string): Promise<T> => {
     for (;;) {
-      const optional = OPTIONAL_RIDE_COLUMNS.filter((column) => !missingOptionalColumns.has(column));
+      const now = Date.now();
+      const optional = OPTIONAL_RIDE_COLUMNS.filter((column) => !stillMissing(column, now));
       const result = await read(optional.length > 0 ? `${columns}, ${optional.join(', ')}` : columns);
       const error = result.error;
       const missing = (error?.code === '42703' || error?.code === 'PGRST204')
         ? optional.find((column) => new RegExp(`\\b${column}\\b`).test(error.message ?? ''))
         : undefined;
       if (!missing) return result;
-      // That migration is not applied: read again without the column, and never ask for it again.
-      missingOptionalColumns.add(missing);
+      // That migration is not applied: read again without the column, and ask again after a while.
+      const group = OPTIONAL_COLUMN_GROUPS.find((columnGroup) => columnGroup.includes(missing));
+      for (const column of group ?? [missing]) missingOptionalColumns.set(column, now);
     }
   };
   const result = await readWithRedispatch(RIDE_COLUMNS_WITH_GUEST);

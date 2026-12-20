@@ -84,6 +84,7 @@ export default function ContentPage() {
 
   if (editing) {
     const meta = slugMeta(editing.slug);
+    const reminderId = editing.slug === 'terms' ? 'terms-contract-reminder' : undefined;
     return (
       <div className="flex flex-col gap-5">
         <div>
@@ -161,6 +162,12 @@ export default function ContentPage() {
           </section>
         </div>
 
+        {reminderId && (
+          <p id={reminderId} role="note" className="rounded-xl border border-line bg-surface-sunken p-3 text-[13px] text-ink">
+            {t('content.terms_contract_reminder')}
+          </p>
+        )}
+
         <div className="flex justify-end gap-2">
           <button
             onClick={() => setEditing(null)}
@@ -170,6 +177,7 @@ export default function ContentPage() {
           </button>
           <button
             onClick={() => void handleSave()}
+            aria-describedby={reminderId}
             disabled={saving}
             className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
           >

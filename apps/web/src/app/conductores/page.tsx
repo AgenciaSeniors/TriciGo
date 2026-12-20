@@ -34,15 +34,15 @@ export const metadata: Metadata = {
 const STEPS = [
   {
     title: 'Descarga TriciGo Conductor',
-    body: 'Disponible para Android y iOS. Crea tu cuenta con tu número de teléfono en menos de un minuto.',
+    body: 'Disponible para Android y iOS. Crea tu cuenta con tu número de teléfono.',
   },
   {
     title: 'Completa tu registro',
     body: 'Datos personales, tu vehículo (triciclo, moto o auto) y fotos de tus documentos: identidad, licencia de conducción y registro del vehículo.',
   },
   {
-    title: 'Te verificamos rápido',
-    body: 'Nuestro equipo revisa tu solicitud — el tiempo promedio es de 24 horas hábiles. Te avisamos por notificación y correo.',
+    title: 'Revisamos tus documentos',
+    body: 'Consulta el estado de tu solicitud en la app. Te avisaremos si se aprueba tu cuenta.',
   },
   {
     title: 'Conéctate y gana',
@@ -80,7 +80,7 @@ const FAQ = [
   },
   {
     q: '¿Cuánto demora la aprobación?',
-    a: 'El tiempo promedio de revisión es de 24 horas hábiles. Te avisamos apenas tu cuenta quede aprobada.',
+    a: 'No hay un plazo fijo. Si ves «Solicitud rechazada» en la app, revisa el motivo si aparece y toca «Volver a subir documentos» para corregirlos.',
   },
   {
     q: '¿Tiene costo registrarse?',

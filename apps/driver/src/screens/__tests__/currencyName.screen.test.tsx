@@ -138,7 +138,7 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
     setSearchParams({ id: RIDE_ID });
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [RIDE]));
     backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
-      restRowsResponse(req, [{ ride_id: RIDE_ID, commission_rate: 0.15, commission_amount: 300 }]),
+      restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
     );
     await renderScreen(TripDetailScreen);
     await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
