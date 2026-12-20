@@ -18,7 +18,9 @@
     "sos_body": "You will call emergency services and send a report about this ride. Continue?",
     "sos_started": "SOS activated.",
     "arrival_yes": "Yes, the driver arrived",
-    "arrival_no": "I cannot confirm"
+    "arrival_no": "I cannot confirm",
+    "confirm_destination": "Check with the passenger whether they reached their destination.",
+    "destination_yes": "Yes, they arrived"
   },
   "moto_deportiva": {
     "busy": "Busy · on a trip",
@@ -877,7 +879,15 @@
     "stop_picker_title": "Mark a stop on the map",
     "stop_picker_hint": "Tap the map to pick the spot.",
     "stop_picker_resolving": "Looking up the address…",
-    "stop_picker_none": "No spot selected"
+    "stop_picker_none": "No spot selected",
+    "arrival_destination_title": "Have you reached your destination?",
+    "arrival_destination_yes": "Yes, I arrived",
+    "arrival_destination_no": "Not yet",
+    "arrival_refusal_saved_pickup": "We told your driver you cannot see them yet.",
+    "arrival_refusal_saved_destination": "We told your driver you have not arrived yet.",
+    "arrival_answer_failed": "We could not save your answer. Please try again.",
+    "arrival_no_not_sent": "We could not tell your driver. Call them or write in the chat.",
+    "arrival_request_changed": "The request changed. Check the screen and try again."
   },
   "blog": {
     "title": "Blog",

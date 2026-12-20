@@ -35,4 +35,6 @@ it('claims with the browser lock and gives two concurrent tabs the same id', asy
   expect(a).toMatch(/^[0-9a-f-]{36}$/);
   expect(b).toBe(a);
   expect(maxHeld).toBe(1);
-});
+  // The cold import of the whole package index after resetModules is most of this test's time:
+  // under CI load it went past the 5 s default (5043 ms on master, run 50585903110).
+}, 30_000);

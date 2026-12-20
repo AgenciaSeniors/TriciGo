@@ -97,7 +97,7 @@ function rpc(fn: string, args: Row): Promise<Result> {
   if (fn === 'register_corporate_account' && registerRpcApplied) {
     return Promise.resolve({ data: { ...serverAccount }, error: null });
   }
-  if ((fn === 'submit_corporate_client_request_keyed' || fn === 'submit_corporate_client_request') && submitRpcApplied) {
+  if (fn === 'submit_corporate_client_request_keyed' && submitRpcApplied) {
     return Promise.resolve({
       data: { ...serverAccount, allowed_hours_start: args.p_hours_start, allowed_hours_end: args.p_hours_end },
       error: null,
@@ -406,40 +406,6 @@ describe('corporateService.submitClientRequest with submit_corporate_client_requ
   });
 });
 
-describe('corporateService.submitClientRequest without a request id (forms before TG-273 part 2)', () => {
-  const { request_id: _unused, ...unkeyed } = clientRequest;
-
-  it('makes the unkeyed 00791 call, with the arguments it always sent', async () => {
-    await corporateService.submitClientRequest(unkeyed);
-
-    expect(rpcCalls).toEqual([
-      {
-        fn: 'submit_corporate_client_request',
-        args: {
-          p_expected_user_id: OWNER,
-          p_name: 'Clínica Sol',
-          p_contact_phone: '+5351234567',
-          p_contact_email: null,
-          p_tax_id: null,
-          p_hours_start: '08:00',
-          p_hours_end: '18:00',
-          p_request: requestNotes,
-        },
-      },
-    ]);
-    const declared = declaredParams('submit_corporate_client_request');
-    expect(declared).not.toHaveLength(0);
-    expect(Object.keys(rpcCalls[0]?.args ?? {}).sort()).toEqual(declared);
-  });
-
-  it('still rejects a request id that is not a UUID, without a server call', async () => {
-    await expect(corporateService.submitClientRequest({ ...unkeyed, request_id: 'nope' })).rejects.toMatchObject({
-      details: { field: 'request_id' },
-    });
-    expect(rpcCalls).toEqual([]);
-  });
-});
-
 describe('corporateService.submitClientRequest is bound to the user who filled it (B3)', () => {
   const OTHER = '00000000-0000-4000-8000-000000000022';
 
@@ -518,7 +484,7 @@ describe('corporateService.submitClientRequest, preferred payment (TG-134)', () 
 // function. A replay is safe because the server keeps a receipt per id.
 describe('corporateService.submitClientRequest request id (00793, TG-273)', () => {
   it.each([
-    // No request id is the unkeyed call until TG-273 part 2 (see above).
+    ['no request id', undefined],
     ['an empty request id', ''],
     ['a request id that is not a UUID', 'not-a-uuid'],
   ])('sends nothing with %s', async (_label, requestId) => {

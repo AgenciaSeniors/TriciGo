@@ -499,7 +499,16 @@
     "check_close": "Consultar status",
     "close_not_sent": "Não foi possível salvar o encerramento. A solicitação não foi enviada.",
     "close_review": "A viagem continua ativa. Confira o status antes de confirmar novamente.",
-    "pending_start_at_destination": "Você chegou ao destino. Use “Já terminei a viagem” quando tiver conexão."
+    "pending_start_at_destination": "Você chegou ao destino. Use “Já terminei a viagem” quando tiver conexão.",
+    "arrival_waiting": "Aguardando confirmação · {{distance}}",
+    "arrival_waiting_no_distance": "Aguardando confirmação",
+    "arrival_manual_guidance": "Se o passageiro já chegou e não responde, você poderá confirmar a chegada em {{seconds}} s.",
+    "arrival_manual_action": "O passageiro já chegou",
+    "arrival_manual_confirm": "Você confirma que o passageiro já chegou ao destino? Vamos salvar sua localização.",
+    "arrival_manual_confirm_yes": "Sim, confirmar",
+    "arrival_rejected": "O passageiro disse que não vê você. Ligue para ele ou peça ajuda ao suporte.",
+    "arrival_manual_failed": "Não foi possível marcar a chegada. Tente de novo.",
+    "arrival_manual_no_gps": "Não temos sua localização. Verifique o GPS e tente de novo."
   },
 
   "ride": {
