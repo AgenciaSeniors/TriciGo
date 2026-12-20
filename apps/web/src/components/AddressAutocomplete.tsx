@@ -719,7 +719,6 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
             fontSize: '0.9rem',
             boxSizing: 'border-box',
             boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
-            outline: 'none',
             transition: 'border-radius 0.15s ease',
           }}
         />
