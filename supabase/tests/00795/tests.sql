@@ -415,3 +415,59 @@ SELECT rehearsal.chk('W1 stops one by one end where a batch ends',
                      (SELECT abs(estimated_distance_m - rehearsal.hline(id)) <= 1 FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000041'), true),
        rehearsal.chk('W1c the booked distance is kept in the snapshot',
                      (rehearsal.snap('e0000000-0000-4000-8000-000000000041')->>'booked_distance_m')::int, 1489);
+
+-- ── V: a distance over 200 km (access review) ──
+-- The rider writes estimated_distance_m. One over the server's own limit for a finished ride
+-- (tg_rides_validate_actuals, 200000 m) is not kept: the ride has the distance the server measured
+-- before 00795. A declared 2147483647 m used to overflow and, with the trigger swallowing the
+-- error, the stops were free.
+DO $v$
+DECLARE
+  r record;
+  v_id uuid;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    (1, 2147483647, 'searching'), (2, 5000000, 'searching'), (3, 200001, 'searching'),
+    (4, 2147483647, 'in_progress')) AS t(n, m, st) LOOP
+    v_id := ('e0000000-0000-4000-8000-00000000005' || r.n)::uuid;
+    PERFORM rehearsal.book_at(v_id, r.st::public.ride_status, 23.030, 23.090, r.m, 273, 1500);
+    PERFORM rehearsal.stop_at(v_id, 0, 23.094);
+    PERFORM rehearsal.stop_at(v_id, 1, 23.084);
+    PERFORM rehearsal.chk(format('V%s a declared %s m (%s) ends on the server''s measure', r.n, r.m, r.st),
+                          (SELECT estimated_distance_m FROM public.rides WHERE id = v_id), rehearsal.path(v_id));
+    PERFORM rehearsal.chk(format('V%sb with the surcharge of both stops', r.n),
+                          (SELECT estimated_fare_cup FROM public.rides WHERE id = v_id), 1500 + rehearsal.surcharge(v_id));
+    PERFORM rehearsal.chk(format('V%sc and the moto''s minutes', r.n),
+                          (SELECT estimated_duration_s FROM public.rides WHERE id = v_id), rehearsal.trip_s(rehearsal.path(v_id)));
+  END LOOP;
+END
+$v$;
+
+-- V5: up to 200 km the booked distance stays; a stop added in the trip that takes it over ends on
+-- the server's measure, as before 00795.
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000055', 'searching', 23.030, 23.090, 200000, 9000, 1500);
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000055', 0, 23.094);
+SELECT rehearsal.chk('V5 200000 m booked stays', estimated_distance_m || '|' || estimated_duration_s, '200000|9000')
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000055';
+UPDATE public.rides SET status = 'in_progress' WHERE id = 'e0000000-0000-4000-8000-000000000055';
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000055', 1, 23.200);
+SELECT rehearsal.chk('V5b a stop that takes it over 200 km ends on the server''s measure', estimated_distance_m, rehearsal.path(id)),
+       rehearsal.chk('V5c with the surcharge of both stops', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000055';
+-- And the trip goes on from that measure: marking a stop moves nothing, removing one takes its detour.
+UPDATE public.ride_waypoints SET arrived_at = now() WHERE ride_id = 'e0000000-0000-4000-8000-000000000055' AND sort_order = 0;
+SELECT rehearsal.chk('V5d an arrival keeps it', estimated_distance_m, rehearsal.path(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000055';
+DELETE FROM public.ride_waypoints WHERE ride_id = 'e0000000-0000-4000-8000-000000000055' AND sort_order = 1;
+SELECT rehearsal.chk('V5e a removed stop takes its detour', estimated_distance_m, rehearsal.path(id)),
+       rehearsal.chk('V5f and its surcharge', estimated_fare_cup, 1500 + rehearsal.surcharge(id))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000055';
+
+-- V6: a route that is over 200 km by the server's own measure keeps that measure, stop by stop.
+SELECT rehearsal.book_at('e0000000-0000-4000-8000-000000000056', 'searching', 23.030, 23.090, 260000, 9000, 1500);
+SELECT rehearsal.stop_at('e0000000-0000-4000-8000-000000000056', 0, 22.100);
+UPDATE public.ride_waypoints SET arrived_at = now() WHERE ride_id = 'e0000000-0000-4000-8000-000000000056';
+SELECT rehearsal.chk('V6 over 200 km both ways: the server''s measure, as before', estimated_distance_m, rehearsal.path(id)),
+       rehearsal.chk('V6b which is over 200 km', rehearsal.path(id) > 200000, true),
+       rehearsal.chk('V6c the moto''s minutes', estimated_duration_s, rehearsal.trip_s(estimated_distance_m))
+FROM public.rides WHERE id = 'e0000000-0000-4000-8000-000000000056';

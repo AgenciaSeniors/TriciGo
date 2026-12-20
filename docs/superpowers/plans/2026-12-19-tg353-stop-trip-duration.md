@@ -182,8 +182,22 @@ server rejects over 200000 m (TG-397, see "The 200 km cap" below); the address m
 Earlier versions of this plan said the cap also stops rides without stops. Checked on 2026-12-20,
 that is wrong in practice: the app refuses a booking over 50 km in a straight line from pickup to
 dropoff (`getLocalFareEstimate`), so only stops, which that check does not count, can take an
-estimate over 200 km. This change keeps the booked distance, usually longer than the straight-line
-one the server stored before, so a ride between the two measures can now reach the cap when it did
-not before. In production the longest booked distance is 50.6 km without stops and 8.8 km with
-stops, over 20 rides with stops. Luis decided on a separate ticket and to open the PR.
+estimate over 200 km. In production the longest booked distance is 50.6 km without stops and
+8.8 km with stops, over 20 rides with stops. Luis decided on a separate ticket and to open the PR.
 
+Since the access review below, this change no longer makes the cap easier to reach: over 200 km
+the ride has the distance the server measured before. TG-397 is only about rides that are over
+200 km by that measure too.
+
+## Access review (after merging master, 2026-12-20)
+
+- P2, caused by this change: the recalc kept the rider's `estimated_distance_m` with no upper
+  limit. A declared 2147483647 m overflowed a sum, the trigger swallowed the error and the stops
+  had no surcharge (1500 instead of 2364 in the rehearsal, V1 and V4). Now a booked distance over
+  200000 m is not kept, and no change of stops takes a ride over it when the server's own measure
+  does not (V1-V6). The limit suggested by the reviewer (4 x the line + 5 km) was not used: stops
+  are inserted one by one, and with only the first one in, a real route through all of them can be
+  over that.
+- P3: the migration now checks that clients cannot execute any of its three functions. Production's
+  grants were read on 2026-12-20 and are closed.
+- Another finding is already on master and not caused by this change; it is reported to the team apart.

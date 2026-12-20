@@ -233,6 +233,12 @@ $function$;
 CREATE TRIGGER trg_recalc_fare_on_waypoint_change AFTER INSERT OR DELETE OR UPDATE ON public.ride_waypoints
   FOR EACH ROW EXECUTE FUNCTION tg_recalc_fare_on_waypoint_change();
 
+-- Production's grants (00591): only the owner and service_role.
+REVOKE ALL ON FUNCTION public._waypoint_pricing(uuid, double precision, double precision) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.recalc_ride_estimate_with_waypoints(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._waypoint_pricing(uuid, double precision, double precision) TO service_role;
+GRANT EXECUTE ON FUNCTION public.recalc_ride_estimate_with_waypoints(uuid) TO service_role;
+
 -- The tests write and read these as the scaffold's superuser.
 RESET ROLE;
 

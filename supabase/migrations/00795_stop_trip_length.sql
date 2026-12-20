@@ -18,6 +18,9 @@
 --   * The same stops (an arrival or a departure, same detour): the distance stays.
 --   * Changed stops: the base + the new detour, never under the straight line through the stops
 --     left, measured like the app (_haversine_m, a copy of haversineDistance).
+--   * A booked distance over 200 km (the limit of tg_rides_validate_actuals; the rider writes the
+--     column) is not kept, and no change of stops takes a ride over it when the server's own
+--     measure does not: the distance is that measure, as before.
 --   * The duration moves only when the distance moves, with _vehicle_trip_duration_s, a copy of
 --     calculateTripDuration (packages/utils/src/__tests__/tripDurationSql.test.ts compares them).
 --   * Fare, surcharge and commission are computed as before. A ride without an estimate snapshot
@@ -38,7 +41,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints(uuid) is missing';
   END IF;
-  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '97c961ec94b82b1c54f98bbc71aed886') THEN
+  IF v_md5 NOT IN ('07dc4362dd5d8dff434bd950b9c8e67f', '524677998afc7bc9cccb3ad080757b65') THEN
     RAISE EXCEPTION '00795: recalc_ride_estimate_with_waypoints has an unknown body (md5 %)', v_md5;
   END IF;
   IF to_regprocedure('public._waypoint_pricing(uuid, double precision, double precision)') IS NULL THEN
@@ -185,6 +188,7 @@ DECLARE
   v_legs_m               double precision;  -- 00795
   v_booking              boolean := false;  -- 00795
   v_orig_m               int;      -- 00795
+  c_max_trip_m           constant int := 200000;  -- 00795: tg_rides_validate_actuals
 BEGIN
   -- 00795: one recalc of a ride at a time, before reading anything: a stop written by another
   -- transaction meanwhile is seen, so the surcharge, the detour, the line and the stored base all
@@ -229,6 +233,12 @@ BEGIN
 
     -- 00795: the distance. The stored base is always the shown distance minus the current detour.
     v_booked_m := COALESCE(v_ride.estimated_distance_m, 0);
+    -- 00795: the rider writes estimated_distance_m. One over the limit of a finished ride
+    -- (tg_rides_validate_actuals) is not kept: the server measures, as before 00795. It also keeps
+    -- every sum below inside an integer: an overflow here would leave the stops without a charge.
+    IF v_booked_m > c_max_trip_m THEN
+      v_booked_m := 0;
+    END IF;
     -- 00795: the app's straight line through the stops (_haversine_m, a copy of haversineDistance:
     -- the line plausibleRoute measures, not PostGIS's ellipsoid, which differs by meters).
     SELECT COALESCE(SUM(public._haversine_m(p.lat, p.lng, p.next_lat, p.next_lng)), 0)
@@ -246,7 +256,9 @@ BEGIN
     ) p
     WHERE p.next_lat IS NOT NULL;
     IF v_booked_m > 0 AND (
-         v_snap.created_at = now()                       -- 00795: stops sent with the ride (create_ride_with_stops)
+         (v_snap.created_at = now()                      -- 00795: stops sent with the ride (create_ride_with_stops),
+          AND (v_snap.pre_waypoints_distance_m IS NULL   -- unless an earlier one already found the booked
+               OR v_snap.booked_distance_m IS NOT NULL)) -- distance over the limit and measured
          OR (v_snap.pre_waypoints_distance_m IS NULL     -- 00795: or stops that came before any recalc,
              AND v_snap.pre_waypoints_total IS NULL      -- outside the trip (the apps offer "add a stop"
              AND v_ride.status NOT IN ('in_progress', 'arrived_at_destination'))) THEN  -- only in_progress)
@@ -280,6 +292,10 @@ BEGIN
       -- no road is shorter. A removed out-and-back stop leaves the line, not 0 km.
       v_floor_m := FLOOR(v_legs_m)::int;
       v_new_m := GREATEST(v_base_m + v_extra_road_m, v_floor_m);
+    END IF;
+    -- 00795: nothing here takes a ride over that limit when the server's own measure does not.
+    IF v_new_m > c_max_trip_m AND v_path_road_m < v_new_m THEN
+      v_new_m := v_path_road_m;
     END IF;
     v_base_m := v_new_m - v_extra_road_m;                -- 00795: the next detour adds to what is shown
     IF v_new_m = v_ride.estimated_distance_m AND COALESCE(v_ride.estimated_duration_s, 0) > 0 THEN
@@ -328,15 +344,20 @@ DECLARE
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.recalc_ride_estimate_with_waypoints(uuid)'::regprocedure;
-  IF v_md5 <> '97c961ec94b82b1c54f98bbc71aed886' THEN
+  IF v_md5 <> '524677998afc7bc9cccb3ad080757b65' THEN
     RAISE EXCEPTION '00795: the recalc body is not this migration''s (md5 %)', v_md5;
   END IF;
   IF position(chr(13) IN (SELECT prosrc FROM pg_proc WHERE oid = 'public._vehicle_trip_duration_s(double precision, text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '00795: _vehicle_trip_duration_s has carriage returns';
   END IF;
-  IF has_function_privilege('anon', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public._vehicle_trip_duration_s(double precision, text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00795: clients can execute _vehicle_trip_duration_s';
+  -- The recalc has no check of who calls it: only its grants (00591) keep clients out.
+  SELECT string_agg(f, ', ') INTO v_acl
+  FROM unnest(ARRAY['public._vehicle_trip_duration_s(double precision, text)',
+                    'public._haversine_m(double precision, double precision, double precision, double precision)',
+                    'public.recalc_ride_estimate_with_waypoints(uuid)']) AS f
+  WHERE has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('authenticated', f, 'EXECUTE');
+  IF v_acl IS NOT NULL THEN
+    RAISE EXCEPTION '00795: clients can execute %', v_acl;
   END IF;
   -- The moto of the report: 5100 m is 16 minutes, like the booking card.
   IF public._vehicle_trip_duration_s(5100, 'moto_standard') <> 962 THEN
