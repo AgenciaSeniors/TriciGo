@@ -156,6 +156,16 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Expected** Retrying after a confirmed registration must not create a second account.
 - **Retest** Follow the [failure sequence and controls](../superpowers/plans/2026-12-18-tg234-company-registration-retry.md). Compare the number of committed accounts after the correction.
 
+## Before round A · Reduced motion on the web · TG-14 item 1 (2026-12-20)
+
+| Jira | Surface | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-421](https://edua56621636.atlassian.net/browse/TG-421) | Web | On /contact at 360 × 800, enable reduced motion and move keyboard focus from the top to the Terms link in the footer. | Medium | Fix proposed |
+
+- **Observed** In Chromium 156 the root still uses smooth scrolling. The link receives focus below the viewport and scrolls into view over multiple frames.
+- **Expected** With reduced motion the link is visible immediately. Default scrolling keeps the smooth transition.
+- **Retest** See the [motion preference test and local browser evidence](../superpowers/plans/2026-12-20-tg421-reduced-scroll.md). Device checks remain open.
+
 ## Before round A · Offline web navigation · TG-14 item 1 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-293](https://edua56621636.atlassian.net/browse/TG-293).

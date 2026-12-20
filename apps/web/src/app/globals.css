@@ -2558,9 +2558,13 @@ a.bento-tile:hover {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
-/* ── Smooth scroll ── */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 html {
-  scroll-behavior: smooth;
   /* Offset anchor jumps (e.g. /#conductores) so the sticky header
      doesn't cover the target section's heading. */
   scroll-padding-top: 80px;
