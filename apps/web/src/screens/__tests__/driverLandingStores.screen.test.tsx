@@ -8,6 +8,7 @@
 // ============================================================
 
 import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -34,6 +35,20 @@ function storeLinks(root: ParentNode): HTMLAnchorElement[] {
 }
 
 describe('web /conductores', () => {
+  it('keeps focus clearance on the opening store links and FAQ summaries', () => {
+    // jsdom drops the mixed-unit min() in its CSS parser. Check the emitted style.
+    const root = document.createElement('div');
+    root.innerHTML = renderToStaticMarkup(<ConductoresPage />);
+    const stores = storeLinks(root);
+    const questions = root.querySelectorAll('main summary');
+    expect(stores.map(link => link.href)).toEqual([PLAY_DRIVER, APPSTORE_DRIVER, PLAY_DRIVER, APPSTORE_DRIVER]);
+    expect(questions).toHaveLength(5);
+    for (const target of [...stores.slice(0, 2), ...Array.from(questions)]) {
+      expect(target.getAttribute('style')).toContain('scroll-margin-block:min(6rem, 35vh) 6px');
+    }
+    for (const link of stores.slice(2)) expect(link.getAttribute('style')).not.toContain('scroll-margin-block');
+  });
+
   it('ends with both stores of the driver app, not only Google Play', async () => {
     await renderScreen(ConductoresPage);
     const closing = getByText('Tu vehículo puede trabajar para ti').parentElement!;

@@ -15,6 +15,10 @@ import { PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 const SITE = 'https://tricigo.com';
 
+// Leave room for a wrapped sticky header above the site's 80px scroll
+// padding, and for the rest of the focus ring at the viewport bottom.
+const focusMargin = 'min(6rem, 35vh) 6px';
+
 export const metadata: Metadata = {
   title: { absolute: 'Hazte conductor de TriciGo: genera ingresos con tu vehículo' },
   description:
@@ -132,6 +136,7 @@ export default function ConductoresPage() {
           rel="noopener noreferrer"
           style={{
             display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
+            scrollMarginBlock: focusMargin,
             background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.95rem',
             textDecoration: 'none',
           }}
@@ -144,6 +149,7 @@ export default function ConductoresPage() {
           rel="noopener noreferrer"
           style={{
             display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
+            scrollMarginBlock: focusMargin,
             background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 700, fontSize: '0.95rem',
             textDecoration: 'none', border: '1px solid var(--border-light)',
           }}
@@ -225,7 +231,10 @@ export default function ConductoresPage() {
               borderRadius: '0.85rem', padding: '0.9rem min(4vw, 1.1rem)',
             }}
           >
-            <summary style={{ fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.95rem' }}>
+            <summary style={{
+              fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.95rem',
+              scrollMarginBlock: focusMargin,
+            }}>
               {f.q}
             </summary>
             <p style={{ margin: '0.6rem 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>

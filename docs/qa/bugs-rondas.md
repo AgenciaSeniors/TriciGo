@@ -1105,6 +1105,19 @@ compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
 - **Repeat locally** using the [baseline and four failing cases](../superpowers/plans/2026-12-18-tg-12-approval-refresh.md#reproduction-before-implementation). The waiting screen is unchanged. The fix needs a separate review.
 - **Still to check on a device** with a QA applicant. Background the app on the waiting screen, approve the test application, return before the next poll and record the route and delay. Repeat with slow data and record any return to registration.
 
+## Before round A · Driver landing keyboard navigation · TG-17 item 6 (2026-12-20)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-435 | Web | /conductores | Keyboard focus moves behind the header on the way back to the store links | en arreglo · `codex/tg-17-driver-download-keys-c28` |
+
+- **Gravedad:** media. **Jira:** [TG-435](https://edua56621636.atlassian.net/browse/TG-435).
+- **Environment** Linux Chromium 156, web 0.0.1, 16:38 UTC. Local guest page, 360 × 800, 32px root font.
+- **Steps** Focus the home breadcrumb. Tab seven times to the last question. Shift+Tab three times.
+- **Observed** The second question receives focus behind the header. At 320 × 640 the first download link also loses its center behind the header on the return trip.
+- **Expected** The whole focused control and outline stay in view without manual scrolling.
+- **Retest** [Local measurements, captures and commands](../superpowers/plans/2026-12-20-tg17-driver-download-keys.md). Confirm on an integrated build and a device with a keyboard.
+
 ## Before round A · Shared controls · TG-11 (2026-12-18)
 
 - [TG-279](https://edua56621636.atlassian.net/browse/TG-279) · Medium. MenuRow supplied a title but no native value or hint for a visible distance and subtitle. A custom trailing control must suppress the hidden value.
