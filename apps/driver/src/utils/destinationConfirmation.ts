@@ -16,6 +16,28 @@ export interface ArrivalWait {
   requestId: string | null;
   answer: 'pending' | 'rejected' | null;
   rejectionId: string | null;
+  /** rides.version the gated answer was read at (00731): a later row without the request means the
+   *  server cleared it. Null or absent when the server did not say. */
+  rideVersion?: number | null;
+  /** The dropoff the wait was created for: a row with another destination no longer has this request
+   *  (00783 clears it when the destination changes). Absent on waits kept before this field. */
+  dropoff?: { latitude: number; longitude: number } | null;
+}
+
+/**
+ * Whether a later row says the server no longer has the request this wait holds. The row carries the
+ * 00783 columns with no request, and either it is at or past the version the gated answer was read
+ * at (a full read of that version would carry the request), or its destination is not the one the
+ * wait was created for (00783 clears the request with the destination). A row still behind the
+ * answer, at the same destination, has only not caught up yet.
+ */
+function waitClearedByRow(trip: TripFields & Partial<Pick<Ride, 'version'>>, wait: ArrivalWait): boolean {
+  if (!hasArrivalRequestColumns(trip)) return false;
+  if (typeof wait.rideVersion === 'number' && typeof trip.version === 'number' && trip.version >= wait.rideVersion) return true;
+  const was = wait.dropoff ? usablePosition(wait.dropoff.latitude, wait.dropoff.longitude) : null;
+  const now = trip.dropoff_location ? usablePosition(trip.dropoff_location.latitude, trip.dropoff_location.longitude) : null;
+  if (was && now && (Math.abs(was.latitude - now.latitude) > 1e-7 || Math.abs(was.longitude - now.longitude) > 1e-7)) return true;
+  return false;
 }
 
 export type DestinationConfirmationState =
@@ -30,7 +52,7 @@ export type DestinationConfirmationState =
     manualAvailable: boolean;
   };
 
-type TripFields = Pick<Ride, 'id' | 'status'> & Partial<Pick<Ride, 'dropoff_location'>> & Partial<Pick<Ride,
+type TripFields = Pick<Ride, 'id' | 'status'> & Partial<Pick<Ride, 'dropoff_location' | 'version'>> & Partial<Pick<Ride,
   'gps_override_request_id' | 'gps_override_target' | 'gps_override_rejection_id' | 'gps_override_confirmed_at' | 'gps_override_requested_at'>>;
 
 /**
@@ -61,6 +83,9 @@ export function destinationConfirmationState(
     // A wait without a UUID (gated before 00783) is stale once the row has the 00783 columns: the
     // server has no identified request the passenger could answer, so the sheet stops waiting.
     if (!wait.requestId && hasArrivalRequestColumns(trip)) return { kind: 'none' };
+    // A later row cleared the request (a new destination, or a version past the gated answer): the
+    // passenger has no question to answer, so the sheet stops waiting and the next tap goes out.
+    if (waitClearedByRow(trip, wait)) return { kind: 'none' };
     target = wait.target ?? (trip.status === 'in_progress' ? 'destination' : 'pickup');
     requestId = wait.requestId;
     rejected = wait.answer === 'rejected';
@@ -98,6 +123,13 @@ export function secondsLeft(remainingS: number | null, receivedAtMs: number, now
 export const ARRIVAL_BYPASS_MAX_M = 500;
 
 /**
+ * The phone measures on a sphere (haversine); the server on WGS84 (ST_Distance on geography). They
+ * differ by up to about 0.5 %: 99.7 m on the server can be 100.1 m here. Within this margin of 100 m
+ * and 500 m the phone never holds a tap, so the server always decides at the limits.
+ */
+export const ARRIVAL_LIMIT_MARGIN_M = 5;
+
+/**
  * Whether an ordinary «Llegué al destino» would only repeat a request the passenger has not answered
  * yet. It mirrors the one branch of update_ride_status_v2 that gates again (00537 B.3, 00783): no
  * rider consent to continue without GPS, a known position, and a distance above the radius the
@@ -121,5 +153,5 @@ export function holdsDestinationArrival(
   const dropoff = trip?.dropoff_location ? usablePosition(trip.dropoff_location.latitude, trip.dropoff_location.longitude) : null;
   if (!here || !dropoff) return false;
   const distance = haversineDistance(here, dropoff);
-  return distance > FINISH_RIDE_RADIUS_M && distance <= ARRIVAL_BYPASS_MAX_M;
+  return distance > FINISH_RIDE_RADIUS_M + ARRIVAL_LIMIT_MARGIN_M && distance < ARRIVAL_BYPASS_MAX_M - ARRIVAL_LIMIT_MARGIN_M;
 }

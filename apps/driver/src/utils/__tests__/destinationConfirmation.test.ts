@@ -106,6 +106,40 @@ describe('holdsDestinationArrival (TG-160)', () => {
     expect(holdsDestinationArrival(after00783, legacyWait, at(0.00234))).toBe(false);
     expect(destinationConfirmationState(after00783, legacyWait, null, null)).toEqual({ kind: 'none' });
   });
+  // Review B1 (a0eabd9d0): the gated answer of version 12 created Q. A later row (version 99) that
+  // changed the destination cleared the request (00783): the local wait must not hold the next tap.
+  it('a later row that cleared the request retires the local wait, by version or by a new destination (review B1)', () => {
+    const qWait: ArrivalWait = { ...wait, rideVersion: 12, dropoff };
+    const cleared = { gps_override_request_id: null, gps_override_target: null, gps_override_requested_at: null,
+      gps_override_rejection_id: null, gps_override_confirmed_at: null };
+    const moved = { latitude: 23.1430, longitude: -82.3800 };
+    // The row before the answer (version 11, no request yet): the wait still holds, as today.
+    expect(holdsDestinationArrival(waiting({ ...cleared, version: 11 }), qWait, at(0.00234))).toBe(true);
+    // Version 99, request cleared: the wait is gone and the tap goes out.
+    expect(destinationConfirmationState(waiting({ ...cleared, version: 99 }), qWait, null, null)).toEqual({ kind: 'none' });
+    expect(holdsDestinationArrival(waiting({ ...cleared, version: 99, dropoff_location: moved }), qWait, at(0.00234))).toBe(false);
+    // The same version as the answer, read in full, with no request: also gone.
+    expect(holdsDestinationArrival(waiting({ ...cleared, version: 12 }), qWait, at(0.00234))).toBe(false);
+    // No version to compare (server without 00731): a new destination alone retires it.
+    const noVersion: ArrivalWait = { ...wait, rideVersion: null, dropoff };
+    expect(holdsDestinationArrival(waiting({ ...cleared, dropoff_location: moved }), noVersion, at(0.00234))).toBe(false);
+    expect(holdsDestinationArrival(waiting({ ...cleared }), noVersion, at(0.00234))).toBe(true);
+  });
+
+  // Review R1: the phone measures on a sphere, the server on WGS84 (ST_Distance on geography). Near
+  // 100 m and 500 m they can disagree, so the phone never holds a tap there: the server decides.
+  it('never holds a tap within a few metres of 100 m or 500 m (review R1)', () => {
+    // Sphere 100.075 m, WGS84 99.671 m: the server takes it as a normal arrival.
+    expect(holdsDestinationArrival(waiting(), null, { latitude: 23.1445, longitude: -82.3815 })).toBe(false);
+    // Just inside 100 m and well past it.
+    expect(holdsDestinationArrival(waiting(), null, at(0.00088))).toBe(false); // ~97.9 m
+    expect(holdsDestinationArrival(waiting(), null, at(0.00099))).toBe(true); // ~110 m
+    // Around 500 m: ~498 m and ~502 m go out; ~490 m is held.
+    expect(holdsDestinationArrival(waiting(), null, at(0.004478))).toBe(false);
+    expect(holdsDestinationArrival(waiting(), null, at(0.004514))).toBe(false);
+    expect(holdsDestinationArrival(waiting(), null, at(0.004406))).toBe(true);
+  });
+
   it('lets the tap go out once the passenger answered', () => {
     expect(holdsDestinationArrival(waiting({ gps_override_rejection_id: 'r-1' }), null, at(0.00234))).toBe(false);
     expect(holdsDestinationArrival(waiting({ gps_override_confirmed_at: '2026-12-18T05:43:30Z' }), null, at(0.00234))).toBe(false);

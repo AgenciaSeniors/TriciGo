@@ -1598,6 +1598,9 @@ export function useDriverRideActions() {
             requestId: typeof result.request_id === 'string' ? result.request_id : null,
             answer: result.answer === 'rejected' ? 'rejected' : 'pending',
             rejectionId: typeof result.rejection_id === 'string' ? result.rejection_id : null,
+            // What the wait is for, so a later row that cleared the request retires it (review B1).
+            rideVersion: typeof result.ride_version === 'number' ? result.ride_version : null,
+            dropoff: activeTrip.dropoff_location ?? null,
           });
           logger.info('[DriverRide] arrival waits for the passenger', { ride_id: activeTrip.id, target: result.target ?? null });
           Toast.show({
