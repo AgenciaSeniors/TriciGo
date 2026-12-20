@@ -4,54 +4,35 @@
 TriciGo - Urban Rides
 
 ## Short Description (80 characters max)
-Request a ride from your phone. Fast, safe, and affordable. Pedicabs, motos & cars.
+Request a pedicab, motorcycle or car and see your fare estimate in CUP.
 
 ## Full Description (4000 characters max)
 
-TriciGo is a digital ride-hailing platform that connects passengers with verified drivers of pedicabs (triciclos), motorcycles, and cars in your city.
+Use TriciGo to request a pedicab (triciclo), motorcycle or car from your phone. We operate primarily in Havana. Pickup depends on a driver accepting your request.
 
-HOW IT WORKS
-1. Open the app and share your location
-2. Enter your destination
-3. See the estimated fare before you ride
-4. Request your ride
-5. Track your driver in real time on the map
-6. Arrive and rate your experience
+HOW TO REQUEST A RIDE
 
-KEY FEATURES
+1. Mark your pickup point and destination on the map.
+2. Choose a vehicle and check the fare estimate in CUP before you confirm.
+3. Once a driver accepts, you can see their name, photo and rating. Follow their arrival on the map.
+4. Share your route with someone you trust and rate the ride when you arrive.
 
-- Instant rides: Request a pedicab, moto, or car with one tap. We connect you with the nearest driver in seconds.
+FARES AND PAYMENT
 
-- Transparent pricing: Know the cost before you confirm. Clear fares based on distance and time.
+Your estimate depends on the vehicle, time of day, distance and trip duration. Additional charges may apply after the free waiting period ends.
 
-- Real-time tracking: See your driver on the map and know exactly when they'll arrive.
+Pay in cash or with TriciCoin, your prepaid ride balance. Open the TriciCoin tab to check your balance and transaction history. You can also split the fare with other passengers.
 
-- Safety first: Verified drivers with name, photo, and rating. Share your trip with family.
+YOUR RIDES
 
-- Ride history: View all your past rides with route details, price, and driver info.
-
-- Flexible payments: Pay with cash or TriciCoin, your prepaid ride balance. Your choice.
-
-- Saved places: Save home, work, and frequent locations to book rides faster.
-
-- Split fare: Share the cost with other passengers in real time.
-
-- TriciCoin: check your balance and full transaction history.
-
-WHY TRICIGO?
-
-- Eco-friendly: Pedicabs are 100% green transport with zero carbon emissions.
-- Affordable: Accessible prices for getting around the city.
-- Reliable: Drivers evaluated and rated by the community.
-- Local: Built for everyday urban mobility.
-
-AVAILABILITY
-TriciGo is rolling out city by city. Check the app for available service zones.
+- Save your home, work and other frequent destinations so you can select them without retyping the address.
+- Schedule recurring rides for the trips you make each week.
+- Find the route, fare and driver details for past rides in your ride history.
+- Read service updates on the TriciGo blog.
 
 SUPPORT
-Questions or need help? Contact us from the app or email soporte@tricigo.com
 
-Download TriciGo and move around the city with ease!
+Need help with a ride? Contact us in the app or email soporte@tricigo.com.
 
 ## Category
 Maps & Navigation (primary) / Travel & Local (secondary)
