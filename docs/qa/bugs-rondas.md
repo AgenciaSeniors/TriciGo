@@ -1846,6 +1846,13 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** The most recent refresh determines the displayed list or error. A failure of the most recent read should still offer Retry.
 - **Retest** Run the [response ordering probe](../superpowers/plans/2026-12-18-tg13-rider-devices.md#tg-198--overlapping-device-reads-can-hide-a-newer-list). Compare all four sequences with simulated data. No device management action is needed.
 
+### TG-433 · Blog article actions have no button role
+
+- **Status** [TG-433](https://edua56621636.atlassian.net/browse/TG-433) awaits plan review. TG-12 item 13 and TG-13 item 12. Driver and rider 1.8.1 at `757db753`, 2026-12-20 16:37 UTC.
+- **Severity** Low. With a focused article in React Native Web, Space leaves the list open. Enter and click open the detail sheet.
+- **Expected** Each row should expose a button named by its title and open the selected article once.
+- **Retest** [Synthetic reproduction and device steps](../superpowers/plans/2026-12-20-tg433-blog-article-buttons.md#reproduction). Native keyboard, TalkBack and VoiceOver checks remain pending.
+
 ### TG-226 · Blog shows an empty feed when the first read fails
 
 - **Status** Fix proposed in `codex/tg-13-rider-blog-read`. TG-13 item 12, rider 1.8.1 on master `87c81bfd`, 2026-12-18. Local screen tests, pending Android and iOS.
