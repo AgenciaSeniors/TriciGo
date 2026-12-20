@@ -47,7 +47,7 @@ export default function HelpPage() {
     },
     {
       question: t('help.q6_question', { defaultValue: '¿Qué hago si olvidé algo en el vehículo?' }),
-      answer: t('help.q6_answer', { defaultValue: 'Ve a tu historial de viajes, selecciona el viaje y usa la opción "Reporte de objeto perdido". Te conectaremos con el conductor.' }),
+      answer: t('help.q6_answer', { defaultValue: 'Abre el viaje en tu historial. Si aparece «Reportar objeto perdido», pulsa ese botón. Si no aparece, ve a Perfil → Soporte → Nuevo ticket e indica en qué viaje perdiste el objeto y cómo es.' }),
     },
     {
       question: t('help.q7_question', { defaultValue: '¿Cómo funciona el botón SOS?' }),
