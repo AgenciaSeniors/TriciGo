@@ -55,28 +55,33 @@ async function removeFromQueue(localId: string): Promise<void> {
 }
 
 // TG-402: all mounted hooks share one drain. Re-read after each pass for
-// messages queued during a send, but never retry a failed item in this drain.
+// messages queued during a send. Retry failures only for a newer connection notice.
 let queueDraining = false;
+let connectionGeneration = 0;
 let drainRequested = false;
 type QueueObserver = (item: QueuedMessage, message: ChatMessage | null) => void;
 const queueObservers = new Set<QueueObserver>();
 
 async function drainQueue(): Promise<void> {
+  // Notices received during a send coalesce into one newer retry opportunity.
+  connectionGeneration++;
   drainRequested = true;
   if (queueDraining) return;
   queueDraining = true;
-  const attempted = new Set<string>();
+  const attempted = new Map<string, number>();
   try {
     while (true) {
       drainRequested = false;
       await queueWrites;
-      const q = (await readQueue()).filter((item) => !attempted.has(item.localId));
+      const q = (await readQueue()).filter((item) => attempted.get(item.localId) !== connectionGeneration);
       if (q.length === 0) {
         if (drainRequested) continue;
         return;
       }
       for (const item of q) {
-        attempted.add(item.localId);
+        // Capture immediately before this attempt: an earlier notice must not
+        // retry a later item that has not started sending yet.
+        attempted.set(item.localId, connectionGeneration);
         try {
           const msg = await chatService.sendMessage(item.rideId, item.senderId, item.body);
           await removeFromQueue(item.localId);

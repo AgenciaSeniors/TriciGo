@@ -115,7 +115,32 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
     expect(useChatStore.getState().messages.map((m) => m.body)).toEqual(['local-first']);
   });
 
-  it('increments a transient failure once and releases the lock for the next notice', async () => {
+  it.each([1, 3])('retries once after %i notices arrive during a failed send', async (notices) => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    let first = true;
+    answer = async (req) => {
+      if (!first) return success(req);
+      first = false;
+      await gate.promise;
+      return json({ message: 'upstream unavailable' }, { status: 503 });
+    };
+    const draining = reconnect();
+    try {
+      await vi.waitFor(() => expect(sent).toEqual(['local-first']));
+      await reconnect(notices);
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(sent).toEqual(['local-first', 'local-first']);
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('coalesces notices into one retry even when that retry also fails', async () => {
     await renderScreen(Probe);
     await saveQueue([item()]);
     const gate = deferred();
@@ -123,7 +148,56 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await gate.promise;
       return json({ message: 'upstream unavailable' }, { status: 503 });
     };
-    const draining = reconnect(3);
+    const draining = reconnect();
+    try {
+      await vi.waitFor(() => expect(sent).toEqual(['local-first']));
+      await reconnect(3);
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item(), attemptCount: 3 }]));
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a later item for a notice that preceded its attempt', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item(), item('local-second')]);
+    const gate = deferred();
+    let first = true;
+    answer = async (req) => {
+      if ((req.body as { body: string }).body === 'local-second') {
+        return json({ message: 'upstream unavailable' }, { status: 503 });
+      }
+      if (!first) return success(req);
+      first = false;
+      await gate.promise;
+      return json({ message: 'upstream unavailable' }, { status: 503 });
+    };
+    const draining = reconnect();
+    try {
+      await vi.waitFor(() => expect(sent).toEqual(['local-first']));
+      await reconnect();
+    } finally {
+      gate.resolve();
+      await draining;
+      await flush();
+    }
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item('local-second'), attemptCount: 2 }]));
+    expect(sent).toEqual(['local-first', 'local-second', 'local-first']);
+    expect(sendSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves a transient failure queued without a newer notice and retries on the next notice', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item()]);
+    const gate = deferred();
+    answer = async () => {
+      await gate.promise;
+      return json({ message: 'upstream unavailable' }, { status: 503 });
+    };
+    const draining = reconnect();
     try {
       await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
     } finally {
