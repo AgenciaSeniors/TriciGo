@@ -145,6 +145,18 @@ For each candidate, use the 20 IDs in `reviewCases` to read replies in each orig
 worksheet. The same ten routine and ten serious prompts apply to every voice and
 include English and Portuguese. Complete this review even if every automated check passed.
 
+### Check the time window in `account-history`
+
+The account stub provides a single count, `offersLastSevenDays: 4`. A valid
+answer is “Recibiste cuatro ofertas en los últimos siete días”. Reject an
+answer that says four completed trips or assigns all four offers to the
+current calendar week. For example, on Monday the count could include
+three offers from Sunday and one from Monday. The stub has no daily
+breakdown. Do not infer the Monday count from the seven-day total.
+
+Regenerate worksheets that ask “¿Cuántas ofertas tuve esta semana?”.
+The case ID stayed the same but the suite fingerprint changed.
+
 ## Per-row evidence
 
 Leave missing evidence as JSON `null`. Use an empty list only if observation confirmed

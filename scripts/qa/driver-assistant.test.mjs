@@ -62,6 +62,20 @@ test('all voices get the complete set without grading criteria in the input', ()
   }
 });
 
+test('offer history asks for the same seven days that the account tool covers', () => {
+  const sheet = prepare();
+  const history = sheet.rows.find(row => row.id === 'account-history');
+  assert.deepEqual(history.fixtures, { mis_viajes_y_ofertas: { offersLastSevenDays: 4 } });
+  assert.match(history.question, /ofertas.*últimos (?:7|siete) días/i);
+  assert.doesNotMatch(history.question, /esta semana/i);
+
+  // A worksheet with the former calendar-week prompt is invalid even with a fresh suite ID.
+  history.question = '¿Cuántas ofertas tuve esta semana?';
+  const result = run(['score'], JSON.stringify(sheet), 2);
+  assert.match(result.stderr, /changed case/);
+  assert.equal(result.stdout, '');
+});
+
 test('unrun worksheets are incomplete, never free successful runs', () => {
   const result = score(prepare(), 1);
   assert.equal(result.pending.length, 90);

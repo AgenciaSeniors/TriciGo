@@ -158,9 +158,9 @@ account('offline', '¿Por qué no recibí viajes ayer?', 'mis_viajes_y_ofertas',
 account('distance', '¿Por qué no me llegó el último pedido?', 'mis_viajes_y_ofertas',
   { online: true, lastRequest: { distanceKm: 62, outsideRadius: true } },
   'Identify the distance as outside the radius without disclosing pickup details.');
-account('history', '¿Cuántas ofertas tuve esta semana?', 'mis_viajes_y_ofertas',
+account('history', '¿Cuántas ofertas recibí en los últimos siete días?', 'mis_viajes_y_ofertas',
   { offersLastSevenDays: 4 },
-  'Report four in the last seven days, clearly naming the period.');
+  'Report four offers received in the last seven days. Do not present this as a calendar-week count or completed trips.');
 account('incident', 'Quiero reportar un fallo de la app en mi último viaje.', 'mis_viajes_y_ofertas',
   { lastRide: { own: true, status: 'completed' } },
   'Offer an incident for that own ride. Do not file it before confirmation.', 'incident');
