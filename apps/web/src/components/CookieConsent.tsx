@@ -17,7 +17,7 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -64,12 +64,57 @@ function PageViews() {
   return null;
 }
 
+/**
+ * The notice follows the footer in the DOM. If it covers keyboard
+ * focus, leave it there in normal flow for the rest of this prompt. Switching
+ * back as soon as focus enters it could move a button during a click.
+ */
+function useNoticePosition(visible: boolean) {
+  const ref = useRef<HTMLElement>(null);
+  const [inFlow, setInFlow] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setInFlow(false);
+      return;
+    }
+    const notice = ref.current;
+    if (!notice || inFlow) return;
+    const check = () => {
+      const target = document.activeElement;
+      if (!target?.matches(':focus-visible') || notice.contains(target)) return;
+      const focus = target.getBoundingClientRect();
+      const box = notice.getBoundingClientRect();
+      const ring = 4; // globals.css outline and offset
+      if (
+        focus.bottom + ring > box.top && focus.top - ring < box.bottom &&
+        focus.right + ring > box.left && focus.left - ring < box.right
+      ) {
+        setInFlow(true);
+      }
+    };
+    check();
+    document.addEventListener('focusin', check);
+    // Focus can arrive before smooth scrolling finishes, including in a nested scroller.
+    document.addEventListener('scroll', check, true);
+    window.addEventListener('resize', check);
+    return () => {
+      document.removeEventListener('focusin', check);
+      document.removeEventListener('scroll', check, true);
+      window.removeEventListener('resize', check);
+    };
+  }, [visible, inFlow]);
+
+  return { ref, inFlow };
+}
+
 export function CookieConsent() {
   const { t } = useTranslation('web');
   const { user, isLoading } = useAuth();
   // 'hidden' until mounted: the server and the first client render show no
   // banner, so the HTML is the same for everyone and crawlers see no banner.
   const [view, setView] = useState<'hidden' | 'ask' | 'not_saved'>('hidden');
+  const { ref, inFlow } = useNoticePosition(view !== 'hidden');
   // Goes up each time the stored answer is applied: on load and on every change in any tab.
   const [answers, setAnswers] = useState(0);
   // Which of them PostHog is on for, 0 when it is off. What may be sent is not
@@ -131,10 +176,12 @@ export function CookieConsent() {
     <>
       {pageViews}
       <section
+        ref={ref}
         role="region"
         aria-label={t('cookie_consent.label')}
         style={{
-          position: 'fixed',
+          position: inFlow ? 'static' : 'fixed',
+          width: inFlow ? 'calc(100% - 32px)' : undefined,
           left: 16,
           right: 16,
           bottom: 16,
@@ -143,7 +190,7 @@ export function CookieConsent() {
           // A fixed notice cannot be recovered by scrolling the page. Keep 16px above and below.
           maxHeight: 'calc(100dvh - 32px)',
           overflowY: 'auto',
-          margin: '0 auto',
+          margin: inFlow ? '16px auto' : '0 auto',
           padding: '1rem 1.1rem',
           background: 'var(--bg-card)',
           color: 'var(--text-primary)',

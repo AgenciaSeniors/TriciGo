@@ -98,6 +98,78 @@ describe('cookie banner', () => {
     expect(analytics.start).not.toHaveBeenCalled();
   });
 
+  it('moves the notice after the footer when keyboard focus would be covered', async () => {
+    await renderScreen(() => (
+      <>
+        <footer><a href="/contact">Contact</a></footer>
+        <CookieConsent />
+      </>
+    ));
+    const link = document.querySelector<HTMLAnchorElement>('footer a')!;
+    const notice = document.querySelector<HTMLElement>('section[role="region"]')!;
+    const policy = notice.querySelector('a')!;
+    // Simulate a scroll bringing the focused link under the fixed notice.
+    vi.spyOn(notice, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 400, 328, 224));
+    const bounds = vi.spyOn(link, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 100, 100, 32));
+    await act(async () => link.focus());
+    expect(notice.style.position).toBe('fixed');
+    bounds.mockReturnValue(new DOMRect(20, 440, 100, 32));
+    await act(async () => { document.dispatchEvent(new Event('scroll')); });
+    expect(document.activeElement).toBe(link);
+    expect(notice.style.position).toBe('static');
+    expect(readConsent()).toBeNull();
+
+    await act(async () => policy.focus());
+    expect(document.activeElement).toBe(policy);
+    expect(notice.style.position).toBe('static');
+    await press(getButton('Solo esenciales'));
+    expect(notice.isConnected).toBe(false);
+    await inAnotherTab(() => localStorage.removeItem(CONSENT_STORAGE_KEY));
+    expect(document.querySelector<HTMLElement>('section[role="region"]')?.style.position).toBe('fixed');
+  });
+
+  it('checks the horizontal bounds again when the window narrows', async () => {
+    await renderScreen(Both);
+    const notice = document.querySelector<HTMLElement>('section[role="region"]')!;
+    const outside = document.querySelector<HTMLButtonElement>('button:not(section button)')!;
+    vi.spyOn(outside, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 440, 120, 32));
+    const bounds = vi.spyOn(notice, 'getBoundingClientRect').mockReturnValue(new DOMRect(400, 400, 560, 224));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    await act(async () => outside.focus());
+    expect(notice.style.position).toBe('fixed');
+    bounds.mockReturnValue(new DOMRect(16, 400, 328, 224));
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect(notice.style.position).toBe('static');
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('protects the outer focus ring on a failed save without moving focus inside the notice', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    try {
+      await renderScreen(Both);
+      await press(getButton('Solo esenciales'));
+      const notice = document.querySelector<HTMLElement>('section[role="region"]')!;
+      const close = getButton('Entendido');
+      vi.spyOn(notice, 'getBoundingClientRect').mockReturnValue(new DOMRect(24, 400, 560, 224));
+      vi.spyOn(close, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 500, 120, 32));
+      // The preceding press used a pointer. Switch to keyboard navigation.
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      await act(async () => close.focus());
+      expect(notice.style.position).toBe('fixed');
+
+      const outside = document.querySelector<HTMLButtonElement>('button:not(section button)')!;
+      vi.spyOn(outside, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 366, 120, 32));
+      await act(async () => outside.focus());
+      expect(notice.style.position).toBe('static');
+      expect(document.activeElement).toBe(outside);
+      expect(readConsent()).toBeNull();
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
   it('keeps the fixed notice scrollable inside a short viewport before and after a failed save', async () => {
     const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError');
