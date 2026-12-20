@@ -8,6 +8,7 @@ import { logger } from '@tricigo/utils';
 import { serverNowMs } from '@tricigo/api/serverClock';
 import { decideIncomingOffer } from '@/utils/incomingOffer';
 import { isStatusAhead } from '@/utils/tripStatusOrder';
+import type { ArrivalWait } from '@/utils/destinationConfirmation';
 
 /** Ride with a local timestamp for TTL expiry */
 type TimestampedRide = Ride & { _receivedAt: number };
@@ -89,6 +90,8 @@ interface DriverRideState {
    *  too_far_for_bypass (>500 m from a possibly mis-geocoded dropoff pin).
    *  DriverTripView renders the "¿El pasajero ya llegó?" modal from this. */
   farPinPrompt: { distanceM: number | null } | null;
+  /** TG-160: what a gated «Llegué» answered about the passenger's confirmation (destinationConfirmation). */
+  arrivalWait: ArrivalWait | null;
 
   addRequest: (ride: Ride, source?: OfferSource) => void;
   removeRequest: (rideId: string) => void;
@@ -133,6 +136,7 @@ interface DriverRideState {
   setIsAdvancing: (v: boolean) => void;
   setDriverCanceling: (v: boolean) => void;
   setFarPinPrompt: (v: { distanceM: number | null } | null) => void;
+  setArrivalWait: (v: ArrivalWait | null) => void;
   reset: () => void;
 }
 
@@ -180,6 +184,7 @@ function rideLeft(s: DriverRideState) {
     attempts: { ...s.attempts, step: s.attempts.step + 1 },
     isDriverCanceling: false,
     farPinPrompt: null,
+    arrivalWait: null,
   };
 }
 
@@ -217,6 +222,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   attempts: { step: 0, finish: 0, cancel: 0, accept: 0 },
   isDriverCanceling: false,
   farPinPrompt: null,
+  arrivalWait: null,
 
   addRequest: (ride, source = 'poll') => {
     let added = false;
@@ -322,6 +328,8 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
   setDriverCanceling: (v) => set({ isDriverCanceling: v }),
 
   setFarPinPrompt: (v) => set({ farPinPrompt: v }),
+
+  setArrivalWait: (v) => set({ arrivalWait: v }),
 
   setActiveTrip: (activeTrip) => set((s) => ({
     activeTrip,

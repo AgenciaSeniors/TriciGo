@@ -31,7 +31,8 @@
  * Microcopy unification stays out of scope; PR-B3 owns it.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, Alert, useColorScheme, Platform, AppState, Linking } from 'react-native';
+import { View, Pressable, Alert, Platform, AppState, Linking } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -113,7 +114,7 @@ const LONG_TRIP_KM = 10;
 export default function DriverSettingsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const userId = useAuthStore((s) => s.user?.id);
