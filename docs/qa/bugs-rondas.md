@@ -1855,6 +1855,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** Show an error and retry the failed page while retaining loaded articles. A successful empty first page should still show the empty feed.
 - **Retest** Run the [failed read checks](../superpowers/plans/2026-12-18-tg13-rider-blog.md#tg-226--a-failed-read-looks-empty) and repeat on a device under intermittent connectivity.
 
+### TG-409 · A partially translated post loses its title or body
+
+- **Status** Fix proposed. TG-13 item 12, rider Profile → Blog, 2026-12-20. Synthetic HTTP and rendered screen on `52b8b410`. Android and iOS pending.
+- **Severity** Medium. Published content cannot be identified or read in the selected language even though another version is available.
+- **Jira** [TG-409](https://edua56621636.atlassian.net/browse/TG-409), related to TG-13.
+- **Observed** Open a Spanish post with empty English fields in English, or change languages while reading. The title or body disappears.
+- **Expected** Use the other readable version of each blank field and prefer any translation that becomes available on refresh.
+- **Retest** Run [the language and refresh checks](../superpowers/plans/2026-12-20-tg13-blog-languages.md) and repeat with a partially translated fixture on both platforms.
+
 ### TG-227 · An old Blog page can appear after a newer refresh
 
 - **Status** Fix proposed in `codex/tg-13-rider-blog-read`. TG-13 item 12, rider 1.8.1 on master `87c81bfd`, 2026-12-18. Local screen tests, pending Android and iOS.
