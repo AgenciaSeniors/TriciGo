@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger, SCHEDULE_PROBLEM_TEXT, estimateRoadDistance, calculateTripDuration } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, riderArrivalPrompt, SCHEDULE_PROBLEM_TEXT, estimateRoadDistance, calculateTripDuration } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -72,9 +72,10 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 
 // Import after mock is set up
 import { rideService } from '../ride.service';
+import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError } from '../../errors';
+import { AppError, isRideTooFarError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -129,6 +130,19 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(estimate.estimated_duration_s).toBeGreaterThan(0);
     expect(estimate.surge_multiplier).toBe(1.0);
     expect(estimate.pricing_rule_id).toBe('config-1');
+  });
+
+  // TG-357: a typed code the screens translate, not an English sentence.
+  it('refuses a trip over 50 km with RIDE_TOO_FAR', async () => {
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'triciclo_basico',
+      pickup_lat: 23.1352, // Capitolio
+      pickup_lng: -82.3599,
+      dropoff_lat: 23.1557, // Varadero
+      dropoff_lng: -81.2442,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50 } });
+    expect(isRideTooFarError(err)).toBe(true);
   });
 
   it('respects min_fare_cup for very short distances', async () => {
@@ -4767,5 +4781,116 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     expect(vehicleChain.eq).toHaveBeenCalledWith('is_active', true);
     expect(r?.vehicle_plate).toBe('A222222');
     expect(unresolved(r)).toBeUndefined();
+  });
+});
+
+describe('rideService.respondDriverArrival (TG-160)', () => {
+  const REQ = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  const REF = 'c0ffee00-1234-4abc-9def-0123456789ab';
+  beforeEach(() => { mockRpc.mockReset(); });
+
+  it('passes both UUIDs unchanged to rider_respond_driver_arrival and back', async () => {
+    mockRpc.mockResolvedValue({ data: {
+      request_id: REQ, target: 'destination', answer: 'confirmed', rejection_id: REF,
+      confirmed_at: '2026-12-18T05:43:25.123456+00:00', rejected_at: '2026-12-18T05:43:10+00:00', ride_version: 12,
+    }, error: null });
+    const result = await rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true, reversesRejectionId: REF });
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_driver_arrival', {
+      p_ride_id: 'ride-1', p_request_id: REQ, p_confirm: true, p_reverses_rejection_id: REF,
+    });
+    // JSON round-trip: identities stay the same strings, never dates or numbers.
+    const roundTripped = JSON.parse(JSON.stringify(result));
+    expect(roundTripped).toEqual({ legacy: false, requestId: REQ, target: 'destination', answer: 'confirmed',
+      rejectionId: REF, confirmedAt: '2026-12-18T05:43:25.123456+00:00', rejectedAt: '2026-12-18T05:43:10+00:00', rideVersion: 12 });
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+  });
+
+  it('saves a no with a null reversal id and returns the refusal UUID', async () => {
+    mockRpc.mockResolvedValue({ data: { request_id: REQ, target: 'pickup', answer: 'rejected', rejection_id: REF,
+      confirmed_at: null, rejected_at: '2026-12-18T05:43:10+00:00', ride_version: 7 }, error: null });
+    const result = await rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false });
+    expect(mockRpc.mock.calls[0]?.[1]).toMatchObject({ p_confirm: false, p_reverses_rejection_id: null });
+    expect(result).toMatchObject({ legacy: false, answer: 'rejected', rejectionId: REF });
+  });
+
+  it('turns a server refusal into an ARRIVAL_ code', async () => {
+    mockRpc.mockResolvedValue({ data: { error: 'refusal_changed' }, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_REFUSAL_CHANGED' });
+  });
+
+  it('never reports a no as saved when the RPC is missing, and keeps the legacy yes', async () => {
+    const missing = { code: 'PGRST202', message: 'Could not find the function public.rider_respond_driver_arrival' };
+    mockRpc.mockResolvedValue({ data: null, error: missing });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_UNAVAILABLE' });
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+    mockRpc.mockReset();
+    mockRpc.mockImplementation((fn: string) => Promise.resolve(fn === 'rider_confirm_driver_arrival'
+      ? { data: null, error: null } : { data: null, error: missing }));
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true })).resolves.toEqual({ legacy: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_confirm_driver_arrival', { p_ride_id: 'ride-1' });
+  });
+
+  it('without a request UUID (server without 00783) uses only the legacy yes', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: null, confirm: true })).resolves.toEqual({ legacy: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_confirm_driver_arrival', { p_ride_id: 'ride-1' });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: null, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_UNAVAILABLE' });
+  });
+
+  it('a failed write or a reply for another request is not a saved answer', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: '', message: 'TypeError: Network request failed' } });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false })).rejects.toBeTruthy();
+    mockRpc.mockResolvedValue({ data: { request_id: 'other', answer: 'rejected', rejection_id: REF }, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_FAILED' });
+  });
+});
+
+// Review B2: a session that started before 00783 learns the arrival columns are missing. Once
+// 00783 is applied, the same session (no restart) must read the request UUID again and answer
+// through rider_respond_driver_arrival, never through the legacy adapter.
+describe('the arrival columns come back in the same session once 00783 is applied (TG-160)', () => {
+  const REQ = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  afterEach(() => { vi.useRealTimers(); resetRideProjectionSchemaCache(); });
+
+  it('reads the request UUID after the retry window and answers it with the new RPC', async () => {
+    resetRideProjectionSchemaCache();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T05:40:00Z'));
+    let migrated = false;
+    const asked: string[] = [];
+    mockFrom.mockImplementation(() => {
+      let columns = '';
+      const chain = {
+        select: (c: string) => { columns = c; asked.push(c); return chain; },
+        eq: () => chain,
+        maybeSingle: () => Promise.resolve(!migrated && columns.includes('gps_override_request_id')
+          ? { data: null, error: { code: '42703', message: 'column rides.gps_override_request_id does not exist' } }
+          : { data: { id: 'ride-1', status: 'in_progress', gps_override_requested_at: '2026-12-18T05:43:00Z',
+            gps_override_confirmed_at: null, driver_gps_status: null,
+            ...(columns.includes('gps_override_request_id') ? { gps_override_request_id: REQ, gps_override_target: 'destination',
+              gps_override_rejection_id: null, gps_override_rejected_at: null } : {}) }, error: null }),
+      };
+      return chain as never;
+    });
+    const before = await rideService.getRideById('ride-1');
+    expect(riderArrivalPrompt(before as never)).toEqual({ kind: 'legacy' });
+    // 00783 is applied while the app stays open.
+    migrated = true;
+    vi.setSystemTime(new Date(Date.now() + MISSING_COLUMN_RETRY_MS + 1));
+    const after = await rideService.getRideById('ride-1');
+    expect(asked.at(-1)).toContain('gps_override_request_id');
+    const prompt = riderArrivalPrompt(after as never);
+    expect(prompt).toEqual({ kind: 'pending', requestId: REQ, target: 'destination' });
+    mockRpc.mockReset();
+    mockRpc.mockResolvedValue({ data: { request_id: REQ, target: 'destination', answer: 'confirmed', rejection_id: null,
+      confirmed_at: '2026-12-18T05:44:00Z', rejected_at: null, ride_version: 12 }, error: null });
+    await rideService.respondDriverArrival('ride-1', { requestId: prompt.kind === 'pending' ? prompt.requestId : null, confirm: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_driver_arrival', expect.objectContaining({ p_request_id: REQ }));
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+    mockFrom.mockImplementation((_table?: string) => createMockQueryChain());
   });
 });

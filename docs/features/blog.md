@@ -17,5 +17,8 @@ links there. The list comes from `blogService.getPublishedPosts` on
 
 The original table predates the tracked migration for publication
 notifications, 00381. The notification fields do not gate public reads.
-A failed list read can look like an empty list. Check loading and retry
-with synthetic responses before concluding that no posts exist.
+On mobile, a failed read shows the common retry action. Refresh failures
+can leave earlier posts visible. The rider retries a failed continuation
+at the bottom of the list, without discarding the pages already loaded.
+Only a successful empty response should show the empty state. Verify the
+web index separately with a failed list request and an empty response.

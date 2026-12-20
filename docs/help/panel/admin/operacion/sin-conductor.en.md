@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check the apology coupon before contacting a rider who found no driver",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/admin",
   "features": [
     "panel-missed"
@@ -13,7 +13,7 @@
 ---
 
 1. Open **Riders with no driver**. In **To contact**, the period applies to the last request that found no driver. In **Contacted**, it applies to the last recorded contact. Select **All** to include older dates.
-2. Check **Apology coupon** and the rider’s **Status**. A rider still awaiting contact may already have an automatic coupon. Each confirmed phone number can receive only one.
+2. Check **Apology coupon** and the rider’s **Status**. A rider still awaiting contact may already have an automatic coupon. Each confirmed phone number can receive only one. If the check fails, select **Reload the coupon**. This also refreshes the rider list. An error leaves the status of the coupon unknown. Wait for the result before suggesting another discount.
 3. If there is no active coupon and you need to set one up, select **Create it in Promotions**. Check **Apology coupon** when creating the promotion. It is private and can apply beyond the first ride. You cannot change that setting later.
 
 ## Before opening WhatsApp

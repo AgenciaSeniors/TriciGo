@@ -123,6 +123,46 @@ describe('legal pages render the CMS text on the server', () => {
   });
 });
 
+// TG-345: blank CMS fields are truthy but produce no readable blocks.
+describe.each([
+  ['terms', TermsContent, TERMS, 'terms.acceptance_title'],
+  ['privacy', PrivacyContent, PRIVACY, 'privacy.intro_title'],
+] as const)('%s with missing translations', (slug, Page, content, fallbackHeading) => {
+  const blank = ' \t\n\u00a0 ';
+  const spanishOnly = { ...content, title_en: blank, body_en: blank };
+
+  it('renders the available translation on the server when Spanish is blank', () => {
+    const initialContent = { ...content, title_es: blank, body_es: blank };
+    const html = renderToString(<Page initialContent={initialContent} />);
+    expect(html).toContain(content.title_en);
+    expect(html).toContain(content.body_en.split('\n').at(-1)!);
+  });
+
+  it('keeps a readable Spanish document after the saved English language loads', async () => {
+    await i18n.changeLanguage('en');
+    await renderScreen(Page, { initialContent: spanishOnly });
+    await flush();
+    expect(document.querySelector('main h1')?.textContent).toBe(content.title_es);
+    expect(screenText()).toContain(content.body_es.split('\n').at(-1)!);
+    expect(cms.getContent).not.toHaveBeenCalled();
+  });
+
+  it('uses the built-in document when both bodies are blank', () => {
+    const initialContent = { ...spanishOnly, body_es: blank };
+    const html = renderToString(<Page initialContent={initialContent} />);
+    expect(html).toContain(i18n.t(`web:${fallbackHeading}`));
+  });
+
+  it('keeps an English body and uses the built-in title when neither CMS title is readable', async () => {
+    await i18n.changeLanguage('en');
+    cms.getContent.mockResolvedValue({ ...content, title_es: '', title_en: blank });
+    await renderScreen(Page, { initialContent: null });
+    await waitFor(() => expect(screenText()).toContain(content.body_en.split('\n').at(-1)!));
+    expect(document.querySelector('main h1')?.textContent).toBe(i18n.t(`web:${slug}.title`));
+    expect(cms.getContent).toHaveBeenCalledTimes(1);
+  });
+});
+
 // F84 and V11 (TG-128): the CMS text is plain text with titles in capitals.
 // It used to come out as one block with <br />; now each title is an h2 with
 // an anchor, listed in a table of contents, and "- " lines are a list.

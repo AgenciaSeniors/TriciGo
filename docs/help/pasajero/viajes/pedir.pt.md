@@ -19,7 +19,7 @@
 2. Se o mapa abrir para confirmar um endereço, mova o mapa até o marcador ficar no local certo e toque em **Confirmar localização**. Você pode incluir uma referência para ajudar o motorista a encontrar a entrada.
 3. Escolha o veículo, confira o preço e veja o **Método de pagamento**. O botão **Solicitar viagem** inclui o veículo escolhido. Toque uma vez quando quiser iniciar a busca.
 
-Se o preço não aparecer, confira os dois pontos e sua conexão. **Tentar novamente** recalcula a tarifa. Espere o preço aparecer antes de solicitar a viagem.
+Se o preço não aparecer, confira os dois pontos e sua conexão. **Tentar novamente** recalcula a tarifa. Espere o preço aparecer antes de solicitar a viagem. Se a viagem tiver mais de 50 km, o app avisa e o botão mostra **A viagem é longa demais**: mude o embarque ou o destino.
 
 ## No site
 

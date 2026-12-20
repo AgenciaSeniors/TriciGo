@@ -148,7 +148,7 @@ the line keeps its distance (Y2).
 
 Found by the review, not caused by this change (own tickets): a ride whose estimate is over
 200 km and that ends without usable GPS sends that estimate as `actual_distance_m`, which the
-server rejects over 200000 m (rides without stops too); the address mirror test of
+server rejects over 200000 m (TG-397, see "The 200 km cap" below); the address mirror test of
 `search-places-google` fails on a CRLF checkout.
 
 ## After extra round 3 (Codex, BLOQUEADO)
@@ -163,8 +163,7 @@ server rejects over 200000 m (rides without stops too); the address mirror test 
 - B2 (stops one by one): the lift was applied to the distance an earlier stop had already lifted.
   The snapshot keeps the distance the app booked (`booked_distance_m`) and the rule is applied to
   it: one by one and in one statement end the same (W1).
-- B1 (> 200 km without GPS against the 200000 m check): not caused by this change; rides without
-  stops have it too. Own ticket.
+- B1 (> 200 km without GPS against the 200000 m check): own ticket, TG-397.
 
 ## After extra round 4 (Codex, BLOQUEADO)
 
@@ -175,7 +174,16 @@ server rejects over 200000 m (rides without stops too); the address mirror test 
   the address search.
 - R1: K1 now waits for session A by its PID, stops if it failed, and checks both rides have their
   three stops. A copy where session A fails ends with exit 2, no PASS.
-- B1 (> 200 km without GPS against the server's 200000 m check), raised again: not fixed here. The
-  same check stops any ride whose estimate is over 200 km, with or without stops; it needs its own
-  decision (the driver app's no-GPS fallback or the server check).
+- B1 (> 200 km without GPS against the server's 200000 m check), raised again: not fixed here
+  (TG-397).
+
+## The 200 km cap (TG-397)
+
+Earlier versions of this plan said the cap also stops rides without stops. Checked on 2026-12-20,
+that is wrong in practice: the app refuses a booking over 50 km in a straight line from pickup to
+dropoff (`getLocalFareEstimate`), so only stops, which that check does not count, can take an
+estimate over 200 km. This change keeps the booked distance, usually longer than the straight-line
+one the server stored before, so a ride between the two measures can now reach the cap when it did
+not before. In production the longest booked distance is 50.6 km without stops and 8.8 km with
+stops, over 20 rides with stops. Luis decided on a separate ticket and to open the PR.
 

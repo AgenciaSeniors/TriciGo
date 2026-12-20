@@ -18,7 +18,8 @@
  * just hide and the headline cards keep working from the snapshot.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, ScrollView, ActivityIndicator, StyleSheet, Text as RNText, useColorScheme } from 'react-native';
+import { View, ScrollView, ActivityIndicator, StyleSheet, Text as RNText } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -100,7 +101,7 @@ const METRIC_TEXT = {
 } as const;
 
 function MetricCard({ label, value, hint, warning }: MetricCardProps) {
-  const text = METRIC_TEXT[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const text = METRIC_TEXT[usePageScheme() === 'dark' ? 'dark' : 'light'];
   return (
     <Card variant="surface" padding="md" style={{ flex: 1, minHeight: 92 }}>
       <RNText
@@ -142,7 +143,7 @@ function MetricCard({ label, value, hint, warning }: MetricCardProps) {
 export default function PerformanceScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverProfile = useDriverStore((s) => s.profile);

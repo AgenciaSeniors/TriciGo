@@ -5,9 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, createElement } from 'react';
 import { i18n } from '@tricigo/i18n';
 import { StopsList } from '@tricigo/ui';
-import { renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { getByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { contrast, over, sameColour } from './colour';
 
 const AT = '2026-12-10T18:00:00Z';
+const ES_LABELS = ['PARADA 1 · YA PASÓ', 'PARADA 2 · YA LLEGÓ', 'PRÓXIMA PARADA', 'PARADA 4'];
 const STOPS = [
   { id: 'a', sort_order: 1, address: 'A', arrived_at: AT, departed_at: AT },
   { id: 'b', sort_order: 2, address: 'B', arrived_at: AT, departed_at: null },
@@ -20,8 +23,22 @@ afterEach(async () => {
 });
 
 describe('the list of stops', () => {
+  it.each(['light', 'dark'] as const)('keeps stop labels and addresses legible in %s mode (TG-343)', async (mode) => {
+    await act(async () => { await i18n.changeLanguage('es'); });
+    await renderScreen(() => createElement(StopsList, { stops: STOPS, mode }));
+    const surface = mode === 'dark' ? cubanDark.bg.elev1 : cubanLight.bg.elev1;
+    for (const value of [...ES_LABELS, ...STOPS.map((stop) => stop.address)]) {
+      const text = getByText(value);
+      const row = text.parentElement!.parentElement!;
+      const bg = getComputedStyle(row).backgroundColor;
+      expect(sameColour(bg, surface), value).toBe(true);
+      const ink = over(getComputedStyle(text).color, bg);
+      expect.soft(contrast(ink, bg), value).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it.each([
-    ['es', ['PARADA 1 · YA PASÓ', 'PARADA 2 · YA LLEGÓ', 'PRÓXIMA PARADA', 'PARADA 4'], 'Eliminar parada 3'],
+    ['es', ES_LABELS, 'Eliminar parada 3'],
     ['en', ['STOP 1 · DONE', 'STOP 2 · ARRIVED', 'NEXT STOP', 'STOP 4'], 'Remove stop 3'],
     ['pt', ['PARADA 1 · JÁ PASSOU', 'PARADA 2 · JÁ CHEGOU', 'PRÓXIMA PARADA', 'PARADA 4'], 'Remover parada 3'],
   ])('in %s', async (language, labels, remove) => {

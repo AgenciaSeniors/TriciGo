@@ -190,3 +190,63 @@ it('does not show a boundary article twice when newer posts shift the next page'
   expect(getByText(post(11).title_es)).toBeTruthy();
   expectPages(0, 10);
 });
+
+async function returnToBlog() {
+  await act(async () => { refocusScreens(); });
+  await flush();
+}
+
+it('updates the open article by ID after a failed refresh and a reorder', async () => {
+  const edited = { ...post(1), title_es: 'Nuevo título', body_es: 'Contenido corregido' };
+  replies.push(json([post(1), post(2)]), failure(), json([post(2), edited]));
+  await renderScreen(BlogScreen);
+  await press(getByText(post(1).title_es));
+  expect(getByText(post(1).body_es)).toBeTruthy();
+  await returnToBlog();
+  expect(getByText(post(1).body_es)).toBeTruthy();
+  await returnToBlog();
+  expect(queryAllByText(edited.title_es)).toHaveLength(2);
+  expect(getByText(edited.body_es)).toBeTruthy();
+  expect(queryAllByText(post(1).body_es)).toHaveLength(0);
+  expect(reads).toHaveLength(3);
+});
+
+it('closes the reader when the post leaves the loaded set and keeps it closed on its return', async () => {
+  replies.push(json([post(1)]), json([post(2)]), json([post(1)]));
+  await renderScreen(BlogScreen);
+  await press(getByText(post(1).title_es));
+  expect(getByText(post(1).body_es)).toBeTruthy();
+  await returnToBlog();
+  expect(getByText(post(2).title_es)).toBeTruthy();
+  expect(queryAllByText(post(1).body_es)).toHaveLength(0);
+  await returnToBlog();
+  expect(getByText(post(1).title_es)).toBeTruthy();
+  expect(queryAllByText(post(1).body_es)).toHaveLength(0);
+});
+
+it('keeps a dismissal made while refreshing the open article', async () => {
+  let finish!: (response: Response) => void;
+  replies.push(json([post(1)]), new Promise(resolve => { finish = resolve; }));
+  await renderScreen(BlogScreen);
+  await press(getByText(post(1).title_es));
+  expect(getByText(post(1).body_es)).toBeTruthy();
+  await returnToBlog();
+  await press(getButton(tr('close')));
+  await act(async () => finish(json([post(1), post(2)])));
+  await flush();
+  expect(getByText(post(2).title_es)).toBeTruthy();
+  expect(queryAllByText(post(1).body_es)).toHaveLength(0);
+});
+
+it('keeps the reader open when the next page arrives without the selected post', async () => {
+  let finish!: (response: Response) => void;
+  replies.push(json(firstPage), new Promise(resolve => { finish = resolve; }));
+  await openBlog();
+  await nextPage();
+  await press(getByText(post(1).title_es));
+  await act(async () => finish(json([post(11)])));
+  await flush();
+  expect(getByText(post(11).title_es)).toBeTruthy();
+  expect(getByText(post(1).body_es)).toBeTruthy();
+  expectPages(0, 10);
+});

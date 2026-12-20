@@ -1,7 +1,7 @@
 ---
 {
   "title": "Read TriciGo news and find an older post",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "conductor",
   "features": [
     "blog"
@@ -17,6 +17,8 @@
 1. Open your profile and tap **Blog**. The latest posts appear first.
 2. Tap a title to read the full post. Close the article to return to the list.
 3. The app shows up to 20 recent posts. Use the website to find an older one.
+
+If you see an error, check your connection and tap **Retry**. If a refresh failed, you may still see the previous list.
 
 If you expected a post and the list is empty, check your connection and pull down from the top of the list to refresh it.
 

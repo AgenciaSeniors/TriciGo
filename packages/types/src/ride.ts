@@ -239,6 +239,14 @@ export interface Ride {
   /** 00537: the driver marked the arrival more than 500 m from the destination pin. */
   completed_far_from_pin?: boolean | null;
   gps_override_confirmed_at?: string | null;
+  /**
+   * TG-160 (00783): the current request's opaque UUID, its leg, and the saved refusal with
+   * its own UUID. Undefined while 00783 is not applied; never parse these as dates or numbers.
+   */
+  gps_override_request_id?: string | null;
+  gps_override_target?: 'pickup' | 'destination' | null;
+  gps_override_rejection_id?: string | null;
+  gps_override_rejected_at?: string | null;
   /** Distance (m) between the driver's reported GPS and the pickup point. */
   gps_check_distance_m?: number | null;
   // 00697: "Ya terminé el viaje". driver_finish_ride sets finish_requested_at on a ride that

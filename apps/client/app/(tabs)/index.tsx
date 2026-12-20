@@ -21,7 +21,7 @@ import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, isTooFarToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
@@ -107,11 +107,11 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { useRevealOnOpen } from '@/hooks/useRevealOnOpen';
+import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -2971,7 +2971,10 @@ function IdleView({ online }: { online: boolean }) {
       >
         {/* ── Top bar ── */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+          {/* TG-336: at 360 dp the right cluster overflowed (avatar 4 pt from the edge,
+              weather touching the logo). The logo keeps its width, the cluster shrinks
+              and keeps 12 dp from the logo; the weather chip is what gives way. */}
+          <View testID="home-logo" style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 0 }}>
             <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.ink.primary }}>
               Trici
             </Text>
@@ -2979,7 +2982,7 @@ function IdleView({ online }: { online: boolean }) {
               Go
             </Text>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <View testID="home-header-actions" style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexShrink: 1, minWidth: 0, marginLeft: 12 }}>
             {/* Weather chip — hides when no data; uses GPS-resolved coords */}
             {weather && (
               <WeatherChip
@@ -3030,8 +3033,8 @@ function IdleView({ online }: { online: boolean }) {
                 {unreadCount > 0 && (
                   // primary[700] (#BF3800), not accent.orange: the 10 px cream count
                   // reaches 5.4:1 on it and only 3.2:1 on #FF4D00 (TG-84).
-                  <View style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
+                  <View testID="home-unread-badge" style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, maxWidth: 28, height: 18, paddingHorizontal: 3, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
+                    <Text numberOfLines={1} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </Text>
                   </View>
@@ -3808,11 +3811,14 @@ function SelectingView({ openPicker }: {
   // Permission was already requested in IdleView, so this only reads it.
   const userCenter = useTwoStageUserCenter(true);
   const mapRef = useRef<RideMapViewHandle>(null);
-  // TG-150: on an iPhone the keyboard covered the delivery form in the sheet;
-  // the sheet sits on the keyboard while it is open. Android stays as it was.
+  // The keyboard covered the fields in the sheet (TG-150 on an iPhone, TG-84 on
+  // Android): the sheet sits on the keyboard while it is open. Android counts the
+  // keyboard from the top of the navigation bar, and this screen ends under it.
   const rootRef = useRef<View>(null);
-  const keyboardHeight = useKeyboardInset(rootRef);
-  const sheetBottom = Platform.OS === 'ios' ? keyboardHeight : 0;
+  const sheetRef = useRef<View>(null);
+  const keyboardHeight = useKeyboardInset(rootRef, sheetRef);
+  const insets = useSafeAreaInsets();
+  const sheetBottom = Platform.OS === 'android' && keyboardHeight > 0 ? keyboardHeight + insets.bottom : keyboardHeight;
   const { mapDetail } = useMapDetail();
   const { locate: locateMe, isLocating } = useLocateMe(
     useCallback((lng: number, lat: number) => {
@@ -4001,7 +4007,6 @@ function SelectingView({ openPicker }: {
     triggerHaptic('medium');
     void confirmRide();
   });
-  const insets = useSafeAreaInsets();
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
     () => draft.waypoints
@@ -4278,6 +4283,7 @@ function SelectingView({ openPicker }: {
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
   const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
+  const revealTypedField = useRevealTypedField(sheetListRef, sheetBottom, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   // Read again on focus: the rider can leave to recharge and come back (TG-81).
@@ -4506,6 +4512,8 @@ function SelectingView({ openPicker }: {
   // TG-83: a trip shorter than the minimum gets no price. Say so, never
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
+  // TG-357: a trip over the longest ride priced gets no price either, and "Reintentar" cannot change it.
+  const tooFar = isTooFarToRide(draft.pickup?.location, draft.dropoff?.location);
   // TG-106: a point outside Cuba gets no price, and trying again cannot change that.
   // The same rule (and demo-mode skip) as requestEstimate.
   const outsideCuba = (p: { latitude: number; longitude: number } | undefined) =>
@@ -4517,6 +4525,7 @@ function SelectingView({ openPicker }: {
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
     tooClose,
+    tooFar,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
@@ -4539,10 +4548,12 @@ function SelectingView({ openPicker }: {
   // While the sheet is not on screen (searching an address) the last framing stays.
   const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop }) : 'hold';
   // A delivery's form is long: its sheet may grow, as long as the band for the
-  // trip stays (deliverySheetMaxHeight). On the keyboard it keeps today's half screen.
+  // trip stays (deliverySheetMaxHeight). On the keyboard it is half the screen at most.
   const sheetMaxHeight: number | `${number}%` =
     isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
       ? deliverySheetMaxHeight(mapHeight, topBarBottom)
+      : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
+      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
@@ -4556,6 +4567,8 @@ function SelectingView({ openPicker }: {
       ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
       : ctaState.kind === 'too_close'
       ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
+      : ctaState.kind === 'too_far'
+      ? t('ride.too_far_cta', { defaultValue: 'El viaje es demasiado largo' })
       : ctaState.kind === 'out_of_area'
       ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
       : ctaState.kind === 'choose_vehicle'
@@ -4570,7 +4583,9 @@ function SelectingView({ openPicker }: {
       ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' })
       : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
   // TG-106: why there is no price, above the button that tries again.
-  const fareProblem = ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
+  const fareProblem = ctaState.kind === 'too_far'
+    ? t('common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
+    : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
     : null;
 
@@ -4941,13 +4956,19 @@ function SelectingView({ openPicker }: {
       {!searchingField && (draft.pickup && draft.dropoff) && (
         // On the keyboard it goes over the address card and the map's buttons, and needs no safe area.
         <View
+          ref={sheetRef}
           testID="booking-sheet"
           onLayout={(e) => setSheetTop(e.nativeEvent.layout.y)}
           style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: sheetMaxHeight }}
         >
+          {/* Android says how tall the keyboard is as it opens, and the number pad ends up lower:
+              the gap shows the sheet's colour, not a strip of the map. */}
+          {Platform.OS === 'android' && sheetBottom > 0 && (
+            <View testID="booking-sheet-underlay" pointerEvents="none" style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: sheetBottom, backgroundColor: tokens.bg.elev1 }} />
+          )}
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView ref={sheetListRef} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+          <ScrollView ref={sheetListRef} onFocus={revealTypedField} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -5253,6 +5274,11 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
+            {/* TG-86: a ride for later. The hour changes the price (its time band), so it goes above
+                the fare: the box below leaves and comes back with every new price, and under it the
+                day and the hour moved while the rider was tapping them (TG-90). */}
+            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}
             {selectedEstimate && !tooClose && (
@@ -5329,9 +5355,6 @@ function SelectingView({ openPicker }: {
                 )}
               </View>
             )}
-
-            {/* TG-86: a ride for later. The hour changes the price (its time band). */}
-            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
 
             {/* Payment method selector */}
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
@@ -6889,7 +6912,8 @@ function SearchingView() {
           const current = useRideStore.getState();
           if (current.isLoading || current.activeRide?.id !== cancelSearchId || !isSameSearch(cancelSearchDisplayed, current.activeRide)) return;
           setCancelSearchTried(true);
-          void cancelRide(t('ride.canceled_by_passenger'), cancelSearchDisplayed ?? undefined, cancelSearchId);
+          // TG-95: a code, not the sentence in the app's language (the web sends the same one).
+          void cancelRide('rider_canceled', cancelSearchDisplayed ?? undefined, cancelSearchId);
         }}
       />
     </View>

@@ -7,6 +7,7 @@
 //   the first send and the resend say SMS are paused.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import { CommonActions, StackActions } from '@react-navigation/native';
@@ -34,7 +35,16 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import VerifyOtpScreenComponent from '../../../app/(auth)/verify-otp';
-import { attemptRemove, dispatchNavigation, withOtpNavigation } from './otpNavigation';
+import {
+  attemptRemove,
+  dispatchNavigation,
+  dispatchNested,
+  focusedNestedRoute,
+  redirectsIssued,
+  withNestedOtpNavigation,
+  withOtpNavigation,
+} from './otpNavigation';
+import { useAuthStore } from '@/stores/auth.store';
 import VerifyPhoneScreen from '../../../app/(auth)/verify-phone';
 
 // Keep the real removal hook without loading the native package shell in jsdom.
@@ -170,6 +180,96 @@ describe('rider verify-otp: changing number during verification', { timeout: 30_
     await press(backButton());
     expect(router.back).toHaveBeenCalledOnce();
   });
+});
+
+describe('rider verify-otp: two profile reads race after the code is accepted (TG-325)', { timeout: 30_000 }, () => {
+  const profile = {
+    id: '11111111-1111-4111-8111-111111111111',
+    phone: '+5350000001',
+    full_name: 'Prueba Pasajero',
+  };
+  const NestedVerifyOtp = withNestedOtpNavigation(VerifyOtpScreenComponent, () => {
+    const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+    const user = useAuthStore((s) => s.user);
+    return { isAuthenticated, phone: user?.phone, fullName: user?.full_name };
+  });
+
+  beforeEach(() => {
+    redirectsIssued.length = 0;
+    useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false });
+  });
+
+  // `listener` is useAuthInit's SIGNED_IN read (getUserById); `handler` is the
+  // Verify screen's own getCurrentUser. Each is held until the test lets it finish.
+  it.each([['listener', 'handler'], ['handler', 'listener']] as const)(
+    'reaches tabs when the %s read finishes before the %s read',
+    async (first, second) => {
+      setSearchParams({ phone: profile.phone });
+      await backend.signIn({ id: profile.id, phone: profile.phone });
+      const { data: { session } } = await backend.client.auth.getSession();
+      backend.onPath('/auth/v1/logout', () => json({}));
+      await backend.client.auth.signOut({ scope: 'local' });
+      backend.onFunction('verify-otp', () => json({ session }));
+
+      let finishHandler!: (response: Response) => void;
+      const handlerResponse = new Promise<Response>((resolve) => { finishHandler = resolve; });
+      backend.onPath('/rest/v1/users', () => handlerResponse);
+      let finishListener!: () => void;
+      const listenerRead = new Promise<void>((resolve) => { finishListener = resolve; });
+      // The real listener defers its read and then sets the user in the store.
+      const { data: { subscription } } = backend.client.auth.onAuthStateChange((event) => {
+        if (event === 'SIGNED_IN') setTimeout(() => {
+          void listenerRead.then(() => useAuthStore.getState().setUser(profile as never));
+        }, 0);
+      });
+      const finish = { listener: () => finishListener(), handler: () => finishHandler(json(profile)) };
+
+      try {
+        await renderScreen(NestedVerifyOtp);
+        await typeInto(getField('000000'), '123456');
+        expect(backend.calls('verify-otp')).toHaveLength(1);
+        expect(isDisabled(getButton(tr('auth.verify')))).toBe(true);
+
+        finish[first]();
+        await flush();
+        await advance(16);
+        finish[second]();
+        await flush();
+        await advance(61_000);
+
+        expect(focusedNestedRoute()).toBe('(tabs)');
+        expect(screenText()).toBe('Tabs destination');
+        expect(document.querySelector('input')).toBeNull();
+        expect(backend.calls('verify-otp')).toHaveLength(1);
+        expect(redirectsIssued).toEqual(['/(tabs)']);
+      } finally {
+        subscription.unsubscribe();
+        finishListener();
+        finishHandler(json(profile));
+        await flush();
+      }
+    },
+  );
+
+  it.each([CommonActions.goBack(), StackActions.pop(1), StackActions.popToTop()])(
+    'still blocks $type from the nested stack while verification is pending', async (action) => {
+      setSearchParams({ phone: profile.phone });
+      let finishVerification!: (response: Response) => void;
+      backend.onFunction('verify-otp', () => new Promise<Response>((resolve) => {
+        finishVerification = resolve;
+      }));
+      await renderScreen(NestedVerifyOtp);
+      await typeInto(getField('000000'), '123456');
+      try {
+        await act(async () => { dispatchNested(action); });
+        await flush();
+        expect(focusedNestedRoute()).toBe('verify-otp');
+      } finally {
+        finishVerification(json({ error: 'Incorrect code', reason: 'invalid' }, { status: 400 }));
+        await flush();
+      }
+    },
+  );
 });
 
 describe('rider verify-otp: resend while SMS are paused', () => {

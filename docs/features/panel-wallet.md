@@ -5,23 +5,16 @@ and /wallet/receipts. Migration 00668 covers operator reads, including
 receipt storage. Operators lack money.act and cannot open /wallet/gifts.
 Marketing has neither wallet route.
 
-The wallet page separates pending recharge requests from ledger entries.
-adminService.processRecharge uses approve_wallet_recharge for approval.
-Rejection checks for a pending row and verifies that an update occurred
-under the policy from 00627.
-
-TG-297 affects rejection in the wallet page. The stored confirmation
-callback captures the reason from the render that opened the dialog.
-With synthetic requests A and B and a mocked processRecharge, type
-“Reason A” for A and “Reason B” for B. The first call can receive an
-empty reason and the second can receive “Reason A”. Each call should
-receive only the current input for that request. Avoid rejection on
-this screen until the defect is fixed and both calls are verified.
+The wallet page shows only the ledger. Its "Recargas pendientes" tab listed
+wallet_recharge_requests, which no app inserts into since card recharges moved
+to payment_intents and credit on the payment webhook. The table had 0 rows in
+production, and TG-138 part B (00790) removed the tab. adminService.processRecharge
+and approve_wallet_recharge remain in code but no screen calls them.
 
 Ledger date bounds use Havana calendar days. The reference filter matches
 a full reference_id UUID. An invalid partial entry leaves the prior query
 in place. The displayed reference is abbreviated. Each CSV export uses
-only the current page of rows for the selected tab.
+only the current page of rows.
 
 The receipts view starts at 50 rows. The submitted search matches part of
 receipt_no or stripe_payment_intent_id. The count and PDF count include

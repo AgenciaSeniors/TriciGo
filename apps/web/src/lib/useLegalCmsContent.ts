@@ -38,9 +38,18 @@ export function useLegalCmsContent(slug: string, initial: LegalCmsContent | null
     };
   }, [slug, initial]);
 
+  // Match the mobile readers. Check for blank translations without trimming
+  // meaningful whitespace from the original document.
+  function localized(es?: string, en?: string) {
+    const preferred = lang === 'en' ? en : es;
+    const fallback = lang === 'en' ? es : en;
+    if (preferred?.trim()) return preferred;
+    return fallback?.trim() ? fallback : null;
+  }
+
   return {
     loading,
-    title: content ? (lang === 'en' ? content.title_en : content.title_es) : null,
-    body: content ? (lang === 'en' ? content.body_en : content.body_es) : null,
+    title: localized(content?.title_es, content?.title_en),
+    body: localized(content?.body_es, content?.body_en),
   };
 }

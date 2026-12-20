@@ -249,3 +249,143 @@ describe('a reload after rapid end-of-list events', () => {
     expect(queryAllButtons('Reintentar')).toHaveLength(0);
   });
 });
+
+// TG-264: a reload owns the list from the moment it starts. An end-of-list
+// callback from the render before the reload still sees the old loading flag;
+// it must not read a page over the reload or take its request number.
+describe('a reload owns the list until it answers (TG-264)', () => {
+  it.each(['pull', 'focus'])('X219 a %s reload wins over rapid end events within the same turn', async mode => {
+    await openWithFirstPage();
+    const slow = deferred();
+    const start = inboxReads().length;
+    answer = req => offsetOf(req) ? restRowsResponse(req, page(20)) : slow.promise;
+    await act(async () => {
+      if (mode === 'pull') list.onRefresh?.();
+      else refocusScreens();
+      list.onEndReached?.();
+      list.onEndReached?.();
+    });
+    await flush();
+    const offsets = inboxReads().slice(start).map(offsetOf);
+    await act(async () => { slow.release(json(page(100, 2))); });
+    await flush();
+    expect({ offsets, rows: rowCount() }).toEqual({ offsets: [0], rows: 2 });
+    expect(getButton('Aviso 100: Detalle')).toBeTruthy();
+  });
+
+  it.each(['pull', 'focus'])('a %s reload after a page read in flight keeps its own rows', async mode => {
+    await openWithFirstPage();
+    const oldPage = deferred();
+    const reload = deferred();
+    const start = inboxReads().length;
+    answer = req => offsetOf(req) ? oldPage.promise : reload.promise;
+    await act(async () => { list.onEndReached?.(); });
+    await flush();
+    await act(async () => {
+      if (mode === 'pull') list.onRefresh?.();
+      else refocusScreens();
+    });
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([20, 0]);
+    await act(async () => { reload.release(json(page(100, 2))); });
+    await flush();
+    expect(rowCount()).toBe(2);
+    // The old page answering late does not append to the reload's rows.
+    await act(async () => { oldPage.release(json(page(20))); });
+    await flush();
+    expect(rowCount()).toBe(2);
+    expect(getButton('Aviso 101: Detalle')).toBeTruthy();
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
+  it.each(['pull', 'focus'])('a %s reload that fails releases the list for the next scroll', async mode => {
+    await openWithFirstPage();
+    const start = inboxReads().length;
+    answer = req => offsetOf(req) ? restRowsResponse(req, page(20)) : json({}, { status: 503 });
+    await act(async () => {
+      if (mode === 'pull') list.onRefresh?.();
+      else refocusScreens();
+      list.onEndReached?.();
+    });
+    await flush();
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0]);
+    expect(screenText()).toContain(ERROR_TITLE);
+    expect(rowCount()).toBe(20);
+    // Nothing is stuck: the next scroll reads the page after the current list.
+    await act(async () => { list.onEndReached?.(); });
+    await waitFor(() => getButton('Aviso 20: Detalle'));
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 20]);
+    expect(rowCount()).toBe(40);
+    expect(screenText()).not.toContain(ERROR_TITLE);
+  });
+
+  it('a short last page after a reload still ends pagination', async () => {
+    await openWithFirstPage();
+    const start = inboxReads().length;
+    answer = req => offsetOf(req) ? restRowsResponse(req, page(120, 3)) : restRowsResponse(req, page(100));
+    await act(async () => {
+      list.onRefresh?.();
+      list.onEndReached?.();
+    });
+    await flush();
+    await waitFor(() => getButton('Aviso 100: Detalle'));
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0]);
+    expect(rowCount()).toBe(20);
+    await act(async () => { list.onEndReached?.(); });
+    await waitFor(() => getButton('Aviso 122: Detalle'));
+    expect(rowCount()).toBe(23);
+    await act(async () => { list.onEndReached?.(); });
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 20]);
+    expect(rowCount()).toBe(23);
+  });
+});
+
+// TG-264 (R1 of the review of #1724): two reloads overlap. Only the newest reload owns the list:
+// the older one finishing (with rows or an error) must not release the lock while the newer one
+// is still pending. The end-of-list callback kept from the render before both reloads still sees
+// loading as false, so only the lock stops it.
+describe('two overlapping reloads (TG-264)', () => {
+  it.each(['success', 'error'])('the older reload ending with %s does not release the newer one', async result => {
+    await openWithFirstPage();
+    const keptEndReached = list.onEndReached;
+    expect(keptEndReached).toBeTypeOf('function');
+    const older = deferred();
+    const newer = deferred();
+    const reloads = [older, newer];
+    const start = inboxReads().length;
+    answer = req => offsetOf(req) ? restRowsResponse(req, page(20)) : reloads.shift()!.promise;
+
+    await act(async () => { list.onRefresh?.(); });
+    await flush();
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 0]);
+
+    // The older reload answers while the newer one is still pending.
+    await act(async () => {
+      older.release(result === 'success' ? json(page(300)) : json({}, { status: 503 }));
+    });
+    await flush();
+    await flush();
+
+    // The callback from before both reloads sends no page over the newer reload.
+    await act(async () => { keptEndReached?.(); });
+    await flush();
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 0]);
+
+    // The newer reload's rows are the ones on screen.
+    await act(async () => { newer.release(json(page(100))); });
+    await waitFor(() => getButton('Aviso 100: Detalle'));
+    expect(rowCount()).toBe(20);
+    expect(getButton('Aviso 119: Detalle')).toBeTruthy();
+    expect(screenText()).not.toContain(ERROR_TITLE);
+
+    // Paging works normally after it.
+    await act(async () => { list.onEndReached?.(); });
+    await waitFor(() => getButton('Aviso 20: Detalle'));
+    expect(inboxReads().slice(start).map(offsetOf)).toEqual([0, 0, 20]);
+    expect(rowCount()).toBe(40);
+  });
+});
