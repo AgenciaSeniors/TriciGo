@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Ajustar a distância de embarque, as viagens longas e o idioma",
-  "date": "2026-12-18",
+  "title": "Configurar as corridas, o idioma e a abertura de ofertas no Android",
+  "date": "2026-12-20",
   "audience": "conductor",
   "features": [
     "settings"
@@ -18,3 +18,13 @@
 3. Toque em **Idioma do app** para passar ao próximo idioma. Cada toque alterna entre espanhol, inglês e português. Ative **Guia por voz** para ouvir as instruções durante a navegação.
 
 Se uma preferência de viagem não for salva, confira o valor exibido, verifique sua conexão e tente de novo.
+
+## Ver ofertas sobre outros apps no Android
+
+Se você tocou em **Agora não** e quer que o TriciGo abra ao receber uma oferta, pare em um local seguro. Você pode verificar a permissão sem esperar outro aviso.
+
+1. No seu perfil, abra **Configurações** e toque em **Sobrepor a outros apps** se a opção aparecer.
+2. Se o Android mostrar uma lista, escolha **TriciGo Conductor**. Ative a permissão e volte ao app. Confira se aparece **Sim** ao lado de **Sobrepor a outros apps**.
+3. Em celulares Xiaomi, Redmi ou POCO, confira também **Permissão extra da Xiaomi**. Se aparecer a tela de informações do app, abra **Outras permissões**. Ative **Exibir janelas pop-up durante a execução em segundo plano**.
+
+O **Sim** da primeira permissão não confirma a segunda. Se aparecer o aviso da Xiaomi, toque em **Já ativei** só depois de conferir essa permissão no celular.
