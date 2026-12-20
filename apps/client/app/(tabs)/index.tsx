@@ -2971,7 +2971,10 @@ function IdleView({ online }: { online: boolean }) {
       >
         {/* ── Top bar ── */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+          {/* TG-336: at 360 dp the right cluster overflowed (avatar 4 pt from the edge,
+              weather touching the logo). The logo keeps its width, the cluster shrinks
+              and keeps 12 dp from the logo; the weather chip is what gives way. */}
+          <View testID="home-logo" style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 0 }}>
             <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.ink.primary }}>
               Trici
             </Text>
@@ -2979,7 +2982,7 @@ function IdleView({ online }: { online: boolean }) {
               Go
             </Text>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <View testID="home-header-actions" style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexShrink: 1, minWidth: 0, marginLeft: 12 }}>
             {/* Weather chip — hides when no data; uses GPS-resolved coords */}
             {weather && (
               <WeatherChip
@@ -3030,8 +3033,8 @@ function IdleView({ online }: { online: boolean }) {
                 {unreadCount > 0 && (
                   // primary[700] (#BF3800), not accent.orange: the 10 px cream count
                   // reaches 5.4:1 on it and only 3.2:1 on #FF4D00 (TG-84).
-                  <View style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
+                  <View testID="home-unread-badge" style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, maxWidth: 28, height: 18, paddingHorizontal: 3, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
+                    <Text numberOfLines={1} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </Text>
                   </View>
