@@ -1052,9 +1052,8 @@ Device checks remain pending. No live account, delivery or payment was involved.
   Driver 1.8.1 on `757db753`, 16:19 UTC. After a CMS failure, both Terms and
   Privacy attempted to embed a page that refuses framing. Retry was missing.
 - [Local checks](../superpowers/plans/2026-12-20-tg12-driver-legal-web.md).
-  Six Chromium fixtures now open a direct link and retain Retry. The shared
-  Retry label also passes the dark-theme contrast check. Integrated Expo web
-  and real Android and iOS checks remain pending.
+  Six Chromium fixtures now open a direct link and retain Retry. Integrated
+  Expo web and real Android and iOS checks remain pending.
 
 ## Before round A · Driver legal document contrast · TG-12, item 13 (2026-12-19)
 

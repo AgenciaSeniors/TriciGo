@@ -89,18 +89,6 @@ describe.each([
     }
   });
 
-  it('keeps Retry legible on its orange background with a saved dark theme', async () => {
-    startPhone('dark');
-    await open(null);
-    await act(async () => { browser.latest!.onError(); });
-    const retry = getByText(tr('retry'));
-    const nw = await compileNativewind(allClasses(document.body));
-    const bg = backgroundBehind(retry, nw, 'dark', parseColor(cubanDark.bg.paper)!);
-    const fg = over(textColor(retry, nw, 'dark')!.color, bg);
-    expect(contrast(fg, bg), `${hex(fg)} on ${hex(bg)}`).toBeGreaterThanOrEqual(4.5);
-    expect(getButton(tr('retry'))).toBeTruthy();
-  });
-
   it.each(['es', 'en', 'pt'])('offers an external document and keeps Retry on Expo web in %s', async lang => {
     (Platform as { OS: string }).OS = 'web';
     await i18n.changeLanguage(lang);

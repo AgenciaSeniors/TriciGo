@@ -32,9 +32,9 @@ button in both themes. Do not add another external request on mount.
 
 Driver 1.8.1, base `757db753`. The reader tests initially failed in all six
 combinations of document and language because the screen still mounted a frame.
-Two more tests exposed the shared Retry label at 3.16:1 on orange after a
-simulated native browser error with the dark theme saved. The action now has
-a button role and keeps dark ink on orange in either theme.
+The button role is shared with the native error state. The color of the
+label on orange is covered separately by TG-399 in #1923. This change leaves
+that line untouched so the two patches can be applied in either order.
 
 In separate local Chromium checks, serve the rendered DOM from a synthetic
 origin. Intercept the two public URLs and return fixture text with the site's
