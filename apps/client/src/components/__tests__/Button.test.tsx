@@ -104,7 +104,18 @@ describe('<Button disabled>', () => {
     const { button, labelColor } = parts();
     expect(isDisabled(button)).toBe(false);
     expect(labelColor).not.toBe(buttonDisabledColors.light.label.toLowerCase());
-    expect(pressableProps({ title: 'Enviar' }).accessibilityState).toEqual({ disabled: false });
+    expect(pressableProps({ title: 'Enviar' }).accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+
+  it.each([false, true])('explicitly clears busy after loading (disabled=%s)', (disabled) => {
+    const props = { title: 'Reintentar', disabled };
+    const loading = pressableProps({ ...props, loading: true });
+    expect(loading.accessibilityState).toEqual({ disabled: true, busy: true });
+
+    // Android can retain the previous announcement when the key is omitted.
+    const idle = pressableProps({ ...props, loading: false });
+    expect(idle.accessibilityLabel).toBe(props.title);
+    expect(idle.accessibilityState).toEqual({ disabled, busy: false });
   });
 
   it('a loading button keeps its colours, is busy and cannot be pressed', async () => {

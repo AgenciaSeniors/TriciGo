@@ -1,3 +1,4 @@
+import './legal-document.css';
 import { LegalPage, legalPageStyle } from '@/components/LegalPage';
 import { TextBlocksView } from '@/components/TextBlocksView';
 import { sanitizeHtml } from '@/lib/sanitize';
@@ -15,7 +16,7 @@ export function CmsLegalPage({ title, body, tocLabel }: { title: string; body: s
         <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '2rem' }}>{title}</h1>
         <div
           style={{ color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}
-          className="prose prose-neutral max-w-none"
+          className="legal-document prose prose-neutral max-w-none"
           dangerouslySetInnerHTML={{ __html: sanitizeHtml(body.replace(/\n/g, '<br />')) }}
         />
       </main>
