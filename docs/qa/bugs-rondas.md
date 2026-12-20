@@ -1046,6 +1046,16 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
 - **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
 
+## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
+
+- [TG-425](https://edua56621636.atlassian.net/browse/TG-425). Medium severity.
+  Driver 1.8.1 on `757db753`, 16:19 UTC. After a CMS failure, both Terms and
+  Privacy attempted to embed a page that refuses framing. Retry was missing.
+- [Local checks](../superpowers/plans/2026-12-20-tg12-driver-legal-web.md).
+  Six Chromium fixtures now open a direct link and retain Retry. The shared
+  Retry label also passes the dark-theme contrast check. Integrated Expo web
+  and real Android and iOS checks remain pending.
+
 ## Before round A · Driver legal document contrast · TG-12, item 13 (2026-12-19)
 
 | ID | App | Where | Reproduction | Status |

@@ -1,8 +1,9 @@
 import { act } from 'react';
+import { Platform } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cubanDark, cubanLight } from '@tricigo/theme';
 import { i18n } from '@tricigo/i18n';
-import { flush, getByText, press, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, press, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -43,7 +44,10 @@ const row = {
 };
 const unavailable = () => json({ message: 'Unavailable' }, { status: 503 });
 
+const originalOS = Platform.OS;
+
 afterEach(() => {
+  (Platform as { OS: string }).OS = originalOS;
   startPhone('light');
   browser.latest = null;
 });
@@ -83,6 +87,47 @@ describe.each([
       const fg = over(textColor(el, nw, scheme)!.color, bg);
       expect(contrast(fg, bg), `${hex(fg)} on ${hex(bg)}`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('keeps Retry legible on its orange background with a saved dark theme', async () => {
+    startPhone('dark');
+    await open(null);
+    await act(async () => { browser.latest!.onError(); });
+    const retry = getByText(tr('retry'));
+    const nw = await compileNativewind(allClasses(document.body));
+    const bg = backgroundBehind(retry, nw, 'dark', parseColor(cubanDark.bg.paper)!);
+    const fg = over(textColor(retry, nw, 'dark')!.color, bg);
+    expect(contrast(fg, bg), `${hex(fg)} on ${hex(bg)}`).toBeGreaterThanOrEqual(4.5);
+    expect(getButton(tr('retry'))).toBeTruthy();
+  });
+
+  it.each(['es', 'en', 'pt'])('offers an external document and keeps Retry on Expo web in %s', async lang => {
+    (Platform as { OS: string }).OS = 'web';
+    await i18n.changeLanguage(lang);
+    const reads = await open(unavailable(), null, row);
+    const retry = i18n.t('retry', { ns: 'common' });
+    const error = i18n.t('load_error', { ns: 'common' });
+    const title = i18n.t('profile.' + slug, { ns: 'common' });
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(document.querySelector('iframe')).toBeNull();
+      expect(browser.latest).toBeNull();
+      expect(getByText(error)).toBeTruthy();
+      const link = document.querySelector('a');
+      expect(link?.href).toBe(url);
+      expect(link?.textContent).toContain(title);
+      expect(link?.textContent).toContain(new URL(url).hostname);
+      expect(link?.target).toBe('_blank');
+      expect(link?.relList.contains('noopener')).toBe(true);
+      expect(link?.relList.contains('noreferrer')).toBe(true);
+      await press(getButton(retry));
+    }
+
+    expect(reads).toEqual(Array(3).fill('GET eq.' + slug));
+    expect(getByText(lang === 'en' ? row.body_en : 'Primer párrafo')).toBeTruthy();
+    expect(document.querySelector('a, iframe')).toBeNull();
+    expect(queryAllByText(error)).toHaveLength(0);
+    expect(queryAllByText(retry)).toHaveLength(0);
   });
 
   it.each(['onError', 'onHttpError'] as const)('reopens the fallback after %s and another failed read', async failure => {
