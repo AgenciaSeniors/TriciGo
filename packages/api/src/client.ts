@@ -9,6 +9,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { StorageAdapter } from './storage';
 import { makeTimeoutFetch } from './timeoutFetch';
 import { makeSessionRecovery } from './sessionRecovery';
+import { captureWebLockManager } from './webLockManager';
 import { PENDING_LOGIN_STORAGE_KEY, shouldAcceptUrlSession } from '@tricigo/utils/authCallback';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -109,6 +110,8 @@ function getEnvVar(name: string): string {
 // GoTrueClient constructor falls back to its internal lockNoOp.
 const _isWeb = typeof window !== 'undefined' && typeof document !== 'undefined';
 if (_isWeb && typeof globalThis !== 'undefined') {
+  // Keep the browser's manager for the company request lock (TG-273).
+  captureWebLockManager();
   try {
     if ((globalThis as any).navigator?.locks) {
       Object.defineProperty((globalThis as any).navigator, 'locks', {

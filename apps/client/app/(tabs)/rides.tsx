@@ -38,6 +38,8 @@ import { vehicleSelectionImages } from '@/utils/vehicleImages';
 
 import { Platform, useColorScheme } from 'react-native';
 
+const EXPORT_TOUCH = { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
+
 const PAGE_SIZE = 20;
 
 // The status pill of a history row. A disputed ride was completed and is under
@@ -901,21 +903,27 @@ function NativeRidesScreen() {
           {rides.length > 0 && (
             <Pressable
               onPress={handleExportCSV}
-              style={({ pressed }) => [
-                {
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
-                  backgroundColor: tokens.bg.elev2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                },
-                pressed && { transform: [{ scale: 0.94 }] },
-              ]}
+              // TG-336: a style function lost its box on the phone (18 x 18.5 dp).
+              // The Pressable is a plain 44 dp area; the 40 dp tile is inside.
+              style={EXPORT_TOUCH}
               accessibilityRole="button"
               accessibilityLabel={t('rides_history.export_csv', { defaultValue: 'Exportar CSV' })}
             >
-              <Ionicons name="download-outline" size={18} color={tokens.ink.secondary} />
+              {({ pressed }) => (
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: tokens.bg.elev2,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transform: [{ scale: pressed ? 0.94 : 1 }],
+                  }}
+                >
+                  <Ionicons name="download-outline" size={18} color={tokens.ink.secondary} />
+                </View>
+              )}
             </Pressable>
           )}
         </View>
@@ -976,7 +984,8 @@ function NativeRidesScreen() {
                       <View className="flex-1">
                         <Text
                           variant="bodySmall"
-                          style={{ color: tokens.accent.orange, fontWeight: '600' }}
+                          // TG-399: brand orange is 3.33:1 on white; light uses the link orange (TG-371).
+                          style={{ color: isDark ? tokens.accent.orange : colors.link.onLight, fontWeight: '600' }}
                         >
                           {ride.scheduled_at
                             ? formatTimestamp(ride.scheduled_at, 'absolute')

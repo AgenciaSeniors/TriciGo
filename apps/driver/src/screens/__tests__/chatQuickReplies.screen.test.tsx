@@ -4,17 +4,31 @@
 // Cuba reads Spanish. Before, the app sent the translated chip.
 //
 // The screen, useChat and chatService are the real ones, over the fake
-// backend. Only the realtime channels and NetInfo are replaced.
+// backend. Realtime and NetInfo are stubbed. The scroll marker records keyboard policy.
 // ============================================================
 
+import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { chatService } from '@tricigo/api';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import ChatScreen from '../../../app/chat/[rideId]';
+
+// jsdom clicks skip native responder capture. Record the actual list policy
+// around the chip while keeping the real react-native-web scroll view.
+vi.mock('react-native', async (importOriginal) => {
+  const RN = await importOriginal<typeof import('react-native')>();
+  const ScrollView = React.forwardRef<React.ElementRef<typeof RN.ScrollView>, React.ComponentProps<typeof RN.ScrollView>>(
+    (props, ref) => {
+      const marker = { dataSet: { tapPolicy: props.keyboardShouldPersistTaps ?? 'never' } };
+      return <RN.ScrollView {...props} {...marker} ref={ref} />;
+    },
+  );
+  return { ...RN, ScrollView };
+});
 
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
@@ -78,5 +92,23 @@ describe.each([
     await waitFor(() => expect(screenText()).toContain(chip), 8000);
     await press(getButton(chip));
     await waitFor(() => expect(sentBodies).toEqual(['Estoy llegando']), 5000);
+  });
+
+  it('lets a quick reply through on the first tap and keeps the unsent draft (TG-374)', async () => {
+    await i18n.changeLanguage(lng);
+    await renderScreen(ChatScreen);
+    await waitFor(() => getButton(chip), 8000);
+    const field = getField(i18n.t('chat.input_placeholder', { ns: 'driver' }));
+    await act(async () => field.focus());
+    await typeInto(field, 'Draft');
+    expect(document.activeElement).toBe(field);
+    expect(sentBodies).toEqual([]);
+
+    // "never" consumes this tap. "always" blocks keyboard dismissal on empty space.
+    const reply = getButton(chip);
+    expect(reply.closest('[data-tap-policy]')?.getAttribute('data-tap-policy')).toBe('handled');
+    await press(reply);
+    await waitFor(() => expect(sentBodies).toEqual(['Estoy llegando']), 5000);
+    expect(getField(field.placeholder).value).toBe('Draft');
   });
 });
