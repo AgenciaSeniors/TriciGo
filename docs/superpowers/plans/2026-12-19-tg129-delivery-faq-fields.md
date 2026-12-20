@@ -20,3 +20,19 @@ the recipient's name and phone number. TG-9 already defines the rules.
    links, other services, fees, distances or pricing.
 4. Rerun the page and validator tests, local type and lint checks and
    locale checks. Use fixtures throughout. No actual delivery is needed.
+
+## Follow-up · Service FAQs when the price list is unavailable
+
+A failed read leaves the page without its price table. All four static
+answers still promise a schedule on this page. Delivery also loses the
+waiting and weather caveats that normally accompany the table.
+
+1. Exercise the rendered answers for all four services with a simulated
+   timeout. Require an in-app estimate before confirmation and the waiting
+   and weather caveats. Check that the answer does not promise a table.
+2. Change only those four Spanish editorial answers. Avoid hardcoded
+   amounts and minutes, and preserve the vehicle distinction for parcels.
+   Keep the shared fare helpers, rendering, data reads and booking intact.
+3. Recheck the existing success, partial data and error cases together with
+   the new assertions and the delivery instructions. From apps/web run
+   `../../node_modules/.bin/vitest run --maxWorkers=1 cubaPages publicCopy untranslatedText publicFares`.

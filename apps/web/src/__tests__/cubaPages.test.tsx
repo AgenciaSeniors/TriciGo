@@ -385,6 +385,13 @@ describe('service pages: prices and copy (TG-129 part 1)', () => {
     expect(cells(html)).toEqual([]);
     expect(html).toContain('Ahora no podemos mostrarte los precios. Consulta el estimado en la app.');
     expect(text(html)).not.toMatch(/\d[\d,.]* CUP/);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const question = [...doc.querySelectorAll('h3')].find((h) => h.textContent?.startsWith('¿De qué depende el precio'));
+    const answer = question?.nextElementSibling?.textContent ?? '';
+    expect.soft(answer).not.toMatch(/en esta página ves|aquí ves/i);
+    expect.soft(answer).toMatch(/estimado.*antes de confirmar/i);
+    expect.soft(answer).toMatch(/espera/i);
+    expect.soft(answer).toMatch(/mal tiempo/i);
     const meta = buildServiceMetadata(slug);
     expect(`${String(meta.title)} ${meta.description}`).not.toMatch(/\d[\d,.]* CUP|InStock|disponible/i);
   });
