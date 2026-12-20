@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { i18n } from '@tricigo/i18n';
+import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import { useAuthStore } from '@/stores/auth.store';
+import SafetyCenterScreen from '../../../app/profile/safety';
+
+// TG-116 defines the destinations. Keep them independent of the callbacks
+// and the translations so a wrong number in either place breaks the test.
+const services = [
+  { number: '106', es: 'Policía', en: 'Police', pt: 'Polícia' },
+  { number: '104', es: 'Ambulancia', en: 'Ambulance', pt: 'Ambulância' },
+  { number: '105', es: 'Bomberos', en: 'Fire brigade', pt: 'Bombeiros' },
+];
+const historyPath = '/rest/v1/incident_reports';
+
+afterEach(() => vi.restoreAllMocks());
+
+describe.each(['es', 'en', 'pt'] as const)('passenger Safety Center in %s', (language) => {
+  it.each(['empty', 'unavailable'])('keeps the three emergency buttons usable with %s history', async (history) => {
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (request) => emptyRestResponse(request));
+    backend.onPath(historyPath, () => history === 'empty'
+      ? json([])
+      : json({ message: 'History unavailable' }, { status: 500 }));
+    useAuthStore.setState({
+      user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'QA' } as never,
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    await i18n.changeLanguage(language);
+    await renderScreen(SafetyCenterScreen);
+
+    await waitFor(() => expect(getButton(/106/)).toBeDefined());
+    expect(backend.requests.some(({ path, method }) => path.split('?')[0] === historyPath && method === 'GET')).toBe(true);
+    if (history === 'unavailable') {
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'error',
+        text1: i18n.t('errors.safety_load_failed', { ns: 'common' }),
+      }));
+    } else {
+      expect(Toast.show).not.toHaveBeenCalled();
+    }
+    expect(openURL).not.toHaveBeenCalled();
+    const reads = backend.requests.length;
+    for (const [index, service] of services.entries()) {
+      const label = service[language] + ' · ' + service.number;
+      const button = getButton(label);
+      expect(button.textContent).toContain(label);
+      await press(button);
+      expect(openURL).toHaveBeenCalledTimes(index + 1);
+      expect(openURL).toHaveBeenLastCalledWith('tel:' + service.number);
+      expect(backend.requests).toHaveLength(reads);
+    }
+  });
+});
