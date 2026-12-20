@@ -183,6 +183,12 @@
   },
 
   "trip": {
+    "trip_fare": "Tarifa da viagem",
+    "wait_charge": "Taxa de espera",
+    "distance_time": "Distância · Tempo",
+    "distance_time_value": "{{km}} km · {{min}} min",
+    "promo_subsidy": "Subsídio da promoção",
+    "you_keep": "Você fica com",
     "otp_wait_to_retry": "Aguarde o fim da contagem regressiva para tentar novamente.",
     "moto_deportiva_badge": "Moto Esportiva",
     "support_assigned_title": "O suporte atribuiu uma viagem a você",
@@ -493,7 +499,17 @@
     "check_close": "Consultar status",
     "close_not_sent": "Não foi possível salvar o encerramento. A solicitação não foi enviada.",
     "close_review": "A viagem continua ativa. Confira o status antes de confirmar novamente.",
-    "pending_start_at_destination": "Você chegou ao destino. Use “Já terminei a viagem” quando tiver conexão."
+    "pending_start_at_destination": "Você chegou ao destino. Use “Já terminei a viagem” quando tiver conexão.",
+    "arrival_waiting": "Aguardando confirmação · {{distance}}",
+    "arrival_waiting_no_distance": "Aguardando confirmação",
+    "arrival_manual_guidance": "Se o passageiro já chegou e não responde, você poderá confirmar a chegada em {{seconds}} s.",
+    "arrival_manual_action": "O passageiro já chegou",
+    "arrival_manual_confirm": "Você confirma que o passageiro já chegou ao destino? Vamos salvar sua localização.",
+    "arrival_manual_confirm_yes": "Sim, confirmar",
+    "arrival_rejected": "O passageiro disse que não vê você. Ligue para ele ou peça ajuda ao suporte.",
+    "arrival_rejected_destination": "O passageiro disse que vocês ainda não chegaram ao destino. Ligue para ele ou peça ajuda ao suporte.",
+    "arrival_manual_failed": "Não foi possível marcar a chegada. Tente de novo.",
+    "arrival_manual_no_gps": "Não temos sua localização. Verifique o GPS e tente de novo."
   },
 
   "ride": {
@@ -582,6 +598,8 @@
     "title": "Meu desempenho",
     "no_profile": "Sem perfil de motorista",
     "no_data": "Sem dados disponíveis",
+    "load_error": "Não conseguimos carregar seu desempenho. Verifique sua conexão e tente de novo.",
+    "retry": "Tentar de novo",
     "acceptance_label": "Aceitação",
     "acceptance_hint": "Viagens oferecidas recentes",
     "cancellation_label": "Cancelamentos",
@@ -911,6 +929,9 @@
     "cargo_length_placeholder": "C (cm)",
     "cargo_width_placeholder": "L (cm)",
     "cargo_height_placeholder": "A (cm)",
+    "cargo_length_name": "Comprimento máximo em centímetros",
+    "cargo_width_name": "Largura máxima em centímetros",
+    "cargo_height_name": "Altura máxima em centímetros",
     "step_personal_short": "Seus dados",
     "vehicle_details_title": "Detalhes do veículo"
   },
@@ -1177,7 +1198,7 @@
     "vehicle_load_failed_title": "Não foi possível carregar seu veículo",
     "vehicle_load_failed_body": "Verifique sua conexão e tente novamente. Se acabou de se registrar, aguarde a aprovação do seu veículo.",
     "no_vehicle": "Nenhum veículo cadastrado",
-    "vehicle_model_placeholder": "Triciclo elétrico",
+    "vehicle_example": "Ex.: {{value}}",
     "ticket_resolved_notice": "Este ticket está resolvido",
     "ticket_closed_notice": "Este ticket está fechado",
     "ticket_loading": "Carregando o ticket",

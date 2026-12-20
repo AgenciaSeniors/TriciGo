@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, Pressable, FlatList, Alert, TextInput, useColorScheme, Linking } from 'react-native';
+import { View, Pressable, FlatList, Alert, TextInput, Linking } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -47,7 +48,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 export default function DriverHelpScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const userId = useAuthStore((s) => s.user?.id);
