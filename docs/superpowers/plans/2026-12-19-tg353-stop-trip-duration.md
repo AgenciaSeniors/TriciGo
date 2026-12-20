@@ -218,4 +218,11 @@ the old measure).
 
 Round 2 of the same work-id (FIX_NAO_CONFIRMADO) accepted the recalc's part and asked for the other
 half: the check of a finished ride itself. `tg_rides_validate_actuals` now multiplies the ride's
-estimates in bigint; its limits and warnings stay (U5-U8). No round has reviewed that last change.
+estimates in bigint; its limits and warnings stay (U5-U8).
+
+## Extra round 6 (Codex, work-id tg353-stop-duration-r8): APPROVED_WITH_RESERVATIONS at bda8ce93e
+
+- R1, accepted: for a ride whose stops were measured before the migration, the web's preview counts
+  from the vehicle's minutes and not from the old ones stored, so it can say +3 when the trip moves
+  from 15 to 23. Only rides in progress when the migration is applied, and only once per ride.
+- R2, not caused by this change: the address mirror test on a CRLF checkout.
