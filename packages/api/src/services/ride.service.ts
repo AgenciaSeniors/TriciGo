@@ -60,6 +60,7 @@ import {
   applyMotoDeportivaOffset,
   MOTO_DEPORTIVA_OFFSET_KEY,
   MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP,
+  RIDE_CONFIG,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST, missingGuestColumn, readRideWithGuest, type ProjectedRide } from './_ride-projection';
@@ -780,13 +781,21 @@ export const rideService = {
       };
     }
 
-    // Validate ride distance is within reasonable bounds (50km max)
+    // Validate ride distance is within reasonable bounds (50km max).
+    // TG-357: a typed code, so screens say it in the rider's language and do
+    // not offer a retry that cannot change the distance (getErrorMessage maps it).
     const directDistance = haversineDistance(
       { latitude: params.pickup_lat, longitude: params.pickup_lng },
       { latitude: params.dropoff_lat, longitude: params.dropoff_lng },
     );
-    if (directDistance > 50_000) {
-      throw new ValidationError('Ride distance exceeds maximum allowed (50km)');
+    if (directDistance > RIDE_CONFIG.MAX_DISTANCE_M) {
+      const maxKm = RIDE_CONFIG.MAX_DISTANCE_M / 1000;
+      throw new AppError(
+        `El viaje mide más de ${maxKm} km, el máximo que hacemos. Cambia la recogida o el destino.`,
+        'RIDE_TOO_FAR',
+        400,
+        { max_km: maxKm, distance_m: Math.round(directDistance) },
+      );
     }
 
     const supabase = getSupabaseClient();
@@ -2627,6 +2636,30 @@ export const rideService = {
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []).map(transformRideCoordinates);
+  },
+
+  /**
+   * TG332-R1-01: the promo subsidy the server credited to the caller (the driver) for a ride, in CUP
+   * (1 TriciCoin = 1 CUP). complete_ride_and_pay (00481/00537, gate widened by 00560) tops the driver
+   * up to the earnings of the undiscounted fare in its own ledger transaction, keyed
+   * `promo_subsidy:<ride id>` and created by the driver, so lt_select shows it to them and le_select
+   * shows only their own (credit) entry. The subsidy runs in a block that can fail without failing
+   * the ride, so a promo on the ride proves nothing: only that posted transaction does. Returns 0
+   * when none was posted; throws when it could not be read, so the caller can tell "not paid" from
+   * "unknown".
+   */
+  async getDriverPromoSubsidy(rideId: string): Promise<number> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('ledger_transactions')
+      .select('id, ledger_entries(amount)')
+      .eq('idempotency_key', `promo_subsidy:${rideId}`)
+      .eq('status', 'posted')
+      .limit(1);
+    if (error) throw error;
+    const row = (data ?? [])[0] as { ledger_entries?: { amount: number }[] | null } | undefined;
+    if (!row) return 0;
+    return (row.ledger_entries ?? []).reduce((sum, e) => sum + Math.max(0, Number(e.amount) || 0), 0);
   },
 
   /**

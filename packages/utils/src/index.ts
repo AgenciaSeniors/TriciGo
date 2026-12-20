@@ -86,7 +86,7 @@ export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
-export { resolveFixedPlaces, savedPlaceLabel } from './savedPlaces';
+export { resolveFixedPlaces, savedPlaceLabel, heldFixedSlot, kindAfterEdit } from './savedPlaces';
 export type { FixedPlaceKind, FixedPlaces } from './savedPlaces';
 export type { PinConfidence, ScreenPoint } from './mapPicker';
 export type {
@@ -242,8 +242,10 @@ export {
   scheduleLimits,
   scheduleFromField,
   scheduleToField,
+  scheduleDayToCalendar,
   scheduleFromPicker,
   scheduleToPicker,
+  scheduleWithDay,
   SCHEDULE_PICKER_TIME_ZONE,
   formatScheduledAt,
   isWaitingForItsTime,

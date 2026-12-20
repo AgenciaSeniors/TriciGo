@@ -74,6 +74,7 @@
     "apps/driver/src/hooks/useNotificationUnreadCount.ts",
     "apps/driver/src/hooks/useNotifications.ts",
     "apps/driver/src/hooks/useNotificationsBlocked.ts",
+    "apps/driver/src/hooks/usePageScheme.ts",
     "apps/driver/src/hooks/usePopularLocations.ts",
     "apps/driver/src/hooks/useRefreshOnFocus.ts",
     "apps/driver/src/hooks/useReportAppOpen.ts",
@@ -119,6 +120,7 @@
       "paths": [
         "^packages/api/src/services/(wallet|payment|promotion|referral|invoice|exchange-rate|corporate|quest|acquisition-code|fraud|fare-raise)\\.service\\.ts$",
         "^packages/api/src/services/_corporate-(balance|rides)\\.ts$",
+        "^packages/api/src/services/corporate-request-(flow|key)\\.ts$",
         "^packages/api/src/services/_optional-rate\\.ts$",
         "^packages/utils/src/(ledger|fareCalculator|farePresentation|fareSplit|fareRaise|currency|signupPromo|receipt-template|netopia-errors|useWalletExchangeRate)\\.ts$",
         "^supabase/functions/_shared/(netopia-status|netopia-ipn|payment-intent-claim)\\.ts$",

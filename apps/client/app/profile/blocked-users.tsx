@@ -20,6 +20,10 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useThemeStore } from '@/stores/theme.store';
 import type { BlockedUser } from '@tricigo/types';
 
+// TG-336: the one-line labels gave a 33.5 dp first touch (17.5 + 8 + 8).
+// A minimum, not a height, so a wrapped label at large text sizes still fits.
+const TOUCH_TARGET = { minHeight: 44, justifyContent: 'center' } as const;
+
 export default function BlockedUsersScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
@@ -97,8 +101,20 @@ export default function BlockedUsersScreen() {
 
   const retry = () => { setError(null); setLoading(true); load(); };
 
+  const header = (
+    <ScreenHeader title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })} onBack={() => router.back()} />
+  );
+
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error && !confirmed) {
-    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={retry} />;
+    return (
+      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
+          {header}
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={retry} />
+        </View>
+      </Screen>
+    );
   }
 
   return (
@@ -109,7 +125,7 @@ export default function BlockedUsersScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF4D00" />}
       >
         <View className="pt-4">
-          <ScreenHeader title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })} onBack={() => router.back()} />
+          {header}
 
           <Text variant="bodySmall" color="secondary" className="mb-4">
             {t('block.blocked_users_desc', { defaultValue: 'No volverás a emparejarte con las personas que bloquees.' })}
@@ -119,7 +135,7 @@ export default function BlockedUsersScreen() {
             <Card variant="outlined" padding="md" className="mb-4">
               <View className="flex-row items-center">
                 <Text variant="bodySmall" color="secondary" className="flex-1">{error}</Text>
-                <Pressable className="ml-2" onPress={retry} hitSlop={8} accessibilityRole="button">
+                <Pressable className="ml-2" style={TOUCH_TARGET} onPress={retry} hitSlop={8} accessibilityRole="button">
                   <Text variant="bodySmall" className="font-semibold" style={{ color: colors.primary[500] }}>
                     {t('retry', { defaultValue: 'Reintentar' })}
                   </Text>
@@ -158,6 +174,7 @@ export default function BlockedUsersScreen() {
                 </View>
                 <Pressable
                   className="ml-2"
+                  style={TOUCH_TARGET}
                   onPress={() => handleUnblock(item)}
                   hitSlop={8}
                   accessibilityRole="button"

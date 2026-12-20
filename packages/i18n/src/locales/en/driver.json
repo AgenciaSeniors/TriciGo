@@ -183,6 +183,12 @@
   },
 
   "trip": {
+    "trip_fare": "Trip fare",
+    "wait_charge": "Waiting charge",
+    "distance_time": "Distance · Time",
+    "distance_time_value": "{{km}} km · {{min}} min",
+    "promo_subsidy": "Promotion subsidy",
+    "you_keep": "You keep",
     "otp_wait_to_retry": "Wait for the countdown to end before trying again.",
     "moto_deportiva_badge": "Sport Motorbike",
     "support_assigned_title": "Support assigned you a ride",
@@ -920,6 +926,9 @@
     "cargo_length_placeholder": "L (cm)",
     "cargo_width_placeholder": "W (cm)",
     "cargo_height_placeholder": "H (cm)",
+    "cargo_length_name": "Maximum length in centimetres",
+    "cargo_width_name": "Maximum width in centimetres",
+    "cargo_height_name": "Maximum height in centimetres",
     "step_personal_short": "Your info",
     "vehicle_details_title": "Vehicle details"
   },
@@ -1186,7 +1195,7 @@
     "vehicle_load_failed_title": "Couldn't load your vehicle",
     "vehicle_load_failed_body": "Check your connection and try again. If you just registered, wait for your vehicle to be approved.",
     "no_vehicle": "No vehicle registered",
-    "vehicle_model_placeholder": "Electric tricycle",
+    "vehicle_example": "E.g. {{value}}",
     "ticket_resolved_notice": "This ticket is resolved",
     "ticket_closed_notice": "This ticket is closed",
     "ticket_loading": "Loading the ticket",

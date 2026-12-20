@@ -504,6 +504,7 @@
     "support_label": "Suporte",
     "ticket_no_messages": "Ainda sem mensagens. Escreva a primeira.",
     "ticket_message_placeholder": "Escreva uma mensagem...",
+    "ticket_send_failed": "Não foi possível enviar sua mensagem. Confira a conversa caso ela já tenha chegado e toque em enviar para tentar de novo.",
     "ticket_closed_message": "Este ticket está {{status}}",
     "location_label_placeholder": "Casa, Trabalho...",
     "location_kind_home": "Casa",
@@ -744,6 +745,11 @@
   },
 
   "errors": {
+    "ride_too_far": "A viagem tem mais de {{km}} km, o máximo que fazemos. Mude o embarque ou o destino.",
+    "upload_failed": "Não conseguimos enviar o arquivo. Verifique sua conexão e tente de novo.",
+    "upload_too_large": "O arquivo tem mais de {{mb}} MB. Escolha um menor ou tire uma foto nova.",
+    "upload_unsupported_type": "Não conseguimos enviar esse tipo de arquivo. Escolha uma foto (JPG, PNG, WEBP ou HEIC) ou um PDF.",
+    "upload_refused": "Não conseguimos enviar o arquivo. Escolha-o de novo e, se continuar falhando, escreva para o Suporte.",
     "city_not_active": "Ainda não há viagens nesta cidade.",
     "contact_phone_invalid": "Confira o telefone: um celular cubano tem 8 dígitos e começa com 5 ou 6, e um de outro país começa com +.",
     "generic": "Algo deu errado. Tente novamente.",
