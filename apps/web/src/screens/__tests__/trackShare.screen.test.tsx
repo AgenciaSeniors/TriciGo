@@ -12,9 +12,9 @@
 //   server creates the link on every accepted ride.
 // ============================================================
 
-import { useState, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -294,6 +294,52 @@ describe('web /track/[id]: stop sharing the ride (point 7)', () => {
     expect(screenText()).toContain(TRIP_SHARED);
   });
 
+  // Browsers send storage events to the other tabs, never to the tab that wrote.
+  async function notifyStorage(key: string | null, newValue: string | null) {
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { storageArea: localStorage, key, newValue }));
+    });
+  }
+
+  it('offers stop sharing for a share in another tab and never treats local removal as a revoke', async () => {
+    await openTrack();
+    const otherKey = 'tricigo_ride_shared:another-ride';
+    localStorage.setItem(otherKey, '1');
+    await notifyStorage(otherKey, '1');
+    expect(queryAllButtons(STOP_SHARING)).toHaveLength(0);
+
+    localStorage.setItem(SHARED_KEY, '1');
+    await notifyStorage(SHARED_KEY, '1');
+    getButton(STOP_SHARING);
+    expect(screenText()).toContain(TRIP_SHARED);
+
+    localStorage.removeItem(SHARED_KEY);
+    await notifyStorage(SHARED_KEY, null);
+    expect(queryAllButtons(STOP_SHARING)).toHaveLength(0);
+    expect(screenText()).not.toContain(TRIP_SHARED);
+    expect(screenText()).not.toContain(SHARE_REVOKED);
+    expect(localStorage.getItem(otherKey)).toBe('1');
+    expect(rideRequests('PATCH')).toHaveLength(0);
+  });
+
+  it('uses the latest mark across tabs even when a queued event carries an older value', async () => {
+    localStorage.setItem(SHARED_KEY, '1');
+    await openTrack();
+    await waitFor(() => getButton(STOP_SHARING));
+
+    localStorage.clear();
+    await notifyStorage(null, null);
+    expect(queryAllButtons(STOP_SHARING)).toHaveLength(0);
+
+    // The other tab shared again and then cleared the mark before either event arrived.
+    localStorage.setItem(SHARED_KEY, '1');
+    localStorage.removeItem(SHARED_KEY);
+    await notifyStorage(SHARED_KEY, '1');
+    expect(queryAllButtons(STOP_SHARING)).toHaveLength(0);
+    expect(screenText()).not.toContain(SHARE_REVOKED);
+    expect(rideRequests('PATCH')).toHaveLength(0);
+  });
+
   it('offers it when trusted contacts get the link automatically', async () => {
     contacts = [{ id: 'c1', user_id: RIDER_ID, name: 'Mamá', phone: '+5350000002', auto_share: true, is_emergency: true }];
     await openTrack();
@@ -505,7 +551,7 @@ describe('web /track/[id]: stop sharing the ride (point 7)', () => {
     expect(contactRequests).toBe(2);
   });
 
-  it('keeps the link and says so when the server did not clear it', async () => {
+  it('keeps the link on failure and sends only one revoke when retrying', async () => {
     localStorage.setItem(SHARED_KEY, '1');
     revokeRows = () => [];
     await openTrack();
@@ -516,6 +562,33 @@ describe('web /track/[id]: stop sharing the ride (point 7)', () => {
     expect(screenText()).not.toContain(SHARE_REVOKED);
     getButton(STOP_SHARING);
     expect(localStorage.getItem(SHARED_KEY)).toBe('1');
+
+    revokeRows = () => [{ id: RIDE_ID }];
+    holdNextPatch = true;
+    await press(getButton(STOP_SHARING));
+    const finishRetry = await waitFor(() => {
+      if (!releaseHeldPatch) throw new Error('retry has not reached the server');
+      return releaseHeldPatch;
+    });
+    try {
+      const pending = getButton(tr('track.stopping_sharing', { ns: 'web' }));
+      await press(pending);
+      expect(isDisabled(pending)).toBe(true);
+      expect(rideRequests('PATCH')).toHaveLength(2);
+      expect(localStorage.getItem(SHARED_KEY)).toBe('1');
+      expect(screenText()).not.toContain(SHARE_REVOKED);
+    } finally {
+      finishRetry();
+    }
+    await waitFor(() => expect(screenText()).toContain(SHARE_REVOKED));
+    expect(screenText()).not.toContain(tr('track.share_revoke_failed', { ns: 'web' }));
+    expect(localStorage.getItem(SHARED_KEY)).toBeNull();
+
+    // A tab that still had the old link open writes its mark after this tab revoked.
+    localStorage.setItem(SHARED_KEY, '1');
+    await notifyStorage(SHARED_KEY, '1');
+    expect(queryAllButtons(STOP_SHARING)).toHaveLength(0);
+    expect(screenText()).not.toContain(TRIP_SHARED);
   });
 
   it('revokes an existing guest link without a manual share or trusted contacts', async () => {

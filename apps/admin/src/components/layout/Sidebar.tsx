@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
-import { promotionService } from '@tricigo/api';
+import { promotionService, useFeatureFlag } from '@tricigo/api';
 import { canOpenPanelPath, menuRole, panelCan, panelHome } from '@tricigo/utils/adminPanelAccess';
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useSidebar } from './SidebarContext';
@@ -22,14 +22,23 @@ export function Sidebar() {
   const { isOpen, close, isCollapsed, toggleCollapsed } = useSidebar();
   const { role } = usePanelRole();
   const panelRole = menuRole(role);
-  const groups = useMemo(
-    () =>
-      PANEL_NAV.map((group) => ({
-        ...group,
-        items: group.items.filter((item) => canOpenPanelPath(panelRole, item.href)),
-      })).filter((group) => group.items.length > 0),
-    [panelRole],
-  );
+  // Entries of features that are off stay out of the menu (their routes still open). Hidden while
+  // the flag loads or cannot be read: an entry that appears late is better than one that leads to
+  // an empty list. One hook per flag of panelNav.ts.
+  const disputesOn = useFeatureFlag('formal_disputes_enabled');
+  const lostFoundOn = useFeatureFlag('lost_and_found_enabled');
+  const groups = useMemo(() => {
+    const flags: Record<string, boolean> = {
+      formal_disputes_enabled: disputesOn,
+      lost_and_found_enabled: lostFoundOn,
+    };
+    return PANEL_NAV.map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) => canOpenPanelPath(panelRole, item.href) && (!item.flag || flags[item.flag] === true),
+      ),
+    })).filter((group) => group.items.length > 0);
+  }, [panelRole, disputesOn, lostFoundOn]);
 
   // Promotions marketing left waiting: a dot on the menu item, for the people who approve them.
   // Counted when the panel opens, every 2 minutes and when the promotions page changes one;

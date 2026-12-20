@@ -138,6 +138,18 @@ afterEach(() => {
   confirmSpy.mockRestore();
 });
 
+// Block and report ask in the page's own dialog, not window.confirm() (TG-135).
+// The dialog's buttons are Cancel, then the action.
+function askDialog(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('[role="alertdialog"]');
+  if (!el) throw new Error('no dialog');
+  return el;
+}
+async function answer(yes: boolean) {
+  const buttons = (await waitFor(askDialog)).querySelectorAll<HTMLElement>('button');
+  await press(buttons[yes ? 1 : 0]!);
+}
+
 async function openRideDetail() {
   await renderScreen(RideDetailPage);
   return waitFor(() => getButton(BLOCK));
@@ -149,7 +161,12 @@ describe('web ride detail: block or report the driver', () => {
     const block = await openRideDetail();
     await press(block);
 
-    expect(confirmSpy).toHaveBeenCalledWith(`${tr('block.confirm_title')}\n\n${tr('block.confirm_msg')}`);
+    const asked = await waitFor(askDialog);
+    expect(asked.textContent).toContain(tr('block.confirm_title'));
+    expect(asked.textContent).toContain(tr('block.confirm_msg'));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await answer(true);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     await waitFor(() => {
       if (posts('/rest/v1/rpc/block_user').length !== 1) throw new Error('no block yet');
     });
@@ -163,16 +180,18 @@ describe('web ride detail: block or report the driver', () => {
     expect(isDisabled(done)).toBe(true);
     // A second tap does not ask again or send a second block.
     await press(done);
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(posts('/rest/v1/rpc/block_user')).toHaveLength(1);
   });
 
   it('does nothing when the rider says no', async () => {
     serveRide(rideRow('completed'));
-    confirmSpy.mockReturnValue(false);
     const block = await openRideDetail();
     await press(block);
+    await answer(false);
     await press(getButton(REPORT));
+    await answer(false);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(posts('/rest/v1/rpc/block_user')).toHaveLength(0);
     expect(posts('/rest/v1/incident_reports')).toHaveLength(0);
   });
@@ -182,9 +201,10 @@ describe('web ride detail: block or report the driver', () => {
     await openRideDetail();
     await press(getButton(REPORT));
 
-    expect(confirmSpy).toHaveBeenCalledWith(
-      `${tr('driver_safety.report_confirm_title', { ns: 'web' })}\n\n${tr('driver_safety.report_confirm_msg', { ns: 'web' })}`,
-    );
+    const asked = await waitFor(askDialog);
+    expect(asked.textContent).toContain(tr('driver_safety.report_confirm_title', { ns: 'web' }));
+    expect(asked.textContent).toContain(tr('driver_safety.report_confirm_msg', { ns: 'web' }));
+    await answer(true);
     await waitFor(() => {
       if (posts('/rest/v1/incident_reports').length !== 1) throw new Error('no report yet');
     });
@@ -208,6 +228,7 @@ describe('web ride detail: block or report the driver', () => {
     blockAnswer = () => json({ code: 'P0001', message: 'Cannot block this user' }, { status: 400 });
     const block = await openRideDetail();
     await press(block);
+    await answer(true);
     const alert = await waitFor(() => {
       const el = document.querySelector('[role="alert"]');
       if (!el) throw new Error('no alert yet');
@@ -270,7 +291,7 @@ describe('web chat: the safety menu', () => {
   it('blocks the driver of this ride', async () => {
     await openMenu();
     await press(getButton(BLOCK));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answer(true);
     await waitFor(() => {
       if (posts('/rest/v1/rpc/block_user').length !== 1) throw new Error('no block yet');
     });
@@ -283,6 +304,7 @@ describe('web chat: the safety menu', () => {
   it('reports the driver as the app does from the chat', async () => {
     await openMenu();
     await press(getButton(REPORT));
+    await answer(true);
     await waitFor(() => {
       if (posts('/rest/v1/incident_reports').length !== 1) throw new Error('no report yet');
     });
@@ -299,6 +321,7 @@ describe('web chat: the safety menu', () => {
     reportAnswer = () => json({ message: 'boom' }, { status: 500 });
     await openMenu();
     await press(getButton(REPORT));
+    await answer(true);
     await waitFor(() => {
       if (!screenText().includes(FAILED)) throw new Error('no error yet');
     });
@@ -314,6 +337,18 @@ describe('web chat: the safety menu', () => {
     });
     expect(queryAllButtons(BLOCK)).toHaveLength(0);
     expect(document.activeElement).toBe(toggle);
+  });
+
+  it('Escape with the question open closes only the question', async () => {
+    const toggle = await openMenu();
+    await press(getButton(BLOCK));
+    await waitFor(askDialog);
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(posts('/rest/v1/rpc/block_user')).toHaveLength(0);
   });
 
   // The web chat also opens for a driver (from a notification): the menu is
@@ -443,6 +478,84 @@ describe('web blocked users page', () => {
       if (event === 'focus') window.dispatchEvent(new Event('focus'));
       else document.dispatchEvent(new Event('visibilitychange'));
     });
+
+  describe('blocked list recovery on tab return', () => {
+    const path = '/rest/v1/rpc/get_blocked_users';
+    const failure = () => json({ message: 'Read unavailable' }, { status: 503 });
+    const retry = tr('blocked_users.retry', { ns: 'web' });
+    const error = tr('blocked_users.load_error', { ns: 'web' });
+
+    it('ignores hidden tab events and recovers from an initial error when visible', async () => {
+      backend.onPath(path, failure);
+      await renderScreen(BlockedUsersPage);
+      await waitFor(() => getButton(retry));
+      backend.onPath(path, () => json([LUIS]));
+
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      try {
+        await comeBack('visibilitychange');
+        await comeBack('focus');
+        await flush();
+        expect(posts(path)).toHaveLength(1);
+        expect(screenText()).toContain(error);
+
+        visibility.mockReturnValue('visible');
+        await comeBack('visibilitychange');
+        await flush();
+        expect(posts(path)).toHaveLength(2);
+        expect(getButton(`${UNBLOCK}: ${LUIS.full_name}`)).toBeTruthy();
+        expect(screenText()).not.toContain(error);
+        expect(queryAllButtons(retry)).toHaveLength(0);
+      } finally {
+        visibility.mockRestore();
+      }
+    });
+
+    it.each(['obsolete list', 'error'])('ignores a late retry returning an %s after focus recovered', async (reply) => {
+      backend.onPath(path, failure);
+      await renderScreen(BlockedUsersPage);
+      await waitFor(() => getButton(retry));
+
+      let finish!: (response: Response) => void;
+      backend.onPath(path, () => new Promise<Response>((resolve) => { finish = resolve; }));
+      await press(getButton(retry));
+      await waitFor(() => expect(finish).toBeDefined());
+      backend.onPath(path, () => json([LUIS]));
+      await comeBack('focus');
+      await flush();
+      expect(getButton(`${UNBLOCK}: ${LUIS.full_name}`)).toBeTruthy();
+
+      await act(async () => { finish(reply === 'error' ? failure() : json([ANA])); });
+      await flush();
+      expect(getButton(`${UNBLOCK}: ${LUIS.full_name}`)).toBeTruthy();
+      expect(screenText()).not.toContain(ANA.full_name);
+      expect(screenText()).not.toContain(error);
+      expect(queryAllButtons(retry)).toHaveLength(0);
+    });
+
+    it('keeps the current empty list when an older visibility read arrives after focus', async () => {
+      backend.onPath(path, () => json([ANA]));
+      await renderScreen(BlockedUsersPage);
+      await waitFor(() => getButton(`${UNBLOCK}: ${ANA.full_name}`));
+
+      let finish!: (response: Response) => void;
+      backend.onPath(path, () => new Promise<Response>((resolve) => { finish = resolve; }));
+      await comeBack('visibilitychange');
+      await flush();
+      expect(finish).toBeDefined();
+      expect(screenText()).toContain(ANA.full_name);
+      backend.onPath(path, () => json([]));
+      await comeBack('focus');
+      await flush();
+      expect(screenText()).toContain(tr('block.no_blocked'));
+
+      await act(async () => { finish(json([ANA])); });
+      await flush();
+      expect(screenText()).toContain(tr('block.no_blocked'));
+      expect(screenText()).not.toContain(ANA.full_name);
+      expect(posts('/rest/v1/rpc/unblock_user')).toHaveLength(0);
+    });
+  });
 
   it.each(['focus', 'visibilitychange'] as const)('reads the list again on %s', async (event) => {
     let list: unknown[] = [];

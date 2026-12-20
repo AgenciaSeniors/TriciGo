@@ -11,17 +11,6 @@ import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
-// Audited across apps, packages, Edge Functions and migrations. These keys only
-// have seed INSERTs. scheduled_rides_enabled has a reader in web /book (TG-132).
-const FLAGS_WITHOUT_READERS = new Set([
-  'sos_enabled',
-  'cash_payment_enabled',
-  'tricicoin_payment_enabled',
-  'driver_registration_open',
-  'promotions_enabled',
-  'surge_pricing_enabled',
-]);
-
 export default function FeatureFlagsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -187,14 +176,6 @@ export default function FeatureFlagsPage() {
             >
               <div>
                 <p className="font-mono text-sm font-medium text-ink">{flag.key}</p>
-                {FLAGS_WITHOUT_READERS.has(flag.key) && (
-                  <>
-                    <span className="inline-block mt-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 text-xs font-semibold">
-                      {t('feature_flags.no_app_effect')}
-                    </span>
-                    <p className="text-sm text-ink-muted mt-1">{t('feature_flags.no_app_effect_help')}</p>
-                  </>
-                )}
                 <p className="text-sm text-ink-muted mt-0.5">{flag.description || t('feature_flags.no_description')}</p>
               </div>
               <button
@@ -228,9 +209,7 @@ export default function FeatureFlagsPage() {
         }
         message={[
           pendingFlag?.description,
-          pendingFlag && FLAGS_WITHOUT_READERS.has(pendingFlag.key)
-            ? t('feature_flags.no_app_effect_help')
-            : pendingFlag?.value
+          pendingFlag?.value
             ? t('feature_flags.turn_off_confirm', { defaultValue: 'La función se apaga para todas las personas que usan TriciGo, sin publicar una versión nueva.' })
             : t('feature_flags.turn_on_confirm', { defaultValue: 'La función se enciende para todas las personas que usan TriciGo, sin publicar una versión nueva.' }),
         ]

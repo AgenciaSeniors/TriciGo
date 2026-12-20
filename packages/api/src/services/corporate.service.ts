@@ -13,16 +13,68 @@ import type {
   EmployeeReport,
   ServiceTypeSlug,
 } from '@tricigo/types';
-import { corporateAllowsRide, corporateRideKind, logger } from '@tricigo/utils';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateAllowsRide,
+  corporateRequestCommentTooLong,
+  corporateRideKind,
+  logger,
+} from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
 import { AppError, ValidationError } from '../errors';
+import { isCorporateRequestId } from './corporate-request-key';
+
+/**
+ * How a company says it would like to pay in its request form. Only stored
+ * in the request notes; no company ride is paid by card (it always bills the
+ * company's corporate_cash wallet, 00625), so there is no 'card' (TG-134).
+ */
+export type CorporatePreferredPayment = 'cash' | 'tricicoin' | 'mixed';
+
+const PREFERRED_PAYMENTS: readonly CorporatePreferredPayment[] = ['cash', 'tricicoin', 'mixed'];
+
+/** The stored choice, or null for anything else (an installed build still sends 'card'). */
+function preferredPaymentOrNull(value: unknown): CorporatePreferredPayment | null {
+  return PREFERRED_PAYMENTS.includes(value as CorporatePreferredPayment)
+    ? (value as CorporatePreferredPayment)
+    : null;
+}
 
 // PostgREST's signal that the database does not have the RPC. A generic
 // Postgres "function ... does not exist" (42883) is deliberately not matched:
 // it can come from inside the RPC body, and must surface.
+/**
+ * The draft of a company request belongs to the user who started it: the
+ * session changed (another account, or none) before it was sent.
+ */
+export const CORPORATE_REQUEST_SESSION_CHANGED = 'CORPORATE_REQUEST_SESSION_CHANGED';
+
+function sessionChangedError(): AppError {
+  return new AppError(
+    'Tu sesión cambió mientras llenabas la solicitud. No enviamos nada.',
+    CORPORATE_REQUEST_SESSION_CHANGED,
+    409,
+  );
+}
+
+/**
+ * The request id was already used with other fields (00793). The form looks
+ * the id up and shows the request it already received; it never picks a new
+ * id on its own.
+ */
+export const CORPORATE_REQUEST_KEY_CONFLICT = 'CORPORATE_REQUEST_KEY_CONFLICT';
+
+/** What get_corporate_client_request_receipt (00793) answers for an id. */
+export interface CorporateRequestReceipt {
+  account_id: string;
+  status: string;
+  /** The company name the server has (null from a server that does not send it). */
+  name: string | null;
+}
+
 function isMissingFunctionError(error: { code?: string; message?: string }): boolean {
   return error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
 }
@@ -661,15 +713,22 @@ export const corporateService = {
   /**
    * Public-facing request submission for a regular (non-fleet) corporate
    * client. Creates a corporate_account in status='pending' so admins can
-   * review it from /admin/businesses. Reuses registerAccount for the core
-   * insert + employee link + wallet bootstrap, then layers the operational
-   * metadata captured by the form.
+   * review it from /admin/businesses, with the operating hours and the form
+   * data (sector, employees_count, estimated rides, preferred payment,
+   * invoice, comments) as a JSON blob in suspended_reason.
    *
-   * The form fields (sector, employees_count, estimated_rides_per_month,
-   * preferred_payment, comments) are not first-class columns; they are
-   * stored in the per_ride / hours / notes-equivalent fields where they
-   * map naturally, plus a JSON blob in `notes` for free-form data so we
-   * don't need yet another migration just to capture the form payload.
+   * 00791: one server call, submit_corporate_client_request, registers the
+   * account (00601) and stores those details in the same transaction. Done as
+   * two calls, a failed details write left the account behind and a retry
+   * registered a second company (TG-234). There is no second path: whatever
+   * the error (PostgREST missing the function included, and whatever its
+   * message says), it is thrown as is and nothing else is written. 00791 is
+   * applied before any client ships this.
+   *
+   * created_by is the user who started filling the form. The request is sent
+   * only while the signed-in user is still that person; otherwise it throws
+   * CORPORATE_REQUEST_SESSION_CHANGED without a server call. The server makes
+   * the same check (p_expected_user_id), and auth.uid() alone is the author.
    */
   async submitClientRequest(params: {
     name: string;
@@ -682,42 +741,93 @@ export const corporateService = {
     estimated_rides_per_month?: number;
     operating_hours_start?: string;
     operating_hours_end?: string;
-    preferred_payment?: 'cash' | 'tricicoin' | 'mixed' | 'card';
+    preferred_payment?: CorporatePreferredPayment;
     requires_invoice?: boolean;
     comments?: string;
+    /**
+     * One UUID per logical submission, reused on every retry (TG-273).
+     * Optional only while the rider and web forms that send it are in their
+     * own PR (TG-273 part 2): without it the call is the unkeyed 00791 one,
+     * exactly as before. Part 2 makes it required again.
+     */
+    request_id?: string;
   }): Promise<CorporateAccount> {
-    const account = await this.registerAccount({
-      name: params.name,
-      contact_phone: params.contact_phone,
-      contact_email: params.contact_email,
-      tax_id: params.tax_id,
-      created_by: params.created_by,
-    });
-
     const supabase = getSupabaseClient();
-    const updates: Record<string, unknown> = {};
-    if (params.operating_hours_start) updates.allowed_hours_start = params.operating_hours_start;
-    if (params.operating_hours_end) updates.allowed_hours_end = params.operating_hours_end;
+    const keyed = params.request_id !== undefined;
+    if (keyed && !isCorporateRequestId(params.request_id)) {
+      throw new ValidationError('Revisa los datos de la solicitud y vuelve a enviarla.', { field: 'request_id' });
+    }
+    if (params.comments && corporateRequestCommentTooLong(params.comments)) {
+      throw new ValidationError(
+        `El comentario puede tener hasta ${CORPORATE_REQUEST_COMMENT_MAX} caracteres.`,
+        { field: 'comments', max: CORPORATE_REQUEST_COMMENT_MAX },
+      );
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const sessionUser = sessionData.session?.user?.id ?? null;
+    if (!params.created_by || sessionUser !== params.created_by) {
+      throw sessionChangedError();
+    }
 
     const requestNotes = {
       sector: params.sector ?? null,
       employees_count_range: params.employees_count_range ?? null,
       estimated_rides_per_month: params.estimated_rides_per_month ?? null,
-      preferred_payment: params.preferred_payment ?? null,
+      preferred_payment: preferredPaymentOrNull(params.preferred_payment),
       requires_invoice: params.requires_invoice ?? false,
       comments: params.comments ?? null,
     };
-    updates.suspended_reason = JSON.stringify({ request: requestNotes });
 
-    if (Object.keys(updates).length > 0) {
-      const { error } = await supabase
-        .from('corporate_accounts')
-        .update(updates)
-        .eq('id', account.id);
-      if (error) throw error;
+    // Only the keyed function (00793). A missing function or an ambiguous
+    // error is surfaced as is: falling back to the unkeyed 00791 call could
+    // register a second company for a request that already committed.
+    const { data, error } = await supabase.rpc(keyed ? 'submit_corporate_client_request_keyed' : 'submit_corporate_client_request', {
+      p_expected_user_id: params.created_by,
+      ...(keyed ? { p_request_id: params.request_id } : {}),
+      p_name: params.name,
+      p_contact_phone: params.contact_phone,
+      p_contact_email: params.contact_email ?? null,
+      p_tax_id: params.tax_id ?? null,
+      p_hours_start: params.operating_hours_start || null,
+      p_hours_end: params.operating_hours_end || null,
+      p_request: requestNotes,
+    });
+    if (error) {
+      if ((error as { details?: string | null }).details === 'corporate_request_session_changed') {
+        throw sessionChangedError();
+      }
+      if ((error as { details?: string | null }).details === 'corporate_request_key_conflict') {
+        throw new AppError(
+          'Ya recibimos esta solicitud con otros datos. Revisa el estado de tu solicitud.',
+          CORPORATE_REQUEST_KEY_CONFLICT,
+          409,
+        );
+      }
+      throw error;
     }
+    return data as CorporateAccount;
+  },
 
-    return account;
+  /**
+   * The account a request id of the signed-in user produced, or null when it
+   * produced none (00793, owner only). Throws when the lookup cannot answer:
+   * the form then keeps the id, so a later send is still a replay.
+   */
+  async findClientRequestByKey(requestId: string): Promise<CorporateRequestReceipt | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_corporate_client_request_receipt', {
+      p_request_id: requestId,
+    });
+    if (error) throw error;
+    const receipt = data as Partial<CorporateRequestReceipt> | null;
+    return receipt && typeof receipt.account_id === 'string'
+      ? {
+          account_id: receipt.account_id,
+          status: String(receipt.status ?? ''),
+          name: typeof receipt.name === 'string' ? receipt.name : null,
+        }
+      : null;
   },
 
   /**

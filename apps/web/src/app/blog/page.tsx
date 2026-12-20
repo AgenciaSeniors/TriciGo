@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
+import BlogReadError from './BlogReadError';
+import { blogPageHref, parseBlogPage } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
@@ -20,9 +20,18 @@ function formatDate(iso: string): string {
   });
 }
 
+const sidePadding = 'min(1.5rem, 5vw)';
+const panelPadding = { paddingBlock: '1.5rem', paddingInline: sidePadding };
+
 interface BlogSearchParams {
-  q?: string;
+  q?: string | string[];
   page?: string | string[];
+}
+
+// Next passes repeated parameters as an array. Match the middleware's
+// searchParams.get('q') on later pages, including a blank first value.
+function searchQuery(q: BlogSearchParams['q']): string {
+  return ((Array.isArray(q) ? q[0] : q) ?? '').trim();
 }
 
 // Page 1 keeps what blog/layout.tsx says (canonical /blog). Page 2 onwards has
@@ -34,7 +43,7 @@ export async function generateMetadata({
   searchParams: Promise<BlogSearchParams>;
 }): Promise<Metadata> {
   const { q, page } = await searchParams;
-  if ((q ?? '').trim()) return { robots: { index: false, follow: true } };
+  if (searchQuery(q)) return { robots: { index: false, follow: true } };
   const n = parseBlogPage(page);
   if (n === null || n === 1) return {};
   return {
@@ -43,9 +52,12 @@ export async function generateMetadata({
   };
 }
 
-async function firstPage(query: string): Promise<BlogIndexView> {
-  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => []);
-  return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
+// src/middleware.ts reads every page of the index, the first one included, so
+// that a failed read can tell the browser not to keep the answer (TG-361).
+// Page 1 always exists: when nothing was handed over, its read failed, and it
+// offers a retry instead of the list (TG-317).
+async function firstPage(): Promise<BlogIndexView | null> {
+  return readBlogView<BlogIndexView>().catch(() => null);
 }
 
 export default async function BlogPage({
@@ -54,41 +66,47 @@ export default async function BlogPage({
   searchParams: Promise<BlogSearchParams>;
 }) {
   const { q, page } = await searchParams;
-  const query = (q ?? '').trim();
-  // Page 1 always exists: when its read fails it shows without the list. The
-  // others may not, so src/middleware.ts reads them. One that is missing does
-  // not get here, and one that could not be read is an error (TG-16).
-  const slice =
-    parseBlogPage(page) === 1 ? await firstPage(query) : await readBlogView<BlogIndexView>();
-  const posts = slice.items;
+  const query = searchQuery(q);
+  // src/middleware.ts reads the list, with the same query. Page 1 always
+  // exists and can offer a retry when its read fails. The others may not: one
+  // that is missing does not get here, and one that could not be read is an
+  // error (TG-16).
+  const slice = parseBlogPage(page) === 1 ? await firstPage() : await readBlogView<BlogIndexView>();
+  const posts = slice?.items ?? [];
 
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '2rem 1.5rem' }}>
+    <main
+      style={{ maxWidth: 800, margin: '0 auto', paddingBlock: '2rem', paddingInline: sidePadding, overflowWrap: 'anywhere' }}
+    >
       <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem' }}>Blog</h1>
       <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
         Noticias y guías para moverte por la ciudad
       </p>
 
       {/* Server-side search (GET → ?q=). Backs the WebSite SearchAction. */}
-      <form method="get" action="/blog" role="search" style={{ display: 'flex', gap: '0.5rem', marginBottom: '2rem' }}>
+      <form
+        method="get"
+        action="/blog"
+        role="search"
+        style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '2rem' }}
+      >
         <input
           type="search"
+          className="input-base"
           name="q"
           defaultValue={query}
           placeholder="Buscar en el blog…"
           aria-label="Buscar en el blog"
           style={{
-            flex: 1,
+            flex: '1 1 10rem',
             // Without it WebKit keeps the field at its own minimum width and
             // pushes "Buscar" 5 px past a 360 px screen (TG-58).
             minWidth: 0,
             padding: '0.7rem 1rem',
             borderRadius: '0.75rem',
-            border: '1.5px solid var(--border)',
-            background: 'var(--bg-card)',
-            color: 'var(--text-primary)',
             fontSize: '0.95rem',
-            fontFamily: 'inherit',
+            // Keep the browser focus ring alongside the themed border.
+            outline: 'revert',
           }}
         />
         <button
@@ -109,13 +127,15 @@ export default async function BlogPage({
         </button>
       </form>
 
-      {posts.length === 0 && query ? (
+      {slice === null ? (
+        <BlogReadError />
+      ) : posts.length === 0 && query ? (
         // F83 (TG-128): a search with no result offers a way out.
         <div
           style={{
             border: '1px solid var(--border-light)',
             borderRadius: '1rem',
-            padding: '1.5rem',
+            ...panelPadding,
             color: 'var(--text-secondary)',
           }}
         >
@@ -137,6 +157,7 @@ export default async function BlogPage({
             <Link
               key={post.id}
               href={`/blog/${post.slug}`}
+              aria-label={post.title_es?.trim() || post.excerpt_es?.trim() || post.slug}
               style={{ textDecoration: 'none', color: 'inherit' }}
             >
               <article style={{ border: '1px solid var(--border-light)', borderRadius: '1rem', overflow: 'hidden' }}>
@@ -172,7 +193,7 @@ export default async function BlogPage({
                     />
                   </div>
                 )}
-                <div style={{ padding: '1.5rem' }}>
+                <div style={panelPadding}>
                   <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
                     {post.title_es}
                   </h2>
@@ -194,11 +215,12 @@ export default async function BlogPage({
         </div>
       )}
 
-      {slice.pages > 1 && (
+      {slice && slice.pages > 1 && (
         <nav
           aria-label="Páginas del blog"
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '1rem',

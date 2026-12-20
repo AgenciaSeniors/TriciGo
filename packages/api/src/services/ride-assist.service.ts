@@ -116,6 +116,12 @@ export interface RideAssistContext {
     customer_name: string;
     customer_phone: string | null;
     customer_is_test: boolean;
+    /** The hour of a scheduled ride; null for a ride for now. Absent before 00739. */
+    scheduled_at?: string | null;
+    /** The server looks for a driver: always for a ride for now. Absent before 00739. */
+    search_open?: boolean;
+    /** From when support may offer or assign it (scheduled_support_early_min). Absent before 00739. */
+    support_from?: string | null;
   };
   help_requested_at: string | null;
   offers: RideAssistOffer[];

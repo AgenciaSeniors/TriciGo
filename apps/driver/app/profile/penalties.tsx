@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { View, FlatList, RefreshControl, ActivityIndicator, useColorScheme } from 'react-native';
+import { View, FlatList, RefreshControl, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,7 +32,7 @@ export default function PenaltiesScreen() {
 function PenaltyHistory({ userId }: { userId: string | undefined }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
@@ -101,7 +102,20 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
     </Card>
   );
 
-  if (read.status === 'error') return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={read.message} onRetry={onRetry} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (read.status === 'error') {
+    return (
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+          <ScreenHeader
+            title={t('penalties.title', { defaultValue: 'Penalidades' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={read.message} onRetry={onRetry} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>

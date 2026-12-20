@@ -23,7 +23,10 @@ export default function BookError({
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '2rem',
+        paddingBlock: '2rem',
+        paddingInline: 'min(2rem, 5vw)',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
         textAlign: 'center',
         fontFamily: 'Montserrat, system-ui, sans-serif',
       }}
@@ -35,14 +38,26 @@ export default function BookError({
       <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.875rem', maxWidth: 400 }}>
         {t('book.error_page_body', { defaultValue: 'Hubo un problema cargando esta página. Intenta recargar para obtener la versión más reciente.' })}
       </p>
-      <div style={{ display: 'flex', gap: '0.75rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: '0.75rem',
+          maxWidth: '100%',
+        }}
+      >
         <button
           onClick={() => window.location.reload()}
           style={{
             background: '#FF4D00',
             color: 'var(--on-primary)',
             border: 'none',
-            padding: '0.65rem 1.5rem',
+            paddingBlock: '0.65rem',
+            paddingInline: 'min(1.5rem, 4vw)',
+            maxWidth: '100%',
+            whiteSpace: 'normal',
+            overflowWrap: 'break-word',
             borderRadius: '0.5rem',
             fontSize: '0.875rem',
             fontWeight: 600,
@@ -57,7 +72,11 @@ export default function BookError({
             background: 'transparent',
             color: 'var(--primary-text)',
             border: '2px solid #FF4D00',
-            padding: '0.65rem 1.5rem',
+            paddingBlock: '0.65rem',
+            paddingInline: 'min(1.5rem, 4vw)',
+            maxWidth: '100%',
+            whiteSpace: 'normal',
+            overflowWrap: 'break-word',
             borderRadius: '0.5rem',
             fontSize: '0.875rem',
             fontWeight: 600,

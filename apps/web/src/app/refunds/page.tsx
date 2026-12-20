@@ -9,7 +9,7 @@ import { pageShareMetadata } from '@/lib/siteMetadata';
 export const metadata: Metadata = {
   title: 'Política de Reembolsos y Cancelaciones',
   description:
-    'Conoce las condiciones de cancelación de viajes, reembolso de créditos no consumidos y disputas en TriciGo.',
+    'Conoce las condiciones de cancelación de viajes, reembolso de créditos y disputas en TriciGo.',
   alternates: {
     canonical: 'https://tricigo.com/refunds',
   },
@@ -33,10 +33,11 @@ export default function RefundsPage() {
           content: (
             <>
               <p>
-                Puedes cancelar tu viaje sin cargo siempre que lo hagas antes de que un conductor lo acepte. Si el
-                conductor ya fue asignado y está en camino hacia el punto de recogida, puede aplicar una tarifa de
-                cancelación. La app siempre muestra el monto de esa tarifa antes de que confirmes la cancelación, para
-                que decidas con la información completa.
+                Puedes cancelar un viaje en cualquier momento antes de que termine, y cancelar nunca tiene costo en
+                dinero. Si cancelas después de los primeros 2 minutos con un conductor asignado, tu calificación puede
+                bajar: la primera cancelación así en 24 horas no cuenta. Antes de confirmar, la app te muestra cómo
+                queda tu calificación. Si eres conductor y cancelas un viaje aceptado sin un motivo justificado, puedes
+                dejar de recibir ofertas por un tiempo.
               </p>
             </>
           ),
@@ -46,13 +47,14 @@ export default function RefundsPage() {
           content: (
             <>
               <p>
-                Los créditos TriciCoin —tanto los del pasajero como los del conductor— son un crédito prepago de
-                transporte de uso interno (closed-loop). No son reembolsables: una vez adquiridos no se devuelven al
-                método de pago, ni en efectivo, ni al cierre de la cuenta. Tampoco son convertibles a dinero. Pueden
-                enviarse como regalo a otra persona usuaria de TriciGo (función «Regalo»), pero el saldo regalado
-                conserva las mismas condiciones: no es reembolsable ni canjeable por dinero, y solo sirve para viajes.
-                Se usan exclusivamente para pagar viajes —en el caso del pasajero— o comisiones de plataforma —en el
-                caso del conductor— dentro de TriciGo.
+                Los créditos TriciCoin, tanto los del pasajero como los del conductor, son un crédito prepago de
+                transporte de uso interno (closed-loop). Los créditos TriciCoin no se reembolsan: no los devolvemos al
+                medio de pago ni en efectivo, tampoco al cerrar tu cuenta. Las excepciones son un cobro que no reconoces
+                y que resolvemos con el proveedor de pagos, y una disputa de viaje resuelta a tu favor, que se acredita
+                en tu billetera. Tampoco son convertibles a dinero. Puedes enviarlos como regalo a otra persona
+                registrada en TriciGo con la función «Regalo», y el saldo regalado sigue sirviendo solo para pagar
+                viajes. Se usan exclusivamente para pagar viajes (en el caso del pasajero) o comisiones de plataforma
+                (en el caso del conductor) dentro de TriciGo.
               </p>
             </>
           ),
