@@ -38,15 +38,17 @@ export function GuestRideForm({ value, onChange, required = false }: {
     color: tokens.ink.primary, backgroundColor: tokens.bg.elev1,
     borderColor: tokens.line, borderWidth: 1, borderRadius: 8, padding: 10,
   };
+  // Keep the total inset constant as the selection moves.
+  const selectedStyle = { ...inputStyle, borderColor: selectedColor, borderWidth: 3, padding: 8 };
   return (
     <View style={{ paddingVertical: 10, gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {!required && <Pressable accessibilityRole="button" accessibilityState={{ selected: !value }}
-          onPress={() => onChange(null)} style={inputStyle}>
+          onPress={() => onChange(null)} style={value ? inputStyle : selectedStyle}>
           <Text color="secondary" style={value ? undefined : { color: selectedColor }}>{t('guest_ride.self')}</Text>
         </Pressable>}
         <Pressable accessibilityRole="button" accessibilityState={{ selected: !!value }}
-          onPress={() => { if (!value) onChange({ name: '', phone: '' }); }} style={inputStyle}>
+          onPress={() => { if (!value) onChange({ name: '', phone: '' }); }} style={value ? selectedStyle : inputStyle}>
           <Text color="secondary" style={value ? { color: selectedColor } : undefined}>{t('guest_ride.guest')}</Text>
         </Pressable>
       </View>
