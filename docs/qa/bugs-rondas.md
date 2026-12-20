@@ -1202,6 +1202,16 @@ Heard on an Android 14 emulator with TalkBack 14.2, empty, filled and with an
 error. A field with no visible label (the login phone) still says only its
 example. VoiceOver is pending; iOS ignores the link.
 
+## Before round A · Rider guest selector · TG-10 (2026-12-20)
+
+| ID | App | Where | Observation | Status |
+|---|---|---|---|---|
+| [TG-426](https://edua56621636.atlassian.net/browse/TG-426) | Rider | Who is riding | Only the text color identifies the selected button | Fix proposed |
+
+- **Severity** Low. The native selected state still reaches the button.
+- **Reproduction** Rider 1.8.1, master `757db753`, 16:19 UTC. Both buttons showed a one-unit border in light and dark themes. Eight local jsdom checks failed, then passed with a thicker selected border.
+- **Retest** Check [grayscale and large text on both devices](../superpowers/plans/2026-12-20-tg10-native-guest-selection.md#tg-426-reproduction-and-evidence). No device or real booking was used.
+
 ## Before round A · Guest pickup labels · TG-12 and TG-15 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
