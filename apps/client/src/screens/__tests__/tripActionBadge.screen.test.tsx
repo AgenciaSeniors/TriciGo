@@ -12,7 +12,7 @@ async function open(unreadCount: number) {
 }
 
 for (const mode of ['light', 'dark'] as const) {
-  it.each([1, 12])(`${mode}: the badge can grow and has readable contrast at %i unread`, async count => {
+  it.each([1, 9, 10, 12])(`${mode}: the badge can grow and has readable contrast at %i unread`, async count => {
     const previous = themeStore.getState().mode;
     themeStore.getState().setMode(mode);
     onTestFinished(() => themeStore.getState().setMode(previous));
@@ -24,6 +24,15 @@ for (const mode of ['light', 'dark'] as const) {
     // jsdom has no layout. A minimum lets the count grow with the font.
     expect.soft(badge.height).not.toMatch(/px$/);
     expect.soft(parseFloat(badge.minHeight)).toBeGreaterThanOrEqual(18);
+    // The previous absolute badge was measured inside a 28-point icon on Android.
+    // Let the whole row reserve the label's height before the caption starts.
+    const row = getComputedStyle(text.parentElement!.parentElement!);
+    expect.soft(glyph.whiteSpace).toBe('nowrap');
+    expect.soft(badge.position).not.toBe('absolute');
+    expect.soft(parseFloat(badge.paddingTop)).toBeGreaterThanOrEqual(2);
+    expect.soft(row.flexDirection).toBe('row');
+    expect.soft(row.width).not.toMatch(/px$/);
+    expect.soft(row.height).not.toMatch(/px$/);
     const key = count === 1 ? 'ride.toolbar_chat_unread_one' : 'ride.toolbar_chat_unread_other';
     await press(getButton(tr(key, { ns: 'rider', count })));
     expect(onChat).toHaveBeenCalledTimes(1);

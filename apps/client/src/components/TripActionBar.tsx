@@ -67,25 +67,28 @@ function BarButton({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
     >
-      <View style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name={icon} size={24} color={color} />
+      {/* Keep the count in flow so Android measures it against the button, not the icon. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        <View style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={icon} size={24} color={color} />
+        </View>
         {showBadge && (
           <View
             style={{
-              position: 'absolute',
-              top: -6,
-              // Enlarge away from the icon as the count or font size grows.
-              left: 20,
               minWidth: 18,
               minHeight: 18,
               borderRadius: borderRadius.full,
               paddingHorizontal: 4,
+              paddingVertical: 2,
               backgroundColor: colors.error.dark,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text style={{ color: colors.brand.white, fontSize: 10, lineHeight: 14, fontWeight: '800' }}>
+            <Text
+              numberOfLines={1}
+              style={{ color: colors.brand.white, fontSize: 10, lineHeight: 14, fontWeight: '800' }}
+            >
               {badgeCount > 9 ? '9+' : String(badgeCount)}
             </Text>
           </View>
