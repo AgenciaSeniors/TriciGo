@@ -21,7 +21,7 @@ import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
-import { selectSearchRows } from '@/lib/searchRowSelection';
+import { HISTORY_SLOTS, selectSearchRows } from '@/lib/searchRowSelection';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
@@ -1000,24 +1000,16 @@ function AddressSearchInputInner({
 
     const all = [...matchedPreds, ...matchedSvd, ...matchedRec, ...matchedApi];
 
-    // PR I (2026-05-25): dynamic cap based on query specificity.
-    // The "Hotel Boutique Malecon 663" bug surfaced because saved/recent
-    // matches (priorities 2-3) can fill the top-5 slice and push real
-    // POI/API matches (priority 4) off the visible list. For a specific
-    // multi-word query the user is clearly looking for a particular
-    // venue — raise the cap to 8 so the POI from Google/cuba_pois has
-    // room to surface even when it ranks below saved/recent.
-    //
-    // Short queries (1-2 words like "hotel" or "casa") keep the tight
-    // cap of 5 — those are exploratory and a long list is overwhelming.
-    const queryWordCount = queryLower.split(/\s+/).filter(w => w.length > 0).length;
-    const hasApiOrPoi = all.some((d) => d.source === 'api' || d.source === 'poi');
-    const cap = (queryWordCount >= 3 && hasApiOrPoi) ? 8 : 6;
-
-    // Dedupe, history slots and cap (see searchRowSelection): a place that is
-    // both a history row and a visible search result shows once, as the
-    // search result (QA R7-02).
-    const visible = selectSearchRows(all, cap);
+    // National search may have reserved its last slot for a local match
+    // (R6-01). Allow history its own space in the scrollable list so it
+    // cannot push that result out again. Nearby and history-only lists
+    // retain their existing limits. selectSearchRows still merges matching
+    // history and search rows before display (R7-02).
+    const resultLimit = matchedApi.length ? searchResultCap(queryLower) : 6;
+    const historySpace = !userLocation && matchedApi.length
+      ? Math.min(HISTORY_SLOTS, all.length - matchedApi.length)
+      : 0;
+    const visible = selectSearchRows(all, resultLimit + historySpace);
 
     // A text completion has no point yet. haversineDistance returns zero
     // for invalid inputs, which would look like a place at the rider's feet.
