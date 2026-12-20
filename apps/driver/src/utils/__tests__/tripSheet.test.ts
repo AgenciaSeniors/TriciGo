@@ -21,6 +21,19 @@ describe('tripSheetSnapPoints', () => {
   });
 });
 
+describe('a footer near the room below the header (TG-160 R2)', () => {
+  const sizes = { windowH: 720, topInset: 84, bottomInset: 48 };
+  const below = 720 - (84 + 96);
+  const heights = (footerH: number) => tripSheetSnapPoints({ ...sizes, footerH })
+    .map((_, i) => tripSheetHeight({ ...sizes, footerH }, i));
+  it.each([400, 460, 486, 490, 515])('every snap holds the handle and a %i px footer when it fits', (footerH) => {
+    for (const h of heights(footerH)) expect(h).toBeGreaterThanOrEqual(24 + footerH);
+  });
+  it('a footer taller than the room gets all of it at every snap, never more', () => {
+    for (const h of heights(600)) expect(h).toBe(below);
+  });
+});
+
 describe('trip map viewport', () => {
   const sizes = { windowH: 800, topInset: 100, bottomInset: 16 };
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, FlatList, Alert, Pressable, RefreshControl, Platform } from 'react-native';
+import { View, FlatList, Alert, Pressable, RefreshControl, Platform, ScrollView } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -222,7 +222,17 @@ export default function SavedLocationsScreen() {
     setSheetVisible(true);
   }, []);
 
-  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadLocations(); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg="cuban" padded>
+        <View className="pt-4 flex-1">
+          <ScreenHeader title={t('profile.saved_locations_title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadLocations(); }} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg="cuban" padded>
@@ -315,7 +325,17 @@ export default function SavedLocationsScreen() {
         />
       </View>
 
-      <BottomSheet visible={sheetVisible} onClose={() => { setSheetVisible(false); setEditingIndex(null); setMapSelectMode(false); }}>
+      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => { setSheetVisible(false); setEditingIndex(null); setMapSelectMode(false); }}>
+        {/* TG-327: the whole form scrolls inside the sheet's height cap, so the
+            note and Save stay reachable with the keyboard open on a short screen.
+            "handled" lets the first tap on a suggestion or Save reach it. */}
+        <ScrollView
+          testID="saved-location-editor-scroll"
+          style={{ flexShrink: 1 }}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
         <Text className="text-lg font-bold mb-4">
           {editingIndex !== null
             ? t('profile.edit_location', { defaultValue: 'Editar ubicación' })
@@ -446,6 +466,7 @@ export default function SavedLocationsScreen() {
             />
           </View>
         </View>
+        </ScrollView>
       </BottomSheet>
 
       {/* Native map picker — fullscreen overlay */}
