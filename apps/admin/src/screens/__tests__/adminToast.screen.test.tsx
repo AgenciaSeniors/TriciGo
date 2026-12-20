@@ -14,6 +14,7 @@ function Page() {
   const { showToast } = useToast();
   return (
     <>
+      <button onClick={() => showToast('error', 'Example'.repeat(6))}>Error</button>
       <button onClick={() => showToast('success', 'Guardado')}>Guardar</button>
       <button onClick={() => showToast('warning', 'Carga el bono a mano', 10_000)}>Avisar</button>
     </>
@@ -31,6 +32,29 @@ afterEach(() => {
 });
 
 describe('panel toasts', () => {
+  it('reserves both side margins on a narrow screen even when two toasts are open', async () => {
+    const { container } = await renderScreen(Screen);
+    await press(getButton('Guardar'));
+    await press(getButton('Avisar'));
+    const alerts = container.querySelectorAll<HTMLElement>('[role="alert"]');
+    expect(alerts).toHaveLength(2);
+    const stack = alerts[0]!.parentElement!;
+    expect(alerts[1]!.parentElement).toBe(stack);
+    // jsdom checks the width rule. TG-415 measures the actual edges in Chromium.
+    expect(stack.style.maxWidth).toBe('min(400px, calc(100% - 1rem))');
+    expect(stack.classList.contains('right-2')).toBe(true);
+  });
+
+  it('wraps an unbroken error without truncating the live message', async () => {
+    const { container } = await renderScreen(Screen);
+    await press(getButton('Error'));
+    const alert = container.querySelector('[role="alert"]')!;
+    expect(alert.getAttribute('aria-live')).toBe('assertive');
+    const text = alert.lastElementChild!;
+    expect(text.textContent).toBe('Example'.repeat(6));
+    expect(text.classList.contains('[overflow-wrap:anywhere]')).toBe(true);
+  });
+
   it('each toast leaves after its own time', async () => {
     await renderScreen(Screen);
     await press(getButton('Guardar'));

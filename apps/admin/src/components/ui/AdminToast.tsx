@@ -55,11 +55,11 @@ export function AdminToastProvider({ children }: { children: React.ReactNode }) 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2" style={{ maxWidth: 400 }}>
+      <div className="fixed top-4 right-2 sm:right-4 z-50 flex flex-col gap-2" style={{ maxWidth: 'min(400px, calc(100% - 1rem))' }}>
         {toasts.map(t => (
-          <div key={t.id} role="alert" aria-live="assertive" className={`${colors[t.type]} border rounded-lg px-4 py-3 shadow-lg flex items-center gap-2 text-sm animate-in slide-in-from-right`}>
-            <span className="font-bold">{icons[t.type]}</span>
-            <span>{t.message}</span>
+          <div key={t.id} role="alert" aria-live="assertive" className={`${colors[t.type]} border rounded-lg px-2 sm:px-4 py-3 shadow-lg sm:flex sm:items-center sm:gap-2 text-sm animate-in slide-in-from-right`}>
+            <span className="font-bold">{icons[t.type]}</span>{' '}
+            <span className="[overflow-wrap:anywhere]">{t.message}</span>
           </div>
         ))}
       </div>
