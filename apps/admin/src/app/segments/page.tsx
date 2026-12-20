@@ -285,7 +285,17 @@ export default function SegmentsPage() {
     {
       id: 'email',
       header: t('segments.col_email', { defaultValue: 'Correo confirmado' }),
-      cell: (u) => u.email ?? <span className="text-ink-subtle">—</span>,
+      // Match Users on desktop. A native title alone would leave a keyboard
+      // user with only the ellipsis. The card already wraps at its own width.
+      truncate: { maxWidth: '14rem', text: (u) => u.email },
+      cell: (u) => u.email ? (
+        <span
+          tabIndex={0}
+          className="block [overflow-wrap:anywhere] lg:truncate lg:focus:whitespace-normal focus-visible:px-1 focus-visible:-outline-offset-2"
+        >
+          {u.email}
+        </span>
+      ) : <span className="text-ink-subtle">—</span>,
       hideBelow: 'lg',
       secondary: true,
     },
