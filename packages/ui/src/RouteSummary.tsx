@@ -27,10 +27,13 @@ export function RouteSummary({
   compact = false,
   className,
 }: RouteSummaryProps) {
+  // The grouped label replaces the child text for screen readers.
+  const rowLabel = (address: string, title?: string, note?: string | null) =>
+    [compact ? undefined : title, address, note].filter(part => part?.trim()).join(', ');
   const a11yLabel = [
-    pickupAddress,
-    ...waypoints.map((wp) => wp.address),
-    dropoffAddress,
+    rowLabel(pickupAddress, pickupLabel, pickupNote),
+    ...waypoints.map((wp) => rowLabel(wp.address, wp.label)),
+    rowLabel(dropoffAddress, dropoffLabel, dropoffNote),
   ].join(' → ');
 
   return (

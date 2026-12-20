@@ -146,6 +146,40 @@ describe('blogPageHref', () => {
 });
 
 describe('/blog', () => {
+  it('names each result link by its visible title, with or without a cover', async () => {
+    const list = fakePosts(BLOG_PAGE_SIZE + 2).map((post, i) => ({
+      ...post,
+      cover_image_url: i === BLOG_PAGE_SIZE ? '/cover.webp' : null,
+    }));
+    posts.view.mockResolvedValue(blogPageSlice(list, 2));
+    const root = document.createElement('div');
+    root.innerHTML = await render({ page: '2', q: 'Post' });
+
+    const headings = root.querySelectorAll('article h2');
+    expect(headings).toHaveLength(2);
+    headings.forEach((heading, i) => {
+      const link = heading.closest('a')!;
+      expect(link.getAttribute('aria-label')).toBe(heading.textContent);
+      expect(link.getAttribute('href')).toBe(`/blog/${list[BLOG_PAGE_SIZE + i]!.slug}`);
+    });
+    expect(root.querySelector('a[rel="prev"]')?.textContent).toContain('Más recientes');
+  });
+
+  it('keeps a name when the title is blank and the excerpt is optional', async () => {
+    const list = fakePosts(2).map((post, i) => ({
+      ...post,
+      title_es: ' ',
+      excerpt_es: i === 0 ? 'Resumen breve' : null,
+    }));
+    posts.view.mockResolvedValue(blogPageSlice(list, 1));
+    const root = document.createElement('div');
+    root.innerHTML = await render({});
+
+    expect(Array.from(root.querySelectorAll('article'), article =>
+      article.closest('a')?.getAttribute('aria-label'),
+    )).toEqual(['Resumen breve', 'post-2']);
+  });
+
   // jsdom checks the layout rules. See docs/qa/tg17/blog for Chromium measurements.
   it('lets the search field and submit button wrap without losing the query', async () => {
     const q = 'transportealaeropuertodelahabana';

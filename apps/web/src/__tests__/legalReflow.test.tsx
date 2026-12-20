@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
@@ -37,4 +39,31 @@ it.each([
   const page = renderPage(<CmsLegalPage title="Privacidad" body={body} tocLabel="Índice" />);
   expect(page.textContent).toContain(reference);
   expectWrapping(page);
+});
+
+it('fits HTML figures and preformatted references without changing the document', () => {
+  const line = 'Referencia        ' + 'A'.repeat(75);
+  const body = `<figure><img src="/figure.png" width="1200" height="675" alt="Figura"></figure><pre>${line}</pre>`;
+  const page = renderPage(<CmsLegalPage title="Privacidad" body={body} tocLabel="Índice" />);
+  const image = page.querySelector('img')!;
+  const pre = page.querySelector('pre')!;
+  expect(pre.textContent).toBe(line);
+  expect(image.alt).toBe('Figura');
+  const css = document.createElement('style');
+  const outside = document.createElement('img');
+  document.body.append(page, outside);
+  try {
+    // Measure the server markup against the stylesheet. jsdom has no layout engine.
+    expect(page.querySelector('.legal-document')).toBeTruthy();
+    css.textContent = readFileSync(join(__dirname, '../components/legal-document.css'), 'utf8');
+    document.head.append(css);
+    expect(getComputedStyle(image).maxWidth).toBe('100%');
+    expect(getComputedStyle(image).height).toBe('auto');
+    expect(getComputedStyle(pre).whiteSpace).toBe('pre-wrap');
+    expect(getComputedStyle(outside).maxWidth).not.toBe('100%');
+  } finally {
+    css.remove();
+    outside.remove();
+    page.remove();
+  }
 });

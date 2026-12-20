@@ -39,7 +39,7 @@ export function useRevealOnOpen(open: boolean, roomBelow: number) {
 }
 
 /** The ScrollView ref is its host view, and its type leaves out that and its content's view. */
-type ListRef = View & { getInnerViewRef?: () => View | null };
+type ListRef = ScrollView & Pick<View, 'measure'> & { getInnerViewRef?: () => View | null };
 
 /**
  * Android: while a sheet sits on the keyboard, its list shows the whole field
@@ -58,18 +58,25 @@ export function useRevealTypedField(
   const raisedRef = useRef(raised);
   raisedRef.current = raised;
 
+  // Focus can return to the same input before its first measurement arrives.
+  const latest = useRef(0);
   const reveal = useCallback(() => {
+    const request = ++latest.current;
     if (Platform.OS !== 'android' || raisedRef.current === 0) return;
-    const list = listRef.current as unknown as ListRef | null;
+    const list = listRef.current as ListRef | null;
     const content = list?.getInnerViewRef?.() ?? null;
     if (!list || !content) return;
-    withFocusedField({ event: {}, isUp: () => raisedRef.current > 0 }, content, (top, height, isCurrent) => {
+    const isUp = () => raisedRef.current > 0 && request === latest.current && list === listRef.current;
+    withFocusedField({ event: {}, isUp }, content, (top, height, isCurrent) => {
       content.measure((_x, _y, _w, _h, _pageX, contentTop) => {
         list.measure((_lx, _ly, _lw, listHeight, _lpx, listTop) => {
           if (!isCurrent()) return;
-          // A field taller than the list keeps its start in view.
-          const y = Math.min(top + height + roomBelow - listHeight, top);
-          if (y > listTop - contentTop) listRef.current?.scrollTo({ y, animated: true });
+          // Stay put between the two edges. For a field taller than the
+          // usable list, keep its start visible.
+          const currentY = listTop - contentTop;
+          const bottomY = top + height + roomBelow - listHeight;
+          const y = Math.min(top, Math.max(currentY, bottomY));
+          if (y !== currentY) list.scrollTo({ y, animated: true });
         });
       });
     });
