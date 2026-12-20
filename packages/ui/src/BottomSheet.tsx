@@ -71,9 +71,15 @@ export function BottomSheet({
   const keyboardHiddenAt = useRef<number | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  const [keyboard, setKeyboard] = useState<KeyboardFrame>(NO_KEYBOARD);
+  const [keyboard, setKeyboardState] = useState<KeyboardFrame>(NO_KEYBOARD);
+  // The listeners read the frame from this ref, which every write updates at
+  // once: a keyboardDidShow and a Dimensions change can arrive in the same
+  // batch, before React renders, and the second must see the first's frame.
   const keyboardRef = useRef(keyboard);
-  keyboardRef.current = keyboard;
+  const setKeyboard = (frame: KeyboardFrame) => {
+    keyboardRef.current = frame;
+    setKeyboardState(frame);
+  };
   const [rootHeight, setRootHeight] = useState(0);
   const liftsForKeyboard = avoidKeyboard && Platform.OS !== 'ios';
 

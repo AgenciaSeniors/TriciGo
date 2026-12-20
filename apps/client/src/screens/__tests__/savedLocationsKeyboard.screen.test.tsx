@@ -280,6 +280,25 @@ describe('saved place editor with the keyboard open (TG-327)', () => {
     expect(to.height - padding()).toBeLessThanOrEqual(to.height - 300);
   });
 
+  // Cross-review round 6, R1-01: the listeners read the frame from a ref that
+  // was updated only on render, so a Dimensions change in the same batch as
+  // keyboardDidShow still saw no keyboard and kept the landscape frame.
+  it('show and resize in the same event batch discard the old frame', async () => {
+    screen = { ...screen, width: 800, height: 360 };
+    await openEdit();
+    await layoutRoot(360);
+    await act(async () => details().focus());
+    await act(async () => {
+      listeners.get('keyboardDidShow')?.forEach((l) => l({ endCoordinates: { screenY: 180, width: 800, height: 180 } }));
+      screen = { ...screen, width: 360, height: 800 };
+      dimensionListeners.forEach((l) => l({ screen, window: screen }));
+    });
+    await settle();
+    await layoutRoot(800);
+    expect(Keyboard.dismiss).toHaveBeenCalled();
+    expect(padding()).toBe(BASE_PADDING);
+  });
+
   it('a Dimensions event with the same window and screen keeps the keyboard', async () => {
     await openEdit();
     await layoutRoot(800);
