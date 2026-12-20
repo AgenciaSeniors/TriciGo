@@ -1,7 +1,7 @@
 # TriciGo Conductor — Metadata para Google Play Store (Español)
 
 ## Nombre de la app
-TriciGo Conductor - Para Tricicleros
+TriciGo Conductor
 
 ## Descripción corta (80 caracteres máx.)
 Recibe viajes, navega y gana dinero con tu triciclo. 🛺
