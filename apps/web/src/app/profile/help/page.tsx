@@ -26,7 +26,7 @@ export default function HelpPage() {
   const faqItems = [
     {
       question: t('help.q1_question', { defaultValue: '¿Cómo pido un viaje?' }),
-      answer: t('help.q1_answer', { defaultValue: 'Abre la app, ingresa tu destino, elige el tipo de vehículo y confirma. Un conductor será asignado en minutos.' }),
+      answer: t('profile.faq_a1', { ns: 'common' }),
     },
     {
       question: t('help.q2_question', { defaultValue: '¿Cuáles son los métodos de pago?' }),
