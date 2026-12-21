@@ -3,7 +3,8 @@ import { View, Pressable, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { getInitials } from '@tricigo/utils';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
 import { useTranslation } from '@tricigo/i18n';
 
@@ -58,6 +59,8 @@ export function Avatar({
   decorative = false,
 }: AvatarProps) {
   const { t } = useTranslation('common');
+  const { colorScheme } = useColorScheme();
+  const palette = colorScheme === 'dark' ? cubanDark : cubanLight;
   const label = name
     ? t('ui.avatar.label_named', { defaultValue: 'Avatar de {{name}}', name })
     : t('ui.avatar.label', { defaultValue: 'Avatar del usuario' });
@@ -75,7 +78,7 @@ export function Avatar({
           height: size,
           borderRadius: size / 2,
           overflow: 'hidden',
-          backgroundColor: uri || !initials ? '#e5e7eb' : AVATAR_INITIALS_BACKGROUND,
+          backgroundColor: uri || !initials ? palette.bg.elev2 : AVATAR_INITIALS_BACKGROUND,
         }}
       >
         {uri ? (
@@ -99,16 +102,16 @@ export function Avatar({
             {initials}
           </Text>
         ) : (
-          <Ionicons name="person-circle" size={size} color="#9ca3af" />
+          <Ionicons name="person-circle" size={size} color={palette.ink.secondary} />
         )}
 
         {/* Loading overlay */}
         {loading && (
           <View
             className="absolute inset-0 items-center justify-center rounded-full"
-            style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
+            style={{ backgroundColor: colors.surface.overlay }}
           >
-            <ActivityIndicator color="#ffffff" size="small" />
+            <ActivityIndicator color={colors.brand.white} size="small" />
           </View>
         )}
       </View>
@@ -117,21 +120,22 @@ export function Avatar({
       {showEditBadge && (
         <View
           pointerEvents="none"
-          className="items-center justify-center rounded-full bg-white"
+          className="items-center justify-center rounded-full"
           style={{
             position: 'absolute',
             width: badgeSize,
             height: badgeSize,
             bottom: 0,
             right: 0,
-            shadowColor: '#000',
+            backgroundColor: palette.bg.elev1,
+            shadowColor: colors.brand.black,
             shadowOffset: { width: 0, height: 1 },
             shadowOpacity: 0.2,
             shadowRadius: 2,
             elevation: 3,
           }}
         >
-          <Ionicons name="camera" size={Math.round(badgeSize * 0.6)} color="#374151" />
+          <Ionicons name="camera" size={Math.round(badgeSize * 0.6)} color={palette.ink.primary} />
         </View>
       )}
     </>
