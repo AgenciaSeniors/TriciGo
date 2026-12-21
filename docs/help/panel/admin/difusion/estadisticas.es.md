@@ -1,7 +1,7 @@
 ---
 {
   "title": "Comparar viajes completados por fecha de solicitud y de aceptación",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "panel/admin",
   "features": [
     "panel-marketing"
@@ -20,3 +20,9 @@
 Si ves **No disponible**, deja esa cifra pendiente. Si falla la carga, pulsa **Reintentar**. Al pasar a **Rendimiento de códigos**, recuerda que el período del embudo no se aplica allí. En **Códigos de origen**, cada fila reúne los registros acumulados con ese código.
 
 El historial de un código no garantiza que el descuento siga disponible. Por ahora, evita adjuntar códigos a campañas.
+
+## Si faltan cifras en Rendimiento de códigos
+
+En **Códigos promo** o **Códigos de referido**, si ves **No pudimos cargar los datos**, pulsa **Reintentar** en esa pestaña. Deja las cifras pendientes hasta que termine la consulta. Mientras tanto, puedes consultar la otra pestaña si cargó bien.
+
+Si aparece **Sin códigos promo** o **Sin referidos todavía**, la consulta terminó sin resultados.
