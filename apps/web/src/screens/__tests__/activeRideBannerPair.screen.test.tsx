@@ -73,8 +73,8 @@ it.each([
   checkBanner(own, arrival);
 });
 
-it('keeps only the personal link when reading guest chat', async () => {
-  pathname = '/track/' + guest.id + '/chat';
+it.each(['/chat/', '/track/'])('keeps only the personal link on the guest %s page', async (path) => {
+  pathname = path + guest.id;
   await renderScreen(ActiveRideBanner);
   await waitFor(() => expect(document.querySelectorAll('a')).toHaveLength(1));
   checkBanner(own, 'En camino al destino');
