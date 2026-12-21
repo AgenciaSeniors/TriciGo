@@ -4,7 +4,7 @@ import { useColorScheme } from 'nativewind';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { Button } from './Button';
-import { colors } from '@tricigo/theme'; // eslint-disable-line @typescript-eslint/no-unused-vars -- used in style
+import { colors, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 
 export interface ErrorStateProps {
@@ -64,13 +64,18 @@ export function ErrorState({
             justifyContent: 'center',
           }}
         >
-          <Ionicons name={icon} size={30} color={colors.error.DEFAULT} />
+          <Ionicons name={icon} size={30} color={isDark ? colors.error.light : colors.error.dark} />
         </View>
       </View>
-      <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: '#f5f5f5' } : undefined}>
+      <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: cubanDark.ink.primary } : undefined}>
         {title}
       </Text>
-      <Text variant="bodySmall" color="secondary" className="text-center mb-6 px-8 leading-relaxed">
+      <Text
+        variant="bodySmall"
+        color="secondary"
+        className="text-center mb-6 px-8 leading-relaxed"
+        style={forceDark ? { color: cubanDark.ink.secondary } : undefined}
+      >
         {description}
       </Text>
       {onRetry && (
