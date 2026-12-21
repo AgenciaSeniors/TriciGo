@@ -10,8 +10,12 @@ Use current master for implementation. The reference checks below use
 A business can request, recover, track and reconcile one prepaid shipment
 per authorized requester using the existing network. A second shop under
 the same owner must have independent spending power. No catalog, goods
-payment, personal funding fallback, new channel, commission change or
-recharge limits. Keep the existing corporate flows working during rollout.
+payment, personal funding fallback or new messaging provider.
+[The approved terms](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=14070)
+apply only to the pilot. Preserve other corporate and personal flows.
+The pilot is separate from 2.0.0. After operational authorization,
+measure the five businesses in Havana for 30 days against the metrics
+in the specification.
 
 The first vertical test uses two employees and two shops with one owner.
 Fund only A with one fare. Two employees in A race to book. One request
@@ -44,6 +48,18 @@ change in B. Run each failure case below before changing its behavior.
    recipient link. Recheck membership before returning any saved receipt.
    Test withdrawal between quote and confirmation and after assignment.
 
+5. Keep manual platform approval. Support multiple branches and pickups.
+   Replace direct enrollment by phone in the pilot with an invitation to
+   a TriciGo account. Test pending, accepted, revoked, repeated and stale
+   invitations independently of booking permission. No staff cap. Cover
+   19/20/21 web and 49/50/51 panel members with pagination and accurate
+   counts. The current web list stops at 20 and the panel requests 50.
+6. Switch A to B with a staff request in flight. Deliver A last. Neither
+   A's list nor its unsent phone draft may appear under B. Scope responses
+   by identity, account and request generation. On the employee route
+   return only the funding verdict with the quote. Exclude balance and
+   monthly budget from the response as well as the UI.
+
 ### [TG-445](https://edua56621636.atlassian.net/browse/TG-445) · Admission and funding
 
 1. First prove that a second company under the same creator can reach the
@@ -69,6 +85,27 @@ change in B. Run each failure case below before changing its behavior.
    retry through legacy personal booking or the non-atomic fallback in
    `ride.service.ts`. An unavailable operation disables pilot confirmation.
 
+5. Route intent, credit, refund and reversal to the same business ledger.
+   Audit `process_recharge_payment` (00300 and 00471) together with
+   `process_recharge_refund` (00467 and 00639). In the isolated legacy
+   fixture two payment intents for two shops credited 77,000 and 154,000
+   CUP to one account. The pilot must keep them separate. Refund the
+   first twice. Expect one reversal, B unchanged and no double debit.
+   Reconcile a reversal after spending with support and block unfunded
+   bookings. Do not extend credit. A withdrawal requires manual support
+   review and a traceable, replay-safe outcome.
+6. Verify an active admin of the approved business server-side. Trace
+   `apps/web/src/app/profile/corporate/page.tsx` through
+   `packages/api/src/services/payment.service.ts`, the shared funding
+   helper, both `create-{netopia,stripe}-payment-intent` functions and
+   their webhooks. The existing USD 100–10,000 checks recur in the web
+   handler, input, shared currency helpers, app copy and both functions.
+   Apply no commercial minimum or maximum to pilot recharges. Test
+   0.01, 99.99, 100, 100.01, 10000 and 10000.01 with a stub provider,
+   then provider refusal. Reject zero, negative, malformed, non-finite,
+   excess precision and unrepresentable values. Preserve all provider,
+   region, authorization and fraud checks. Test both legacy tiers unchanged.
+
 ### [TG-446](https://edua56621636.atlassian.net/browse/TG-446) · Booking and tracking
 
 1. Build a business entry in the corporate web profile with its own
@@ -87,12 +124,25 @@ change in B. Run each failure case below before changing its behavior.
    fresh reads after revocation and handoff. Never expose staff or finances.
    A recipient link must never confer management access.
 
+4. Expose `/negocios` using the current web redesign on mobile and desktop.
+   Repeating a parcel creates a new intent after a new quote and explicit
+   confirmation. Recover an interrupted intent separately. On the existing
+   booking page, selecting B after entering A's parcel retains the name,
+   phone and description. Assert all three clear on account change while
+   reselecting A preserves its draft. Verify stale route and fare replies.
+5. Provide a live map and explicit WhatsApp link sharing. Never bundle the
+   proof code with the tracking URL. Filter by date, employee, status and
+   branch. Export Excel-compatible CSV using the existing safe cell
+   encoder, with the same filters and permissions across all pages.
+   Exercise spreadsheet formulas, accented text, empty results and a
+   membership removal before export. A public link cannot authorize export.
+
 ### [TG-447](https://edua56621636.atlassian.net/browse/TG-447) · Settlement and returns
 
 1. Integrate the existing completion, cancellation and corporate billing
    paths. A locked terminal transition owns the one settlement for each
    shipment. Prevent both the existing corporate debit and a new debit from
-   posting for one shipment. Keep the current commission treatment unchanged.
+   posting for one shipment. Use the approved split below.
    All monetary entries use the server ledger in integer CUP. No direct
    balance updates. Do not use the personal wallet or cash fallback.
 2. Test the five approved cases with 100 available and 80 reserved. For 70,
@@ -110,10 +160,36 @@ change in B. Run each failure case below before changing its behavior.
    Exercise repeated approvals, revocation before approval and stale quotes.
    Review insufficient funds handling explicitly before enabling live use.
 
+5. Price and settle a single 15% transport commission in integer CUP
+   using the same recorded rate and rounding. On 1,000 CUP expect a
+   1,000 debit, 150 platform and 850 driver. Verify ties (70 gives 11
+   and 110 gives 17), retries, repricing and a late cancellation. Audit
+   the estimate in 00725, completion calculation in 00537 and snapshot
+   timing in 00678 before relying on 00447. Setting only a company rate
+   is insufficient. In the isolated legacy calculation, a 10% default
+   gives a 100 fee and a 20% default lowers the fare to 950. Require
+   pilot consistency under both defaults, and unchanged legacy results.
+6. Capture the pickup photo. Keep final photo and code checks with
+   delivery time and location. In `apps/driver/src/components/DriverTripView.tsx`
+   the final arrival action can require proof first. Record a separate
+   server-verified arrival for absence without marking delivery. Require
+   five minutes and two contact attempts before escalation. Test 299 and
+   300 seconds with one and two attempts, duplicate taps and reconnects.
+   Opening the dialer alone proves no contact. If the shop is unreachable,
+   involve support and retain custody pending explicit authorization.
+7. Link a claim from the shipment. The ordinary
+   `apps/web/src/app/support/SupportTickets.tsx` route can omit a ride
+   booked by a different employee. Check 00653 and the support service.
+   Test an authorized admin after the employee leaves, a former employee,
+   an unrelated admin and a revoked link. Require an authorized business
+   relationship and an auditable shipment reference without broadening
+   ordinary ticket access. Loss or damage requires manual review.
+   Never auto-credit a claim or expose proof in recipient tracking.
+
 ## Rollout and verification
 
-Review access, money, dispatch and schema together. Review Edge Functions
-as well if their implementation changes. Allocate fresh migration numbers
+Review access, money, dispatch, schema and edge-functions together.
+Reclassify routes, services and native dependencies before implementation. Allocate fresh migration numbers
 only after checking all branches. Rehearse every migration twice with
 fresh synthetic fixtures. Preserve old clients and disable pilot operations
 if the new database contract is absent. Stop new bookings first on rollback.
@@ -138,6 +214,8 @@ Each runner drops its own test database. Use an isolated cluster only.
 (cd packages/api && ../../node_modules/.bin/vitest run --no-cache --maxWorkers=1 corporate-ride-kind.test.ts corporate-readers.test.ts corporate-limits.test.ts corporate-request-key corporate-request-flow-release corporate-request-weblock createRideLostAnswer delivery.test.ts)
 (cd apps/web && ../../node_modules/.bin/vitest run --no-cache --maxWorkers=1 companyRequestReplay.screen businessRequestForms.screen corporatePolicy.screen bookDelivery.screen bookDeliveryForm.screen bookDeliveryVehicles.screen deliveryShareParity.screen)
 (cd apps/client && ../../node_modules/.bin/vitest run --no-cache --maxWorkers=1 companyRequestReplay.screen)
+(cd packages/utils && ../../node_modules/.bin/vitest run --no-cache --maxWorkers=1 currency.test.ts fareCalculator.test.ts)
+(cd packages/api && ../../node_modules/.bin/vitest run --no-cache --maxWorkers=1 corporate-funding.test.ts payment.test.ts)
 grep -n 'v_creator' supabase/migrations/00625_*.sql
 grep -n 'create_ride_with_delivery' packages/api/src/services/ride.service.ts
 ```
@@ -157,7 +235,8 @@ On 21 December 2026 the existing suites passed 40 utility, 127 API,
 100 web and 20 client tests. With PostgreSQL 17.12 and PostGIS 3.5.2
 each SQL suite failed on the baseline and passed with its migration twice.
 For 00769 the expected baseline failure is the missing requester column.
-These checks cover the existing primitives. The new pilot and its
+Another 139 currency and fare tests and 42 payment and funding tests
+passed on the same master. These checks cover the existing primitives. The new pilot and its
 cross-company financial behavior still need implementation and testing.
 
 ## Plan review

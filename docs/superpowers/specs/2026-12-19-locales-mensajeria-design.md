@@ -4,8 +4,7 @@
 selects the web for deliveries of goods already sold outside TriciGo.
 The business prepays transport from a separate balance. Authorized staff
 can each have one active shipment. The existing driver network handles
-delivery and the recipient can track the parcel. Commercial conditions
-and release timing remain open.
+delivery and the recipient can track the parcel. The pilot ships separately from 2.0.0.
 
 [Eduardo approved the five roles and settlement rules on 21 December](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=13971).
 The [implementation plan](../plans/2026-12-21-tg5-business-deliveries.md)
@@ -128,8 +127,39 @@ These figures exercise reconciliation and set no prices or credit limits.
    statement. Exercise the approved fare, cancellation and return cases before
    enabling the pilot.
 
-Commission and recharge limits remain deferred. Use web tracking and
-existing notification channels for this pilot.
+## Approved pilot terms
+
+[The 21 December decision](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=14070)
+applies to these business shipments. It does not change existing accounts.
+The proposed field trial lasts 30 days in Havana with a pizza shop, a
+cafe, a florist, a clothing shop and a small electronics retailer.
+Measure completed shipments, delivery times, cancellations, incidents,
+returns and profitability before expanding. Recruitment and launch
+require a separate operational handoff.
+
+- **People.** TriciGo staff approve applications manually. A business can
+  manage multiple branches and pickup addresses. There is no initial
+  staff cap. The admin sends an invitation by phone number to a TriciGo
+  account. Acceptance alone grants no permission to book. Employees see
+  the quote and whether funds suffice, never the balance or budget.
+- **Money.** Business admins can recharge an approved shop. There is
+  no commercial minimum or maximum for pilot top-ups. Keep payment
+  validation and provider restrictions. No credit. A withdrawal request
+  goes to support for manual review. TriciGo's 15% commission is part of
+  the transport fare. On 1,000 CUP the platform receives 150 CUP and the
+  driver receives 850 CUP. The shop pays 1,000 CUP once. The sale and
+  payment processing fees are separate from the transport commission.
+- **Web.** Use the new mobile and desktop design at `/negocios`. Repeat a
+  previous shipment with a fresh quote and confirmation. Provide a live
+  map, a revocable recipient link and user-initiated WhatsApp sharing.
+  Filter history by date, employee, status and branch. Offer an Excel-
+  compatible CSV of the authorized rows, using the same filters.
+- **Custody.** Collect a pickup photo. Keep the existing final photo and
+  delivery code, and record delivery time and location. On absence, wait
+  five minutes and make two contact attempts before escalation. If the
+  shop is unreachable, involve support. Silence never authorizes a return.
+  Link claims to the shipment. Loss or damage receives manual review
+  without automatic compensation.
 
 ## Verification before release
 
