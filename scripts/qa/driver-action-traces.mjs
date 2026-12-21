@@ -24,12 +24,29 @@ function prepare() {
   );
 }
 
-function check(rows) {
+// JSON.parse keeps only the last value of a repeated key. In valid JSON
+// each colon outside a string marks one field, including escaped key names.
+// The worksheet is flat: each row must have exactly the three fields below.
+function countFields(input) {
+  let quoted = false;
+  let count = 0;
+  for (let i = 0; i < input.length; i++) {
+    if (input[i] === '\\') i++; // Skip the escaped character, including a quote or backslash.
+    else if (input[i] === '"') quoted = !quoted;
+    else if (!quoted && input[i] === ':') count++;
+  }
+  return count;
+}
+
+function check(input) {
+  const rows = JSON.parse(input);
+  const fields = ['events', 'profile', 'scenario'];
   const inventory = prepare();
   if (!Array.isArray(rows) || rows.length !== inventory.length) throw new Error();
+  if (countFields(input) !== rows.length * fields.length) throw new Error();
   const observed = new Map();
   for (const row of rows) {
-    if (!row || !isDeepStrictEqual(Object.keys(row).sort(), ['events', 'profile', 'scenario'])) throw new Error();
+    if (!row || !isDeepStrictEqual(Object.keys(row).sort(), fields)) throw new Error();
     const { events, profile, scenario } = row;
     if (typeof profile !== 'string' || !scenarios.has(scenario)) throw new Error();
     if (events !== null && !(Array.isArray(events) && events.every(value => typeof value === 'string'))) {
@@ -59,7 +76,7 @@ if (args.length || !['prepare', 'check'].includes(command)) {
   console.log(JSON.stringify(prepare(), null, 2));
 } else {
   try {
-    const report = check(JSON.parse(readFileSync(0, 'utf8')));
+    const report = check(readFileSync(0, 'utf8'));
     console.log(JSON.stringify(report, null, 2));
     if (report.failed.length || report.pending.length) process.exitCode = 1;
   } catch {
