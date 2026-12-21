@@ -5,7 +5,7 @@
  * también en layers map-level si se renderiza en HTML (no en Mapbox).
  *
  * Tres estados visuales:
- *  - pending   : aún no se llegó — fondo orange, número blanco Bricolage bold.
+ *  - pending   : dark Bricolage bold number on brand orange.
  *  - current   : el driver va hacia acá ahora — pulse ring en orangeGlow.
  *  - completed : ya se pasó — fondo dusk, check blanco.
  *
@@ -13,7 +13,7 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { View, Text as RNText, Animated, StyleSheet, Easing } from 'react-native';
-import { cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 
 export type StopStatus = 'pending' | 'current' | 'completed';
 
@@ -106,13 +106,13 @@ export function StopMarker({
         }}
       >
         {status === 'completed' ? (
-          <Check color="#FFFFFF" size={Math.round(size * 0.5)} />
+          <Check color={colors.brand.white} size={Math.round(size * 0.5)} />
         ) : (
           <RNText
             style={{
               fontFamily: 'BricolageGrotesque_700Bold',
               fontSize: numberFontSize,
-              color: '#FFFFFF',
+              color: colors.brand.black,
               lineHeight: numberFontSize + 2,
             }}
           >
