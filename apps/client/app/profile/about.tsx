@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Image } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { spacing } from '@tricigo/theme';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { ProfileSection } from '@/components/profile/ProfileSection';
@@ -22,8 +23,8 @@ export default function AboutScreen() {
   const tokens = useTokens();
 
   return (
-    <Screen scroll bg="cuban" padded>
-      <View className="pt-4">
+    <Screen scroll bg="cuban" padded={false} style={{ paddingHorizontal: spacing[5], paddingTop: 14 }}>
+      <View>
         <ScreenHeader title={t('profile.about_title')} onBack={() => router.back()} />
 
         {/* App logo & version */}
@@ -45,7 +46,7 @@ export default function AboutScreen() {
               accessibilityLabel="TriciGo logo"
             />
           </View>
-          <Text style={{ color: tokens.ink.primary, fontFamily: 'Montserrat_700Bold', fontSize: 24, letterSpacing: -0.4 }}>
+          <Text style={{ color: tokens.ink.primary, fontFamily: 'BricolageGrotesque_700Bold', fontSize: 24, letterSpacing: -0.4 }}>
             {t('app_name')}
           </Text>
           <Text style={{ color: tokens.ink.subtle, fontSize: 13, marginTop: 4 }}>
