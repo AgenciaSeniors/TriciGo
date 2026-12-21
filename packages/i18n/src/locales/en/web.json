@@ -369,6 +369,7 @@
     "q1_answer": "Open the app, enter your destination, choose the vehicle type, and confirm. A driver will be assigned in minutes.",
     "q2_question": "What are the payment methods?",
     "q2_answer": "We accept cash (CUP) and TriciCoin. You can buy TriciCoin with a card and choose your preferred method in your profile.",
+    "promo_answer": "Once you see the fare estimate, enter your code and select “{{apply}}”. An eligible sign-up code may be validated automatically.",
     "q3_question": "How do I cancel a ride?",
     "q4_question": "What are TriciCoins?",
     "q4_answer": "TriciCoin is TriciGo's prepaid trip credit. You can earn it through referrals, promotions, and quests, and it's used only to pay for rides within the app. It's not money or a currency, and it cannot be converted to cash.",

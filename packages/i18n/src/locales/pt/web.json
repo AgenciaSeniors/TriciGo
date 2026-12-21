@@ -369,6 +369,7 @@
     "q1_answer": "Abra o app, informe seu destino, escolha o tipo de veículo e confirme. Um motorista será atribuído em minutos.",
     "q2_question": "Quais são os métodos de pagamento?",
     "q2_answer": "Aceitamos dinheiro (CUP) e TriciCoin. Você pode comprar TriciCoin com cartão e escolher seu método preferido no seu perfil.",
+    "promo_answer": "Quando aparecer a estimativa da viagem, digite seu código e toque em “{{apply}}”. Se o código de cadastro atender aos requisitos, ele poderá ser validado automaticamente.",
     "q3_question": "Como cancelo uma viagem?",
     "q4_question": "O que são os TriciCoins?",
     "q4_answer": "TriciCoin é o crédito de viagem pré-pago do TriciGo. Você pode ganhá-lo com indicações, promoções e quests, e ele é usado apenas para pagar viagens dentro do app. Não é dinheiro nem moeda, e não pode ser convertido em dinheiro.",
