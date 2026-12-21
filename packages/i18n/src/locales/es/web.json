@@ -274,6 +274,7 @@
     "q1_question": "¿Cómo pido un viaje?",
     "q2_question": "¿Cuáles son los métodos de pago?",
     "q2_answer": "Aceptamos efectivo y TriciCoin. Puedes comprar TriciCoin con tarjeta y elegir tu método preferido en tu perfil.",
+    "promo_answer": "Cuando veas la estimación del viaje, escribe tu código y pulsa «{{apply}}». Si tu código de registro cumple los requisitos, puede validarse automáticamente.",
     "q3_question": "¿Cómo cancelo un viaje?",
     "q4_question": "¿Qué son los TriciCoins?",
     "q4_answer": "TriciCoin es el crédito de viaje prepago de TriciGo. Puedes ganarlo con referidos, promociones y quests, y se usa únicamente para pagar viajes dentro de la app. No es dinero ni una moneda, y no se puede convertir a efectivo.",

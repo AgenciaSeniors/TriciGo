@@ -47,6 +47,14 @@ export default function HelpPage() {
       answer: t('help.q5_answer', { defaultValue: 'Una vez asignado el conductor, puedes llamarlo o enviarle un mensaje directamente desde la app.' }),
     },
     {
+      question: t('profile.faq_q2', { ns: 'common' }),
+      answer: t('profile.faq_a2', { ns: 'common' }),
+    },
+    {
+      question: t('profile.faq_q9', { ns: 'common' }),
+      answer: t('help.promo_answer', { apply: t('rider:ride.apply_promo') }),
+    },
+    {
       question: t('help.q6_question', { defaultValue: '¿Qué hago si olvidé algo en el vehículo?' }),
       answer: t('help.q6_answer', { defaultValue: 'Abre el viaje en tu historial. Si aparece «Reportar objeto perdido», pulsa ese botón. Si no aparece, ve a Perfil → Soporte → Nuevo ticket e indica en qué viaje perdiste el objeto y cómo es.' }),
     },
