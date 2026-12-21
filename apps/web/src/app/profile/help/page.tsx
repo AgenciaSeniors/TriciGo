@@ -22,11 +22,12 @@ export default function HelpPage() {
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const answerId = useId();
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
 
   // FAQ items live inside the component so each question/answer resolves
   // through the active locale (es/en/pt). Defaults keep the exact Spanish
   // copy as the fallback when a key is missing.
+  // Keep each answer linked to its question across filtering and locale changes.
   const faqItems = [
     {
       question: t('help.q1_question', { defaultValue: '¿Cómo pido un viaje?' }),
@@ -58,7 +59,7 @@ export default function HelpPage() {
       question: t('help.q7_question', { defaultValue: '¿Cómo funciona el botón SOS?' }),
       answer: t('help.q7_answer', { defaultValue: 'Durante un viaje, puedes presionar el botón SOS para alertar a tus contactos de confianza y compartir tu ubicación en tiempo real.' }),
     },
-  ];
+  ].map((item, id) => ({ ...item, id }));
 
   const query = searchable(search.trim());
   const shownItems = query
@@ -98,11 +99,12 @@ export default function HelpPage() {
           <h2>{t('help.faq_title', { defaultValue: 'Preguntas frecuentes' })}</h2>
           <input
             className={styles.search}
+            style={{ background: 'var(--surface)', color: 'inherit' }}
             type="search"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setOpenIndex(null);
+              setOpenId(null);
             }}
             placeholder={t('profile.help_search_faqs', { ns: 'common' })}
             aria-label={t('profile.help_search_faqs', { ns: 'common' })}
@@ -113,13 +115,13 @@ export default function HelpPage() {
                 {t('profile.help_no_faq_results', { ns: 'common' })}
               </p>
             )}
-            {shownItems.map((item, index) => (
-              <div key={item.question}>
+            {shownItems.map((item) => (
+              <div key={item.id}>
                 <Button
                   variant="row"
-                  aria-expanded={openIndex === index}
-                  aria-controls={`${answerId}-${index}`}
-                  onClick={() => setOpenIndex(openIndex === index ? null : index)}
+                  aria-expanded={openId === item.id}
+                  aria-controls={`${answerId}-${item.id}`}
+                  onClick={() => setOpenId(openId === item.id ? null : item.id)}
                 >
                   <span>{item.question}</span>
                   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
@@ -127,8 +129,8 @@ export default function HelpPage() {
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </Button>
-                <div id={`${answerId}-${index}`} hidden={openIndex !== index} className={styles.answer}>
-                  {openIndex === index && item.answer}
+                <div id={`${answerId}-${item.id}`} hidden={openId !== item.id} className={styles.answer}>
+                  {openId === item.id && item.answer}
                 </div>
               </div>
             ))}

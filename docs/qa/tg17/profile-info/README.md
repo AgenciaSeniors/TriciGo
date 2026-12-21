@@ -52,3 +52,27 @@ screenshots share a file.
 | Before | After |
 | --- | --- |
 | ![Original email](orig-check-es320.png) | ![Wrapping email](profile-check-es320.png) |
+
+## Saved language and integration
+
+Use the same question identifier before and after filtering. In Spanish search
+for "pago", expand payment methods, then restore Portuguese. The remaining
+question must stay collapsed. With an empty search, focus payment methods,
+change to English, and check focus and the answer target. Return to Spanish
+and filter again. Changing search text must clear the selection.
+
+Using the screen tests from #1932 with the answers and catalogs of #1937
+and #1953, the original presentation failed the Portuguese case. The added
+focus test also failed. All 40 targeted checks passed with stable IDs, including
+the combined screens and profile tests. TypeScript passed on that combination.
+The overlapping accordion markup still needs an integration choice. Keep
+this Card and Button implementation with openId, the tests from #1932 and
+the separate answer and catalog updates. Do not apply the old index-based
+accordion or discard either answer update.
+
+Safari 27.2 on macOS passed 324 local layout checks after waiting for image
+decoding. Chrome Lighthouse 13.6.0 accessibility snapshots scored 100 on
+both mounted screens at 360 and 1366 in light and dark themes. These are
+screen fixtures. They do not measure the surrounding site or a physical phone.
+The theme guard also requires explicit foreground and background on the
+search field. The same inherited foreground and surface token are set there.

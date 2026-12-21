@@ -1,7 +1,7 @@
-import type { ComponentProps } from 'react';
+import { act, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { cleanupScreens, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import AboutPage from '@/app/profile/about/page';
 import HelpPage from '@/app/profile/help/page';
 
@@ -62,3 +62,21 @@ for (const [name, Page, loading] of [
     }
   });
 }
+
+it('keeps keyboard focus across translations and the same answer target after filtering', async () => {
+  session.getSession.mockResolvedValue({ data: { session: { user: { id: 'qa-reader' } } } });
+  await renderScreen(HelpPage);
+  await waitFor(() => expect(document.querySelector('main h1')).not.toBeNull());
+  const payment = document.querySelectorAll<HTMLButtonElement>('button[aria-controls]')[1]!;
+  const target = payment.getAttribute('aria-controls')!;
+  payment.focus();
+  await act(async () => { await i18n.changeLanguage('en'); });
+  expect(document.activeElement).toBe(payment);
+  expect(payment.textContent).toContain(i18n.t('web:help.q2_question'));
+  await act(async () => { await i18n.changeLanguage('es'); });
+  await typeInto(document.querySelector<HTMLInputElement>('input[type="search"]')!, 'pago');
+  expect(payment.isConnected).toBe(true);
+  expect(payment.getAttribute('aria-controls')).toBe(target);
+  await press(payment);
+  expect(document.getElementById(target)?.hidden).toBe(false);
+});

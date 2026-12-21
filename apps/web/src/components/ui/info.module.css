@@ -131,8 +131,6 @@
   width: 100%;
   padding: 0.8rem min(4vw, 1rem);
   margin-bottom: 0.75rem;
-  color: inherit;
-  background: var(--surface);
   border: 1px solid var(--muted);
   border-radius: 0.75rem;
   font: inherit;
