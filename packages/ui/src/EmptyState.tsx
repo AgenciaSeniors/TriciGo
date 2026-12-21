@@ -4,7 +4,7 @@ import { useColorScheme } from 'nativewind';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { Button } from './Button';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 
 export interface EmptyStateProps {
   icon: ComponentProps<typeof Ionicons>['name'];
@@ -52,14 +52,19 @@ export function EmptyState({
             justifyContent: 'center',
           }}
         >
-          <Ionicons name={icon} size={30} color={colors.primary[500]} />
+          <Ionicons name={icon} size={30} color={isDark ? colors.primary[300] : colors.primary[800]} />
         </View>
       </View>
-      <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: '#f5f5f5' } : undefined}>
+      <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: cubanDark.ink.primary } : undefined}>
         {title}
       </Text>
       {description && (
-        <Text variant="bodySmall" color="secondary" className="text-center mb-6 px-10 leading-relaxed">
+        <Text
+          variant="bodySmall"
+          color="secondary"
+          className="text-center mb-6 px-10 leading-relaxed"
+          style={forceDark ? { color: cubanDark.ink.secondary } : undefined}
+        >
           {description}
         </Text>
       )}
