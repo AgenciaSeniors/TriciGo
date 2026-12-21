@@ -34,3 +34,23 @@ at 00:16 through January 7 at 23:45 on both platforms. The clock offset
 and premature wheel mutations failed six cases. Ignoring the Android
 selection failed the remaining case in a separate run. The original
 component passed all seven, including with TZ=Asia/Tokyo.
+
+## Android calendar compatibility after #1855
+
+On master 757db753 the Android date dialog accepts device-local dates at
+noon. Its time dialog still uses the Cuban clock encoded as UTC, as does
+the iOS spinner. The original expectations above failed for Android in
+both offset cases. Check the date dialog against this new contract, then
+choose January 7 and verify that the saved Cuban hour survives. Keep the
+original checks for iOS and for the older harness on this PR's base.
+Use the independent calendar simulator added with #1855 to distinguish
+the harness versions, never the component output. A return to the old
+Android behavior on master must make the updated test fail.
+
+Run the boundary suite against the PR base and current master. Verify
+the result in phone time zones both east and west of Cuba, with the
+clock an hour ahead or behind. This is a screen-test-only change.
+
+All seven tests passed on both revisions under Asia/Tokyo and
+America/Los_Angeles. Replacing only the current component in a disposable
+copy with the older one failed the two Android cases as expected.
