@@ -35,18 +35,23 @@ export async function shareOrCopy(
 ): Promise<ShareOutcome> {
   if (!nav) return 'failed';
   const payload: ShareData = data.title ? { title: data.title, text: data.text } : { text: data.text };
-  if (typeof nav.share === 'function' && (typeof nav.canShare !== 'function' || nav.canShare(payload))) {
-    try {
+  try {
+    if (typeof nav.share === 'function' && (typeof nav.canShare !== 'function' || nav.canShare(payload))) {
       await nav.share(payload);
       return 'shared';
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return 'canceled';
-      // NotAllowedError and the like: the sheet did not open. Copy instead.
     }
+  } catch (err) {
+    // A DOMException from another realm need not be an instance of this window's Error.
+    // Dismissing the sheet must never put a delivery code on the clipboard.
+    if (typeof err === 'object' && err !== null && 'name' in err && err.name === 'AbortError') {
+      return 'canceled';
+    }
+    // The browser can also deny the capability check itself. Try the fallback once.
   }
-  if (typeof nav.clipboard?.writeText !== 'function') return 'failed';
   try {
-    await nav.clipboard.writeText(data.copyText ?? data.text);
+    const clipboard = nav.clipboard;
+    if (typeof clipboard?.writeText !== 'function') return 'failed';
+    await clipboard.writeText(data.copyText ?? data.text);
     return 'copied';
   } catch {
     return 'failed';

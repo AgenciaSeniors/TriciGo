@@ -19,3 +19,18 @@ printf '%s\n' apps/web/src/lib/rideShare.ts apps/web/src/__tests__/rideShare.tes
 ```
 
 First reproduce a thrown capability probe, a clipboard getter that denies access and a dismissed share from another realm. Verify failure, a second attempt, the exact fallback text and an unchanged success callback count. Use only synthetic messages and stubbed browser APIs. Run related tracking suites, the full web suite, lint and locale parity. Device and real share-sheet checks remain separate.
+
+## Results
+
+At base 757db753, five new or strengthened assertions failed in the adapter and delivery screen suites. The change passes all 24 cases across those two files, the 2,079 web tests, TypeScript, changed-file ESLint and translation parity.
+
+An offline Chromium run mounted DeliveryShareButton with real translations and a synthetic delivery. Web Share and clipboard methods were stubs. The four flows ran in Spanish, English and Portuguese, once with the base adapter and once with the change. The base passed only the three ordinary shares. The updated adapter passed all 12. No message was sent and the real clipboard was never touched.
+
+| Browser condition | Before | After |
+| --- | --- | --- |
+| share rejects with an AbortError constructed in a same-origin iframe | copied the delivery message and marked it shared | no copy, no mark, successful keyboard retry |
+| canShare throws SecurityError | unhandled rejection | one fallback copy matching the rider message |
+| navigator.clipboard getter throws SecurityError | unhandled rejection | translated alert, no mark, successful keyboard retry after availability returned |
+| normal share | one share, no copy | one share, no copy |
+
+These are controlled browser cases. They do not establish the frequency of each condition on a device. Verify actual share sheets on Android and iPhone separately with synthetic accounts.
