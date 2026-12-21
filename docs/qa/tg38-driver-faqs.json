@@ -1,0 +1,279 @@
+{
+  "audience": "driver",
+  "status": "draft",
+  "topics": [
+    {
+      "id": "approval",
+      "guides": [
+        "cuenta/registro"
+      ],
+      "review": "Confirm current review notification channels. Never promise a date or support hours.",
+      "es": {
+        "question": "¿Cómo sé si ya revisaron mi solicitud?",
+        "alternate": "Sigo esperando la aprobación",
+        "answer": "Abre la app y revisa el estado de la solicitud. Si sigue en revisión, espera la decisión. Si aparece un rechazo, lee el motivo y corrige lo indicado. Para aclarar una duda, toca Contactar soporte."
+      },
+      "en": {
+        "question": "How can I check my application status?",
+        "alternate": "Still waiting for approval",
+        "answer": "Open the app and check your application status. If the review is still in progress, wait for a decision. If your application was rejected, read the reason and correct the issue. Tap Contact support if you need help."
+      },
+      "pt": {
+        "question": "Como vejo se já analisaram minha solicitação?",
+        "alternate": "Ainda aguardo aprovação",
+        "answer": "Abra o app e confira o estado da solicitação. Se ainda estiver em análise, aguarde a decisão. Se foi recusada, leia o motivo e corrija o que foi indicado. Se tiver dúvidas, toque em Falar com o suporte."
+      }
+    },
+    {
+      "id": "dispatch",
+      "guides": [
+        "viajes/conectarse"
+      ],
+      "review": "Verify demand map availability before describing it. Never promise a ride or share trip details with a group.",
+      "es": {
+        "question": "¿Cómo empiezo a recibir solicitudes?",
+        "alternate": "Quiero ponerme en línea",
+        "answer": "Revisa el vehículo seleccionado, comprueba tu conexión a internet y toca Conectarme. Permite el acceso a tu ubicación y espera a ver Estás en línea. La llegada de ofertas depende de los pedidos y de tu cercanía a la recogida."
+      },
+      "en": {
+        "question": "How do I start receiving ride requests?",
+        "alternate": "Go online for rides",
+        "answer": "Check your selected vehicle and internet connection, then tap Go online. Allow location access and wait until you see You are online. Offers depend on demand and your distance from pickup."
+      },
+      "pt": {
+        "question": "Como começo a receber solicitações de viagem?",
+        "alternate": "Quero ficar online",
+        "answer": "Confira o veículo selecionado e a conexão com a internet. Toque em Ficar online, permita o acesso à localização e aguarde a mensagem Você está online. As ofertas dependem da demanda e da distância até o embarque."
+      }
+    },
+    {
+      "id": "credits",
+      "guides": [
+        "cuenta/invitar",
+        "saldo/billetera"
+      ],
+      "review": "Confirm current referral eligibility and any separate approval incentive. Do not promise fuel, a fixed amount or instant credit.",
+      "es": {
+        "question": "¿Cómo compruebo si recibí un bono por invitar a otro conductor?",
+        "alternate": "Bono de referido pendiente",
+        "answer": "Abre Referidos en tu perfil y revisa Mis referidos. Si la invitación sigue pendiente, todavía no cuentes con ese bono. Comprueba el importe acreditado en los movimientos de TriciCoin. Si falta dinero, abre un ticket en Ayuda."
+      },
+      "en": {
+        "question": "How do I check whether I received a referral bonus?",
+        "alternate": "Pending referral reward",
+        "answer": "Open Referrals in your profile and check My referrals. If the invitation is still pending, do not count on the bonus yet. Check your TriciCoin transactions for the credited amount. If money is missing, open a ticket in Help."
+      },
+      "pt": {
+        "question": "Como confiro se recebi o bônus por indicar outro motorista?",
+        "alternate": "Bônus de indicação pendente",
+        "answer": "Abra Indicações no perfil e confira Minhas indicações. Se o convite estiver pendente, ainda não conte com o bônus. Confira o crédito nas transações de TriciCoin. Se faltar dinheiro, abra um ticket em Ajuda."
+      }
+    },
+    {
+      "id": "topup",
+      "guides": [
+        "saldo/recargar",
+        "ayuda/contacto"
+      ],
+      "review": "Verify accepted cards and outlets separately. Do not infer a fixed rate or a local cash outlet.",
+      "es": {
+        "question": "¿Cómo recargo TriciCoin con tarjeta?",
+        "alternate": "Quiero añadir saldo",
+        "answer": "Abre TriciCoin y toca Recargar. Elige el monto y revisa el total que se cobrará a la tarjeta. La conversión es estimada. Si ya ves el cargo y falta el saldo, abre un ticket en Ayuda sin incluir datos de la tarjeta."
+      },
+      "en": {
+        "question": "How do I top up TriciCoin by card?",
+        "alternate": "Add funds to my wallet",
+        "answer": "Open TriciCoin and tap Top up. Choose the amount and check the total to be charged to your card. The conversion is an estimate. If you see a charge but the balance is missing, open a ticket in Help without including card details."
+      },
+      "pt": {
+        "question": "Como recarrego TriciCoin com cartão?",
+        "alternate": "Adicionar saldo à carteira",
+        "answer": "Abra TriciCoin e toque em Recarregar. Escolha o valor e confira o total que será cobrado no cartão. A conversão é uma estimativa. Se houver cobrança sem crédito, abra um ticket em Ajuda sem informar dados do cartão."
+      }
+    },
+    {
+      "id": "offers",
+      "guides": [
+        "viajes/conectarse",
+        "viajes/ganancias"
+      ],
+      "review": "Check the incoming card in apps/driver/src/components/IncomingRideCard.tsx. Verify expiration and background behavior separately.",
+      "es": {
+        "question": "¿Qué debo mirar antes de aceptar una oferta?",
+        "alternate": "Distancia hasta la recogida",
+        "answer": "Revisa el punto de recogida, la tarifa total y la forma de pago. Si ves la distancia hasta la recogida, es lo que te falta para llegar al pasajero. El recorrido con el pasajero empieza allí."
+      },
+      "en": {
+        "question": "What should I check before accepting an offer?",
+        "alternate": "Distance to pickup",
+        "answer": "Check the pickup point, total fare and payment method. If you see a distance to pickup, it tells you how far you are from the rider. The trip with the rider starts there."
+      },
+      "pt": {
+        "question": "O que devo conferir antes de aceitar uma oferta?",
+        "alternate": "Distância até o embarque",
+        "answer": "Confira o local de embarque, a tarifa total e a forma de pagamento. Se aparecer a distância até o embarque, ela indica quanto falta para chegar ao passageiro. A viagem com ele começa ali."
+      }
+    },
+    {
+      "id": "documents",
+      "guides": [
+        "cuenta/documentos-del-conductor",
+        "cuenta/registro"
+      ],
+      "review": "Check vehicle-specific paperwork and plate review rules before expanding this answer.",
+      "es": {
+        "question": "¿Qué hago si me rechazan un documento?",
+        "alternate": "Corregir una foto del registro",
+        "answer": "Lee el motivo del rechazo y toca Volver a subir documentos. Corrige el archivo indicado aunque diga Subido. Ese estado confirma que el archivo llegó. Si tienes dudas sobre qué presentar, toca Contactar soporte."
+      },
+      "en": {
+        "question": "What if a document is rejected?",
+        "alternate": "Replace a registration photo",
+        "answer": "Read the reason for rejection and tap Upload documents again. Correct the file even if it says Uploaded. That status only confirms receipt. If you are unsure what to provide, tap Contact support."
+      },
+      "pt": {
+        "question": "O que faço se recusarem um documento?",
+        "alternate": "Corrigir uma foto do cadastro",
+        "answer": "Leia o motivo da recusa e toque em Enviar documentos novamente. Corrija o documento indicado, mesmo que ele apareça como enviado. Esse estado só confirma o recebimento do arquivo. Se tiver dúvidas sobre o que apresentar, toque em Falar com o suporte."
+      }
+    },
+    {
+      "id": "payment",
+      "guides": [
+        "saldo/billetera",
+        "ayuda/contacto"
+      ],
+      "review": "Verify mixed payments and withdrawal policy independently. Refer missing or disputed funds to a person.",
+      "es": {
+        "question": "¿Por qué aparece una comisión si cobré en efectivo?",
+        "alternate": "Cobro en mano y descuento en la billetera",
+        "answer": "Aunque recibas el efectivo del pasajero, la comisión del viaje puede descontarse de TriciCoin. Busca el movimiento por fecha e importe en Transacciones. Si no reconoces el cargo, abre un ticket en Ayuda para que lo revise el equipo."
+      },
+      "en": {
+        "question": "Why is there a commission when the rider paid cash?",
+        "alternate": "Cash ride and wallet deduction",
+        "answer": "Even if the rider pays you in cash, the trip commission may be deducted from TriciCoin. Find the entry by date and amount in Transactions. If you do not recognize the charge, open a ticket in Help for the team to review."
+      },
+      "pt": {
+        "question": "Por que aparece uma comissão se recebi em dinheiro?",
+        "alternate": "Pagamento em dinheiro e desconto na carteira",
+        "answer": "Mesmo que o passageiro pague em dinheiro, a comissão da viagem pode ser descontada de TriciCoin. Procure a transação pela data e pelo valor. Se não reconhecer a cobrança, abra um ticket em Ajuda para a equipe analisar."
+      }
+    },
+    {
+      "id": "coverage",
+      "guides": [
+        "viajes/conectarse",
+        "ayuda/contacto"
+      ],
+      "review": "Confirm coverage with Operations. Never infer active provinces or dates from app availability.",
+      "es": {
+        "question": "¿Abrir la app significa que hay viajes en mi zona?",
+        "alternate": "Disponibilidad en mi municipio",
+        "answer": "La demanda varía según la zona y la hora. Comprueba que estés en línea. Para consultar la cobertura de tu municipio, abre un ticket en Ayuda."
+      },
+      "en": {
+        "question": "Does opening the app mean there are rides in my area?",
+        "alternate": "Service in my town",
+        "answer": "Demand varies by location and time of day. Check that you are online. To ask about coverage in your area, open a ticket in Help."
+      },
+      "pt": {
+        "question": "Abrir o app significa que há viagens na minha região?",
+        "alternate": "Atendimento no meu município",
+        "answer": "A demanda varia conforme o local e o horário. Confira se você está online. Para consultar a cobertura no seu município, abra um ticket em Ajuda."
+      }
+    },
+    {
+      "id": "vehicles",
+      "guides": [
+        "cuenta/vehiculos"
+      ],
+      "review": "Check vehicle eligibility separately, including restrictions for sport motorcycles.",
+      "es": {
+        "question": "¿Cómo puedo cambiar de vehículo para trabajar?",
+        "alternate": "Elegir otra moto o auto",
+        "answer": "Puedes registrar varios vehículos. Cada uno se revisa por separado. Termina tu viaje y desconéctate. En Perfil, abre Mis vehículos y toca Trabajar con este en el vehículo aprobado que vas a usar. Al cambiar, las ofertas pendientes vencen."
+      },
+      "en": {
+        "question": "How do I switch the vehicle I drive?",
+        "alternate": "Choose another car or motorcycle",
+        "answer": "You can register multiple vehicles. Each is reviewed separately. Finish your trip and go offline. Open My vehicles in your profile and tap Work with this one on the approved vehicle you want to use. Pending offers expire when you switch."
+      },
+      "pt": {
+        "question": "Como troco de veículo para trabalhar?",
+        "alternate": "Escolher outro carro ou moto",
+        "answer": "Você pode cadastrar vários veículos. Cada um passa por uma análise separada. Termine a viagem e fique offline. Em Perfil, abra Meus veículos e toque em Trabalhar com este no veículo aprovado que deseja usar. As ofertas pendentes expiram com a troca."
+      }
+    },
+    {
+      "id": "pricing",
+      "guides": [
+        "viajes/ganancias",
+        "ayuda/contacto"
+      ],
+      "review": "Check the quote in packages/api/src/services/ride.service.ts. Review special minimums and any future fare changes separately.",
+      "es": {
+        "question": "¿De qué depende la tarifa que veo en la oferta?",
+        "alternate": "Precio de madrugada o con lluvia",
+        "answer": "La tarifa depende del vehículo, la distancia, la duración estimada y la hora. Puede aplicarse un mínimo o un recargo por mal tiempo. Revisa la tarifa total antes de aceptar. En Ganancias puedes comprobar cuánto te queda después de la comisión."
+      },
+      "en": {
+        "question": "What affects the fare on an offer?",
+        "alternate": "Night fares and rain",
+        "answer": "The fare depends on the vehicle, distance, estimated duration and time of day. A minimum fare or bad weather surcharge may apply. Check the total fare before accepting. Open Earnings to see what you keep after commission."
+      },
+      "pt": {
+        "question": "O que influencia a tarifa da oferta?",
+        "alternate": "Preço de madrugada ou com chuva",
+        "answer": "A tarifa depende do veículo, da distância, da duração estimada e do horário. Pode haver tarifa mínima ou adicional por mau tempo. Confira o total antes de aceitar. Em Ganhos, veja quanto sobra após a comissão."
+      }
+    },
+    {
+      "id": "deliveries",
+      "guides": [
+        "cuenta/vehiculos",
+        "viajes/envios"
+      ],
+      "review": "Verify vehicle settings in apps/driver/app/profile/vehicles.tsx and cargo-settings.tsx. Do not promise eligibility or any volume of work.",
+      "es": {
+        "question": "¿Dónde configuro los envíos de mi vehículo?",
+        "alternate": "Aceptar paquetes",
+        "answer": "Abre Mis vehículos en tu perfil y toca Carga en el vehículo que vas a usar. Indica el peso máximo y al menos una categoría. Toca Guardar configuración para habilitar los envíos. Antes de aceptar un envío, comprueba los datos del paquete en la oferta."
+      },
+      "en": {
+        "question": "Where do I set up deliveries for my vehicle?",
+        "alternate": "Accept packages",
+        "answer": "Open My vehicles in your profile and tap Cargo on the vehicle you plan to use. Enter the maximum weight and at least one category. Tap Save settings to enable deliveries. Before accepting a delivery, review the package details on the offer."
+      },
+      "pt": {
+        "question": "Onde configuro as entregas do meu veículo?",
+        "alternate": "Aceitar pacotes",
+        "answer": "Abra Meus veículos no perfil e toque em Carga no veículo que pretende usar. Informe o peso máximo e pelo menos uma categoria. Toque em Salvar configuração para habilitar entregas. Antes de aceitar uma entrega, confira os dados do pacote na oferta."
+      }
+    },
+    {
+      "id": "notifications",
+      "guides": [
+        "viajes/conectarse",
+        "cuenta/avisos"
+      ],
+      "review": "Review Android and iOS alert settings on devices. Permission alone does not prove delivery.",
+      "es": {
+        "question": "¿Qué reviso si no recibo avisos de viajes?",
+        "alternate": "Notificaciones de ofertas",
+        "answer": "Detente en un lugar seguro. Comprueba que estés en línea y tengas internet. Si la app avisa que las notificaciones están desactivadas, toca Abrir Ajustes y permite los avisos de TriciGo. Si el problema sigue, abre un ticket en Ayuda."
+      },
+      "en": {
+        "question": "What can I check if ride alerts are missing?",
+        "alternate": "Offer notifications",
+        "answer": "Stop somewhere safe. Check that you are online and connected to the internet. If the app says notifications are off, tap Open Settings and allow TriciGo notifications. If the problem continues, open a ticket in Help."
+      },
+      "pt": {
+        "question": "O que fazer se não recebo avisos de viagens?",
+        "alternate": "Notificações de ofertas",
+        "answer": "Pare em um local seguro. Confira se você está online e tem acesso à internet. Se o app avisar que as notificações estão desativadas, toque em Abrir Ajustes e permita os avisos de TriciGo. Se o problema continuar, abra um ticket em Ajuda."
+      }
+    }
+  ]
+}
