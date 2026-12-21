@@ -753,7 +753,7 @@
     "share_revoke_failed": "Couldn't stop sharing. Try again.",
     "step_searching": "Searching for driver",
     "step_accepted": "Driver assigned",
-    "step_en_route": "On the way to the pickup point",
+    "step_en_route": "On the way to pick you up",
     "step_arrived": "Arrived at pickup",
     "step_in_progress": "Ride in progress",
     "step_completed": "Ride completed",

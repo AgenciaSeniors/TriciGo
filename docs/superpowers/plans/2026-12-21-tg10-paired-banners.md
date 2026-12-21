@@ -29,6 +29,20 @@ Only the shared web banner styles and passenger status copy change at runtime. T
 
 In a 641 by 480 viewport at 200% text, tabbing to the second link leaves its bottom at 479.56px and its 4px focus outline partly outside the viewport. Cover the link's scroll margin in the zoom suite, reserve enough space for the outline and its offset, and repeat forward and reverse tabbing in default and forced colors at 320, 360 and 641px.
 
-## Follow-up · Tracking after opening a banner
+## Separate follow-up · Pickup step after opening a banner
 
-The authenticated tracking page and shared tracking page use the same web step label. During a synthetic handoff the guest step still addressed the account holder as the passenger. Render the authenticated guest tracking screen in all three languages, check the guest label and current step together, and use a neutral pickup point in the localized step. Keep both route implementations and guest permissions unchanged. Verify the banner also hides the selected ride on /chat/[rideId] and /track/[id].
+Pending independent review. The banner link and destination are correct. The existing timeline still says “En camino a recogerte” to an account holder who is staying home. This step remains unchanged in the delivery.
+
+The synthetic guest tracking screen reproduced the issue in ES, EN and PT. A catalog-only experiment passed the three screen cases but failed the existing Spanish fallback contract in i18nKeys.test.ts. The next change must cover these paths together:
+
+- The three web catalogs, key `track.step_en_route`. Use “En camino al punto de recogida”, “On the way to the pickup point” and “A caminho do ponto de embarque”.
+- The Spanish defaultValue in `apps/web/src/app/track/[id]/page.tsx` and `apps/web/src/app/track/share/[token]/page.tsx`. Both pages are classified under dispatch and the first also under access. Keep permissions, fetching, route selection and state untouched.
+- Render the guest tracking screen in all three languages with a driver en route. Check both the guest label and pickup step. Verify personal and shared tracking as well.
+
+Run the following without live requests. Keep the fallback consistency check intact.
+
+```sh
+pnpm --dir apps/web exec vitest run i18nKeys trackRide.screen trackShare.screen activeRideBannerPair
+pnpm --dir apps/web exec vitest run
+node scripts/check-i18n-parity.mjs
+```
