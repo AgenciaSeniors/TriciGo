@@ -554,7 +554,7 @@
     "location_address_placeholder": "Search address...",
     "location_saved": "Location saved",
     "name_missing": "User",
-    "phone_missing_hint": "+53 5XXXXXXX or 6XXXXXXX"
+    "phone_missing_hint": "No phone number on file"
   },
 
   "reviews": {
