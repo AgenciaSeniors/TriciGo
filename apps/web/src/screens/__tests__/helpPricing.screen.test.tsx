@@ -54,3 +54,16 @@ for (const [language, price, promo, estimate, signup] of [
     expect(getButton(String(i18n.t('common:profile.faq_q9'))).getAttribute('aria-expanded')).toBe('false');
   });
 }
+
+it('keeps the price question focused when toggling a single search result', async () => {
+  const search = await openHelp('es');
+  await typeInto(search, 'precio');
+  const button = getButton(String(i18n.t('common:profile.faq_q2')));
+  button.focus();
+  expect(document.activeElement).toBe(button);
+  for (const state of ['true', 'false']) {
+    await press(button);
+    expect(button.getAttribute('aria-expanded')).toBe(state);
+    expect(document.activeElement).toBe(button);
+  }
+});
