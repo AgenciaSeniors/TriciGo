@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Check whether your ride offers insurance",
-  "date": "2026-12-18",
+  "title": "Can I add insurance to my ride?",
+  "date": "2026-12-21",
   "audience": "pasajero",
   "features": [
     "trip-insurance"
@@ -12,8 +12,6 @@
 }
 ---
 
-Before requesting a ride, review the options shown with the price in the rider app. If **Trip insurance** is missing, you cannot add it from that screen. The ride price alone does not confirm coverage.
+In TriciGo 2.0.0, you cannot add insurance when requesting a ride in the app or on the website. The fare alone does not confirm that you have coverage.
 
-If **Trip insurance** appears, read the description and the extra cost for the selected vehicle. When you turn it on, check that the breakdown includes insurance and review the total. If you change your mind, turn it off and check the breakdown again before requesting the ride.
-
-If you have questions about coverage or an amount, contact support before confirming.
+If you have questions about coverage or the fare, open **Profile → Support** in the app before confirming your ride.

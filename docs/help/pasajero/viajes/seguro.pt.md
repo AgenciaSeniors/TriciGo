@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Verificar se há seguro para a sua viagem",
-  "date": "2026-12-18",
+  "title": "Posso adicionar um seguro à minha viagem?",
+  "date": "2026-12-21",
   "audience": "pasajero",
   "features": [
     "trip-insurance"
@@ -12,8 +12,6 @@
 }
 ---
 
-Antes de pedir a viagem, confira as opções que aparecem junto ao preço no app de passageiro. Se **Seguro de viagem** não aparecer, você não consegue adicioná-lo nessa tela. O preço da viagem por si só não confirma a cobertura.
+No TriciGo 2.0.0, não é possível adicionar um seguro ao pedir uma viagem pelo app ou pelo site. O valor da viagem, por si só, não confirma que você tenha cobertura.
 
-Se **Seguro de viagem** aparecer, leia a descrição e confira o valor adicional para o veículo escolhido. Ao ativar a opção, veja se o seguro aparece no detalhamento e confira o total. Se mudar de ideia, desative a opção e confira os valores de novo antes de pedir a viagem.
-
-Se tiver dúvidas sobre a cobertura ou algum valor, fale com o suporte antes de confirmar.
+Se tiver dúvidas sobre a cobertura ou o valor da viagem, acesse **Perfil → Suporte** no app antes de confirmar o pedido.
