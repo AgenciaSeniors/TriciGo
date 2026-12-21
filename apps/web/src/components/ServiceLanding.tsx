@@ -105,7 +105,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
       />
 
       <Link
-        href="/book"
+        href={`/book?service=${def.bookingService}`}
         style={{
           display: 'inline-block',
           padding: '0.85rem 1.75rem',
