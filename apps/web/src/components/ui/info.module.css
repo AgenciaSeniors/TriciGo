@@ -1,0 +1,149 @@
+/* Use the site's pre-paint color-scheme for system and saved preferences.
+   The profile tests check these local pairs against the Cuban palette. */
+.page, .loading {
+  --paper: var(--bg-page);
+  --surface: var(--bg-card);
+  --ink: var(--text-primary);
+  --muted: var(--text-secondary);
+  --line: var(--border-light);
+  background: var(--paper);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  min-height: 100vh;
+  padding: clamp(1rem, 5vw, 3rem) min(5vw, 1.25rem) 3rem;
+}
+@supports (color: light-dark(black, white)) {
+  .page, .loading {
+    --paper: light-dark(#FFFBF5, #0A0E1A);
+    --surface: light-dark(#FFFFFF, #11172A);
+    --ink: light-dark(#1A1414, #F4F0EA);
+    --muted: light-dark(#5C534D, #B7C4CF);
+    --line: light-dark(#F4EEE2, #232839);
+  }
+}
+
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  max-width: 40rem;
+  margin-inline: auto;
+}
+
+.heading, .row, .button[data-variant='row'] {
+  display: flex;
+  align-items: center;
+  gap: min(4vw, 1rem);
+}
+.heading h1 {
+  font: italic 700 clamp(1.65rem, 1.5rem + 1vw, 2.5rem)/1.15 Georgia, serif;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: inherit;
+  background: var(--surface, var(--bg-card));
+  border: 1px solid var(--line, var(--border));
+  border-radius: 50%;
+}
+.card {
+  background: var(--surface, var(--bg-card));
+  border: 1px solid var(--line, var(--border-light));
+  border-radius: 1rem;
+  padding: min(6vw, 1.5rem);
+  line-height: 1.55;
+}
+.card[data-flush] { padding: 0; }
+.card[data-flush] > * + * { border-top: 1px solid var(--line, var(--border-light)); }
+.page h2 {
+  font-size: 1rem;
+  line-height: 1.35;
+  margin: 0 0 0.75rem;
+}
+.page p, .answer {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.page p + p, .page a + p { margin-top: 0.75rem; }
+.intro { text-align: center; }
+.intro h2 { margin-block: 0.5rem 1rem; }
+.intro p { max-width: 45ch; margin-inline: auto; }
+.page .details { font-size: 0.85rem; }
+.mail {
+  color: var(--primary-text);
+  text-underline-offset: 0.2em;
+  font-weight: 600;
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 0.5rem;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  background: var(--primary);
+  color: var(--on-primary);
+  border: none;
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.row, .button[data-variant='row'] {
+  justify-content: space-between;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  text-align: start;
+  width: 100%;
+  min-height: 48px;
+  padding: 1rem min(5vw, 1.25rem);
+  font: inherit;
+  font-weight: 600;
+  border-radius: 0;
+}
+.card[data-flush] > :first-child:is(.row), .card[data-flush] > :first-child > .button { border-radius: 1rem 1rem 0 0; }
+.card[data-flush] > :last-child:is(.row), .card[data-flush] > :last-child > .button[aria-expanded="false"] { border-end-start-radius: 1rem; border-end-end-radius: 1rem; }
+.row svg, .button svg { flex: none; color: var(--primary-text); }
+.button[aria-expanded='true'] svg { transform: rotate(180deg); }
+.button:disabled { cursor: default; opacity: 0.65; }
+@media (hover: hover) {
+  .row:hover, .back:hover, .button[data-variant='row']:enabled:hover {
+    background: var(--bg-accent);
+  }
+}
+.page :is(a, input, button), .button { scroll-margin-block: 5rem 1rem; }
+.page :is(a, input, button):focus-visible, .button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.page :is(.row, button):focus-visible { outline-offset: -4px; }
+.search {
+  width: 100%;
+  padding: 0.8rem min(4vw, 1rem);
+  margin-bottom: 0.75rem;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: 0.75rem;
+  font: inherit;
+}
+.search::placeholder { color: var(--muted); opacity: 1; }
+.answer { padding: 0 min(5vw, 1.25rem) 1rem; }
+.empty { padding: 1rem; text-align: center; }
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  justify-content: center;
+  align-items: center;
+}

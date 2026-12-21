@@ -2,6 +2,11 @@
 
 import { useState, useEffect, useId } from 'react';
 import Link from 'next/link';
+import { Card } from '@/components/ui/Card';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
+import { PageHeader } from '@/components/ui/PageHeader';
+import styles from '@/components/ui/info.module.css';
+import { Button } from '@/components/ui/Button';
 import { getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 
@@ -68,13 +73,7 @@ export default function HelpPage() {
     });
   }, []);
 
-  if (authLoading) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('help.loading', { defaultValue: 'Cargando...' })}</p>
-      </div>
-    );
-  }
+  if (authLoading) return <LoadingScreen message={t('help.loading', { defaultValue: 'Cargando...' })} />;
 
   if (!userId) {
     return (
@@ -88,144 +87,60 @@ export default function HelpPage() {
   }
 
   return (
-    <main style={{ maxWidth: 480, margin: '0 auto', padding: '2rem 1rem', background: 'var(--bg-card)', minHeight: '100vh' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '2rem' }}>
-        <Link href="/profile" aria-label={t('back', { ns: 'common' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
-          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="15 18 9 12 15 6" />
-          </svg>
-        </Link>
-        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('help.title', { defaultValue: 'Ayuda' })}</h1>
-      </div>
-
-      {/* FAQ Accordion */}
-      <div style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('help.faq_title', { defaultValue: 'Preguntas frecuentes' })}
-        </h2>
-        {/* Same search as the app's help screen, with its texts (TG-18). */}
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setOpenIndex(null);
-          }}
-          placeholder={t('profile.help_search_faqs', { ns: 'common' })}
-          aria-label={t('profile.help_search_faqs', { ns: 'common' })}
-          style={{
-            display: 'block',
-            width: '100%',
-            boxSizing: 'border-box',
-            marginBottom: '0.75rem',
-            padding: '0.7rem 1rem',
-            borderRadius: '0.75rem',
-            border: '1.5px solid var(--border)',
-            background: 'var(--bg-card)',
-            color: 'var(--text-primary)',
-            fontSize: '0.95rem',
-            fontFamily: 'inherit',
-          }}
+    <main className={styles.page}>
+      <div className={styles.content}>
+        <PageHeader
+          backHref="/profile"
+          backLabel={t('back', { ns: 'common' })}
+          title={t('help.title', { defaultValue: 'Ayuda' })}
         />
-        <div style={{
-          background: 'var(--bg-card)',
-          borderRadius: '1rem',
-          border: '1px solid var(--border-light)',
-          overflow: 'hidden',
-        }}>
-          {shownItems.length === 0 && (
-            <p style={{ margin: 0, padding: '1rem 1.25rem', fontSize: '0.9rem', color: 'var(--text-tertiary)', textAlign: 'center' }}>
-              {t('profile.help_no_faq_results', { ns: 'common' })}
-            </p>
-          )}
-          {shownItems.map((item, index) => (
-            <div key={item.question} style={{ borderBottom: index < shownItems.length - 1 ? '1px solid var(--border-light)' : 'none' }}>
-              <button
-                type="button"
-                aria-expanded={openIndex === index}
-                aria-controls={`${answerId}-${index}`}
-                onClick={() => setOpenIndex(openIndex === index ? null : index)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  width: '100%',
-                  padding: '1rem 1.25rem',
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                <span style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)', flex: 1, paddingRight: '0.75rem' }}>
-                  {item.question}
-                </span>
-                <svg
-                  aria-hidden="true"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--text-tertiary)"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{
-                    transform: openIndex === index ? 'rotate(180deg)' : 'rotate(0deg)',
-                    transition: 'transform 0.2s',
-                    flexShrink: 0,
-                  }}
+        <section>
+          <h2>{t('help.faq_title', { defaultValue: 'Preguntas frecuentes' })}</h2>
+          <input
+            className={styles.search}
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setOpenIndex(null);
+            }}
+            placeholder={t('profile.help_search_faqs', { ns: 'common' })}
+            aria-label={t('profile.help_search_faqs', { ns: 'common' })}
+          />
+          <Card flush>
+            {shownItems.length === 0 && (
+              <p role="status" className={styles.empty}>
+                {t('profile.help_no_faq_results', { ns: 'common' })}
+              </p>
+            )}
+            {shownItems.map((item, index) => (
+              <div key={item.question}>
+                <Button
+                  variant="row"
+                  aria-expanded={openIndex === index}
+                  aria-controls={`${answerId}-${index}`}
+                  onClick={() => setOpenIndex(openIndex === index ? null : index)}
                 >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-              <div
-                id={`${answerId}-${index}`}
-                hidden={openIndex !== index}
-                style={{ padding: '0 1.25rem 1rem', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}
-              >
-                {openIndex === index && item.answer}
+                  <span>{item.question}</span>
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </Button>
+                <div id={`${answerId}-${index}`} hidden={openIndex !== index} className={styles.answer}>
+                  {openIndex === index && item.answer}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Contact Section */}
-      <div style={{
-        background: 'var(--bg-page)',
-        borderRadius: '1rem',
-        padding: '1.5rem min(1.5rem, 5vw)',
-        textAlign: 'center',
-      }}>
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-          <polyline points="22,6 12,13 2,6" />
-        </svg>
-        <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0.75rem 0 0.5rem', color: 'var(--text-primary)' }}>
-          {t('help.contact_title', { defaultValue: '¿Necesitas más ayuda?' })}
-        </h3>
-        <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
-          {t('help.contact_desc', { defaultValue: 'Nuestro equipo de soporte está disponible para ayudarte.' })}
-        </p>
-        <a
-          href="mailto:soporte@tricigo.com"
-          style={{
-            display: 'inline-block',
-            maxWidth: '100%',
-            overflowWrap: 'anywhere',
-            padding: '0.75rem min(1.5rem, 5vw)',
-            background: 'var(--primary)',
-            color: 'var(--on-primary)',
-            borderRadius: '0.75rem',
-            textDecoration: 'none',
-            fontSize: '0.9rem',
-            fontWeight: 600,
-          }}
-        >
-          soporte@<wbr />tricigo.com
-        </a>
+            ))}
+          </Card>
+        </section>
+        <Card>
+          <h2>{t('help.contact_title', { defaultValue: '¿Necesitas más ayuda?' })}</h2>
+          <p>{t('help.contact_desc', { defaultValue: 'Nuestro equipo de soporte está disponible para ayudarte.' })}</p>
+          <a href="mailto:soporte@tricigo.com" className={styles.mail} style={{ maxWidth: '100%' }}>
+            soporte@<wbr />tricigo.com
+          </a>
+        </Card>
       </div>
     </main>
   );
