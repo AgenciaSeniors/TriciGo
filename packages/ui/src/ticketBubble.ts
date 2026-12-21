@@ -9,8 +9,8 @@ export interface TicketBubbleColors {
 
 const COLORS: Record<'support' | 'other', Record<'light' | 'dark', TicketBubbleColors>> = {
   support: {
-    light: { bubble: colors.info.light, text: cubanLight.ink.primary, label: colors.info.dark },
-    dark: { bubble: colors.info.dark, text: cubanDark.ink.primary, label: colors.info.light },
+    light: { bubble: colors.primary[100], text: cubanLight.ink.primary, label: colors.primary[900] },
+    dark: { bubble: colors.primary[950], text: cubanDark.ink.primary, label: colors.primary[200] },
   },
   other: {
     light: { bubble: cubanLight.bg.elev2, text: cubanLight.ink.primary, label: cubanLight.ink.secondary },

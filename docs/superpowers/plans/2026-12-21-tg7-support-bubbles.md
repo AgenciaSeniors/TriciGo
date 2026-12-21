@@ -5,8 +5,8 @@
 The shared ticket palette duplicates twelve color literals. The two ticket
 detail screens already use the Cuban paper and ink families for their theme,
 but incoming messages still apply their own body color and neutral surface.
-Use the shared second elevation and ink for ordinary replies. Keep support
-distinct by pairing the information background with its opposite label tint.
+Use the shared second elevation and ink for ordinary replies. Follow TG-103 and brand.guidelines.forbiddenColors. Keep support
+distinct by using Go Orange tints for its fill and label, with one palette per theme.
 Check the support label and body against the fill in both modes.
 
 Only the pure palette in `packages/ui/src/ticketBubble.ts` changes at runtime.
@@ -49,8 +49,8 @@ the actual palette helper, 20 px gutters, an 80% bubble width limit and
 | 200% | [Before](../../qa/tg7-bubbles/before-2x.png) | [After](../../qa/tg7-bubbles/after-2x.png) |
 
 The minimum contrast measured from computed colors changed from 10.13:1 to
-7.68:1 for the body and from 6.38:1 to 7.15:1 for the visible support label.
-The dark information fill is brighter. Both text sizes fit without horizontal
+14.10:1 for the body and from 6.38:1 to 8.32:1 for the visible support label.
+The warm tints follow the brand scale. Both text sizes fit without horizontal
 overflow. These images isolate colors and wrapping. The screen suites check
 the rendered support reply in each app. Native font scaling and device
 rendering still need a phone check.
