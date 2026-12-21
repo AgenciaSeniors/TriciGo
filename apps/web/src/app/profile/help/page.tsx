@@ -163,6 +163,10 @@ export default function HelpPage() {
                   background: 'transparent',
                   border: 'none',
                   cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  // Keep the focus ring inside the rounded list's clipping edge.
+                  borderRadius: '1rem',
+                  outlineOffset: '-4px',
                   textAlign: 'left',
                 }}
               >
