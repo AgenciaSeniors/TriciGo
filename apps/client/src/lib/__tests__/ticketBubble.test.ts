@@ -27,11 +27,11 @@ describe.each([['light', false], ['dark', true]] as const)('ticket messages in %
     });
   });
 
-  it('distinguishes support with an information tint and a readable label', () => {
+  it('distinguishes support with a brand tint and a readable label', () => {
     const support = ticketBubbleColors('support', isDark);
-    expect(support.bubble).toBe(isDark ? colors.info.dark : colors.info.light);
+    expect(support.bubble).toBe(isDark ? colors.primary[950] : colors.primary[100]);
     expect(support.bubble).not.toBe(ticketBubbleColors('other', isDark).bubble);
-    expect(support.label).toBe(isDark ? colors.info.light : colors.info.dark);
+    expect(support.label).toBe(isDark ? colors.primary[200] : colors.primary[900]);
     expect(support.text).toBe((isDark ? cubanDark : cubanLight).ink.primary);
   });
 
