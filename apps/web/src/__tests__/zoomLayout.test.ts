@@ -157,6 +157,12 @@ describe('active rides with enlarged text (TG-10)', () => {
     expect(declarations(block?.body ?? '', '.active-ride-banner__inner')).toMatch(/flex-wrap:\s*wrap/);
   });
 
+  it('reserves the 2px focus outline and 2px offset when tabbing between rides', () => {
+    const link = declarations(topLevel(CSS), '.active-ride-banner__cta');
+    const margin = link.match(/scroll-margin-block:\s*(\d+)px\s*;/);
+    expect(Number(margin?.[1] ?? 0)).toBeGreaterThanOrEqual(4);
+  });
+
   it('allows the tracking label to wrap inside a phone', () => {
     const link = declarations(topLevel(CSS), '.active-ride-banner__cta');
     expect(link).not.toMatch(/white-space:\s*nowrap/);

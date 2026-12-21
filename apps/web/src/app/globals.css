@@ -2668,6 +2668,8 @@ html {
 }
 
 .active-ride-banner__cta {
+  /* Keep the focus ring in view when tabbing to the other ride. */
+  scroll-margin-block: 6px;
   flex: 0 0 auto;
   min-height: 44px;
   padding: 0.625rem 1rem;

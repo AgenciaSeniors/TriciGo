@@ -24,3 +24,7 @@ For visual QA, supply a synthetic personal ride in progress and a guest ride at 
 ## Review scope
 
 Only the shared web banner styles and passenger status copy change at runtime. The paired screen exercises the existing service through the fake backend, with location sharing stubbed. Sensitive guest rollout work remains separate in the TG-10 compatibility plan and TG-417.
+
+## Follow-up · Short viewports
+
+In a 641 by 480 viewport at 200% text, tabbing to the second link leaves its bottom at 479.56px and its 4px focus outline partly outside the viewport. Cover the link's scroll margin in the zoom suite, reserve enough space for the outline and its offset, and repeat forward and reverse tabbing in default and forced colors at 320, 360 and 641px.
