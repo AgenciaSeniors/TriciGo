@@ -524,6 +524,20 @@ body {
   overscroll-behavior: contain;
 }
 
+/* Let the count move below the label when enlarged text fills the row. */
+.nav-mobile-menu a[href="/notifications"] {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.nav-mobile-menu a[href="/notifications"] > .badge-pulse {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 1.5em;
+  /* Leave room above and below for the pulse at 115% on a wrapped row. */
+  margin-block: 0.15em;
+}
+
 /* A size container: the breakpoints below in rem follow the text size
    (TG-212). In a media query a rem is the browser's initial 16 px. */
 .header-glass {
