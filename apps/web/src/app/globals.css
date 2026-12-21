@@ -2576,6 +2576,8 @@ html {
    Under the sticky header on every page. Scrolls away with the page so it
    never covers the booking form; the rider sees it when the page opens. */
 .active-ride-banner {
+  container-type: inline-size;
+  container-name: active-ride;
   background: var(--primary-alpha-10);
   border-bottom: 1px solid var(--primary-alpha-20);
 }
@@ -2626,6 +2628,7 @@ html {
 }
 
 .active-ride-banner__title {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-md);
   font-weight: 700;
@@ -2660,7 +2663,12 @@ html {
   flex: 0 0 auto;
   min-height: 44px;
   padding: 0.625rem 1rem;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.active-ride-banner__cta svg {
+  flex-shrink: 0;
 }
 
 @media (max-width: 640px) {
@@ -2669,7 +2677,7 @@ html {
     gap: var(--space-sm) var(--space-md);
     padding: 0.75rem 1rem;
   }
-  /* Two lines for the destination instead of cutting it after a few words. */
+  /* Keep the phone layout in browsers without container queries. */
   .active-ride-banner__detail {
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -2678,6 +2686,37 @@ html {
   }
   .active-ride-banner__cta {
     flex-basis: 100%;
+  }
+}
+
+/* At 200% text the Portuguese link needs almost 500px on its own.
+   Stack it before it covers either passenger label, even above 640px. */
+@container active-ride (max-width: 40rem) {
+  .active-ride-banner__inner {
+    flex-wrap: wrap;
+  }
+  .active-ride-banner__detail {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .active-ride-banner__cta {
+    flex-basis: 100%;
+  }
+}
+
+@container active-ride (width < 18rem) {
+  .active-ride-banner__inner {
+    padding-inline: 0.5rem;
+    column-gap: 0.5rem;
+  }
+  .active-ride-banner__cta {
+    padding-inline: 0.375rem;
+  }
+  .active-ride-banner__detail {
+    -webkit-line-clamp: 5;
   }
 }
 
