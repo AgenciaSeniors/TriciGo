@@ -20,12 +20,20 @@ rejects actions on their own. Both operations record an audit entry.
   the selection and refreshes the list. Successful actions patch the
   selected ticket and matching row in place until the next list fetch.
 
-## Checking the conversation
+## Drafts and message history
 
-Use two synthetic tickets and mocked reads. Check a direct link outside
-the filter, a failed message load and a delayed response after changing
-selection. The page stores a single draft and message list. Selecting a
-ticket changes the header before the messages arrive. A failed read can
-leave the previous messages visible. Switching tickets also preserves
-unsent text. Check the recipient, clear drafts before switching and
-reload if the conversation is uncertain. Use mocked writes only.
+The page holds unsent text in memory by ticket ID. Switching tickets and
+returning restores the draft while the page stays mounted. Reloading the
+page discards it. Enter and the send button share a per-ticket guard.
+A failed send keeps the draft. A successful send clears only the submitted
+text, preserving a newer edit.
+
+Selecting a ticket immediately replaces the conversation with a loading
+state. A late read cannot overwrite a newer selection, even after returning
+to the original ticket. If the read fails, the panel can still show replies
+confirmed for that ticket during this visit. Retry reads the history again
+without resending a reply.
+
+Run `supportSwitch.screen.test.tsx` with synthetic tickets and mocked writes.
+Check A to B to A, a manual selection during a direct link lookup, a failed
+history read with a confirmed reply, and an edit during a pending send.
