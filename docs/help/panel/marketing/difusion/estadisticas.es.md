@@ -1,7 +1,7 @@
 ---
 {
   "title": "Medir cuántas personas hicieron su primer viaje con cada código de origen",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "panel/marketing",
   "features": [
     "panel-marketing"
@@ -20,3 +20,9 @@
 El embudo incluye solicitudes de distintas procedencias. No uses ese total para calcular el porcentaje de personas que viajaron con un código concreto. Los datos del código son acumulados.
 
 El historial de un código no garantiza que el descuento siga disponible. Por ahora, evita adjuntar códigos a campañas.
+
+## Si faltan cifras en Rendimiento de códigos
+
+En **Códigos promo** o **Códigos de referido**, si ves **No pudimos cargar los datos**, pulsa **Reintentar** en esa pestaña. Deja las cifras pendientes hasta que termine la consulta. Mientras tanto, puedes consultar la otra pestaña si cargó bien.
+
+Si aparece **Sin códigos promo** o **Sin referidos todavía**, la consulta terminó sin resultados.

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Compare completed rides by request date and acceptance date",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "panel/admin",
   "features": [
     "panel-marketing"
@@ -22,3 +22,9 @@ This guide uses the Spanish panel labels.
 If a value shows **No disponible**, leave it blank in your report. If the page fails to load, select **Reintentar**. The funnel period does not carry over to **Rendimiento de códigos**. Each row under **Códigos de origen** includes all signups attributed to that code over time.
 
 Historical activity for a code does not guarantee that its discount is still available. For now, leave codes out of campaigns.
+
+## Missing figures under Rendimiento de códigos
+
+If **Códigos promo** or **Códigos de referido** shows **No pudimos cargar los datos**, select **Reintentar** on that tab. Leave the figures blank until the request succeeds. You can still use the other tab if it loaded successfully.
+
+**Sin códigos promo** and **Sin referidos todavía** mean the request succeeded and returned no results.

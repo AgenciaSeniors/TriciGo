@@ -1,7 +1,7 @@
 ---
 {
   "title": "Measure first rides among people who signed up with each source code",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "panel/marketing",
   "features": [
     "panel-marketing"
@@ -22,3 +22,9 @@ This guide uses the Spanish panel labels.
 The funnel covers requests from different sources. Avoid using its total to calculate the share of people who took a ride after signing up with a particular code. Code figures are cumulative.
 
 Historical activity for a code does not guarantee that its discount is still available. For now, leave codes out of campaigns.
+
+## Missing figures under Rendimiento de códigos
+
+If **Códigos promo** or **Códigos de referido** shows **No pudimos cargar los datos**, select **Reintentar** on that tab. Leave the figures blank until the request succeeds. You can still use the other tab if it loaded successfully.
+
+**Sin códigos promo** and **Sin referidos todavía** mean the request succeeded and returned no results.

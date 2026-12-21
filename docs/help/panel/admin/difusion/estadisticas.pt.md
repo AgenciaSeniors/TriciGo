@@ -1,7 +1,7 @@
 ---
 {
   "title": "Comparar viagens concluídas pela data do pedido e do aceite",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "panel/admin",
   "features": [
     "panel-marketing"
@@ -22,3 +22,9 @@ Este guia usa os nomes que aparecem no painel em espanhol.
 Se aparecer **No disponible**, deixe o valor em branco no relatório. Se a página não carregar, selecione **Reintentar**. O período do funil não se aplica a **Rendimiento de códigos**. Em **Códigos de origen**, cada linha reúne os cadastros acumulados com aquele código.
 
 O histórico de um código não garante que o desconto ainda esteja disponível. Por enquanto, evite incluir códigos em campanhas.
+
+## Quando faltam números em Rendimiento de códigos
+
+Se aparecer **No pudimos cargar los datos** em **Códigos promo** ou **Códigos de referido**, selecione **Reintentar** nessa aba. Deixe os valores em branco até a consulta terminar com sucesso. Enquanto isso, você pode consultar a outra aba se ela carregou normalmente.
+
+**Sin códigos promo** e **Sin referidos todavía** indicam que a consulta terminou sem resultados.
