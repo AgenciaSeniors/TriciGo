@@ -68,6 +68,15 @@ describe('the 404 page', () => {
     expect(declared(title, 'white-space')).not.toBe('nowrap');
   });
 
+  it('clears the sticky header and leaves room for the focus outline on both recovery links', () => {
+    const links = serverPage().querySelectorAll<HTMLAnchorElement>('main a');
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(declared(link, 'scroll-margin-block-start')).toBe('min(6rem, 35vh)');
+      expect(declared(link, 'scroll-margin-block-end')).toBe('4px');
+    }
+  });
+
   it('titles the tab in Spanish', () => {
     expect(metadata.title).toBe('Página no encontrada');
   });

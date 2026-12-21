@@ -3,6 +3,13 @@
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
 
+// At larger text sizes the guest header grows past the global 80px
+// scroll padding. Keep the focus ring clear in both tab directions.
+const recoveryLinkSpacing = {
+  scrollMarginBlockStart: 'min(6rem, 35vh)',
+  scrollMarginBlockEnd: '4px',
+};
+
 // The server sends it in Spanish; a language saved in the browser is applied
 // after mount, like on the rest of the site: the web's useTranslation renders the
 // first pass in Spanish, so hydration matches (src/__tests__/hydrationLanguage.test.tsx).
@@ -28,13 +35,13 @@ export function NotFoundContent() {
       </h1>
       <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '2rem' }}>{t('not_found.body')}</p>
       <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-        <Link href="/" className="btn-base" style={{ background: 'var(--text-primary)', color: 'var(--bg)' }}>
+        <Link href="/" className="btn-base" style={{ ...recoveryLinkSpacing, background: 'var(--text-primary)', color: 'var(--bg)' }}>
           {t('not_found.home')}
         </Link>
         <Link
           href="/blog"
           className="btn-base"
-          style={{ color: 'var(--text-primary)', border: '1.5px solid var(--text-primary)' }}
+          style={{ ...recoveryLinkSpacing, color: 'var(--text-primary)', border: '1.5px solid var(--text-primary)' }}
         >
           {t('not_found.blog')}
         </Link>
