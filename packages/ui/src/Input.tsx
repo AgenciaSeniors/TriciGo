@@ -49,7 +49,8 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
     const bgColor = isDark ? 'bg-cuban-dark-elev1' : 'bg-white';
     const textColor = isDark ? 'text-white' : 'text-neutral-900';
     const labelColor = isDark ? 'text-neutral-300' : 'text-neutral-700';
-    const hintColor = isDark ? 'text-neutral-400' : 'text-neutral-500';
+    const hintColor = isDark ? 'text-neutral-400' : 'text-cuban-ink-3';
+    const errorColor = isDark ? 'text-error-light' : 'text-error-dark';
     // Light: 5.7:1 on the white field (#A3A3A3 was 2.5:1, TG-100).
     // Dark: a cool grey, 5.3:1 on the navy field (#737373 was 3.75:1 on it, TG-101).
     const placeholderColor = isDark ? '#7E8E9E' : colors.text.tertiary;
@@ -108,7 +109,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
           {rightIcon && <View className="ml-2">{rightIcon}</View>}
         </View>
         {error ? (
-          <Text className="text-xs text-error mt-1">{error}</Text>
+          <Text className={`text-xs ${errorColor} mt-1`}>{error}</Text>
         ) : null}
         {hint && !error ? (
           <Text className={`text-xs ${hintColor} mt-1`}>{hint}</Text>
