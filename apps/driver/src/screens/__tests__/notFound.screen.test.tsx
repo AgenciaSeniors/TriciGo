@@ -1,5 +1,6 @@
-import { cloneElement, type ReactElement } from 'react';
+import { act, cloneElement, useReducer, type ReactElement } from 'react';
 import { expect, it, vi } from 'vitest';
+import { StatusBar } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import NotFoundScreen from '../../../app/+not-found';
@@ -10,7 +11,7 @@ import {
   allClasses, backgroundBehind, compileNativewind, contrast, hex, over, parseColor, textColor,
 } from './support/nativewindColors';
 
-const appearance = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
+const appearance = vi.hoisted(() => ({ focused: true, scheme: 'light' as 'light' | 'dark' }));
 
 vi.mock('nativewind', async (orig) => ({
   ...await orig<Record<string, unknown>>(),
@@ -19,12 +20,14 @@ vi.mock('nativewind', async (orig) => ({
 
 vi.mock('react-native', async (orig) => ({
   ...(await import('./support/nativewindColors')).classNameRecorder(await orig<Record<string, unknown>>()),
+  StatusBar: ({ barStyle }: { barStyle: string }) => <span hidden data-bar-style={barStyle} />,
   useColorScheme: () => appearance.scheme === 'light' ? 'dark' : 'light',
 }));
 
 // The default screen stub drops the Link. Retain the raw route and forward
 // the link props to the child as Expo does for asChild.
 vi.mock('expo-router', () => ({
+  useIsFocused: () => appearance.focused,
   Link: ({ href, children, asChild }: {
     href: string;
     children: ReactElement<{ href: string; role: string }>;
@@ -66,4 +69,27 @@ it.each(['light', 'dark'] as const)('follows the %s page scheme even when the ph
   const safeArea = container.querySelector('[data-testid="safe-area-view"]')!;
   expect(getComputedStyle(safeArea).paddingTop).toBe('24px');
   expect(getComputedStyle(safeArea).paddingBottom).toBe('34px');
+});
+
+it.each(['light', 'dark'] as const)('owns the %s page status icons only while focused', async (scheme) => {
+  appearance.scheme = scheme;
+  appearance.focused = true;
+  const prior = scheme === 'light' ? 'light-content' : 'dark-content';
+  const expected = scheme === 'light' ? 'dark-content' : 'light-content';
+  let redraw: () => void;
+  function StackFixture() {
+    const [, update] = useReducer((n: number) => n + 1, 0);
+    redraw = update;
+    return <><StatusBar barStyle={prior} /><NotFoundScreen /></>;
+  }
+  const { container } = await renderScreen(StackFixture);
+  // React Native uses the last mounted entry that specifies a bar style.
+  const styles = () => Array.from(container.querySelectorAll('[data-bar-style]'), (el) => el.getAttribute('data-bar-style'));
+  expect(styles()).toEqual([prior, expected]);
+  appearance.focused = false;
+  await act(async () => redraw());
+  expect(styles()).toEqual([prior]);
+  appearance.focused = true;
+  await act(async () => redraw());
+  expect(styles()).toEqual([prior, expected]);
 });

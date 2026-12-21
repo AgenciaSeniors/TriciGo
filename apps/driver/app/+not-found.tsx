@@ -1,7 +1,7 @@
 import React from 'react';
-import { Pressable, ScrollView } from 'react-native';
+import { Pressable, ScrollView, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Link } from 'expo-router';
+import { Link, useIsFocused } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber } from '@tricigo/theme';
@@ -9,10 +9,13 @@ import { usePageScheme } from '@/hooks/usePageScheme';
 
 export default function NotFoundScreen() {
   const { t } = useTranslation('common');
-  const page = usePageScheme() === 'dark' ? midnightEmber.map : midnightEmber.screen;
+  const focused = useIsFocused();
+  const dark = usePageScheme() === 'dark';
+  const page = dark ? midnightEmber.map : midnightEmber.screen;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: page.bg.canvas }}>
+      {focused && <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />}
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}>
         <Text style={{
           color: page.text.secondary, fontFamily: 'JetBrainsMono_600SemiBold',
