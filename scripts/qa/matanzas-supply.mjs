@@ -8,6 +8,16 @@ const havanaHour = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'America/Havana', hour: '2-digit', hourCycle: 'h23',
 });
 
+// Match cubaTimeZone in packages/utils/src/date.ts and migration 00670.
+// This standalone Node 20 CLI cannot import the TypeScript helper directly.
+const extensionStart = Date.UTC(2026, 10, 1, 5);
+const extensionEnd = Date.UTC(2027, 10, 7, 5);
+
+function cubaHour(ms) {
+  if (ms >= extensionStart && ms < extensionEnd) return new Date(ms - 4 * hourMs).getUTCHours();
+  return Number(havanaHour.format(ms));
+}
+
 function check(ok, message) {
   if (!ok) throw new Error(message);
 }
@@ -54,7 +64,7 @@ function summarize(data) {
   for (const [i, count] of online.entries()) {
     check(count === null || (isCount(count) && count <= seen), 'Invalid hourly count.');
     // Each UTC instant has exactly one local hour, even when Havana repeats midnight.
-    const hour = Number(havanaHour.format(start + i * hourMs));
+    const hour = cubaHour(start + i * hourMs);
     if (!byHour.has(hour)) byHour.set(hour, { hour, ...empty() });
     record(byHour.get(hour), count);
     record(totals, count);

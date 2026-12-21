@@ -35,9 +35,20 @@ test('an unobserved vehicle cohort has no measured peak', () => {
 });
 
 test('Cuba autumn clock change counts both real hours at midnight', () => {
-  const report = run({ from: '2026-11-01T04:00:00Z', until: '2026-11-01T08:00:00Z' });
+  const report = run({ from: '2027-11-07T04:00:00Z', until: '2027-11-07T08:00:00Z' });
   assert.deepEqual(report.havana[0], { hour: 0, expected: 2, missing: 1, zero: 0, positive: 1, peak: 2 });
   assert.deepEqual(report.havana.map(row => row.hour), [0, 1, 2]);
+});
+
+test('November 2026 keeps summer time without repeating midnight', () => {
+  const report = run({ from: '2026-11-01T04:00:00Z', until: '2026-11-01T08:00:00Z' });
+  assert.deepEqual(report.havana.map(row => [row.hour, row.peak]), [[0, 2], [1, null], [2, 0], [3, 1]]);
+});
+
+test('December aggregates follow the official Cuba date across midnight', () => {
+  const report = run({ from: '2026-12-05T03:00:00Z', until: '2026-12-05T07:00:00Z' });
+  assert.deepEqual(report.havana.map(row => [row.hour, row.peak]), [[0, null], [1, 0], [2, 1], [23, 2]]);
+  assert.deepEqual(report.totals, { expected: 4, missing: 1, zero: 1, positive: 2, peak: 2 });
 });
 
 test('Cuba spring clock change has no midnight slot', () => {
