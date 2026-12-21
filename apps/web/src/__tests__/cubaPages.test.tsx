@@ -589,6 +589,7 @@ describe('passenger downloads on public pages (TG-17)', () => {
   it('names the app and takes each visitor directly to the right listing without JavaScript', async () => {
     const pages = [
       await UberCubaPage(),
+      await TransporteHubPage(),
       await ProvincePage({ params: Promise.resolve({ provincia: 'la-habana' }) }),
       await CityPage({ params: Promise.resolve(HABANA_CITY) }),
       ...await Promise.all(getAllServiceSlugs().map((slug) => ServiceLanding({ slug }))),
