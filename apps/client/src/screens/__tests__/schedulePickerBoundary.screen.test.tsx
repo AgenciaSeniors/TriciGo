@@ -1,10 +1,12 @@
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@tricigo/api';
-import { dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
+import * as picker from '@tricigo/screen-test/datetimepicker';
 import { getButton, press, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
+
+const { dismissPicker, openPicker, pickWallClock } = picker;
 
 // December 31, 23:45:30 in Havana. Cuba retained UTC−4 for winter 2026–27.
 const server = Date.parse('2027-01-01T03:45:30Z');
@@ -27,10 +29,26 @@ describe.each(['android', 'ios'])('native schedule picker on %s', os => {
   it.each([-1, 1])('uses the server window with a phone offset of %i hour', async offset => {
     platform.OS = os;
     vi.spyOn(Date, 'now').mockReturnValue(server + offset * 3_600_000);
-    await renderScreen(ScheduleRideRow, { value: pickup, onChange: vi.fn() });
+    const onChange = vi.fn();
+    await renderScreen(ScheduleRideRow, { value: pickup, onChange });
     await press(day());
 
-    // The native dialog displays Cuban wall time in UTC. Round the minimum up
+    // #1855 introduced the Android calendar harness and local-noon dates
+    // together. The PR base predates both. Never infer the contract from props.
+    if (os === 'android' && 'calendarDays' in picker) {
+      expect(openPicker()).toMatchObject({
+        mode: 'date',
+        timeZoneName: undefined,
+        value: new Date(2027, 0, 1, 12),
+        minimumDate: new Date(2027, 0, 1, 12),
+        maximumDate: new Date(2027, 0, 7, 12),
+      });
+      await pickWallClock(2027, 1, 7, 12, 0);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(new Date('2027-01-07T04:45:00Z'));
+      return;
+    }
+
+    // The spinner displays Cuban wall time in UTC. Round the minimum up
     // to the next full minute. Seven days from the server still ends on Jan 7.
     expect(openPicker()).toMatchObject({
       mode: 'date',
