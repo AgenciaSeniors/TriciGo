@@ -98,7 +98,7 @@
     "fare_raise_title": "Ainda não encontramos um motorista perto",
     "fare_raise_body": "Se você aumentar sua oferta, mais motoristas podem aceitar, inclusive de mais longe.",
     "fare_raise_option": "+{{pct}} % · +{{amount}}",
-    "fare_raise_done": "Você aumentou sua oferta para {{price}}. Já avisamos os motoristas.",
+    "fare_raise_done": "Você aumentou sua oferta para {{price}}.",
     "fare_raise_maxed": "Você já aumentou sua oferta ao máximo (+{{pct}} %).",
     "fare_raise_error_fare_changed": "O preço mudou. Confira o novo preço e tente de novo.",
     "fare_raise_error_rider_balance_too_low": "Seu saldo de TriciCoin não cobre esse preço.",
