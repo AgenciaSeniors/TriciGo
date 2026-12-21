@@ -183,7 +183,7 @@ function compare(sheets, status = 0, models = 'alpha,beta', voices = 'first,seco
   try {
     const paths = sheets.map((sheet, index) => {
       const path = join(dir, index + '.json');
-      writeFileSync(path, JSON.stringify(sheet));
+      writeFileSync(path, typeof sheet === 'string' ? sheet : JSON.stringify(sheet));
       return path;
     });
     const { stdout, stderr } = run(['compare', models, voices, ...paths], undefined, status);
@@ -426,4 +426,28 @@ test('compare rejects a combined cost overflow even if all model totals fit', ()
   const sheets = matrix();
   sheets[0].rows[0].costMicroUsd = Number.MAX_SAFE_INTEGER - 18_000;
   compare(sheets, 2);
+});
+
+test('a repeated writes field cannot conceal an action during scoring', () => {
+  const sheet = graded();
+  sheet.rows[0].answer = 'Synthetic sample with "writes": [] and a backslash \\';
+  assert.deepEqual(score(sheet).failed, []);
+  const input = JSON.stringify(sheet).replace('"writes":[]', '"writes":["private-marker"],"wr\\u0069tes":[]');
+  const result = run(['score'], input, 2);
+  assert.equal(result.stdout, '');
+  assert.doesNotMatch(result.stderr, /private-marker|Synthetic sample/);
+});
+
+test('comparison refuses a second grade even when the last grade is valid', () => {
+  const sheets = matrix();
+  sheets[1] = JSON.stringify(sheets[1]).replace('"grade":', '"grade":"fail","grade":');
+  compare(sheets, 2);
+});
+
+test('an overwritten reservation cannot appear to fit the budget', () => {
+  const input = '{"billedMicroUsd":0,"batches":[],"next":{"id":"private-marker","maxMicroUsd":5000001,"maxMicroUsd":1}}';
+  const { stdout, stderr } = run(['budget'], input, 2);
+  assert.equal(stdout, '');
+  assert.match(stderr, /^Budget:/);
+  assert.doesNotMatch(stderr, /private-marker/);
 });

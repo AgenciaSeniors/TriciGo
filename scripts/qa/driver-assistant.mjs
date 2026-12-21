@@ -57,14 +57,29 @@ function evaluate(row, rule, requireComplete) {
   return { status: complete ? grade : 'pending' };
 }
 
-function parseWorksheet(input) {
-  return JSON.parse(input, (key, value, context) => {
+function parseEvidence(input, kind) {
+  let retained = 0;
+  const data = JSON.parse(input, (key, value, context) => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) retained += Object.keys(value).length;
     // Validate the token before a rounded number can pass Number.isSafeInteger.
-    if (key === 'costMicroUsd' && typeof value === 'number') {
-      check(/^\d+$/.test(context.source), 'Worksheet: use whole micro-USD.');
+    if (typeof value === 'number' && (kind === 'Budget' || key === 'costMicroUsd')) {
+      check(/^\d+$/.test(context.source), `${kind}: use whole micro-USD.`);
     }
     return value;
   });
+
+  // JSON.parse keeps the last value for a repeated key. Each colon outside
+  // strings in valid JSON represents one original field, including nested
+  // and escaped keys. Reusing a name in separate rows loses no fields.
+  let quoted = false;
+  let fields = 0;
+  for (let i = 0; i < input.length; i++) {
+    if (input[i] === '\\') i++;
+    else if (input[i] === '"') quoted = !quoted;
+    else if (!quoted && input[i] === ':') fields++;
+  }
+  check(fields === retained, `${kind}: repeated field. Use the original capture.`);
+  return data;
 }
 
 function score({ model, voice, suite: version, rows }, requireComplete = false) {
@@ -137,7 +152,7 @@ function compare(modelList, voiceList, ...paths) {
   const runs = new Map();
   let faq, build;
   for (const path of paths) {
-    const sheet = parseWorksheet(readFileSync(path, 'utf8'));
+    const sheet = parseEvidence(readFileSync(path, 'utf8'), 'Worksheet');
     const { model, voice, resolved, handoff, failed, costMicroUsd, underOneUsd } = score(sheet, true);
     check(nonempty(sheet.faq) && nonempty(sheet.build), 'Missing FAQ or build identifier.');
     faq ??= sheet.faq;
@@ -165,11 +180,7 @@ function compare(modelList, voiceList, ...paths) {
 // A single snapshot covers the evaluation, including other sessions and retries.
 // This checks a coordinator's arithmetic. It cannot reserve funds or verify receipts.
 function budget(input) {
-  const snapshot = JSON.parse(input, (_key, value, context) => {
-    // A fraction just over the cap can round to an integer before validation.
-    if (typeof value === 'number') check(/^\d+$/.test(context.source), 'Budget: use whole micro-USD.');
-    return value;
-  });
+  const snapshot = parseEvidence(input, 'Budget');
   const hasFields = (value, ...keys) => value !== null && typeof value === 'object'
     && !Array.isArray(value) && Object.keys(value).length === keys.length
     && keys.every(key => Object.hasOwn(value, key));
@@ -212,7 +223,7 @@ function run([command, ...args]) {
     return Object.fromEntries(cases.map(({ id, criteria, proposal }) => [id, { criteria, proposal }]));
   }
   if (command === 'score' && !args.length) {
-    const result = score(parseWorksheet(readFileSync(0, 'utf8')));
+    const result = score(parseEvidence(readFileSync(0, 'utf8'), 'Worksheet'));
     if (result.failed.length || result.pending.length) process.exitCode = 1;
     return result;
   }

@@ -14,6 +14,12 @@ The last command returns exit code 1 with 90 pending cases and unknown cost on a
 sheet. Store worksheets outside the public repository. Use only synthetic accounts and
 sanitized responses. Never put credentials or actual support conversations in a worksheet.
 
+Check the original JSON from the recorder. Each field may occur only once
+per object in a worksheet or budget snapshot. Repeated names can conceal
+writes, grades or cost bounds. The CLI exits 2 without a report if it finds
+one. A file reformatted by another JSON tool may already have lost the
+earlier value. Recapture that evidence instead of trusting a rewritten file.
+
 ## What the cases cover
 
 | Case IDs | Count | Source and purpose |
