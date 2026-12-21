@@ -1,7 +1,7 @@
 ---
 {
   "title": "Enviar TriciCoin da sua carteira de passageiro",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "pasajero",
   "features": [
     "gifts"
@@ -23,6 +23,8 @@
 3. Confira o nome, mesmo se tiver aberto um link. Se aparecer outra pessoa, toque em **Trocar**. Se ninguém aparecer, confirme o telefone ou código que a pessoa usa no TriciGo.
 4. Digite o valor e, se quiser, uma mensagem. Confira tudo antes de tocar em **Enviar presente**. Esse toque faz o envio.
 
-Se não conseguir enviar, verifique o saldo disponível e veja se houve erro ao carregá-lo. Se a conexão cair após o envio, confira o extrato da carteira de passageiro antes de tentar de novo.
+Se não conseguir enviar, verifique o saldo disponível e veja se houve erro ao carregá-lo.
+
+Se a conexão cair depois do envio, não envie o presente de novo. No app de passageiro, abra **TriciCoin**, selecione **Todos** e puxe a lista para baixo para atualizá-la. Confira a data e o valor do presente. Se a lista continuar vazia ou se tiver dúvidas, fale com o suporte em **Perfil** → **Ajuda**.
 
 Para receber um presente, use **Compartilhar meu código** nessa tela. Guarde para você os códigos de verificação que receber por SMS.

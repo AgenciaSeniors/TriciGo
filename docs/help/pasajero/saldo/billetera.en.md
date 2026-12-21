@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check what you paid for a ride and find your receipts",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "pasajero",
   "features": [
     "wallet"
@@ -18,6 +18,8 @@
 2. Choose **Rides** and find the transaction by date and amount. If it has a link, tap it to see the ride. If you paid only part of the fare with TriciCoin, the transaction shows your share and may also display the full fare.
 3. To find a top-up, choose **Top-ups**. Tap **Receipt** next to the transaction if the document is ready. Choose **All** to clear the filter.
 
-Sign in to [the web wallet](https://tricigo.com/wallet) with the same account. Choose **View receipts →** and then **Download PDF** next to the top-up. If the document is still being prepared, check again later.
+If you paid the entire fare in cash, look for the ride in **My rides**. The **Rides** filter in the wallet includes TriciCoin payments, holds and releases.
 
-If your history fails to load, check your connection and review the transactions again before repeating a payment.
+If your balance changed but the transaction is missing, check your connection. In the app, select **All** and pull down to refresh the list. If you see **Retry**, tap it to reload your history. If you still can’t confirm the payment, contact support under **Profile** → **Help** before paying again.
+
+Sign in to [the web wallet](https://tricigo.com/wallet) with the same account. Choose **View receipts →** and then **Download PDF** next to the top-up. If the document is still being prepared, check again later.
