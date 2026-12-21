@@ -18,3 +18,15 @@ pnpm --dir apps/web exec vitest run webSkeleton.screen rideHistory.screen legalP
 pnpm --dir apps/web exec tsc --noEmit --incremental false
 node scripts/check-i18n-parity.mjs
 ```
+
+## Empty list follow-up (V30)
+
+The next state in nine list screens uses platform-specific emoji as decorations. They are exposed as text before the title, even when the message already explains the state.
+
+- Reproduce with the current 12 icon values in webEmptyState.screen. Retain the existing caller contract and use local line drawings with a theme-aware background. Hide the decoration from assistive technology. Preserve the title, description, button behavior and link destination.
+- Use the existing clipboard design as the default for an unknown icon. Check that no empty state adds a tab stop. Keep all callers and service logic unchanged.
+- Repeat the before and after comparison with an empty history and every icon. Exercise normal and enlarged text, both theme sources, all three languages and current button/link cases. Check reduced motion and forced colors separately. Revert the icon presentation independently if needed.
+
+## Browser finding · Heading order
+
+Lighthouse scored the empty history fixture 98/100 and flagged an h1 to h3 jump. All nine current list screens render the empty state below the page h1. Use h2 for the empty title, keep its responsive styling, and verify the browser audit, outline and action tests again.
