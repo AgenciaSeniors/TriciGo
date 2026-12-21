@@ -23,6 +23,14 @@ function formatDate(iso: string): string {
 const sidePadding = 'min(1.5rem, 5vw)';
 const panelPadding = { paddingBlock: '1.5rem', paddingInline: sidePadding };
 
+const pageLinkStyle = {
+  color: 'var(--primary-text)',
+  fontWeight: 700,
+  // Leave space for the sticky header and the keyboard focus outline.
+  scrollMarginBlockStart: 'min(6rem, 35vh)',
+  scrollMarginBlockEnd: '4px',
+};
+
 interface BlogSearchParams {
   q?: string | string[];
   page?: string | string[];
@@ -229,7 +237,7 @@ export default async function BlogPage({
           }}
         >
           {slice.page > 1 ? (
-            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" style={pageLinkStyle}>
               ← Más recientes
             </Link>
           ) : (
@@ -239,7 +247,7 @@ export default async function BlogPage({
             {`Página ${slice.page} de ${slice.pages}`}
           </span>
           {slice.page < slice.pages ? (
-            <Link href={blogPageHref(slice.page + 1, query)} rel="next" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page + 1, query)} rel="next" style={pageLinkStyle}>
               Anteriores →
             </Link>
           ) : (

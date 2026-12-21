@@ -226,6 +226,18 @@ describe('/blog', () => {
     }
   });
 
+  it('reserves clearance for the sticky header and the focus outline on both page links', async () => {
+    posts.view.mockResolvedValue(blogPageSlice(fakePosts(BLOG_PAGE_SIZE * 2 + 1), 2));
+    const root = document.createElement('div');
+    root.innerHTML = await render({ page: '2' });
+    const links = root.querySelectorAll<HTMLAnchorElement>('nav a');
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.style.scrollMarginBlockStart).toBe('min(6rem, 35vh)');
+      expect(link.style.scrollMarginBlockEnd).toBe('4px');
+    }
+  });
+
   it('shows the first page with a link to the next one', async () => {
     firstPageOf(fakePosts(BLOG_PAGE_SIZE + 5));
     const html = await render({});
