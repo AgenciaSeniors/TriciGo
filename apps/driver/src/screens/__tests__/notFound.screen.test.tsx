@@ -3,6 +3,24 @@ import { expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import NotFoundScreen from '../../../app/+not-found';
+import { midnightEmber } from '@tricigo/theme';
+import { tr } from '@tricigo/screen-test/i18n';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import {
+  allClasses, backgroundBehind, compileNativewind, contrast, hex, over, parseColor, textColor,
+} from './support/nativewindColors';
+
+const appearance = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
+
+vi.mock('nativewind', async (orig) => ({
+  ...await orig<Record<string, unknown>>(),
+  useColorScheme: () => ({ colorScheme: appearance.scheme }),
+}));
+
+vi.mock('react-native', async (orig) => ({
+  ...(await import('./support/nativewindColors')).classNameRecorder(await orig<Record<string, unknown>>()),
+  useColorScheme: () => appearance.scheme === 'light' ? 'dark' : 'light',
+}));
 
 // The default screen stub drops the Link. Retain the raw route and forward
 // the link props to the child as Expo does for asChild.
@@ -25,4 +43,27 @@ it.each([
   const link = label.closest('a');
   expect(link?.getAttribute('href')).toBe('/(tabs)');
   expect(Number.parseFloat(getComputedStyle(link!).minHeight)).toBeGreaterThanOrEqual(44);
+});
+
+it.each(['light', 'dark'] as const)('follows the %s page scheme even when the phone disagrees', async (scheme) => {
+  appearance.scheme = scheme;
+  setSafeAreaInsets({ top: 24, bottom: 34 });
+  const { container } = await renderScreen(NotFoundScreen);
+  const nw = await compileNativewind(allClasses(container));
+  const title = getByText(tr('not_found.title'));
+  const page = scheme === 'dark' ? midnightEmber.map : midnightEmber.screen;
+  const opposite = scheme === 'dark' ? midnightEmber.screen : midnightEmber.map;
+  const base = parseColor(opposite.bg.canvas)!;
+  expect(hex(backgroundBehind(title, nw, scheme, base))).toBe(hex(parseColor(page.bg.canvas)!));
+  for (const el of [getByText('404'), title, getByText(tr('auth.back_to_home'))]) {
+    const ink = textColor(el, nw, scheme);
+    if (!ink) throw new Error(`No color for ${el.textContent}`);
+    const bg = backgroundBehind(el, nw, scheme, base);
+    expect(contrast(over(ink.color, bg), bg), el.textContent ?? '').toBeGreaterThanOrEqual(4.5);
+  }
+  expect(title.getAttribute('role')).toBe('heading');
+  expect(container.querySelectorAll('a')).toHaveLength(1);
+  const safeArea = container.querySelector('[data-testid="safe-area-view"]')!;
+  expect(getComputedStyle(safeArea).paddingTop).toBe('24px');
+  expect(getComputedStyle(safeArea).paddingBottom).toBe('34px');
 });
