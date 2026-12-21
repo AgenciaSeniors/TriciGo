@@ -1,7 +1,7 @@
 ---
 {
   "title": "Falar com o suporte e consultar seus chamados",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "pasajero",
   "features": [
     "help"
@@ -31,3 +31,9 @@ Volte a **Ajuda** e abra o caso em **Meus tickets** para ler e responder às men
 ## No site
 
 Entre na sua conta na página de [Suporte](https://tricigo.com/support). Em **Seus chamados**, escolha **+ Novo chamado**. Selecione a categoria e preencha o assunto e a descrição. No site, os dois campos são obrigatórios. Clique em **Enviar chamado** e confira a lista antes de enviar o mesmo pedido novamente.
+
+## Se a sua resposta não aparecer
+
+Se aparecer **Não foi possível enviar sua mensagem**, o texto continua no campo de resposta. Confira a conversa primeiro. Envie de novo só se a mensagem não estiver lá.
+
+Se houve um erro ao atualizar a conversa depois do envio, recarregue a página ou a tela. Não envie a mensagem novamente.

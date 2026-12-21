@@ -1,7 +1,7 @@
 ---
 {
   "title": "Get help in the driver app",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "conductor",
   "features": [
     "help"
@@ -23,3 +23,9 @@ Open **Profile**, then **Help**. You can read the FAQs, contact support by email
 Under **My tickets**, open the case to read replies and add information. Once a ticket is resolved or closed, you can only read the messages.
 
 If you cannot sign in to the app, open [Support](https://tricigo.com/support) in your browser. You can contact support by email or WhatsApp without signing in. Never share your login code.
+
+## If your reply does not appear
+
+If you see **Your message could not be sent**, your text stays in the reply field. Check the conversation first. Send the reply again only if it is missing.
+
+If the conversation failed to refresh after you sent the reply, reload it. Do not send the message again.
