@@ -7,7 +7,11 @@ can each have one active shipment. The existing driver network handles
 delivery and the recipient can track the parcel. Commercial conditions
 and release timing remain open.
 
-## What a web pilot could prove
+[Eduardo approved the five roles and settlement rules on 21 December](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=13971).
+The [implementation plan](../plans/2026-12-21-tg5-business-deliveries.md)
+separates these decisions from technical review and release authorization.
+
+## What the web pilot must prove
 
 A shop takes a sale outside TriciGo. An authorized employee signs in on
 the web, chooses an approved business and one of its pickup addresses,
@@ -74,11 +78,11 @@ deliveries in total, each with its own settlement. Recheck membership before
 returning a saved result. An employee who has left the shop should see no
 recipient information on reopening the tab.
 
-### Proposed role matrix for approval
+### Approved role matrix
 
 The profile loads balances for company admins. Migration 00624 provides
 company readers and 00675 protects the creator's membership. Neither
-defines the following pilot permissions. These proposed defaults separate
+defines the following pilot permissions. The approved roles separate
 the person placing an order from the person reconciling it.
 
 | Actor in shop A | Pickup and booking | Tracking and history | People and money |
@@ -90,43 +94,42 @@ the person placing an order from the person reconciling it.
 | Recipient with a valid link | None | Track that parcel only | None |
 
 Check an owner of A and B with a staff member who works only for A.
-Switching to B must clear A's pickup, recipient and quote. Removing a staff
-member during a delivery must leave an authorized person in A able to find
-the shipment. Decide whether another employee may take over and whether a
-previously shared recipient link should survive that change. Test direct
+Switching to B must clear A's pickup, recipient and quote. When staff access is
+removed, revoke employee access immediately. The business admin assumes
+tracking and can revoke the recipient link. Test direct
 reads and writes as well as the visible controls in an isolated environment.
 
-### Settlement cases for approval
+### Approved settlement cases
 
 Use a synthetic shop with 100 units available and a single 80-unit estimate.
 These figures exercise reconciliation and set no prices or credit limits.
 
-| Event | Check independent of commercial policy | Decision still needed |
+| Event | Check independent of commercial policy | Approved behavior |
 | --- | --- | --- |
-| Final fare is 70 | One debit for 70 and 30 available. None of the estimate remains reserved. | How to display the released difference on the statement |
-| Final fare is 110 | Identify the 10-unit shortfall before dispatching another parcel against those funds. Never draw from a second shop or personal wallet. | Who approves extra cost and what happens if the shop cannot cover it |
-| Cancellation races with completion | One terminal outcome. A repeated event cannot release funds twice or add another charge. | Any cancellation fee and when it applies |
-| Recipient unavailable after pickup | Preserve parcel custody and the original reservation history. Reconcile any authorized return separately and only once. | Return destination, payer and approval for a return |
-| Support corrects a settled charge | Preserve the original ledger entry and tie any adjustment to that parcel. Retrying an adjustment must not apply it twice. | Which reviewer can approve the adjustment |
+| Final fare is 70 | One debit for 70 and 30 available. None of the estimate remains reserved. | Release 10 and show the difference in the statement. |
+| Final fare is 110 | Identify the 10-unit shortfall before dispatching another parcel against those funds. Never draw from a second shop or personal wallet. | Require the business admin to approve the 30 extra. No additional debit without authorization and sufficient funds. |
+| Cancellation races with completion | One terminal outcome. A repeated event cannot release funds twice or add another charge. | Apply the applicable cancellation policy exactly once. |
+| Recipient unavailable after pickup | Preserve parcel custody and the original reservation history. Reconcile any authorized return separately and only once. | Obtain prior authorization for a return to the business at its expense. |
+| Support corrects a settled charge | Preserve the original ledger entry and tie any adjustment to that parcel. Retrying an adjustment must not apply it twice. | Only authorized TriciGo staff may approve a traceable correction. |
 
-### Proposed work packages
+### Implementation tickets
 
-1. **Registration and permissions.** Separate pickup ownership from public
+1. [TG-444](https://edua56621636.atlassian.net/browse/TG-444) · **Registration and permissions.** Separate pickup ownership from public
    places. Specify who can invite staff, edit pickups, see colleagues'
    deliveries, share tracking links and reconcile accounts. Check TG-251 against the
    integrated TG-273 recovery flow.
-2. **Funding and creation.** Prove isolation between shops and atomic
+2. [TG-445](https://edua56621636.atlassian.net/browse/TG-445) · **Funding and creation.** Prove isolation between shops and atomic
    admission under concurrency. Define recovery for missing, failed and
    delayed delivery RPCs. Require parcel details before dispatch.
-3. **Booking and tracking.** Use the existing driver network with a single
+3. [TG-446](https://edua56621636.atlassian.net/browse/TG-446) · **Booking and tracking.** Use the existing driver network with a single
    active parcel per requester. Test the business selector, quote, receipt,
    operational history, link revocation and recipient view together.
-4. **Settlement and support.** Reconcile the charge on the business
-   statement. Specify policy for a fare increase after booking, a canceled
-   order and an undeliverable parcel before enabling the pilot.
+4. [TG-447](https://edua56621636.atlassian.net/browse/TG-447) · **Settlement and support.** Reconcile the charge on the business
+   statement. Exercise the approved fare, cancellation and return cases before
+   enabling the pilot.
 
-Commission and recharge limits remain deferred. The proposed roles and
-settlement rules need approval. Notification channels remain open.
+Commission and recharge limits remain deferred. Use web tracking and
+existing notification channels for this pilot.
 
 ## Verification before release
 
@@ -180,10 +183,7 @@ reply never reaches the applicant.
 On `52b8b410`, all 20 client, 34 web and 21 API checks passed offline.
 None of these exercises a parcel booking or a money movement.
 
-D15 settles the pilot direction. Obtain approval of the detailed
-specification before splitting implementation work in Jira. A separate implementation plan
-needs `cross-plan-tricigo` for money, access, dispatch and schema, including
-Edge Functions where involved. Plan review is pending because the
-opposite-model runner is unavailable. Any eventual implementation needs
-isolated migration rehearsals, role and race tests, end-to-end evidence
-and its own code review.
+The product decision is recorded in TG-5. The four linked tickets
+cover the work. The implementation plan requires independent review for
+money, access, dispatch and schema before coding. Include Edge Functions
+if involved. The approved policy does not authorize activation.
