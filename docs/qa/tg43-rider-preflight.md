@@ -44,3 +44,30 @@ did not execute the trigger or establish what arrives on a handset.
 
 Record build, OS, viewport, language, expected and observed results per case in
 Jira. Attach sanitized evidence and keep untested device cases open.
+
+## R9-03 · Verify balance, wallet history and rides separately
+
+Run on a test build with synthetic accounts. Use a local fixture for failures.
+Keep the tab mounted. Run each return twice from a clean fixture, once by
+switching tabs and once by bringing the app back to the foreground. Do not
+pull to refresh before recording the first result.
+
+1. Load a balance of 0 and an empty history successfully. Confirm the empty
+   message. While away, add a synthetic gift of 200. On return, check both
+   the balance of 200 and one gift row. A new balance alone is insufficient.
+2. Repeat with HTTP 503 only for `get_my_wallet_transactions` on return.
+   Expect 200, a history error and a retry action. Record whether the screen
+   claims the history is empty. Restore the response and retry. If the action
+   is missing, record the failure before returning to the tab again to check
+   recovery. Confirm one gift row and no error. Track this partial failure
+   separately in [TG-450](https://edua56621636.atlassian.net/browse/TG-450).
+3. In My rides, complete a synthetic ride while the tab is away. Check its
+   identifier and final status on return. Repeat with a canceled ride. Verify
+   each appears once. Record the rides outcome separately from both wallet
+   checks, even if the wallet failed.
+
+Attach the before, return and recovery evidence to TG-43 with build, commit,
+model, OS and return path. Label emulator, simulator and physical phone results
+separately. The [screen reproduction](../superpowers/plans/2026-12-21-tg450-wallet-history-refresh.md)
+covers the history failure and return to the tab. Keep the device result open
+until the original case has been exercised on Android.
