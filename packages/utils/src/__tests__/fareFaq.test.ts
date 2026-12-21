@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import en from '../../../i18n/src/locales/en/common.json';
+import enRider from '../../../i18n/src/locales/en/rider.json';
+import enWeb from '../../../i18n/src/locales/en/web.json';
+import es from '../../../i18n/src/locales/es/common.json';
+import esRider from '../../../i18n/src/locales/es/rider.json';
+import esWeb from '../../../i18n/src/locales/es/web.json';
+import pt from '../../../i18n/src/locales/pt/common.json';
+import ptRider from '../../../i18n/src/locales/pt/rider.json';
+import ptWeb from '../../../i18n/src/locales/pt/web.json';
+
+// Both apps share the profile answer. Public web support has its own copy.
+describe.each([
+  { lang: 'es', app: es, web: esWeb, search: 'precio', band: /hora del día/i, weather: /mal tiempo/i,
+    floor: /tarifa mínima/i, cars: esRider.service_type, pickup: /recogida/i, wait: /espera/i },
+  { lang: 'en', app: en, web: enWeb, search: 'price', band: /time of day/i, weather: /bad weather/i,
+    floor: /minimum fare/i, cars: enRider.service_type, pickup: /pickup/i, wait: /wait/i },
+  { lang: 'pt', app: pt, web: ptWeb, search: 'preço', band: /horário|hora do dia/i, weather: /mau tempo/i,
+    floor: /tarifa mínima/i, cars: ptRider.service_type, pickup: /embarque/i, wait: /espera/i },
+])('fare FAQ in $lang (TG-36)', ({ app, web, search, band, weather, floor, cars, pickup, wait }) => {
+  const answer = app.profile.faq_a2;
+
+  it('remains searchable by the word for price in Help', () => {
+    expect(`${app.profile.faq_q2} ${answer}`.toLowerCase()).toContain(search);
+  });
+
+  it('keeps the public answer aligned with the time and weather explanation in both apps', () => {
+    expect(web.support.faq_a2).toBe(answer);
+    expect(answer).toContain('CUP');
+    expect(answer).toMatch(band);
+    expect(answer).toMatch(weather);
+  });
+
+  it('names the airport minimum and pickup wait without hardcoding changing amounts', () => {
+    expect(answer).toContain('José Martí');
+    for (const label of new Set([cars.auto_standard, cars.auto_confort, web.book.service_auto, web.book.service_confort])) {
+      expect(answer.split(/[^\p{L}]+/u)).toContain(label);
+    }
+    expect(answer).toMatch(floor);
+    expect(answer).toMatch(pickup);
+    expect(answer).toMatch(wait);
+    expect(answer).not.toMatch(/\d[\d., ]*(?:CUP|USD)|(?:CUP|USD)\s*\d/i);
+  });
+});

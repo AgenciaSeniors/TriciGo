@@ -185,7 +185,7 @@
     "faq_q1": "How do I request a ride?",
     "faq_a1": "Open the app, enter your destination, choose the service and confirm. A nearby driver will pick you up.",
     "faq_q2": "How does pricing work?",
-    "faq_a2": "The price is calculated based on distance, time and service type. You'll see an estimated fare before confirming.",
+    "faq_a2": "The rider sees the estimated price in CUP before confirming. It depends on the vehicle, distance, estimated trip duration and time of day. It may include a surcharge for bad weather. A minimum fare applies to trips to or from José Martí Airport in Car (Auto on the web) and Comfort. Searching farther away for drivers does not raise the fare. If the driver waits at pickup beyond the free period, a waiting fee may apply.",
     "faq_q3": "How do I cancel a ride?",
     "faq_a3": "You can cancel from the ride screen. While we look for a driver, and during the first minutes after one accepts, cancelling doesn't lower your rating. After that, the first cancellation in any 24 hours doesn't either; later ones do. Before you confirm, the app tells you whether this one counts.",
     "faq_q4": "How do I pay for my ride?",
