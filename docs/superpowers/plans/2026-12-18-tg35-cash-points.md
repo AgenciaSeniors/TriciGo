@@ -1,9 +1,12 @@
 # TG-35 · Cash recharge points for drivers
 
-Product scope on 2026-12-19, TriciGo TG-35. The pilot covers CUP cash
-at authorized points, a digital receipt for the driver and daily reconciliation.
-The decision sets no commission or limit. The pilot remains disabled.
-The original technical baseline was 4dafc144. The follow-up checks use 0fd088a5.
+[D18, 20 December 2026](https://edua56621636.atlassian.net/browse/TG-35?focusedCommentId=13320)
+limits the pilot to one authorized location with an accountable operator,
+approved hours, documented cash custody, supervised reversals, a digital
+receipt for the driver and daily reconciliation. No location or operator
+has been designated. Commission, recharge limits and activation remain
+separate decisions. The pilot remains disabled.
+The baseline for this follow-up is master `757db753`.
 
 ## Pilot acceptance before any cash is taken
 
@@ -39,7 +42,7 @@ approved review process before writing a migration. No wallet was queried.
 
 ## Decisions needed before implementation
 
-- Identify the pilot points, responsible people, hours and location safety
+- Identify the pilot point, responsible person, hours and location safety
   rules. Decide how a point hands over cash and who signs off differences.
 - Set minimum, per-operation and daily caps, fee payer and recipient,
   whether limits include fees, and the business-day cutoff. Keep a point
@@ -131,12 +134,19 @@ A retransmission of the first receipt must leave closing cash at 650.
 A count of 640 is a shortage of 10. A duplicate or missing posting must
 be detected separately from the cash count.
 
+The fixture models completed sales and one signed cash handover only.
+A verified empty day has two explicit empty reports, zero handover and
+the opening cash still in the till. A missing report cannot establish
+zero activity. A negative receipt cannot stand in for a supervised
+reversal. Pending cases or reversals require separate reconciliation
+before this comparison. This example cannot authorize a close.
+
 ```js
 const assert = require('node:assert/strict')
 const posted = [['A', 1000], ['B', 350]]
 const attempts = [...posted, ['A', 1000], ['C', 500]]
 const accepted = attempts.filter(([id]) => id !== 'C')
-const closing = rows => 200 + rows.reduce((n, [, cup]) => n + cup, 0) - 900
+const closing = (rows, handedOver = 900) => rows.reduce((n, [, cup]) => n + cup, 200) - handedOver
 assert.equal(closing(accepted), 1650) // Deliberately double-counted retry
 assert.equal(closing(posted), 650)
 assert.equal(640 - closing(posted), -10)
@@ -149,23 +159,57 @@ const receipts = posted.map(([ref, gross]) => ({ ref, gross }))
 const batch = (point, day, rows) => ({ point, day, rows })
 const correct = batch('point-A', 'day-1', receipts)
 const counted = 650
-const matches = ({ point, day, rows }, movements, cash) =>
-  point === 'point-A' && day === 'day-1' &&
-  rows.length === movements.length &&
-  new Set(movements.map(([ref]) => ref)).size === movements.length &&
-  movements.every(([ref, amount]) =>
-    rows.some(row => row.ref === ref && row.gross === amount)) &&
-  closing(movements) === cash
+const cashAmount = n => Number.isSafeInteger(n) && n >= 0
+const matches = (report, movements, cash, handedOver) => {
+  if (report?.point !== 'point-A' || report.day !== 'day-1') return false
+  const rows = report.rows
+  if (!Array.isArray(rows) || !Array.isArray(movements) ||
+      !cashAmount(cash) || !cashAmount(handedOver) ||
+      rows.length !== movements.length) return false
+  const seen = new Set()
+  let till = 200
+  for (const movement of movements) {
+    if (!Array.isArray(movement) || movement.length !== 2) return false
+    const [ref, amount] = movement
+    if (typeof ref !== 'string' || !ref.trim() || seen.has(ref) ||
+        !Number.isSafeInteger(amount) || amount <= 0 ||
+        !rows.some(row => row?.ref === ref && row.gross === amount)) return false
+    seen.add(ref)
+    till += amount
+    if (!Number.isSafeInteger(till)) return false
+  }
+  return till - handedOver === cash
+}
 
-assert.ok(matches(correct, posted, counted))
-assert.ok(matches({ ...correct, rows: [...receipts].reverse() }, posted, counted))
-assert.ok(!matches({ ...correct, point: 'point-B' }, posted, counted))
-assert.ok(!matches({ ...correct, day: 'day-2' }, posted, counted))
-assert.ok(!matches(correct, wrongRefs, counted))
-assert.ok(!matches(correct, [['A', 350], ['B', 1000]], counted))
-assert.ok(!matches(correct, posted, 640))
-assert.ok(!matches({ ...correct, rows: receipts.slice(1) }, posted, counted))
-assert.ok(!matches({ ...correct, rows: [receipts[0], receipts[0]] }, posted, counted))
+assert.ok(matches(correct, posted, counted, 900))
+assert.ok(matches({ ...correct, rows: [...receipts].reverse() }, posted, counted, 900))
+assert.ok(!matches({ ...correct, point: 'point-B' }, posted, counted, 900))
+assert.ok(!matches({ ...correct, day: 'day-2' }, posted, counted, 900))
+assert.ok(!matches(correct, wrongRefs, counted, 900))
+assert.ok(!matches(correct, [['A', 350], ['B', 1000]], counted, 900))
+assert.ok(!matches(correct, posted, 640, 900))
+assert.ok(!matches({ ...correct, rows: receipts.slice(1) }, posted, counted, 900))
+assert.ok(!matches({ ...correct, rows: [receipts[0], receipts[0]] }, posted, counted, 900))
+// Only completed positive cash receipts belong in this example.
+// A reversal is a separate supervised movement, never a negative sale.
+for (const invalid of [
+  [['A', 1350], ['B', 0]],
+  [['A', 1400], ['B', -50]],
+  [['A', 1000.5], ['B', 349.5]],
+  [[' ', 1000], ['B', 350]],
+]) {
+  const rows = invalid.map(([ref, gross]) => ({ ref, gross }))
+  assert.equal(closing(invalid), counted)
+  assert.equal(matches(batch('point-A', 'day-1', rows), invalid, counted, 900), false)
+}
+assert.equal(matches(batch('point-A', 'day-1', []), [], -700, 900), false)
+assert.equal(matches(batch('point-A', 'day-1', []), [], 200, 0), true)
+assert.equal(matches(null, [], 200, 0), false)
+assert.equal(matches(batch('point-A', 'day-1', []), null, 200, 0), false)
+assert.equal(matches(correct, posted, counted), false)
+assert.equal(matches(correct, posted, counted, -900), false)
+assert.equal(matches(correct, posted, counted + 1, 900), false)
+assert.equal(matches(correct, posted, counted - 1, 900), false)
 ```
 
 ## Acceptance tests to write after plan review
