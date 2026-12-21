@@ -69,7 +69,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R5-09 | Pasajero | Notificaciones | Tres notificaciones al aceptar y dos al cancelar; las de la app caen en "Miscellaneous" | verificado (ronda 6) |
 | R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | verificado (ronda 6) |
 | R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | verificado (ronda 6) |
-| R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | verificado (TG-43) |
+| R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | arreglado (#1265) |
 | TG-408 | Rider | Pickup and destination search | Matching history hides the Havana result in a national search | arreglado (TG-408) |
 | R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | verificado (ronda 7) |
 | R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | verificado (ronda 7) |
@@ -699,7 +699,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ### R6-01 · Sin ubicación en Cuba, "reparto bahia" muestra un lugar de Google en Camagüey y esconde el nuestro
 
-- **Verified in TG-43** [Android 14, `8cde30c28`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=13282) and [iPhone 17 simulator, `466a4f10`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=10640) both showed the Havana result without a Cuban origin. Camagüey still ranked first. This covers the original case only. TG-408 tracks a separate search with matching history.
+- **TG-43 retest** [Android 14, `8cde30c28`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=13282) and [iPhone 17 simulator, `466a4f10`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=10640) both showed the Havana result without a Cuban origin. Camagüey still ranked first. This covers the original case only. TG-408 tracks a separate search with matching history. Recheck both paths together when that change lands.
 - **Ronda 6, 2026-11-22.** Buscador de recogida, con el GPS en Foz do Iguaçu (la búsqueda no tiene origen en Cuba).
 - **Qué pasa:** el primer resultado es "Reparto Bahia Habana del este · G6C9+PG4, Camagüey". En `google_places_cache` (query 'reparto bahia') está en 21.5218, −77.7812, en la ciudad de Camagüey. Nuestro "Reparto Bahia" (`cuba_pois` 214002, Habana del Este, 23.1425, −82.3104) es el primero que devuelve `search_pois_smart`, y no aparece. Elegir el de Google pone la recogida a unos 500 km.
 - **Causa probable:** `scoreSearchResult` (`packages/utils/src/addressSearch.ts`) le resta 0,35 a una zona (`isZoneLevelResult`: "Reparto …"), y la fila de Google viene como `apartment_building`, sin esa resta. Sin origen en Cuba no hay distancia que hunda una fila mal ubicada, y con el tope de resultados la nuestra queda afuera. No es `dedupeSearchResults`: para dar por repetidos dos nombres parecidos exige que estén a menos de 5 km.
