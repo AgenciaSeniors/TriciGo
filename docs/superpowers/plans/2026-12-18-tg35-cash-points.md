@@ -32,7 +32,8 @@ The baseline for this follow-up is master `757db753`.
 
 | Evidence in the repository | Constraint |
 | --- | --- |
-| `apps/admin/src/app/wallet/page.tsx` → `adminService.processRecharge` → `approve_wallet_recharge` in migration 00211 | Admin approval locks a pending request and selects customer_cash. It has no cash point or daily till. |
+| `apps/admin/src/app/wallet/page.tsx` → `adminService.getAdminTransactionsPage` | The panel opens on the ledger. TG-138 removed the pending recharge tab. There is no cash collection screen here. |
+| Legacy `adminService.processRecharge` → `approve_wallet_recharge` in migration 00211 | The service still exists. Approval locks a pending request and selects customer_cash. No app calls this method on the baseline. It has no cash point or daily till. |
 | `apps/driver/app/(tabs)/wallet.tsx` → `walletService.getSummary` and `getBalance` | Both pass tricicoin. Migration 00591 resolves an account by user **and type**. A driver can also have customer_cash. Verify both accounts after every test. |
 | `apps/driver/app/wallet/recharge.tsx` → `paymentService.createRechargeIntent`, polling and receipt reads | Keep the card flow separate. A point cannot declare an intent paid. |
 | `admin_adjust_wallet` in 00468 and the ledger anchor trigger in 00467 | A discretionary positive adjustment uses a fresh key and an unbacked CUP directive for anchored accounts. It cannot establish cash custody or safely deduplicate a retried sale. |
@@ -231,7 +232,10 @@ Run from the repository root. The five existing API suites establish
 baseline behavior only. The arithmetic example checks the fixture only.
 
 ```sh
-git grep -n 'processRecharge' -- apps/admin/src/app/wallet/page.tsx packages/api/src/services/admin.service.ts
+git grep -n 'getAdminTransactionsPage' -- apps/admin/src/app/wallet/page.tsx
+git grep -n 'processRecharge' -- packages/api/src/services/admin.service.ts
+# No matching app calls on 757db753.
+git grep -n 'processRecharge(' -- apps || test "$?" = 1
 git grep -n 'getSummary\|getBalance' -- 'apps/driver/app/(tabs)/wallet.tsx'
 git grep -n 'ensure_wallet_account(v_req.user_id' -- supabase/migrations/00211*
 sed -n '/^```js$/,/^```$/p' docs/superpowers/plans/2026-12-18-tg35-cash-points.md | sed '1d;$d' | node
