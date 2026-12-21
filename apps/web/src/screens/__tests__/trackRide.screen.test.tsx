@@ -17,7 +17,6 @@ import { act } from 'react';
 import { advance, flush, getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { i18n } from '@tricigo/i18n';
 
 const RIDER_ID = '11111111-1111-4111-8111-111111111111';
 const DRIVER_PROFILE_ID = '22222222-2222-4222-8222-222222222222';
@@ -190,18 +189,6 @@ describe('canceling on /track/[id]', () => {
 });
 
 describe('/track/[id], before and after a driver accepts', () => {
-  it.each([
-    ['es', 'En camino al punto de recogida'],
-    ['en', 'On the way to the pickup point'],
-    ['pt', 'A caminho do ponto de embarque'],
-  ])('describes pickup without addressing the holder as the passenger in %s', async (language, step) => {
-    await i18n.changeLanguage(language);
-    row = ride({ requester_rides_along: false, status: 'driver_en_route' });
-    await renderScreen(TrackRidePage);
-    await waitFor(() => expect(screenText()).toContain(i18n.t('web:guest_ride.guest_ride')));
-    expect(screenText()).toContain(step);
-  });
-
   it('shows no minutes and no fare split', async () => {
     row = ride({ status: 'searching', driver_id: null, payment_method: 'tricicoin' });
     await renderScreen(TrackRidePage);

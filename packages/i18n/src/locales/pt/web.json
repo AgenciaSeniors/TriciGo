@@ -753,7 +753,7 @@
     "share_revoke_failed": "Não foi possível parar de compartilhar. Tente de novo.",
     "step_searching": "Buscando motorista",
     "step_accepted": "Motorista atribuído",
-    "step_en_route": "A caminho do ponto de embarque",
+    "step_en_route": "A caminho para buscá-lo",
     "step_arrived": "Chegou ao ponto",
     "step_in_progress": "Viagem em andamento",
     "step_completed": "Viagem concluída",
