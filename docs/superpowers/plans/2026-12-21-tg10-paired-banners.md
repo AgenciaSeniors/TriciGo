@@ -28,3 +28,7 @@ Only the shared web banner styles and passenger status copy change at runtime. T
 ## Follow-up · Short viewports
 
 In a 641 by 480 viewport at 200% text, tabbing to the second link leaves its bottom at 479.56px and its 4px focus outline partly outside the viewport. Cover the link's scroll margin in the zoom suite, reserve enough space for the outline and its offset, and repeat forward and reverse tabbing in default and forced colors at 320, 360 and 641px.
+
+## Follow-up · Tracking after opening a banner
+
+The authenticated tracking page and shared tracking page use the same web step label. During a synthetic handoff the guest step still addressed the account holder as the passenger. Render the authenticated guest tracking screen in all three languages, check the guest label and current step together, and use a neutral pickup point in the localized step. Keep both route implementations and guest permissions unchanged. Verify the banner also hides the selected ride on /chat/[rideId] and /track/[id].
