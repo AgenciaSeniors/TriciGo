@@ -1067,6 +1067,12 @@ Medium severity. Driver 1.8.1, 16:22 UTC, baseline `373eda8d`.
 [Reproduction and expected results](../superpowers/plans/2026-12-18-tg12-driver-legal-reads.md) · [Vitest evidence](../superpowers/plans/2026-12-18-tg12-driver-legal-reads.png).
 Synthetic CMS and simulated WebView callbacks. Device confirmation remains open.
 
+## Before round A · Web service policy · TG-17 (2026-12-21)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-448](https://edua56621636.atlassian.net/browse/TG-448) | Web | At 320 × 568 with 32px text, tab to Contact within /delivery-policy. Shift+Tab back to the email. The sticky header hides the first line. [Retest and captures](../superpowers/plans/2026-12-21-tg17-policy-focus.md#verification) | Medium | Fix proposed |
+
 ## Before round A · Public blog index · TG-14 item 1 (2026-12-19)
 
 | Jira | App | Reproduction | Severity | Status |

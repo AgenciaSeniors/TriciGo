@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LegalPage } from '@/components/LegalPage';
+import { SUPPORT_EMAIL } from '@/lib/contact';
 import { legalUpdatedText } from '@/lib/legalDates';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
@@ -18,7 +19,14 @@ export const metadata: Metadata = {
   }),
 };
 
+const policyLinkStyle = {
+  color: 'var(--primary-text)',
+  // The guest header can wrap above the document's 80px scroll padding.
+  scrollMarginBlock: 'min(6rem, 35vh) 6px',
+};
+
 export default function DeliveryPolicyPage() {
+  const domainStart = SUPPORT_EMAIL.lastIndexOf('@') + 1;
   return (
     <LegalPage
       title="Política de Prestación del Servicio"
@@ -54,7 +62,7 @@ export default function DeliveryPolicyPage() {
                 Si el pago fue confirmado y el crédito no aparece en 24 horas, escríbenos (ver «Contacto»
                 abajo) indicando la fecha y el monto: lo investigamos y acreditamos manualmente si corresponde. Las
                 devoluciones de recargas se rigen por nuestra{' '}
-                <Link href="/refunds" style={{ color: 'var(--primary-text)' }}>
+                <Link href="/refunds" style={policyLinkStyle}>
                   Política de Reembolsos
                 </Link>
                 .
@@ -77,7 +85,7 @@ export default function DeliveryPolicyPage() {
                 sin que la app la mire, se cancela sola, sin costo, salvo que nuestro equipo de soporte esté ayudándote
                 con ese viaje: entonces sigue abierta mientras te atendemos. Las cancelaciones de viajes ya
                 aceptados se rigen por la política de cancelación descrita en nuestros{' '}
-                <Link href="/terms" style={{ color: 'var(--primary-text)' }}>
+                <Link href="/terms" style={policyLinkStyle}>
                   Términos y Condiciones
                 </Link>
                 .
@@ -115,11 +123,11 @@ export default function DeliveryPolicyPage() {
             <>
               <p>
                 Para cualquier incidencia con la prestación del servicio:{' '}
-                <a href="mailto:soporte@tricigo.com" style={{ color: 'var(--primary-text)' }}>
-                  soporte@tricigo.com
+                <a href={`mailto:${SUPPORT_EMAIL}`} style={policyLinkStyle}>
+                  {SUPPORT_EMAIL.slice(0, domainStart)}<wbr />{SUPPORT_EMAIL.slice(domainStart)}
                 </a>{' '}
                 o desde la sección Ayuda de la app. Datos completos de la empresa en{' '}
-                <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
+                <Link href="/contact" style={policyLinkStyle}>
                   Contacto
                 </Link>
                 .
