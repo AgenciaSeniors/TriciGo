@@ -52,6 +52,9 @@ export function BlogShareButton({ url, title }: { url: string; title: string }) 
           fontSize: '0.9rem',
           fontFamily: 'inherit',
           cursor: 'pointer',
+          // Keep keyboard focus clear of the sticky header and the viewport edge.
+          scrollMarginBlockStart: 'min(6rem, 35vh)',
+          scrollMarginBlockEnd: '4px',
         }}
       >
         Compartir

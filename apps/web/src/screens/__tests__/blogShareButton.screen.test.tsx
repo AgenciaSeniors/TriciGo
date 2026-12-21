@@ -19,6 +19,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('reserves space for the sticky header and the focus outline when tabbing back from the footer', async () => {
+  const button = await renderShare(undefined, vi.fn());
+  expect(button.style.scrollMarginBlockStart).toBe('min(6rem, 35vh)');
+  expect(button.style.scrollMarginBlockEnd).toBe('4px');
+});
+
 it('keeps a second press from copying the URL behind an open share sheet', async () => {
   let cancel!: () => void;
   const open = new Promise<void>((_, reject) => {
