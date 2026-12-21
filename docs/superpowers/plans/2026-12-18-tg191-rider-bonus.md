@@ -10,7 +10,8 @@ An explicit zero must invalidate an advertised positive amount, including
 on a focus refresh. Check the initial placeholder, the two independent
 keys, a response arriving late, sharing and the confirmation message.
 Keep actual rewards, eligibility and application of a code on the server.
-Review the plan for money and access before implementation.
+The money and access plan review is recorded below. Coordinate the
+implementation with the owner of the rider screen before editing code.
 
 ## Investigation
 
@@ -20,7 +21,7 @@ read results for loading, zero, missing and failed reads, check the text
 at each step, and intercept share and confirmation locally. Compare with
 the migration history before specifying what the screen can safely say.
 
-## Baseline findings on 97b084b7
+## Historical baseline on 97b084b7
 
 The two amounts have different audiences. The inviter sees the base reward.
 The rider using a code sees the optional welcome reward. A valid invitation
@@ -47,7 +48,23 @@ and a successful application do not establish eligibility for a payment.
   a guaranteed reward from a positive setting. This is repository evidence,
   not a query of the deployed functions.
 
-## Proposed change after approval
+## Current implementation baseline
+
+Use the current master, checked at `757db753`. The archived failures below
+describe an earlier revision. TG-192 and #1791 already protect against
+older reads. The display still starts at 500 and only accepts positive
+updates. The [device reproduction](https://edua56621636.atlassian.net/browse/TG-191?focusedCommentId=13851)
+covers Android emulator and iOS simulator, with no physical device check.
+
+Coordinate the screen and its tests with the [implementation reservation](https://edua56621636.atlassian.net/browse/TG-191?focusedCommentId=11656).
+[PR #1938](https://github.com/AgenciaSeniors/TriciGo/pull/1938) at `179220dc`
+changes both the service and this screen. The service at `757db753` can
+return false on query failure. A boolean from that version alone cannot
+prove a successful negative result. Prefer integrating the strict reader
+first. Until it is available, keep unverified welcome copy neutral. Do
+not duplicate the service fix or treat an unknown state as a negative.
+
+## Implementation steps
 
 1. In the rider profile keep one display snapshot for the two amounts.
    Start with no offer. Reuse the two existing getConfigValue reads, with
@@ -58,20 +75,21 @@ and a successful application do not establish eligibility for a payment.
    Do not use a truthiness fallback or parseInt on a prefix. No extra
    client queries, privileged reads or changes to the shared parser.
 2. Invalidate the previous amount snapshot when a fresh read starts.
-   Associate the result with the current rider and request generation.
+   Reuse the current rider and the existing `latestRead` generation.
    Only the latest generation of this mounted rider may install the pair,
    including when reads overlap on mount, refocus, foreground, manual
    refresh or post-application refresh. Invalidate on identity change and
    unmount. A failed read must not restore an earlier offer. Keep the
    amount guard separate from code application, history and their errors.
-   Coordinate any future whole-screen ordering change with TG-192/193.
+   Preserve the existing loading, retry and history ordering.
 3. Keep sharing and copying a valid code available without promising
    money. Show the existing formatted inviter hint only for a confirmed
    positive base. Show the existing welcome hint only to an eligible
-   screen (no applied code) with positive base and welcome values.
-   With unknown or disabled base, suppress both offers pending review
-   of the mixed case below. With a positive base and failed welcome read,
-   keep only the inviter hint. Preserve the existing TriciCoin formatter
+   screen with a confirmed `hasBeenReferred === false` and positive
+   base and welcome values. Hide both offers when the program is known
+   to be disabled or the base is unknown or zero. With a positive base and a
+   failed welcome read, keep only the inviter hint while the program is
+   enabled. Preserve the existing TriciCoin formatter
    and each historical amount, status and date.
 4. Use neutral, rider-specific copy in the share payload and success
    confirmation when the welcome offer cannot be established. Preserve
@@ -82,13 +100,16 @@ and a successful application do not establish eligibility for a payment.
    Add any necessary keys only to the three common.json catalogs under
    `packages/i18n/src/locales/{es,en,pt}` and check parity. Check that
    any pending submit cannot reuse the pre-refresh welcome promise.
-5. Promote the reproductions to screen assertions after approval. Coordinate
-   with #1562 before selecting the file. If its helper has landed, extend
-   `apps/client/src/screens/__tests__/riderReferralFlow.screen.test.tsx`.
-   Otherwise use a separate focused amount test with local fixtures on
-   master. Do not cherry-pick unrelated QA work or amend another machine's PR.
+5. Extend the integrated #1562 harness in
+   `apps/client/src/screens/__tests__/riderReferralFlow.screen.test.tsx`
+   once the implementation scope is free. Retain its TG-192 checks and
+   reconcile the additional TG-193 cases from #1938. Test the profile
+   card, share and toast separately in all three languages.
 
 ### Acceptance cases
+
+For positive welcome cases below, assume a confirmed eligible reader
+and no known program shutdown. Historical amounts remain independent.
 
 | Reader result | Expected rider-facing behavior |
 | --- | --- |
@@ -97,14 +118,17 @@ and a successful application do not establish eligibility for a payment.
 | 0 or "0" for both | No 500, stale number, reward promise in the invitation or promise in the confirmation. |
 | 750 / 125 → 650 / 0 | Update the inviter hint to 650 and remove only the welcome offer. |
 | 750 / 125 → 0 / 0 → 600 / 90 | Clear both and then show the new pair. Preserve independent history. |
-| 0 / 125 | No base offer. Proposed conservative behavior is to withhold the welcome promise as well. |
+| 0 / 125 | No offer for either amount. The rider trigger exits before the welcome leg. |
 | Older 825 / 100 completes after current 0 / 0 | Neither old figure reappears. Repeat with an earlier failure and after remount. |
 | Invalid data or transport failure | Keep unknown distinct from zero and from a successful absence. Do not retain the prior amount. |
+| 750 / 125 with eligibility unknown or already referred | No welcome promise in card, share or toast. A confirmed true survives a failed read for that same user. |
+| Active refresh fails or account changes | Clear both previous amounts. A late response cannot restore them. |
+| Program known disabled | No current offer, even with two positive settings. |
 | Share and apply | Assert exact localized payload, one link, one submission and the appropriate toast in es/en/pt. Dismissed sharing sends nothing. |
 
-### Limits and review questions
+### Limits
 
-- Confirm the intended wording when base is zero and welcome is positive.
+- Keep the wording neutral when base is zero and welcome is positive.
   The current rider trigger returns early. Any decision to pay welcome
   independently belongs to Eduardo and a separate backend proposal.
 - Check whether the edge cases of an absent row, a null value and a failed
@@ -123,8 +147,20 @@ and a successful application do not establish eligibility for a payment.
 
 ## Verification commands for the reviewer
 
-From the plan worktree with workspace dependencies installed, the following
-files and tests exist on the base. The screen probes are separate.
+Use an isolated checkout of `757db753` with workspace dependencies.
+The following checks passed on 21 December 2026, with 23 tests in
+four files and six namespaces checked. These tests exercise existing
+behavior. They cannot demonstrate a future correction.
+
+```sh
+(cd apps/client && ../../node_modules/.bin/vitest run --no-cache --maxWorkers=1 riderReferralFlow.screen referralDates.screen referralLinkToast.screen referralErrorText.test)
+node scripts/check-i18n-parity.mjs
+```
+
+### Historical commands and probes
+
+The following commands refer to the original plan base at `97b084b7`.
+Use a separate checkout for the historical probes.
 
 ```sh
 sed -n '49,84p;100,138p;205,229p' apps/client/app/profile/referral.tsx
@@ -301,22 +337,28 @@ needs separate code review by the opposite model before it can be released.
 
 ## Plan review
 
-Work ID `tg191-rider-bonus-plan`. Pending independent money and access review.
-No verdict was issued. The personal cross-review runner and Claude Code
-are unavailable in this environment. No implementation has begun.
+Work ID `tg191-rider-bonus-plan`, round 1, Claude, **APROVADO_COM_RESSALVAS**.
+[Recorded verdict and findings](https://edua56621636.atlassian.net/browse/TG-191?focusedCommentId=13933)
+on `b682ee56e727769f9a2f36d6ea2bf0fd5f0b4c8c`, based on
+`97b084b72dc6e1a3c59b5ba137cdbf621bbfbe7c`. The reviewer compared the
+current master and #1938 by inspection. The eight tests executed by the
+reviewer are separate from the author's historical probes.
 
-To resume, check Jira and this branch for a current reservation first.
-On a machine with the personal runner installed, prepare a short note
-outside the worktree with the observations and review questions above.
-Use the same work ID and follow the repository cross-plan skill.
+- **R1-01 (P2).** Updated the baseline to `757db753`. Keep `latestRead`,
+  clear both amounts when a read starts or fails, and invalidate on
+  account change or unmount. The older response is now a regression
+  control. It already passes on master.
+- **R1-02 (P2).** Added the dependency on #1938's strict reader. If it
+  lands first, reuse its per-user key and three-state result. Require a
+  confirmed `hasBeenReferred === false` before welcome copy. Uncertainty
+  must never promise a bonus in the card, share text or success toast.
+- **R1-03 (P3).** Positive settings do not prove an active program.
+  Suppress both offers if it is known to be disabled. Never infer payout
+  eligibility from the amounts alone.
+- **R1-04 (P3).** Two additional callers still promise a bonus via the
+  shared success message. `apps/client/app/refer/[code].tsx` and
+  `apps/client/src/hooks/useDeepLinkHandler.ts` need separate follow-up.
+  Keep the rider profile's new copy local to its flow.
 
-```sh
-node scripts/cross-review-tricigo.mjs runner --caller codex
-node scripts/cross-review-tricigo.mjs context --caller codex --kind plan \
-  --work-id tg191-rider-bonus-plan --areas money,access \
-  --plan-file docs/superpowers/plans/2026-12-18-tg191-rider-bonus.md \
-  --note ../tg191-note.md --out ../tg191-context.md
-```
-
-Run the printed start and wait commands, record the actual verdict and
-address any findings before proceeding.
+This record covers the plan only. The implementation, independent code
+review, and verification of the corrected app on devices remain pending.
