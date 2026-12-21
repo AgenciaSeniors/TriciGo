@@ -1,7 +1,7 @@
 ---
 {
   "title": "Contact support and check your tickets",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "pasajero",
   "features": [
     "help"
@@ -31,3 +31,9 @@ Return to **Help** and open the case under **My tickets** to read messages and r
 ## On the web
 
 Sign in on the [Support](https://tricigo.com/support) page. Under **Your tickets**, choose **+ New ticket**. Pick a category and fill in both the subject and the description. The website requires both. Select **Submit ticket** and check the list for your ticket before submitting it again.
+
+## If your reply does not appear
+
+If you see **Your message could not be sent**, your text stays in the reply field. Check the conversation first. Send the reply again only if it is missing.
+
+If the conversation failed to refresh after you sent the reply, reload it. Do not send the message again.

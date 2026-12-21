@@ -1,7 +1,7 @@
 ---
 {
   "title": "Contactar a soporte y revisar tus tickets",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "pasajero",
   "features": [
     "help"
@@ -31,3 +31,9 @@ Vuelve a **Ayuda** y abre el caso en **Mis tickets** para leer los mensajes y re
 ## Desde la web
 
 Inicia sesión en [Soporte](https://tricigo.com/support). En **Tus tickets**, elige **+ Nuevo ticket**. Selecciona la categoría y completa el asunto y la descripción. La web exige ambos campos. Pulsa **Enviar ticket** y comprueba que el caso aparezca en la lista antes de volver a enviarlo.
+
+## Si tu respuesta no aparece
+
+Si ves **No se pudo enviar tu mensaje**, el texto sigue en el campo de respuesta. Revisa la conversación antes de intentarlo otra vez. Toca enviar solo si el mensaje no aparece.
+
+Si el problema fue al actualizar la conversación después del envío, vuelve a cargarla. No vuelvas a enviar el mensaje.

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Pedir ajuda pelo aplicativo do motorista",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "audience": "conductor",
   "features": [
     "help"
@@ -23,3 +23,9 @@ Em **Perfil**, abra **Ajuda**. Você pode consultar as perguntas frequentes, fal
 Em **Meus tickets**, abra o caso para ler a resposta e acrescentar informações. Se o ticket estiver resolvido ou fechado, você só poderá consultar as mensagens.
 
 Se não conseguir entrar no aplicativo, abra a página de [Suporte](https://tricigo.com/support) no navegador. Você pode falar com o suporte por e-mail ou WhatsApp sem entrar na conta. Nunca compartilhe seu código de acesso.
+
+## Se a sua resposta não aparecer
+
+Se aparecer **Não foi possível enviar sua mensagem**, o texto continua no campo de resposta. Confira a conversa primeiro. Envie de novo só se a mensagem não estiver lá.
+
+Se houve um erro ao atualizar a conversa depois do envio, recarregue a página ou a tela. Não envie a mensagem novamente.
