@@ -56,7 +56,7 @@ export function BottomNav() {
 
   return (
     <nav
-      aria-label="Mobile navigation"
+      aria-label={t('header.mobile_navigation')}
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface-elevated/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
     >
       <ul className="grid grid-cols-5">

@@ -63,7 +63,7 @@ export function Header() {
   // one line (phones, tablets), the actions go to a second line and the title keeps its width.
   return (
     <header
-      aria-label="Admin header"
+      aria-label={t('header.panel_label')}
       className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface-elevated/80 px-3 py-2 backdrop-blur-xl supports-[backdrop-filter]:bg-surface-elevated/65 md:px-6"
     >
       {/* Mobile hamburger */}

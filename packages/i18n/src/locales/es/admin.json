@@ -134,6 +134,8 @@
     "more_actions": "Más acciones"
   },
   "header": {
+    "panel_label": "Encabezado del panel",
+    "mobile_navigation": "Navegación móvil",
     "light_mode": "Modo claro",
     "dark_mode": "Modo oscuro",
     "role_admin": "Administrador",
