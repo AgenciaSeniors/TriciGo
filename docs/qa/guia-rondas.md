@@ -20,14 +20,14 @@ Una ronda es una pasada por la app como la haría una persona, buscando lo que e
 
 Puede haber varias rondas a la vez. Cada una tiene su número, su dispositivo y su parte de la app, y nunca usan la misma cuenta.
 
-**Dónde estamos (2026-12-04):** las rondas 1 a 9 probaron la app del pasajero en Android: buscar, elegir el servicio, el viaje, las notificaciones, la accesibilidad, la billetera, el perfil, los ajustes, los idiomas, los envíos, dividir la tarifa y Moto Deportiva. La ronda 9 se hizo en un Pixel 6a con la app de Play. Los arreglos de las rondas 1 a 9 están en master y salieron por OTA, salvo R9-04 y R9-09, que siguen abiertos. 20 bugs figuran como "arreglado" y falta volver a probarlos. Nunca se probó en una ronda la app del conductor, iOS, la web ni el panel. La sección 9 dice qué falta probar.
+**Antes de elegir casos**, consulta [el registro de errores](bugs-rondas.md) y la última entrega en Jira de la superficie asignada (TG-12 a TG-15). Para repetir los casos de las rondas anteriores, revisa también TG-43. Comprueba qué versión contiene el arreglo y qué dispositivo falta por probar. Una prueba automatizada o un PR abierto por sí solos no permiten marcar un caso como «verificado».
 
 ## 2. Herramientas
 
 | Herramienta | Para qué | Cómo conseguirla |
 |---|---|---|
 | Claude Code (app de escritorio o CLI) | Hace la ronda: maneja el teléfono, lee el código, escribe el reporte | claude.com/claude-code |
-| El repo `AgenciaSeniors/TriciGo` | El código, esta guía, el registro de bugs y los scripts | `git clone https://github.com/AgenciaSeniors/TriciGo`. Es privado: Eduardo da el acceso |
+| El repo `AgenciaSeniors/TriciGo` | El código, esta guía, el registro de bugs y los scripts | `git clone https://github.com/AgenciaSeniors/TriciGo`. El repositorio es público. Mantén fuera de Git los archivos de configuración local y los informes con datos de prueba |
 | Node 20 o más nuevo y pnpm 9.15.4 | Instalar las dependencias y correr Metro | nodejs.org; `corepack enable` y `corepack prepare pnpm@9.15.4 --activate` |
 | Android SDK Platform-Tools (`adb`) | Conectar el teléfono, instalar el APK, leer la pantalla | developer.android.com/tools/releases/platform-tools, o con Android Studio |
 | Python 3 | `scripts/qa/adb_ui.py`, que lee la pantalla como texto (no necesita paquetes) | python.org |
@@ -196,7 +196,8 @@ Sirve sin teléfono, y es la única forma de probar sin internet. Lo mismo que `
 3. **Leer la pantalla como texto:** `python scripts/qa/adb_ui.py dump`, `find <texto>`, `tap <texto>`, `type <texto>` y `wait <texto>`. `logs` muestra los errores de la app desde el último `logs --clear`.
    - Las capturas (`adb_ui.py screenshot <archivo>`) quedan para las pantallas que `dump` no puede leer: el mapa, el radar de búsqueda y el viaje con chofer. Antes de leer una captura, achicarla a 360×800.
    - `type` escribe solo ASCII (el buscador ignora las tildes). Tocar el campo antes y confirmar que el teclado está abierto: `adb shell dumpsys input_method | grep mInputShown` tiene que dar `true`. Si no, las letras disparan atajos del dev client.
-   - Con el teclado abierto, cerrarlo (`key BACK`) antes de tocar un botón de abajo: `dump` da la posición del botón aunque el teclado lo tape.
+   - **Comprueba los botones sin cerrar el teclado.** `dump` puede indicar la posición de un botón que está tapado. Con el campo enfocado, desliza el formulario y comprueba en pantalla si el botón queda entero por encima del teclado. Anota si solo aparece al cerrar el teclado con `key BACK`. Para comprobar la visibilidad no hace falta enviar el formulario.
+   - En **Nuevo ticket**, escribe un asunto y varias líneas en la descripción. Comprueba «Enviar ticket». En **Viaje recurrente**, comprueba «Guardar» con las sugerencias abiertas y repite con origen y destino seleccionados y un día marcado. Distingue si el botón está oculto o si está visible pero desactivado porque faltan datos.
    - Para leer una notificación con `adb shell dumpsys notification --noredact`, mandar antes la app a segundo plano (`key HOME`): al frente, la app borra sus notificaciones.
 4. **Para un viaje con chofer** (solo con SQL), seguir `CLAUDE.md` § "Rondas de prueba en el emulador": el chofer QA se pone en línea cerca de la recogida, late con `driver_heartbeat` y acepta con `accept_ride_v2` actuando como esa cuenta. La oferta dura 60 s; si vence, el sistema la vuelve a mandar unos 2 minutos después.
 5. **Cada hallazgo se reproduce dos veces** antes de anotarlo. Si la causa se ve rápido en el código, va con archivo y línea. Si no, se anota sin causa: no hace falta encontrarla.
@@ -218,19 +219,20 @@ Al terminar, Claude escribe el reporte en un archivo fuera del repo (por ejemplo
 
 El reporte tiene cuatro partes:
 
-1. **Encabezado:** número de ronda, fecha, quién la hizo, el commit de `master` desde el que corrió Metro, la versión de los APK, el dispositivo (modelo y versión de Android, o el emulador) y la cuenta (nombre, sin el teléfono).
-2. **Tabla de resumen**, con las mismas columnas que la de `docs/qa/bugs-rondas.md`:
+1. **Encabezado:** número de ronda, fecha, quién la hizo, la rama y el commit probados, la versión instalada, el modelo, la versión de Android y si usaste un teléfono o un emulador. Indica si usaste datos simulados y qué parte del recorrido quedó sin probar. Identifica la cuenta de prueba por su alias. Antes de compartir evidencias, retira datos personales y credenciales.
+2. **Tabla de resumen**, con las mismas columnas que la de `docs/qa/bugs-rondas.md`. En este ejemplo, sustituye `<N>` por la ronda y `<NN>` por el número del hallazgo. Si ya existe, conserva su ID.
 
    | ID | App | Dónde | Qué pasa | Estado |
    |---|---|---|---|---|
-   | R9-01 | Conductor | Tarjeta de la oferta | Qué se ve, en una línea | abierto |
+   | `R<N>-<NN>` | Pasajero | Nuevo ticket | El teclado tapa «Enviar ticket» incluso al deslizar | abierto |
 
 3. **Una ficha por bug**, con este formato:
 
    ```
-   ### R9-01 · Título corto de lo que pasa
+   ### R<N>-<NN> · Título corto de lo que pasa
 
-   - **Ronda 9, AAAA-MM-DD.** Pantalla y app, y con qué cuenta o viaje.
+   - **Ronda <N>, AAAA-MM-DD.** Pantalla, app y condiciones de la prueba.
+   - **Jira:** clave del Error. Si aún no se creó, anota «pendiente» y añade la clave a la ficha del registro al crearlo.
    - **Gravedad:** grave, media o menor (`docs/qa/plan-2.0.0.md`, sección 5).
    - **Qué pasa:** lo que se ve, con el texto exacto entre comillas.
    - **Esperado:** lo que tendría que pasar.
