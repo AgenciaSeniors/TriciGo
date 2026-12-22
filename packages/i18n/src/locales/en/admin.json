@@ -133,6 +133,8 @@
     "more_actions": "More actions"
   },
   "header": {
+    "panel_label": "Admin header",
+    "mobile_navigation": "Mobile navigation",
     "light_mode": "Light mode",
     "dark_mode": "Dark mode",
     "role_admin": "Administrator",

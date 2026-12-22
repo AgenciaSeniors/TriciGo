@@ -133,6 +133,8 @@
     "more_actions": "Mais ações"
   },
   "header": {
+    "panel_label": "Cabeçalho do painel",
+    "mobile_navigation": "Navegação móvel",
     "light_mode": "Modo claro",
     "dark_mode": "Modo escuro",
     "role_admin": "Administrador",
