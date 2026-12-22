@@ -39,8 +39,11 @@ El backend es Supabase (Postgres, Auth, Storage, Realtime y Edge Functions). La 
 ## Levantar cada app en local
 
 1. `pnpm install` en la raíz. Cada worktree necesita su propio `node_modules`.
-2. Copia los archivos de entorno, que no están en git: `.env` en `apps/client` y `apps/driver` (más `google-services.json`), `.env.local` en `apps/web`. Pídeselos a quien coordina el equipo. Sin ellos las apps arrancan pero no conectan con nada. Detalle en `CLAUDE.md`, § «Worktrees frescos: copiar `.env` antes de levantar Metro».
-3. Arranca la que necesites:
+2. Pide a quien coordina el equipo los archivos de desarrollo de la app que vas a usar. Guárdalos en este worktree, fuera de Git.
+   - **Web** · `apps/web/.env.local`.
+   - **Panel** · `apps/admin/.env.local`, con `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` del entorno de desarrollo.
+   - **Pasajero y conductor** · Cada carpeta (`apps/client` y `apps/driver`) necesita sus propios archivos `.env` y `google-services.json`. Consulta «Worktrees frescos: copiar `.env` antes de levantar Metro» en `CLAUDE.md`.
+3. Ejecuta el comando `pnpm` de tu app desde la raíz.
 
 | App | Comando | Dónde se abre |
 |---|---|---|
@@ -48,6 +51,8 @@ El backend es Supabase (Postgres, Auth, Storage, Realtime y Edge Functions). La 
 | Panel | `pnpm dev:admin` | `http://localhost:3000` |
 | Pasajero | `pnpm dev:client` (o `npx expo start --dev-client` en `apps/client`) | dev client en el celular o emulador |
 | Conductor | `pnpm dev:driver` | dev client en el celular o emulador |
+
+Para comprobar el panel, abre `http://localhost:3000` sin sesión. Debes llegar a `/login` y ver «Entra al panel». Si recibes un error 500 al abrir la página, revisa las dos variables en `apps/admin/.env.local` y reinicia el servidor con `pnpm dev:admin`.
 
 Para las apps móviles necesitas el dev client instalado (no Expo Go: no soporta los módulos nativos). Cómo conectarlo por Wi-Fi o por ADB, qué hacer con una pantalla en blanco y cómo probar en el emulador: `CLAUDE.md`, § «Local dev & probar en el celular» y § «Rondas de prueba en el emulador».
 
