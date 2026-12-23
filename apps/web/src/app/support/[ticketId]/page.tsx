@@ -1,271 +1,204 @@
 'use client';
 
 /**
- * Support ticket detail (web) — parity con apps/client/app/profile/ticket-detail.
- * Loads a ticket + its message thread (supportService) and lets the rider reply
- * until the ticket is resolved/closed. Reached from the /support ticket list.
+ * A support ticket and its conversation (web parity of the rider app's
+ * ticket-detail). The person answers here until support resolves it.
  */
-import { useState, useEffect, useCallback, useRef } from 'react';
-import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { getSupabaseClient, supportService } from '@tricigo/api';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useParams } from 'next/navigation';
+import { supportService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import type { SupportTicket, TicketMessage } from '@tricigo/types';
-import { cubaTimeZone } from '@tricigo/utils';
-import { redirectToLogin } from '@/lib/loginReturn';
-
-const STATUS_COLORS: Record<string, string> = {
-  open: 'var(--info, #3B82F6)',
-  in_progress: 'var(--warning, #F59E0B)',
-  waiting_user: 'var(--warning, #F59E0B)',
-  resolved: 'var(--success, #10B981)',
-  closed: 'var(--text-tertiary, #6B7280)',
-};
+import type { TicketMessage } from '@tricigo/types';
+import { supportTicketId } from '@tricigo/utils/supportTicketPush';
+import { FormMessage } from '@/components/FormField';
+import { SignedIn } from '@/components/SignedIn';
+import { WebEmptyState } from '@/components/WebEmptyState';
+import { WebErrorState } from '@/components/WebErrorState';
+import { WebSkeleton, WebSkeletonList } from '@/components/WebSkeleton';
+import { TicketBadge, useTicketText } from '@/components/support/ticketText';
+import { AccountPage } from '@/components/ui/AccountPage';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
+import { CardMessage } from '@/components/ui/StateMessage';
+import styles from '@/components/ui/ui.module.css';
+import { onNotification } from '@/lib/inbox';
+import { formatProfileDate } from '@/lib/profileDate';
+import { isUuid } from '@/lib/supportReport';
+import { useRead } from '@/lib/useRead';
+import { useSessionUserId } from '@/lib/useSessionUserId';
 
 export default function TicketDetailPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
-  const router = useRouter();
-  const { t } = useTranslation();
+  // The key: a send or a read of the ticket seen before never touches this one,
+  // also when the person goes back to it (TG-328).
+  return <SignedIn><TicketThread key={ticketId} ticketId={ticketId} /></SignedIn>;
+}
 
-  const STATUS_LABELS: Record<string, string> = {
-    open: t('web:support.status_open', { defaultValue: 'Abierto' }),
-    in_progress: t('web:support.status_in_progress', { defaultValue: 'En progreso' }),
-    waiting_user: t('web:support.status_waiting_you', { defaultValue: 'Esperando tu respuesta' }),
-    resolved: t('web:support.status_resolved', { defaultValue: 'Resuelto' }),
-    closed: t('web:support.status_closed', { defaultValue: 'Cerrado' }),
-  };
+async function readThread(ticketId: string) {
+  // A broken link is a ticket that does not exist, not a failed read.
+  if (!isUuid(ticketId)) return { ticket: null, messages: [] };
+  const [ticket, messages] = await Promise.all([
+    supportService.getTicket(ticketId),
+    supportService.getMessages(ticketId),
+  ]);
+  return { ticket, messages };
+}
 
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [ticket, setTicket] = useState<SupportTicket | null>(null);
-  const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [messageText, setMessageText] = useState('');
-  const [sending, setSending] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
-
+function TicketThread({ ticketId }: { ticketId: string }) {
+  const { t, i18n } = useTranslation('web');
+  const { statusOf } = useTicketText();
+  const { userId } = useSessionUserId();
+  const thread = useRead(userId, () => readThread(ticketId), { refresh: true });
+  const { reload } = thread;
+  // Support's answer shows up while the page is open: it comes with a notification (00732).
   useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
+    if (!userId) return;
+    return onNotification(userId, (notification) => {
+      if (supportTicketId(notification.data) === ticketId) void reload();
     });
-  }, []);
+  }, [userId, ticketId, reload]);
 
-  useEffect(() => {
-    if (!authLoading && !userId) redirectToLogin(router);
-  }, [authLoading, userId, router]);
-
-  // TG-328: every operation belongs to one scope (account + ticket) and one generation of it. The
-  // generation moves on every scope change, also back to a ticket seen before (A -> B -> A), and on
-  // unmount, so a late answer of an old send or read never touches what the page shows now.
-  const scopeKey = `${userId ?? ''}:${ticketId ?? ''}`;
-  const generationRef = useRef(0);
-  const scopeKeyRef = useRef(scopeKey);
-  const sendingRef = useRef(false);
-  if (scopeKeyRef.current !== scopeKey) {
-    scopeKeyRef.current = scopeKey;
-    generationRef.current += 1;
-    sendingRef.current = false;
-  }
-  const [stateScope, setStateScope] = useState(scopeKey);
-  const [sendFailed, setSendFailed] = useState(false);
-  if (stateScope !== scopeKey) {
-    // The send state is of the scope it started in: a new ticket starts free to send.
-    setStateScope(scopeKey);
-    setSending(false);
-    setSendFailed(false);
-    // The read state too: the new scope shows nothing of the old one and loads on its own.
-    setTicket(null);
-    setMessages([]);
-    setLoading(true);
-  }
-  useEffect(() => () => { generationRef.current += 1; }, []);
-  // Only the newest read of the current generation may change the page.
-  const readSeq = useRef(0);
-
-  const fetchData = useCallback(async () => {
-    if (!ticketId) return;
-    const generation = generationRef.current;
-    const seq = ++readSeq.current;
-    const current = () => generation === generationRef.current && seq === readSeq.current;
-    try {
-      const [ticketData, messagesData] = await Promise.all([
-        supportService.getTicket(ticketId),
-        supportService.getMessages(ticketId),
-      ]);
-      if (!current()) return;
-      setTicket(ticketData);
-      setMessages(messagesData);
-    } catch {
-      /* silent — empty state covers it */
-    } finally {
-      if (current()) setLoading(false);
-    }
-  }, [ticketId]);
-
-  useEffect(() => {
-    if (userId) fetchData();
-  }, [userId, fetchData]);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  // TG-328: the field keeps what the rider typed while the reply is on its way. A failed send says
-  // so beside the composer and leaves the field as it is; a success only clears the field if it
-  // still holds what was sent. One send at a time, until it settles.
-  const draftRef = useRef(messageText);
-  draftRef.current = messageText;
-
-  async function handleSend(e: React.FormEvent) {
-    e.preventDefault();
-    const draft = messageText;
-    const body = draft.trim();
-    if (!userId || !ticketId || !body || sendingRef.current) return;
-    const generation = generationRef.current;
-    const current = () => generation === generationRef.current;
-    sendingRef.current = true;
-    setSending(true);
-    setSendFailed(false);
-    let sent = false;
-    try {
-      await supportService.sendMessage({ ticket_id: ticketId, sender_id: userId, message: body });
-      sent = true;
-    } catch {
-      if (current()) setSendFailed(true);
-    } finally {
-      // An old send releases nothing: the lock and the button now belong to the new scope.
-      if (current()) {
-        sendingRef.current = false;
-        setSending(false);
-      }
-    }
-    if (!sent || !current()) return;
-    if (draftRef.current === draft) setMessageText('');
-    // A failed reload after a saved reply is not a failed send: fetchData handles its own errors.
-    await fetchData();
-  }
-
-  if (authLoading || !userId) {
+  const back = { href: '/support', label: t('support.title') };
+  if (thread.failed) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-        <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
-          <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
-          </div>
-          <p style={{ fontSize: '0.875rem' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
-        </div>
-      </div>
+      <AccountPage title={t('support.ticket_title')} back={back}>
+        <WebErrorState title={t('account.ticket_load_error')} onRetry={reload} retrying={thread.busy} />
+      </AccountPage>
+    );
+  }
+  if (!thread.data) {
+    return (
+      <AccountPage title={t('support.ticket_title')} back={back} lead={<WebSkeleton width="96px" height="1.5rem" rounded="999px" />}>
+        <WebSkeletonList count={2} />
+      </AccountPage>
+    );
+  }
+  const { ticket, messages } = thread.data;
+  if (!ticket) {
+    return (
+      <AccountPage title={t('support.ticket_title')} back={back}>
+        <WebEmptyState
+          icon="ticket"
+          title={t('account.ticket_not_found')}
+          description={t('account.ticket_not_found_desc')}
+          action={{ label: t('support.title'), href: '/support' }}
+        />
+      </AccountPage>
     );
   }
 
-  const status = ticket?.status ?? 'open';
-  const isClosed = status === 'closed' || status === 'resolved';
-
+  const bubbles = [
+    // What the ticket was opened with is the first message.
+    ...(ticket.description ? [{ id: ticket.id, text: ticket.description, at: ticket.created_at, own: true }] : []),
+    ...messages.map((m) => ({ id: m.id, text: m.message, at: m.created_at, own: m.sender_id === userId && !m.is_admin })),
+  ];
+  const closed = ticket.status === 'closed' || ticket.status === 'resolved';
   return (
-    <main style={{ maxWidth: 600, margin: '0 auto', display: 'flex', flexDirection: 'column', height: 'calc(100vh - 120px)' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1rem', borderBottom: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-        <Link href="/support" style={{ color: 'var(--text-primary)', textDecoration: 'none' }} aria-label={t('web:support.back_aria', { defaultValue: 'Volver a soporte' })}>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-        </Link>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h1 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {ticket?.subject ?? 'Ticket'}
-          </h1>
-          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: STATUS_COLORS[status] ?? 'var(--text-tertiary)' }}>
-            {STATUS_LABELS[status] ?? status}
-          </span>
-        </div>
-      </div>
-
-      {/* Messages */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-        {loading ? (
-          <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem', textAlign: 'center', padding: '2rem' }}>
-            {t('loading', { defaultValue: 'Cargando...' })}
-          </p>
-        ) : (
-          <>
-            {/* Original ticket description as the first bubble */}
-            {ticket?.description && (
-              <div style={{ alignSelf: 'flex-end', maxWidth: '80%' }}>
-                <div style={{ padding: '0.75rem 1rem', borderRadius: '1rem 1rem 0.25rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)' }}>
-                  <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.4 }}>{ticket.description}</p>
-                </div>
-              </div>
-            )}
-            {messages.length === 0 && !ticket?.description ? (
-              <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem', textAlign: 'center', padding: '2rem' }}>
-                {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
-              </p>
-            ) : (
-              messages.map((m) => {
-                const isOwn = m.sender_id === userId && !m.is_admin;
-                return (
-                  <div key={m.id} style={{ alignSelf: isOwn ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
-                    <div style={{
-                      padding: '0.75rem 1rem',
-                      borderRadius: isOwn ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
-                      background: isOwn ? 'var(--primary)' : m.is_admin ? 'rgba(59,130,246,0.12)' : 'var(--bg-card)',
-                      color: isOwn ? 'var(--on-primary)' : 'var(--text-primary)',
-                      border: isOwn ? 'none' : '1px solid var(--border-light)',
-                    }}>
-                      {m.is_admin && (
-                        <p style={{ margin: '0 0 0.2rem', fontSize: '0.7rem', fontWeight: 700, color: 'var(--info, #3B82F6)' }}>
-                          {t('profile.support_label', { defaultValue: 'Soporte' })}
-                        </p>
-                      )}
-                      <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.4 }}>{m.message}</p>
-                    </div>
-                    <p style={{ margin: '0.2rem 0.25rem 0', fontSize: '0.7rem', color: 'var(--text-tertiary)', textAlign: isOwn ? 'right' : 'left' }}>
-                      {new Date(m.created_at).toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(m.created_at) })}
-                    </p>
-                  </div>
-                );
-              })
-            )}
-          </>
+    <AccountPage title={ticket.subject} back={back} lead={<TicketBadge status={ticket.status} />}>
+      {bubbles.length === 0
+        ? <CardMessage>{t('common:profile.ticket_no_messages')}</CardMessage>
+        : (
+          <ol role="list" className={styles.thread}>
+            {bubbles.map((bubble) => (
+              <li key={bubble.id} className={bubble.own ? `${styles.bubble} ${styles.bubbleOwn}` : styles.bubble}>
+                <p className={styles.bubbleText}>{bubble.text}</p>
+                <p className={styles.bubbleMeta}>
+                  {bubble.own ? t('account.ticket_you') : t('common:profile.support_label')}
+                  {' · '}
+                  <time dateTime={bubble.at}>
+                    {formatProfileDate(bubble.at, i18n.language, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                  </time>
+                </p>
+              </li>
+            ))}
+          </ol>
         )}
-        <div ref={endRef} />
-      </div>
-
-      {/* Reply input or closed notice */}
-      {isClosed ? (
-        <div style={{ padding: '0.75rem 1rem', borderTop: '1px solid var(--border-light)', background: 'var(--bg-page)', textAlign: 'center' }}>
-          <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-tertiary)' }}>
-            {/* The key exists in common.json with a {{status}} placeholder —
-                without passing the variable the literal "{{status}}" rendered. */}
-            {t('profile.ticket_closed_message', { status: (STATUS_LABELS[status] ?? status).toLowerCase() })}
-          </p>
-        </div>
+      <ThreadEnd count={messages.length} />
+      {closed ? (
+        <CardMessage action={<ButtonLink small href="/support">{t('support.new_ticket')}</ButtonLink>}>
+          {t('common:profile.ticket_closed_message', { status: statusOf(ticket.status).toLowerCase() })}
+        </CardMessage>
       ) : (
-        <>
-        {sendFailed && (
-          <p role="alert" aria-live="polite" style={{ padding: '0.5rem 0.75rem', margin: '0.5rem 1rem 0', fontSize: '0.82rem', color: 'var(--text-primary)', borderLeft: '3px solid var(--error)', background: 'var(--bg-card)' }}>
-            {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
-          </p>
-        )}
-        <form onSubmit={handleSend} style={{ display: 'flex', gap: '0.5rem', padding: '0.75rem 1rem', borderTop: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-          <input
-            type="text"
-            value={messageText}
-            onChange={(e) => setMessageText(e.target.value)}
-            placeholder={t('profile.ticket_message_placeholder', { defaultValue: 'Escribe un mensaje...' })}
-            aria-label={t('type_message', { defaultValue: 'Escribe un mensaje...' })}
-            style={{ flex: 1, padding: '0.75rem 1rem', borderRadius: '1.5rem', border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-primary)', fontSize: '0.9rem' }}
-          />
-          <button
-            type="submit"
-            disabled={!messageText.trim() || sending}
-            style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: messageText.trim() ? 'var(--primary)' : 'var(--border)', color: messageText.trim() ? 'var(--on-primary)' : 'white', cursor: messageText.trim() ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-            aria-label={t('web:support.send_message_aria', { defaultValue: 'Enviar mensaje' })}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
-          </button>
-        </form>
-        </>
+        userId && <Composer ticketId={ticketId} userId={userId} onSent={(message) => {
+          // The reply shows even when the thread cannot be read again; the read brings the ticket's new status.
+          thread.change((now) => ({ ...now, messages: [...now.messages.filter((other) => other.id !== message.id), message] }));
+          void reload();
+        }} />
       )}
-    </main>
+    </AccountPage>
+  );
+}
+
+/** Keeps the newest message in sight: at once when the page opens, gently when one arrives. */
+function ThreadEnd({ count }: { count: number }) {
+  const end = useRef<HTMLDivElement>(null);
+  const seen = useRef<number | null>(null);
+  useEffect(() => {
+    if (count > (seen.current ?? 0)) {
+      end.current?.scrollIntoView({ block: 'nearest', behavior: seen.current === null ? 'instant' : 'smooth' });
+    }
+    seen.current = count;
+  }, [count]);
+  return <div ref={end} className={styles.threadEnd} />;
+}
+
+/**
+ * TG-328: the field keeps what the rider typed while the reply is on its way. A
+ * failed send says so beside the field and leaves it as it is; a success only
+ * clears the field if it still holds what was sent. One send at a time.
+ */
+function Composer({ ticketId, userId, onSent }: { ticketId: string; userId: string; onSent: (message: TicketMessage) => void }) {
+  const { t } = useTranslation('web');
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const lock = useRef(false);
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    const body = text.trim();
+    if (!body || lock.current) return;
+    lock.current = true;
+    setSending(true);
+    setFailed(false);
+    try {
+      const message = await supportService.sendMessage({ ticket_id: ticketId, sender_id: userId, message: body });
+      setText((now) => (now === text ? '' : now));
+      onSent(message);
+    } catch (err) {
+      console.error('Could not send the reply:', err);
+      setFailed(true);
+    } finally {
+      lock.current = false;
+      setSending(false);
+    }
+  }
+
+  // Enter sends, as before the field had more than one line. Not while an accent or a word is being composed.
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  }
+
+  const label = t('common:profile.ticket_message_placeholder');
+  return (
+    <form onSubmit={send} className={styles.composer}>
+      {failed && <FormMessage tone="error">{t('common:profile.ticket_send_failed')}</FormMessage>}
+      <div className={styles.composerRow}>
+        <textarea
+          rows={1}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder={label}
+          aria-label={label}
+          className={`input-base ${styles.composerField}`}
+        />
+        <Button type="submit" look="primary" aria-label={t('support.send_message_aria')} disabled={!text.trim()} busy={sending}>
+          <Icon name="send" />
+        </Button>
+      </div>
+    </form>
   );
 }
