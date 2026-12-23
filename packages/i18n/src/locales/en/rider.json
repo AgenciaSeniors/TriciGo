@@ -855,6 +855,8 @@
   },
 
   "dispute": {
+    "description_short": "Describe the problem in at least {{limit}} characters.",
+    "description_long": "The description cannot exceed {{limit}} characters.",
     "whatsapp_cta": "Message us on WhatsApp",
     "whatsapp_text": "Hi, I need help with my trip {{code}}.",
     "title": "Ride dispute",

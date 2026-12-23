@@ -111,3 +111,90 @@ it.each(['retry', 'focus'])('recovers a failed list read on %s without claiming 
   await waitFor(() => getByText(phoneTitle));
   expect(queryAllButtons(tr('retry'))).toHaveLength(0);
 });
+
+it.each(['late list', 'late error', 'early error', 'current error'])('preserves the latest refresh (%s)', async outcome => {
+  backend.onPath(path, () => json([]));
+  await renderScreen(DevicesScreen);
+  await waitFor(() => getByText(tr('devices.empty')));
+  await flush();
+
+  const pending: Array<(response: Response) => void> = [];
+  backend.onPath(path, () => new Promise<Response>(resolve => { pending.push(resolve); }));
+  await focus();
+  await focus();
+  expect(pending).toHaveLength(2);
+  async function complete(index: number, response: Response) {
+    await act(async () => { pending[index]!(response); });
+    await flush();
+  }
+
+  if (outcome === 'current error') {
+    await complete(1, failed());
+    await complete(0, json([phone]));
+    expect(queryAllButtons(tr('retry'))).toHaveLength(1);
+    expect(screenText()).not.toContain(phoneTitle);
+    return;
+  }
+  if (outcome === 'early error') {
+    await complete(0, failed());
+    await complete(1, json([tablet]));
+  } else {
+    await complete(1, json([tablet]));
+    expect(screenText()).toContain(tabletTitle);
+    await complete(0, outcome === 'late list' ? json([phone]) : failed());
+  }
+  expect(screenText()).toContain(tabletTitle);
+  expect(screenText()).not.toContain(phoneTitle);
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
+it.each(['empty', 'failure', 'none'])('waits for foreground after focus returns %s', async first => {
+  const events = vi.spyOn(AppState, 'addEventListener');
+  backend.onPath(path, () => json([phone]));
+  await renderScreen(DevicesScreen);
+  await waitFor(() => getByText(phoneTitle));
+  await flush();
+
+  const pending: Array<(response: Response) => void> = [];
+  backend.onPath(path, () => new Promise<Response>(resolve => { pending.push(resolve); }));
+  if (first !== 'none') await focus();
+  await act(async () => {
+    for (const [event, listener] of events.mock.calls) {
+      if (event === 'change') listener('active');
+    }
+  });
+  await flush();
+  expect(pending).toHaveLength(first === 'none' ? 1 : 2);
+  if (first !== 'none') {
+    await act(async () => { pending.shift()!(first === 'empty' ? json([]) : failed()); });
+    await flush();
+  }
+  const during = {
+    empty: screenText().includes(tr('devices.empty')),
+    retry: queryAllButtons(tr('retry')).length,
+  };
+  await act(async () => { pending.shift()!(json([tablet])); });
+  await flush();
+  expect.soft(during).toEqual({ empty: false, retry: 0 });
+  expect(screenText()).toContain(tabletTitle);
+  expect(screenText()).not.toContain(phoneTitle);
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
+it('TG198 keeps an empty retry result when an older request finishes', async () => {
+  backend.onPath(path, () => json([phone]));
+  await renderScreen(DevicesScreen);
+  await waitFor(() => getByText(phoneTitle));
+  let finish!: (r: Response) => void;
+  backend.onPath(path, () => new Promise<Response>(resolve => { finish = resolve; }));
+  await focus();
+  backend.onPath(path, failed);
+  await focus();
+  backend.onPath(path, () => json([]));
+  await press(getButton(tr('retry')));
+  await waitFor(() => getByText(tr('devices.empty')));
+  await act(async () => { finish(json([tablet])); });
+  await flush();
+  expect(screenText()).toContain(tr('devices.empty'));
+  expect(screenText()).not.toContain(tabletTitle);
+});
