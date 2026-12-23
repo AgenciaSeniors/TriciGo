@@ -1,4 +1,4 @@
-# The automatic ride receipt with its breakdown and in the rider's language (TG-36, 00814)
+# The automatic ride receipt with its breakdown and in the rider's language (TG-36, 00817)
 
 **Goal.** The e-mail that goes out when a ride is completed says why it cost that, with the same lines,
 words and sum as the app, the web, the PDF and the "Email receipt" button, in the rider's language.
@@ -28,9 +28,9 @@ own `lock_timeout` of 500 ms, and any error leaves the ride charged.
 **Language.** `users.preferred_language`: what the person chose in Settings, Spanish by default. The app opens in
 the phone's language without saving it, so someone who never chose one reads the app in English and this e-mail in Spanish.
 
-**Contract.** `supabase/tests/00814/payloads.json` is what the database queues. The rehearsal completes the
+**Contract.** `supabase/tests/00817/payloads.json` is what the database queues. The rehearsal completes the
 rides and compares; `ride-receipt-charge.test.ts` and `send-email/index.test.ts` turn the same file into e-mails.
 
-**Order.** Needs 00725 (applied in production on 2026-12-18; the migration checks its columns). 1. Deploy `send-email` (and `send-ride-receipt`, same template). 2. Apply 00814. Either order is safe:
+**Order.** Needs 00725 (applied in production on 2026-12-18; the migration checks its columns). 1. Deploy `send-email` (and `send-ride-receipt`, same template). 2. Apply 00817. Either order is safe:
 the new function reads the old payload as a ride without a breakdown, and the old function ignores the new keys.
 Apply at a quiet hour: creating the trigger waits 2 s at most for `rides`. If it fails with 55P03 nothing changed; run it again.

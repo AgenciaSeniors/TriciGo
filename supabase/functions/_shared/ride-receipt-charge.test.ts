@@ -5,10 +5,10 @@ import { PAID_FARE_RIDES, sumRead, type ReadLine } from '../../../packages/scree
 import { rideReceiptHtml, rideReceiptSubject, type RideReceiptData } from './email-templates/ride_receipt.ts';
 import { withRideCharge } from './ride-receipt-charge.ts';
 
-// The bodies the database queues: supabase/tests/00814 completes these rides in Postgres and
+// The bodies the database queues: supabase/tests/00817 completes these rides in Postgres and
 // compares what the trigger sent with this same file.
 const payloads = JSON.parse(
-  readFileSync(fileURLToPath(new URL('../../tests/00814/payloads.json', import.meta.url)), 'utf8'),
+  readFileSync(fileURLToPath(new URL('../../tests/00817/payloads.json', import.meta.url)), 'utf8'),
 ) as Record<string, { data: Record<string, unknown> }>;
 const plain = payloads['plain cash ride, es']!.data;
 const full = payloads['stops, raise, discounts, waiting, rain and a wallet that falls short, en']!.data;
@@ -86,7 +86,7 @@ it.each(explained.map((c) => [c.name, c] as const))('says what every other place
 describe('a ride without a breakdown gets the short e-mail, never a 0', () => {
   const broken: [string, Record<string, unknown>][] = [
     ['an old ride', old],
-    ['a payload of before 00814', { ...plain, charge: undefined }],
+    ['a payload of before 00817', { ...plain, charge: undefined }],
     ['no estimate snapshot', { ...plain, charge: { ...(plain.charge as object), snapshots: [] } }],
     ['a snapshot that is not one', { ...plain, charge: { ...(plain.charge as object), snapshots: [null, { snapshot_type: 'estimate' }] } }],
     ['no list of stops', { ...plain, charge: { ...(plain.charge as object), stops: null } }],

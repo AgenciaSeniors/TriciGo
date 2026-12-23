@@ -197,10 +197,10 @@ describe('send-email driver templates', () => {
   });
 });
 
-describe('send-email: the automatic ride receipt (00814)', () => {
+describe('send-email: the automatic ride receipt (00817)', () => {
   it('turns what the database recorded into the lines of the price, in the language of the rider', async () => {
     const payloads = JSON.parse(
-      readFileSync(fileURLToPath(new URL('../../tests/00814/payloads.json', import.meta.url)), 'utf8'),
+      readFileSync(fileURLToPath(new URL('../../tests/00817/payloads.json', import.meta.url)), 'utf8'),
     ) as Record<string, unknown>;
     const res = await handler(new Request('https://example.supabase.co/functions/v1/send-email', {
       method: 'POST',

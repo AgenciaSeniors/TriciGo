@@ -1,5 +1,5 @@
 // ============================================================
-// TriciGo — the price of the automatic ride receipt (TG-36, 00814)
+// TriciGo — the price of the automatic ride receipt (TG-36, 00817)
 //
 // trg_send_ride_receipt_at_commit sends the e-mail template `ride_receipt` with `charge`: what the
 // database recorded about the ride's price (its amounts, its pricing snapshots and its stops). This
@@ -7,7 +7,7 @@
 // and the PDF use (fare-breakdown.ts), so an e-mail cannot say another sum.
 //
 // Without `charge` (a ride older than its snapshots, a breakdown the database could not read, or a
-// payload of before 00814) the data goes through as it came, and the template says the charge and
+// payload of before 00817) the data goes through as it came, and the template says the charge and
 // the total without a breakdown. The same if `charge` is not whole or its lines do not add up to
 // what was charged: a receipt never invents a line and never prints a 0 for something unread.
 // ============================================================

@@ -193,7 +193,7 @@ Deno.serve(async (req) => {
 
     let rendered: { subject: string; html: string };
     try {
-      // The automatic ride receipt brings what its price is made of (00814).
+      // The automatic ride receipt brings what its price is made of (00817).
       const content = template === 'ride_receipt' ? withRideCharge(data ?? {}) : data ?? {};
       rendered = resolveTemplate(template, content, subject);
     } catch (err) {

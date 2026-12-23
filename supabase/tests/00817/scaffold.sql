@@ -1,4 +1,4 @@
--- Scaffold of the rehearsal of migration 00814: the receipt trigger as it runs in production
+-- Scaffold of the rehearsal of migration 00817: the receipt trigger as it runs in production
 -- (send_ride_receipt_email, md5 cfdeaa66d9249aa3f899bc51707713c7, read on 2026-12-23) and the tables
 -- the new body reads, with the types and the nullability production has. pg_net is faked: net.http_post queues the request in
 -- net.http_request_queue, which is what the tests read.
@@ -208,7 +208,7 @@ DO $baseline$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.send_ride_receipt_email()'::regprocedure)
        IS DISTINCT FROM 'cfdeaa66d9249aa3f899bc51707713c7' THEN
-    RAISE EXCEPTION '00814 scaffold: send_ride_receipt_email is not the production body';
+    RAISE EXCEPTION '00817 scaffold: send_ride_receipt_email is not the production body';
   END IF;
 END
 $baseline$;

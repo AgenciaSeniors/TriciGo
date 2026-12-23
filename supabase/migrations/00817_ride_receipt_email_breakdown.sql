@@ -1,4 +1,4 @@
--- 00814: the e-mail a rider gets when a ride is completed says why the ride cost that, in the
+-- 00817: the e-mail a rider gets when a ride is completed says why the ride cost that, in the
 -- rider's language (TG-36; decided by Eduardo on 2026-12-23).
 --
 -- Until now send_ride_receipt_email sent the total and always asked for Spanish. The app, the web,
@@ -31,10 +31,10 @@
 --
 -- The whole body is replaced, from the live one (00134, patched by 00635, 00678 and 00772). A body
 -- that is neither that one nor this one stops the migration. A second run changes nothing.
--- send_ride_receipt_email(): cfdeaa66d9249aa3f899bc51707713c7 -> e18b8c787e361b5f82936b97c3d613ed
+-- send_ride_receipt_email(): cfdeaa66d9249aa3f899bc51707713c7 -> 37421b2d036c0461cae6331834712c5a
 --
 -- _ride_receipt_email_data (the button's data, 00751) is not touched. No DROP and no DELETE.
--- Rehearsal: supabase/tests/00814/run.sh.
+-- Rehearsal: supabase/tests/00817/run.sh.
 
 SET LOCAL lock_timeout = '2s';
 
@@ -43,8 +43,8 @@ DECLARE
   v_md5 text;
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure('public.send_ride_receipt_email()');
-  IF v_md5 IS NULL OR v_md5 NOT IN ('cfdeaa66d9249aa3f899bc51707713c7', 'e18b8c787e361b5f82936b97c3d613ed') THEN
-    RAISE EXCEPTION '00814: send_ride_receipt_email has an unknown body (md5 %)', coalesce(v_md5, 'none');
+  IF v_md5 IS NULL OR v_md5 NOT IN ('cfdeaa66d9249aa3f899bc51707713c7', '37421b2d036c0461cae6331834712c5a') THEN
+    RAISE EXCEPTION '00817: send_ride_receipt_email has an unknown body (md5 %)', coalesce(v_md5, 'none');
   END IF;
   -- plpgsql does not look at columns when it creates a function: without these (00386, 00708, 00725)
   -- every receipt would quietly go without its breakdown.
@@ -53,7 +53,7 @@ BEGIN
         AND ((attrelid = 'public.ride_pricing_snapshots'::regclass
               AND attname IN ('pre_waypoints_total', 'zone_min_fare', 'pricing_zone_id', 'pricing_rule_id'))
           OR (attrelid = 'public.rides'::regclass AND attname IN ('fare_raise_cup', 'fare_raise_pct')))) <> 6 THEN
-    RAISE EXCEPTION '00814: a column of the breakdown is missing (00386, 00708 and 00725 go first)';
+    RAISE EXCEPTION '00817: a column of the breakdown is missing (00386, 00708 and 00725 go first)';
   END IF;
 END
 $guard$;
@@ -78,13 +78,13 @@ DECLARE
   v_distance_km    NUMERIC;
   v_duration_min   NUMERIC;
 BEGIN
-  -- 00814: nor when a dispute is resolved: that ride got its receipt when it was charged, and a
+  -- 00817: nor when a dispute is resolved: that ride got its receipt when it was charged, and a
   -- second one would say the charge again without the refund.
   IF NEW.status <> 'completed' OR OLD.status IN ('completed', 'disputed') THEN
     RETURN NEW;
   END IF;
 
-  -- 00814: only the deferred trigger, the one that passes an argument, sends. It reads the ride as
+  -- 00817: only the deferred trigger, the one that passes an argument, sends. It reads the ride as
   -- the transaction leaves it: complete_ride_and_pay writes the payment after the completion.
   IF TG_NARGS = 0 THEN
     RETURN NEW;
@@ -147,7 +147,7 @@ BEGIN
     'estimated_fare',    NEW.estimated_fare_cup
   );
 
-  -- 00814: what the lines of the price are made of. In its own block: if it cannot be read, the
+  -- 00817: what the lines of the price are made of. In its own block: if it cannot be read, the
   -- receipt still goes out, without a breakdown and never with one that is missing something.
   BEGIN
     IF EXISTS (SELECT 1 FROM ride_pricing_snapshots WHERE ride_id = NEW.id AND snapshot_type = 'estimate') THEN
@@ -248,7 +248,7 @@ END
 $trigger$;
 
 COMMENT ON FUNCTION public.send_ride_receipt_email() IS
-  '00814: the receipt a rider gets when a passenger ride is completed, with what its price is made of '
+  '00817: the receipt a rider gets when a passenger ride is completed, with what its price is made of '
   '(data.charge) and in users.preferred_language. Sends only from trg_send_ride_receipt_at_commit.';
 
 DO $check$
@@ -256,19 +256,19 @@ DECLARE
   v_md5 text;
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = 'public.send_ride_receipt_email()'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'e18b8c787e361b5f82936b97c3d613ed' THEN
-    RAISE EXCEPTION '00814: send_ride_receipt_email ended with md5 %, not the body of this file (carriage returns?)', v_md5;
+  IF v_md5 IS DISTINCT FROM '37421b2d036c0461cae6331834712c5a' THEN
+    RAISE EXCEPTION '00817: send_ride_receipt_email ended with md5 %, not the body of this file (carriage returns?)', v_md5;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc
     WHERE oid = 'public.send_ride_receipt_email()'::regprocedure
       AND prosecdef AND pg_get_userbyid(proowner) = 'postgres'
       AND 'lock_timeout=500ms' = ANY (proconfig)) THEN
-    RAISE EXCEPTION '00814: send_ride_receipt_email lost its owner, SECURITY DEFINER or lock_timeout';
+    RAISE EXCEPTION '00817: send_ride_receipt_email lost its owner, SECURITY DEFINER or lock_timeout';
   END IF;
   IF has_function_privilege('anon', 'public.send_ride_receipt_email()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.send_ride_receipt_email()', 'EXECUTE') THEN
-    RAISE EXCEPTION '00814: a client can execute send_ride_receipt_email';
+    RAISE EXCEPTION '00817: a client can execute send_ride_receipt_email';
   END IF;
   -- Exactly one trigger sends: the deferred one with an argument.
   IF (SELECT count(*) FROM pg_trigger
@@ -282,7 +282,7 @@ BEGIN
          AND pg_get_triggerdef(oid) LIKE '%new.status = ''completed''%'
          AND pg_get_triggerdef(oid) LIKE '%old.status IS DISTINCT FROM ''completed''%'
          AND pg_get_triggerdef(oid) LIKE '%new.ride_mode = ''passenger''%') THEN
-    RAISE EXCEPTION '00814: trg_send_ride_receipt_at_commit is not the only sender, or not the deferred trigger of this file';
+    RAISE EXCEPTION '00817: trg_send_ride_receipt_at_commit is not the only sender, or not the deferred trigger of this file';
   END IF;
 END
 $check$;

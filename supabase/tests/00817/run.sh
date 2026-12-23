@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Rehearsal of 00814 (the breakdown and the language of the ride receipt e-mail), copied from
+# Rehearsal of 00817 (the breakdown and the language of the ride receipt e-mail), copied from
 # supabase/tests/_template/.
 # The checks complete rides the way complete_ride_and_pay does (the payment is written after the
 # completion, in the same transaction) and compare what was queued with payloads.json, the same file
 # supabase/functions/_shared/ride-receipt-charge.test.ts turns into e-mails.
-#   supabase/tests/00814/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
-#   supabase/tests/00814/run.sh supabase/migrations/00814_ride_receipt_email_breakdown.sql -> scaffold + migration twice + tests: must PASS
+#   supabase/tests/00817/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
+#   supabase/tests/00817/run.sh supabase/migrations/00817_ride_receipt_email_breakdown.sql -> scaffold + migration twice + tests: must PASS
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
