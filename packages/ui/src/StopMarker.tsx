@@ -14,6 +14,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text as RNText, Animated, StyleSheet, Easing } from 'react-native';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { useReducedMotion } from './hooks/useReducedMotion';
 
 export type StopStatus = 'pending' | 'current' | 'completed';
 
@@ -34,10 +35,11 @@ export function StopMarker({
 }: StopMarkerProps) {
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const pulseAnim = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
 
   // Pulse ring animation for the current stop (next one coming up).
   useEffect(() => {
-    if (status !== 'current') {
+    if (status !== 'current' || reducedMotion) {
       pulseAnim.setValue(0);
       return;
     }
@@ -58,14 +60,16 @@ export function StopMarker({
     );
     loop.start();
     return () => loop.stop();
-  }, [status, pulseAnim]);
+  }, [status, reducedMotion, pulseAnim]);
 
   const bgColor =
     status === 'completed' ? tokens.accent.dusk : tokens.accent.orange;
   const numberFontSize = Math.round(size * 0.46);
 
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+    // A Mapbox PointAnnotation draws one child. React Native flattens a view that only lays out,
+    // and then the annotation got the number without its disc on Android, and the ring on iOS.
+    <View collapsable={false} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       {status === 'current' && (
         <Animated.View
           pointerEvents="none"

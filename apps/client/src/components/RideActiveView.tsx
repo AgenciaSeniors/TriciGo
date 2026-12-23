@@ -63,6 +63,9 @@ import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
 const STATUS_TITLE_CHILD_INDEX = 1;
 
+/** Where the SOS button stands, from the map's top right corner. */
+const SOS_CORNER = { top: 12, right: 12, width: 56, height: 56 } as const;
+
 /** Wait before asking again for the stops when a request for them failed. */
 const STOPS_RETRY_MS = 5_000;
 
@@ -366,6 +369,8 @@ export function RideActiveView() {
     driverName: rideWithDriver?.driver_name ?? null,
     isDelivery,
   });
+
+  const [bannerHeight, setBannerHeight] = useState(PROXIMITY_BANNER_HEIGHT);
 
   // X3.2: Dynamic map height — 40% of screen
   const mapHeight = Math.round(Dimensions.get('window').height * 0.4);
@@ -1098,32 +1103,6 @@ export function RideActiveView() {
 
   return (
     <View className="flex-1 pt-4">
-      {/* Floating SOS button (4.1) — always visible during active ride */}
-      <Pressable
-        onPress={handleSOS}
-        style={{
-          position: 'absolute',
-          top: insets.top + 12,
-          right: 16,
-          width: 56,
-          height: 56,
-          borderRadius: 28,
-          backgroundColor: '#DC2626',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 50,
-          elevation: 8,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.3,
-          shadowRadius: 4,
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={t('ride.sos_activate', { defaultValue: '¿Activar SOS?' })}
-      >
-        <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>SOS</Text>
-      </Pressable>
-
       {/* BUG-246: driver-GPS-unavailable consent modal. Driver reported
           their GPS as broken; rider decides whether to continue without
           GPS validation OR cancel the ride without penalty. */}
@@ -1207,7 +1186,8 @@ export function RideActiveView() {
       {/* Live map with route polyline */}
       <View style={{ position: 'relative' }}>
         <RideMapView
-          bottomOverlay={proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner ? PROXIMITY_BANNER_HEIGHT : 0}
+          bottomOverlay={proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner ? bannerHeight : 0}
+          cornerOverlay={SOS_CORNER}
           pickupLocation={activeRide.pickup_location}
           dropoffLocation={activeRide.dropoff_location}
           driverLocation={driverPosition}
@@ -1226,10 +1206,8 @@ export function RideActiveView() {
           waypointLocations={visibleWaypointPoints}
           waypointNumbers={waypointNumbers}
           waypointStatuses={waypointStatuses}
-          // BUG-267 v3: drive the Uber-style follow camera based on ride
-          // status. RideMapView centers on the driver with state-specific
-          // zoom/pitch/heading-up while activeRide.status is in
-          // {accepted, driver_en_route, arrived_at_pickup, in_progress}.
+          // The camera keeps the driver and where they are going in view, from
+          // accepted to arrived_at_destination (useTripView).
           rideStatus={activeRide.status}
           // BUG-232: derive vehicleType from the ride's service_type so the
           // driver marker renders the correct vehicle icon (almendrón for
@@ -1239,23 +1217,47 @@ export function RideActiveView() {
           height={mapHeight}
           show3dBuildings={mapDetail}
         />
-        {!driverPosition && (
+        {/* The SOS button (4.1): always there during the ride, in the corner of the map that the map
+            keeps clear (TG-8). Over the whole screen it was on top of the pickup, and of the cards above. */}
+        <Pressable
+          onPress={handleSOS}
+          style={{
+            position: 'absolute',
+            ...SOS_CORNER,
+            borderRadius: SOS_CORNER.width / 2,
+            backgroundColor: '#DC2626',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            elevation: 8,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.3,
+            shadowRadius: 4,
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={t('ride.sos_activate', { defaultValue: '¿Activar SOS?' })}
+        >
+          <Text maxFontSizeMultiplier={1.3} style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>SOS</Text>
+        </Pressable>
+        {/* A note, not a curtain: the pickup and the route are already there to look at. */}
+        {!driverPosition && activeRide.status !== 'arrived_at_destination' && (
           <View
-            className="absolute inset-0 items-center justify-center bg-neutral-100/80 dark:bg-neutral-900/80"
-            style={{ borderRadius: 12 }}
+            pointerEvents="none"
+            accessibilityLiveRegion="polite"
+            style={{
+              position: 'absolute', top: 12, left: 12, right: SOS_CORNER.right + SOS_CORNER.width + 12, flexDirection: 'row',
+            }}
           >
-            {positionTimeoutReached ? (
-              <Text variant="caption" color="secondary" className="mt-2 px-4 text-center">
-                {t('errors.waiting_driver_location', { ns: 'common', defaultValue: 'Esperando ubicación del conductor...' })}
+            <View
+              className="flex-row items-center rounded-xl bg-white dark:bg-neutral-800"
+              style={{ gap: 8, paddingHorizontal: 12, paddingVertical: 8, flexShrink: 1, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } }}
+            >
+              {!positionTimeoutReached && <ActivityIndicator size="small" color={isDark ? '#A3A3A3' : '#525252'} />}
+              <Text variant="caption" maxFontSizeMultiplier={1.3} style={{ flexShrink: 1 }}>
+                {t('errors.waiting_driver_location', { ns: 'common' })}
               </Text>
-            ) : (
-              <>
-                <ActivityIndicator size="small" color={isDark ? '#FB923C' : '#F97316'} />
-                <Text variant="caption" color="secondary" className="mt-2">
-                  {t('ride.loading_map')}
-                </Text>
-              </>
-            )}
+            </View>
           </View>
         )}
         {/* Proximity banners: on the map's bottom edge, clear of SOS and of the driver (TG-150). */}
@@ -1266,6 +1268,7 @@ export function RideActiveView() {
             serviceType={activeRide.service_type}
             etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissPickupBanner}
+            onHeight={setBannerHeight}
           />
         )}
         {proximityAlert.showDropoffBanner && (
@@ -1274,6 +1277,7 @@ export function RideActiveView() {
             isDelivery={isDelivery}
             etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissDropoffBanner}
+            onHeight={setBannerHeight}
           />
         )}
       </View>
@@ -1307,7 +1311,7 @@ export function RideActiveView() {
       {/* Child 0: everything above the status title, in one View so the
           title's index never moves when a banner comes or goes. */}
       <View>
-      {/* 00697: first thing under the action bar, where the floating SOS button can't cover it. */}
+      {/* 00697: first thing under the action bar. */}
       {finishRequestKey && isFinishAwaitingRider(activeRide) && !answeredFinishRequests.has(finishRequestKey) && (
         <RideFinishConfirmCard
           key={finishRequestKey}

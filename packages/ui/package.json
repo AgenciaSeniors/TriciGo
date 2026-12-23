@@ -50,6 +50,7 @@
     "./ticketBubble": "./src/ticketBubble.ts",
     "./Skeleton": "./src/Skeleton.tsx",
     "./AnimatedCard": "./src/AnimatedCard.tsx",
+    "./hooks/useReducedMotion": "./src/hooks/useReducedMotion.ts",
     "./hooks/useResponsive": "./src/hooks/useResponsive.ts",
     "./hooks/useSampledAnimatedValues": "./src/hooks/useSampledAnimatedValues.ts",
     "./StatCard": "./src/StatCard.tsx",

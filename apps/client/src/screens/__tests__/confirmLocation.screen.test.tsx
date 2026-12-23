@@ -1,0 +1,199 @@
+// ============================================================
+// "Mueve el mapa para seleccionar": the map where the rider sets a point (TG-8).
+//
+// Its pin was green for the pickup, a colour the brand does not have, and its tip was not on the
+// point: the old PNG has an empty margin under the drawing, so the street under the tip was about
+// 11 points (6 metres at the closest zoom, 12 one step out) south of the point that was sent.
+//
+// The screen runs for real over the stand-in of ./mapStandIn.
+// ============================================================
+
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { tr } from '@tricigo/screen-test/i18n';
+import { camelPaint, mapBasePaint, mapStyleFor, MAP_PICKUP_SIZE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
+import { contrast, over, parseColour } from './colour';
+import { finishStyle, hasLayer, mapStandIn, paintOf, reduceMotion, resetMapStandIn, shapeOf } from './mapStandIn';
+
+vi.mock('@/lib/mapbox', async (original) =>
+  (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
+
+/** What the geocoder says of the point under the pin: which layer answered decides the note below the address. */
+const geocoder = vi.hoisted(() => ({ source: 'cross_streets' as string | null }));
+vi.mock('@tricigo/utils', async (original) => ({
+  ...(await original<typeof import('@tricigo/utils')>()),
+  reverseGeocode: async () => 'Calle 23 e/ L y M, Vedado',
+  reverseGeocodeStructured: async () => ({ street: 'Calle 23 e/ L y M', municipality: 'Plaza', province: 'La Habana', source: geocoder.source }),
+}));
+
+import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
+import { themeStore } from '@/stores/theme.store';
+
+const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
+const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
+
+const open = (props: Partial<Parameters<typeof ConfirmLocationScreen>[0]> = {}) =>
+  renderScreen(ConfirmLocationScreen, { mode: 'pickup', initialLocation: CAPITOLIO, onConfirm: vi.fn(), onClose: vi.fn(), ...props } as never);
+
+const css = (el: Element) => getComputedStyle(el);
+const pin = () => document.querySelector<HTMLElement>('[data-testid="picker-pin"]')!;
+const confirmButton = () => getButton(tr('ride.confirm_location', { ns: 'rider' }));
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+/** Every colour written in a style of this part of the screen. */
+const coloursIn = (root: Element) => Array.from(root.querySelectorAll('*')).concat(root).flatMap((el) => {
+  const { color, backgroundColor, borderTopColor } = css(el);
+  return [color, backgroundColor, borderTopColor];
+}).filter((c) => c && c.startsWith('rgb'));
+
+const isGreenOrBlue = (colour: string) => {
+  const [r, g, b, a] = parseColour(colour);
+  return a > 0.05 && Math.max(g, b) - r > 25;
+};
+
+beforeEach(() => {
+  resetMapStandIn();
+  geocoder.source = 'cross_streets';
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  setSafeAreaInsets({ top: 0, bottom: 0, left: 0, right: 0 });
+  themeStore.setState({ resolvedScheme: 'light' });
+});
+
+describe.each<MapThemeName>(['light', 'dark'])('in %s', (scheme) => {
+  const tokens = MAP_THEME[scheme];
+  beforeEach(() => act(async () => { themeStore.setState({ resolvedScheme: scheme }); }));
+
+  it('the map is the brand\'s, and nothing is lost when the style comes after the screen', async () => {
+    await open();
+    expect(mapStandIn.styleURL).toBe(mapStyleFor(scheme));
+    const veil = document.querySelector<HTMLElement>('[data-testid="map-veil"]')!;
+    expect(parseColour(css(veil).backgroundColor)).toEqual(parseColour(tokens.base.land));
+    await finishStyle();
+    for (const layer of mapBasePaint(scheme).filter((l) => l.id !== 'poi-label')) {
+      expect({ id: layer.id, paint: paintOf(layer.id) }).toEqual({ id: layer.id, paint: expect.objectContaining(camelPaint(layer.paint)) });
+    }
+    expect(mapStandIn.puck).toMatchObject({ topImage: `self-${scheme}`, pulsing: { isEnabled: false } });
+  });
+
+  it('the pickup is the disc of every other map, and nothing on the screen is green or blue', async () => {
+    await open({ mode: 'pickup' });
+    await finishStyle();
+    await wait(1000);
+    expect(coloursIn(pin()).map((c) => parseColour(c).join())).toEqual(expect.arrayContaining([
+      parseColour(tokens.pickup.disc).join(), parseColour(tokens.pickup.dot).join(),
+    ]));
+    expect(coloursIn(document.body).filter(isGreenOrBlue)).toEqual([]);
+  });
+
+  it('the button is black on the orange of the brand, for the pickup and for the destination', async () => {
+    for (const mode of ['pickup', 'dropoff'] as const) {
+      const screen = await open({ mode });
+      const button = confirmButton();
+      expect(parseColour(css(button).backgroundColor)).toEqual([255, 77, 0, 1]);
+      const text = Array.from(button.querySelectorAll('*')).find((el) => el.children.length === 0 && el.textContent)!;
+      expect(contrast(css(text).color, css(button).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+      await screen.unmount();
+    }
+  });
+
+  it.each([['cross_streets', 'pin_exact'], ['locality', 'pin_no_street']])('the note about the address can be read (%s)', async (source, key) => {
+    geocoder.source = source;
+    await open({ mode: 'dropoff' });
+    await finishStyle();
+    await wait(1000);
+    const note = tr(`ride.${key}`, { ns: 'rider' });
+    await waitFor(() => expect(screenText()).toContain(note), 3000);
+    const el = Array.from(document.querySelectorAll<HTMLElement>('*')).filter((n) => n.textContent === note).at(-1)!;
+    let card: HTMLElement | null = el;
+    while (card && parseColour(css(card).backgroundColor || 'rgba(0, 0, 0, 0)')[3] === 0) card = card.parentElement;
+    expect(contrast(over(css(el).color, css(card!).backgroundColor), css(card!).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('the pin', () => {
+  it.each(['pickup', 'dropoff'] as const)('stands with its tip on the point that is sent: the middle of the map (%s)', async (mode) => {
+    await open({ mode });
+    // Its box hangs from the exact middle, and its bottom edge is the tip.
+    const { left, top } = css(pin().parentElement!);
+    expect({ left, top }).toEqual({ left: '50%', top: '50%' });
+    const box = css(pin());
+    expect(parseFloat(box.top) + parseFloat(box.height)).toBe(0);
+    expect(parseFloat(box.left) + parseFloat(box.width) / 2).toBe(0);
+  });
+
+  it('the pickup keeps the size of the disc on the other maps', async () => {
+    await open({ mode: 'pickup' });
+    expect(parseFloat(css(pin()).width)).toBe(MAP_PICKUP_SIZE.disc);
+  });
+
+  it('lifts while the map moves, and stays put with "reduce motion"', async () => {
+    const lift = async () => {
+      await act(async () => (mapStandIn.mapProps.onCameraChanged as () => void)());
+      await wait(400);
+      return css(pin()).transform;
+    };
+    const screen = await open();
+    expect(await lift()).toMatch(/translateY\(-10px\)/);
+    await screen.unmount();
+    reduceMotion(true);
+    await open();
+    await wait(0);
+    expect(await lift()).not.toMatch(/translateY\(-\d/);
+  });
+
+  it('the other end of the trip is drawn with the same pin as on the ride\'s map', async () => {
+    await open({ mode: 'dropoff', counterpart: { location: HOTEL_NACIONAL, mode: 'pickup' } });
+    await finishStyle();
+    expect(shapeOf('pickup').geometry!.coordinates).toEqual([HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude]);
+    expect(paintOf('pickup-disc')).toMatchObject({ circleColor: MAP_THEME.light.pickup.disc });
+    expect(hasLayer('dropoff-pin')).toBe(false);
+  });
+});
+
+describe('the buttons', () => {
+  it('the arrow has a name and a touch target of 44 points', async () => {
+    await open();
+    const back = document.querySelector<HTMLElement>(`[aria-label="${tr('back', { ns: 'common' })}"]`)!;
+    expect(back).not.toBeNull();
+    const { minWidth, minHeight } = css(back);
+    expect(Math.min(parseFloat(minWidth), parseFloat(minHeight))).toBeGreaterThanOrEqual(44);
+  });
+
+  it.each([[0, 24], [24, 36], [34, 46], [48, 60]])('"Confirmar" is whole above a navigation bar of %i points', async (inset, bottom) => {
+    setSafeAreaInsets({ top: 24, bottom: inset, left: 0, right: 0 });
+    await open();
+    expect(css(confirmButton().parentElement!).bottom).toBe(`${bottom}px`);
+  });
+
+  it('a double tap confirms once, with the address under the pin', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    const button = confirmButton();
+    await act(async () => { button.click(); button.click(); });
+    await wait(500);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith('Calle 23 e/ L y M, Vedado', CAPITOLIO);
+  });
+});
+
+describe('without a map', () => {
+  it('says so, does not leave a pin over the message, and asks again', async () => {
+    await open();
+    await wait(11_000);
+    expect(screenText()).toContain(tr('map.load_failed', { ns: 'rider' }));
+    expect(pin()).toBeNull();
+    const loads = mapStandIn.loads;
+    await press(getButton(tr('retry', { ns: 'common' })));
+    expect(mapStandIn.loads).toBe(loads + 1);
+    await finishStyle();
+    await wait(1000);
+    expect(screenText()).not.toContain(tr('map.load_failed', { ns: 'rider' }));
+    expect(pin()).not.toBeNull();
+  });
+});

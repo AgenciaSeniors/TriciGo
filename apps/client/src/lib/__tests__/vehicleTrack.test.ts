@@ -1,0 +1,171 @@
+// ============================================================
+// Where the driver's vehicle is drawn, sample by sample (TG-8).
+// ============================================================
+
+import { describe, expect, it } from 'vitest';
+import { haversineDistance, type GeoPoint } from '@tricigo/utils';
+import { DOUBT_MS, headingAt, pointAt, routePath, trackVehicle, type VehicleTrack } from '../vehicleTrack';
+
+// A trip in Centro Habana with a corner: north along Galiano, then west along Neptuno.
+const START: GeoPoint = { latitude: 23.1330, longitude: -82.3640 };
+const CORNER: GeoPoint = { latitude: 23.1385, longitude: -82.3640 };
+const END: GeoPoint = { latitude: 23.1385, longitude: -82.3760 };
+const PATH = routePath([START, CORNER, END])!;
+const TO_CORNER = haversineDistance(START, CORNER);
+
+/** Metres to degrees, close enough in a city. */
+const north = (p: GeoPoint, m: number): GeoPoint => ({ ...p, latitude: p.latitude + m / 111_320 });
+const east = (p: GeoPoint, m: number): GeoPoint => ({ ...p, longitude: p.longitude + m / (111_320 * Math.cos((p.latitude * Math.PI) / 180)) });
+
+/** Runs samples three seconds apart. */
+function drive(samples: Array<{ position: GeoPoint; heading?: number | null }>, path = PATH as typeof PATH | null, from: VehicleTrack | null = null) {
+  let track = from;
+  let at = from?.at ?? 0;
+  for (const s of samples) {
+    at += 3_000;
+    track = trackVehicle(track, { position: s.position, heading: s.heading ?? null, at }, path);
+  }
+  return track!;
+}
+
+describe('on the line', () => {
+  it('the vehicle is drawn on the street the phone is a few metres away from', () => {
+    const track = drive([{ position: east(pointAt(PATH, 200), 12) }]);
+    expect(haversineDistance(track.position, pointAt(PATH, 200))).toBeLessThan(1);
+    expect(track.heading).toBeCloseTo(0, 0);
+  });
+
+  it('what is behind ends under the vehicle, on every metre of the way and through the corner', () => {
+    let track: VehicleTrack | null = null;
+    for (let m = 0, at = 0; m <= PATH.lengthM; m += 7, at += 1_000) {
+      // The phone wanders up to 15 m around the street.
+      const noise = 15 * Math.sin(m * 1.7);
+      track = trackVehicle(track, { position: east(north(pointAt(PATH, m), noise / 2), noise), heading: 0, at }, PATH);
+      expect(track!.alongM).toBe(track!.behindM);
+      expect(haversineDistance(track!.position, pointAt(PATH, track!.behindM))).toBeLessThan(0.01);
+    }
+    expect(track!.behindM).toBeGreaterThan(PATH.lengthM - 30);
+  });
+
+  it('turns through the corner instead of flipping at the vertex', () => {
+    expect(headingAt(PATH, TO_CORNER - 10)).toBeCloseTo(0, 0);
+    const middle = headingAt(PATH, TO_CORNER);
+    expect(middle).toBeGreaterThan(300);
+    expect(middle).toBeLessThan(330);
+    expect(headingAt(PATH, TO_CORNER + 10)).toBeCloseTo(270, 0);
+    expect(headingAt(PATH, 0)).toBeCloseTo(0, 0);
+    expect(headingAt(PATH, PATH.lengthM)).toBeCloseTo(270, 0);
+  });
+
+  it('does not go back with GPS noise: nothing already driven is drawn again', () => {
+    const there = drive([{ position: pointAt(PATH, 300) }]);
+    const noisy = drive([{ position: pointAt(PATH, 270) }], PATH, there);
+    expect(noisy.behindM).toBeCloseTo(there.behindM, 3);
+    // Going back for real, further than any noise, is followed.
+    const back = drive([{ position: pointAt(PATH, 150) }], PATH, there);
+    expect(back.behindM).toBeCloseTo(150, 0);
+  });
+
+  it('on a street driven out and back, the trip bar says which pass this is', () => {
+    const TURN = north(START, 600);
+    const outAndBack = routePath([START, TURN, START, east(START, 400)])!;
+    const here = north(START, 200);
+    const out = trackVehicle(null, { position: here, heading: null, at: 0 }, outAndBack, 180 / outAndBack.lengthM)!;
+    expect(out.behindM).toBeCloseTo(200, -1);
+    expect(out.heading).toBeCloseTo(0, 0);
+    const back = trackVehicle(null, { position: here, heading: null, at: 0 }, outAndBack, 980 / outAndBack.lengthM)!;
+    expect(back.behindM).toBeCloseTo(1_000, -1);
+    expect(back.heading).toBeCloseTo(180, 0);
+  });
+
+  it('a new line for the same place starts at the vehicle', () => {
+    const before = drive([{ position: pointAt(PATH, 300) }]);
+    const live = routePath([pointAt(PATH, 290), CORNER, END])!;
+    const after = trackVehicle(before, { position: pointAt(PATH, 300), heading: null, at: before.at }, live)!;
+    expect(after.behindM).toBeCloseTo(10, 0);
+    expect(haversineDistance(after.position, before.position)).toBeLessThan(1);
+    // Also when the line changes and there is no new sample.
+    const same = trackVehicle(before, null, live)!;
+    expect(same.behindM).toBeCloseTo(10, 0);
+  });
+});
+
+describe('off the line', () => {
+  it('a detour is drawn where the phone is, and the line does not come back', () => {
+    const on = drive([{ position: pointAt(PATH, 300) }]);
+    const off = drive([{ position: east(pointAt(PATH, 320), 90), heading: 80 }], PATH, on);
+    expect(off.alongM).toBeNull();
+    expect(off.behindM).toBeCloseTo(300, 0);
+    expect(haversineDistance(off.position, east(pointAt(PATH, 320), 90))).toBeLessThan(1);
+  });
+
+  it('a line the vehicle never touched is cut where the trip bar says, not drawn whole', () => {
+    const track = trackVehicle(null, { position: east(pointAt(PATH, 400), 120), heading: 10, at: 0 }, PATH, 0.4)!;
+    expect(track.alongM).toBeNull();
+    expect(track.behindM).toBeCloseTo(0.4 * PATH.lengthM, 3);
+  });
+});
+
+describe('where the vehicle looks', () => {
+  it('keeps looking east when it stops and the server says 0', () => {
+    const moving = drive([{ position: START, heading: 90 }, { position: east(START, 40), heading: 92 }], null);
+    expect(moving.heading).toBeCloseTo(91, 0);
+    for (const heading of [0, -1, null, Number.NaN]) {
+      const stopped = drive([{ position: east(START, 42), heading }], null, moving);
+      expect(stopped.heading).toBe(moving.heading);
+    }
+  });
+
+  it('without a heading, it looks where it went', () => {
+    const track = drive([{ position: START, heading: 90 }, { position: north(START, -60), heading: 0 }], null);
+    expect(track.heading).toBeCloseTo(180, 0);
+  });
+
+  it('north is still north: the movement says it', () => {
+    const track = drive([{ position: START, heading: 90 }, { position: north(START, 60), heading: 0 }], null);
+    expect(track.heading).toBeCloseTo(0, 0);
+  });
+
+  it('nothing said it yet: no invented heading', () => {
+    expect(drive([{ position: START, heading: 0 }], null).heading).toBeNull();
+  });
+});
+
+describe('a sample that cannot be true', () => {
+  it('one jump of 600 m is not drawn and does not eat the route', () => {
+    const on = drive([{ position: pointAt(PATH, 200) }]);
+    const jumped = trackVehicle(on, { position: pointAt(PATH, 900), heading: null, at: on.at + 1_000 }, PATH)!;
+    expect(jumped.behindM).toBeCloseTo(200, 0);
+    expect(jumped.doubt).not.toBeNull();
+    const back = trackVehicle(jumped, { position: pointAt(PATH, 215), heading: null, at: on.at + 4_000 }, PATH)!;
+    expect(back.behindM).toBeCloseTo(215, 0);
+    expect(back.doubt).toBeNull();
+  });
+
+  it('the second sample from there is believed', () => {
+    const on = drive([{ position: pointAt(PATH, 200) }]);
+    const jumped = trackVehicle(on, { position: pointAt(PATH, 900), heading: null, at: on.at + 1_000 }, PATH)!;
+    const again = trackVehicle(jumped, { position: pointAt(PATH, 912), heading: null, at: on.at + 4_000 }, PATH)!;
+    expect(again.behindM).toBeCloseTo(912, 0);
+  });
+
+  it('and so is the first one when nothing else comes', () => {
+    const on = drive([{ position: pointAt(PATH, 200) }]);
+    const position = pointAt(PATH, 900);
+    const jumped = trackVehicle(on, { position, heading: null, at: on.at + 1_000 }, PATH)!;
+    const later = trackVehicle(jumped, { position, heading: null, at: on.at + 1_000 + DOUBT_MS }, PATH)!;
+    expect(later.behindM).toBeCloseTo(900, 0);
+  });
+
+  it('a long time without samples is not a jump', () => {
+    const on = drive([{ position: pointAt(PATH, 100) }]);
+    const later = trackVehicle(on, { position: pointAt(PATH, 1_100), heading: null, at: on.at + 60_000 }, PATH)!;
+    expect(later.behindM).toBeCloseTo(1_100, 0);
+  });
+
+  it('a position that is not a number changes nothing', () => {
+    const on = drive([{ position: pointAt(PATH, 100) }]);
+    expect(trackVehicle(on, { position: { latitude: Number.NaN, longitude: 0 }, heading: 0, at: 99_999 }, PATH)).toBe(on);
+    expect(trackVehicle(null, null, PATH)).toBeNull();
+  });
+});

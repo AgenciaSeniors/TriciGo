@@ -8,61 +8,21 @@
 //     the camera's props for one render only; the effect that followed took it out before iOS had built
 //     the map.
 //
-// RideMapView runs for real; @rnmapbox/maps (native) is a stand-in that keeps what the camera was given.
+// RideMapView runs for real over the stand-in of ./mapStandIn, which keeps what the camera was given.
+// The colours, the vehicles and a whole ride are in rideMapColours, rideMapVehicles and rideMapTrip.
 // ============================================================
 
-import { act, createElement, type ReactNode } from 'react';
+import { act, createElement, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { POI_LAYER_ID } from '@tricigo/utils';
+import {
+  annotations, camera, finishStyle, hasSource, layOut, mapStandIn, markerView, project, reduceMotion, resetMapStandIn, shapeOf, styleOf, touchMap,
+} from './mapStandIn';
 
-type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number; paddingBottom: number }; centerCoordinate?: number[] };
-const mapbox = vi.hoisted(() => ({
-  cameras: [] as Record<string, unknown>[],
-  touch: undefined as undefined | (() => void),
-  drag: {} as Record<string, (payload: unknown) => void>,
-  localizeLabels: undefined as { locale: string } | undefined,
-  placesTextField: undefined as unknown,
-}));
-
-vi.mock('@/lib/mapbox', async (importOriginal) => {
-  const original = await importOriginal<Record<string, unknown>>();
-  const React = await import('react');
-  const Nothing = () => null;
-  // Android draws a PointAnnotation's children into a bitmap once and keeps it until the size changes
-  // (RNMBXPointAnnotation.kt): a stop marker keeps what it showed when it first mounted.
-  const StopPin = ({ id, coordinate, children }: { id: string; coordinate: number[]; children?: ReactNode }) => {
-    const [bitmap] = React.useState(() => children);
-    return createElement('div', { 'data-stop-pin': id, 'data-coordinate': coordinate.join(',') }, bitmap);
-  };
-  const parts: Record<string, unknown> = {
-    MapView: ({ children, onTouchStart, localizeLabels }: {
-      children?: ReactNode;
-      onTouchStart?: () => void;
-      localizeLabels?: { locale: string };
-    }) => {
-      mapbox.touch = onTouchStart;
-      mapbox.localizeLabels = localizeLabels;
-      return createElement('div', null, children);
-    },
-    Camera: (props: Record<string, unknown>) => {
-      mapbox.cameras.push(props);
-      return null;
-    },
-    PointAnnotation: (props: { id: string; coordinate: number[]; children?: ReactNode; onDragEnd?: (payload: unknown) => void }) => {
-      if (props.onDragEnd) mapbox.drag[props.id] = props.onDragEnd;
-      return props.id.startsWith('waypoint-') ? createElement(StopPin, props) : null;
-    },
-    SymbolLayer: ({ id, style }: { id: string; style?: { textField?: unknown } }) => {
-      if (id === POI_LAYER_ID) mapbox.placesTextField = style?.textField;
-      return null;
-    },
-    StyleURL: {},
-  };
-  const MapboxGL = new Proxy(parts, { get: (target, key: string) => (key in target ? target[key] : Nothing) });
-  return { ...original, getMapboxGL: () => MapboxGL, ensureMapboxToken: () => undefined };
-});
+vi.mock('@/lib/mapbox', async (original) =>
+  (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
 
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { PlacesLayer } from '@/components/PlacesLayer';
@@ -75,50 +35,43 @@ const COPPELIA = { latitude: 23.139, longitude: -82.3826 };
 const MALECON = { latitude: 23.1465, longitude: -82.365 };
 const route = (...extra: Array<{ latitude: number; longitude: number }>) => [CAPITOLIO, ...extra, HOTEL_NACIONAL];
 
-const camera = () => mapbox.cameras.at(-1) as Camera;
-
 let setProps: (props: Record<string, unknown>) => Promise<void>;
 
 async function renderMap(initial: Record<string, unknown>) {
-  const React = await import('react');
   let set: (p: Record<string, unknown>) => void = () => undefined;
   await renderScreen(() => {
-    const [props, setState] = React.useState(initial);
+    const [props, setState] = useState(initial);
     set = setState;
     return createElement(RideMapView, props as never);
   });
   setProps = (props) => act(async () => set({ ...initial, ...props }));
 }
 
-beforeEach(() => {
-  mapbox.cameras.length = 0;
-  mapbox.touch = undefined;
-  mapbox.drag = {};
-  mapbox.localizeLabels = undefined;
-  mapbox.placesTextField = undefined;
-});
+beforeEach(resetMapStandIn);
+
+const localizeLabels = () => mapStandIn.mapProps.localizeLabels;
 
 describe('rider map label language (TG-84)', () => {
   it('updates the mounted ride map when the app language changes', async () => {
     await renderMap({});
-    expect(mapbox.localizeLabels).toEqual({ locale: 'es' });
+    expect(localizeLabels()).toEqual({ locale: 'es' });
 
     await act(async () => { await i18n.changeLanguage('en'); });
-    expect(mapbox.localizeLabels).toEqual({ locale: 'en' });
+    expect(localizeLabels()).toEqual({ locale: 'en' });
   });
 
   it('passes the app language to the location picker map', async () => {
     await i18n.changeLanguage('pt');
     await renderScreen(() => <ConfirmLocationScreen mode="pickup" onConfirm={vi.fn()} onClose={vi.fn()} />);
 
-    expect(mapbox.localizeLabels).toEqual({ locale: 'pt' });
+    expect(localizeLabels()).toEqual({ locale: 'pt' });
   });
 
   it('prefers the Portuguese place name and falls back to the default name', async () => {
-    await renderScreen(() => <PlacesLayer isDark={false} />);
+    await renderScreen(() => <PlacesLayer theme="light" />);
     await act(async () => { await i18n.changeLanguage('pt'); });
 
-    expect(mapbox.placesTextField).toEqual(['coalesce', ['get', 'name_pt'], ['get', 'name']]);
+    expect(styleOf(POI_LAYER_ID).textField).toEqual(['coalesce', ['get', 'name_pt'], ['get', 'name']]);
   });
 });
 
@@ -187,16 +140,21 @@ describe('what the camera frames', () => {
     expect(camera().bounds).toBeUndefined();
   });
 
-  it('during the trip the camera follows the driver, and a finger on the map does not send it to the whole trip', async () => {
+  it('during the trip the camera keeps the driver and the destination, and a finger on the map does not send it to the whole trip', async () => {
     await renderMap({
       pickupLocation: CAPITOLIO,
       dropoffLocation: HOTEL_NACIONAL,
       driverLocation: COPPELIA,
       rideStatus: 'in_progress',
     });
-    expect(camera().centerCoordinate).toEqual([COPPELIA.longitude, COPPELIA.latitude]);
+    const size = { width: 328, height: 200 };
+    await layOut(document.querySelector('[aria-label="Mapa del viaje"]'), size);
+    for (const place of [COPPELIA, HOTEL_NACIONAL]) {
+      const { x, y } = project([place.longitude, place.latitude], size);
+      expect({ x: x > 0 && x < size.width, y: y > 0 && y < size.height }).toEqual({ x: true, y: true });
+    }
 
-    await act(async () => mapbox.touch?.());
+    await touchMap();
     expect(camera().centerCoordinate).toBeUndefined();
     expect(camera().bounds).toBeUndefined();
 
@@ -231,13 +189,18 @@ describe('what the camera frames', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, onDropoffDragEnd });
+      await finishStyle();
+      // It bounces in first, drawn by a view that can: an annotation is a picture on Android.
+      expect(markerView('dropoff')).not.toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(700); });
-      const [drag] = Object.values(mapbox.drag);
-      expect(drag).toBeTruthy();
-      await act(async () => drag!({ geometry: { coordinates: [COPPELIA.longitude, COPPELIA.latitude] } }));
+      expect(markerView('dropoff')).toBeNull();
+      const drag = mapStandIn.drag['dropoff-draggable']!;
+      await act(async () => drag({ geometry: { coordinates: [COPPELIA.longitude, COPPELIA.latitude] } }));
       expect(onDropoffDragEnd).toHaveBeenCalledWith(COPPELIA.longitude, COPPELIA.latitude);
       await setProps({ dropoffLocation: COPPELIA });
       expect(camera().bounds).toBeUndefined();
+      // Nor bounces again under the finger.
+      expect(markerView('dropoff')).toBeNull();
       // TG-106: a stop added afterwards is framed, with the pin where the finger left it.
       await setProps({ dropoffLocation: COPPELIA, waypointLocations: [MALECON] });
       expect(camera().bounds?.ne[1]).toBe(MALECON.latitude);
@@ -247,13 +210,26 @@ describe('what the camera frames', () => {
   });
 });
 
-// TG-106: on the booking screen the address card and the sheet cover the map. The trip is fitted into the
-// band between them (bookingMapPadding), not 60 pt from the edges with half of it under the sheet.
-describe('the band the booking leaves free', () => {
-  it('without a padding the camera keeps 60 pt on every side, as before', async () => {
-    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
-    expect(camera().bounds).toMatchObject({ paddingTop: 60, paddingBottom: 60 });
+// TG-8: 60 pt on every side left 30 of the 150 of the search map, and the trip was a dot in the middle.
+describe('the room around the trip', () => {
+  it.each([[328, 150], [328, 180], [328, 220], [328, 300], [736, 220]])('in a map of %i x %i both pins are whole and use the room there is', async (width, height) => {
+    const size = { width, height };
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, height });
+    const pickup = project([CAPITOLIO.longitude, CAPITOLIO.latitude], size);
+    const dropoff = project([HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude], size);
+    // The disc is 39 across and the drop 36 x 51, standing on its point.
+    expect(Math.min(pickup.x, width - pickup.x, pickup.y, height - pickup.y)).toBeGreaterThanOrEqual(20);
+    expect(Math.min(dropoff.x, width - dropoff.x)).toBeGreaterThanOrEqual(18);
+    expect(dropoff.y).toBeGreaterThanOrEqual(51);
+    expect(height - dropoff.y).toBeGreaterThanOrEqual(0);
+    // At least one of the two directions is full: with 60 on each side the trip took 30 points of 150.
+    expect(Math.max(Math.abs(pickup.x - dropoff.x) / (width - 60), Math.abs(pickup.y - dropoff.y) / (height - 90))).toBeCloseTo(1, 1);
   });
+});
+
+// TG-106: on the booking screen the address card and the sheet cover the map. The trip is fitted into the
+// band between them (bookingMapPadding), not from the edges with half of it under the sheet.
+describe('the band the booking leaves free', () => {
 
   it('fits the trip into the band it is given', async () => {
     await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 191, bottom: 406 } });
@@ -281,10 +257,7 @@ describe('the band the booking leaves free', () => {
 });
 
 describe('the stop markers', () => {
-  const pins = () => Array.from(document.querySelectorAll('[data-stop-pin]')).map((pin) => ({
-    coordinate: pin.getAttribute('data-coordinate'),
-    label: pin.textContent,
-  }));
+  const at = (n: number) => shapeOf(`stop-${n}`).geometry!.coordinates;
 
   it('once the first of two stops is left behind, the marker that stays shows 2 (TG-87)', async () => {
     await renderMap({
@@ -293,13 +266,43 @@ describe('the stop markers', () => {
       waypointLocations: [MALECON, COPPELIA],
       waypointNumbers: [1, 2],
     });
-    expect(pins()).toEqual([
-      { coordinate: `${MALECON.longitude},${MALECON.latitude}`, label: '1' },
-      { coordinate: `${COPPELIA.longitude},${COPPELIA.latitude}`, label: '2' },
-    ]);
+    await finishStyle();
+    expect(at(1)).toEqual([MALECON.longitude, MALECON.latitude]);
+    expect(styleOf('stop-1-number').textField).toBe('1');
 
     await setProps({ waypointLocations: [COPPELIA], waypointNumbers: [2] });
 
-    expect(pins()).toEqual([{ coordinate: `${COPPELIA.longitude},${COPPELIA.latitude}`, label: '2' }]);
+    expect(hasSource('stop-1')).toBe(false);
+    expect(at(2)).toEqual([COPPELIA.longitude, COPPELIA.latitude]);
+    expect(styleOf('stop-2-number').textField).toBe('2');
+  });
+});
+
+// The booking is the only map where a finger moves a pin, and only an annotation can be dragged.
+describe('the pins the finger moves', () => {
+  it('are drawn whole: Android draws one child, and React Native would hand it the dot without its disc', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, onPickupDragEnd: vi.fn(), onDropoffDragEnd: vi.fn() });
+      await finishStyle();
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      expect(annotations().map(({ id, draggable, flattened }) => ({ id, draggable, flattened }))).toEqual([
+        { id: 'pickup', draggable: true, flattened: false },
+        { id: 'dropoff-draggable', draggable: true, flattened: false },
+      ]);
+      // The same pin is not on the map twice.
+      expect(hasSource('pickup')).toBe(false);
+      expect(hasSource('dropoff')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a phone with "reduce motion" gets the destination in its place at once', async () => {
+    reduceMotion(true);
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, onDropoffDragEnd: vi.fn() });
+    await finishStyle();
+    expect(markerView('dropoff')).toBeNull();
+    expect(annotations('dropoff-draggable')).toHaveLength(1);
   });
 });

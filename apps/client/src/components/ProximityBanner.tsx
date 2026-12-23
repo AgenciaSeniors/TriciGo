@@ -3,7 +3,10 @@ import { Pressable, Animated, StyleSheet, Image, View } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { MAP_THEME } from '@tricigo/utils';
 import { getDestinationApproachingMessage, getDriverApproachingBannerMessage } from '@/hooks/useProximityAlert';
+import { useThemeStore } from '@/stores/theme.store';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 
 interface ProximityBannerProps {
@@ -19,56 +22,62 @@ interface ProximityBannerProps {
   serviceType?: string | null;
   /** Called when banner is dismissed (tap or auto) */
   onDismiss: () => void;
+  /** Its height once it is laid out: two lines, or bigger letters, take more of the map. */
+  onHeight?: (height: number) => void;
 }
 
-const COLORS = {
-  pickup: '#0EA5E9',  // sky-500
-  dropoff: '#8B5CF6', // violet-500
-};
+/** It covers part of the map: the same words are in the panel below, at any size. */
+const BANNER_FONT_SCALE = 1.3;
 
 const ICONS = {
   pickup: 'car-outline' as const,
   dropoff: 'location-outline' as const,
 };
 
-/** What the banner takes of the map's bottom edge, with its margins. */
-export const PROXIMITY_BANNER_HEIGHT = 90;
+/** What the banner takes of the map's bottom edge, with its margins, until it is laid out. */
+export const PROXIMITY_BANNER_HEIGHT = 98;
 
 /**
  * Animated proximity banner, on the bottom edge of the map it is rendered in.
  * Shows when driver is ~2 minutes from pickup or destination.
  *
  * Over the top of the screen it covered SOS for the ~15 s it is up, and a tap
- * there closed the banner (TG-150). The driver is at the centre of the map.
+ * there closed the banner (TG-150). The map keeps the driver clear of it.
+ *
+ * TG-8: the inverse of the map, like the minutes over the vehicle. It was sky blue and violet,
+ * which the brand does not have, with white letters at 2.8:1.
  */
-export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false, serviceType = null }: ProximityBannerProps) {
+export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false, serviceType = null, onHeight }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
+  const reducedMotion = useReducedMotion();
+  const { disc: paper, dot: ink, rim } = MAP_THEME[useThemeStore((s) => s.resolvedScheme) === 'dark' ? 'dark' : 'light'].pickup;
   const slideAnim = useRef(new Animated.Value(60)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
   useEffect(() => {
-    // Slide up + fade in
+    // Slide up + fade in; with "reduce motion", only the fade.
+    if (reducedMotion) slideAnim.setValue(0);
     Animated.parallel([
-      Animated.spring(slideAnim, {
+      ...(reducedMotion ? [] : [Animated.spring(slideAnim, {
         toValue: 0,
         tension: 65,
         friction: 8,
         useNativeDriver: true,
-      }),
+      })]),
       Animated.timing(opacityAnim, {
         toValue: 1,
         duration: 250,
         useNativeDriver: true,
       }),
     ]).start();
-  }, [slideAnim, opacityAnim]);
+  }, [slideAnim, opacityAnim, reducedMotion]);
 
   const handleDismiss = () => {
     Animated.timing(opacityAnim, {
       toValue: 0,
-      duration: 200,
+      duration: reducedMotion ? 0 : 200,
       useNativeDriver: true,
     }).start(() => onDismissRef.current());
   };
@@ -84,7 +93,6 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
     ? t(pickupMessage.key, pickupMessage.options)
     : t(dropoffMessage.bannerBody, { defaultValue: "You're almost at your destination" });
 
-  const bgColor = COLORS[type];
   const icon = ICONS[type];
   // Own keys only: a plain lookup would hand back Object.prototype members.
   const vehicleImage = type === 'pickup' && serviceType
@@ -95,6 +103,7 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
   return (
     <Pressable
       onPress={handleDismiss}
+      onLayout={onHeight && ((e) => onHeight(e.nativeEvent.layout.height))}
       style={styles.wrapper}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
@@ -103,7 +112,8 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
         style={[
           styles.banner,
           {
-            backgroundColor: bgColor,
+            backgroundColor: paper,
+            borderColor: rim,
             opacity: opacityAnim,
             transform: [{ translateY: slideAnim }],
           },
@@ -119,15 +129,15 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
             />
           </View>
         ) : (
-          <Ionicons name={icon} size={22} color="#fff" style={styles.icon} />
+          <Ionicons name={icon} size={22} color={ink} style={styles.icon} />
         )}
         <Animated.View style={styles.textContainer}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.body} numberOfLines={1}>{body}</Text>
+          <Text variant="label" maxFontSizeMultiplier={BANNER_FONT_SCALE} style={{ color: ink, fontWeight: '700' }}>{title}</Text>
+          <Text variant="caption" maxFontSizeMultiplier={BANNER_FONT_SCALE} style={{ color: ink }} numberOfLines={2}>{body}</Text>
         </Animated.View>
         {/* TG-107: no made-up "~2 min" when the screen has no figure (stale position, no route). */}
         {etaMinutes != null && (
-          <Text style={styles.etaBadge}>{etaMinutes === 0 ? '< 1 min' : `~${etaMinutes} min`}</Text>
+          <Text variant="label" maxFontSizeMultiplier={BANNER_FONT_SCALE} style={[styles.etaBadge, { color: ink }]}>{etaMinutes === 0 ? '< 1 min' : `~${etaMinutes} min`}</Text>
         )}
       </Animated.View>
     </Pressable>
@@ -147,8 +157,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 14,
+    borderWidth: 1,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
     shadowColor: '#000',
     shadowOpacity: 0.2,
     shadowRadius: 10,
@@ -173,25 +184,8 @@ const styles = StyleSheet.create({
   textContainer: {
     flex: 1,
   },
-  title: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  body: {
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: 12,
-    marginTop: 1,
-  },
   etaBadge: {
-    color: '#fff',
-    fontSize: 14,
     fontWeight: '800',
-    backgroundColor: 'rgba(0,0,0,0.2)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    overflow: 'hidden',
-    marginLeft: 8,
+    marginLeft: 12,
   },
 });

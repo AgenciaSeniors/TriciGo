@@ -1,0 +1,180 @@
+// ============================================================
+// What the rider's map frames in each moment of the ride (TG-8).
+//
+// The camera used to chase the driver at street level, tilted and turned with
+// every heading: during the trip neither the route nor the destination fitted in
+// it, on the way to the pickup the pickup was left out, and the SOS button sat on
+// top of whatever was in its corner. Eduardo approved a flat, north-up map that
+// shows the vehicle and where it is going. This works out that frame:
+//
+//   on the way, and at the pickup   the vehicle and the pickup
+//   during the trip                 the vehicle, what is left, the destination
+//   at the destination              the vehicle and the destination
+//
+// Everything has to fit with its marker, clear of the edges, of the SOS button
+// and of the banner at the bottom. It is worked out here instead of with the
+// SDK's `bounds` and `padding` for two reasons: `bounds` knows coordinates, not
+// that a pin stands 50 points above its own, and the two SDKs keep the padding of
+// the last move differently.
+// ============================================================
+
+import type { GeoPoint } from '@tricigo/utils';
+import { fromWorld, isFinitePoint, toWorld, type ScreenRect } from './mapGeometry';
+
+/** How far a marker reaches from its coordinate, in points. */
+export interface MarkerBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export interface FrameItem {
+  point: GeoPoint;
+  box: MarkerBox;
+}
+
+/** What to frame. A function when it depends on the zoom: pins step aside for the vehicle (markerSpacing). */
+export type FrameItems = readonly FrameItem[] | ((zoom: number) => readonly FrameItem[]);
+
+export interface MapSize {
+  width: number;
+  height: number;
+}
+
+/** What is drawn over the map, in its own points. */
+export interface MapCover {
+  /** Height of the banner on the bottom edge. */
+  bottom?: number;
+  /** The SOS button. It can be partly or entirely outside the map. */
+  corner?: ScreenRect | null;
+}
+
+export interface TripCamera {
+  center: [number, number];
+  zoom: number;
+}
+
+/** Air between a marker and the edge, or whatever covers the map. */
+const MARGIN = 8;
+/** A free area smaller than this is not worth framing anything in. */
+const MIN_SIDE = 96;
+const MIN_ZOOM = 9;
+
+export const square = (reach: number): MarkerBox => ({ left: reach, right: reach, top: reach, bottom: reach });
+
+const overlaps = (a: ScreenRect, b: ScreenRect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * The rectangles of the map with nothing on top. The SOS button takes a corner, so
+ * there are two: the band under it and the band beside it.
+ */
+export function freeAreas(size: MapSize, cover: MapCover = {}): ScreenRect[] {
+  const bottom = Math.max(0, cover.bottom ?? 0);
+  const whole: ScreenRect = {
+    x: MARGIN,
+    y: MARGIN,
+    width: size.width - 2 * MARGIN,
+    height: size.height - 2 * MARGIN - bottom,
+  };
+  const { corner } = cover;
+  if (!corner || !overlaps(corner, whole)) return [whole];
+  const under = corner.y + corner.height + MARGIN;
+  const beside = corner.x - MARGIN;
+  const areas: ScreenRect[] = [
+    { ...whole, y: under, height: whole.y + whole.height - under },
+    { ...whole, width: beside - whole.x },
+  ].filter((area) => area.width >= MIN_SIDE && area.height >= MIN_SIDE);
+  return areas.length > 0 ? areas : [whole];
+}
+
+interface Extent {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+/** What the items take up in the world drawn at `zoom`, markers included. */
+function extentAt(items: FrameItems, zoom: number): Extent {
+  const extent = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  for (const { point, box } of typeof items === 'function' ? items(zoom) : items) {
+    if (!isFinitePoint(point)) continue;
+    const { x, y } = toWorld(point, zoom);
+    extent.minX = Math.min(extent.minX, x - box.left);
+    extent.maxX = Math.max(extent.maxX, x + box.right);
+    extent.minY = Math.min(extent.minY, y - box.top);
+    extent.maxY = Math.max(extent.maxY, y + box.bottom);
+  }
+  return extent;
+}
+
+const fits = (e: Extent, area: ScreenRect) => e.maxX - e.minX <= area.width && e.maxY - e.minY <= area.height;
+
+function frameIn(items: FrameItems, area: ScreenRect, size: MapSize, maxZoom: number): TripCamera {
+  let zoom = maxZoom;
+  if (!fits(extentAt(items, zoom), area)) {
+    let low = MIN_ZOOM;
+    let high = maxZoom;
+    for (let i = 0; i < 24; i++) {
+      const middle = (low + high) / 2;
+      if (fits(extentAt(items, middle), area)) low = middle;
+      else high = middle;
+    }
+    zoom = low;
+  }
+  const e = extentAt(items, zoom);
+  // The middle of the content goes to the middle of the free area, not of the map.
+  const center = fromWorld({
+    x: (e.minX + e.maxX) / 2 + size.width / 2 - (area.x + area.width / 2),
+    y: (e.minY + e.maxY) / 2 + size.height / 2 - (area.y + area.height / 2),
+  }, zoom);
+  return { center: [center.longitude, center.latitude], zoom };
+}
+
+/** The closest camera that shows every item, in the free area where they fit best. */
+export function frameItems(
+  items: FrameItems,
+  size: MapSize,
+  cover: MapCover,
+  maxZoom: number,
+): TripCamera | null {
+  if (!(size.width > 0) || !(size.height > 0)) return null;
+  if (extentAt(items, maxZoom).minX === Infinity) return null;
+  return freeAreas(size, cover)
+    .map((area) => frameIn(items, area, size, maxZoom))
+    .reduce((best, next) => (next.zoom > best.zoom + 1e-6 ? next : best));
+}
+
+/** Whether the camera already shows every item clear of what covers the map. */
+export function showsItems(camera: TripCamera, items: FrameItems, size: MapSize, cover: MapCover): boolean {
+  const e = extentAt(items, camera.zoom);
+  const center = toWorld({ longitude: camera.center[0], latitude: camera.center[1] }, camera.zoom);
+  const left = center.x - size.width / 2;
+  const top = center.y - size.height / 2;
+  return freeAreas(size, cover).some((area) =>
+    e.minX - left >= area.x - 1 && e.maxX - left <= area.x + area.width + 1
+    && e.minY - top >= area.y - 1 && e.maxY - top <= area.y + area.height + 1);
+}
+
+/** The camera moves closer only when it gains this much; every sample would be a tremble. */
+const CLOSER_BY = 0.6;
+
+/**
+ * The camera after a new position. It stays still while everything is in view, so the
+ * vehicle is what moves; it moves when something is about to leave, or when there is
+ * clearly room to come closer.
+ */
+export function nextCamera(
+  current: TripCamera | null,
+  items: FrameItems,
+  size: MapSize,
+  cover: MapCover,
+  maxZoom: number,
+): TripCamera | null {
+  const best = frameItems(items, size, cover, maxZoom);
+  if (!best || !current) return best;
+  const still = showsItems(current, items, size, cover) && best.zoom - current.zoom < CLOSER_BY && current.zoom <= maxZoom;
+  return still ? current : best;
+}

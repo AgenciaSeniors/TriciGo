@@ -67,6 +67,8 @@ export function useLiveDriverRoute(
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
   const wpKeyRef = useRef<string>('');
+  /** The line the map needs now: this target through these stops. '' when it needs none. */
+  const wantedRef = useRef<string>('');
 
   useEffect(() => {
     mountedRef.current = true;
@@ -83,6 +85,7 @@ export function useLiveDriverRoute(
   }, [enabled]);
 
   useEffect(() => {
+    wantedRef.current = '';
     if (!enabled || !driverPosition || !target) return;
 
     // When the rider adds/removes a stop, the waypoint list changes — force
@@ -103,6 +106,9 @@ export function useLiveDriverRoute(
       currentRouteRef.current = null;
       return;
     }
+
+    const wanted = `${target.latitude},${target.longitude}|${wpKey}`;
+    wantedRef.current = wanted;
 
     // Skip if a fetch is already in flight (avoid duplicate concurrent OSRM calls)
     if (inFlightRef.current) return;
@@ -151,7 +157,6 @@ export function useLiveDriverRoute(
       });
     }
 
-    let cancelled = false;
     inFlightRef.current = true;
 
     (async () => {
@@ -166,7 +171,9 @@ export function useLiveDriverRoute(
             { lat: target.latitude, lng: target.longitude },
           );
 
-      if (cancelled || !mountedRef.current) {
+      // TG-8: an answer is dropped when the ride asks for another line, not when the driver moved
+      // meanwhile. Positions come once a second: on a slower network no answer was ever used.
+      if (wantedRef.current !== wanted || !mountedRef.current) {
         inFlightRef.current = false;
         return;
       }
@@ -187,13 +194,6 @@ export function useLiveDriverRoute(
         }
       }
     })();
-
-    return () => {
-      cancelled = true;
-      // NOTE: we don't reset inFlightRef here — the in-flight promise will
-      // settle and clear it. Resetting to false would let a 2nd fetch start
-      // and we want to keep just one outstanding.
-    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     enabled,
