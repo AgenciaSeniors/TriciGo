@@ -106,6 +106,7 @@ export {
   initOfflineQueue,
   registerOfflineMutation,
   setOnlineStatus,
+  onDeviceReconnect,
   getOnlineStatus,
   executeOrQueue,
   getPendingCount,

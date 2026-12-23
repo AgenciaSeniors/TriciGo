@@ -22,6 +22,7 @@ import {
   type ServerNotifPref,
 } from '@/hooks/useNotifications';
 import { useTranslation } from '@tricigo/i18n';
+import { saveEmailConsent, selectProfileLanguage } from '@/lib/profilePreferences';
 import { i18n } from '@tricigo/i18n';
 import { notificationService, authService, customerService, isAccountDeletionRefusal } from '@tricigo/api';
 import { triggerHaptic, logger } from '@tricigo/utils';
@@ -58,7 +59,6 @@ export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
   const userId = user?.id;
   const reset = useAuthStore((s) => s.reset);
-  const setUser = useAuthStore((s) => s.setUser);
   // What the rider chose. The phone can still block them: the switch shows both.
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const phonePermission = useNotificationPermission();
@@ -155,20 +155,7 @@ export default function SettingsScreen() {
     setLanguageSheetVisible(false);
     if (next === currentLang) return;
     triggerHaptic('light');
-    // Apply locally first so the UI reacts instantly even on slow networks.
-    i18n.changeLanguage(next);
-    // Persist locally so the choice survives an app restart — app-providers reads
-    // `tricigo_language` on boot (the server `preferred_language` below is for
-    // cross-device sync but was never read back, so the choice used to reset to
-    // the device locale on every relaunch).
-    AsyncStorage.setItem('tricigo_language', next).catch(() => {});
-    if (!user) return;
-    try {
-      const updated = await authService.updateProfile(user.id, { preferred_language: next });
-      setUser(updated);
-    } catch (err) {
-      logger.warn('[Settings] Failed to persist language:', { error: String(err) });
-    }
+    selectProfileLanguage(next, user?.id);
   };
 
   // QA R8-06: a tap used to switch to the next method, so a rider who only
@@ -270,8 +257,7 @@ export default function SettingsScreen() {
     if (!user) return;
     setMarketingPending(enabled);
     try {
-      const updated = await authService.setMarketingOptIn(user.id, enabled, 'settings');
-      if (updated) setUser(updated);
+      await saveEmailConsent(user.id, enabled);
     } catch (err) {
       // Same feedback as the SMS switch: it flips back. Clearing the
       // override below shows the stored value again.
