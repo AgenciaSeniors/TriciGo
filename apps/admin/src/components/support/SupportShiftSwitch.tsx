@@ -184,7 +184,7 @@ export function SupportShiftSwitch() {
     <div ref={details.rootRef} className="sm:relative">
       {/* Sizes in px, like the header's other buttons: only the words grow with the text. */}
       <div
-        className={`flex min-h-[44px] items-stretch rounded-full border transition-colors lg:min-h-[36px] ${
+        className={`flex min-h-[46px] items-stretch rounded-full border transition-colors lg:min-h-[36px] ${
           on ? 'border-green-600/50 bg-green-500/10' : 'border-line bg-surface'
         }`}
       >

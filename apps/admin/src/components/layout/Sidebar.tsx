@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
@@ -69,7 +69,9 @@ export function Sidebar() {
   // Under lg the open menu is a window over the page: Tab stays in it, Escape closes it and the
   // focus goes back to the button that opened it.
   const asideRef = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
+  // Not a layout effect: its cleanup runs while React updates the page, and the menu stays in it, so
+  // React gave the focus back to the link that had it instead of leaving it on the button.
+  useEffect(() => {
     const aside = asideRef.current;
     if (!isOpen || !aside) return;
     const closed = openWindow(aside, close);

@@ -20,7 +20,9 @@ describe('FilterBar search', () => {
     const destination = getField('Destino');
     expect(destination.type).toBe('search');
     expect(destination.classList.contains('[&::-webkit-search-cancel-button]:hidden')).toBe(true);
-    expect(destination.classList.contains('px-8')).toBe(true);
+    // As wide as the button that clears it: 44 px on a phone, 32 px from lg up.
+    for (const room of ['pr-11', 'lg:pr-8']) expect(destination.classList.contains(room)).toBe(true);
+    for (const size of ['w-11', 'lg:w-8']) expect(getButton('Limpiar búsqueda').classList.contains(size)).toBe(true);
     const clear = getButton('Limpiar búsqueda');
     await press(clear);
     expect(destination.value).toBe('');

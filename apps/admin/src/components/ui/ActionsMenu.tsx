@@ -212,12 +212,12 @@ export function ActionsMenu({ label, items, compact = false, align = 'right' }: 
         title={compact ? label : undefined}
         className={
           compact
-            ? 'inline-flex h-7 w-7 items-center justify-center rounded text-ink-muted hover:bg-surface-sunken'
-            : 'inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface-elevated px-3 text-sm font-medium text-ink hover:bg-surface-sunken transition-colors'
+            ? 'inline-flex h-11 w-11 items-center justify-center rounded text-ink-muted hover:bg-surface-sunken lg:h-7 lg:w-7'
+            : 'inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-surface-elevated px-3 text-sm font-medium text-ink hover:bg-surface-sunken transition-colors lg:min-h-9'
         }
       >
         {!compact && label}
-        <MoreVertical size={14} />
+        <MoreVertical className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </button>
       {showMenu &&
         createPortal(
@@ -249,7 +249,7 @@ export function ActionsMenu({ label, items, compact = false, align = 'right' }: 
                   close(true);
                   item.onSelect();
                 }}
-                className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${TONE[item.tone ?? 'default']}`}
+                className={`flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-9 ${TONE[item.tone ?? 'default']}`}
               >
                 {item.icon}
                 {item.label}

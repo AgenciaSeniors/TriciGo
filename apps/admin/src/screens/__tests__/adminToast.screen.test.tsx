@@ -41,7 +41,7 @@ describe('panel toasts', () => {
     const stack = notices();
     expect(stack.textContent).toContain('Guardado');
     expect(stack.textContent).toContain('Carga el bono a mano');
-    // jsdom checks the width rule. commonComponents.browser.test.ts measures the edges in Chromium.
+    // jsdom checks the width rule. src/browser/fits.browser.test.ts measures the edges in Chromium.
     expect(stack.style.maxWidth).toBe('min(400px, calc(100% - 1rem))');
     expect(stack.classList.contains('right-2')).toBe(true);
   });

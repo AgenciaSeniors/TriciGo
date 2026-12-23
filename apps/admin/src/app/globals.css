@@ -117,7 +117,9 @@
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      /* None at all: with 0.01ms, a menu that had just been shown was still hidden for a frame and
+         could not take the focus (TG-15). */
+      transition-duration: 0s !important;
       scroll-behavior: auto !important;
     }
   }

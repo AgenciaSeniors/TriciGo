@@ -1,0 +1,258 @@
+// Builds the fixture once with the panel's own CSS and opens it in a real Chromium. Nothing leaves
+// the machine: every request of the page is answered here.
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import autoprefixer from 'autoprefixer';
+import tailwindcss from 'tailwindcss';
+import { build } from 'vite';
+import { test } from 'vitest';
+import tailwindConfig from '../../tailwind.config';
+
+const ORIGIN = 'http://panel.test';
+const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const files = new Map<string, { body: string | Buffer; type: string }>();
+
+async function buildFixture() {
+  const result = await build({
+    configFile: false,
+    root: at('../..'),
+    logLevel: 'error',
+    // The panel's tsconfig leaves the JSX to Next.js.
+    oxc: { jsx: { runtime: 'automatic', development: false } },
+    define: {
+      'process.env.NEXT_PUBLIC_SUPABASE_URL': JSON.stringify(ORIGIN),
+      'process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY': '"sb_publishable_test"',
+      'process.env.NODE_ENV': '"production"',
+      'process.env': '{}',
+    },
+    resolve: {
+      alias: [
+        { find: '@/lib/useAdminUser', replacement: at('./stubs/useAdminUser.tsx') },
+        { find: '@/', replacement: `${at('..')}` },
+        { find: 'next/link', replacement: at('./stubs/link.tsx') },
+        { find: 'next/navigation', replacement: at('./stubs/navigation.ts') },
+        { find: 'next/server', replacement: at('./stubs/server.ts') },
+      ],
+      dedupe: ['react', 'react-dom'],
+    },
+    css: {
+      postcss: {
+        plugins: [
+          tailwindcss({ ...tailwindConfig, content: [at('../**/*.{ts,tsx}')] }),
+          autoprefixer(),
+        ],
+      },
+    },
+    build: { write: false, minify: false, cssCodeSplit: false, rollupOptions: { input: at('./fixture.tsx') } },
+  });
+  const outputs = Array.isArray(result) ? result : [result];
+  let entry = '';
+  let css = '';
+  for (const bundle of outputs) {
+    if (!('output' in bundle)) continue;
+    for (const file of bundle.output) {
+      const isCode = file.type === 'chunk';
+      if (isCode && file.isEntry) entry = file.fileName;
+      if (!isCode && file.fileName.endsWith('.css')) css = file.fileName;
+      files.set(`/${file.fileName}`, {
+        body: isCode ? file.code : typeof file.source === 'string' ? file.source : Buffer.from(file.source),
+        type: isCode ? 'text/javascript' : file.fileName.endsWith('.css') ? 'text/css' : 'application/octet-stream',
+      });
+    }
+  }
+  files.set('/', {
+    type: 'text/html',
+    body: `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/${css}"></head><body class="bg-surface-sunken text-ink antialiased"><div id="root"></div><script type="module" src="/${entry}"></script></body></html>`,
+  });
+}
+
+/** The first Chromium this machine has: Playwright's own, the one of the cloud sessions, Chrome or Edge. */
+async function launchBrowser(): Promise<Browser> {
+  const own = chromium.executablePath();
+  const executablePath = [own, '/opt/pw-browsers/chromium'].find((path) => path && existsSync(path));
+  if (executablePath) return chromium.launch({ executablePath });
+  try {
+    return await chromium.launch({ channel: 'chrome' });
+  } catch {
+    // Fails with its own message when there is no browser at all: a check that skips itself is not one.
+    return chromium.launch({ channel: 'msedge' });
+  }
+}
+
+type Answer = unknown | (() => { status?: number; body: unknown } | Promise<{ status?: number; body: unknown }>);
+
+const WAITING_RIDE = {
+  ride_id: '00000000-0000-4000-8000-0000000000a1', code: 'BIENVENIDA-VERANO-2026-HABANA', waiting_since: '2026-12-23T12:00:00Z', wait_s: 840,
+  help_requested_at: '2026-12-23T12:05:00Z', service_type: 'triciclo_basico', estimated_fare_cup: 1234567,
+  pickup_address: 'Calle 23 e/ L y M, Vedado, Plaza de la Revolución, La Habana (frente al Hotel Habana Libre)',
+  dropoff_address: 'Avenida de los Presidentes e/ 25 y 27, Vedado, Plaza de la Revolución, La Habana',
+  pending_offers: 1240, is_test: true,
+  owner_id: '00000000-0000-4000-8000-0000000000b1', owner_name: 'María de los Ángeles Fernández-Villaverde Rodríguez de la Caridad',
+  owner_on_shift: true, owner_assigned_at: '2026-12-23T12:06:00Z', owner_opened_at: null,
+};
+
+export const METRICS = {
+  active_rides: 3, searching_rides: 1, total_rides_today: 40, open_incidents: 2, completed_today: 20, canceled_today: 4,
+  online_with_signal: 12, commission_today: 1234567, drivers_to_review: 5, unfinished_signups: 824, pending_businesses: 1,
+  open_tickets: 7, pending_poi_submissions: 3,
+};
+
+export interface OpenOptions {
+  show?: string;
+  width: number;
+  height?: number;
+  /** 2 = text at 200 %, as a browser with its text size at that value. */
+  text?: number;
+  theme?: 'light' | 'dark';
+  role?: string;
+  /** What the server answers, by function name. A function decides it on each call. */
+  answers?: Record<string, Answer>;
+  waitingRide?: boolean;
+  /** The system's «reduce motion». On by default: nothing to wait for. */
+  motion?: 'reduce' | 'no-preference';
+}
+
+async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> {
+  const { show = 'list', width, height = 740, text = 1, theme = 'light', role = 'super_admin', answers = {}, waitingRide = false, motion = 'reduce' } = options;
+  const context = await browser.newContext({
+    viewport: { width, height }, colorScheme: theme, locale: 'es', reducedMotion: motion, timezoneId: 'America/Havana',
+  });
+  await context.addCookies([{ name: 'tricigo_panel_role', value: role, url: ORIGIN }]);
+  const data: Record<string, Answer> = {
+    get_admin_dashboard_metrics: METRICS,
+    ops_vehicles_to_review: 4,
+    admin_support_waiting_rides_v2: waitingRide ? [WAITING_RIDE] : [],
+    ...answers,
+  };
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== ORIGIN) return route.abort();
+    const file = files.get(url.pathname);
+    if (file) return route.fulfill({ body: file.body, contentType: file.type });
+    const name = url.pathname.split('/').pop()!;
+    const answer = data[name];
+    if (typeof answer === 'function') {
+      const { status = 200, body } = await (answer as () => Promise<{ status?: number; body: unknown }>)();
+      return route.fulfill({ status, json: body });
+    }
+    return route.fulfill({ json: answer ?? [] });
+  });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
+  await page.addInitScript(({ size, dark }) => {
+    const apply = () => {
+      if (size !== 1) document.documentElement.style.fontSize = `${size * 100}%`;
+      if (dark) document.documentElement.classList.add('dark');
+    };
+    if (document.documentElement) apply();
+    else document.addEventListener('readystatechange', apply, { once: true });
+  }, { size: text, dark: theme === 'dark' });
+  await page.goto(`${ORIGIN}/?show=${show}`);
+  await page.locator('#main-content').waitFor({ timeout: 30_000 }).catch((error: Error) => {
+    throw new Error(`the panel did not open: ${errors.join('\n') || error.message}`);
+  });
+  await page.waitForTimeout(150);
+  return page;
+}
+
+/** Text of the page that a person cannot get to: cut by a box that does not scroll, or past the edge of the screen. */
+export function cutText(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const cut = new Set<string>();
+    const screen = document.documentElement.clientWidth;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      const words = node.textContent?.trim();
+      if (!el || !words || el.closest('script, style, option, .sr-only') || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const line of range.getClientRects()) {
+        if (line.width < 1) continue;
+        let reachable = false;
+        let out = line.right > screen + 1.5 || line.left < -1.5;
+        for (let box: Element | null = el; box && box !== document.documentElement; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          if (style.overflowX !== 'visible' && !(box === el && style.display === 'inline')) {
+            if (/auto|scroll/.test(style.overflowX) && box.scrollWidth > box.clientWidth + 1) { reachable = true; break; }
+            const edge = box.getBoundingClientRect();
+            // «…» is a decision of the component; the whole text is one step away.
+            if (style.textOverflow === 'ellipsis') { reachable = true; break; }
+            if (line.right > edge.right + 1.5 || line.left < edge.left - 1.5) out = true;
+          }
+          if (style.position === 'fixed') break;
+        }
+        if (out && !reachable) cut.add(`${el.tagName.toLowerCase()} «${words.slice(0, 60)}» ${Math.round(line.left)}..${Math.round(line.right)}`);
+      }
+    }
+    if (document.documentElement.scrollWidth > screen) cut.add(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${screen}`);
+    return [...cut];
+  });
+}
+
+/** Controls whose box leaves the screen with no way to scroll to them. */
+export function lostControls(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const lost: string[] = [];
+    const root = document.querySelector('[role="dialog"][aria-modal="true"]') ?? document.body;
+    const controls = [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea')]
+      .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest('.sr-only') && !el.matches('.sr-only'));
+    for (const el of controls) {
+      const box = el.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) continue;
+      let scrolls = false;
+      for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowX) && up.scrollWidth > up.clientWidth + 1) scrolls = true;
+      const name = (el.getAttribute('aria-label') ?? el.textContent ?? el.getAttribute('placeholder') ?? '').trim().slice(0, 50);
+      if (!scrolls && (box.left < -1 || box.right > document.documentElement.clientWidth + 1)) lost.push(`${el.tagName.toLowerCase()} «${name}» ${Math.round(box.left)}..${Math.round(box.right)}`);
+    }
+    return lost;
+  });
+}
+
+/** Controls of a phone that are smaller than a finger: under 44 px high, links inside a text aside. */
+export function smallControls(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>('a[href], button, select, input:not([type="hidden"])')]
+    .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest('.sr-only') && getComputedStyle(el).display !== 'inline'
+      // The whole card is this link's: it is drawn over it.
+      && !el.matches('li [data-row-open]'))
+    .map((el) => ({ el, box: el.getBoundingClientRect() }))
+    .filter(({ box }) => box.height < 43.5)
+    .map(({ el, box }) => `${el.tagName.toLowerCase()} «${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)}» ${Math.round(box.width)}x${Math.round(box.height)}`));
+}
+
+/** What has the focus, as a person would name it. */
+export function focused(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || el === document.body) return 'nothing';
+    const label = el.getAttribute('aria-label') ?? (el as HTMLInputElement).labels?.[0]?.textContent ?? el.getAttribute('placeholder') ?? el.textContent ?? '';
+    return label.trim().replace(/\s+/g, ' ').slice(0, 80) || el.id || el.tagName.toLowerCase();
+  });
+}
+
+interface Fixtures {
+  browser: Browser;
+  open: (options: OpenOptions) => Promise<Page>;
+}
+
+/** `it` with an `open` that gives a page of the fixture, closed when the test ends. One browser per file. */
+export const it = test.extend<Fixtures>({
+  // eslint-disable-next-line no-empty-pattern -- vitest reads the fixtures it needs from this pattern
+  browser: [async ({}, use) => {
+    await buildFixture();
+    const browser = await launchBrowser();
+    await use(browser);
+    await browser.close();
+  }, { scope: 'file' }],
+  open: async ({ browser }, use) => {
+    const contexts: BrowserContext[] = [];
+    await use(async (options) => {
+      const page = await openPanel(browser, options);
+      contexts.push(page.context());
+      return page;
+    });
+    await Promise.all(contexts.map((context) => context.close()));
+  },
+});
