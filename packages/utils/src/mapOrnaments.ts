@@ -205,6 +205,45 @@ export function homeMapOrnamentsCover(m: {
   return underTabBar + sheet;
 }
 
+/** Where the driver home's sheet is: its top in the tab screen, as the sheet reports it, or a panel's height. */
+export type HomeSheetPlace = { top: number } | { px: number };
+
+/**
+ * What covers the driver home map. On native the map is as tall as the window and the
+ * tab screen (the sheet's container) starts at its top, so the sheet's top in the screen
+ * is its top on the map. On the web the map fills its box, which is the screen. `top` is
+ * what covers the map's top (the header, the high-demand notice), measured on screen.
+ */
+export function homeMapCovers(m: {
+  web: boolean;
+  windowHeight: number;
+  screenHeight: number | null | undefined;
+  mapBoxHeight: number | null | undefined;
+  sheet: HomeSheetPlace;
+  top: number | null | undefined;
+}): Required<{ [K in keyof MapOrnamentCovers]: number }> {
+  const top = finite(m.top) ? Math.max(0, m.top) : 0;
+  const mapHeight = m.web ? (finite(m.mapBoxHeight) ? m.mapBoxHeight : finite(m.screenHeight) ? m.screenHeight : m.windowHeight) : m.windowHeight;
+  if ('top' in m.sheet) {
+    const t = finite(m.sheet.top) ? m.sheet.top : mapHeight;
+    return { mapHeight, top, bottom: Math.max(0, mapHeight - t) };
+  }
+  const px = finite(m.sheet.px) ? Math.max(0, m.sheet.px) : 0;
+  const underTabBar = !m.web && finite(m.screenHeight) ? Math.max(0, mapHeight - m.screenHeight) : 0;
+  return { mapHeight, top, bottom: underTabBar + px };
+}
+
+/**
+ * The highest a sheet may rest (its height in its container) and leave the ornaments'
+ * strip free under what covers the map's top. A screen passes its tallest snap point
+ * through it.
+ */
+export function sheetMaxForFreeStrip(m: { containerHeight: number | null | undefined; top: number | null | undefined; wanted: number }): number {
+  if (!finite(m.containerHeight)) return m.wanted;
+  const top = finite(m.top) ? Math.max(0, m.top) : 0;
+  return Math.max(0, Math.min(m.wanted, m.containerHeight - top - MAP_ORNAMENT_STRIP));
+}
+
 /** The slice of mapbox-gl `createMapboxWebMap` needs, without importing mapbox-gl here. */
 export interface WebMapboxConstructor<M> extends WebMapboxForOrnaments {
   Map: new (options: never) => M;

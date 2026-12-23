@@ -32,8 +32,8 @@ import {
   havanaMidnightUtc,
   emailNoticeVisible,
   formatTime,
-  homeMapOrnamentsCover,
-  snapPointPx,
+  homeMapCovers,
+  sheetMaxForFreeStrip,
 } from '@tricigo/utils';
 import { useSystemDropNotice } from '@/hooks/useSystemDropNotice';
 import { openNavigation } from '@/utils/navigation';
@@ -259,7 +259,12 @@ function NativeDriverHomeScreen() {
   // TG-8: the screen's height (above the tab bar) and where the home sheet rests: the map's
   // Mapbox logo and "i" sit above the sheet, wherever it settles.
   const [homeScreenH, setHomeScreenH] = useState<number | null>(null);
-  const [homeSheetCover, setHomeSheetCover] = useState<HomeSheetCover>({ snap: '45%' });
+  const [homeSheetCover, setHomeSheetCover] = useState<HomeSheetCover>({ px: SCREEN_HEIGHT * 0.45 });
+  // What covers the map's top over the logo's corner (TG8-02), measured: the floating
+  // header and the high-demand notice. The box the map fills, for the web (TG8-07).
+  const [homeHeaderBottom, setHomeHeaderBottom] = useState<number | null>(null);
+  const [homeDemandBottom, setHomeDemandBottom] = useState<number | null>(null);
+  const [homeMapBoxH, setHomeMapBoxH] = useState<number | null>(null);
 
   // BUG-218: own vehicle type for the IDLE map marker (was hardcoded
   // "triciclo"). Maps DriverProfile vehicle.type → marker icon slug.
@@ -1301,6 +1306,8 @@ function NativeDriverHomeScreen() {
 
   // ── Idle / online / offline — Map + HomeBottomSheet ─────────────────────
   const firstRide = incomingRequests[0] ?? null;
+  const demandNoticeShown = isOnline && !simpleMapMode && demandHotspots.length > 0;
+  const homeTopCover = Math.max(homeHeaderBottom ?? 0, demandNoticeShown ? homeDemandBottom ?? 0 : 0);
 
   return (
     <View style={styles.container} onLayout={(e) => setHomeScreenH(e.nativeEvent.layout.height)}>
@@ -1312,7 +1319,7 @@ function NativeDriverHomeScreen() {
            keep the data hooks running in the background so toggling
            back to full mode is instant — only the visual layers are
            suppressed. */}
-      <View style={StyleSheet.absoluteFillObject}>
+      <View style={StyleSheet.absoluteFillObject} onLayout={(e) => setHomeMapBoxH(e.nativeEvent.layout.height)}>
         <RideMapView
           ref={mapRef}
           driverLocation={driverLocation}
@@ -1327,7 +1334,7 @@ function NativeDriverHomeScreen() {
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
           // default snap ('45%'); +16 lifts it just above the sheet's edge.
           recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
-          ornamentsBottom={homeMapOrnamentsCover({ mapHeight: SCREEN_HEIGHT, containerHeight: homeScreenH, sheetPx: 'px' in homeSheetCover ? homeSheetCover.px : snapPointPx(homeSheetCover.snap, homeScreenH ?? SCREEN_HEIGHT) })}
+          ornamentsBottom={homeMapCovers({ web: Platform.OS === 'web', windowHeight: SCREEN_HEIGHT, screenHeight: homeScreenH, mapBoxHeight: homeMapBoxH, sheet: homeSheetCover, top: homeTopCover })}
           vehicleType={ownVehicleType}
         />
         {/* Subtle dim when offline */}
@@ -1347,7 +1354,11 @@ function NativeDriverHomeScreen() {
       />
 
       {/* ── Layer 2: Floating header + badges ── */}
-      <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+      <View
+        style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]}
+        pointerEvents="box-none"
+        onLayout={(e) => setHomeHeaderBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
+      >
         <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
       </View>
 
@@ -1493,8 +1504,9 @@ function NativeDriverHomeScreen() {
            to move. Still non-interactive (map gestures).
            V4 — hidden in simple map mode (the underlying layer is also
            suppressed, so the banner would be lying about what's on screen). */}
-      {isOnline && !simpleMapMode && demandHotspots.length > 0 && (
+      {demandNoticeShown && (
         <View
+          onLayout={(e) => setHomeDemandBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
           style={{
             position: 'absolute',
             left: 16,
@@ -1533,6 +1545,7 @@ function NativeDriverHomeScreen() {
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
         onSheetCover={setHomeSheetCover}
+        maxSheetPx={homeScreenH == null ? null : sheetMaxForFreeStrip({ containerHeight: homeScreenH, top: homeTopCover, wanted: homeScreenH * 0.85 })}
         tripFeedback={<>
           {offerFailure && offerFailure.driverId === profile?.id && (
             <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />

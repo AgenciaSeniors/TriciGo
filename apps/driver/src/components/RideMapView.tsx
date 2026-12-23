@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale, mapboxOrnaments, createMapboxWebMap, setWebMapOrnamentsInset, MAP_ORNAMENT_MARGIN } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale, mapboxOrnaments, createMapboxWebMap, setWebMapOrnamentsInset, MAP_ORNAMENT_MARGIN, type MapOrnamentCovers } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -109,8 +109,9 @@ interface RideMapViewProps {
    * TG-8: how much of the map's bottom is covered now (the home sheet), measured by
    * the screen. The Mapbox logo and the "i" sit one margin above it, bottom-left.
    * Omitted: at `recenterBottom`, as before. The trip map uses its measured sheet.
+   * Pass the measured covers (`{ mapHeight, top, bottom }`) to keep them under the header too.
    */
-  ornamentsBottom?: number;
+  ornamentsBottom?: number | MapOrnamentCovers;
   /** Vehicle type for the driver marker icon */
   vehicleType?: 'triciclo' | 'moto' | 'auto' | 'confort' | string;
   /** When true, camera follows driver position with heading rotation */
@@ -247,9 +248,11 @@ function WebMapboxView({
   // sheet is an opaque panel across the whole bottom.
   const ornamentsBottomRef = useRef(ornamentsBottom);
   ornamentsBottomRef.current = ornamentsBottom;
+  // A covers object is new on each render: compare by value.
+  const ornamentsKey = JSON.stringify(ornamentsBottom);
   useEffect(() => {
-    if (mapRef.current) setWebMapOrnamentsInset(mapRef.current, 'bottom-left', ornamentsBottom);
-  }, [ornamentsBottom]);
+    if (mapRef.current) setWebMapOrnamentsInset(mapRef.current, 'bottom-left', ornamentsBottomRef.current);
+  }, [ornamentsKey]);
   const driverMarkerRef = useRef<any>(null);
   const riderMarkerRef = useRef<any>(null);
   const pickupMarkerRef = useRef<any>(null);

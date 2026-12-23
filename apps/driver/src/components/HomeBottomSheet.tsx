@@ -33,6 +33,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
+import { SheetTopReporter } from './SheetTopReporter';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
@@ -73,11 +74,17 @@ export interface NearestHotspot {
  * or the web panel's height in pixels. The home map puts the Mapbox logo and the
  * "i" above it.
  */
-export type HomeSheetCover = { snap: string | number } | { px: number };
+/** Where the sheet is: its real top in its container (native), or the panel's height (web, desktop). */
+export type HomeSheetCover = { top: number } | { px: number };
 
 export interface HomeBottomSheetProps {
-  /** TG-8: told where the sheet rests, on mount and each time it settles somewhere else. */
+  /** TG-8: told where the sheet is, on mount and each time it moves. */
   onSheetCover?: (cover: HomeSheetCover) => void;
+  /**
+   * TG-8 (TG8-02): the tallest the sheet may rest, in points of its container, so the map
+   * keeps the logo's strip under the header. Omitted: 85 % as always.
+   */
+  maxSheetPx?: number | null;
   // ── State ──
   isOnline: boolean;
   isOnBreak: boolean;
@@ -225,17 +232,21 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const palette = isDark ? cubanDark : cubanLight;
 
   const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} />;
-  const ladder = props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE;
+  const baseLadder = props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE;
+  const { maxSheetPx } = props;
+  // TG8-02: the tallest rest never reaches the logo's strip under the header. One min():
+  // the library takes a number as points and a string as a percent of its container.
+  const ladder: (string | number)[] = typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx)
+    ? [baseLadder[0], baseLadder[1], maxSheetPx]
+    : baseLadder;
   const initialIndex = props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE;
   const { onSheetCover } = props;
-  // TG-8: the sheet's rest on mount and after the online⇄offline remount. The desktop
-  // sidebar sits on the right and covers nothing at the map's bottom; the web panel
-  // reports its own height.
+  // TG-8: the desktop sidebar sits on the right and covers nothing at the map's bottom;
+  // the web panel reports its own height; the native sheet its real top (SheetTopReporter).
   useEffect(() => {
     if (isDesktop) onSheetCover?.({ px: 0 });
-    else if (Platform.OS !== 'web') onSheetCover?.({ snap: ladder[initialIndex] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDesktop, props.isOnline]);
+  }, [isDesktop]);
 
   if (isDesktop) {
     return (
@@ -261,13 +272,15 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       // driver last dragged to, which is how the CTA got buried in the first
       // place: drag down while online, go offline, and index 0 now means 18%.
       key={props.isOnline ? 'sheet-online' : 'sheet-offline'}
-      snapPoints={props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE}
+      snapPoints={ladder}
       initialIndex={initialIndex}
       theme={isDark ? 'dark' : 'light'}
       scrollable
-      onChange={(index) => onSheetCover?.(index < 0 ? { px: 0 } : { snap: ladder[index] ?? 0 })}
       onWebHeight={(height) => onSheetCover?.({ px: height })}
+      // The web panel grows with its content: the same cap (TG8-07).
+      style={Platform.OS === 'web' && typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx) ? { maxHeight: maxSheetPx } : undefined}
     >
+      {Platform.OS !== 'web' && onSheetCover ? <SheetTopReporter onTop={(top) => onSheetCover({ top })} /> : null}
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}
       </View>

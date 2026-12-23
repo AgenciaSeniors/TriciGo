@@ -59,6 +59,7 @@ const NATIVE_STUBS = {
   'expo-file-system/legacy': here('./stubs/expo-file-system.ts'),
   '@sentry/react-native': here('./stubs/sentry-react-native.ts'),
   'react-native-svg': here('./stubs/react-native-svg.tsx'),
+  'react-native-reanimated': here('./stubs/react-native-reanimated.ts'),
 };
 
 /**

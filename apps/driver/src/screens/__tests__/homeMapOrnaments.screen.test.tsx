@@ -11,7 +11,7 @@ import { Animated, Dimensions, Platform } from 'react-native';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
-import { snapPointPx } from '@tricigo/utils';
+import { MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_STRIP, placeMapOrnaments } from '@tricigo/utils';
 
 installFakeLayout();
 
@@ -23,9 +23,14 @@ await vi.hoisted(async () => {
     (key === 'window' ? { width: 360, height: 800, scale: 1, fontScale: 1 } : get(key))) as typeof Dimensions.get;
 });
 
+type Covers = { mapHeight: number; top: number; bottom: number };
 const home = vi.hoisted(() => ({
-  ornamentsBottom: [] as Array<number | undefined>,
-  onChange: undefined as ((index: number) => void) | undefined,
+  ornamentsBottom: [] as Array<Covers | number | undefined>,
+  snapPoints: [] as Array<(string | number)[] | undefined>,
+  style: undefined as unknown,
+  // The library's own position of the sheet (TG8-01): set it and call move().
+  position: 400,
+  move: undefined as ((position: number) => void) | undefined,
 }));
 
 const network = vi.hoisted(() => ({ config: null as null | { reachabilityUrl: string; reachabilityMethod: string; useNativeReachability: boolean; reachabilityTest: (r: Response) => Promise<boolean> }, failure: null as null | (() => void), listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean | null }) => void>() }));
@@ -42,18 +47,33 @@ vi.mock('@tricigo/api', async (original) => {
     rideService: { ...actual.rideService, subscribeToRide: vi.fn(() => ({ unsubscribe: vi.fn() })), subscribeToNewRides: vi.fn(() => ({ unsubscribe: vi.fn() })) } };
 });
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (p: { ornamentsBottom?: number }) => { home.ornamentsBottom.push(p.ornamentsBottom); return null; },
+  RideMapView: (p: { ornamentsBottom?: Covers | number }) => { home.ornamentsBottom.push(p.ornamentsBottom); return null; },
   default: () => null,
 }));
-// The stand-in sheet ignores onChange; keep it, so a test can settle the sheet at a snap point.
+// The stand-in sheet keeps its snap points; its position comes from the test.
 vi.mock('@gorhom/bottom-sheet', async (original) => {
-  const actual = await original<Record<string, unknown> & { default: React.ComponentType<Record<string, unknown>> }>();
+  const actual = await original<Record<string, unknown> & { default: React.ComponentType<Record<string, unknown>>; useBottomSheet: () => object }>();
   const { createElement, forwardRef } = await import('react');
   const Sheet = forwardRef<unknown, Record<string, unknown>>(function Sheet(p, ref) {
-    home.onChange = p.onChange as ((i: number) => void) | undefined;
+    home.snapPoints.push(p.snapPoints as (string | number)[]);
     return createElement(actual.default, { ...p, ref });
   });
-  return { ...actual, default: Sheet };
+  return { ...actual, default: Sheet, useBottomSheet: () => ({ ...actual.useBottomSheet(), animatedPosition: { get value() { return home.position; } } }) };
+});
+vi.mock('react-native-reanimated', async () => {
+  const { useEffect, useRef } = await import('react');
+  return {
+    runOnJS: (fn: (value: number) => void) => fn,
+    useSharedValue: (initial: unknown) => useRef({ value: initial }).current,
+    useAnimatedReaction: (prepare: () => number, react: (value: number, previous: number | null) => void) => {
+      const previous = useRef<number | null>(null);
+      useEffect(() => {
+        const run = () => { const v = prepare(); react(v, previous.current); previous.current = v; };
+        home.move = (position) => { home.position = position; run(); };
+        run();
+      }, [prepare, react]);
+    },
+  };
 });
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
 // The floating bubble is a native module.
@@ -88,17 +108,22 @@ describe('the home sheet says where it rests (TG8-02)', () => {
     ctaScaleAnim: new Animated.Value(1), onCtaPressIn: noop, onCtaPressOut: noop,
   };
 
-  it.each([
-    [false, ['45%', '65%', '85%']],
-    [true, ['18%', '45%', '85%']],
-  ] as const)('online %s: on mount and after each settle', async (isOnline, ladder) => {
+  it.each([false, true])('online %s: its real top, on mount and as it moves, also between snap points', async (isOnline) => {
     const seen: HomeSheetCover[] = [];
+    home.position = 404.8;
     await renderScreen(() => <HomeBottomSheet {...props} isOnline={isOnline} onSheetCover={(c) => seen.push(c)} />);
-    expect(seen.at(-1)).toEqual({ snap: isOnline ? '45%' : '45%' });
-    for (const [i, snap] of ladder.entries()) {
-      await act(async () => { home.onChange?.(i); });
-      expect(seen.at(-1)).toEqual({ snap });
+    expect(seen.at(-1)).toEqual({ top: 405 });
+    // The dynamic detent of TG8-01 (110.4) and a content change that moves it without a new index.
+    for (const top of [262, 110.4, 150, 404.8]) {
+      await act(async () => { home.move?.(top); await new Promise((r) => setTimeout(r, 120)); });
+      expect(seen.at(-1)).toEqual({ top: Math.round(top) });
     }
+  });
+
+  it('caps its tallest rest where it is told (TG8-02)', async () => {
+    home.snapPoints.length = 0;
+    await renderScreen(() => <HomeBottomSheet {...props} maxSheetPx={300} />);
+    expect(home.snapPoints.at(-1)).toEqual(['45%', '65%', 300]);
   });
 });
 
@@ -134,9 +159,10 @@ describe('on the web the sheet reports its panel height (TG8-05)', () => {
   });
 });
 
-describe('the home map keeps the logo above the sheet (TG8-02)', { timeout: 30_000 }, () => {
-  it.each([0, 24])('with a %d pt bottom inset, at every rest of the offline sheet', async (bottomInset) => {
+describe('the home map keeps the logo above the sheet and under the header (TG8-01, TG8-02)', { timeout: 30_000 }, () => {
+  it.each([[0, 24], [24, 44]])('with a %d pt bottom inset and a %d pt top inset, wherever the sheet stops', async (bottomInset) => {
     home.ornamentsBottom.length = 0;
+    home.snapPoints.length = 0;
     const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
     const backend = installFakeSupabase();
     backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -146,16 +172,59 @@ describe('the home map keeps the logo above the sheet (TG8-02)', { timeout: 30_0
     useDriverStore.setState({ profile: { id: '22222222-2222-4222-8222-222222222222', user_id: user.id, status: 'approved', is_online: false } as never,
       isOnline: false, isProfileLoaded: true });
     await renderScreen(HomeScreen);
-    // The tab bar is 64 pt plus the inset.
     const windowH = Dimensions.get('window').height;
     expect(windowH).toBe(800);
     const screenH = windowH - 64 - bottomInset;
     const screen = document.querySelector('[data-testid="bottom-sheet"]')!.parentElement!;
     await act(async () => { await layoutView(screen, { y: 0, height: screenH }); });
-    for (const [i, snap] of (['45%', '65%', '85%'] as const).entries()) {
-      await act(async () => { home.onChange?.(i); });
-      const sheetTopFromMapBottom = windowH - screenH + snapPointPx(snap, screenH);
-      expect(home.ornamentsBottom.at(-1)).toBeCloseTo(sheetTopFromMapBottom, 5);
+    // The floating header: the first child of the screen after the map and the scrim.
+    const header = [...screen.children].find((c) => (c as HTMLElement).getAttribute('pointer-events') === 'box-none'
+      || getComputedStyle(c as HTMLElement).zIndex === '10') as HTMLElement | undefined;
+    expect(header).toBeDefined();
+    await act(async () => { await layoutView(header!, { y: 0, height: 82 }); });
+    // The tallest rest leaves 44 pt under the 82 pt header.
+    const tallest = home.snapPoints.at(-1)!.at(-1) as number;
+    expect(tallest).toBe(Math.min(0.85 * screenH, screenH - 82 - MAP_ORNAMENT_STRIP));
+    for (const top of [screenH - tallest, 262, 110.4, screenH * 0.55]) {
+      await act(async () => { home.move?.(top); await new Promise((r) => setTimeout(r, 120)); });
+      const covers = home.ornamentsBottom.at(-1) as Covers;
+      expect(covers).toEqual({ mapHeight: windowH, top: 82, bottom: windowH - Math.round(top) });
+      // The logo and the "i" sit inside the map, under the header and over the sheet when there is room.
+      const b = placeMapOrnaments(covers);
+      expect(b).toBeGreaterThanOrEqual(0);
+      expect(windowH - b - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(82);
+      if (Math.round(top) >= 82 + MAP_ORNAMENT_STRIP) expect(b).toBeGreaterThanOrEqual(covers.bottom + MAP_ORNAMENT_MARGIN);
+    }
+  });
+});
+
+describe('Expo-web home: the map is the box it fills (TG8-07)', { timeout: 30_000 }, () => {
+  it('uses that box, not the window, and caps the panel', async () => {
+    const os = Platform.OS;
+    (Platform as { OS: string }).OS = 'web';
+    try {
+      home.ornamentsBottom.length = 0;
+      const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
+      const backend = installFakeSupabase();
+      backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+      backend.onPath('/rest/v1/rpc/', () => json(null));
+      await backend.signIn(user);
+      useAuthStore.setState({ user: user as never, isInitialized: true });
+      useDriverStore.setState({ profile: { id: '22222222-2222-4222-8222-222222222222', user_id: user.id, status: 'approved', is_online: false } as never,
+        isOnline: false, isProfileLoaded: true });
+      await renderScreen(HomeScreen);
+      const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
+      const screen = panel.parentElement!;
+      const mapBox = screen.firstElementChild as HTMLElement;
+      await act(async () => { await layoutView(screen, { y: 0, height: 736 }); });
+      await act(async () => { await layoutView(mapBox, { y: 0, height: 736 }); });
+      const header = [...screen.children].find((c) => getComputedStyle(c as HTMLElement).zIndex === '10') as HTMLElement;
+      await act(async () => { await layoutView(header, { y: 0, height: 82 }); });
+      await act(async () => { await layoutView(panel, { y: 110, height: 625.6 }); });
+      expect(home.ornamentsBottom.at(-1)).toEqual({ mapHeight: 736, top: 82, bottom: 625.6 });
+      expect(panel.style.maxHeight).toBe(`${736 - 82 - MAP_ORNAMENT_STRIP}px`);
+    } finally {
+      (Platform as { OS: string }).OS = os;
     }
   });
 });

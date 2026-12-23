@@ -12,6 +12,8 @@ import {
   placeMapOrnaments,
   createMapboxWebMap,
   setWebMapOrnamentsInset,
+  homeMapCovers,
+  sheetMaxForFreeStrip,
 } from '../mapOrnaments';
 
 const H = MAP_ORNAMENT_HEIGHT;
@@ -110,5 +112,35 @@ describe('web corners (TG8-05, TG8-07)', () => {
     // With room, the cover itself (the control keeps its own margin).
     setWebMapOrnamentsInset(map, 'bottom-left', { mapHeight: 736, top: 82, bottom: 300 });
     expect(corner()).toBe('300px');
+  });
+});
+
+describe('the driver home (TG8-01, TG8-02, TG8-07)', () => {
+  it('native: the map is the window, the sheet top comes from the sheet itself', () => {
+    // 800 pt window, a 736 pt tab screen, the sheet's real top at 110.4 (a dynamic detent).
+    expect(homeMapCovers({ web: false, windowHeight: 800, screenHeight: 736, mapBoxHeight: 736, sheet: { top: 110.4 }, top: 82 }))
+      .toEqual({ mapHeight: 800, top: 82, bottom: 800 - 110.4 });
+  });
+
+  it('native: a panel height counts under the tab bar too', () => {
+    expect(homeMapCovers({ web: false, windowHeight: 800, screenHeight: 736, mapBoxHeight: 736, sheet: { px: 300 }, top: 0 }))
+      .toEqual({ mapHeight: 800, top: 0, bottom: 64 + 300 });
+  });
+
+  it('web: the map is the box it fills, and the panel is its bottom', () => {
+    expect(homeMapCovers({ web: true, windowHeight: 800, screenHeight: 736, mapBoxHeight: 736, sheet: { px: 625.6 }, top: 82 }))
+      .toEqual({ mapHeight: 736, top: 82, bottom: 625.6 });
+  });
+
+  it('nothing measured yet: only what is known', () => {
+    expect(homeMapCovers({ web: false, windowHeight: 800, screenHeight: null, mapBoxHeight: null, sheet: { top: 400 }, top: null }))
+      .toEqual({ mapHeight: 800, top: 0, bottom: 400 });
+  });
+
+  it('sheetMaxForFreeStrip keeps 44 pt between the top cover and the sheet', () => {
+    expect(sheetMaxForFreeStrip({ containerHeight: 576, top: 82, wanted: 0.85 * 576 })).toBe(576 - 82 - 44);
+    expect(sheetMaxForFreeStrip({ containerHeight: 900, top: 82, wanted: 300 })).toBe(300);
+    expect(sheetMaxForFreeStrip({ containerHeight: Number.NaN, top: 82, wanted: 300 })).toBe(300);
+    expect(sheetMaxForFreeStrip({ containerHeight: 100, top: 82, wanted: 300 })).toBe(0);
   });
 });
