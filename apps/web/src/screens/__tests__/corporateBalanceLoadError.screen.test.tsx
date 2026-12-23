@@ -134,6 +134,16 @@ describe('/profile/corporate: the company balance', { timeout: 30_000 }, () => {
     expect(balanceLine()).not.toMatch(ZERO);
   });
 
+  it('the message has its own line, and "Reintentar" and "Recargar" share the next one', async () => {
+    await renderScreen(CorporatePage);
+    await waitFor(() => expect(balanceLine()).toContain(LOAD_ERROR()), 15_000);
+    const retry = getButton(RETRY());
+    const row = retry.parentElement!;
+    expect(getButton('Recargar').parentElement).toBe(row);
+    expect([row.style.flexWrap, row.style.alignItems]).toEqual(['wrap', 'center']);
+    expect(row.querySelector<HTMLElement>('[role="alert"]')!.style.flexBasis).toBe('100%');
+  });
+
   it('the billing summary says the same as the line above it, not 0', async () => {
     await renderScreen(CorporatePage);
     await waitFor(() => expect(balanceLine()).toContain(LOAD_ERROR()), 15_000);

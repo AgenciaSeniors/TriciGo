@@ -187,6 +187,8 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
     startedAt = performance.now();
     running = true;
     askedAgain = false;
+    // "Reintentar" goes from the error straight to loading.
+    if (!state.balance && state.failed) set({ failed: false });
     onRead();
     // Neither decides the balance: without the provider the purchase says it is
     // not available, and without the month its card is not shown.
@@ -230,8 +232,6 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
       askedAgain = true;
       return;
     }
-    // "Reintentar" goes from the error straight to loading.
-    if (!state.balance && state.failed) set({ failed: false });
     void readWallet();
   };
 

@@ -357,6 +357,14 @@ function WalletView({ userId }: { userId: string }) {
   const monthRides = month?.ride_count ?? 0;
   const monthValue = month?.total_fare_cup ?? null;
 
+  const movementsFailed = (
+    <WebEmptyState
+      title={t('common:wallet.movements_load_failed')}
+      description={t('common:wallet.movements_load_failed_desc')}
+      action={{ label: t('common:retry'), onClick: wallet.retryHistory }}
+    />
+  );
+
   return (
     <>
     <main className="page-main">
@@ -774,9 +782,9 @@ function WalletView({ userId }: { userId: string }) {
             </div>
           )}
 
-          {/* Without a balance there is no account to list: no filters over a list
-              that loads forever. The receipts link above does not need it. */}
-          {(balance || wallet.loading) && (<>
+          {/* Without a balance there is no account to list: it says that the movements could
+              not be read, with no filters. Its "Reintentar" reads the balance too. */}
+          {!balance && !wallet.loading ? movementsFailed : (<>
           <div className="wallet-filter-tabs" role="tablist" aria-label={t('wallet.filter_label', { defaultValue: 'Filtrar transacciones' })}>
             {FILTER_TAB_KEYS.map((tabKey) => {
               const tabLabel = filterTabLabel(tabKey, t);
@@ -811,13 +819,7 @@ function WalletView({ userId }: { userId: string }) {
 
           {history.status === 'loading' && <WebSkeletonList count={4} />}
 
-          {history.status === 'failed' && (history.items.length === 0 ? (
-            <WebEmptyState
-              title={t('common:wallet.movements_load_failed')}
-              description={t('common:wallet.movements_load_failed_desc')}
-              action={{ label: t('common:retry'), onClick: wallet.retryHistory }}
-            />
-          ) : (
+          {history.status === 'failed' && (history.items.length === 0 ? movementsFailed : (
             <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
               {t('common:wallet.movements_load_failed')}
             </p>

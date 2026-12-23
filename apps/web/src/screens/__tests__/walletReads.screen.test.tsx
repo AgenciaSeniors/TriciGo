@@ -73,6 +73,14 @@ function serveWallet() {
   backend.onPath(ACCOUNTS, (req) => restRowsResponse(req, [accountRow()]));
   backend.onPath(MOVEMENTS, () => json(wallet.rows));
 }
+/** "Reintentar" of the balance card; the history has its own. */
+function balanceRetry(): HTMLElement {
+  const button = document.querySelector<HTMLElement>('.wallet-balance-card button');
+  if (button?.textContent !== 'Reintentar') throw new Error('no "Reintentar" in the balance card');
+  return button;
+}
+/** What is under "Historial de transacciones". */
+const historySection = () => getByText('Historial de transacciones').parentElement!.parentElement!;
 async function comeBack() {
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   await flush();
@@ -167,11 +175,33 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
     expect(document.querySelector('a[href="/wallet/receipts"]')).not.toBeNull();
 
     serveWallet();
-    await press(getButton('Reintentar'));
+    await press(balanceRetry());
     await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
     expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
     expect(screenText()).not.toContain(FAILED);
     expect(reads(MOVEMENTS)).toHaveLength(1);
+  });
+
+  it('the title of the history never stands alone: loading, not loaded with its "Reintentar", or the list', async () => {
+    const first = gate();
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', async () => { await first.wait; return down(); });
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Cargando saldo...'));
+    expect(historySection().querySelector('[role="tablist"]')).not.toBeNull();
+    expect(historySection().textContent).not.toContain(NO_MOVEMENTS);
+
+    await first.open();
+    await waitFor(() => expect(historySection().textContent).toContain(NO_MOVEMENTS));
+    expect(historySection().textContent).not.toContain('Sin transacciones');
+    const retry = [...historySection().querySelectorAll('button')].filter((b) => b.textContent === 'Reintentar');
+    expect(retry).toHaveLength(1);
+
+    // It reads the balance and the history.
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
+    await press(retry[0]!);
+    await waitFor(() => expect(historySection().textContent).toContain('Feliz cumple'));
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
   });
 
   it('a wallet the session cannot see is not a wallet with 0', async () => {
@@ -187,7 +217,7 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
     await waitFor(() => expect(screenText()).toContain(FAILED));
     const pending = held();
     backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => pending.answer);
-    const drawn = await drawnDuring(() => press(getButton('Reintentar')));
+    const drawn = await drawnDuring(() => press(balanceRetry()));
     expect(drawn).not.toMatch(ZERO);
     expect(screenText()).toContain('Cargando saldo...');
     expect(screenText()).not.toMatch(ZERO);
@@ -228,7 +258,7 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
     await waitFor(() => expect(screenText()).toContain(FAILED));
     const before = reads('/rest/v1/rpc/ensure_wallet_account').length;
     serveWallet();
-    const retry = getButton('Reintentar');
+    const retry = balanceRetry();
     await act(async () => {
       retry.click();
       retry.click();
@@ -305,7 +335,7 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
     backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(OTHER_ACCOUNT));
     backend.onPath(ACCOUNTS, (req) => restRowsResponse(req, [{ ...accountRow(), id: OTHER_ACCOUNT, user_id: OTHER, balance: 40 }]));
     backend.onPath(MOVEMENTS, () => json([{ ...gift('g9', 'De otra cuenta'), account_id: OTHER_ACCOUNT }]));
-    await press(getButton('Reintentar'));
+    await press(balanceRetry());
     await waitFor(() => expect(screenText()).toContain('De otra cuenta'));
     expect(reads(MOVEMENTS).at(-1)?.body).toMatchObject({ p_account_id: OTHER_ACCOUNT });
   });
@@ -416,7 +446,7 @@ describe('TG-454: a read that hangs does not block the next one', { timeout: 30_
   it('"Reintentar" of the balance keeps the focus on its card', async () => {
     backend.onPath(ACCOUNTS, down);
     await renderScreen(WalletPage);
-    const retry = await waitFor(() => getButton('Reintentar'));
+    const retry = await waitFor(balanceRetry);
     serveWallet();
     await act(async () => { retry.focus(); });
     await press(retry);

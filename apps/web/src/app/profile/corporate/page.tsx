@@ -783,34 +783,35 @@ export default function CorporatePage() {
                 {isAdmin && (
                   <div style={{ marginBottom: '0.75rem' }}>
                     <p style={labelStyle}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      {/* The focus moves here with "Reintentar": its button goes away. */}
-                      <div tabIndex={-1} style={{ outline: 'none' }}>
-                        {companyBalance === undefined ? (
-                          <p role="status" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                            {t('wallet.loading_balance')}
-                          </p>
-                        ) : companyBalance === null ? (
-                          <p role="alert" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    {/* The focus moves here with "Reintentar": its button goes away. */}
+                    <div tabIndex={-1} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem 0.75rem', outline: 'none' }}>
+                      {companyBalance === undefined ? (
+                        <p role="status" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                          {t('wallet.loading_balance')}
+                        </p>
+                      ) : companyBalance === null ? (
+                        <>
+                          {/* On a line of its own, so the two buttons below are level. */}
+                          <p role="alert" style={{ flexBasis: '100%', margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                             {t('corporate_balance_load_error')}
-                            <button
-                              type="button"
-                              aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
-                              onClick={(e) => {
-                                e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
-                                retryBalance(acc.id);
-                              }}
-                              style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
-                            >
-                              {t('corporate_balance_retry')}
-                            </button>
                           </p>
-                        ) : (
-                          <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                            {formatTRC(companyBalance)}
-                          </p>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
+                            onClick={(e) => {
+                              e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                              retryBalance(acc.id);
+                            }}
+                            style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
+                          >
+                            {t('corporate_balance_retry')}
+                          </button>
+                        </>
+                      ) : (
+                        <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {formatTRC(companyBalance)}
+                        </p>
+                      )}
                       <button
                         onClick={() => setRechargeAccountId(rechargeAccountId === acc.id ? null : acc.id)}
                         style={{
