@@ -1495,6 +1495,18 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     for (const h of px) expect(h).toBeGreaterThanOrEqual(24 + footerH);
   });
 
+  it('the manual action keeps the dark outline label on the always-dark panel with the phone in light mode (TG-399)', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    const title = tr('trip.arrival_manual_action', D);
+    const label = [...manualButton()!.querySelectorAll<HTMLElement>('*')].find((el) => el.textContent === title && !el.children.length);
+    // primary-500 (#FF4D00) on the panel's #18203A, not primary-700 (#BF3800, 2.89:1).
+    expect(label && getComputedStyle(label).color).toBe('rgb(255, 77, 0)');
+  });
+
   it('an older eligible answer that arrives after a newer refusal never reopens the action (B2)', async () => {
     let n = 0;
     let releaseOld: (() => void) | null = null;

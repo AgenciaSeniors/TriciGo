@@ -1096,6 +1096,9 @@ export function DriverTripView() {
                 variant="outline"
                 size="md"
                 fullWidth
+                // The arrival panel is always dark: without forceDark the outline label follows the phone's scheme
+                // and, in light mode, turns primary-700 on #18203A (2.89:1).
+                forceDark
                 loading={destinationArrival.submitting}
                 style={{ marginTop: 8 }}
                 onPress={() => {
