@@ -27,6 +27,8 @@ type Covers = { mapHeight: number; top: number; bottom: number };
 const home = vi.hoisted(() => ({
   ornamentsBottom: [] as Array<Covers | number | undefined>,
   snapPoints: [] as Array<(string | number)[] | undefined>,
+  // The library adds a rest of its own, as tall as the content, up to this (none: all its container).
+  contentRestMax: undefined as number | undefined,
   style: undefined as unknown,
   // The library's own position of the sheet (TG8-01): set it and call move().
   position: 400,
@@ -56,6 +58,7 @@ vi.mock('@gorhom/bottom-sheet', async (original) => {
   const { createElement, forwardRef } = await import('react');
   const Sheet = forwardRef<unknown, Record<string, unknown>>(function Sheet(p, ref) {
     home.snapPoints.push(p.snapPoints as (string | number)[]);
+    home.contentRestMax = p.maxDynamicContentSize as number | undefined;
     return createElement(actual.default, { ...p, ref });
   });
   return { ...actual, default: Sheet, useBottomSheet: () => ({ ...actual.useBottomSheet(), animatedPosition: { get value() { return home.position; } } }) };
@@ -124,6 +127,8 @@ describe('the home sheet says where it rests (TG8-02)', () => {
     home.snapPoints.length = 0;
     await renderScreen(() => <HomeBottomSheet {...props} maxSheetPx={300} />);
     expect(home.snapPoints.at(-1)).toEqual(['45%', '65%', 300]);
+    // The content-sized rest too: a long content rose over the header (useAnimatedDetents).
+    expect(home.contentRestMax).toBe(300);
   });
 });
 
@@ -185,6 +190,7 @@ describe('the home map keeps the logo above the sheet and under the header (TG8-
     // The tallest rest leaves 44 pt under the 82 pt header.
     const tallest = home.snapPoints.at(-1)!.at(-1) as number;
     expect(tallest).toBe(Math.min(0.85 * screenH, screenH - 82 - MAP_ORNAMENT_STRIP));
+    expect(home.contentRestMax).toBe(tallest);
     for (const top of [screenH - tallest, 262, 110.4, screenH * 0.55]) {
       await act(async () => { home.move?.(top); await new Promise((r) => setTimeout(r, 120)); });
       const covers = home.ornamentsBottom.at(-1) as Covers;

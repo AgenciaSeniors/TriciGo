@@ -70,11 +70,9 @@ export interface NearestHotspot {
 }
 
 /**
- * TG-8: where the sheet covers the map: a snap point of its container (native),
- * or the web panel's height in pixels. The home map puts the Mapbox logo and the
- * "i" above it.
+ * TG-8: where the sheet is: its real top in its container (native), or the panel's
+ * height (web, desktop). The home map puts the Mapbox logo and the "i" above it.
  */
-/** Where the sheet is: its real top in its container (native), or the panel's height (web, desktop). */
 export type HomeSheetCover = { top: number } | { px: number };
 
 export interface HomeBottomSheetProps {
@@ -236,9 +234,8 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const { maxSheetPx } = props;
   // TG8-02: the tallest rest never reaches the logo's strip under the header. One min():
   // the library takes a number as points and a string as a percent of its container.
-  const ladder: (string | number)[] = typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx)
-    ? [baseLadder[0], baseLadder[1], maxSheetPx]
-    : baseLadder;
+  const cap = typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx) ? maxSheetPx : undefined;
+  const ladder: (string | number)[] = cap === undefined ? baseLadder : [baseLadder[0], baseLadder[1], cap];
   const initialIndex = props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE;
   const { onSheetCover } = props;
   // TG-8: the desktop sidebar sits on the right and covers nothing at the map's bottom;
@@ -273,12 +270,14 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       // place: drag down while online, go offline, and index 0 now means 18%.
       key={props.isOnline ? 'sheet-online' : 'sheet-offline'}
       snapPoints={ladder}
+      // The rest the library adds for the content's height, too.
+      maxDynamicContentSize={cap}
       initialIndex={initialIndex}
       theme={isDark ? 'dark' : 'light'}
       scrollable
       onWebHeight={(height) => onSheetCover?.({ px: height })}
       // The web panel grows with its content: the same cap (TG8-07).
-      style={Platform.OS === 'web' && typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx) ? { maxHeight: maxSheetPx } : undefined}
+      style={Platform.OS === 'web' && cap !== undefined ? { maxHeight: cap } : undefined}
     >
       {Platform.OS !== 'web' && onSheetCover ? <SheetTopReporter onTop={(top) => onSheetCover({ top })} /> : null}
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>

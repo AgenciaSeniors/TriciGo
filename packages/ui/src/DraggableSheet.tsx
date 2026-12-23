@@ -62,6 +62,12 @@ export interface DraggableSheetProps {
    */
   topInset?: number;
   /**
+   * Native: the tallest the rest gorhom adds by itself may be, in points. It is as tall as the
+   * content, up to the whole container by default, whatever `snapPoints` says (TG-8: on the
+   * driver's home it went over the header and the map's logo).
+   */
+  maxDynamicContentSize?: number;
+  /**
    * Web only: the panel's rendered height, each time it changes. On native the
    * sheet's height is its snap point (`onChange`); on the web it is the panel's
    * content, up to 85 % of the screen (TG-8: the map's ornaments sit above it).
@@ -146,6 +152,7 @@ export function DraggableSheet({
   bottomSafeArea = false,
   footer,
   topInset = 0,
+  maxDynamicContentSize,
   onWebHeight,
   onFooterHeight,
 }: DraggableSheetProps) {
@@ -308,6 +315,7 @@ export function DraggableSheet({
         onChange={handleSheetChange}
         style={style}
         topInset={topInset}
+        maxDynamicContentSize={maxDynamicContentSize}
         animateOnMount
       >
         {scrollable ? (
