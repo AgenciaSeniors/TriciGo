@@ -9,7 +9,7 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -337,5 +337,12 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(formatCUP(1834));
     expect(screenText()).not.toContain(formatCUP(2684));
     expect(cardLabel()).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
+
+    // It says what is missing, and asking again brings it (TG-36).
+    expect(screenText()).toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
+    backend.onPath(SUBSIDY_PATH, () => json([{ id: 'lt-1', ledger_entries: [{ amount: 850 }] }]));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(amountOf(tr('trip.you_keep', { ns: 'driver' }))).toBe(2684));
+    expect(screenText()).not.toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
   });
 });
