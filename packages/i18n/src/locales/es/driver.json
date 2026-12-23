@@ -1023,6 +1023,8 @@
     "failed": "Verificación fallida. Intenta de nuevo.",
     "expired": "La verificación expiró. Solicita una nueva.",
     "doc_verified": "Verificado",
+    "vehicle_unavailable": "No se pudo confirmar el vehículo. Revisa Mis vehículos.",
+    "vehicle_number": "{{label}} · Vehículo {{number}}",
     "doc_rejected": "Rechazado",
     "doc_pending": "Pendiente",
     "reupload": "Re-subir documento",
