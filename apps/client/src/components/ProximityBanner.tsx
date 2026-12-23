@@ -19,6 +19,8 @@ interface ProximityBannerProps {
   serviceType?: string | null;
   /** Called when banner is dismissed (tap or auto) */
   onDismiss: () => void;
+  /** TG8-04: the height it really takes of the map's bottom edge, margins included, each time it changes. */
+  onHeight?: (height: number) => void;
 }
 
 const COLORS = {
@@ -31,7 +33,7 @@ const ICONS = {
   dropoff: 'location-outline' as const,
 };
 
-/** What the banner takes of the map's bottom edge, with its margins. */
+/** What the banner takes of the map's bottom edge, with its margins, until it is measured (onHeight). */
 export const PROXIMITY_BANNER_HEIGHT = 90;
 
 /**
@@ -41,7 +43,7 @@ export const PROXIMITY_BANNER_HEIGHT = 90;
  * Over the top of the screen it covered SOS for the ~15 s it is up, and a tap
  * there closed the banner (TG-150). The driver is at the centre of the map.
  */
-export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false, serviceType = null }: ProximityBannerProps) {
+export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, onHeight, isDelivery = false, serviceType = null }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
   const slideAnim = useRef(new Animated.Value(60)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -95,6 +97,7 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
   return (
     <Pressable
       onPress={handleDismiss}
+      onLayout={onHeight ? (e) => onHeight(e.nativeEvent.layout.height) : undefined}
       style={styles.wrapper}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"

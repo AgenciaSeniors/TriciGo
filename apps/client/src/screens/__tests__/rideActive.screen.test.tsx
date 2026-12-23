@@ -16,16 +16,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { asScreenText, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { incidentService, rideService, trustedContactService } from '@tricigo/api';
 import { Alert, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { tr } from '@tricigo/screen-test/i18n';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { formatArrivalTime, haversineDistance, polylineLengthM, vehicleTripMinutes, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { MAP_ORNAMENT_STRIP, formatArrivalTime, haversineDistance, polylineLengthM, vehicleTripMinutes, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
+
+installFakeLayout();
 
 // ── A straight trip east along one latitude in Havana: ~4.6 km, 11 points. ──
 const LAT = 23.1357;
@@ -53,9 +56,11 @@ const mapbox = vi.hoisted(() => ({
 }));
 
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { driverEtaMinutes?: number | null; routeProgress?: number | null }) =>
+  RideMapView: (props: { driverEtaMinutes?: number | null; routeProgress?: number | null; bottomOverlay?: number }) =>
     createElement('div', {
       'data-testid': 'ride-map',
+      // What the map keeps the Mapbox logo and "Recentrar" above (TG8-04).
+      'data-bottom-overlay': String(props.bottomOverlay ?? 0),
       'data-driver-eta': String(props.driverEtaMinutes ?? 'none'),
       // How much of the drawn route the map paints as travelled.
       'data-route-progress': String(props.routeProgress ?? 'none'),
@@ -320,6 +325,19 @@ describe('driver arriving and arrived at the pickup', () => {
     expect(['', 'auto']).toContain(getComputedStyle(banner).top);
   }, 15_000);
 
+  // TG8-04: the banner is as tall as its text (two lines at text scale 2): the map keeps
+  // the logo and "Recentrar" above the height it really has, and drops it when it goes.
+  it('the map keeps the logo above the banner it measured', async () => {
+    await startAt('driver_en_route', point(0.1));
+    await waitFor(() => expect(screenText()).toContain('Conductor cerca'), 3000);
+    const banner = document.querySelector('[role="alert"]') as HTMLElement;
+    const map = () => document.querySelector('[data-testid="ride-map"]')!.getAttribute('data-bottom-overlay');
+    await act(async () => { await layoutView(banner, { y: 185, height: 135 }); });
+    expect(map()).toBe('135');
+    await act(async () => { await layoutView(banner, { y: 230, height: 90 }); });
+    expect(map()).toBe('90');
+  }, 15_000);
+
   it('drops the banner and every minute figure once the driver is at the pickup', async () => {
     await startAt('driver_en_route', point(0.1));
     await waitFor(() => expect(screenText()).toContain('Conductor cerca'), 3000);
@@ -333,6 +351,17 @@ describe('driver arriving and arrived at the pickup', () => {
 
     expect(screenText()).not.toContain('Conductor cerca');
     expect(screenText()).not.toMatch(/\b\d+ min\b/);
+  }, 15_000);
+
+  // TG8-10: the "waiting for the driver" layer leaves the logo's strip at the map's bottom.
+  it('the layer that waits for the driver leaves the ornaments uncovered', async () => {
+    await startAt('accepted', null);
+    const layer = await waitFor(() => {
+      const el = document.querySelector('[data-testid="driver-position-wait"]') as HTMLElement | null;
+      if (!el) throw new Error('no waiting layer');
+      return el;
+    }, 3000);
+    expect(Number.parseFloat(getComputedStyle(layer).bottom)).toBeGreaterThanOrEqual(MAP_ORNAMENT_STRIP);
   }, 15_000);
 
   it('never shows the trip duration as the wait before the driver has a position', async () => {

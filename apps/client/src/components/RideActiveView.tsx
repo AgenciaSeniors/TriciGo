@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay, MAP_ORNAMENT_STRIP } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -366,6 +366,11 @@ export function RideActiveView() {
     driverName: rideWithDriver?.driver_name ?? null,
     isDelivery,
   });
+  // TG8-04: the banner's measured height (its text can wrap), until it goes away.
+  const [proximityBannerH, setProximityBannerH] = useState<number | null>(null);
+  const proximityShown = proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner;
+  useEffect(() => { if (!proximityShown) setProximityBannerH(null); }, [proximityShown]);
+  const proximityCover = proximityShown ? proximityBannerH ?? PROXIMITY_BANNER_HEIGHT : 0;
 
   // X3.2: Dynamic map height — 40% of screen
   const mapHeight = Math.round(Dimensions.get('window').height * 0.4);
@@ -1207,7 +1212,7 @@ export function RideActiveView() {
       {/* Live map with route polyline */}
       <View style={{ position: 'relative' }}>
         <RideMapView
-          bottomOverlay={proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner ? PROXIMITY_BANNER_HEIGHT : 0}
+          bottomOverlay={proximityCover}
           pickupLocation={activeRide.pickup_location}
           dropoffLocation={activeRide.dropoff_location}
           driverLocation={driverPosition}
@@ -1241,8 +1246,10 @@ export function RideActiveView() {
         />
         {!driverPosition && (
           <View
-            className="absolute inset-0 items-center justify-center bg-neutral-100/80 dark:bg-neutral-900/80"
-            style={{ borderRadius: 12 }}
+            testID="driver-position-wait"
+            className="absolute items-center justify-center bg-neutral-100/80 dark:bg-neutral-900/80"
+            // TG8-10: the map's bottom strip stays clear, for the Mapbox logo and the "i".
+            style={{ borderRadius: 12, top: 0, left: 0, right: 0, bottom: proximityCover + MAP_ORNAMENT_STRIP }}
           >
             {positionTimeoutReached ? (
               <Text variant="caption" color="secondary" className="mt-2 px-4 text-center">
@@ -1266,6 +1273,7 @@ export function RideActiveView() {
             serviceType={activeRide.service_type}
             etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissPickupBanner}
+            onHeight={setProximityBannerH}
           />
         )}
         {proximityAlert.showDropoffBanner && (
@@ -1274,6 +1282,7 @@ export function RideActiveView() {
             isDelivery={isDelivery}
             etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissDropoffBanner}
+            onHeight={setProximityBannerH}
           />
         )}
       </View>
