@@ -19,7 +19,9 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type Fa
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
+import { setThemeMode } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { contrast } from './colour';
 
 // The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
 // react-native-web needs a layout for that, and jsdom has none, so the test calls it.
@@ -754,6 +756,31 @@ describe('TG-122: the chips on the phone', { timeout: 30_000 }, () => {
     await act(async () => { answer([gift('late', 'Otra página')]); });
     await flush();
     expect(screenText()).not.toContain('Otra página');
+  });
+});
+
+describe('TG-122: a row with a long title or large text', { timeout: 30_000 }, () => {
+  it('is not cut, and its amount can go under it', async () => {
+    // Measured in Chromium at 360 px: beside the amount this title was always cut, and at 200 % the text of
+    // a row was one letter wide.
+    backend.onPath(MOVEMENTS, () => json([{ ...RIDE_PAYMENT, kind: 'fx', net_amount: 14, leg_amounts: [14] }]));
+    await renderScreen(WalletScreen);
+    const title = await waitFor(() => getByText('Ajuste por tipo de cambio'));
+    expect(getComputedStyle(title).whiteSpace).not.toBe('nowrap');
+    const amount = getByText('+14 TriciCoin');
+    const row = title.parentElement!.parentElement!;
+    expect(row.contains(amount)).toBe(true);
+    expect(getComputedStyle(row).flexWrap).toBe('wrap');
+  });
+});
+
+describe('TG-122: the amount that came in can be read', { timeout: 30_000 }, () => {
+  it('has 4.5:1 or more on its white card', async () => {
+    setThemeMode('light');
+    backend.onPath(MOVEMENTS, () => json([{ ...RIDE_PAYMENT, kind: 'recharge', net_amount: 13600, leg_amounts: [13600] }]));
+    await renderScreen(WalletScreen);
+    const amount = await waitFor(() => getByText('+13,600 TriciCoin'));
+    expect(contrast(getComputedStyle(amount).color, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
   });
 });
 

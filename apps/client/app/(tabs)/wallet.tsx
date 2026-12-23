@@ -104,6 +104,15 @@ const tricoinStack = require('../../assets/coins/tricoin-stack.png');
 
 const NO_MOVEMENTS: WalletMovement[] = [];
 
+// The words of a movement and its amount: side by side while both fit, and the amount under the words
+// when they do not (large text left the words one letter wide).
+const ROW_BODY = { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 } as const;
+const ROW_WORDS = { flexGrow: 1, flexShrink: 1, flexBasis: 100 } as const;
+const ROW_AMOUNT = { marginLeft: 'auto', maxWidth: '100%', alignItems: 'flex-end' } as const;
+
+/** The green of what came in: 5.02:1 on the white card (it was 3.30:1) and 10:1 on the dark one. */
+const creditColor = (isDark: boolean) => (isDark ? '#4ADE80' : '#15803D');
+
 /** A wallet nothing is known about yet. */
 const NO_BALANCE = {
   available: 0, held: 0,
@@ -1314,7 +1323,7 @@ function NativeWalletScreen() {
     // Wallet v2 PR 4: only a recharge by card has a receipt.
     const receipt = item.payment_intent_id ? receiptByPiId.get(item.payment_intent_id) : null;
     const canDownload = !!receipt?.pdf_storage_path;
-    const txColor = isCredit ? (isDark ? '#4ADE80' : '#16A34A') : (isDark ? '#F87171' : '#DC2626');
+    const txColor = isCredit ? creditColor(isDark) : (isDark ? '#F87171' : '#DC2626');
     const ride = linkedRides?.get(walletRideId(item) ?? '');
     const paymentLabel = ridePaymentLabel(item, ride, t);
     const Row = ride ? Pressable : View;
@@ -1351,38 +1360,39 @@ function NativeWalletScreen() {
             >
               <Ionicons name={walletTxnIcon(movementIconView(item)) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text
-                numberOfLines={paymentLabel ? undefined : 1}
-                style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
-              >
-                {paymentLabel ?? movementTitle(item, t)}
-              </Text>
-              {item.gift_note && (
-                <Text numberOfLines={2} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                  {item.gift_note}
+            <View style={ROW_BODY}>
+              <View style={ROW_WORDS}>
+                <Text
+                  style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
+                >
+                  {paymentLabel ?? movementTitle(item, t)}
                 </Text>
-              )}
-              <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
-              </Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
-                {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
-              </Text>
-              {balance.availableUsdCents != null && (
-                item.kind === 'fx' ? (
-                  // FX rows preserve USD value by design — never show a USD gain/loss.
-                  <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2 }}>
-                    {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
+                {item.gift_note && (
+                  <Text numberOfLines={2} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                    {item.gift_note}
                   </Text>
-                ) : usdEq >= 0.005 && (
-                  <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2, ...TABULAR }}>
-                    ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
-                  </Text>
-                )
-              )}
+                )}
+                <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
+                  {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
+                </Text>
+              </View>
+              <View style={ROW_AMOUNT}>
+                <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
+                  {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
+                </Text>
+                {balance.availableUsdCents != null && (
+                  item.kind === 'fx' ? (
+                    // FX rows preserve USD value by design — never show a USD gain/loss.
+                    <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2 }}>
+                      {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
+                    </Text>
+                  ) : usdEq >= 0.005 && (
+                    <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2, ...TABULAR }}>
+                      ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
+                    </Text>
+                  )
+                )}
+              </View>
             </View>
             {ride && <Ionicons name="chevron-forward" size={16} color={tokens.ink.secondary} />}
           </Row>
@@ -1742,7 +1752,6 @@ function NativeWalletScreen() {
                   accessible
                   style={{
                     flexDirection: 'row',
-                    alignItems: 'center',
                     backgroundColor: tokens.bg.elev1,
                     borderRadius: 14,
                     borderWidth: 1.5,
@@ -1751,30 +1760,34 @@ function NativeWalletScreen() {
                     marginBottom: 12,
                   }}
                 >
-                  <View style={{ flex: 1, marginRight: 12 }}>
-                    <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
-                      {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
-                    </Text>
-                    {openedGift.gift_note && (
-                      <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>{openedGift.gift_note}</Text>
-                    )}
-                    {openedGift.gift_reversed && (
-                      <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                        {t('wallet.gift_opened_reversed', { defaultValue: 'Este regalo se revirtió después.' })}
+                  <View style={ROW_BODY}>
+                    <View style={ROW_WORDS}>
+                      <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
+                        {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
                       </Text>
-                    )}
-                    {openedGift.account_id !== accountId && openedGift.account_type === 'tricicoin' && (
-                      <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                        {t('wallet.gift_opened_driver', { defaultValue: 'Este regalo está en tu saldo de conductor: lo ves en la app TriciGo Conductor.' })}
+                      {openedGift.gift_note && (
+                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>{openedGift.gift_note}</Text>
+                      )}
+                      {openedGift.gift_reversed && (
+                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                          {t('wallet.gift_opened_reversed', { defaultValue: 'Este regalo se revirtió después.' })}
+                        </Text>
+                      )}
+                      {openedGift.account_id !== accountId && openedGift.account_type === 'tricicoin' && (
+                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                          {t('wallet.gift_opened_driver', { defaultValue: 'Este regalo está en tu saldo de conductor: lo ves en la app TriciGo Conductor.' })}
+                        </Text>
+                      )}
+                      <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
+                        {getRelativeDay(openedGift.created_at, t('today'), t('yesterday'))}
                       </Text>
-                    )}
-                    <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                      {getRelativeDay(openedGift.created_at, t('today'), t('yesterday'))}
-                    </Text>
+                    </View>
+                    <View style={ROW_AMOUNT}>
+                      <Text style={{ color: creditColor(isDark), fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
+                        +{formatTriciCoin(openedGift.net_amount)}
+                      </Text>
+                    </View>
                   </View>
-                  <Text style={{ color: isDark ? '#4ADE80' : '#16A34A', fontWeight: '700', fontSize: 15, ...TABULAR }}>
-                    +{formatTriciCoin(openedGift.net_amount)}
-                  </Text>
                 </View>
               )}
 
