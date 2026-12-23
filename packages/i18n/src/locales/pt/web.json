@@ -1561,7 +1561,7 @@
     "intro": "Preço aproximado do Terminal 3 até {{place}}, sem trânsito. O da sua viagem depende do endereço exato e do horário.",
     "any_time": "A qualquer hora",
     "one_price": "{{vehicle}}: {{amount}}",
-    "price_range": "{{vehicle}}: de {{low}} a {{high}}, conforme o horário",
+    "price_range": "{{vehicle}}: {{low}} a {{high}}, conforme o horário",
     "hub_note": "Os preços são aproximados: para um carro, sem trânsito, do Terminal 3 até o lugar indicado."
   },
   "place_page": {

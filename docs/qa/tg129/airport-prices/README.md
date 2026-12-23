@@ -15,3 +15,4 @@ Left to right in each picture: before in light, after in light, before in dark, 
 
 * Sideways movement: 0 px at 320, 360, 390 and 1366 px with text at 200 %, and at 360 and 1366 px at 100 %, in both themes. A first version of the table moved the page 93 px at 320 px with text at 200 %: each row stacks now.
 * Where "Pedir mi viaje" starts at 360 px, El Vedado: 636 px before, 769 px after. It was 1,118 px with the price after the introduction, so the price and the button went first.
+* The price of each destination in the hub is one line at 360 and 390 px, and two at 320 px.

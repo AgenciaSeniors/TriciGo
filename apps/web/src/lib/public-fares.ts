@@ -103,7 +103,15 @@ export interface FareTrip {
   seconds: number;
 }
 
-/** The price by band: its lower bound, or the one of `trip` with `zoneMinimum` as the floor. */
+/**
+ * The price of a measured trip as the page says it. It is an approximation, so it goes to the
+ * nearest 50 CUP. The minimum is known to the peso: it stays as it is, and nothing goes under it.
+ */
+function approximatePrice(fare: number, minimum: number): number {
+  return fare <= minimum ? minimum : Math.max(minimum, Math.round(fare / 50) * 50);
+}
+
+/** The price by band: its lower bound, or the approximate one of `trip` with `zoneMinimum` as the floor. */
 function vehicleFares(config: FareConfigRow, rules: FareRuleRow[], trip?: FareTrip, zoneMinimum = 0): VehicleFares | null {
   if (!isAmount(config.min_fare_cup)) return null;
   const byBand = new Map<number, FareRuleRow>();
@@ -124,15 +132,16 @@ function vehicleFares(config: FareConfigRow, rules: FareRuleRow[], trip?: FareTr
     if (!isAmount(base) || !isAmount(km) || !isAmount(min) || !isAmount(floor)) return null;
     // The server's floor is the configuration minimum. A band below it is inconsistent.
     if (config.min_fare_cup > floor) return null;
+    const minimumFare = Math.max(floor, zoneMinimum);
     const { fare } = calculateBaseFare({
       baseFare: base,
       perKmRate: km,
       perMinRate: min,
-      minimumFare: Math.max(floor, zoneMinimum),
+      minimumFare,
       distanceKm: (trip?.metres ?? 0) / 1000,
       durationMin: (trip?.seconds ?? 0) / 60,
     });
-    bands.push({ ...BANDS[i], fromCup: fare });
+    bands.push({ ...BANDS[i], fromCup: trip ? approximatePrice(fare, minimumFare) : fare });
   }
   const free = config.free_wait_minutes;
   return { slug: config.slug, freeWaitMinutes: isAmount(free) && Number.isInteger(free) ? free : null, bands };
@@ -188,7 +197,7 @@ export function buildRouteFares(
   return { vehicles: vehicles.map((v) => v.slug), rows };
 }
 
-/** "Auto: 24,250 CUP", or its range when the hour changes it. */
+/** "Auto: 24,250 CUP", or "Auto: 24,250 a 26,850 CUP, según la hora": one short line on a phone. */
 export function routePriceLine(fares: RouteFares): string {
   const amounts = fares.rows.map((r) => r.amounts[0]!);
   const low = Math.min(...amounts);
@@ -196,7 +205,7 @@ export function routePriceLine(fares: RouteFares): string {
   const vehicle = vehicleLabel(fares.vehicles[0]!);
   return low === high
     ? fill(AIRPORT_FARE_TEXT.one_price, { vehicle, amount: formatCUP(low) })
-    : fill(AIRPORT_FARE_TEXT.price_range, { vehicle, low: formatCUP(low), high: formatCUP(high) });
+    : fill(AIRPORT_FARE_TEXT.price_range, { vehicle, low: low.toLocaleString('es-CU'), high: formatCUP(high) });
 }
 
 /** The band (0 to 3) that a Cuban wall-clock time "HH:MM" or "HH:MM:SS" falls in. */

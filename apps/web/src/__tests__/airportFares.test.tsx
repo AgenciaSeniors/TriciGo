@@ -57,18 +57,26 @@ const table = (page: HTMLElement) => [...page.querySelectorAll('table[data-route
 beforeEach(() => { server.result = { ok: true, data: data() }; });
 
 describe('the price of a measured trip', () => {
-  it('is the one the app gives: base, km and minutes, never under the airport minimum', () => {
+  it('is the one the app gives, to the nearest 50: base, km and minutes, never under the airport minimum', () => {
     // El Vedado, 18.215 km and 23.6 min. At night 650 + 1193 × 18.215 + 97 × 23.6 = 24,670; the rest is under the minimum.
     expect(buildRouteFares(data(), trip('vedado'))).toEqual({
       vehicles: ['auto_standard', 'auto_confort'],
-      rows: [{ start: '00:00', end: '06:00', amounts: [24670, 31920] }, { start: '06:00', end: '00:00', amounts: [24250, 29100] }],
+      rows: [{ start: '00:00', end: '06:00', amounts: [24650, 31900] }, { start: '06:00', end: '00:00', amounts: [24250, 29100] }],
     });
-    // Santa María del Mar, 42.669 km and 41.53 min: every hour has its own price.
-    expect(buildRouteFares(data(), trip('playas-del-este'))!.rows.map((r) => r.amounts[0])).toEqual([55583, 46101, 34932, 48415]);
+    // Santa María del Mar, 42.669 km and 41.53 min: every hour has its own price (55,583, 46,101, 34,932 and 48,415).
+    expect(buildRouteFares(data(), trip('playas-del-este'))!.rows.map((r) => r.amounts[0])).toEqual([55600, 46100, 34950, 48400]);
+  });
+
+  it('the minimum is a price known to the peso: it is not rounded, and nothing goes under it', () => {
+    const minimum = (min_fare_cup: number) => data({ zoneMinimums: [{ ...MINIMUMS[0]!, min_fare_cup }], rules: (r) => (r.service_type === 'auto_standard' ? r : null) });
+    // It follows the exchange rate, so it can be any number. The night is still 24,670.
+    expect(buildRouteFares(minimum(24325), trip('vedado'))!.rows.map((r) => r.amounts)).toEqual([[24650], [24325]]);
+    // To the nearest 50 the night would be 24,650, under a minimum of 24,660.
+    expect(buildRouteFares(minimum(24660), trip('vedado'))!.rows).toEqual([{ start: '00:00', end: '00:00', amounts: [24660] }]);
   });
 
   it('with the zone turned off there is no minimum to add', () => {
-    expect(buildRouteFares(data({ zoneMinimums: [] }), trip('vedado'))!.rows.map((r) => r.amounts[0])).toEqual([24670, 20036, 15344, 21265]);
+    expect(buildRouteFares(data({ zoneMinimums: [] }), trip('vedado'))!.rows.map((r) => r.amounts[0])).toEqual([24650, 20050, 15350, 21250]);
   });
 
   it('without knowing the minimum there is no price: it could be lower than the real one', () => {
@@ -85,7 +93,7 @@ describe('the price of a measured trip', () => {
 describe('the pages', () => {
   it('El Vedado: the price by hour, from Terminal 3 to a named place, before the booking link', async () => {
     const page = await route('vedado');
-    expect(table(page)).toEqual([['00:00 a 06:00', '24,670 CUP', '31,920 CUP'], ['06:00 a 00:00', '24,250 CUP', '29,100 CUP']]);
+    expect(table(page)).toEqual([['00:00 a 06:00', '24,650 CUP', '31,900 CUP'], ['06:00 a 00:00', '24,250 CUP', '29,100 CUP']]);
     expect([...page.querySelectorAll('table[data-route-fares] thead th')].map((th) => th.textContent)).toEqual(['Horario (hora de Cuba)', 'Auto', 'Confort']);
     const section = page.querySelector('section[aria-labelledby="route-fares-title"]')!;
     expect(section.textContent).toContain('desde la Terminal 3 hasta el Hotel Habana Libre');
@@ -119,10 +127,10 @@ describe('the pages', () => {
     const page = draw(await AirportHubPage());
     const card = (slug: string) => page.querySelector(`a[href="${AIRPORT.hubPath}/${slug}"] [data-route-price]`)?.textContent;
     expect(AIRPORT_ROUTES.map((r) => card(r.slug))).toEqual([
-      'Auto: de 24,250 CUP a 24,670 CUP, según la hora',
-      'Auto: de 24,250 CUP a 26,873 CUP, según la hora',
+      'Auto: 24,250 a 24,650 CUP, según la hora',
+      'Auto: 24,250 a 26,850 CUP, según la hora',
       'Auto: 24,250 CUP',
-      'Auto: de 34,932 CUP a 55,583 CUP, según la hora',
+      'Auto: 34,950 a 55,600 CUP, según la hora',
     ]);
     expect(page.textContent).toContain('desde la Terminal 3');
   });
