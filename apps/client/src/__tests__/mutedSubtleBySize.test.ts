@@ -21,6 +21,11 @@ import { tooLargeForSubtle, subtleUses } from './mutedSubtleBySize';
 const REPO = join(__dirname, '..', '..', '..', '..');
 const read = (path: string) => readFileSync(join(REPO, path), 'utf8');
 
+/** In a file that also holds phone screens, direct `subtleText.*` uses count only in its web functions. */
+const TOKEN_SCOPES: Record<string, string[]> = {
+  'apps/client/app/(tabs)/index.tsx': ['WebSearchingState', 'WebHomeScreen'],
+};
+
 const PANEL_FILES = [
   'apps/client/app/(tabs)/index.tsx',
   'apps/client/app/(tabs)/rides.tsx',
@@ -42,6 +47,16 @@ describe('the «subtle» size detector', () => {
     ['a 16 px glyph', `<Text style={{ fontSize: 16, color: c.textSubtle }}>✕</Text>`],
     ['inheriting 14 px from an ancestor', `<div style={{ fontSize: 14 }}><span style={{ color: c.textFaint }}>x</span></div>`],
     ['a size that is not a number', `<span style={{ fontSize: big, color: c.textFaint }}>x</span>`],
+    // B4 (cross-review of #1578 round 1): the token itself, not only the palette keys.
+    ['a 13 px text in subtleText.light', `<span style={{ fontSize: 13, color: subtleText.light }}>Buscando</span>`],
+    ['a 14 px text in subtleText.dark', `<span style={{ fontSize: 14, color: subtleText.dark }}>x</span>`],
+    ['a 14 px placeholder in subtleText.light', `<TextInput placeholderTextColor={subtleText.light} style={{ fontSize: 14 }} />`],
+    // R2: the size the merged style ends with, and a larger child that inherits the grey.
+    ['a spread 11 px style overridden by 16 px', `<span style={{ ...{ fontSize: 11, color: c.textFaint }, fontSize: 16 }}>x</span>`],
+    ['an 11 px parent whose 16 px child inherits the grey', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16 }}>x</span></div>`],
+    ['a 16 px grandchild that inherits the grey', `<div style={{ fontSize: 11, color: c.textFaint }}><p><b style={{ fontSize: 16 }}>x</b></p></div>`],
+    ['a spread that may set any size', `<span style={{ fontSize: 11, ...big, color: c.textFaint }}>x</span>`],
+    ['a branch that may leave 16 px', `<span style={{ fontSize: 11, ...(on ? { fontSize: 16 } : {}), color: c.textFaint }}>x</span>`],
   ];
   it.each(caught)('catches %s', (_name, jsx) => {
     expect(tooLargeForSubtle(wrap(jsx))).toHaveLength(1);
@@ -56,6 +71,11 @@ describe('the «subtle» size detector', () => {
     ['an icon colour', `<Ionicons name="x" size={18} color={c.textFaint} />`],
     ['a border', `<div style={{ fontSize: 16, border: \`1px solid \${c.textFaint}\` }} />`],
     ['a «muted» text at any size', `<p style={{ fontSize: 18, color: c.textMuted }}>x</p>`],
+    ['an 11 px text in subtleText.light', `<span style={{ fontSize: 11, color: subtleText.light, marginTop: 2 }}>x</span>`],
+    ['a palette entry', `<div style={{ fontSize: 16 }}>{[{ textFaint: subtleText.light, textMuted: colors.text.secondary }].length}</div>`],
+    ['a spread 16 px overridden by 11 px', `<span style={{ ...{ fontSize: 16 }, fontSize: 11, color: c.textFaint }}>x</span>`],
+    ['a larger child with its own colour', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16, color: c.text }}>x</span></div>`],
+    ['a child as small as the parent', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={{ fontSize: 11 }}>x</span></div>`],
   ];
   it.each(allowed)('lets %s through', (_name, jsx) => {
     expect(tooLargeForSubtle(wrap(jsx))).toEqual([]);
@@ -65,8 +85,8 @@ describe('the «subtle» size detector', () => {
 describe('Expo-web panels', () => {
   it.each(PANEL_FILES)('%s draws «subtle» only on text of 12 px or less', (file) => {
     const source = read(file);
-    expect(subtleUses(source, file).length, 'no «subtle» use found: is the file still a panel?').toBeGreaterThan(0);
-    const bad = tooLargeForSubtle(source, file).map((u) => `${file}:${u.line} ${u.size} px (${u.why})`);
+    expect(subtleUses(source, file, { tokenScopes: TOKEN_SCOPES[file] }).length, 'no «subtle» use found: is the file still a panel?').toBeGreaterThan(0);
+    const bad = tooLargeForSubtle(source, file, { tokenScopes: TOKEN_SCOPES[file] }).map((u) => `${file}:${u.line} ${u.size} px (${u.why})`);
     expect(bad).toEqual([]);
   });
 

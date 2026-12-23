@@ -13,11 +13,30 @@
 //   - not a text colour at all: an icon's `color=` prop, a border, a background.
 // A text colour with no font size anywhere above it takes the default size
 // (16 px on the web), so it is not small.
+//
+// Cross-review of #1578 round 1:
+//   - B4: direct uses of the token itself, `subtleText.light` / `subtleText.dark`,
+//     count too (a palette entry such as `textFaint: subtleText.light` does not).
+//     In a file that also holds phone screens, only inside the named web
+//     functions (`tokenScopes`).
+//   - R2: the font size is the one the merged style ends with, in property
+//     order (a spread overridden by a later `fontSize` takes the later one; any
+//     size a branch may leave counts, the largest wins), and a descendant that
+//     sets a larger size without its own colour inherits the grey and breaks
+//     the rule. A size that is not a literal number is unknown and reported.
 
 import ts from 'typescript';
 
 export const SMALL_PX = 12;
 const SUBTLE = new Set(['textSubtle', 'textFaint']);
+/** Palette keys: `textFaint: subtleText.light` defines a grey, it does not paint a text. */
+const PALETTE_KEYS = new Set(['textSubtle', 'textFaint', 'textMuted', 'text']);
+const TOKEN = 'subtleText';
+
+export interface SubtleOptions {
+  /** Only count direct `subtleText.*` uses inside these named functions (all when absent). */
+  tokenScopes?: string[];
+}
 /** Keys and props whose value is not the colour of a text. */
 const NOT_TEXT = new Set([
   'background', 'backgroundColor', 'border', 'borderColor', 'borderTopColor', 'borderBottomColor',
@@ -38,16 +57,6 @@ function nameOf(name: ts.PropertyName | ts.JsxAttributeName): string {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : name.getText();
 }
 
-/** A numeric `fontSize` of an object literal: a number, `undefined` if absent, NaN if not a literal. */
-function fontSizeOf(obj: ts.ObjectLiteralExpression): number | undefined {
-  for (const p of obj.properties) {
-    if (ts.isPropertyAssignment(p) && nameOf(p.name) === 'fontSize') {
-      return ts.isNumericLiteral(p.initializer) ? Number(p.initializer.text) : Number.NaN;
-    }
-  }
-  return undefined;
-}
-
 /** The object literal of a JSX element's `style={{…}}`, if it has one. */
 function styleObject(attrs: ts.JsxAttributes): ts.ObjectLiteralExpression | undefined {
   for (const a of attrs.properties) {
@@ -66,20 +75,105 @@ function inheritedSize(from: ts.Node): number | undefined {
     const attrs = ts.isJsxElement(n) ? n.openingElement.attributes : ts.isJsxSelfClosingElement(n) ? n.attributes : undefined;
     if (!attrs) continue;
     const obj = styleObject(attrs);
-    const size = obj && fontSizeOf(obj);
+    const size = obj && largest(finalSizes(obj));
     if (size !== undefined) return size;
   }
   return undefined;
 }
 
+type Size = number | 'none';
+
+const unwrap = (e: ts.Expression): ts.Expression => {
+  while (ts.isAsExpression(e) || ts.isParenthesizedExpression(e)) e = e.expression;
+  return e;
+};
+
+/** The font sizes a spread expression may leave set ('none' = it sets none). */
+function spreadSizes(e: ts.Expression): Set<Size> {
+  e = unwrap(e);
+  if (ts.isObjectLiteralExpression(e)) return finalSizes(e);
+  if (ts.isConditionalExpression(e)) return new Set([...spreadSizes(e.whenTrue), ...spreadSizes(e.whenFalse)]);
+  if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    || e.operatorToken.kind === ts.SyntaxKind.BarBarToken || e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) {
+    return new Set<Size>(['none', ...spreadSizes(e.right)]);
+  }
+  // Something we cannot read (a variable, a call): it may set any size.
+  return new Set<Size>([Number.NaN]);
+}
+
+/** The font sizes an object literal may end with, reading its properties in order. */
+function finalSizes(obj: ts.ObjectLiteralExpression): Set<Size> {
+  let cur = new Set<Size>(['none']);
+  for (const p of obj.properties) {
+    if (ts.isPropertyAssignment(p) && nameOf(p.name) === 'fontSize') {
+      const v = unwrap(p.initializer);
+      cur = new Set<Size>([ts.isNumericLiteral(v) ? Number(v.text) : Number.NaN]);
+    } else if (ts.isSpreadAssignment(p)) {
+      const spread = spreadSizes(p.expression);
+      const next = new Set<Size>();
+      for (const sz of spread) {
+        if (sz === 'none') cur.forEach((c) => next.add(c));
+        else next.add(sz);
+      }
+      cur = next;
+    }
+  }
+  return cur;
+}
+
+/** The largest of a set of sizes; NaN if any is unknown; undefined if none is set. */
+function largest(sizes: Set<Size>): number | undefined {
+  let out: number | undefined;
+  for (const sz of sizes) {
+    if (sz === 'none') continue;
+    if (Number.isNaN(sz)) return Number.NaN;
+    out = out === undefined ? sz : Math.max(out, sz);
+  }
+  return out;
+}
+
+/** The JSX element whose `style` this object (or an object it sits in) is. */
+function ownerElement(obj: ts.Node): ts.JsxOpeningElement | ts.JsxSelfClosingElement | undefined {
+  for (let n: ts.Node | undefined = obj; n; n = n.parent) {
+    if (ts.isJsxAttribute(n)) {
+      const owner = n.parent.parent;
+      return ts.isJsxOpeningElement(owner) || ts.isJsxSelfClosingElement(owner) ? owner : undefined;
+    }
+    if (ts.isFunctionLike(n) || ts.isBlock(n)) return undefined;
+  }
+  return undefined;
+}
+
+/** A style object that sets its own `color` (top level or in a spread). */
+function setsColour(obj: ts.ObjectLiteralExpression): boolean {
+  return obj.properties.some((p) => (ts.isPropertyAssignment(p) && nameOf(p.name) === 'color')
+    || (ts.isSpreadAssignment(p) && ts.isObjectLiteralExpression(unwrap(p.expression)) && setsColour(unwrap(p.expression) as ts.ObjectLiteralExpression)));
+}
+
+/** The largest size a descendant that inherits the colour sets (NaN if unknown). */
+function inheritingDescendantSize(owner: ts.JsxOpeningElement | ts.JsxSelfClosingElement): number | undefined {
+  if (!ts.isJsxOpeningElement(owner)) return undefined;
+  let out: number | undefined;
+  const walk = (node: ts.Node) => {
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const attrs = ts.isJsxElement(node) ? node.openingElement.attributes : node.attributes;
+      const obj = styleObject(attrs);
+      if (obj && setsColour(obj)) return; // it paints its own colour: the grey stops here
+      const size = obj ? largest(finalSizes(obj)) : undefined;
+      if (size !== undefined) out = out === undefined || Number.isNaN(size) ? size : Number.isNaN(out) ? out : Math.max(out, size);
+    }
+    ts.forEachChild(node, walk);
+  };
+  owner.parent.children.forEach(walk);
+  return out;
+}
+
 /** The size of the text a `color:` in this object literal paints. */
 function sizeForObject(obj: ts.ObjectLiteralExpression): { size: number; why: string } {
-  // The object itself, then any object it is spread into or is a branch of.
+  // The outermost style object the colour ends up in: through spreads and branches.
+  let outer: ts.ObjectLiteralExpression = obj;
   for (let n: ts.Node = obj; ; ) {
-    if (ts.isObjectLiteralExpression(n)) {
-      const own = fontSizeOf(n);
-      if (own !== undefined) return { size: own, why: 'fontSize of the style' };
-    }
+    if (ts.isObjectLiteralExpression(n)) outer = n;
     const p: ts.Node = n.parent;
     if (ts.isParenthesizedExpression(p) || ts.isConditionalExpression(p) || ts.isSpreadAssignment(p)
       || ts.isAsExpression(p) || ts.isObjectLiteralExpression(p) || ts.isBinaryExpression(p)) {
@@ -88,28 +182,51 @@ function sizeForObject(obj: ts.ObjectLiteralExpression): { size: number; why: st
     }
     break;
   }
-  const inherited = inheritedSize(obj);
-  if (inherited !== undefined) return { size: inherited, why: 'fontSize inherited from an ancestor' };
-  return { size: 16, why: 'no fontSize: the default size' };
+  let result: { size: number; why: string };
+  const own = largest(finalSizes(outer));
+  if (own !== undefined) result = { size: own, why: 'fontSize of the merged style' };
+  else {
+    const inherited = inheritedSize(obj);
+    result = inherited !== undefined
+      ? { size: inherited, why: 'fontSize inherited from an ancestor' }
+      : { size: 16, why: 'no fontSize: the default size' };
+  }
+  const owner = ownerElement(outer);
+  const child = owner && inheritingDescendantSize(owner);
+  if (child !== undefined && (Number.isNaN(child) || child > result.size)) {
+    return { size: child, why: 'a descendant with a larger fontSize inherits the colour' };
+  }
+  return result;
 }
 
 /** Every use of a «subtle» grey in a file, with the font size of its text. */
-export function subtleUses(source: string, file = 'file.tsx'): SubtleUse[] {
+export function subtleUses(source: string, file = 'file.tsx', opts: SubtleOptions = {}): SubtleUse[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const uses: SubtleUse[] = [];
-  const visit = (node: ts.Node) => {
-    if (ts.isPropertyAccessExpression(node) && SUBTLE.has(node.name.text)) uses.push(judge(sf, node));
-    ts.forEachChild(node, visit);
+  const visit = (node: ts.Node, scope: string | undefined) => {
+    if (ts.isFunctionDeclaration(node) && node.name) scope = node.name.text;
+    if (ts.isPropertyAccessExpression(node)) {
+      const isToken = ts.isIdentifier(node.expression) && node.expression.text === TOKEN
+        && (node.name.text === 'light' || node.name.text === 'dark');
+      const inScope = !opts.tokenScopes || (scope !== undefined && opts.tokenScopes.includes(scope));
+      if (SUBTLE.has(node.name.text) || (isToken && inScope)) {
+        const use = judge(sf, node);
+        if (use) uses.push(use);
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, scope));
   };
-  visit(sf);
+  visit(sf, undefined);
   return uses;
 }
 
-function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression): SubtleUse {
+function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression): SubtleUse | null {
   const line = lineOf(sf, use);
   for (let n: ts.Node = use.parent; n; n = n.parent) {
     if (ts.isPropertyAssignment(n)) {
       const key = nameOf(n.name);
+      // `textFaint: subtleText.light` in a palette: a definition, not a text.
+      if (PALETTE_KEYS.has(key)) return null;
       if (key === 'color') {
         const { size, why } = sizeForObject(n.parent as ts.ObjectLiteralExpression);
         return { line, size, why };
@@ -121,7 +238,7 @@ function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression): SubtleUse {
       const prop = nameOf(n.name);
       if (prop === 'placeholderTextColor') {
         const obj = styleObject(n.parent as ts.JsxAttributes);
-        const size = obj && fontSizeOf(obj);
+        const size = obj && largest(finalSizes(obj));
         return { line, size: size ?? 16, why: 'placeholder: fontSize of the field' };
       }
       // An icon's colour, a stroke: not a text.
@@ -137,6 +254,6 @@ function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression): SubtleUse {
 }
 
 /** The uses that break the rule: a text larger than 12 px (or of unknown size) in «subtle». */
-export function tooLargeForSubtle(source: string, file?: string): SubtleUse[] {
-  return subtleUses(source, file).filter((u) => u.size !== null && !(u.size <= SMALL_PX));
+export function tooLargeForSubtle(source: string, file?: string, opts?: SubtleOptions): SubtleUse[] {
+  return subtleUses(source, file, opts).filter((u) => u.size !== null && !(u.size <= SMALL_PX));
 }
