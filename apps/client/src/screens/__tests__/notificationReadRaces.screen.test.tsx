@@ -165,6 +165,33 @@ describe('a count asked for before', () => {
     expect(seen).toEqual([]);
   });
 
+  it.each([
+    ['the count after it fails', () => json({ message: 'down' }, { status: 503 }), 1],
+    ['and what the server says now is what stays', () => count(4), 4],
+  ])('and answered before the one of that notice does not take it off either: %s', async (_name, after, left) => {
+    let arrive!: (n: AppNotification) => void;
+    vi.spyOn(notificationService, 'subscribeToNotifications').mockImplementation((_user, on) => { arrive = on; return { unsubscribe: () => undefined } as never; });
+    const [before, newer] = [deferred(), deferred()];
+    head = () => before.promise;
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await waitFor(() => expect(sent('HEAD')).toHaveLength(1));
+    head = () => newer.promise;
+    await act(async () => arrive(notice(9) as never));
+    await waitFor(() => expect(sent('HEAD')).toHaveLength(2));
+    expect(bell()).toBe(1);
+
+    // The older one counted before the notice was there, and it is the first to answer.
+    const seen = watchBell();
+    head = after;
+    await act(async () => before.release(count(0)));
+    await flush();
+    await act(async () => newer.release(after()));
+    await flush();
+    expect(seen).not.toContain(0);
+    expect(bell()).toBe(left);
+  });
+
   it('that already had the notice arriving does not count it twice', async () => {
     let arrive!: (n: AppNotification) => void;
     vi.spyOn(notificationService, 'subscribeToNotifications').mockImplementation((_user, on) => { arrive = on; return { unsubscribe: () => undefined } as never; });

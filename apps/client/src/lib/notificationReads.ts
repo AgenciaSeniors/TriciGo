@@ -3,8 +3,8 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 
 /**
- * The server's answer, asked for again while something read here crosses it on its way: used as it
- * came, it would show that notice unread again. `apply` takes it in the same step that checks it: handed
+ * The server's answer, asked for again while something read here, or a notice that arrives, crosses it
+ * on its way: used as it came, it would show the first one unread again, or take the second one off. `apply` takes it in the same step that checks it: handed
  * back with a return, something could be read here in between. Not called once nobody wants it.
  */
 export async function askAfterReads<T>(ask: () => Promise<T>, wanted: () => boolean, apply: (answer: T) => void): Promise<void> {
