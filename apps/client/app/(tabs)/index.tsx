@@ -4708,7 +4708,8 @@ function SelectingView({ openPicker }: {
           <View style={{ flex: 1, backgroundColor: '#fff', borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? '#FFF5F0' : undefined }}>
               <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
-                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_THEME[mode].pickup.disc, marginRight: 10 }} />
+                {/* This card is white in both themes, so its dot is the disc of the light map. */}
+                <View testID="address-pickup-dot" style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_THEME.light.pickup.disc, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
                   <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
                     {shownAddress(draft.pickup?.address) || (pickupMissing

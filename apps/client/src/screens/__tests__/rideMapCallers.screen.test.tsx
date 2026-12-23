@@ -31,6 +31,7 @@ vi.mock('@tricigo/utils', async (original) => {
 
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { themeStore } from '@/stores/theme.store';
 import HomeScreen from '../../../app/(tabs)/index';
 import RideDetailScreen from '../../../app/ride/[id]';
 
@@ -50,6 +51,7 @@ let backend: FakeSupabase;
 beforeEach(async () => {
   map.props = null;
   routing.asked.length = 0;
+  themeStore.setState({ resolvedScheme: 'light' });
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -84,6 +86,25 @@ describe('while a driver is looked for', () => {
     });
     await renderScreen(HomeScreen);
     await waitFor(() => expect(asked).toBe('bicicleta'), 5000);
+  }, 30_000);
+});
+
+describe('the addresses over the booking map', () => {
+  it.each(['light', 'dark'] as const)('the dot of the pickup can be seen on their white card (%s)', async (theme) => {
+    themeStore.setState({ resolvedScheme: theme });
+    const draft = useRideStore.getState().draft;
+    useRideStore.setState({
+      flowStep: 'selecting',
+      draft: { ...draft, pickup: { address: 'Prado e/ Dragones y San José', location: PICKUP }, dropoff: { address: 'Hotel Nacional', location: DROPOFF } },
+    });
+    await renderScreen(HomeScreen);
+    const dot = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-testid="address-pickup-dot"]');
+      if (!found) throw new Error('the booking has no address card');
+      return found;
+    }, 5000);
+    // The same disc as the pin under the card: it was green, a colour the brand does not have.
+    expect(getComputedStyle(dot).backgroundColor).toBe('rgb(17, 17, 17)');
   }, 30_000);
 });
 

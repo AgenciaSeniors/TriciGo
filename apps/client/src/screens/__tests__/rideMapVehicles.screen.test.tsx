@@ -121,7 +121,7 @@ describe.each([0, 45, 60])('with the map tilted %i degrees', (pitch) => {
 describe('the drawing behind each vehicle', () => {
   it('is the PNG its length was measured on', () => {
     const files = Object.fromEntries(Object.keys(ARTWORK).map((image) => {
-      const asset = MAP_MARKER_IMAGES[image] as unknown as { uri: string };
+      const asset = MAP_MARKER_IMAGES[image as keyof typeof MAP_MARKER_IMAGES] as unknown as { uri: string };
       return [image, asset.uri.split('/').pop()!.replace(/(@\dx)?\.png.*$/, '')];
     }));
     expect(files).toEqual({
