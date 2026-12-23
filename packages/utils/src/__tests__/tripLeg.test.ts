@@ -100,6 +100,33 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
     expect(m.durationS).toBe(Math.round((back * 1.3) / LEG_ESTIMATE_SPEED_MPS));
   });
 
+  // TG-403: the route stops on the road; a pin inside a block, a park or a hotel's grounds is past it.
+  it('a pin off the road: the last stretch to the pin counts, and it is never less than the straight line', () => {
+    const roadEnd = { latitude: 23.13, longitude: -82.376 };
+    const pin = { latitude: 23.13 + 150 / 111_195, longitude: -82.376 };
+    const gap = haversineDistance(roadEnd, pin);
+    expect(gap).toBeGreaterThan(149);
+    // 40 m before the end of the road: 40 m of road and the 150 m off it, not «40 m».
+    const driver = { latitude: 23.13, longitude: -82.376 - 40 / (111_195 * Math.cos((23.13 * Math.PI) / 180)) };
+    const m = measureLegAlongRoute(driver, ROUTE, 120, {}, pin)!;
+    expect(m.distanceM).toBeCloseTo(40 + gap * 1.3, -1);
+    expect(m.durationS).toBeCloseTo(120 * (40 / routeLength) + (gap * 1.3) / LEG_ESTIMATE_SPEED_MPS, -1);
+    for (const along of [0, 0.001, 0.002, 0.003, 0.004]) {
+      const at = { latitude: 23.13, longitude: -82.38 + along };
+      expect(measureLegAlongRoute(at, ROUTE, 120, {}, pin)!.distanceM).toBeGreaterThanOrEqual(Math.floor(haversineDistance(at, pin)));
+    }
+    // At the end of the road it is what the estimate says from there: the number does not jump when the navigation ends.
+    expect(measureLegAlongRoute(roadEnd, ROUTE, 120, {}, pin)!.distanceM).toBe(estimateLeg(roadEnd, pin)!.distanceM);
+  });
+
+  it('a route that ends at the pin, or a pin without numbers, adds nothing', () => {
+    const driver = { latitude: 23.13, longitude: -82.379 };
+    const plain = measureLegAlongRoute(driver, ROUTE, 240)!;
+    expect(measureLegAlongRoute(driver, ROUTE, 240, {}, { latitude: 23.13, longitude: -82.376 })).toEqual(plain);
+    expect(measureLegAlongRoute(driver, ROUTE, 240, {}, null)).toEqual(plain);
+    expect(measureLegAlongRoute(driver, ROUTE, 240, {}, { latitude: 0, longitude: 0 })).toEqual(plain);
+  });
+
   it('is the whole route at its start and nothing at its end', () => {
     const start = measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, ROUTE, 120)!;
     expect(start.distanceM).toBe(Math.round(routeLength));

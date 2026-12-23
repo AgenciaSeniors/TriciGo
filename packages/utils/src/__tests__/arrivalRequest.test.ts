@@ -35,6 +35,17 @@ describe('riderArrivalPrompt (TG-160)', () => {
     expect(riderArrivalPrompt({ ...base, gps_override_request_id: null, gps_override_target: null })).toEqual({ kind: 'none' });
     expect(riderArrivalPrompt({ ...base, driver_gps_status: 'unavailable' })).toEqual({ kind: 'none' });
   });
+
+  // TG-403: before 00783 the pickup's yes stays on the row for the whole ride. The driver's request at the
+  // destination came later and nobody has answered it: the passenger has to be asked, or the driver waits for good.
+  it('without 00783 an earlier yes does not answer a later request; a yes after the request does', () => {
+    const legacy = { status: 'in_progress', gps_override_requested_at: '2026-12-18T05:43:00.120+00:00' };
+    expect(riderArrivalPrompt({ ...legacy, gps_override_confirmed_at: '2026-12-18T05:20:10.500+00:00' })).toEqual({ kind: 'legacy' });
+    expect(riderArrivalPrompt({ ...legacy, gps_override_confirmed_at: '2026-12-18T05:43:21.300+00:00' })).toEqual({ kind: 'none' });
+    expect(riderArrivalPrompt({ ...legacy, gps_override_confirmed_at: legacy.gps_override_requested_at })).toEqual({ kind: 'none' });
+    // A yes nobody can read is still a yes, as before.
+    expect(riderArrivalPrompt({ ...legacy, gps_override_confirmed_at: 'not a date' })).toEqual({ kind: 'none' });
+  });
 });
 
 describe('rideWithArrivalAnswer', () => {

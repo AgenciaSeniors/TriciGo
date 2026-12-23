@@ -82,12 +82,18 @@ function usable(p: GeoPoint | null | undefined): p is GeoPoint {
  * `window`: where on the route the navigation knows the driver can be (RouteWindow), so a
  * route that passes a place twice is measured on the pass the driver is on (TG-78
  * cross-review). By default, the whole route.
+ *
+ * `target`: the point the leg ends at. A route ends on the road, and the pin can be past it
+ * (inside a block, a park, a hotel's grounds): that last stretch counts too, like the way back
+ * to the route. So what is left is never less than the straight line to the pin, which is what
+ * the server holds «Llegué» by (TG-403), and it does not jump when the navigation ends there.
  */
 export function measureLegAlongRoute(
   driver: GeoPoint | null | undefined,
   coordinates: ReadonlyArray<readonly [number, number]>,
   routeDurationS: number,
   window: RouteWindow = {},
+  target: GeoPoint | null = null,
 ): RouteLegMeasure | null {
   if (!usable(driver) || coordinates.length < 2) return null;
   const line: GeoPoint[] = coordinates.map(([latitude, longitude]) => ({ latitude, longitude }));
@@ -99,10 +105,12 @@ export function measureLegAlongRoute(
   const alongM = Math.min(totalM, projection.distanceAlongRouteM);
   const leftOnRouteM = Math.max(0, totalM - alongM);
   const backToRouteM = estimateRoadDistance(haversineDistance(driver, projection.projectedPoint));
-  const remainingM = leftOnRouteM + backToRouteM;
+  const pastRouteM = usable(target) ? estimateRoadDistance(haversineDistance(line[line.length - 1]!, target)) : 0;
+  const offRouteM = backToRouteM + pastRouteM;
+  const remainingM = leftOnRouteM + offRouteM;
   const durationS =
     (routeDurationS > 0 ? routeDurationS * (leftOnRouteM / totalM) : leftOnRouteM / LEG_ESTIMATE_SPEED_MPS) +
-    backToRouteM / LEG_ESTIMATE_SPEED_MPS;
+    offRouteM / LEG_ESTIMATE_SPEED_MPS;
   return { distanceM: Math.round(remainingM), durationS: Math.round(durationS), source: 'route', alongM };
 }
 

@@ -40,13 +40,22 @@ export function hasArrivalRequestColumns(ride: ArrivalRequestRide): boolean {
 }
 
 /**
+ * Before 00783 nothing clears a yes: the one given at the pickup stays on the row for the whole ride.
+ * It answers the request on the row unless it is older than it (TG-403).
+ */
+function legacyRequestAnswered(ride: ArrivalRequestRide): boolean {
+  if (!ride.gps_override_confirmed_at) return false;
+  return !(Date.parse(ride.gps_override_confirmed_at) < Date.parse(ride.gps_override_requested_at ?? ''));
+}
+
+/**
  * What the booking customer is asked. A confirmation from another leg or another request
  * never hides the current question: only the current request's own answer does.
  */
 export function riderArrivalPrompt(ride: ArrivalRequestRide | null | undefined): RiderArrivalPrompt {
   if (!ride || ride.driver_gps_status === 'unavailable') return { kind: 'none' };
   if (!hasArrivalRequestColumns(ride)) {
-    return ride.gps_override_requested_at && !ride.gps_override_confirmed_at ? { kind: 'legacy' } : { kind: 'none' };
+    return ride.gps_override_requested_at && !legacyRequestAnswered(ride) ? { kind: 'legacy' } : { kind: 'none' };
   }
   const requestId = ride.gps_override_request_id;
   const target = ride.gps_override_target;
