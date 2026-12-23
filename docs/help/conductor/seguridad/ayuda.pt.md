@@ -1,7 +1,7 @@
 ---
 {
   "title": "Encontrar os números de emergência e pedir ajuda como motorista",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "safety"
@@ -14,10 +14,10 @@
 }
 ---
 
-Se houver perigo, peça ajuda imediatamente. Se estiver dirigindo, pare em um local seguro antes de usar o telefone.
+Se houver perigo, peça ajuda imediatamente. Se estiver dirigindo, pare em um lugar seguro antes de usar o telefone. Durante uma viagem, o app não mostra **Perfil**: disque o número diretamente ou use o [SOS do painel da viagem](sos.pt.md).
 
-1. No perfil de motorista, abra **Centro de Segurança**. Em Cuba, escolha **Polícia · 106**, **Ambulância · 104** ou **Bombeiros · 105** conforme a ajuda necessária. Esses atalhos abrem o discador sem avisar seus contatos.
-2. Antes de sair, abra **Dicas de Segurança**. Para verificar quem pode receber um SOS, volte ao perfil e abra **Contatos de confiança**.
-3. Para um problema sem urgência, toque em **Reportar Problema de Segurança**. Na tela de ajuda, toque em **Criar ticket de suporte** para escrever à equipe.
+1. Sem uma viagem ativa, abra **Perfil** e entre em **Centro de Segurança**. Em Cuba, escolha **Polícia · 106**, **Ambulância · 104** ou **Bombeiros · 105** conforme a ajuda de que precisa. Esses atalhos abrem o telefone sem avisar seus contatos.
+2. Antes de sair, abra **Dicas de Segurança**. Para conferir quem o SOS pode avisar, volte ao perfil e entre em **Contatos de confiança**.
+3. Para um problema sem urgência, toque em **Reportar Problema de Segurança**. A ajuda abre. Toque em **Criar ticket de suporte** para escrever à equipe.
 
-Em **Meus Relatórios de Segurança** você encontra até cinco incidentes recentes e a situação de cada um. Se faltar algum, confira a lista de novo quando tiver conexão. As mensagens de suporte ficam na área de ajuda.
+Em **Meus Relatórios de Segurança** você vê até cinco incidentes recentes e a situação de cada um. Se faltar algum, confira a lista de novo quando tiver conexão. As mensagens de suporte ficam na ajuda.
