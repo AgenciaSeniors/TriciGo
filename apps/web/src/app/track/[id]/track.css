@@ -14,11 +14,14 @@
 }
 
 /* ── Map Hero (left panel) ── */
+/* TG-8: the site's header is sticky too (SiteTop, z-index 50). The map sticks just under it
+   and is that much shorter, so the Mapbox logo and the "i" in its top corner stay visible
+   when the page scrolls. SiteTop publishes --site-top-h; 64px until it does. */
 .track-map-hero {
   position: relative;
-  height: 100vh;
+  height: calc(100vh - var(--site-top-h, 64px));
   position: sticky;
-  top: 0;
+  top: var(--site-top-h, 64px);
 }
 
 .track-map-hero .mapboxgl-map {
@@ -729,7 +732,9 @@
     right: 0;
     bottom: 0;
     z-index: 1;
-    height: calc(var(--track-panel-pct, 55) * 1vh);
+    /* TG-8: at its highest the panel stops 44px (the ornaments' strip) under the header.
+       trackPanelSnap.ts panelMaxPct() stops a drag at the same height. */
+    height: min(calc(var(--track-panel-pct, 55) * 1vh), calc(100vh - var(--site-top-h, 64px) - 44px));
     max-height: none;
     overflow: hidden;
     gap: 0;
@@ -749,7 +754,7 @@
 
   @supports (height: 1dvh) {
     .track-panel {
-      height: calc(var(--track-panel-pct, 55) * 1dvh);
+      height: min(calc(var(--track-panel-pct, 55) * 1dvh), calc(100dvh - var(--site-top-h, 64px) - 44px));
     }
   }
 

@@ -8,11 +8,25 @@ export const PANEL_SNAP_PCT: Record<PanelSnap, number> = { peek: 24, half: 55, f
 
 const ORDER: PanelSnap[] = ['peek', 'half', 'full'];
 
-/** The panel height while a finger drags it `dragUpPx` up from `startPct`. */
-export function draggedPanelPct(startPct: number, dragUpPx: number, screenPx: number): number {
+/** The free strip (px) the map keeps under the site's header for the Mapbox logo and the "i" (TG-8). */
+export const MAP_ORNAMENT_STRIP_PX = 44;
+
+/**
+ * The highest the panel may go, as a percentage of the screen: 90, or less where that would
+ * cover the ornaments' strip under the header (`headerPx`, --site-top-h). track.css applies
+ * the same limit with min().
+ */
+export function panelMaxPct(screenPx: number, headerPx: number): number {
+  if (!(screenPx > 0)) return PANEL_SNAP_PCT.full;
+  const room = ((screenPx - Math.max(0, headerPx) - MAP_ORNAMENT_STRIP_PX) / screenPx) * 100;
+  return Math.max(PANEL_SNAP_PCT.peek, Math.min(PANEL_SNAP_PCT.full, room));
+}
+
+/** The panel height while a finger drags it `dragUpPx` up from `startPct`, up to `maxPct`. */
+export function draggedPanelPct(startPct: number, dragUpPx: number, screenPx: number, maxPct: number = PANEL_SNAP_PCT.full): number {
   if (!(screenPx > 0)) return startPct;
-  const pct = startPct + (dragUpPx / screenPx) * 100;
-  return Math.min(PANEL_SNAP_PCT.full, Math.max(PANEL_SNAP_PCT.peek, pct));
+  const pct = Math.min(startPct, maxPct) + (dragUpPx / screenPx) * 100;
+  return Math.min(maxPct, Math.max(PANEL_SNAP_PCT.peek, pct));
 }
 
 /** Where the panel rests once released at `pct`. */

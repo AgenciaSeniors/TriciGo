@@ -7,10 +7,17 @@
 
 import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { PANEL_SNAP_PCT, draggedPanelPct, nearestPanelSnap, nextPanelSnap, type PanelSnap } from '@/lib/trackPanelSnap';
+import { PANEL_SNAP_PCT, draggedPanelPct, nearestPanelSnap, nextPanelSnap, panelMaxPct, type PanelSnap } from '@/lib/trackPanelSnap';
+import { SITE_TOP_VAR } from '@/components/SiteTop';
 
 /** Under this many pixels, a press is a tap and not a drag. */
 const TAP_SLOP_PX = 6;
+
+/** The site header's height SiteTop published (TG-8), 64 until it does, as track.css reads it. */
+function siteTopPx(): number {
+  const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SITE_TOP_VAR));
+  return Number.isFinite(v) ? v : 64;
+}
 
 export function TrackPanel({ children }: { children: ReactNode }) {
   const { t } = useTranslation('web');
@@ -31,7 +38,8 @@ export function TrackPanel({ children }: { children: ReactNode }) {
     const up = d.startY - e.clientY;
     if (!d.moved && Math.abs(up) < TAP_SLOP_PX) return;
     d.moved = true;
-    d.pct = draggedPanelPct(PANEL_SNAP_PCT[snap], up, window.innerHeight);
+    // The drag stops where track.css stops the panel: under the header and the logo's strip.
+    d.pct = draggedPanelPct(PANEL_SNAP_PCT[snap], up, window.innerHeight, panelMaxPct(window.innerHeight, siteTopPx()));
     setDragPct(d.pct);
   };
   const endDrag = () => {

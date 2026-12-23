@@ -55,8 +55,19 @@ describe('track.css puts the map controls under the header on a phone', () => {
     expect(rule?.[1]).toMatch(/top:\s*var\(--site-top-h,\s*\d+px\)/);
   });
 
-  it('only on the phone layout: the desktop map is beside the panel, not under the header', () => {
+  // TG8-05: at its highest the panel stops 44 px under the header (TG-8's strip).
+  it('the phone panel is never taller than the screen under the header and the strip', () => {
+    const panel = /\.track-panel\s*\{([^}]*)\}/.exec(media)?.[1] ?? '';
+    expect(panel).toMatch(/height:\s*min\(\s*calc\(var\(--track-panel-pct,\s*55\)\s*\*\s*1vh\),\s*calc\(100vh\s*-\s*var\(--site-top-h,\s*64px\)\s*-\s*44px\)\s*\)/);
+    expect(media).toMatch(/height:\s*min\(\s*calc\(var\(--track-panel-pct,\s*55\)\s*\*\s*1dvh\),\s*calc\(100dvh\s*-\s*var\(--site-top-h,\s*64px\)\s*-\s*44px\)\s*\)/);
+  });
+
+  // TG8-06: on a desktop the sticky map starts under the sticky header, scrolled or not.
+  it('the desktop map sticks under the header and is that much shorter', () => {
     const desktop = css.slice(0, css.indexOf('@media (max-width: 768px)'));
-    expect(desktop).not.toMatch(/mapboxgl-ctrl-top/);
+    const hero = /\.track-map-hero\s*\{([^}]*)\}/.exec(desktop)?.[1] ?? '';
+    expect(hero).toMatch(/position:\s*sticky/);
+    expect(hero).toMatch(/top:\s*var\(--site-top-h,\s*64px\)/);
+    expect(hero).toMatch(/height:\s*calc\(100vh\s*-\s*var\(--site-top-h,\s*64px\)\)/);
   });
 });
