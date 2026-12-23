@@ -31,7 +31,7 @@ beforeEach(() => {
     backend.onPath(`/rest/v1/${table}`, (req) => req.method === 'GET'
       ? restRowsResponse(req, [{ id: 'row-1', slug: 'moto_standard', service_type: 'moto_standard',
         name_es: 'Moto de prueba', name_en: 'Test motorcycle', max_passengers: 1, is_active: true, ...prices }])
-      : json(null));
+      : json([{ id: 'row-1' }]));
   }
 });
 

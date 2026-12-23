@@ -195,7 +195,7 @@ export default function ServiceTypesPage() {
     <div className="flex flex-col gap-5">
       <div>
         <BackToSettings />
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-[1.625rem] font-semibold tracking-[-0.02em] text-ink md:text-[1.875rem]">
           {t('service_types.title')}
         </h1>
         <p className="mt-0.5 max-w-3xl text-[0.8125rem] text-ink-muted">{t('service_types.description')}</p>
@@ -249,7 +249,7 @@ export default function ServiceTypesPage() {
           {editing && !followsMoto(editing) && (
             <>
               {field('base_fare_cup', 'service_types.col_base')}
-              {field('per_km_rate_cup', 'service_types.col_per_km')}
+              {field('per_km_rate_cup', 'service_types.col_per_km', t('service_types.per_km_help'))}
               {field('per_minute_rate_cup', 'service_types.col_per_min')}
               {field('min_fare_cup', 'service_types.col_min', t('service_types.min_help'))}
             </>

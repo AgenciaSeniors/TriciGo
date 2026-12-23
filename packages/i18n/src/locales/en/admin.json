@@ -1494,14 +1494,15 @@
     "description": "The vehicles people can request, and the price that applies when no pricing rule covers the time. It is kept in dollars: the CUP follows the ElToque rate.",
     "edit_title": "Edit {{name}}",
     "edit_help": "Enter today's price in CUP. Its value in dollars is what is kept, and the CUP is recalculated with the ElToque rate.",
+    "per_km_help": "It is also what the detour of extra stops costs, at any hour.",
     "min_help": "It is also the floor: a ride with a lower price is rejected.",
     "error_name": "Enter a name.",
     "error_amount": "Enter a whole number, 0 or more.",
     "error_passengers": "Enter a whole number from 0 to {{max}}.",
     "deactivate_title": "Deactivate {{name}}?",
-    "deactivate_confirm": "The app and the web stop quoting it, so nobody can request it until you turn it back on. Rides already requested continue.",
+    "deactivate_confirm": "The app and the web stop quoting it, so nobody can request it. Rides of this service that were already requested cannot be accepted or charged until you turn it back on: wait for them to finish.",
     "activate_title": "Activate {{name}}?",
-    "activate_confirm": "People can request it again in the app and on the web."
+    "activate_confirm": "The app and the web quote it again. If the service has other conditions, such as a pilot being online, they still apply."
   },
   "pricing": {
     "follows_moto": "Follows the moto price",

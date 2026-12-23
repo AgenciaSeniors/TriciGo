@@ -1494,14 +1494,15 @@
     "description": "Os veículos que podem ser pedidos e o preço que se aplica quando nenhuma regra de tarifa cobre o horário. Fica guardado em dólares: o CUP muda sozinho com a taxa do ElToque.",
     "edit_title": "Editar {{name}}",
     "edit_help": "Digite o preço de hoje em CUP. O valor em dólares é o que fica guardado, e o CUP é recalculado com a taxa do ElToque.",
+    "per_km_help": "Também é o que se cobra pelo desvio das paradas, a qualquer hora.",
     "min_help": "É também o piso: uma corrida com preço menor é rejeitada.",
     "error_name": "Digite um nome.",
     "error_amount": "Digite um número inteiro, de 0 em diante.",
     "error_passengers": "Digite um número inteiro, de 0 a {{max}}.",
     "deactivate_title": "Desativar {{name}}?",
-    "deactivate_confirm": "O app e o site deixam de dar preço, então ninguém poderá pedir até você ativar de novo. As corridas já pedidas continuam.",
+    "deactivate_confirm": "O app e o site deixam de dar preço, então ninguém poderá pedir. As corridas deste serviço que já foram pedidas não poderão ser aceitas nem cobradas até você ativar de novo: espere elas terminarem.",
     "activate_title": "Ativar {{name}}?",
-    "activate_confirm": "Será possível pedir de novo no app e no site."
+    "activate_confirm": "O app e o site voltam a dar preço. Se o serviço tiver outras condições, como um piloto online, elas continuam valendo."
   },
   "pricing": {
     "follows_moto": "Segue o preço da moto",

@@ -19,6 +19,6 @@ Administradores e superadministradores podem consultar e alterar essas tabelas e
 2. Confira a coluna **Limites**. **Configurado** indica que as quatro coordenadas do retângulo que delimita a cidade estão preenchidas. Para corrigir o nome ou o **Fuso horário**, selecione **Editar** e depois **Salvar**. Os limites aparecem apenas para consulta.
 3. Volte a **Configurações** e abra **Zonas operacionais**. Confira o **Tipo** antes de editar. Aqui você só pode mudar o nome e o status da zona. A tabela não permite desenhar limites nem definir tarifas.
 
-Mudar o status sempre pede confirmação e explica o que deixa de funcionar. Em **Cidades**, selecione **Ativo** ou **Inativo** na linha. Em **Zonas operacionais**, use **Ativar** ou **Desativar**: a tarifa mínima da zona, se houver, só vale enquanto ela está ativa. Se aparecer um erro, o status não mudou e você pode tentar de novo.
+Mudar o status sempre pede confirmação e explica o que deixa de funcionar. Em **Cidades**, selecione **Ativo** ou **Inativo** na linha. Em **Zonas operacionais**, use **Ativar** ou **Desativar**: a tarifa mínima da zona, se houver, só vale enquanto ela está ativa. Se aparecer um erro, recarregue a página e confira o status antes de repetir a mudança.
 
 Use **Viagens** como referência. A contagem pode estar incompleta e uma falha na consulta de viagens também pode resultar em zero.

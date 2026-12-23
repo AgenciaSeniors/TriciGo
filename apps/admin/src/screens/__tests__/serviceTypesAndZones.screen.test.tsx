@@ -23,6 +23,8 @@ const airport = { id: 'z1', name: 'Aeropuerto', type: 'operational', is_active: 
 
 let backend: FakeSupabase;
 let writes: FakeRequest[];
+/** The row the server says it wrote. RLS answers somebody without permission with none, and no error. */
+const saved = () => json([{ id: 'row' }]);
 /** What the next write answers. */
 let onWrite: () => Response | Promise<Response>;
 
@@ -46,7 +48,7 @@ const inDialog = (name: string) => queryAllButtons(name).find((button) => button
 beforeEach(() => {
   role.current = 'super_admin';
   writes = [];
-  onWrite = () => json(null);
+  onWrite = saved;
   exchangeRateService.invalidateCache();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', emptyRestResponse);
@@ -79,7 +81,7 @@ describe('service types', () => {
     // While it is on its way nothing can be pressed twice nor closed.
     expect(isDisabled(getButton(a('common.saving')))).toBe(true);
     expect(isDisabled(getButton(a('common.cancel')))).toBe(true);
-    answer(json(null));
+    answer(saved());
     await waitFor(() => expect(dialog()).toBeNull());
     const { updated_at: _when, ...body } = writes[0]!.body as Record<string, unknown>;
     expect(body).toEqual({ min_fare_cup: 600, min_fare_usd: 0.6 });
@@ -105,6 +107,23 @@ describe('service types', () => {
     expect(isDisabled(getButton(a('common.save')))).toBe(false);
   });
 
+  it('an answer that wrote no row is not announced as saved, neither a price nor the status', async () => {
+    onWrite = () => json([]);
+    await open(ServiceTypesPage);
+    await pressRow('Editar Moto');
+    await typeInto(getField(a('service_types.col_min')), '600');
+    await press(getButton(a('common.save')));
+    await waitFor(() => expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain('No se guardó'));
+    expect(screenText()).not.toContain(a('common.changes_saved'));
+    await press(getButton(a('common.cancel')));
+
+    await pressRow('Desactivar Moto');
+    await press(inDialog(a('common.deactivate')));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    await waitFor(() => expect(document.querySelectorAll('[role="alert"]').length).toBeGreaterThan(0));
+    expect(queryAllButtons('Activar Moto')).toEqual([]);
+  });
+
   it('the bicycle offers no price: the server copies them from the moto', async () => {
     await open(ServiceTypesPage);
     await pressRow('Editar Bicicleta');
@@ -124,7 +143,7 @@ describe('service types', () => {
     await press(inDialog(a('common.deactivate')));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(dialog()).not.toBeNull();
-    onWrite = () => json(null);
+    onWrite = saved;
     await press(inDialog(a('common.deactivate')));
     await waitFor(() => expect(dialog()).toBeNull());
     expect(writes[1]!.body).toMatchObject({ is_active: false });
@@ -172,6 +191,15 @@ describe('zones', () => {
     await pressRow('Desactivar Aeropuerto');
     await press(inDialog(a('common.deactivate')));
     await waitFor(() => expect(screenText()).toContain(reason));
+  });
+
+  it('an answer that wrote no row keeps the zone as it was', async () => {
+    onWrite = () => json([]);
+    await open(ZonesPage);
+    await pressRow('Desactivar Aeropuerto');
+    await press(inDialog(a('common.deactivate')));
+    await waitFor(() => expect(screenText()).toContain('No se guardó'));
+    expect(queryAllButtons('Activar Aeropuerto')).toEqual([]);
   });
 
   it('refuses an empty name and saves a new one without the spaces around it', async () => {

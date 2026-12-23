@@ -116,7 +116,7 @@ export default function ZonesPage() {
     <div className="flex flex-col gap-5">
       <div>
         <BackToSettings />
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-[1.625rem] font-semibold tracking-[-0.02em] text-ink md:text-[1.875rem]">
           {t('zones.title')}
         </h1>
         <p className="mt-0.5 max-w-3xl text-[0.8125rem] text-ink-muted">{t('zones.map_note')}</p>
