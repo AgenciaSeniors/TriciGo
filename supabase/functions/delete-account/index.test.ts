@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real delete-account handler. Replaced: supabase-js (esm.sh) with a fake
@@ -9,6 +10,7 @@ const db = vi.hoisted(() => ({
   answers: {} as Record<string, { data: unknown; error: unknown }>,
   rpcs: [] as string[],
   deleted: [] as string[],
+  user: { id: 'u-1' } as Record<string, unknown>,
   calls: [] as string[],
   driverProfiles: {} as Record<string, string>,
   driverProfileError: null as unknown,
@@ -20,7 +22,7 @@ const db = vi.hoisted(() => ({
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
     auth: {
-      getUser: async () => ({ data: { user: { id: 'u-1' } }, error: null }),
+      getUser: async () => ({ data: { user: db.user }, error: null }),
       admin: {
         deleteUser: async (id: string) => {
           db.calls.push('auth deleteUser');
@@ -115,6 +117,7 @@ beforeEach(() => {
   db.answers = {};
   db.rpcs = [];
   db.deleted = [];
+  db.user = { id: 'u-1' };
   db.calls = [];
   db.driverProfiles = {};
   db.driverProfileError = null;
@@ -128,12 +131,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const del = () =>
+const del = (body = '{}') =>
   handler(
     new Request('https://example.supabase.co/functions/v1/delete-account', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer user.jwt.token' },
-      body: '{}',
+      body,
     }),
   );
 
@@ -378,5 +381,89 @@ describe('delete-account: the driver documents', () => {
     const log = errors.mock.calls.map((args) => args.join(' ')).join('\n');
     expect(log).toContain(DP);
     expect(log).toContain('storage unavailable');
+  });
+});
+
+// Apple wants TriciGo's permission revoked when an account that signed in with
+// Apple is deleted. The rules are tested in _shared/apple-revocation.test.ts;
+// here, only that Apple hears about it after the deletion and never decides it.
+describe('delete-account: the permission at Apple', () => {
+  const SUB = '000001.apple.0001';
+  const body = JSON.stringify({ apple: { code: 'c.0.abc', app: 'client' } });
+  let apple: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    db.answers.prepare_account_deletion = { data: { settled: {}, anonymized: {} }, error: null };
+    db.user = { id: 'u-1', identities: [{ provider: 'apple', identity_data: { sub: SUB } }] };
+    env.APPLE_TEAM_ID = 'TEAM000001';
+    env.APPLE_KEY_ID = 'KEY0000001';
+    env.APPLE_PRIVATE_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString();
+    apple = vi.fn(async (url: string) => {
+      db.calls.push(`apple ${url.split('/').pop()}`);
+      return url.endsWith('/token')
+        ? Response.json({
+            refresh_token: 'rt',
+            id_token: `h.${Buffer.from(JSON.stringify({ sub: SUB })).toString('base64url')}.s`,
+          })
+        : new Response(null, { status: 200 });
+    });
+    vi.stubGlobal('fetch', apple);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal('Deno', { env: { get: (name: string) => env[name] } });
+    for (const name of Object.keys(env)) if (name.startsWith('APPLE_')) delete env[name];
+  });
+
+  it('revokes it once the account is deleted', async () => {
+    const res = await del(body);
+    expect(res.status).toBe(200);
+    expect(db.deleted).toEqual(['u-1']);
+    expect(db.calls.slice(-3)).toEqual(['auth deleteUser', 'apple token', 'apple revoke']);
+  });
+
+  it('asks Apple nothing when the deletion is refused', async () => {
+    db.answers.prepare_account_deletion = {
+      data: null,
+      error: { code: 'P0001', message: 'Tienes una deuda.', details: 'deletion_debt' },
+    };
+    expect((await del(body)).status).toBe(409);
+    expect(apple).not.toHaveBeenCalled();
+  });
+
+  it('answers success when Apple fails, and logs no code', async () => {
+    apple.mockRejectedValue(new Error('down c.0.abc'));
+    const res = await del(body);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ success: true });
+    const logged = JSON.stringify(vi.mocked(console.warn).mock.calls);
+    expect(logged).toContain('Apple permission failed');
+    expect(logged).not.toContain('c.0.abc');
+    expect(logged).not.toContain(SUB);
+  });
+
+  it.each(['{}', '', 'not json', '{"apple":"x"}'])('deletes as before with the body %j', async (raw) => {
+    expect((await del(raw)).status).toBe(200);
+    expect(db.deleted).toEqual(['u-1']);
+    expect(apple).not.toHaveBeenCalled();
+  });
+
+  it('deletes, and says so in the log, before the secrets are set', async () => {
+    delete env.APPLE_KEY_ID;
+    expect((await del(body)).status).toBe(200);
+    expect(apple).not.toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).toContain('not_configured');
+  });
+
+  it('is silent for an account without Apple', async () => {
+    db.user = { id: 'u-1', identities: [{ provider: 'phone' }] };
+    expect((await del(body)).status).toBe(200);
+    expect(apple).not.toHaveBeenCalled();
+    expect(console.warn).not.toHaveBeenCalled();
   });
 });

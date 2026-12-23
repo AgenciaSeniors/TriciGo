@@ -6,7 +6,10 @@
 // typed confirmation is now a sheet of ours, the same on both systems. These tests run as Android.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Alert } from 'react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -65,6 +68,8 @@ describe('deleting the driver account', () => {
     confirm.click();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
     expect(deletions()).toHaveLength(1);
+    expect(deletions()[0]!.body).toEqual({});
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 
   it('a refusal of the server stays on screen, and the account stays', async () => {
@@ -86,5 +91,50 @@ describe('deleting the driver account', () => {
     // jsdom never ends the closing animation, so the sheet is still drawn.
     expect(isDisabled(confirmButton())).toBe(true);
     expect(deletions()).toHaveLength(0);
+  });
+});
+
+// Apple wants its permission revoked when the account is deleted: the server needs a code of Apple's sheet.
+describe('deleting a driver account that signs in with Apple', () => {
+  beforeEach(async () => {
+    await backend.signIn({ id: '11111111-1111-4111-8111-111111111111', providers: ['phone', 'apple'] });
+  });
+  async function confirmWord() {
+    await openSheet();
+    await typeInto(getField(tr('profile.delete_account_type')), 'ELIMINAR');
+    await press(confirmButton());
+  }
+  const answerAlert = async (style: string) => {
+    const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2] as { style?: string; onPress: () => void }[];
+    await act(async () => buttons.find((b) => b.style === style)!.onPress());
+  };
+
+  it('sends the code of the Apple sheet, with no other question', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmWord();
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
+    expect(deletions()[0]!.body).toEqual({ apple: { code: 'c.0.abc', app: 'driver' } });
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('with the Apple sheet closed, says how to remove TriciGo there, and stopping keeps the account', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    await confirmWord();
+    await waitFor(
+      () => expect(Alert.alert).toHaveBeenCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_msg'), expect.any(Array), expect.any(Object)),
+      3000,
+    );
+    await answerAlert('cancel');
+    await waitFor(() => expect(isDisabled(confirmButton())).toBe(false), 3000);
+    expect(deletions()).toHaveLength(0);
+    expect(router.replace).not.toHaveBeenCalled();
+
+    await press(confirmButton());
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(2), 3000);
+    await answerAlert('destructive');
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
+    expect(deletions()).toHaveLength(1);
+    expect(deletions()[0]!.body).toEqual({});
   });
 });

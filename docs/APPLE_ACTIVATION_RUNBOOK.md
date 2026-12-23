@@ -62,6 +62,24 @@ Las Redirect URLs ya están allowlisted; no hay que tocar la allowlist.
 
 ---
 
+### Revocar el permiso al eliminar una cuenta
+
+Cuando se elimina una cuenta que entra con Apple, `delete-account` le avisa a Apple para que quite el permiso de TriciGo. Usa la misma clave del paso 1. Dashboard → Edge Functions → Secrets:
+
+| Secreto | Valor |
+|---|---|
+| `APPLE_TEAM_ID` | 🔑 TEAM_ID |
+| `APPLE_KEY_ID` | 🔑 KEY_ID |
+| `APPLE_PRIVATE_KEY` | 🔑 contenido del `.p8`, con sus líneas BEGIN y END |
+
+Van directo al Dashboard, nunca al repositorio ni a un chat. Sin ellos la cuenta se elimina igual y el log de la función dice `not_configured`.
+
+**La app del conductor puede necesitar su propia clave.** Apple asocia cada clave a un App ID principal, y su documentación no dice si sirve para otro. Si `app.tricigo.driver` no está agrupado con `app.tricigo.client`, prueba primero con la misma clave. Si el log dice `Apple permission failed … token 400 invalid_client` (o `401`), crea una segunda clave con `app.tricigo.driver` como App ID principal y cárgala en `APPLE_DRIVER_KEY_ID` y `APPLE_DRIVER_PRIVATE_KEY`.
+
+**Cómo comprobarlo:** con una cuenta de prueba creada con Apple en un iPhone, elimínala desde la app. El log de `delete-account` tiene que decir `Apple permission revoked`, y TriciGo tiene que desaparecer de iPhone → Ajustes → tu nombre → Iniciar sesión con Apple.
+
+---
+
 ## 3. `eas.json` — pegar los 2 ids (ambos apps)
 
 En `apps/client/eas.json` **y** `apps/driver/eas.json`, sección `submit.production.ios`:

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert, AppState, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Notifications from 'expo-notifications';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -289,6 +290,55 @@ describe('rider settings: Eliminar cuenta', () => {
     const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
     await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
     expect(deletions()).toHaveLength(1);
+    expect(deletions()[0]!.body).toEqual({});
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Apple wants its permission revoked when the account is deleted: the server needs a code of Apple's sheet.
+describe('rider settings: Eliminar cuenta, for an account with Apple', () => {
+  const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+  type AlertButton = { style?: string; onPress?: () => void };
+
+  /** Taps "Eliminar cuenta" and confirms. Does not wait for the deletion: the Apple step can stop it. */
+  async function confirmDeletion() {
+    backend.onPath('/auth/v1/', () => json({}));
+    backend.onFunction('delete-account', () => json({ success: true }));
+    await backend.signIn({ id: '11111111-1111-4111-8111-111111111111', providers: ['phone', 'apple'] });
+    await renderScreen(SettingsScreen);
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    await tapInAlert('destructive');
+  }
+  async function tapInAlert(style: string) {
+    const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2] as AlertButton[];
+    await act(async () => void buttons.find((b) => b.style === style)!.onPress!());
+    await flush();
+  }
+
+  it('sends the code of the Apple sheet, with no other question', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmDeletion();
+    await waitFor(() => expect(deletions()).toHaveLength(1), 3000);
+    expect(deletions()[0]!.body).toEqual({ apple: { code: 'c.0.abc', app: 'client' } });
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('without a code, says how to remove TriciGo from Apple, and deletes only if confirmed', async () => {
+    await confirmDeletion();
+    await waitFor(
+      () => expect(Alert.alert).toHaveBeenLastCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_msg'), expect.any(Array), expect.any(Object)),
+      3000,
+    );
+    await tapInAlert('cancel');
+    expect(deletions()).toHaveLength(0);
+
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    await tapInAlert('destructive');
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(4), 3000);
+    await tapInAlert('destructive');
+    await waitFor(() => expect(deletions()).toHaveLength(1), 3000);
+    expect(deletions()[0]!.body).toEqual({});
   });
 });
 
