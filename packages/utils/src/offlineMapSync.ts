@@ -18,6 +18,10 @@
 // - "complete" is `completed === required` of the tiles: an empty region says it
 //   too, and so does the last tile pack with the style still on its way. The
 //   library stops listening at every "complete", so it has to be told again.
+// - Nothing says that the style of a pack arrived, only that it failed. The one
+//   proof is a map that draws it without signal (drewWithoutSignal). Until then
+//   the pack is used, the SDK goes over it now and then, and no good pack is
+//   deleted on account of it.
 // - A download cut by a killed app stays half done until it is resumed.
 //
 // Release logs never carry the cell, the position or the SDK's message (it can
@@ -103,9 +107,14 @@ export interface OfflineMapDeps {
   storage: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
   /** Where the person is, null until there is a position. */
   readPosition(): LatLng | null | Promise<LatLng | null>;
-  /** The theme the maps draw, null while no map has said it. */
-  theme(): MapThemeName | null;
+  /** The style the maps draw, null while it is not known. */
+  styleURL(): string | null;
   isOnline(): boolean;
+  /**
+   * NetInfo's listener, for whether the phone has any network at all; true while it does not know. It is
+   * not the same as `isOnline`, which is our server answering: without it Mapbox can answer all the same.
+   */
+  watchNetwork(heard: (connected: boolean) => void): () => void;
   /** Streets of the cell around a point (get_offline_region_for_point), null where there are none. */
   lookUpRegion(point: LatLng): Promise<(RegionBounds & { cellKey: string }) | null>;
 }
@@ -121,11 +130,22 @@ export interface OfflineMapSync {
   start(pollMs: number): () => void;
   subscribe(listener: () => void): () => void;
   getSnapshot(): OfflineMapSnapshot;
+  /** The number of this cut, while the phone has no network at all. Null when it has. */
+  cutOff(): number | null;
+  /**
+   * What a map found when it asked for the style of a theme: that it got it with the phone cut off
+   * from any network, or that it did not come without signal. It is the only word there is on
+   * whether the style is on the phone.
+   */
+  drewWithoutSignal(theme: MapThemeName, drew: boolean): void;
 }
 
 // ── The runner ───────────────────────────────────────────────
 
 const META_KEY = '@tricigo/offline-pack-meta';
+/** One per theme, with the revision at which a map drew its style without signal. */
+const styleKey = (theme: MapThemeName): string => `@tricigo/offline-style-drawn:${theme}`;
+const THEMES = ['light', 'dark'] as const;
 /**
  * The SDK, the storage and the server answer in seconds or fail. Without this, one
  * call that never comes back would stop the packs until the app restarts.
@@ -143,6 +163,8 @@ const REPORT_AT_ATTEMPT = 3;
 interface Download extends OfflineDownload {
   styleURL: string;
   resumed: boolean;
+  /** All its tiles were already here when it started. */
+  whole: boolean;
   startedAt: number;
   completed: number;
   required: number;
@@ -156,6 +178,7 @@ interface SavedPack {
   styleURL?: string;
   /** Started, and not seen to end well: the next session finishes it, which is free if nothing is missing. */
   unfinished?: boolean;
+  goneOver?: OfflinePack['goneOver'];
   /** Why it could not be downloaded, so opening the app again is not one more try. Not kept when it was the signal. */
   failure?: OfflineFailure;
 }
@@ -222,6 +245,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   const reached = new Map<string, number>();
   /** Packs deleted because finishing them got nowhere. If that did not help, doing it again only costs more data. */
   const startedOver = new Set<string>();
+  /** Styles that a map has drawn without signal. */
+  const provenStyles = new Set<string>();
   let saved: Record<string, SavedPack> | null = null;
 
   let snapshot: OfflineMapSnapshot = { cellKey: null, ready: [] };
@@ -232,7 +257,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   function publish(): void {
     const ready: ThemeInCell[] = [];
     for (const pack of packs) {
-      const theme = (['light', 'dark'] as const).find((t) => mapStyleFor(t) === pack.styleURL);
+      const theme = THEMES.find((t) => mapStyleFor(t) === pack.styleURL);
       if (!pack.cellKey || !theme) continue;
       if (pack.complete) ready.push({ theme, cellKey: pack.cellKey });
       else if (pack.hasTiles) ready.push({ theme, cellKey: pack.cellKey, unsure: true });
@@ -240,6 +265,16 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (JSON.stringify(snapshot) === JSON.stringify({ cellKey, ready })) return;
     snapshot = { cellKey, ready };
     listeners.forEach((listener) => listener());
+  }
+
+  // ── The network ──
+
+  let cuts = 0;
+  let isCut = false;
+
+  function heardOfTheNetwork(connected: boolean): void {
+    if (!connected && !isCut) cuts++;
+    isCut = !connected;
   }
 
   // ── Time ──
@@ -273,6 +308,14 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     }
   }
 
+  /** The styles that were seen drawn, in this revision of the maps. */
+  async function loadProvenStyles(): Promise<void> {
+    await Promise.all(THEMES.map(async (theme) => {
+      const drawnAt = await answer(storage.getItem(styleKey(theme))).catch(() => null);
+      if (drawnAt === String(OFFLINE_MAP_REVISION)) provenStyles.add(mapStyleFor(theme));
+    }));
+  }
+
   /** Keeps what the next session has to know of a pack, as it is now. */
   async function save(name: string): Promise<void> {
     saved ??= {};
@@ -280,7 +323,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     const failure = failures[name]?.reason === 'network' ? undefined : failures[name];
     if (pack || failures[name] || download?.name === name) {
       const unfinished = !pack?.complete || pack.unsettledSince !== undefined || undefined;
-      saved[name] = { lastUsedAt: pack?.lastUsedAt ?? 0, styleURL: pack?.styleURL, unfinished, failure };
+      saved[name] = { lastUsedAt: pack?.lastUsedAt ?? 0, styleURL: pack?.styleURL, unfinished, goneOver: pack?.goneOver?.times ? pack.goneOver : undefined, failure };
     } else {
       delete saved[name];
     }
@@ -308,7 +351,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   function downloadFailed(mine: Download, reason: OfflineFailureReason): void {
     if (download === mine) download = null;
     const pack = find(mine.name);
-    const partial = !isWhole(mine.completed, mine.required);
+    const partial = !mine.whole && !isWhole(mine.completed, mine.required);
     if (pack && partial && mine.resumed && !mine.gained && (reason === 'stalled' || reason === 'other') && !startedOver.has(mine.name)) {
       pack.brokenAttempts = (pack.brokenAttempts ?? 0) + 1;
     }
@@ -395,6 +438,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       // The counts are of the tiles. A download that was not seen to end can be without its style.
       complete: hasTiles && !memory?.unfinished,
       hasTiles,
+      // The same with a date to come: it would never be gone over again.
+      goneOver: memory?.goneOver && memory.goneOver.at <= now ? memory.goneOver : { times: 0, at: 0 },
       tilePacks: bounds ? offlineTilePacks(bounds, styleURL) : [],
       // A date to come is from a clock that was wrong, and would keep the pack forever. An hour more is only a clock that was moved.
       lastUsedAt: memory && memory.lastUsedAt < now + DAY_MS ? memory.lastUsedAt : 0,
@@ -412,7 +457,10 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   async function readPacks(): Promise<void> {
     try {
       await answer(deps.sdkReady());
-      if (!saved) recall((saved = await loadSaved()));
+      if (!saved) {
+        await loadProvenStyles();
+        recall((saved = await loadSaved()));
+      }
       const memory = saved;
       const found = (await answer(sdk!.getPacks())).filter((handle) => !!handle?.name);
       const read = await Promise.all(found.map(async (handle) => {
@@ -430,6 +478,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       logger.info('[OfflineMap] packs on this phone', {
         complete: read.filter((p) => p.complete).length,
         half: read.filter((p) => !p.complete).length,
+        styles_drawn: THEMES.filter((theme) => provenStyles.has(mapStyleFor(theme))).join(' ') || 'none',
         tile_packs: new Set(read.flatMap((p) => p.tilePacks)).size,
       });
     } catch (error) {
@@ -454,7 +503,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   function begin(name: string, styleURL: string, resumed: boolean): Download {
     lookAtTheClock();
     download = {
-      name, styleURL, resumed, startedAt: now, heardAt: onlineFor, gainedAt: onlineFor, ended: false,
+      name, styleURL, resumed, whole: !!find(name)?.hasTiles, startedAt: now, heardAt: onlineFor, gainedAt: onlineFor, ended: false,
       completed: 0, required: 0, bytes: 0, fetched: 0, gained: false,
     };
     return download;
@@ -487,7 +536,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       return;
     }
     const tilePacks = offlineTilePacks(bounds, styleURL);
-    packs = [...packs, { name, cellKey: cell, styleURL, revision: OFFLINE_MAP_REVISION, complete: false, tilePacks, lastUsedAt: now }];
+    packs = [...packs, { name, cellKey: cell, styleURL, revision: OFFLINE_MAP_REVISION, complete: false, hasTiles: false, tilePacks, lastUsedAt: now }];
     logger.info('[OfflineMap] downloading', { theme: themeOf(styleURL), resumed: false, tile_packs: tilePacks.length });
     await save(name);
   }
@@ -536,8 +585,10 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     download = null;
     const pack = find(mine.name);
     if (!pack) return;
+    const wasComplete = pack.complete;
     pack.complete = pack.hasTiles = true;
     pack.brokenAttempts = 0;
+    pack.goneOver = mine.whole ? { times: (pack.goneOver?.times ?? 0) + 1, at: now } : undefined;
     // All the counts are of the tiles. Its style can be on its way, and fail. Until that is known the
     // failures before this one still count, or a style that never arrives would be tried every minute.
     pack.unsettledSince = onlineFor;
@@ -550,16 +601,16 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       seconds: Math.round((now - mine.startedAt) / 1000),
       resumed: mine.resumed,
     };
-    logger.info('[OfflineMap] pack ready', facts);
-    trackEvent('offline_map_ready', facts);
+    logger.info(wasComplete ? '[OfflineMap] pack gone over' : '[OfflineMap] pack ready', facts);
+    if (!wasComplete) trackEvent('offline_map_ready', facts);
     await save(pack.name);
   }
 
   async function touch(name: string): Promise<void> {
     const pack = find(name)!;
     pack.lastUsedAt = now;
+    if (pack.unsettledSince !== undefined) delete failures[name];
     pack.unsettledSince = undefined;
-    delete failures[name];
     await save(name);
   }
 
@@ -583,6 +634,27 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     publish();
     logger.info('[OfflineMap] pack deleted', facts);
     await save(name);
+  }
+
+  function drewWithoutSignal(theme: MapThemeName, drew: boolean): void {
+    const styleURL = mapStyleFor(theme);
+    const isNews = drew !== provenStyles.has(styleURL) || (!drew && packs.some((p) => p.styleURL === styleURL));
+    if (!sdk || !isNews) return;
+    if (drew) {
+      provenStyles.add(styleURL);
+    } else {
+      provenStyles.delete(styleURL);
+      for (const pack of packs) {
+        if (pack.styleURL !== styleURL || !pack.complete) continue;
+        // With signal it is asked for again.
+        pack.complete = false;
+        void save(pack.name);
+      }
+      publish();
+    }
+    logger.info('[OfflineMap] a map without signal', { theme, style: drew ? 'drawn' : 'missing' });
+    void answer(storage.setItem(styleKey(theme), drew ? String(OFFLINE_MAP_REVISION) : '')).catch(() => {});
+    void run();
   }
 
   function perform(action: Exclude<OfflineMapAction, { do: 'wait' }>): Promise<void> {
@@ -610,7 +682,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
         publish();
         // No await from here to the first line of the step: what is decided is still true when it starts.
         const action = decideOfflineMapAction({
-          now, onlineFor, online: deps.isOnline(), cellKey, theme: deps.theme(), packs: packsRead ? packs : null, regions, download, failures,
+          now, onlineFor, online: deps.isOnline(), cellKey, styleURL: deps.styleURL(), provenStyles: [...provenStyles],
+          packs: packsRead ? packs : null, regions, download, failures,
         });
         if (action.do === 'wait') {
           if (action.why !== waiting) logger.debug('[OfflineMap] waiting', { why: action.why, cell: cellKey });
@@ -632,6 +705,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     start(pollMs) {
       if (!sdk) return () => {};
       mounts++;
+      // Not before the app is up: NetInfo drops the listeners it had when the app configures it.
+      const ignore = deps.watchNetwork(heardOfTheNetwork);
       void run();
       const timer = setInterval(() => void run(), pollMs);
       let stopped = false;
@@ -639,6 +714,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
         if (stopped) return;
         stopped = true;
         clearInterval(timer);
+        ignore();
+        isCut = false;
         mounts--;
       };
     },
@@ -649,5 +726,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       };
     },
     getSnapshot: () => snapshot,
+    cutOff: () => (isCut ? cuts : null),
+    drewWithoutSignal,
   };
 }

@@ -183,6 +183,7 @@ const pack = (over: Partial<OfflinePack> = {}): OfflinePack => {
     styleURL,
     revision: OFFLINE_MAP_REVISION,
     complete: true,
+    hasTiles: over.complete ?? true,
     tilePacks: offlineTilePacks(HAV_STREETS, styleURL),
     lastUsedAt: NOW,
     ...over,
@@ -193,7 +194,8 @@ const situation = (over: Partial<OfflineMapSituation> = {}): OfflineMapSituation
   onlineFor: UP,
   online: true,
   cellKey: HAV_CELL,
-  theme: 'light',
+  styleURL: LIGHT,
+  provenStyles: [LIGHT, DARK],
   packs: [],
   regions: { [HAV_CELL]: HAV_STREETS },
   download: null,
@@ -206,12 +208,12 @@ const download = (over: Partial<OfflineDownload> = {}): OfflineDownload => ({
 
 describe('what to do next', () => {
   it('first reads what is on the phone, even without signal: the maps need to know', () => {
-    expect(decideOfflineMapAction(situation({ packs: null, online: false, cellKey: null, theme: null }))).toEqual({ do: 'read-packs' });
+    expect(decideOfflineMapAction(situation({ packs: null, online: false, cellKey: null, styleURL: null }))).toEqual({ do: 'read-packs' });
   });
 
   it('waits, and says why', () => {
     expect(decideOfflineMapAction(situation({ cellKey: null }))).toEqual({ do: 'wait', why: 'no-position' });
-    expect(decideOfflineMapAction(situation({ theme: null }))).toEqual({ do: 'wait', why: 'no-theme' });
+    expect(decideOfflineMapAction(situation({ styleURL: null }))).toEqual({ do: 'wait', why: 'no-style' });
     expect(decideOfflineMapAction(situation({ online: false }))).toEqual({ do: 'wait', why: 'offline' });
     expect(decideOfflineMapAction(situation({ regions: { [HAV_CELL]: null } }))).toEqual({ do: 'wait', why: 'no-streets' });
     expect(decideOfflineMapAction(situation({ packs: [pack()] }))).toEqual({ do: 'wait', why: 'ready' });
@@ -224,15 +226,15 @@ describe('what to do next', () => {
   });
 
   it.each(['light', 'dark'] as const)('downloads the active theme (%s) and no other', (theme) => {
-    expect(decideOfflineMapAction(situation({ theme }))).toEqual({
+    expect(decideOfflineMapAction(situation({ styleURL: mapStyleFor(theme) }))).toEqual({
       do: 'download', name: offlinePackName(HAV_CELL, mapStyleFor(theme)), cellKey: HAV_CELL, styleURL: mapStyleFor(theme), bounds: HAV_STREETS,
     });
   });
 
   it('downloads the new theme next to the one that is there, and deletes neither', () => {
     const light = pack();
-    expect(decideOfflineMapAction(situation({ theme: 'dark', packs: [light] }))).toMatchObject({ do: 'download', styleURL: DARK });
-    expect(decideOfflineMapAction(situation({ theme: 'dark', packs: [light, pack({ styleURL: DARK })] }))).toEqual({ do: 'wait', why: 'ready' });
+    expect(decideOfflineMapAction(situation({ styleURL: DARK, packs: [light] }))).toMatchObject({ do: 'download', styleURL: DARK });
+    expect(decideOfflineMapAction(situation({ styleURL: DARK, packs: [light, pack({ styleURL: DARK })] }))).toEqual({ do: 'wait', why: 'ready' });
   });
 
   it('finishes a half pack instead of counting it as good', () => {
@@ -251,7 +253,7 @@ describe('what to do next', () => {
 
   it('downloads one pack at a time, whatever else is needed', () => {
     const light = download();
-    expect(decideOfflineMapAction(situation({ theme: 'dark', download: light }))).toEqual({ do: 'wait', why: 'downloading' });
+    expect(decideOfflineMapAction(situation({ styleURL: DARK, download: light }))).toEqual({ do: 'wait', why: 'downloading' });
     expect(decideOfflineMapAction(situation({ cellKey: 'cell_1_1', regions: {}, download: light }))).toEqual({ do: 'wait', why: 'downloading' });
   });
 
@@ -307,8 +309,49 @@ describe('what to do next', () => {
   });
 });
 
+describe('a pack whose style nobody has seen drawn', () => {
+  const never = { times: 0, at: 0 };
+  const at = (goneOver: OfflinePack['goneOver'], over: Partial<OfflineMapSituation> = {}) =>
+    decideOfflineMapAction(situation({ packs: [pack({ goneOver })], provenStyles: [DARK], ...over }));
+
+  it('is gone over from the next session on, and never after it was seen', () => {
+    expect(at(undefined)).toEqual({ do: 'wait', why: 'ready' });
+    expect(at(never)).toEqual({ do: 'resume', name: pack().name });
+    expect(at(never, { provenStyles: [LIGHT] })).toEqual({ do: 'wait', why: 'ready' });
+  });
+
+  it.each([[1, 1], [2, 2], [3, 4], [5, 16], [6, 24], [40, 24]])('after %i times, again in %i hours', (times, hours) => {
+    const ago = hours * 60 * MIN;
+    expect(at({ times, at: NOW - ago + 1 })).toEqual({ do: 'wait', why: 'ready' });
+    expect(at({ times, at: NOW - ago })).toEqual({ do: 'resume', name: pack().name });
+  });
+
+  it('not without signal, nor while a failure or a full phone says to wait', () => {
+    expect(at(never, { online: false })).toEqual({ do: 'wait', why: 'ready' });
+    const failure = { reason: 'network' as const, attempts: 1, at: NOW, download: true };
+    expect(at(never, { failures: { [pack().name]: failure } })).toEqual({ do: 'wait', why: 'ready' });
+    expect(at(never, { failures: { other: { ...failure, reason: 'no-space' } } })).toEqual({ do: 'wait', why: 'ready' });
+    expect(at(never, { failures: { other: failure } })).toMatchObject({ do: 'resume' });
+  });
+});
+
 describe('deleting', () => {
   const legacyNight = pack({ name: HAV_CELL, styleURL: NIGHT, revision: 1 });
+
+  it('waits for the style of the new pack to be seen drawn, however long ago its tiles arrived', () => {
+    const old = pack({ name: 'cell_192_-687_light-v11_r0', revision: 0 });
+    for (const packs of [[old, pack()], [legacyNight, pack()]]) {
+      expect(decideOfflineMapAction(situation({ packs, provenStyles: [DARK] }))).toEqual({ do: 'wait', why: 'ready' });
+      expect(decideOfflineMapAction(situation({ packs, provenStyles: [LIGHT] }))).toMatchObject({ do: 'delete', why: 'replaced' });
+    }
+  });
+
+  it('leaves navigation-night alone while it is what the driver\'s map draws', () => {
+    const at = (packs: OfflinePack[]) => decideOfflineMapAction(situation({ styleURL: NIGHT, provenStyles: [LIGHT, DARK, NIGHT], packs }));
+    expect(at([])).toMatchObject({ do: 'download', styleURL: NIGHT });
+    expect(at([{ ...legacyNight, complete: false }])).toEqual({ do: 'resume', name: HAV_CELL });
+    expect(at([legacyNight, pack({ styleURL: DARK })])).toEqual({ do: 'wait', why: 'ready' });
+  });
 
   it('a new revision renews the pack, and the old one goes only when the new one is complete', () => {
     const old = pack({ name: 'cell_192_-687_light-v11_r0', revision: 0 });
@@ -318,8 +361,8 @@ describe('deleting', () => {
   });
 
   it('the driver\'s navigation-night pack goes when this cell has the one its map draws', () => {
-    expect(decideOfflineMapAction(situation({ theme: 'dark', packs: [legacyNight] }))).toMatchObject({ do: 'download', styleURL: DARK });
-    expect(decideOfflineMapAction(situation({ theme: 'dark', packs: [legacyNight, pack({ styleURL: DARK })] }))).toEqual({
+    expect(decideOfflineMapAction(situation({ styleURL: DARK, packs: [legacyNight] }))).toMatchObject({ do: 'download', styleURL: DARK });
+    expect(decideOfflineMapAction(situation({ styleURL: DARK, packs: [legacyNight, pack({ styleURL: DARK })] }))).toEqual({
       do: 'delete', name: HAV_CELL, why: 'replaced',
     });
     // Another cell keeps its own until the person goes there.
@@ -356,6 +399,25 @@ describe('deleting', () => {
     expect(nextDelete([pack(), ...today, yesterday])).toEqual({ do: 'delete', name: yesterday.name, why: 'over-budget' });
   });
 
+  describe('over the budget, with the style of the new pack not seen yet', () => {
+    const over = { provenStyles: [DARK] };
+
+    it('goes what could not be drawn without that same style, and half packs', () => {
+      expect(nextDelete([pack(), cell('cell_1_1', 300)], over)).toMatchObject({ name: cell('cell_1_1', 1).name, why: 'over-budget' });
+      const half = cell('cell_1_1', 300, { styleURL: DARK, complete: false });
+      expect(nextDelete([pack(), half], over)).toMatchObject({ name: half.name });
+      // Whole, whatever is known of it since: it may draw.
+      expect(nextDelete([pack(), { ...half, hasTiles: true }], over)).toEqual({ do: 'wait', why: 'ready' });
+    });
+
+    it('stays a good pack in another style, and the pack that shares its tiles', () => {
+      const dark = cell('cell_1_1', 300, { styleURL: DARK });
+      expect(nextDelete([pack(), dark], over)).toEqual({ do: 'wait', why: 'ready' });
+      expect(nextDelete([pack(), dark, cell('cell_1_1', 300)], over)).toEqual({ do: 'wait', why: 'ready' });
+      expect(nextDelete([pack(), dark])).toMatchObject({ name: dark.name });
+    });
+  });
+
   it('before a good pack go the ones no map draws and the half ones', () => {
     const here = pack();
     const good = cell('cell_1_1', 80, { lastUsedAt: 0 });
@@ -372,6 +434,11 @@ describe('deleting', () => {
     }
     expect(order).toEqual([havana.name, night.name]);
     expect(nextDelete([good, half, cell('cell_4_4', 100), here])).toMatchObject({ name: half.name });
+    // With all its tiles it is as good as the others, whatever is still asked of its style.
+    expect(nextDelete([good, { ...half, hasTiles: true }, cell('cell_4_4', 100), here])).toMatchObject({ name: good.name });
+    // And navigation-night too, while it is what the driver's map draws.
+    const nightHere = pack({ styleURL: NIGHT });
+    expect(nextDelete([night, half, cell('cell_4_4', 100), nightHere], { styleURL: NIGHT })).toMatchObject({ name: half.name });
   });
 
   it('never to make room before the download: the new pack comes first', () => {
@@ -409,7 +476,7 @@ describe('deleting', () => {
 describe('the theme a map can draw', () => {
   const at = (theme: 'light' | 'dark', cellKey = HAV_CELL) => ({ theme, cellKey });
   const draw = (over: Partial<Parameters<typeof drawableMapTheme>[0]> = {}) =>
-    drawableMapTheme({ wanted: 'dark', online: false, cellKey: HAV_CELL, ready: [], shown: null, ...over });
+    drawableMapTheme({ wanted: 'dark', online: false, cellKey: HAV_CELL, ready: [], shown: null, failed: [], ...over });
 
   it('with signal, always the one the person has', () => {
     expect(draw({ online: true, ready: [at('light')], shown: at('light') })).toBe('dark');
@@ -427,6 +494,16 @@ describe('the theme a map can draw', () => {
     expect(draw({ ready: [unsure('light'), at('dark')] })).toBe('dark');
     // What the map has already drawn is sure.
     expect(draw({ ready: [unsure('light')], shown: at('dark') })).toBe('dark');
+  });
+
+  it('one that was asked for without signal and did not come gives way to the other', () => {
+    const unsure = { ...at('light'), unsure: true };
+    expect(draw({ ready: [at('light'), at('dark')], failed: ['dark'] })).toBe('light');
+    expect(draw({ ready: [unsure, at('dark')], failed: ['dark'] })).toBe('light');
+    expect(draw({ ready: [at('light', 'cell_1_1'), at('dark')], failed: ['dark'] })).toBe('light');
+    // Neither came: the one the person has, and no more going back and forth.
+    expect(draw({ ready: [at('light'), at('dark')], failed: ['dark', 'light'] })).toBe('dark');
+    expect(draw({ online: true, ready: [at('light'), at('dark')], failed: ['dark'] })).toBe('dark');
   });
 
   it('without signal and without its pack, the one that is here instead of a blank map', () => {
