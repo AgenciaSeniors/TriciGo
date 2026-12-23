@@ -88,6 +88,21 @@ export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 
 }
 
 /**
+ * The trip summary's two heights (TG-109): it opens with the whole money card above the system bar,
+ * and at least at half the room below the header, as before. `moneyBottom` is where the card ends
+ * inside the content; until it is measured (0), half the room.
+ */
+export function tripSummarySnapPoints({ windowH, topInset, bottomInset, moneyBottom }: Pick<TripSheetSizes, 'windowH' | 'topInset' | 'bottomInset'> & {
+  moneyBottom: number;
+}): (number | string)[] {
+  const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
+  const card = knownHeight(moneyBottom);
+  const needed = card > 0 ? Math.min(below, SHEET_HANDLE_H + card + Math.max(0, bottomInset)) : 0;
+  if (needed <= below * 0.5) return ['50%', '90%'];
+  return [needed, needed < below * 0.9 ? '90%' : needed];
+}
+
+/**
  * Whether the money line can be pinned above the step action (TG-109): with the sheet all the way
  * up there still has to be a row of what scrolls. It does not fit on a small phone while the wait
  * for the passenger is pinned too (TG-160) or with very large text: the line then goes back to the

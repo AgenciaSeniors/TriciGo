@@ -43,7 +43,7 @@ import { RiderRatingSheet } from '../RiderRatingSheet';
 import { DriverPaymentLine } from './DriverPaymentLine';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { tripSheetMapTopInset, tripSheetTopInset } from '@/utils/tripSheet';
+import { tripSheetMapTopInset, tripSheetTopInset, tripSummarySnapPoints } from '@/utils/tripSheet';
 
 interface TripCompleteViewProps {
   /**
@@ -59,6 +59,8 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
+  // Where the money card ends inside the sheet: the summary opens tall enough to show it (TG-109).
+  const [moneyBottom, setMoneyBottom] = useState(0);
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -270,7 +272,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
 
   return (
     <DraggableSheet
-      snapPoints={['50%', '90%']}
+      snapPoints={tripSummarySnapPoints({ windowH, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom, moneyBottom })}
       initialIndex={0}
       theme="dark"
       scrollable
@@ -336,7 +338,11 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
             leads ("Cobras en efectivo"), then the commission and what stays. It used to show the
             fare three times ("Tarifa del viaje", the summary line, "Tarifa total") and never say
             "collect this in cash". */}
-        <View style={surfaceCard}>
+        <View
+          testID="trip-complete-money"
+          style={surfaceCard}
+          onLayout={({ nativeEvent: { layout } }) => setMoneyBottom(Math.ceil(layout.y + layout.height))}
+        >
           <DriverPaymentLine
             ride={{
               ...activeTrip,

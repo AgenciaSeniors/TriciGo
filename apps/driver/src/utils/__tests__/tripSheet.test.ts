@@ -1,7 +1,7 @@
 // TG-96 point 12: the trip sheet stops under the header, and its lowest height still holds the
 // handle and the pinned step action.
 import { describe, expect, it } from 'vitest';
-import { fitsPinnedMoney, MIN_SHEET_CONTENT_H, SHEET_HANDLE_H, STEP_FOOTER_H, tripMapPadding, tripSheetHeight, tripSheetSnapPoints, tripSheetMapTopInset } from '../tripSheet';
+import { fitsPinnedMoney, MIN_SHEET_CONTENT_H, SHEET_HANDLE_H, STEP_FOOTER_H, tripMapPadding, tripSheetHeight, tripSheetSnapPoints, tripSheetMapTopInset, tripSummarySnapPoints } from '../tripSheet';
 
 describe('tripSheetSnapPoints', () => {
   it('keeps 20 % of the height below the map reserve when it holds the pinned action', () => {
@@ -108,5 +108,35 @@ describe('fully expanded trip sheet', () => {
     expect(center).toBeGreaterThan(sizes.topInset);
     expect(center).toBeLessThan(sheetTop);
     expect(sizes.windowH - padding.paddingBottom).toBeLessThanOrEqual(sheetTop);
+  });
+});
+
+// TG-109: the summary opens tall enough to show the money. At half the room, a 360 x 640 phone showed
+// only the check mark, and a 360 x 800 one hid the commission and what stays.
+describe('the trip summary sheet', () => {
+  /** Where the money card ends inside the content, as measured in Chromium: 100 % text, cash. */
+  const MONEY_BOTTOM = 329;
+  const px = (sizes: Parameters<typeof tripSummarySnapPoints>[0]) => {
+    const below = sizes.windowH - tripSheetMapTopInset(sizes);
+    return tripSummarySnapPoints(sizes).map((p) => (typeof p === 'number' ? p : below * parseFloat(p) / 100));
+  };
+
+  it('half the room until the card is measured, and when half is enough', () => {
+    expect(tripSummarySnapPoints({ windowH: 800, topInset: 84, bottomInset: 24, moneyBottom: 0 })).toEqual(['50%', '90%']);
+    expect(tripSummarySnapPoints({ windowH: 1000, topInset: 84, bottomInset: 24, moneyBottom: MONEY_BOTTOM })).toEqual(['50%', '90%']);
+    // A window not known yet.
+    expect(tripSummarySnapPoints({ windowH: 0, topInset: 84, bottomInset: 24, moneyBottom: MONEY_BOTTOM })).toEqual(['50%', '90%']);
+  });
+
+  it.each([[800, 0], [800, 24], [800, 48], [640, 0], [640, 24], [640, 48]])('a %i px window with %i px below: opens with the whole card above the system bar', (windowH, bottomInset) => {
+    const [opening, top] = px({ windowH, topInset: 84, bottomInset, moneyBottom: MONEY_BOTTOM });
+    expect(opening).toBe(SHEET_HANDLE_H + MONEY_BOTTOM + bottomInset);
+    expect(top).toBeGreaterThanOrEqual(opening!);
+  });
+
+  it.each([480, 560])('a %i px window: all the room there is, never over the map reserve', (windowH) => {
+    const sizes = { windowH, topInset: 84, bottomInset: 48, moneyBottom: MONEY_BOTTOM };
+    const below = windowH - tripSheetMapTopInset(sizes);
+    expect(px(sizes)).toEqual([below, below]);
   });
 });
