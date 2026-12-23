@@ -208,7 +208,10 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   useRefreshOnFocus(refresh);
 
   // A pending read may still bring a newer row, but its empty result or
-  // failure must never clear a confirmed write.
+  // failure must never clear a confirmed write. The answer goes through the
+  // same comparison as a read: an answer for a report no longer shown (a read
+  // on focus brought a newer report of the trip) or older than what is shown
+  // is dropped.
   const showWritten = (updated: LostItem) => {
     if (!showReport(updated)) return;
     seq.current += 1;
@@ -217,15 +220,16 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   };
 
   const handleRespond = async (found: boolean) => {
+    const target = item?.id;
     setSubmitting(true);
     try {
       const updated = await answerLostItem(item, user?.id, found, response);
       if (updated && mounted.current) showWritten(updated);
-    } catch (err: any) {
-      // A failure that arrives after the screen left (another trip, Back)
-      // says nothing on the screen now shown.
-      if (mounted.current) {
-        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+    } catch {
+      // A failure that arrives after the screen left (another trip, Back,
+      // another report of the trip) says nothing on the screen now shown.
+      if (mounted.current && shown.current?.id === target) {
+        Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
       if (mounted.current) setSubmitting(false);
@@ -234,6 +238,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
   const handleArrangeReturn = async () => {
     if (!item) return;
+    const target = item.id;
     setSubmitting(true);
     try {
       const updated = await lostItemService.arrangeReturn(item.id, {
@@ -242,11 +247,11 @@ function LostItemDetail({ rideId }: { rideId: string }) {
         return_notes: returnNotes.trim() || undefined,
       });
       if (mounted.current) showWritten(updated);
-    } catch (err: any) {
-      // A failure that arrives after the screen left (another trip, Back)
-      // says nothing on the screen now shown.
-      if (mounted.current) {
-        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+    } catch {
+      // A failure that arrives after the screen left (another trip, Back,
+      // another report of the trip) says nothing on the screen now shown.
+      if (mounted.current && shown.current?.id === target) {
+        Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
       if (mounted.current) setSubmitting(false);
@@ -255,15 +260,16 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
   const handleMarkReturned = async () => {
     if (!item || !user?.id) return;
+    const target = item.id;
     setSubmitting(true);
     try {
       const updated = await lostItemService.markReturned(item.id, user.id);
       if (mounted.current) showWritten(updated);
-    } catch (err: any) {
-      // A failure that arrives after the screen left (another trip, Back)
-      // says nothing on the screen now shown.
-      if (mounted.current) {
-        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+    } catch {
+      // A failure that arrives after the screen left (another trip, Back,
+      // another report of the trip) says nothing on the screen now shown.
+      if (mounted.current && shown.current?.id === target) {
+        Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
       if (mounted.current) setSubmitting(false);
@@ -313,6 +319,8 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   const canMarkReturned = item.status === 'return_arranged';
   const isResolved = item.status === 'returned' || item.status === 'closed';
 
+  const category = Object.prototype.hasOwnProperty.call(CATEGORY_ICONS, item.category) ? item.category : 'other';
+
   return (
     <Frame title={t('lost_found.title')} scroll>
 
@@ -321,13 +329,16 @@ function LostItemDetail({ rideId }: { rideId: string }) {
         <View className="flex-row items-center mb-3">
           <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
             <Ionicons
-              name={CATEGORY_ICONS[item.category] ?? 'help-circle-outline'}
+              name={CATEGORY_ICONS[category] ?? 'help-circle-outline'}
               size={20}
               color={colors.warning.DEFAULT}
             />
           </View>
           <View className="flex-1">
-            <Text variant="label" color="primary">{t(`lost_found.item_category`)}</Text>
+            <Text variant="label" color="primary">
+              {t('lost_found.item_category')}{' '}
+              {t(`lost_found.category_${category}`, { ns: 'rider' })}
+            </Text>
             <Text variant="bodySmall" color="secondary">
               {t(`lost_found.status_${item.status}`)}
             </Text>

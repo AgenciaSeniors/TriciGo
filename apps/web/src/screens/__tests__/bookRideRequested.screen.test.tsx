@@ -9,7 +9,8 @@
 // ============================================================
 
 import { tr } from '@tricigo/screen-test/i18n';
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
+import { i18n } from '@tricigo/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -228,10 +229,103 @@ describe('web /book, ride_requested', () => {
 });
 
 describe('guest rides on the web', () => {
+  // A failed assertion in mixed mode must not hide guest inputs in the next case.
+  afterEach(() => { localStorage.removeItem('tricigo_payment_method'); });
+
   const label = (key: string) => tr('guest_ride.' + key, { ns: 'web' });
   const flag = (value: boolean) => backend.onPath('/rest/v1/platform_config', (req) =>
     restRowsResponse(req, req.path.includes('key=eq.guest_rides_enabled') ? [{ value }] : []),
   );
+
+  for (const field of ['name', 'phone'] as const) {
+    it.each(['self', 'mixed', 'corrected'])('retires the ' + field + ' warning after %s', async mode => {
+      flag(true);
+      openBook('moto_standard');
+      const request = await requestButton();
+      await press(await waitFor(() => getButton(label('guest'))));
+      await typeInto(getField(label('name')), field === 'name' ? ' ' : 'Mara Prueba');
+      await typeInto(getField(label('phone')), field === 'phone' ? '123' : '+1 (202) 555-0100');
+      await press(request);
+      const warning = label('invalid_' + field);
+      expect(screenText()).toContain(warning);
+      await typeInto(getField(label(field)), field === 'name' ? '  ' : '12');
+      expect(screenText()).toContain(warning);
+      if (mode === 'corrected') {
+        await typeInto(getField(label(field)), field === 'name' ? 'Mara Prueba' : '+1 (202) 555-0100');
+        expect(screenText()).not.toContain(warning);
+        // An old issue cannot come back without another submit.
+        await typeInto(getField(label(field)), '');
+      } else {
+        if (mode === 'self') {
+          await press(getButton(label('self')));
+        } else {
+          await press(getButton('Pago mixto'));
+          expect(screenText()).not.toContain(label('guest'));
+          expect(screenText()).not.toContain(warning);
+          await press(getButton('Pagar en efectivo'));
+        }
+        expect(getButton(label('self')).getAttribute('aria-pressed')).toBe('true');
+        expect(screenText()).not.toContain(warning);
+        await press(getButton(label('guest')));
+        expect(getField(label('name')).value).toBe('');
+        expect(getField(label('phone')).value).toBe('');
+      }
+      expect(screenText()).not.toContain(warning);
+      expect(posts('/rest/v1/rides')).toHaveLength(0);
+    });
+  }
+
+  it('translates the submitted field and waits for another submit to report the next issue', async () => {
+    flag(true);
+    openBook('moto_standard');
+    const request = await requestButton();
+    await press(await waitFor(() => getButton(label('guest'))));
+    await press(request);
+    expect(screenText()).toContain(label('invalid_name'));
+    try {
+      for (const lng of ['en', 'pt']) {
+        await act(async () => { await i18n.changeLanguage(lng); });
+        const warning = i18n.t('guest_ride.invalid_name', { ns: 'web', lng });
+        expect(screenText()).not.toContain(label('invalid_name'));
+        for (const region of ['.booking-cta-inline', '.booking-cta-fixed']) {
+          expect(document.querySelector(region + ' [role="alert"]')?.textContent).toBe(warning);
+        }
+      }
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
+    await typeInto(getField(label('name')), 'Mara Prueba');
+    expect(screenText()).not.toContain(label('invalid_name'));
+    expect(screenText()).not.toContain(label('invalid_phone'));
+    await press(request);
+    expect(screenText()).toContain(label('invalid_phone'));
+    expect(posts('/rest/v1/rides')).toHaveLength(0);
+  });
+
+  it('preserves a service error through guest edits and switching to self', async () => {
+    flag(true);
+    backend.onPath('/rest/v1/rides', req => req.method === 'POST'
+      ? json({ message: 'outside the service area', code: 'XX000' }, { status: 400 })
+      : emptyRestResponse(req));
+    openBook('moto_standard');
+    const request = await requestButton();
+    await press(await waitFor(() => getButton(label('guest'))));
+    await typeInto(getField(label('name')), 'Mara Prueba');
+    await typeInto(getField(label('phone')), '+1 (202) 555-0100');
+    await press(request);
+    const message = await waitFor(() => {
+      const text = document.querySelector('.booking-cta-inline [role="alert"]')?.textContent;
+      if (!text) throw new Error('Missing service error');
+      return text;
+    });
+    await typeInto(getField(label('phone')), '123');
+    await press(request);
+    expect(screenText()).toContain(label('invalid_phone'));
+    await press(getButton(label('self')));
+    expect(screenText()).toContain(message);
+    expect(screenText()).not.toContain(label('invalid_phone'));
+    expect(posts('/rest/v1/rides')).toHaveLength(1);
+  });
 
   async function scheduleAfterEnteringGuest() {
     flag(true);
