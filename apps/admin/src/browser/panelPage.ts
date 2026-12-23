@@ -239,16 +239,16 @@ interface Fixtures {
 
 /** `it` with an `open` that gives a page of the fixture, closed when the test ends. One browser per file. */
 export const it = test.extend<Fixtures>({
-  // eslint-disable-next-line no-empty-pattern -- vitest reads the fixtures it needs from this pattern
-  browser: [async ({}, use) => {
+  // The empty pattern is vitest's: it reads the fixtures a fixture needs from it.
+  browser: [async ({}, give) => {
     await buildFixture();
     const browser = await launchBrowser();
-    await use(browser);
+    await give(browser);
     await browser.close();
   }, { scope: 'file' }],
-  open: async ({ browser }, use) => {
+  open: async ({ browser }, give) => {
     const contexts: BrowserContext[] = [];
-    await use(async (options) => {
+    await give(async (options) => {
       const page = await openPanel(browser, options);
       contexts.push(page.context());
       return page;
