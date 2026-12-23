@@ -117,7 +117,7 @@ describe('nothing of a body can run or shows its code', () => {
 
   it('a body made to be slow is read at once', () => {
     const start = Date.now();
-    for (const piece of ['*a ', '**', '[', '![', '<a "', '<div ', '> ', '| a ', '_a', '`', '~~', '<ul><li>', '&', '(', '[a](', '- ', '<!--', '\\']) parseArticleBody(piece.repeat(4000));
+    for (const piece of ['*a ', '**a ', '__a ', '<a ', '<script', '<!doctype ', '**', '[', '![', '<a "', '<div ', '> ', '| a ', '_a', '`', '~~', '<ul><li>', '&', '(', '[a](', '- ', '<!--', '\\']) parseArticleBody(piece.repeat(20_000));
     expect(Date.now() - start).toBeLessThan(4000);
   });
 });

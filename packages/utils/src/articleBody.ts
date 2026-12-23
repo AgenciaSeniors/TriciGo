@@ -56,7 +56,7 @@ const PRIVATE = /[\uE000-\uE006]/g;
 type Style = Omit<ArticleSpan, 'text'>;
 
 const LINK = /\[((?:[^[\]]|\[[^[\]]*\])+)\]\(\s*<?((?:[^()\s<>]|\([^()\s]*\))+)>?(?:\s+["'][^"']*["'])?\s*\)/y;
-const IMAGE = /!\[([^\]]*)\]\(\s*<?((?:[^()\s<>]|\([^()\s]*\))+)>?(?:\s+["'][^"']*["'])?\s*\)/y;
+const IMAGE = /!\[([^\]]{0,1000})\]\(\s*<?((?:[^()\s<>]|\([^()\s]*\))+)>?(?:\s+["'][^"']*["'])?\s*\)/y;
 const ADDRESS = /https?:\/\/[^\s<>()\uE000-\uE006]+/iy;
 const WORD = /[\p{L}\p{N}]/u;
 
@@ -90,6 +90,8 @@ function spansOf(text: string, style: Style = {}): ArticleSpan[] {
   const out: ArticleSpan[] = [];
   let now: Style = style;
   let plain = '';
+  /** Signs already known to have no closing from here on: looking again for each one would take ages in a long text. */
+  const open = new Set<string>();
   const flush = () => {
     if (plain) out.push({ text: plain, ...now });
     plain = '';
@@ -137,8 +139,9 @@ function spansOf(text: string, style: Style = {}): ArticleSpan[] {
       const run = runLength(text, i);
       const insideWord = c === '_' && WORD.test(text[i - 1] ?? ' ');
       if (run <= 3 && !insideWord && /\S/.test(text[i + run] ?? ' ')) {
-        const end = closing(text, i + run, c, run);
-        if (end > 0) {
+        const end = open.has(c + run) ? -1 : closing(text, i + run, c, run);
+        if (end < 0) open.add(c + run);
+        else {
           inner(text.slice(i + run, end), { ...(run >= 2 ? { bold: true as const } : {}), ...(run !== 2 ? { italic: true as const } : {}) });
           i = end + run;
           continue;
@@ -285,7 +288,7 @@ function plainBlocks(text: string): ArticleBlock[] {
 // HTML.
 /** Elements that go with everything inside them. */
 const HIDDEN = /<(script|style|template|noscript|iframe|svg|math|title|textarea|xmp|noembed|noframes|video|audio|select|head|object|plaintext|button)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
-const COMMENT = /<!--[\s\S]*?(?:-->|$)|<!doctype[^>]*>|<\?[\s\S]*?\?>/gi;
+const COMMENT = /<!--[\s\S]*?(?:-->|$)|<!doctype[^<>]*>|<\?[\s\S]*?\?>/gi;
 /** Real elements only: «Edad < 18» and «<tu nombre>» are text. */
 const TAG = new RegExp(
   '<(\\/?)(html|body|main|section|article|header|footer|nav|aside|div|p|br|hr|h[1-6]|ul|ol|li|dl|dt|dd|a|strong|b|em|i|u|s|del|ins|strike|mark|small|sub|sup|span|font|big|abbr|cite|q|kbd|samp|var|time|label|code|pre|blockquote|figure|figcaption|picture|source|img|table|caption|colgroup|col|thead|tbody|tfoot|tr|th|td|center|address|details|summary|form|input|embed|link|meta|base|wbr|script|style|iframe)(?=[\\s/>])((?:"[^"]*"|\'[^\']*\'|[^>"\'])*)>',
@@ -431,7 +434,8 @@ function htmlBlocks(html: string): ArticleBlock[] {
     // The lines of the source are not lines of the page, except in <pre> and in text with no element.
     add(isLoose() || holder === 'pre' ? said : said.replace(/\s+/g, ' '));
   };
-  for (const tag of html.matchAll(TAG)) {
+  // Nothing after the last «>» can be a tag, and looking there is slow when many are left open.
+  for (const tag of html.slice(0, html.lastIndexOf('>') + 1).matchAll(TAG)) {
     read(html.slice(at, tag.index));
     at = (tag.index ?? 0) + tag[0].length;
     if (tag[1]) close(tag[2]!.toLowerCase());
@@ -450,7 +454,8 @@ const INLINE_ELEMENTS = new Set([
 
 /** The blocks of a post's body, in order. Never throws, and never returns markup. */
 export function parseArticleBody(body: string): ArticleBlock[] {
-  return htmlBlocks(body.replace(PRIVATE, '').replace(COMMENT, '').replace(HIDDEN, ''));
+  const shown = body.replace(PRIVATE, '').replace(COMMENT, '');
+  return htmlBlocks(shown.includes('>') ? shown.replace(HIDDEN, '') : shown);
 }
 
 // ---------------------------------------------------------------------------------------------
