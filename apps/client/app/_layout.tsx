@@ -27,7 +27,8 @@ import { useThemeStore } from '@/stores/theme.store';
 import { useThemeSync } from '@/stores/themeSync';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
-import { AnimatedSplash } from '@/components/AnimatedSplash';
+import { OpeningSplash, useOpeningVisible } from '@tricigo/ui/motion';
+import { reportOpening } from '@/lib/motion';
 import { colors } from '@tricigo/theme';
 import { getSupabaseClient } from '@tricigo/api';
 import { initSentry, Sentry } from '@/lib/sentry';
@@ -283,16 +284,10 @@ function RootLayoutInner() {
     onLayoutReady();
   }, [onLayoutReady]);
 
-  // BUG-289 — keep AnimatedSplash visible 2.5s after fonts load so the
-  // pulse + dot loader + tagline have time to read. Was 1.2s but felt
-  // rushed (200ms fade-in + ~700ms visible + 250ms fade-out = ~1s total).
-  // 2500ms gives ~2s of fully visible polished splash before fade-out.
-  const [splashVisible, setSplashVisible] = React.useState(true);
-  useEffect(() => {
-    if (!fontsLoaded) return;
-    const t = setTimeout(() => setSplashVisible(false), 2500);
-    return () => clearTimeout(t);
-  }, [fontsLoaded]);
+  // The opening gives way as soon as the app knows which screen comes first,
+  // and never later than 1.2 s (TG-457). It used to hold every start for 2.5 s.
+  const sessionResolved = useAuthStore((s) => !s.isLoading);
+  const openingVisible = useOpeningVisible(fontsLoaded, sessionResolved);
 
   if (!fontsLoaded) {
     return null;
@@ -317,15 +312,14 @@ function RootLayoutInner() {
         <DemoBanner />
         <Toast config={brandToastConfig} />
       </AppProviders>
-      {/* BUG-289 — animated splash overlay (orange gradient, white pin
-          + wordmark, dot loader, "Cuba" tagline). Sits above everything
-          and fades out 250ms after splashVisible flips to false. */}
-      <AnimatedSplash
-        visible={splashVisible}
-        variant="client"
+      {/* Above everything: continues the native splash and opens onto the app. */}
+      <OpeningSplash
+        visible={openingVisible}
         tagline="Cuba"
         pinSource={require('../assets/adaptive-icon.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
+        vehicleSource={require('../assets/opening/triciclo.png')}
+        onMeasured={reportOpening}
       />
     </ErrorBoundary>
   );

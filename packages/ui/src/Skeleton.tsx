@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
+import { useMotionLevel } from './motion';
 
 interface SkeletonProps {
   width?: number | string;
@@ -13,7 +14,8 @@ interface SkeletonProps {
 
 /**
  * Animated skeleton placeholder for loading states.
- * Smooth pulse animation between low and high opacity.
+ * Smooth pulse animation between low and high opacity; a still block at the
+ * basic motion level.
  */
 export function Skeleton({
   width = '100%',
@@ -25,8 +27,13 @@ export function Skeleton({
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const opacity = useRef(new Animated.Value(0.4)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
+    if (still) {
+      opacity.setValue(0.6);
+      return;
+    }
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 0.8, duration: 900, useNativeDriver: true }),
@@ -35,7 +42,7 @@ export function Skeleton({
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, still]);
 
   return (
     <Animated.View

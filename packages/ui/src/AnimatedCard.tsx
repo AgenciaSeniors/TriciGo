@@ -1,17 +1,21 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, ViewStyle } from 'react-native';
+import { Animated, Easing, ViewStyle } from 'react-native';
+import { useMotion } from './motion';
 
 interface AnimatedCardProps {
   children: React.ReactNode;
+  /** Wait before coming in, for a cascade. Capped, so the last card is never late. */
   delay?: number;
+  /** Capped by the motion level of the phone. */
   duration?: number;
   className?: string;
   style?: ViewStyle;
 }
 
 /**
- * Card that fades in and slides up on mount.
- * Uses native driver for 60fps performance.
+ * Card that fades in and slides up on mount, or is simply there at the basic
+ * motion level. The caps are for the cascades: with delays of up to 600 ms the
+ * button at the end of a form took a second to show (TG-457).
  */
 export function AnimatedCard({
   children,
@@ -20,25 +24,29 @@ export function AnimatedCard({
   className,
   style,
 }: AnimatedCardProps) {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(12)).current;
+  const { enter } = useMotion();
+  // What the card starts from is decided on mount: a level that changes later
+  // must not hide a card that is already on screen.
+  const start = useRef(enter).current;
+  const opacity = useRef(new Animated.Value(start.ms === 0 ? 1 : 0)).current;
+  const translateY = useRef(new Animated.Value(start.shift)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration,
-        delay,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration,
-        delay,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [opacity, translateY, delay, duration]);
+    if (start.ms === 0) return;
+    const config = {
+      duration: Math.min(duration, start.ms),
+      delay: Math.min(delay, start.maxDelayMs),
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    };
+    const animation = Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, ...config }),
+      Animated.timing(translateY, { toValue: 0, ...config }),
+    ]);
+    animation.start();
+    // Mount only: a new delay (the index of a list row) must not replay it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <Animated.View
@@ -51,54 +59,11 @@ export function AnimatedCard({
 }
 
 /**
- * Button with scale animation on press.
- */
-export function AnimatedPressable({
-  children,
-  onPress,
-  disabled,
-  className,
-  style,
-}: {
-  children: React.ReactNode;
-  onPress?: () => void;
-  disabled?: boolean;
-  className?: string;
-  style?: ViewStyle;
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const onPressIn = () => {
-    Animated.spring(scale, { toValue: 0.95, useNativeDriver: true, speed: 50 }).start();
-  };
-
-  const onPressOut = () => {
-    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 50 }).start();
-  };
-
-  return (
-    <Animated.View
-      className={className}
-      style={[{ transform: [{ scale }] }, style]}
-    >
-      <Animated.View>
-        {React.cloneElement(children as React.ReactElement<any>, {
-          onPress,
-          onPressIn,
-          onPressOut,
-          disabled,
-        })}
-      </Animated.View>
-    </Animated.View>
-  );
-}
-
-/**
- * Staggered list animation — each child fades in with increasing delay.
+ * Staggered list animation: each child comes in a little after the one before.
  */
 export function StaggeredList({
   children,
-  staggerDelay = 80,
+  staggerDelay = 40,
 }: {
   children: React.ReactNode[];
   staggerDelay?: number;

@@ -1,0 +1,31 @@
+import { useEffect, useRef, useState } from 'react';
+import { getMotionLevel } from './motionStore';
+import { OPENING_CAP_MS, OPENING_MS } from './openingTimeline';
+
+/**
+ * Whether the opening is still on screen: until the app has something to show,
+ * at least what the movement needs, and never past the cap. It used to be a
+ * fixed 2.5 s after the fonts, ready or not.
+ *
+ * @param started the opening is being drawn (the fonts are loaded)
+ * @param ready the app has its first screen
+ */
+export function useOpeningVisible(started: boolean, ready: boolean): boolean {
+  const [movementDone, setMovementDone] = useState(false);
+  const [capPassed, setCapPassed] = useState(false);
+
+  useEffect(() => {
+    if (!started) return;
+    const movement = setTimeout(() => setMovementDone(true), OPENING_MS[getMotionLevel()]);
+    const cap = setTimeout(() => setCapPassed(true), OPENING_CAP_MS);
+    return () => {
+      clearTimeout(movement);
+      clearTimeout(cap);
+    };
+  }, [started]);
+
+  // Once gone it does not come back, even if the app is loading again (a logout).
+  const gone = useRef(false);
+  if (capPassed || (movementDone && ready)) gone.current = true;
+  return !gone.current;
+}

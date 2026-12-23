@@ -22,7 +22,8 @@ import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useAuthDeepLink } from '@/hooks/useAuthDeepLink';
 // The background tasks (location, offer launch, keepalive) are defined by the JS entry point,
 // index.ts, not here: with no screen, expo-router never loads this file.
-import { AnimatedSplash } from '@/components/AnimatedSplash';
+import { OpeningSplash, useOpeningVisible } from '@tricigo/ui/motion';
+import { reportOpening } from '@/lib/motion';
 import { useReportAppOpen } from '@/hooks/useReportAppOpen';
 import { takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
 import { Platform } from 'react-native';
@@ -337,15 +338,13 @@ function RootLayoutInner() {
     onLayoutReady();
   }, [onLayoutReady]);
 
-  // BUG-289 — keep the AnimatedSplash overlay visible for 2.5 s after
-  // fonts load so the pulse + dot loader + tagline have time to read.
-  // Was 1.2s but felt rushed once the polished design was in place.
-  const [splashVisible, setSplashVisible] = React.useState(true);
-  useEffect(() => {
-    if (!fontsLoaded) return;
-    const t = setTimeout(() => setSplashVisible(false), 2500);
-    return () => clearTimeout(t);
-  }, [fontsLoaded]);
+  // The opening gives way as soon as the app knows which screen comes first
+  // (the same check RootNavigator makes before its spinner), and never later
+  // than 1.2 s (TG-457). It used to hold every start for 2.5 s.
+  const sessionResolved = useAuthStore((s) => !s.isLoading);
+  const signedIn = useAuthStore((s) => s.isAuthenticated);
+  const profileLoaded = useDriverStore((s) => s.isProfileLoaded);
+  const openingVisible = useOpeningVisible(fontsLoaded, sessionResolved && (!signedIn || profileLoaded));
 
   if (!fontsLoaded) {
     return null;
@@ -359,15 +358,14 @@ function RootLayoutInner() {
           <Toast config={brandToastConfig} />
         </AppProviders>
       </ErrorBoundary>
-      {/* BUG-289 — branded animated splash overlay. Renders ABOVE the
-          AppProviders so it covers any cold-start flicker, fades out
-          once fonts are loaded + a short hold (so the pulse plays). */}
-      <AnimatedSplash
-        visible={splashVisible}
-        variant="driver"
+      {/* Above everything: continues the native splash and opens onto the app. */}
+      <OpeningSplash
+        visible={openingVisible}
         tagline="Modo conductor · Cuba"
         pinSource={require('../assets/adaptive-icon.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
+        vehicleSource={require('../assets/opening/triciclo.png')}
+        onMeasured={reportOpening}
       />
     </GestureHandlerRootView>
   );
