@@ -18,7 +18,7 @@
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const navigation = vi.hoisted(() => ({
@@ -85,7 +85,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/corporate_employees', (req) =>
     restRowsResponse(req, [{ id: 'e-2', role, corporate_account_id: COMPANY.id, corporate_accounts: COMPANY }]));
   backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [COMPANY]));
-  backend.onPath('/rest/v1/corporate_rides', (req) => restRowsResponse(req, rides));
+  backend.onPath('/rest/v1/corporate_rides', (req) => countedRowsResponse(req, rides));
   backend.onPath('/rest/v1/rpc/get_corporate_balance', () => balance());
   backend.onPath('/rest/v1/rpc/get_corporate_employees', () => json(PEOPLE));
   await backend.signIn(ANA);
@@ -431,7 +431,7 @@ describe('the month and its invoice', () => {
     await open();
     await waitFor(() => expect(screenText()).toContain(web('account.company_invoice')));
     let release: (() => void) | undefined;
-    backend.onPath('/rest/v1/corporate_rides', (req) => new Promise<Response>((resolve) => { release = () => resolve(restRowsResponse(req, rides)); }));
+    backend.onPath('/rest/v1/corporate_rides', (req) => new Promise<Response>((resolve) => { release = () => resolve(countedRowsResponse(req, rides)); }));
     await press(getButton(web('account.company_invoice')));
     await waitFor(() => expect(release).toBeDefined());
     await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });

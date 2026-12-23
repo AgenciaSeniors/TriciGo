@@ -13,7 +13,7 @@
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const navigation = vi.hoisted(() => ({
@@ -228,6 +228,7 @@ describe('/profile/corporate', () => {
     monthly_budget_trc: 50_000, per_ride_cap_trc: 0, current_month_spent: 12_000, allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null,
   };
   const works = () => {
+    backend.onPath('/rest/v1/corporate_rides', (req) => countedRowsResponse(req, []));
     backend.onPath('/rest/v1/corporate_employees', (req) =>
       restRowsResponse(req, [{ role: 'admin', corporate_account_id: COMPANY.id, corporate_accounts: COMPANY }]));
     backend.onPath('/rest/v1/corporate_accounts', (req) =>

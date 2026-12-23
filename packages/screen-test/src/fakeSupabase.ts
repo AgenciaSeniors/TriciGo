@@ -101,13 +101,7 @@ export function emptyRestResponse(req: FakeRequest): Response {
       { status: 406 },
     );
   }
-  return json([], { headers: counted(req, 0) });
-}
-
-/** How many there are, as PostgREST says it to who asks for `count: 'exact'`. */
-function counted(req: FakeRequest, total: number): Record<string, string> {
-  if (!(req.headers['prefer'] ?? '').includes('count=exact')) return {};
-  return { 'content-range': total === 0 ? '*/0' : `0-${total - 1}/${total}` };
+  return json([]);
 }
 
 /**
@@ -118,7 +112,17 @@ export function restRowsResponse(req: FakeRequest, rows: unknown[]): Response {
   if ((req.headers['accept'] ?? '').includes('vnd.pgrst.object')) {
     return rows.length ? json(rows[0]) : emptyRestResponse(req);
   }
-  return json(rows, { headers: counted(req, rows.length) });
+  return json(rows);
+}
+
+/**
+ * The same, and how many there are in all, as PostgREST says it to a read that
+ * asks for `count: 'exact'`: for code that compares what it read with that count.
+ */
+export function countedRowsResponse(req: FakeRequest, rows: unknown[]): Response {
+  const response = restRowsResponse(req, rows);
+  response.headers.set('content-range', `${rows.length === 0 ? '*' : `0-${rows.length - 1}`}/${rows.length}`);
+  return response;
 }
 
 /** send-sms-otp after a send D7 accepted. */
