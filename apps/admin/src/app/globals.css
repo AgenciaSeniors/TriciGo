@@ -131,6 +131,10 @@
   [tabindex]:focus-visible {
     outline: 2px solid #FF4D00;
     outline-offset: 2px;
+  }
+  /* A rounded outline for a control with no corners of its own. Zero specificity: a round button
+     stays round while it has the focus. */
+  :where(button, a, input, select, textarea, [tabindex]):where(:focus-visible) {
     border-radius: 8px;
   }
 

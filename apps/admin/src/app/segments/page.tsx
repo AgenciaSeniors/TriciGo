@@ -359,7 +359,8 @@ export default function SegmentsPage() {
 
       {error && <AdminErrorBanner message={error} onRetry={() => void loadCounts()} />}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      {/* As many columns as fit, four at most: with enlarged text, four fixed ones cut the figures. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(14rem,21%)),1fr))] gap-4">
         {SEGMENT_ORDER.map((type) => {
           const meta = SEGMENT_META[type];
           const Icon = meta.icon;

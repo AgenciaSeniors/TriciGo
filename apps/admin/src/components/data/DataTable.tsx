@@ -204,7 +204,8 @@ export function DataTable<T>({
               : { columnId: sortId, direction: 'asc' };
           onSortChange!(next);
         }}
-        className="inline-flex w-full"
+        // A button does not inherit the capitals of its header row.
+        className="inline-flex w-full uppercase"
       >
         {content}
       </button>
@@ -353,7 +354,8 @@ export function DataTable<T>({
               return (
                 <li
                   key={String(row[keyField])}
-                  className={`relative flex flex-col gap-2 px-4 py-3 [overflow-wrap:anywhere] ${isInteractive
+                  // What a cell shortens to one line in the table, a card has the room to show in full.
+                  className={`relative flex flex-col gap-2 px-4 py-3 [overflow-wrap:anywhere] [&_.truncate]:whitespace-normal ${isInteractive
                     ? 'transition-colors hover:bg-surface-sunken/60 [&_:is(a,button):not([data-row-open])]:relative [&_:is(a,button):not([data-row-open])]:z-10'
                     : ''}`}
                 >

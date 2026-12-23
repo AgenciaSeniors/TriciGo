@@ -65,7 +65,7 @@ function AccountMenu() {
         className="flex h-[44px] items-center gap-2 rounded-full border border-line bg-surface p-[5px] hover:bg-surface-sunken lg:h-[40px] lg:p-[3px] xl:pr-3"
       >
         <Avatar letter={letter} />
-        <span className="hidden max-w-[10rem] truncate text-xs font-medium text-ink xl:inline">{loading ? '…' : email}</span>
+        <span className="hidden max-w-[160px] truncate text-xs font-medium text-ink xl:inline">{loading ? '…' : email}</span>
       </button>
 
       {open && (
@@ -153,7 +153,7 @@ export function Header() {
           <p className="hidden flex-wrap items-center gap-x-1.5 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-ink-subtle lg:flex">
             {trail.map((c, i) => (
               <span key={c.key} className="flex items-center gap-1.5">
-                {i > 0 && <span aria-hidden="true" className="text-ink-subtle/60">/</span>}
+                {i > 0 && <span aria-hidden="true">/</span>}
                 {c.label}
               </span>
             ))}

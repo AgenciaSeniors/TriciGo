@@ -13,7 +13,7 @@ import { RecordSectionState } from './RecordSectionState';
 
 export function RecordPagination({ page, next, loading, onPage }: { page: number; next: boolean; loading: boolean; onPage: (page: number) => void }) {
   const { t } = useTranslation('admin');
-  return <nav className="mt-4 flex items-center gap-4" aria-label={t('records.pages')}>
+  return <nav className="mt-4 flex flex-wrap items-center gap-4" aria-label={t('records.pages')}>
     <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>{t('records.previous')}</button>
     <span>{t('records.page', { page: page + 1 })}</span>
     <button type="button" disabled={!next || loading} onClick={() => onPage(page + 1)}>{t('records.next')}</button>

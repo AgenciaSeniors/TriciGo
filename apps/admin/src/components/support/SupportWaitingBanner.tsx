@@ -91,7 +91,7 @@ export function SupportWaitingBanner() {
         aria-live="polite"
         // On a phone several rides filled the whole screen and left no page under them: there the
         // banner scrolls.
-        className={`max-h-[40dvh] shrink-0 overflow-y-auto border-b px-4 py-2.5 text-white lg:max-h-none lg:px-6 ${help ? 'border-red-800 bg-red-700' : 'border-amber-800 bg-amber-700'}`}
+        className={`max-h-[40dvh] shrink-0 overflow-y-auto border-b px-4 py-2.5 text-white lg:px-6 ${help ? 'border-red-800 bg-red-700' : 'border-amber-800 bg-amber-700'}`}
       >
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">

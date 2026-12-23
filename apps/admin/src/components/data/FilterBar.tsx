@@ -124,7 +124,7 @@ export function FilterBar<TId extends string = string>({
 
         {/* Search */}
         {search && (
-          <div className="relative min-w-0 flex-[1_1_12rem] md:flex-[0_1_14rem]">
+          <div className="relative min-w-0 flex-[1_1_100%] sm:flex-[1_1_12rem] md:flex-[0_1_14rem]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
             <input
               ref={searchInput}

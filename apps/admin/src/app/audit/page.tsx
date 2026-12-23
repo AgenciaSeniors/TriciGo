@@ -219,7 +219,7 @@ function AuditList() {
         <AuditFiltersForm initial={list.filters} apply={list.filter} />
       </FilterBar>
       <DataTable
-        className="[&_li_dl>div:has(details)]:col-span-2"
+        className="[&_li_dl>div:has(details)]:col-span-full"
         columns={columns} rows={list.rows} keyField="id" loading={list.loading}
         error={list.error ? t('audit.load_error') : null} onRetry={list.refresh}
         empty={{

@@ -90,7 +90,7 @@ export function AdjustWalletModal({
 
   const label = 'font-mono text-2xs uppercase tracking-[0.12em] text-ink-subtle';
   const segment = (selected: boolean, on: string) =>
-    `min-h-10 flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${selected ? on : 'text-ink-muted hover:text-ink'}`;
+    `min-h-10 flex-[1_1_7rem] rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${selected ? on : 'text-ink-muted hover:text-ink'}`;
   const field = 'rounded-lg border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm';
 
   return (

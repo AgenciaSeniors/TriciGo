@@ -74,7 +74,7 @@ const TONE_ACCENTS: Record<Tone, { text: string; ring: string; spark: string; fi
   },
 };
 
-const BADGE = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[0.625rem]';
+const BADGE = 'inline-flex max-w-full items-center gap-[4px] rounded-full px-[8px] py-0.5 font-mono text-[0.625rem]';
 
 /**
  * The size of the figure: the design's, or the largest that still fits the card on one line. A
@@ -97,7 +97,7 @@ function DeltaBadge({
   if (delta === null) {
     return (
       <span className={`${BADGE} bg-surface-sunken text-ink-subtle`}>
-        <Minus className="h-3 w-3" aria-hidden="true" />
+        <Minus className="h-[12px] w-[12px] shrink-0" aria-hidden="true" />
         <span>—</span>
       </span>
     );
@@ -116,7 +116,7 @@ function DeltaBadge({
   const suffix = unit === 'points' ? ' pp' : '%';
   return (
     <span className={`${BADGE} ${classes}`}>
-      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <Icon className="h-[12px] w-[12px] shrink-0" aria-hidden="true" />
       <span data-tabular>
         {flat ? `0${suffix}` : `${up ? '+' : ''}${delta.toFixed(1)}${suffix}`}
       </span>
@@ -146,8 +146,7 @@ export function KpiCard({
   const body = (
     <div
       className={`
-        admin-card relative flex flex-col gap-4 overflow-hidden
-        ${isHero ? 'p-6 md:p-7' : 'p-4 sm:p-5'}
+        admin-card relative overflow-hidden [container-type:inline-size]
         ${href ? 'h-full transition-colors hover:border-line-strong' : className}
       `}
     >
@@ -160,55 +159,58 @@ export function KpiCard({
         />
       )}
 
-      <div className="relative flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {Icon && (
-            <span className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-xl bg-surface-sunken ${t.text}`}>
-              <Icon className="h-[16px] w-[16px]" strokeWidth={2} aria-hidden="true" />
-            </span>
-          )}
-          <p className="min-w-0 text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-muted [overflow-wrap:anywhere]">{label}</p>
-        </div>
-        {delta !== undefined && <DeltaBadge delta={delta} unit={deltaUnit} inverse={deltaInverse} />}
-      </div>
-
-      <div className="relative flex flex-wrap items-end justify-between gap-x-4 gap-y-2 [container-type:inline-size]">
-        <div className="flex max-w-full flex-wrap items-baseline gap-x-1.5">
-          {loading ? (
-            <span className={`inline-block ${isHero ? 'h-16 w-36' : 'h-10 w-20'} animate-pulse rounded-lg bg-surface-sunken`} />
-          ) : (
-            <>
-              <span
-                className={`font-editorial italic tabular leading-none ${t.text}`}
-                style={{ fontSize: figureSize(value, isHero ? 4.75 : 2.75) }}
-                data-tabular
-              >
-                {value}
+      {/* The margin is a tenth of a narrow card: with enlarged text, a rem margin left no room (TG-15). */}
+      <div className={`relative flex h-full flex-col gap-4 ${isHero ? 'p-[clamp(10px,10cqi,1.75rem)]' : 'p-[clamp(10px,10cqi,1.25rem)]'}`}>
+        <div className="relative flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {Icon && (
+              <span className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-xl bg-surface-sunken ${t.text}`}>
+                <Icon className="h-[16px] w-[16px]" strokeWidth={2} aria-hidden="true" />
               </span>
-              {unit && (
-                <span className="font-mono text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-subtle">
-                  {unit}
+            )}
+            <p className="min-w-0 text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-muted [overflow-wrap:anywhere]">{label}</p>
+          </div>
+          {delta !== undefined && <DeltaBadge delta={delta} unit={deltaUnit} inverse={deltaInverse} />}
+        </div>
+
+        <div className="relative flex flex-wrap items-end justify-between gap-x-4 gap-y-2 [container-type:inline-size]">
+          <div className="flex max-w-full flex-wrap items-baseline gap-x-1.5">
+            {loading ? (
+              <span className={`inline-block ${isHero ? 'h-16 w-36' : 'h-10 w-20'} animate-pulse rounded-lg bg-surface-sunken`} />
+            ) : (
+              <>
+                <span
+                  className={`font-editorial italic tabular leading-none ${t.text}`}
+                  style={{ fontSize: figureSize(value, isHero ? 4.75 : 2.75) }}
+                  data-tabular
+                >
+                  {value}
                 </span>
-              )}
-            </>
+                {unit && (
+                  <span className="font-mono text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-subtle">
+                    {unit}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+
+          {trend && trend.length > 1 && !loading && (
+            <Sparkline
+              data={trend}
+              width={isHero ? 160 : 96}
+              height={isHero ? 48 : 32}
+              strokeWidth={1.75}
+              className={t.spark}
+              fill={t.fill}
+            />
           )}
         </div>
 
-        {trend && trend.length > 1 && !loading && (
-          <Sparkline
-            data={trend}
-            width={isHero ? 160 : 96}
-            height={isHero ? 48 : 32}
-            strokeWidth={1.75}
-            className={t.spark}
-            fill={t.fill}
-          />
+        {hint && !loading && (
+          <p className="relative text-[0.6875rem] text-ink-muted [overflow-wrap:anywhere]">{hint}</p>
         )}
       </div>
-
-      {hint && !loading && (
-        <p className="relative text-[0.6875rem] text-ink-muted [overflow-wrap:anywhere]">{hint}</p>
-      )}
     </div>
   );
 

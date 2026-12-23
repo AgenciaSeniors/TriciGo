@@ -532,7 +532,7 @@ function AdminDriverDetailPage() {
         </p>
         <button
           onClick={() => router.push('/drivers')}
-          className="text-sm text-primary-500 hover:text-primary-600"
+          className="text-sm text-primary-700 hover:underline dark:text-primary-400"
         >
           {t('common.back', { defaultValue: 'Volver' })}
         </button>
@@ -1172,7 +1172,7 @@ function AdminDriverDetailPage() {
               {scoreEvents.length > 10 && (
                 <button
                   onClick={() => setShowAllEvents((v) => !v)}
-                  className="mt-2 text-sm text-primary-500 hover:text-primary-600"
+                  className="mt-2 text-sm text-primary-700 hover:underline dark:text-primary-400"
                 >
                   {showAllEvents
                     ? t('common.show_less', { defaultValue: 'Ver menos' })

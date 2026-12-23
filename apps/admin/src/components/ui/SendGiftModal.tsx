@@ -97,7 +97,7 @@ export function SendGiftModal({ open, loading = false, onConfirm, onCancel }: Se
       type="button"
       aria-pressed={mode === value}
       onClick={() => { setMode(value); setQuery(''); forgetRecipient(); }}
-      className={`min-h-10 flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${mode === value ? 'bg-ink text-surface' : 'text-ink-muted hover:text-ink'}`}
+      className={`min-h-10 flex-[1_1_7rem] rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${mode === value ? 'bg-ink text-surface' : 'text-ink-muted hover:text-ink'}`}
     >
       {text}
     </button>

@@ -87,7 +87,8 @@ export function Sidebar() {
   }, [isOpen, close]);
 
   // In rem: the menu grows with the text instead of cutting its names.
-  const width = isCollapsed ? 'lg:w-[4.5rem]' : 'lg:w-[17rem]';
+  // Never more than a quarter of the screen: with text at 200 % it took 544 px of a 1366 px screen.
+  const width = isCollapsed ? 'lg:w-[4.5rem]' : 'lg:w-[min(17rem,max(272px,22vw))]';
 
   return (
     <>
