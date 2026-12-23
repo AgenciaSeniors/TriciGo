@@ -179,8 +179,9 @@ describe('who sees and does what', () => {
   it('a plain employee sees the rules, and nothing of the money', async () => {
     role = 'employee';
     await open();
-    await waitFor(() => expect(screenText()).toContain('5,000'));
-    for (const key of ['corporate_balance', 'corporate_recharge_btn', 'corporate_billing_total_spent', 'account.company_invoice']) {
+    await waitFor(() => expect(screenText()).toContain(web('corporate_per_ride')));
+    expect(screenText()).not.toContain('5,000');
+    for (const key of ['corporate_balance', 'corporate_budget', 'corporate_remaining', 'corporate_recharge_btn', 'corporate_billing_total_spent', 'account.company_invoice']) {
       expect(screenText()).not.toContain(web(key));
     }
     for (const key of ['corporate_edit_policies_btn', 'corporate_recharge_btn', 'corporate_add_employee']) {
