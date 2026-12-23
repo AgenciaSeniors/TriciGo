@@ -235,6 +235,7 @@ export const sendMessageSchema = z.object({
   rideId: uuidSchema,
   senderId: uuidSchema,
   body: z.string().min(1).max(1000).regex(/^[^\x00-\x08\x0B\x0C\x0E-\x1F]*$/, 'Caracteres no permitidos'),
+  clientKey: z.string().min(1).max(100).optional(),
 });
 
 // Notification schema
