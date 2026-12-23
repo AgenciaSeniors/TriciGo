@@ -5,6 +5,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { StoreButtons } from '@/components/ui/StoreButtons';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
@@ -74,6 +75,9 @@ export default async function TransporteHubPage() {
           Cuba tiene {CUBA_DIVISION}. Fuera de La Habana el servicio está empezando y depende de que
           haya conductores cerca. Antes de pedir, abre la app: te muestra si hay conductores en tu zona.
         </p>
+        <div style={{ marginTop: '1.25rem' }}>
+          <StoreButtons />
+        </div>
       </section>
 
       <TransportFares fares={fares} />
