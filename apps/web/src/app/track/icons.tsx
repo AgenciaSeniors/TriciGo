@@ -37,6 +37,7 @@ export const PlusIcon = ({ size }: { size?: number }) => <Icon size={size}><path
 export const PinIcon = ({ size }: { size?: number }) => (
   <Icon size={size}><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" /></Icon>
 );
+export const SearchIcon = ({ size }: { size?: number }) => <Icon size={size}><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></Icon>;
 export const ReceiptIcon = ({ size }: { size?: number }) => (
   <Icon size={size}><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" /><path d="M8 8h8M8 12h8M8 16h5" /></Icon>
 );

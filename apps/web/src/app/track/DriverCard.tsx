@@ -13,6 +13,8 @@ interface DriverCardProps {
   name: string;
   avatarUrl?: string | null;
   rating?: number | null;
+  /** How many rides the driver has made, next to the rating. */
+  rides?: number | null;
   /** Color, make and model, as the driver wrote them. */
   vehicle: (string | null | undefined)[];
   plate?: string | null;
@@ -21,7 +23,7 @@ interface DriverCardProps {
   children?: ReactNode;
 }
 
-export function DriverCard({ label, name, avatarUrl, rating, vehicle, plate, profileHref, children }: DriverCardProps) {
+export function DriverCard({ label, name, avatarUrl, rating, rides, vehicle, plate, profileHref, children }: DriverCardProps) {
   const { t } = useTranslation('web');
   // A photo that does not load leaves the initial, not a broken image.
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export function DriverCard({ label, name, avatarUrl, rating, vehicle, plate, pro
         </div>
         <div className="track-driver-info">
           <p className="track-driver-name">{name}</p>
-          {(!!rating || profileHref) && (
+          {(!!rating || !!rides || profileHref) && (
             <p className="track-driver-meta">
               {!!rating && (
                 <span>
@@ -45,6 +47,7 @@ export function DriverCard({ label, name, avatarUrl, rating, vehicle, plate, pro
                   <span className="sr-only">{t('track.driver_rating', { rating: rating.toFixed(1) })}</span>
                 </span>
               )}
+              {!!rides && <span>{t('ride_detail.driver_rides', { count: rides })}</span>}
               {profileHref && <Link href={profileHref}>{t('track.view_driver_profile', { defaultValue: 'Ver perfil del conductor' })}</Link>}
             </p>
           )}

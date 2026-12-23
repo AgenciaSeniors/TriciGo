@@ -79,8 +79,7 @@
 }
 
 .track-state .track-btn {
-  min-width: 12rem;
-  max-width: 100%;
+  min-width: min(12rem, 100%);
 }
 
 .track-state img[data-photo] {
@@ -213,6 +212,7 @@
   border-radius: 0.75rem;
   background: var(--bg-card);
   color: var(--text-primary);
+  font-family: inherit;
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.25;
@@ -261,6 +261,9 @@
 .track-buttons > * {
   flex: 1 1 0;
   min-width: min-content;
+}
+.track-buttons--stacked {
+  flex-direction: column;
 }
 
 /* ── Where the ride is ── */
@@ -511,6 +514,12 @@
   font-weight: 600;
   line-height: 1.4;
   color: var(--text-primary);
+}
+.track-route-addresses .track-route-note {
+  font-size: 0.875rem;
+  font-weight: 400;
+  white-space: pre-line;
+  color: var(--text-secondary);
 }
 
 /* ── Stops ── */
@@ -779,7 +788,7 @@
   }
 
   .track-card {
-    padding: 1rem;
+    padding: 1rem min(1rem, 5vw);
   }
 
   /* The map covers the whole screen, so the footer could only be seen behind it. */
@@ -870,6 +879,7 @@
   color: var(--ride-canceled-text);
 }
 .track-dialog-reasons {
+  min-width: 0; /* a fieldset is as wide as its longest word */
   margin: 0 0 12px;
   padding: 0;
   border: none;
@@ -891,6 +901,7 @@
   border-radius: 12px;
   font-size: 0.9375rem;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 .track-dialog-reasons label:has(:checked) {
   border-color: var(--text-primary);

@@ -1455,36 +1455,23 @@ a.bento-tile:hover {
   }
 }
 
-/* ── Ride detail: the rating card, only when there is something to rate ── */
-.ride-detail-rating:empty {
-  display: none;
-}
-.ride-detail-rating:not(:empty) {
-  padding: 1rem;
-  border: 1px solid var(--border-light);
-  border-radius: 0.75rem;
-  background: var(--bg-card);
-}
-
 /* ── Rides page — Premium ── */
 .rides-filter-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 20px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
+  margin-bottom: 0.5rem;
 }
-.rides-filter-tabs::-webkit-scrollbar { display: none; }
 
 .rides-filter-tab {
   display: inline-flex;
   align-items: center;
-  padding: 8px 18px;
+  min-height: 44px;
+  padding: 0.5rem 0.8rem;
   border-radius: 999px;
   border: 1.5px solid var(--border);
   background: transparent;
-  font-size: 13px;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-secondary);
   cursor: pointer;
@@ -1504,58 +1491,48 @@ a.bento-tile:hover {
 }
 
 .rides-date-header {
-  font-size: 11px;
+  margin: 1.25rem 0 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-tertiary);
-  padding: 12px 0 8px;
-  margin-top: 8px;
-}
-.rides-date-header:first-child {
-  margin-top: 0;
-  padding-top: 0;
 }
 
 .rides-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .ride-card {
-  padding: 16px 20px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem min(1rem, 5vw);
+  border-radius: 1rem;
+  border: 1px solid var(--border);
   background: var(--bg-card);
-  cursor: pointer;
-  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
-  opacity: 0;
-  animation: fadeInUp 0.4s ease forwards;
-  text-decoration: none;
-  display: block;
   color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s ease;
 }
 .ride-card:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
-  border-color: var(--border);
-}
-.ride-card:active {
-  transform: translateY(0);
-  box-shadow: var(--shadow-sm);
+  border-color: var(--text-secondary);
 }
 
-.ride-card-header {
+/* A row that breaks before it squeezes its words, at any text size. */
+.ride-card-header,
+.ride-card-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  gap: 0.5rem 0.75rem;
 }
 
 .ride-card-meta {
   display: flex;
-  gap: 12px;
+  flex: 1 1 8rem;
+  gap: 0.75rem;
   align-items: center;
   min-width: 0;
 }
@@ -1583,29 +1560,31 @@ a.bento-tile:hover {
 }
 
 .ride-card-service-label {
-  font-size: 14px;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.3;
 }
 
+.ride-card-guest {
+  font-size: 0.875rem;
+  color: var(--text-primary);
+}
+
 .ride-card-time {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  margin-top: 1px;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
 }
 
 .ride-status-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
-  font-size: 11px;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  flex-shrink: 0;
+  line-height: 1.3;
 }
 .ride-status-badge::before {
   content: '';
@@ -1627,120 +1606,42 @@ a.bento-tile:hover {
   background: var(--warning-bg);
   color: var(--warning-text);
 }
-
-.ride-route {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding-left: 4px;
-}
-
-.ride-route-dots {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0;
-  min-width: 12px;
-  padding-top: 4px;
-}
-
-.ride-route-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.ride-route-dot--pickup {
-  background: var(--success);
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
-}
-.ride-route-dot--dropoff {
-  background: var(--error);
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
-}
-
-.ride-route-line {
-  width: 2px;
-  flex: 1;
-  min-height: 24px;
-  border-radius: 1px;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    var(--border) 0px,
-    var(--border) 3px,
-    transparent 3px,
-    transparent 6px
-  );
-}
-
-.ride-route-addresses {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  flex: 1;
-}
-
-.ride-address-label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-tertiary);
-  margin-bottom: 1px;
-}
-
-.ride-address {
-  font-size: 13px;
-  font-weight: 500;
+/* Still going on, or waiting for its time: no color of its own. */
+.ride-status-badge--live {
+  background: var(--bg-hover);
   color: var(--text-primary);
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ride-card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-top: 12px;
+  padding-top: 0.75rem;
   border-top: 1px solid var(--border-light);
 }
 
 .ride-fare {
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 800;
   color: var(--text-primary);
-  letter-spacing: -0.02em;
 }
 
 /* A ride that was not charged: no bold price (TG-123) */
 .ride-fare-note {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--text-secondary);
 }
 
 .ride-card-footer-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-weight: 500;
+  gap: 0 0.5rem;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
 }
 
 .ride-distance::after {
   content: '·';
-  margin-left: 8px;
-}
-
-.ride-payment-label {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-weight: 500;
+  margin-left: 0.5rem;
 }
 
 /* Dark mode ride overrides */
@@ -1881,11 +1782,6 @@ a.bento-tile:hover {
     min-width: 110px;
   }
 
-
-  /* Rides: full-width cards, better touch targets */
-  .ride-card {
-    border-radius: 0.5rem;
-  }
 
   /* Wallet: balance card full bleed */
   .wallet-balance-card {

@@ -17,16 +17,15 @@
 // ============================================================
 
 import { useState, useEffect, useRef } from 'react';
-import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation';
-import { getSupabaseClient, rideService, disputeService, useFeatureFlag } from '@tricigo/api';
+import { getSupabaseClient, disputeService, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage } from '@tricigo/utils';
-import type { RideWithDriver, RideDispute, DisputeReason } from '@tricigo/types';
+import type { DisputeReason } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
-import { WebEmptyState } from '@/components/WebEmptyState';
-import { redirectToLogin } from '@/lib/loginReturn';
+import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
+import { PlusIcon } from '../../../track/icons';
+import { RideHelpNotice, RideHelpPage, RideHelpSent, useRideHelp } from '../RideHelp';
 
 // Each reason with its key in the shared `rider` namespace (es/en/pt) and
 // the Spanish default, which matches packages/i18n/src/locales/es/rider.json.
@@ -89,38 +88,12 @@ async function prepareEvidence(file: File): Promise<EvidencePhoto> {
   }
 }
 
-const cardStyle: React.CSSProperties = {
-  background: 'var(--bg-card)',
-  border: '1px solid var(--border-light)',
-  borderRadius: '0.75rem',
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '0.85rem',
-  fontWeight: 600,
-  color: 'var(--text-secondary)',
-  marginBottom: '0.5rem',
-};
-
 export default function RideDisputePage() {
   const { t } = useTranslation('rider');
-  const router = useRouter();
-  const params = useParams();
-  const rideId = params?.id as string | undefined;
+  const { rideId, userId, ride, existing, state, retry } = useRideHelp((id) => disputeService.getDisputeByRide(id));
   const helpUrl = useRideHelpUrl(rideId);
 
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
-
-  // ── Auth state ──
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-
-  // ── Ride + existing dispute (gating) ──
-  const [ride, setRide] = useState<RideWithDriver | null>(null);
-  const [existingDispute, setExistingDispute] = useState<RideDispute | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
 
   // ── Form state ──
   const [reason, setReason] = useState<DisputeReason | null>(null);
@@ -128,40 +101,12 @@ export default function RideDisputePage() {
   const [photos, setPhotos] = useState<EvidencePhoto[]>([]);
   const [processingPhotos, setProcessingPhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Two taps before the page draws "Enviando..." send one dispute.
+  const sending = useRef(false);
   const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!userId || !rideId) return;
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setLoadFailed(false);
-      try {
-        const [rideData, disputeData] = await Promise.all([
-          rideService.getRideWithDriver(rideId),
-          disputeService.getDisputeByRide(rideId).catch(() => null),
-        ]);
-        if (cancelled) return;
-        setRide(rideData);
-        setExistingDispute(disputeData);
-      } catch {
-        if (!cancelled) setLoadFailed(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [userId, rideId]);
 
   // Revoke preview object URLs on unmount (deterministic, avoids memory
   // pressure if the user picks/removes photos repeatedly).
@@ -234,7 +179,8 @@ export default function RideDisputePage() {
   };
 
   const handleSubmit = async () => {
-    if (!reason || !description.trim() || !rideId || !userId || submitting) return;
+    if (!reason || !description.trim() || !rideId || !userId || sending.current) return;
+    sending.current = true;
     setSubmitting(true);
     setFormError(null);
     try {
@@ -250,264 +196,129 @@ export default function RideDisputePage() {
     } catch (err: unknown) {
       setFormError(getErrorMessage(err));
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
 
   // ── Gates (same priority as mobile) ──
-  if (authLoading) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
-      </div>
-    );
-  }
-  if (!userId) {
-    redirectToLogin(router);
-    return null;
-  }
+  const title = t('dispute.title', { defaultValue: 'Disputa de viaje' });
+  const page = (children: React.ReactNode) => <RideHelpPage rideId={rideId} title={title}>{children}</RideHelpPage>;
 
-  const backHref = `/rides/${rideId ?? ''}`;
-
-  const header = (
-    <div style={{ display: 'flex', alignItems: 'center', marginBottom: '1.5rem' }}>
-      <Link href={backHref} aria-label={t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </Link>
-      <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('dispute.title', { defaultValue: 'Disputa de viaje' })}</h1>
-    </div>
+  const failed = (
+    <RideHelpNotice alert title={t('web:ride_detail.error_loading')}>
+      <button type="button" className="track-btn track-btn--primary" onClick={retry}>{t('common:retry')}</button>
+    </RideHelpNotice>
   );
 
+  if (!userId) return page(state === 'failed' ? failed : <WebSkeletonList count={3} />);
   if (!disputesEnabled) {
-    return (
-      <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
-        {header}
-        <WebEmptyState
-          icon="🚧"
-          title={t('dispute.feature_unavailable', { defaultValue: 'Función no disponible' })}
-          description={t('dispute.feature_unavailable_desc', { defaultValue: 'Las disputas no están disponibles por ahora.' })}
-          action={helpUrl
-            ? { label: t('dispute.whatsapp_cta'), href: helpUrl }
-            : { label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
-        />
-      </main>
+    return page(
+      <RideHelpNotice
+        title={t('dispute.feature_unavailable', { defaultValue: 'Función no disponible' })}
+        description={t('dispute.feature_unavailable_desc', { defaultValue: 'Las disputas no están disponibles por ahora.' })}
+      >
+        {helpUrl && <a href={helpUrl} className="track-btn track-btn--primary">{t('dispute.whatsapp_cta')}</a>}
+      </RideHelpNotice>,
     );
   }
-
-  if (loading) {
-    return (
-      <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
-        {header}
-        <WebSkeletonList count={3} />
-      </main>
-    );
-  }
-
-  if (loadFailed || !ride) {
-    return (
-      <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
-        {header}
-        <WebEmptyState
-          icon="⚠️"
-          title={loadFailed
-            ? t('web.ride_load_error', { defaultValue: 'Error al cargar el viaje' })
-            : t('web.ride_not_found', { defaultValue: 'Viaje no encontrado' })}
-          action={{ label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
-        />
-      </main>
-    );
-  }
-
-  // One dispute per ride — check BEFORE the status gate (a disputed ride
-  // already has a dispute; its status card lives on the ride detail).
-  if (existingDispute) {
-    return (
-      <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
-        {header}
-        <WebEmptyState
-          icon="📋"
-          title={t('dispute.dispute_exists', { defaultValue: 'Ya existe una disputa para este viaje' })}
-          description={t('dispute.dispute_exists_desc', { defaultValue: 'Puedes ver su estado en el detalle del viaje.' })}
-          action={{ label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
-        />
-      </main>
-    );
-  }
-
-  // Mobile only surfaces the dispute CTA for completed rides.
-  if (ride.status !== 'completed') {
-    return (
-      <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
-        {header}
-        <WebEmptyState
-          icon="⚠️"
-          title={t('dispute.not_disputable', { defaultValue: 'Este viaje no se puede disputar' })}
-          description={t('dispute.not_disputable_desc', { defaultValue: 'Solo los viajes completados pueden disputarse.' })}
-          action={{ label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
-        />
-      </main>
-    );
-  }
-
+  if (state === 'loading') return page(<WebSkeletonList count={3} />);
+  if (state === 'failed') return page(failed);
+  if (!ride) return page(<RideHelpNotice title={t('web.ride_not_found', { defaultValue: 'Viaje no encontrado' })} />);
   if (submitted) {
     return (
-      <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
-        <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#dcfce7', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.75rem', marginBottom: '1rem' }} aria-hidden="true">
-          ✓
-        </div>
-        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 0.5rem' }}>{t('dispute.submitted', { defaultValue: 'Disputa enviada' })}</h2>
-        <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 2rem', maxWidth: 380, lineHeight: 1.5 }}>
-          {t('dispute.submitted_description', { defaultValue: 'Tu disputa ha sido registrada. Te notificaremos cuando haya una actualización.' })}
-        </p>
-        <Link
-          href={backHref}
-          style={{
-            display: 'inline-block', padding: '0.875rem 2.5rem', background: 'var(--primary)', color: 'var(--on-primary)',
-            borderRadius: '0.75rem', textDecoration: 'none', fontWeight: 600, fontSize: '0.95rem',
-          }}
-        >
-          {t('ride.done', { defaultValue: 'Listo' })}
-        </Link>
-      </main>
+      <RideHelpSent
+        rideId={rideId}
+        title={t('dispute.submitted', { defaultValue: 'Disputa enviada' })}
+        description={t('dispute.submitted_description', { defaultValue: 'Tu disputa ha sido registrada. Te notificaremos cuando haya una actualización.' })}
+      />
+    );
+  }
+  // One dispute per ride — check BEFORE the status gate (a disputed ride
+  // already has a dispute; its status card lives on the ride detail).
+  if (existing) {
+    return page(
+      <RideHelpNotice
+        title={t('dispute.dispute_exists', { defaultValue: 'Ya existe una disputa para este viaje' })}
+        description={t('dispute.dispute_exists_desc', { defaultValue: 'Puedes ver su estado en el detalle del viaje.' })}
+      />,
+    );
+  }
+  // Mobile only surfaces the dispute CTA for completed rides.
+  if (ride.status !== 'completed') {
+    return page(
+      <RideHelpNotice
+        title={t('dispute.not_disputable', { defaultValue: 'Este viaje no se puede disputar' })}
+        description={t('dispute.not_disputable_desc', { defaultValue: 'Solo los viajes completados pueden disputarse.' })}
+      />,
     );
   }
 
-  return (
-    <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
-      {header}
+  const noDetails = !description.trim();
+  const missing = !reason && noDetails ? t('web:ride_help.missing_reason_and_details')
+    : !reason ? t('web:ride_help.missing_reason')
+    : noDetails ? t('web:ride_help.missing_details')
+    : null;
 
-      {/* Reason picker */}
-      <span style={labelStyle}>{t('dispute.reason_label', { defaultValue: 'Razón de la disputa' })}</span>
-      <div style={{ ...cardStyle, overflow: 'hidden', marginBottom: '1.25rem' }}>
-        {REASONS.map(({ code: r, labelKey, defaultLabel }, idx) => (
-          <button
-            key={r}
-            type="button"
-            onClick={() => setReason(r)}
-            aria-pressed={reason === r}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '0.75rem', width: '100%',
-              padding: '0.8rem 1rem', textAlign: 'left',
-              background: reason === r ? 'rgba(255,106,0,0.08)' : 'transparent',
-              border: 'none',
-              borderTop: idx > 0 ? '1px solid var(--border-light)' : 'none',
-              cursor: 'pointer',
-            }}
-          >
-            <span
-              aria-hidden="true"
-              style={{
-                width: 18, height: 18, borderRadius: '50%', flexShrink: 0, boxSizing: 'border-box',
-                border: reason === r ? '6px solid var(--primary)' : '2px solid var(--border)',
-                background: '#fff',
-              }}
-            />
-            <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: reason === r ? 600 : 400 }}>
-              {t(labelKey, { defaultValue: defaultLabel })}
-            </span>
-          </button>
+  return page(
+    <div className="ride-help-form">
+      <fieldset className="track-dialog-reasons" disabled={submitting}>
+        <legend>{t('dispute.reason_label', { defaultValue: 'Razón de la disputa' })}</legend>
+        {REASONS.map(({ code, labelKey, defaultLabel }) => (
+          <label key={code}>
+            <input type="radio" name="dispute-reason" value={code} checked={reason === code} onChange={() => setReason(code)} />
+            {t(labelKey, { defaultValue: defaultLabel })}
+          </label>
         ))}
-      </div>
+      </fieldset>
 
-      {/* Description */}
-      <label htmlFor="dispute-description" style={labelStyle}>
-        {t('dispute.description_label', { defaultValue: 'Describe lo que pasó' })}
-      </label>
-      <textarea
-        id="dispute-description"
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-        placeholder={t('dispute.description_placeholder', { defaultValue: 'Explica con detalle el problema...' })}
-        style={{
-          width: '100%', minHeight: 120, padding: '0.75rem 1rem', marginBottom: '1.25rem',
-          border: '1px solid var(--border)', borderRadius: '0.75rem',
-          fontSize: '0.95rem', background: 'var(--bg-card)', color: 'var(--text-primary)',
-          boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit',
-        }}
-      />
+      <FormField id="dispute-description" label={t('dispute.description_label', { defaultValue: 'Describe lo que pasó' })}>
+        {(control) => (
+          <textarea
+            {...control}
+            className="input-base ride-help-text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={t('dispute.description_placeholder', { defaultValue: 'Explica con detalle el problema...' })}
+          />
+        )}
+      </FormField>
 
-      {/* Evidence photos */}
-      <span style={labelStyle}>{t('dispute.evidence_label', { defaultValue: 'Evidencia (opcional)' })}</span>
-      <p style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem' }}>
-        {t('dispute.evidence_hint', { defaultValue: 'Adjunta capturas o fotos como evidencia (máx. {{max}})', max: MAX_EVIDENCE_PHOTOS })}
-      </p>
-      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
-        {photos.map((p, index) => (
-          <div key={p.previewUrl} style={{ position: 'relative', width: 80, height: 80 }}>
-            <img
-              src={p.previewUrl}
-              alt={t('dispute.evidence_photo', { defaultValue: 'Foto de evidencia {{n}}', n: index + 1 })}
-              style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 8, display: 'block' }}
-            />
-            <button
-              type="button"
-              onClick={() => removePhoto(index)}
-              aria-label={t('common.delete', { defaultValue: 'Eliminar' })}
-              style={{
-                position: 'absolute', top: -8, right: -8, width: 22, height: 22, borderRadius: '50%',
-                background: 'var(--error-button-bg)', color: '#fff', border: 'none', cursor: 'pointer',
-                fontSize: 11, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        ))}
+      <section aria-labelledby="dispute-evidence">
+        <h2 id="dispute-evidence" className="track-label">{t('dispute.evidence_label', { defaultValue: 'Evidencia (opcional)' })}</h2>
+        <p className="track-text">
+          {t('dispute.evidence_hint', { defaultValue: 'Adjunta capturas o fotos como evidencia (máx. {{max}})', max: MAX_EVIDENCE_PHOTOS })}
+        </p>
+        {photos.length > 0 && (
+          <ul className="ride-help-photos">
+            {photos.map((p, index) => {
+              const name = t('dispute.evidence_photo', { defaultValue: 'Foto de evidencia {{n}}', n: index + 1 });
+              return (
+                <li key={p.previewUrl}>
+                  <img src={p.previewUrl} alt={name} />
+                  <button type="button" className="track-btn" onClick={() => removePhoto(index)} disabled={submitting} aria-label={t('web:ride_help.remove_photo', { n: index + 1 })}>
+                    {t('common.delete', { defaultValue: 'Eliminar' })}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {photos.length < MAX_EVIDENCE_PHOTOS && (
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={processingPhotos}
-            style={{
-              width: 80, height: 80, borderRadius: 8, border: '2px dashed var(--border)',
-              background: 'var(--bg-card)', color: 'var(--text-tertiary)',
-              cursor: processingPhotos ? 'wait' : 'pointer',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-              gap: 2, fontSize: '0.65rem',
-            }}
-          >
-            <span style={{ fontSize: '1.25rem' }} aria-hidden="true">📷</span>
-            {processingPhotos
-              ? t('dispute.processing_photo', { defaultValue: 'Procesando…' })
-              : t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
+          <button type="button" className="track-btn track-btn--block" onClick={() => fileInputRef.current?.click()} disabled={processingPhotos || submitting}>
+            <PlusIcon size={18} />{' '}
+            {processingPhotos ? t('dispute.processing_photo', { defaultValue: 'Procesando…' }) : t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
           </button>
         )}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={onFilesPicked}
-          style={{ display: 'none' }}
-        />
+        <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={onFilesPicked} hidden />
+      </section>
+
+      <div>
+        {formError && <FormMessage tone="error">{formError}</FormMessage>}
+        <FormButton id="dispute-submit" onClick={handleSubmit} disabled={!!missing || submitting || processingPhotos} busy={submitting} missing={missing}>
+          {submitting ? t('dispute.submitting', { defaultValue: 'Enviando...' }) : t('dispute.submit', { defaultValue: 'Enviar disputa' })}
+        </FormButton>
       </div>
-
-      {/* Visible error (nothing silent) */}
-      {formError && (
-        <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
-          <p style={{ color: '#c53030', margin: 0, fontSize: '0.9rem' }}>{formError}</p>
-        </div>
-      )}
-
-      {/* Submit */}
-      <button
-        type="button"
-        onClick={handleSubmit}
-        disabled={!reason || !description.trim() || submitting || processingPhotos}
-        style={{
-          display: 'block', width: '100%', padding: '0.875rem',
-          background: 'var(--primary)', color: 'var(--on-primary)', border: 'none', borderRadius: '0.75rem',
-          fontSize: '0.95rem', fontWeight: 600,
-          cursor: submitting ? 'not-allowed' : 'pointer',
-          opacity: !reason || !description.trim() || submitting || processingPhotos ? 0.6 : 1,
-        }}
-      >
-        {submitting
-          ? t('dispute.submitting', { defaultValue: 'Enviando...' })
-          : t('dispute.submit', { defaultValue: 'Enviar disputa' })}
-      </button>
-    </main>
+    </div>,
   );
 }

@@ -21,6 +21,12 @@ import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { ScheduledRideCard } from '@/components/ScheduledRideCard';
 import { isWaitingForItsTime } from '@tricigo/utils';
+import { Wordmark } from '@/components/ui/Wordmark';
+import { DriverCard } from '../../track/DriverCard';
+import { RouteCard } from '../../track/RouteCard';
+import { AlertIcon, BackIcon, ChatIcon, CheckIcon, MailIcon, ReceiptIcon, SearchIcon } from '../../track/icons';
+import '../../track/[id]/track.css';
+import '../rides.css';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -36,17 +42,9 @@ type CargoDetails = {
   pickup_photo_url?: string | null; delivery_photo_url?: string | null;
 };
 
-// Colors of the status badge; its label is translated in the component.
-const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
-  searching: { bg: '#fef3c7', color: '#d97706' },
-  accepted: { bg: '#dbeafe', color: '#2563eb' },
-  driver_en_route: { bg: '#dbeafe', color: '#2563eb' },
-  arrived_at_pickup: { bg: '#dbeafe', color: '#2563eb' },
-  in_progress: { bg: '#dbeafe', color: '#2563eb' },
-  completed: { bg: '#dcfce7', color: '#16a34a' },
-  canceled: { bg: '#fee2e2', color: '#dc2626' },
-  disputed: { bg: '#fef3c7', color: '#d97706' },
-};
+/** The badge of a state (globals.css, the same one as the history). Anything still going on is neutral. */
+type BadgeTone = 'completed' | 'canceled' | 'disputed' | 'live';
+const STATUS_TONES: Record<string, BadgeTone> = { completed: 'completed', canceled: 'canceled', disputed: 'disputed' };
 
 export default function RideDetailPage() {
   const router = useRouter();
@@ -68,7 +66,7 @@ export default function RideDetailPage() {
     arrived_at_destination: t('web:track.step_at_destination', { defaultValue: 'En destino' }),
     completed: t('web:rides.status_completed', { defaultValue: 'Completado' }),
     canceled: t('web:rides.status_canceled', { defaultValue: 'Cancelado' }),
-    disputed: t('web:ride_detail.status_disputed', { defaultValue: 'Disputado' }),
+    disputed: t('web:rides.status_disputed', { defaultValue: 'En disputa' }),
   };
   const PAYMENT_LABELS: Record<string, string> = {
     cash: t('web:rides.payment_cash', { defaultValue: 'Efectivo' }),
@@ -110,6 +108,7 @@ export default function RideDetailPage() {
   const [sendingEmail, setSendingEmail] = useState(false);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
   const [receiptEmailError, setReceiptEmailError] = useState<RideReceiptErrorReason | null>(null);
+  const [receiptFailed, setReceiptFailed] = useState(false);
 
   // ── Cargo/delivery details (only for ride_mode='cargo') ──
   const [cargo, setCargo] = useState<CargoDetails | null>(null);
@@ -235,6 +234,7 @@ export default function RideDetailPage() {
   const handleDownloadReceipt = async () => {
     if (!rideId || downloadingReceipt) return;
     setDownloadingReceipt(true);
+    setReceiptFailed(false);
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
@@ -258,7 +258,7 @@ export default function RideDetailPage() {
       }
     } catch {
       if (win) win.close();
-      alert(t('web:track.receipt_error', { defaultValue: 'No se pudo generar el recibo. Prueba de nuevo en un momento.' }));
+      setReceiptFailed(true);
     } finally {
       setDownloadingReceipt(false);
     }
@@ -280,40 +280,24 @@ export default function RideDetailPage() {
   };
 
   // ── Auth gate (after all hooks) ──
-  if (authLoading) {
+  if (authLoading || !userId) {
+    if (!authLoading) redirectToLogin(router);
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
-          <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
-          </div>
-          <p style={{ fontSize: '0.875rem' }}>{t('common:loading', { defaultValue: 'Cargando...' })}</p>
-        </div>
-      </div>
-    );
-  }
-  if (!userId) {
-    redirectToLogin(router);
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
-          <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
-          </div>
-          <p style={{ fontSize: '0.875rem' }}>{t('common:loading', { defaultValue: 'Cargando...' })}</p>
-        </div>
-      </div>
+      <main className="page-main track-state">
+        <Wordmark />
+        <p role="status">{t('common:loading', { defaultValue: 'Cargando...' })}</p>
+      </main>
     );
   }
 
   return (
-    <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '1rem' }}>
-      <div style={{ maxWidth: 500, width: '100%' }}>
-        <Link href="/rides" aria-label={t('web:ride_detail.back_aria', { defaultValue: 'Volver al historial de viajes' })} style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
-          {t('web:ride_detail.back_link', { defaultValue: '← Historial de viajes' })}
+    <main className="page-main rides-page">
+      <div className="page-container">
+        <Link href="/rides" className="track-back-link">
+          <BackIcon size={18} /> {t('web:rides.title', { defaultValue: 'Historial de viajes' })}
         </Link>
 
-        <h1 style={{ fontSize: 'clamp(1.25rem, 4vw, 1.75rem)', fontWeight: 800, marginTop: '1rem', marginBottom: '1.5rem' }}>
+        <h1 className="rides-heading">
           {t('ride.ride_detail', { defaultValue: 'Detalle del viaje' })}
         </h1>
 
@@ -322,20 +306,18 @@ export default function RideDetailPage() {
 
         {/* Error */}
         {!loading && error && (
-          <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-tertiary)' }}>
-            <p style={{ fontSize: '1rem', fontWeight: 600, color: '#dc2626' }}>
+          <div className="rides-problem">
+            <p role="alert">
               {error === 'not_found'
                 ? t('ride.not_found', { defaultValue: 'Viaje no encontrado' })
-                : t('web:ride_detail.error_loading', { defaultValue: 'Error al cargar el viaje' })}
+                : t('web:ride_detail.error_loading')}
             </p>
-            <Link
-              href="/rides"
-              style={{
-                display: 'inline-block', marginTop: '1rem', padding: '0.75rem 1.5rem',
-                background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem',
-                textDecoration: 'none', fontWeight: 600, fontSize: '0.875rem',
-              }}
-            >
+            {error === 'load_failed' && (
+              <button type="button" className="track-btn track-btn--primary" onClick={() => { void loadRide(); }}>
+                {t('common:retry')}
+              </button>
+            )}
+            <Link href="/rides" className="track-back-link">
               {t('web:ride_detail.back_to_history', { defaultValue: 'Volver al historial' })}
             </Link>
           </div>
@@ -343,59 +325,34 @@ export default function RideDetailPage() {
 
         {/* Ride detail */}
         {!loading && ride && (() => {
-          const statusColors = STATUS_COLORS[isWaitingForItsTime(ride) ? 'searching' : ride.status] ?? { bg: 'var(--bg-hover)', color: 'var(--text-secondary)' };
-          const statusInfo = isWaitingForItsTime(ride)
-            ? { label: t('ride.scheduled_for', { defaultValue: 'Programado' }), ...statusColors }
-            : { label: STATUS_LABELS[ride.status] ?? ride.status, ...statusColors };
+          const waiting = isWaitingForItsTime(ride);
+          const statusTone: BadgeTone = waiting ? 'live' : STATUS_TONES[ride.status] ?? 'live';
+          const statusLabel = waiting ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABELS[ride.status] ?? ride.status;
           const charge = rideCharge(ride);
           const isCharged = charge.kind === 'charged';
           const splits = splitRows ?? [];
           const splitFare = settledSplitFare(ride, splits);
 
           return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {guest.isGuest && <p>{t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}</p>}
-              {/* Status badge */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{
-                  fontSize: '0.8rem', fontWeight: 600, padding: '0.3rem 0.75rem',
-                  borderRadius: '1rem', background: statusInfo.bg, color: statusInfo.color,
-                }}>
-                  {statusInfo.label}
-                </span>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
-                  {SERVICE_LABELS[ride.service_type] ?? ride.service_type}
-                </span>
+            <div className="ride-detail-cards">
+              <div className="ride-detail-state">
+                <span className={`ride-status-badge ride-status-badge--${statusTone}`}>{statusLabel}</span>
+                <span>{SERVICE_LABELS[ride.service_type] ?? ride.service_type}</span>
+                {guest.isGuest && (
+                  <span className="ride-detail-guest">
+                    {guest.name ? t('web:guest_ride.ride_for', { name: guest.name }) : t('web:guest_ride.guest_ride')}
+                  </span>
+                )}
               </div>
 
               <ScheduledRideCard ride={ride} onRefresh={refreshRide} />
 
-              {/* Addresses */}
-              <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--success)', flexShrink: 0, marginTop: 4 }} />
-                    <div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>{t('ride.pickup', { defaultValue: 'Recogida' })}</p>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{shownAddress(ride.pickup_address)}</p>
-                      {ride.pickup_notes && (
-                        <p style={{ fontSize: '0.75rem', color: 'var(--primary-text)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.pickup_notes}</p>
-                      )}
-                    </div>
-                  </div>
-                  <div style={{ borderLeft: '2px dashed var(--border)', marginLeft: 4, height: 16 }} />
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--error)', flexShrink: 0, marginTop: 4 }} />
-                    <div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>{t('ride.dropoff', { defaultValue: 'Destino' })}</p>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: 0 }}>{shownAddress(ride.dropoff_address)}</p>
-                      {ride.dropoff_notes && (
-                        <p style={{ fontSize: '0.75rem', color: 'var(--primary-text)', margin: '0.15rem 0 0', whiteSpace: 'pre-line' }}>{ride.dropoff_notes}</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <RouteCard
+                from={shownAddress(ride.pickup_address)}
+                fromNote={ride.pickup_notes}
+                to={shownAddress(ride.dropoff_address)}
+                toNote={ride.dropoff_notes}
+              />
 
               {/* Route map (static, sin driver) — parity con el mapa del detalle de viaje móvil */}
               {(() => {
@@ -422,135 +379,105 @@ export default function RideDetailPage() {
 
               {/* Driver info */}
               {ride.driver_name && (
-                <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem' }}>{t('web:track.driver', { defaultValue: 'Conductor' })}</p>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                    <div style={{
-                      width: 44, height: 44, borderRadius: '50%', background: 'var(--bg-hover)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: '1.25rem', fontWeight: 700, color: 'var(--primary-text)', flexShrink: 0,
-                      overflow: 'hidden',
-                    }}>
-                      {ride.driver_avatar_url
-                        ? <img src={ride.driver_avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        : ride.driver_name.charAt(0).toUpperCase()
-                      }
-                    </div>
-                    <div>
-                      <p style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0 }}>{ride.driver_name}</p>
-                      {ride.driver_rating != null && (
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', margin: 0 }}>
-                          ★ {ride.driver_rating.toFixed(1)}
-                          {ride.driver_total_rides != null && ` · ${t('web:ride_detail.driver_rides', { defaultValue: '{{count}} viajes', count: ride.driver_total_rides })}`}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  {(ride.vehicle_make || ride.vehicle_plate) && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {[
-                        ride.vehicle_color,
-                        [ride.vehicle_make, ride.vehicle_model].filter(Boolean).join(' '),
-                        ride.vehicle_year,
-                      ].filter(Boolean).join(' · ')}
-                      {ride.vehicle_plate && (
-                        <span style={{
-                          marginLeft: '0.5rem', padding: '0.15rem 0.4rem', background: 'var(--bg-hover)',
-                          borderRadius: '0.25rem', fontWeight: 600, fontSize: '0.75rem',
-                        }}>
-                          {ride.vehicle_plate}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                <DriverCard
+                  label={t('web:track.driver', { defaultValue: 'Conductor' })}
+                  name={ride.driver_name}
+                  avatarUrl={ride.driver_avatar_url}
+                  rating={ride.driver_rating}
+                  rides={ride.driver_total_rides}
+                  vehicle={[ride.vehicle_color, ride.vehicle_make, ride.vehicle_model, ride.vehicle_year ? String(ride.vehicle_year) : null]}
+                  plate={ride.vehicle_plate}
+                >
                   {userId === ride.customer_id && (
-                    <Link href={`/chat/${ride.id}`} style={{ display: 'inline-block', marginTop: '0.75rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary-text)', textDecoration: 'none' }}>
-                      {t('web:track.view_messages')}
+                    <Link href={`/chat/${ride.id}`} className="track-btn ride-detail-messages">
+                      <ChatIcon size={18} /> {t('web:track.view_messages')}
                     </Link>
                   )}
-                </div>
+                </DriverCard>
               )}
 
               {/* Rate the driver from the detail, once per ride (parity con el detalle móvil, TG-82) */}
               {ride.status === 'completed' && ride.driver_user_id && userId === ride.customer_id && (
-                <div className="ride-detail-rating">
-                  <RateDriverCard
-                    rideId={ride.id}
-                    reviewerId={userId}
-                    driverUserId={ride.driver_user_id}
-                    driverName={ride.driver_name}
-                  />
-                </div>
+                <RateDriverCard
+                  className="track-card"
+                  rideId={ride.id}
+                  reviewerId={userId}
+                  driverUserId={ride.driver_user_id}
+                  driverName={ride.driver_name}
+                  delivery={ride.ride_mode === 'cargo'}
+                  guest={guest.isGuest ? { name: guest.name } : null}
+                />
               )}
 
               {/* Cargo/delivery details (parity con el bloque cargo del detalle móvil) */}
               {ride.ride_mode === 'cargo' && cargo && (
-                <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>{t('delivery_trip.list_label', { defaultValue: 'Envío' })}</p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
-                    {cargo.recipient_name && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('delivery.recipient', { defaultValue: 'Destinatario' })}: </span><strong>{cargo.recipient_name}</strong></div>}
-                    {cargo.recipient_phone && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}: </span>{formatPhoneForDisplay(cargo.recipient_phone)}</div>}
-                    {cargo.package_description && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('web:track.package', { defaultValue: 'Paquete' })}: </span>{cargo.package_description}</div>}
-                    {cargo.delivery_otp && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('web:ride_detail.delivery_code', { defaultValue: 'Código de entrega' })}: </span><strong style={{ letterSpacing: '0.1em' }}>{cargo.delivery_otp}</strong></div>}
-                    {cargo.special_instructions && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('web:ride_detail.instructions', { defaultValue: 'Instrucciones' })}: </span>{cargo.special_instructions}</div>}
-                  </div>
+                <section className="track-card">
+                  <h2 className="track-card-title">{t('delivery_trip.list_label', { defaultValue: 'Envío' })}</h2>
+                  <dl className="ride-detail-list">
+                    {([
+                      [t('delivery.recipient', { defaultValue: 'Destinatario' }), cargo.recipient_name],
+                      [t('delivery.recipient_phone', { defaultValue: 'Teléfono' }), cargo.recipient_phone ? formatPhoneForDisplay(cargo.recipient_phone) : null],
+                      [t('web:track.package', { defaultValue: 'Paquete' }), cargo.package_description],
+                      [t('web:ride_detail.delivery_code', { defaultValue: 'Código de entrega' }), cargo.delivery_otp],
+                      [t('web:ride_detail.instructions', { defaultValue: 'Instrucciones' }), cargo.special_instructions],
+                    ] as const).filter(([, value]) => value).map(([label, value]) => (
+                      <div key={label} className="track-row"><dt>{label}</dt><dd>{value}</dd></div>
+                    ))}
+                  </dl>
                   {(cargo.pickup_photo_url || cargo.delivery_photo_url) && (
-                    <div style={{ display: 'flex', gap: 12, marginTop: 12 }}>
+                    <div className="track-photos">
                       {cargo.pickup_photo_url && (
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', marginBottom: 4 }}>{t('web:track.pickup_photo', { defaultValue: 'Recogida' })}</div>
-                          <img src={cargo.pickup_photo_url} alt={t('web:track.pickup_photo', { defaultValue: 'Recogida' })} style={{ width: '100%', height: 90, objectFit: 'cover', borderRadius: 8 }} />
-                        </div>
+                        <figure>
+                          <figcaption className="track-label">{t('web:track.photo_pickup', { defaultValue: 'Foto recogida' })}</figcaption>
+                          <img src={cargo.pickup_photo_url} alt={t('web:track.photo_pickup', { defaultValue: 'Foto recogida' })} />
+                        </figure>
                       )}
                       {cargo.delivery_photo_url && (
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', marginBottom: 4 }}>{t('web:track.delivery_photo', { defaultValue: 'Entrega' })}</div>
-                          <img src={cargo.delivery_photo_url} alt={t('web:track.delivery_photo', { defaultValue: 'Entrega' })} style={{ width: '100%', height: 90, objectFit: 'cover', borderRadius: 8 }} />
-                        </div>
+                        <figure>
+                          <figcaption className="track-label">{t('web:track.photo_delivery', { defaultValue: 'Foto entrega' })}</figcaption>
+                          <img src={cargo.delivery_photo_url} alt={t('web:track.photo_delivery', { defaultValue: 'Foto entrega' })} />
+                        </figure>
                       )}
                     </div>
                   )}
-                </div>
+                </section>
               )}
 
               {/* Fare-split participants (read-only, parity con el estado de
                   división de tarifa). Sólo cuando el viaje es compartido. */}
               {ride.is_split && splits.length > 0 && (
-                <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>{t('web:ride_detail.split_title', { defaultValue: 'Tarifa dividida' })}</p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <section className="track-card">
+                  <h2 className="track-card-title">{t('web:ride_detail.split_title', { defaultValue: 'Tarifa dividida' })}</h2>
+                  <div className="ride-detail-split">
                     {isCharged ? <SplitChargeRows splits={splits} /> : splits.map((s) => {
                       const fareTrc = riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride);
                       const shareTrc = charge.kind === 'estimated' ? splitAmountTrc(fareTrc, s.share_pct) : null;
                       return (
-                        <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <div style={{ minWidth: 0 }}>
-                            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{s.user_name || formatPhoneForDisplay(s.user_phone) || '…'}</p>
-                            <p style={{ margin: '0.1rem 0 0', fontSize: '0.74rem', color: 'var(--text-tertiary)' }}>
-                              {s.accepted_at
-                                ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
-                                : t('ride.split_pending', { defaultValue: 'Pendiente' })}
-                            </p>
-                          </div>
-                          {shareTrc != null && (
-                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>~{formatCUP(shareTrc)}</span>
-                          )}
+                        <div key={s.id} className="track-row">
+                          <span>
+                            <strong>{s.user_name || formatPhoneForDisplay(s.user_phone) || '…'}</strong>
+                            {' · '}
+                            {s.accepted_at
+                              ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
+                              : t('ride.split_pending', { defaultValue: 'Pendiente' })}
+                          </span>
+                          {shareTrc != null && <strong>~{formatCUP(shareTrc)}</strong>}
                         </div>
                       );
                     })}
                   </div>
-                </div>
+                </section>
               )}
 
               {/* Status timestamps (W4.5) */}
               {(() => {
-                const timestamps: { label: string; time: string | null; icon: string }[] = [
-                  { label: t('web:ride_detail.timeline_requested', { defaultValue: 'Solicitado' }), time: ride.created_at, icon: '📝' },
-                  { label: t('ride.timestamp_accepted', { defaultValue: 'Aceptado' }), time: ride.accepted_at, icon: '✅' },
-                  { label: t('web:ride_detail.status_arrived_at_pickup', { defaultValue: 'Conductor llegó' }), time: ride.driver_arrived_at, icon: '📍' },
-                  { label: t('ride.timestamp_pickup', { defaultValue: 'Recogida' }), time: ride.pickup_at, icon: '🚗' },
-                  { label: t('ride.timestamp_completed', { defaultValue: 'Completado' }), time: ride.completed_at, icon: '🏁' },
-                  { label: t('ride.timestamp_canceled', { defaultValue: 'Cancelado' }), time: ride.canceled_at, icon: '❌' },
+                const timestamps = [
+                  { label: t('web:ride_detail.timeline_requested', { defaultValue: 'Solicitado' }), time: ride.created_at },
+                  { label: t('ride.timestamp_accepted', { defaultValue: 'Aceptado' }), time: ride.accepted_at },
+                  { label: t('web:ride_detail.status_arrived_at_pickup', { defaultValue: 'Conductor llegó' }), time: ride.driver_arrived_at },
+                  { label: t('ride.timestamp_pickup', { defaultValue: 'Recogida' }), time: ride.pickup_at },
+                  { label: t('ride.timestamp_completed', { defaultValue: 'Completado' }), time: ride.completed_at },
+                  { label: t('ride.timestamp_canceled', { defaultValue: 'Cancelado' }), time: ride.canceled_at },
                 ].filter((ts) => ts.time != null);
                 // TG-98: a stored code becomes a sentence; never print it raw.
                 const cancelReason = ride.canceled_at ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
@@ -558,38 +485,28 @@ export default function RideDetailPage() {
                 if (timestamps.length === 0) return null;
 
                 return (
-                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>{t('web:ride_detail.timeline_title', { defaultValue: 'Cronología del viaje' })}</p>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
-                      {timestamps.map((ts, idx) => (
-                        <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
-                            <span style={{ fontSize: '1rem' }} aria-hidden="true">{ts.icon}</span>
-                            {idx < timestamps.length - 1 && (
-                              <div style={{ width: 1, height: 20, background: 'var(--border)', marginTop: 2 }} />
-                            )}
-                          </div>
-                          <div style={{ paddingBottom: idx < timestamps.length - 1 ? '0.5rem' : 0 }}>
-                            <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{ts.label}</p>
-                            <p style={{ margin: '0.1rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                              {formatDate(ts.time!)} · {formatTime(ts.time!)}
-                            </p>
-                          </div>
-                        </div>
+                  <section className="track-card">
+                    <h2 className="track-card-title">{t('web:ride_detail.timeline_title', { defaultValue: 'Cronología del viaje' })}</h2>
+                    <ol className="ride-timeline">
+                      {timestamps.map((ts) => (
+                        <li key={ts.label}>
+                          <strong>{ts.label}</strong>
+                          <span>{formatDate(ts.time!)} · {formatTime(ts.time!)}</span>
+                        </li>
                       ))}
-                    </div>
+                    </ol>
                     {cancelReason && (
-                      <p style={{ margin: '0.75rem 0 0', fontSize: '0.8rem', color: 'var(--error)', fontStyle: 'italic' }}>
+                      <p className="track-text ride-detail-reason">
                         {t('web:ride_detail.cancel_reason', { defaultValue: 'Motivo: {{reason}}', reason: cancelReason })}
                       </p>
                     )}
-                  </div>
+                  </section>
                 );
               })()}
 
               {/* TG-123: a canceled ride has no breakdown, only what was charged. */}
               {ride.status === 'canceled' && (
-                <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                <div className="track-card ride-detail-charge">
                   {charge.kind === 'cancellation_fee'
                     ? <>{t('common:ride_charge.cancellation_fee')}: {formatCUP(charge.cup)}</>
                     : t('common:ride_charge.not_charged')}
@@ -598,8 +515,8 @@ export default function RideDetailPage() {
 
               {/* Fare breakdown (W4.6) */}
               {ride.status !== 'canceled' && (
-              <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>{t('ride.fare_breakdown', { defaultValue: 'Desglose de tarifa' })}</p>
+              <div className="track-card">
+                <h2 className="track-card-title ride-detail-fare-title">{t('ride.fare_breakdown', { defaultValue: 'Desglose de tarifa' })}</h2>
 
                 {/* A2 (2026-06-04): tarifa del viaje (subtotal pre-descuento) en
                     vez del itemizado base/per_km/per_min, que NO suma el total
@@ -706,9 +623,9 @@ export default function RideDetailPage() {
               )}
 
               {/* Details */}
-              <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem' }}>{t('web:ride_detail.details_title', { defaultValue: 'Detalles' })}</p>
-
+              <section className="track-card">
+                <h2 className="track-card-title">{t('web:ride_detail.details_title', { defaultValue: 'Detalles' })}</h2>
+                <dl className="ride-detail-list">
                 {[
                   { label: t('ride.payment_method', { defaultValue: 'Método de pago' }), value: PAYMENT_LABELS[ride.payment_method] ?? ride.payment_method },
                   { label: t('rides_history.date', { defaultValue: 'Fecha' }), value: `${formatDate(ride.created_at)} · ${formatTime(ride.created_at)}` },
@@ -719,13 +636,11 @@ export default function RideDetailPage() {
                   ride.actual_duration_s != null
                     ? { label: t('ride.duration', { defaultValue: 'Duración' }), value: `${Math.round(ride.actual_duration_s / 60)} min` }
                     : { label: t('web:ride_detail.estimated_duration', { defaultValue: 'Duración estimada' }), value: `${Math.round(ride.estimated_duration_s / 60)} min` },
-                ].map((item, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{item.label}</span>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-primary)' }}>{item.value}</span>
-                  </div>
+                ].map((item) => (
+                  <div key={item.label} className="track-row"><dt>{item.label}</dt><dd>{item.value}</dd></div>
                 ))}
-              </div>
+                </dl>
+              </section>
               {/* Tip flow — only for non-cash rides that don't already have
                   a tip_amount. Cash tips happen offline so we don't surface
                   the UI; if the user already tipped, hide the prompt to
@@ -739,41 +654,38 @@ export default function RideDetailPage() {
                   rideId={ride.id}
                   userId={userId}
                   fareCup={ride.final_fare_cup ?? ride.estimated_fare_cup ?? 0}
-                  onTipSubmitted={loadRide}
+                  onTipSubmitted={refreshRide}
                 />
               )}
 
               {/* Recibo — descargar (HTML imprimible → PDF) o enviar por email.
                   Solo en viajes completados (parity con RideCompleteView). */}
               {ride.status === 'completed' && (
-                <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>{t('web:ride_detail.receipt_title', { defaultValue: 'Recibo' })}</p>
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button
-                      type="button"
-                      onClick={handleDownloadReceipt}
-                      disabled={downloadingReceipt}
-                      style={{ flex: 1, padding: '0.65rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: downloadingReceipt ? 'not-allowed' : 'pointer', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', opacity: downloadingReceipt ? 0.6 : 1 }}
-                    >
+                <section className="track-card">
+                  <h2 className="track-card-title">{t('web:ride_detail.receipt_title', { defaultValue: 'Recibo' })}</h2>
+                  <div className="track-buttons">
+                    <button type="button" className="track-btn" onClick={handleDownloadReceipt} disabled={downloadingReceipt}>
+                      <ReceiptIcon size={18} />{' '}
                       {downloadingReceipt
                         ? t('web:track.receipt_generating', { defaultValue: 'Generando...' })
                         : t('web:track.receipt_download', { defaultValue: 'Descargar recibo' })}
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleEmailReceipt}
-                      disabled={sendingEmail || receiptEmailed}
-                      style={{ flex: 1, padding: '0.65rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: receiptEmailed ? 'rgba(0,200,83,0.1)' : 'var(--bg-card)', cursor: (sendingEmail || receiptEmailed) ? 'default' : 'pointer', fontSize: '0.82rem', fontWeight: 600, color: receiptEmailed ? '#00C853' : 'var(--text-primary)', opacity: sendingEmail ? 0.6 : 1 }}
-                    >
+                    <button type="button" className="track-btn" onClick={handleEmailReceipt} disabled={sendingEmail || receiptEmailed}>
+                      {receiptEmailed ? <CheckIcon size={18} /> : <MailIcon size={18} />}{' '}
                       {receiptEmailed
-                        ? `✓ ${t('web:track.receipt_emailed', { defaultValue: 'Enviado' })}`
+                        ? t('web:track.receipt_emailed', { defaultValue: 'Enviado' })
                         : sendingEmail
                           ? t('web:track.receipt_sending', { defaultValue: 'Enviando...' })
                           : t('web:track.receipt_email', { defaultValue: 'Enviar por email' })}
                     </button>
                   </div>
-{receiptEmailError && (
-                    <p role="alert" data-testid="receipt-email-error" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--error)' }}>
+                  {receiptFailed && (
+                    <p role="alert" className="track-error">
+                      {t('web:track.receipt_error', { defaultValue: 'No se pudo generar el recibo. Prueba de nuevo en un momento.' })}
+                    </p>
+                  )}
+                  {receiptEmailError && (
+                    <p role="alert" data-testid="receipt-email-error" className="track-error">
                       {receiptEmailError === 'no_proven_email'
                         ? t('web:track.receipt_email_no_proven', { defaultValue: 'Confirma tu correo para recibir el recibo.' })
                         : receiptEmailError === 'rate_limited'
@@ -781,16 +693,12 @@ export default function RideDetailPage() {
                           : t('web:track.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' })}
                     </p>
                   )}
-                </div>
+                </section>
               )}
 
               {/* Dispute status card (parity con la card del detalle móvil) */}
               {dispute && (() => {
-                const palette = dispute.status === 'resolved_rider'
-                  ? { bg: '#dcfce7', color: '#16a34a' }
-                  : dispute.status === 'resolved_driver'
-                    ? { bg: '#fee2e2', color: '#dc2626' }
-                    : { bg: '#fef3c7', color: '#d97706' };
+                const tone: BadgeTone = dispute.status === 'resolved_rider' ? 'completed' : dispute.status === 'resolved_driver' ? 'canceled' : 'disputed';
                 const statusLabels: Record<string, string> = {
                   open: t('dispute.status_open', { defaultValue: 'Abierta' }),
                   under_review: t('dispute.status_under_review', { defaultValue: 'En revisión' }),
@@ -800,42 +708,31 @@ export default function RideDetailPage() {
                   closed: t('dispute.status_closed', { defaultValue: 'Cerrada' }),
                 };
                 return (
-                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--warning-border)', background: 'var(--warning-bg)' }}>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
-                      {t('dispute.your_dispute', { defaultValue: 'Tu disputa' })}
-                    </p>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                        {t(`dispute.reason_${dispute.reason}`, { defaultValue: dispute.reason })}
-                      </span>
-                      <span style={{ fontSize: '0.75rem', fontWeight: 600, padding: '0.25rem 0.6rem', borderRadius: '1rem', background: palette.bg, color: palette.color, whiteSpace: 'nowrap' }}>
-                        {statusLabels[dispute.status] ?? dispute.status}
-                      </span>
+                  <section className="track-card">
+                    <h2 className="track-card-title">{t('dispute.your_dispute', { defaultValue: 'Tu disputa' })}</h2>
+                    <div className="ride-detail-case">
+                      <span>{t(`dispute.reason_${dispute.reason}`, { defaultValue: dispute.reason })}</span>
+                      <span className={`ride-status-badge ride-status-badge--${tone}`}>{statusLabels[dispute.status] ?? dispute.status}</span>
                     </div>
                     {dispute.resolution_notes && (
-                      <div style={{ marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px solid var(--warning-border)' }}>
-                        <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.2rem' }}>
-                          {t('dispute.resolution_notes', { defaultValue: 'Notas de resolución' })}
-                        </p>
-                        <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', margin: 0 }}>{dispute.resolution_notes}</p>
-                      </div>
-                    )}
-                    {dispute.refund_amount_trc != null && dispute.refund_amount_trc > 0 && (
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.4rem 0 0' }}>
-                        {t('dispute.refund_amount', { defaultValue: 'Monto de reembolso' })}: {formatTRC(dispute.refund_amount_trc)}
+                      <p className="track-text">
+                        <span className="track-label">{t('dispute.resolution_notes', { defaultValue: 'Notas de resolución' })}</span><br />
+                        {dispute.resolution_notes}
                       </p>
                     )}
-                  </div>
+                    {dispute.refund_amount_trc != null && dispute.refund_amount_trc > 0 && (
+                      <p className="track-text">
+                        {t('dispute.refund_amount', { defaultValue: 'Monto de reembolso' })}: <strong>{formatTRC(dispute.refund_amount_trc)}</strong>
+                      </p>
+                    )}
+                  </section>
                 );
               })()}
 
               {/* Lost item status card (parity con la card del detalle móvil) */}
               {lostItem && (() => {
-                const palette = lostItem.status === 'returned'
-                  ? { bg: '#dcfce7', color: '#16a34a' }
-                  : lostItem.status === 'closed' || lostItem.status === 'not_found'
-                    ? { bg: '#fee2e2', color: '#dc2626' }
-                    : { bg: '#fef3c7', color: '#d97706' };
+                const tone: BadgeTone = lostItem.status === 'returned' ? 'completed'
+                  : lostItem.status === 'closed' || lostItem.status === 'not_found' ? 'canceled' : 'disputed';
                 const statusLabels: Record<string, string> = {
                   reported: t('lost_found.status_reported', { defaultValue: 'Reportado' }),
                   driver_notified: t('lost_found.status_driver_notified', { defaultValue: 'Conductor notificado' }),
@@ -846,32 +743,24 @@ export default function RideDetailPage() {
                   closed: t('lost_found.status_closed', { defaultValue: 'Cerrado' }),
                 };
                 return (
-                  <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--warning-border)', background: 'var(--warning-bg)' }}>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
-                      {t('lost_found.title', { defaultValue: 'Objetos perdidos' })}
-                    </p>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                        {t(`lost_found.category_${lostItem.category}`, { defaultValue: lostItem.category })}
-                      </span>
-                      <span style={{ fontSize: '0.75rem', fontWeight: 600, padding: '0.25rem 0.6rem', borderRadius: '1rem', background: palette.bg, color: palette.color, whiteSpace: 'nowrap' }}>
-                        {statusLabels[lostItem.status] ?? lostItem.status}
-                      </span>
+                  <section className="track-card">
+                    <h2 className="track-card-title">{t('lost_found.title', { defaultValue: 'Objetos perdidos' })}</h2>
+                    <div className="ride-detail-case">
+                      <span>{t(`lost_found.category_${lostItem.category}`, { defaultValue: lostItem.category })}</span>
+                      <span className={`ride-status-badge ride-status-badge--${tone}`}>{statusLabels[lostItem.status] ?? lostItem.status}</span>
                     </div>
                     {lostItem.driver_found === true && lostItem.return_location && (
-                      <div style={{ marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px solid #fde68a' }}>
-                        <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.2rem' }}>
-                          {t('lost_found.return_location', { defaultValue: 'Lugar de devolución' })}
-                        </p>
-                        <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', margin: 0 }}>{lostItem.return_location}</p>
-                      </div>
-                    )}
-                    {lostItem.return_fee_cup != null && lostItem.return_fee_cup > 0 && (
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.4rem 0 0' }}>
-                        {t('lost_found.return_fee', { defaultValue: 'Tarifa de devolución' })}: {formatCUP(lostItem.return_fee_cup)}
+                      <p className="track-text">
+                        <span className="track-label">{t('lost_found.return_location', { defaultValue: 'Lugar de devolución' })}</span><br />
+                        {lostItem.return_location}
                       </p>
                     )}
-                  </div>
+                    {lostItem.return_fee_cup != null && lostItem.return_fee_cup > 0 && (
+                      <p className="track-text">
+                        {t('lost_found.return_fee', { defaultValue: 'Tarifa de devolución' })}: <strong>{formatCUP(lostItem.return_fee_cup)}</strong>
+                      </p>
+                    )}
+                  </section>
                 );
               })()}
 
@@ -879,41 +768,21 @@ export default function RideDetailPage() {
                   gating as the mobile CTAs: completed ride, feature flag on,
                   no existing dispute/report; lost item also needs a driver). */}
               {ride.status === 'completed' && (disputesEnabled || lostFoundEnabled) && (!dispute || !lostItem) && (
-                <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>
-                    {t('ride.post_ride_help', { defaultValue: '¿Algún problema con este viaje?' })}
-                  </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <section className="track-card">
+                  <h2 className="track-card-title">{t('ride.post_ride_help', { defaultValue: '¿Algún problema con este viaje?' })}</h2>
+                  <div className="track-buttons track-buttons--stacked">
                     {disputesEnabled && !dispute && (
-                      <Link
-                        href={`/rides/${ride.id}/dispute`}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.8rem 1rem',
-                          borderRadius: '0.75rem', border: '1px solid #fed7aa', textDecoration: 'none',
-                          color: 'var(--text-primary)', fontSize: '0.9rem', background: 'var(--bg-card)',
-                        }}
-                      >
-                        <span aria-hidden="true">⚠️</span>
-                        <span style={{ flex: 1, fontWeight: 600 }}>{t('dispute.open_dispute', { defaultValue: 'Disputar viaje' })}</span>
-                        <span aria-hidden="true" style={{ color: 'var(--text-tertiary)' }}>›</span>
+                      <Link href={`/rides/${ride.id}/dispute`} className="track-btn">
+                        <AlertIcon size={18} /> {t('dispute.open_dispute', { defaultValue: 'Disputar viaje' })}
                       </Link>
                     )}
                     {lostFoundEnabled && !lostItem && ride.driver_user_id && (
-                      <Link
-                        href={`/rides/${ride.id}/lost-item`}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.8rem 1rem',
-                          borderRadius: '0.75rem', border: '1px solid #fde68a', textDecoration: 'none',
-                          color: 'var(--text-primary)', fontSize: '0.9rem', background: 'var(--bg-card)',
-                        }}
-                      >
-                        <span aria-hidden="true">🔍</span>
-                        <span style={{ flex: 1, fontWeight: 600 }}>{t('lost_found.report_item', { defaultValue: 'Reportar objeto perdido' })}</span>
-                        <span aria-hidden="true" style={{ color: 'var(--text-tertiary)' }}>›</span>
+                      <Link href={`/rides/${ride.id}/lost-item`} className="track-btn">
+                        <SearchIcon size={18} /> {t('lost_found.report_item', { defaultValue: 'Reportar objeto perdido' })}
                       </Link>
                     )}
                   </div>
-                </div>
+                </section>
               )}
 
               {/* Block or report the driver (TG-18, Apple 1.2). The app's
