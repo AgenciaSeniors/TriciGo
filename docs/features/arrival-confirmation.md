@@ -12,7 +12,11 @@ that switch off if it is absent. Check deployment and availability separately.
 Both the [app](../../apps/client/src/components/ArrivalRequestCard.tsx) and
 [web](../../apps/web/src/app/track/%5Bid%5D/ArrivalRequestCard.tsx) use
 [riderArrivalPrompt](../../packages/utils/src/arrivalRequest.ts).
-Pickup requires `driver_en_route` and destination requires `in_progress`.
+With the 00783 fields, pickup requires `driver_en_route` and destination
+requires `in_progress`. The server asks when the driver marks an arrival
+between 100 and 500 m from the point. A yes is valid for 5 minutes.
+This is not the question about a finished ride, which has its own card
+(00697, `RideFinishConfirmCard`).
 The customer who booked a guest ride needs to check with the traveler first.
 Unavailable driver GPS has its own flow.
 
@@ -53,6 +57,8 @@ dependencies installed, run these synthetic checks in the indicated workspaces.
 (cd apps/web && ../../node_modules/.bin/vitest run trackRide.screen)
 (cd apps/driver && ../../node_modules/.bin/vitest run destinationConfirmation driverTripActions.screen driverTripDistances.screen)
 ```
+
+The migration has its own rehearsal in `supabase/tests/00783/`.
 
 For device QA, compare the wait, saved refusal, changed answer and legacy
 failure on both sides of the same isolated test ride. Check manual action

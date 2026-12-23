@@ -41,9 +41,15 @@ Run the synthetic replay screens without a live submission.
 The request view appears in the absence of approved memberships.
 `getRequestStatus` excludes fleet accounts. An unavailable read can also
 yield null, so seeing a form does not prove a previous submission failed.
-A rejected applicant can review the reason when present and correct the
-request in the web profile. The rider app can show the reason without
-displaying another form.
+A rejected applicant sees the reason when present and an empty form below
+it, in the rider app and in the web profile, to send the request again.
+
+## Paying a ride from the company
+
+Only web `/book` lets the rider choose who pays ("Cobrar a"). The app has
+no control that sets the company on a ride. A company ride is prepaid:
+the company balance has to cover the estimate, counting the rides already
+in progress (00625).
 
 ## Role checks
 

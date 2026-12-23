@@ -21,6 +21,7 @@ booking permissions or service activation switches change here.
   The airport transfer text is informational. No ride is created from
   a visit to a directory page.
 
-Check canonical links in the hub and province lists as well as the
-older URLs handled by `transporteRedirects.ts`. A working redirect
+Check canonical links in the hub and province lists. Also check the other
+spellings of each address, such as `/transporte/la_habana`, which
+`transporteRedirects.ts` sends to the canonical one. A working redirect
 alone does not exercise the booking form.
