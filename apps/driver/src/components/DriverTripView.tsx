@@ -111,7 +111,7 @@ import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from 
 import {
   ARRIVAL_PANEL_GAP, STEP_ACTION_H, arrivalPanelMaxHeight, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset,
 } from '@/utils/tripSheet';
-import { ARRIVAL_BYPASS_MAX_M, arrivalWords } from '@/utils/destinationConfirmation';
+import { arrivalWords, arrivalYesTooFar } from '@/utils/destinationConfirmation';
 import { TripSheetViewport } from './trip/TripSheetViewport';
 import type { RideStatus } from '@tricigo/types';
 
@@ -998,13 +998,12 @@ export function DriverTripView() {
   const arrivalWaitOver = arrival.kind === 'waiting'
     && (activeTrip.driver_gps_status === 'rider_consented' || (arrivalStraightM !== null && arrivalStraightM <= FINISH_RIDE_RADIUS_M));
   // The server with 00783 takes a yes up to its bypass maximum: farther away the sheet does not promise it.
-  const arrivalYesTooFar = arrival.kind === 'confirmed'
-    && arrivalStraightM !== null && arrivalStraightM > ARRIVAL_BYPASS_MAX_M;
+  const yesTooFar = arrival.kind === 'confirmed' && arrivalYesTooFar(activeTrip, arrival.target, driverLocation);
   // With the passenger's yes the server takes «Llegué» from here, so the step leads again (TG-403).
   const emphasis = stepEmphasis({
     finishBannerShown,
     status: nextWaypoint ? undefined : activeTrip.status,
-    withinArrivalRadius: withinArrivalRadius || (arrival.kind === 'confirmed' && !arrivalYesTooFar),
+    withinArrivalRadius: withinArrivalRadius || (arrival.kind === 'confirmed' && !yesTooFar),
   });
 
   // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
@@ -1095,7 +1094,7 @@ export function DriverTripView() {
       : null
     : riderInfo?.phone ? { label: t('trip.call_passenger'), onPress: handleCallPassenger } : null;
   const arrivalMaxH = arrivalPanelMaxHeight({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom }, stepActionH);
-  const arrivalPanel = arrival.kind !== 'none' && !arrivalWaitOver && !arrivalYesTooFar && !arrivalBehindStop && (() => {
+  const arrivalPanel = arrival.kind !== 'none' && !arrivalWaitOver && !yesTooFar && !arrivalBehindStop && (() => {
         const legMatches = (arrival.target === 'destination' && etaLeg === 'dropoff')
           || (arrival.target === 'pickup' && etaLeg === 'pickup');
         const distanceM = legMatches && legProgress ? legProgress.distanceM : null;

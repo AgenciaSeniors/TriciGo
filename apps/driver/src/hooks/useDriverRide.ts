@@ -20,7 +20,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { useDriverStore } from '@/stores/driver.store';
 import { offerAttemptKey, DRIVER_ACTIVE_STATUSES, useDriverRideStore } from '@/stores/ride.store';
 import { isAccountSignedIn, ownsTrip, tripOwner, type TripOwner } from '@/stores/tripOwner';
-import { arrivalWords, arrivalYes, destinationConfirmationState, holdsDestinationArrival, type ArrivalWait } from '@/utils/destinationConfirmation';
+import { arrivalWords, arrivalYes, arrivalYesTooFar, destinationConfirmationState, holdsDestinationArrival, type ArrivalWait } from '@/utils/destinationConfirmation';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
 import type {
@@ -250,13 +250,13 @@ const toldChargeIds = new Set<string>();
 const toldArrivalYes = new Set<string>();
 
 /** A state of the arrival wait, said with the words of the sheet (TG-403). */
-function sayArrival(kind: 'waiting' | 'rejected' | 'confirmed', target: ArrivalTarget, trip: Ride): void {
+function sayArrival(kind: 'waiting' | 'rejected' | 'confirmed', target: ArrivalTarget, trip: Ride, withDetail = true): void {
   const words = arrivalWords(kind, target, trip.requester_rides_along === false);
   if (kind !== 'waiting') triggerHaptic(kind === 'confirmed' ? 'success' : 'warning');
   Toast.show({
     type: kind === 'confirmed' ? 'success' : 'info',
     text1: i18next.t(words.titleKey),
-    text2: i18next.t(words.detailKey),
+    ...(withDetail ? { text2: i18next.t(words.detailKey) } : {}),
     visibilityTime: kind === 'confirmed' ? 6000 : 4000,
   });
 }
@@ -487,10 +487,11 @@ export function useDriverRideInit() {
     });
 
     /**
-     * The passenger said yes to «Llegué», on a server with 00783 (without it, see reconcileTrip). Said once per request, whoever read it: the poll,
-     * the sync of the app coming back, a step's answer. It used to hang from a time that changed between two
-     * ticks of the poll, so a yes read by the sync was never told (TG-403). With the app away, or while a tap
-     * of the driver travels (its answer may already be the arrival), it waits.
+     * The passenger said yes to «Llegué», on a server with 00783 (without it, see reconcileTrip). Said once
+     * per request, whoever read it: the poll, the sync of the app coming back, a step's answer. It used to
+     * hang from a time that changed between two ticks of the poll, so a yes read by the sync was never told
+     * (TG-403). With the app away, or while a tap of the driver travels (its answer may already be the
+     * arrival), it waits. Past the distance the server takes a yes at, it does not send him to tap.
      */
     function tellArrivalYes(): void {
       const { activeTrip: trip, isAdvancing } = useDriverRideStore.getState();
@@ -498,7 +499,7 @@ export function useDriverRideInit() {
       if (!trip || !yes || toldArrivalYes.has(yes.key) || isAdvancing || AppState.currentState !== 'active') return;
       toldArrivalYes.add(yes.key);
       logger.info('[DriverRide] the passenger confirmed the arrival', { ride_id: trip.id, target: yes.target });
-      sayArrival('confirmed', yes.target, trip);
+      sayArrival('confirmed', yes.target, trip, !arrivalYesTooFar(trip, yes.target, useLocationStore.getState()));
     }
 
     /**

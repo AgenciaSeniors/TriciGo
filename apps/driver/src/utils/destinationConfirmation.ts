@@ -206,6 +206,18 @@ export function secondsLeft(remainingS: number | null, receivedAtMs: number, now
  *  «Llegué» is refused with too_far_for_bypass, which opens the far-pin confirmation (00537). */
 export const ARRIVAL_BYPASS_MAX_M = 500;
 
+/** Whether the driver is farther than the server with 00783 takes a yes at: neither the sheet nor the notice promise it. */
+export function arrivalYesTooFar(
+  trip: Partial<Pick<Ride, 'pickup_location' | 'dropoff_location'>>,
+  target: ArrivalTarget,
+  position: { latitude: unknown; longitude: unknown } | null,
+): boolean {
+  const point = target === 'pickup' ? trip.pickup_location : trip.dropoff_location;
+  const here = position ? usablePosition(position.latitude, position.longitude) : null;
+  const there = usablePosition(point?.latitude, point?.longitude);
+  return !!here && !!there && haversineDistance(here, there) > ARRIVAL_BYPASS_MAX_M;
+}
+
 /**
  * The phone measures on a sphere (haversine); the server on WGS84 (ST_Distance on geography). They
  * differ by up to about 0.5 %: 99.7 m on the server can be 100.1 m here. Within this margin of 100 m

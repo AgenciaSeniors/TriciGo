@@ -406,8 +406,12 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
     expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
     expectYesOnSheet(version);
     expect(toldYes()).toBe(1);
+    // Something of it changes: it is still not news.
+    server.write({ estimated_fare_cup: 2700 } as Partial<Ride>);
+    await poll();
+    expect(toldYes()).toBe(1);
     // And the first one comes back.
-    server.row = { ...first, version: 41 };
+    server.row = { ...first, version: 42 };
     await poll();
     expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_A);
     await poll();
@@ -640,6 +644,16 @@ it('a yes is not promised farther than the server with 00783 takes it, and comes
   expect(stepButton().getAttribute('data-testid')).toBe('trip-step-action-secondary');
   await moveTo(westOf(DROPOFF, 300));
   expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
+});
+
+it('a yes read when he is already too far is told, without sending him to a button the server refuses', async () => {
+  await open('with 00783');
+  await arrive();
+  await moveTo(westOf(DROPOFF, 700));
+  server.yes();
+  await poll();
+  expect(toldYes()).toBe(1);
+  expect(toasts().at(-1)!.text2).toBeUndefined();
 });
 
 it('once the passenger agreed to go on without GPS, nobody is waited for', async () => {

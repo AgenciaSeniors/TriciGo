@@ -33,8 +33,10 @@ at the pickup. The passenger app of today does not ask in that case, so nobody c
   of the app. A yes counts for 5 minutes, as on the server. Without 00783 there is no UUID and it is always null.
 - **One distance: the road's**, the one of TG-78, now measured to the pin itself (`measureLegAlongRoute`,
   `target`), so it is never less than what holds the arrival. Leaving the road for the pin it only goes down: what
-  is left shrinks with what the driver has come nearer, with no threshold (review R1). The straight line is said in words: «El GPS te
-  ubica lejos del punto». Showing the straight line would put two numbers on the screen again.
+  is left shrinks with what the driver has come nearer, with no threshold (review R1). Where the road still goes
+  round (a U-turn, a one-way pair: from 3 to 5 times the straight line) it is the measure of TG-78, or the error of
+  the GPS would move the number on his own street. The straight line is said in words: «El GPS te ubica lejos del
+  punto». Showing it would put two numbers on the screen again.
 - **The step action never moves.** The footer hangs from the bottom: what comes and goes is over it. Past the
   room left (`arrivalPanelMaxHeight`) the wait scrolls inside itself.
 - **The call is a labelled, neutral button in the panel.** An icon like the rider card's saves 56 dp but says

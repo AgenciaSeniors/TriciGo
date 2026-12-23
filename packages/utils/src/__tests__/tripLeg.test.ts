@@ -179,6 +179,26 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
     });
   });
 
+  // Seen in review: with the pin across the avenue, 12 m of GPS error took 200 m off the number and gave them back.
+  it.each([
+    ['a divided avenue, the pin 40 m across, the U-turn 400 m ahead', [[0, 0], [500, 0], [500, 25], [100, 25]], [100, 40]],
+    ['a one-way pair, the pin 110 m to the side', [[0, 0], [600, 0], [600, 110], [80, 110]], [80, 110]],
+  ] as [string, number[][], number[]][])('%s: the GPS error of a driver on his street does not move the number', (_name, road, to) => {
+    const point = ([x, y]: number[]) => ({ latitude: 23.13 + y! / 111_195, longitude: -82.38 + x! / (111_195 * Math.cos((23.13 * Math.PI) / 180)) });
+    const line = road.map(point).map((q) => [q.latitude, q.longitude] as [number, number]);
+    const window = { toM: 400 };
+    let before = Infinity;
+    [0, 8, -6, 10, -9, 12, 3, -11, 9, -4, 11, 0].forEach((off, i) => {
+      const at = point([50 + i * 10, off]);
+      const { distanceM } = measureLegAlongRoute(at, line, 300, window, point(to))!;
+      // Beside the road, as with no pin at all: the way back to it, and the last stretch to the pin.
+      const past = haversineDistance(point(road.at(-1)!), point(to)) * 1.3;
+      expect(Math.abs(distanceM - (measureLegAlongRoute(at, line, 300, window)!.distanceM + past))).toBeLessThanOrEqual(1);
+      expect(distanceM).toBeLessThan(before + 13 * 1.3);
+      before = distanceM;
+    });
+  });
+
   it('a route that ends at the pin, or a pin without numbers, adds nothing', () => {
     const driver = { latitude: 23.13, longitude: -82.379 };
     const plain = measureLegAlongRoute(driver, ROUTE, 240)!;

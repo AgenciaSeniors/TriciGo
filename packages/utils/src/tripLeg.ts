@@ -92,7 +92,8 @@ function usable(p: GeoPoint | null | undefined): p is GeoPoint {
  * is left shrinks with what he has already come nearer, and he is not sent back to the road and out
  * again, which grew as he got closer. It has no threshold, so it does not jump: on the road it is
  * the road's measure, past its end the estimate to the pin, and moving away from the pin counts in
- * full, as beside the road. False while a stop is still to be made before the pin.
+ * full, as beside the road. Where the road still goes round (a U-turn, a one-way pair) being nearer to
+ * the pin is only the GPS, and it counts as beside the road. False while a stop is still to be made.
  */
 export function measureLegAlongRoute(
   driver: GeoPoint | null | undefined,
@@ -113,6 +114,7 @@ export function measureLegAlongRoute(
   const leftOnRouteM = Math.max(0, totalM - alongM);
   const offRoadM = haversineDistance(driver, projection.projectedPoint);
   const endToTargetM = usable(target) ? haversineDistance(line[line.length - 1]!, target) : 0;
+  const pastRouteM = estimateRoadDistance(endToTargetM);
   // Of what is left from the point of the road beside him: the part still to do, and how much of the way
   // off the road was not towards the pin (1: all of it, he has to come back; 0: he goes straight to it).
   let stillToDo = 1;
@@ -123,12 +125,13 @@ export function measureLegAlongRoute(
     if (toTargetM < fromRoadM) {
       // Outside the window but on another pass of the route (a GPS jump undone), he has not left the road.
       const offAnyPassM = haversineDistance(driver, projectPointOnPolylineWithin(driver, line).projectedPoint);
-      const left = Math.min(1, offAnyPassM / offRoadM);
+      // Up to 3 times the straight line it is the way in; from 5, the road goes round. In between, in part.
+      const timesStraight = (leftOnRouteM + pastRouteM) / fromRoadM;
+      const left = Math.min(1, offAnyPassM / offRoadM) * Math.min(1, Math.max(0, (5 - timesStraight) / 2));
       stillToDo = 1 - left * (1 - toTargetM / fromRoadM);
       astray = 1 - left * Math.min(1, (fromRoadM - toTargetM) / offRoadM);
     }
   }
-  const pastRouteM = estimateRoadDistance(endToTargetM);
   const backToRouteM = estimateRoadDistance(offRoadM * astray);
   const remainingM = (leftOnRouteM + pastRouteM) * stillToDo + backToRouteM;
   const onRouteS = routeDurationS > 0 ? routeDurationS * (leftOnRouteM / totalM) : leftOnRouteM / LEG_ESTIMATE_SPEED_MPS;
