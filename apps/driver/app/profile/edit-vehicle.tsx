@@ -10,7 +10,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { requiredDocumentTypes, vehicleChangeNeedsReview } from '@tricigo/utils';
 import type { DocumentType, Vehicle } from '@tricigo/types';
@@ -339,7 +339,7 @@ export default function EditVehicleScreen() {
               ))}
 
               {shownErrors.photos ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{shownErrors.photos}</Text>
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">{shownErrors.photos}</Text>
               ) : null}
             </Card>
 

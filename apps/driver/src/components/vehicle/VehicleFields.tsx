@@ -5,7 +5,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, vehicleNeedsPlate } from '@tricigo/utils';
 import type { VehicleType } from '@tricigo/types';
 import { VEHICLE_CONFIGS, type VehicleConfig } from './vehicleConfigs';
@@ -122,9 +122,10 @@ export function fieldsForType(value: VehicleFieldsValue, config: VehicleConfig):
   return patch;
 }
 
+/** The same red as the error `Input` draws for the plate: this card is white in both themes (TG-100). */
 function FieldError({ message }: { message?: string }) {
   return message ? (
-    <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{message}</Text>
+    <Text variant="caption" style={{ color: colors.error.dark }} className="-mt-2 mb-2">{message}</Text>
   ) : null;
 }
 
@@ -209,7 +210,7 @@ export function VehicleFields({
           })}
         </View>
         {errors.type ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-2">{errors.type}</Text>
+          <Text variant="caption" style={{ color: colors.error.dark }} className="mt-2">{errors.type}</Text>
         ) : null}
         {isBicycle ? (
           <Text variant="caption" color="primary" className="opacity-60 mt-2">

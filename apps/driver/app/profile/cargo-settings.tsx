@@ -11,7 +11,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
@@ -189,7 +189,7 @@ export default function CargoSettingsScreen() {
                 variant="light"
               />
               {weightError ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{weightError}</Text>
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">{weightError}</Text>
               ) : null}
             </Card>
 
@@ -268,7 +268,7 @@ export default function CargoSettingsScreen() {
                 })}
               </View>
               {categoriesError ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-2">{categoriesError}</Text>
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-2">{categoriesError}</Text>
               ) : null}
             </Card>
 

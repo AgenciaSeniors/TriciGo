@@ -15,7 +15,7 @@ import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { authService, driverService, isSmsPausedError } from '@tricigo/api';
 import {
   isValidEmail,
@@ -63,6 +63,8 @@ export default function EditProfileScreen() {
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
+  // These errors sit on the page itself, which follows the theme (TG-100).
+  const errorInk = isDark ? colors.error.light : colors.error.dark;
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const driverId = useDriverStore((s) => s.profile?.id);
@@ -391,7 +393,7 @@ export default function EditProfileScreen() {
           variant="light"
         />
         {emailError ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2 ml-1">{emailError}</Text>
+          <Text variant="caption" style={{ color: errorInk }} className="-mt-2 mb-2 ml-1">{emailError}</Text>
         ) : null}
 
         {/* Phone with validation */}
@@ -403,7 +405,7 @@ export default function EditProfileScreen() {
           variant="light"
         />
         {phoneError ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2 ml-1">{phoneError}</Text>
+          <Text variant="caption" style={{ color: errorInk }} className="-mt-2 mb-2 ml-1">{phoneError}</Text>
         ) : null}
 
         {/* OTP input */}
