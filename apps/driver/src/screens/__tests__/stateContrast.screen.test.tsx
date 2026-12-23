@@ -44,7 +44,8 @@ describe.each([
         const bg = backgroundBehind(element, nw, scheme, parseColor(paper)!);
         const fg = over(textColor(element, nw, scheme)!.color, bg);
         const detail = `${element.getAttribute('data-icon') ?? element.textContent} ${hex(fg)} on ${hex(bg)}`;
-        expect.soft(contrast(fg, bg), detail).toBeGreaterThanOrEqual(4.5);
+        // 4.5:1 for the text, 3:1 for the icon (30 px, WCAG 1.4.11).
+        expect.soft(contrast(fg, bg), detail).toBeGreaterThanOrEqual(element === glyph ? 3 : 4.5);
       }
     }
   });

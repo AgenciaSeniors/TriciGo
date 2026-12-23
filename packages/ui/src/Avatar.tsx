@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Pressable, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -40,6 +40,12 @@ export const AVATAR_INITIALS_BACKGROUND = colors.brand.orange;
  */
 const LARGE_BOLD_TEXT_PX = 18.66;
 
+/**
+ * Over the photo while a new one uploads: dark enough for the white spinner on
+ * a white photo (4.7:1; it was 2.8:1 with 40 %), and the photo still shows.
+ */
+const UPLOADING_SCRIM = 'rgba(0,0,0,0.55)';
+
 /** Font size and colour of the initials in an avatar of `size` px. */
 export function avatarInitialsStyle(size: number): { fontSize: number; color: string } {
   const fontSize = Math.round(size * 0.38);
@@ -68,6 +74,10 @@ export function Avatar({
   // One rule for initials across the apps: the first letter of the first two
   // names ("María Pérez" → "MP", "María" → "M").
   const initials = name ? getInitials(name.trim().replace(/\s+/g, ' ')) : '';
+  // A photo that cannot be loaded (no connection, a deleted file) left the
+  // blurred placeholder there for good: the person's initials say more.
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const photo = uri && uri !== failedUri ? uri : null;
 
   const content = (
     <>
@@ -78,16 +88,17 @@ export function Avatar({
           height: size,
           borderRadius: size / 2,
           overflow: 'hidden',
-          backgroundColor: uri || !initials ? palette.bg.elev2 : AVATAR_INITIALS_BACKGROUND,
+          backgroundColor: photo || !initials ? palette.bg.elev2 : AVATAR_INITIALS_BACKGROUND,
         }}
       >
-        {uri ? (
+        {photo ? (
           <Image
-            source={{ uri }}
+            source={{ uri: photo }}
             placeholder={{ blurhash: AVATAR_BLURHASH }}
             transition={200}
             style={{ width: size, height: size }}
             contentFit="cover"
+            onError={() => setFailedUri(photo)}
           />
         ) : initials ? (
           <Text
@@ -102,14 +113,14 @@ export function Avatar({
             {initials}
           </Text>
         ) : (
-          <Ionicons name="person-circle" size={size} color={palette.ink.secondary} />
+          <Ionicons name="person-circle" size={size} color={palette.ink.subtle} />
         )}
 
         {/* Loading overlay */}
         {loading && (
           <View
             className="absolute inset-0 items-center justify-center rounded-full"
-            style={{ backgroundColor: colors.surface.overlay }}
+            style={{ backgroundColor: UPLOADING_SCRIM }}
           >
             <ActivityIndicator color={colors.brand.white} size="small" />
           </View>
@@ -150,6 +161,7 @@ export function Avatar({
           accessibilityRole="imagebutton"
           accessibilityLabel={label}
           accessibilityState={{ disabled: loading }}
+          aria-busy={loading}
           accessibilityHint={showEditBadge ? t('a11y.change_profile_photo', { defaultValue: 'Cambiar foto de perfil' }) : undefined}
         >
           {content}

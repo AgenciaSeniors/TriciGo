@@ -64,7 +64,7 @@ export function ErrorState({
             justifyContent: 'center',
           }}
         >
-          <Ionicons name={icon} size={30} color={isDark ? colors.error.light : colors.error.dark} />
+          <Ionicons name={icon} size={30} color={isDark ? colors.error.DEFAULT : colors.error.dark} />
         </View>
       </View>
       <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: cubanDark.ink.primary } : undefined}>

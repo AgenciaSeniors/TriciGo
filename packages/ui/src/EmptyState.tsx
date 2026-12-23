@@ -52,7 +52,8 @@ export function EmptyState({
             justifyContent: 'center',
           }}
         >
-          <Ionicons name={icon} size={30} color={isDark ? colors.primary[300] : colors.primary[800]} />
+          {/* The brand orange is under 3:1 on its own light tint: there, the orange for text. */}
+          <Ionicons name={icon} size={30} color={isDark ? colors.brand.orange : colors.link.onLight} />
         </View>
       </View>
       <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: cubanDark.ink.primary } : undefined}>
