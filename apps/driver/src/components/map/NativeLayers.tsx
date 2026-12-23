@@ -98,7 +98,6 @@ interface Slots {
  * the old one that was already driven. The new one is loaded out of sight and takes its place.
  */
 export function RouteLine({ route, tracker, theme }: { route: MeasuredRoute | null; tracker: VehicleTracker; theme: MapThemeName }) {
-  useVehicleFrame(tracker);
   const [slots, setSlots] = useState<Slots>({ a: route, b: null, shown: 'a' });
   const current = slots[slots.shown];
   useEffect(() => {
@@ -114,23 +113,41 @@ export function RouteLine({ route, tracker, theme }: { route: MeasuredRoute | nu
     // Only a new route starts a change; `current` is the one it finds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
-  const shapes = { a: useLineShape(slots.a), b: useLineShape(slots.b) };
-
-  return (['a', 'b'] as const).map((slot) => {
-    const line = slots[slot];
-    const shown = slot === slots.shown && line !== null;
-    const driven = line ? shareAlong(line, tracker.drivenM(line)) : 0;
-    return (
-      <MapboxGL.ShapeSource key={slot} id={`driver-route-${slot}`} shape={shapes[slot]} lineMetrics>
-        {routeLayers(theme, shown ? line.kind : null, slot, driven).map((layer) => (
-          <Layer key={layer.id} layer={layer} sourceID={`driver-route-${slot}`} />
-        ))}
-      </MapboxGL.ShapeSource>
-    );
-  });
+  return (['a', 'b'] as const).map((slot) => (
+    <RouteSource key={slot} slot={slot} line={slots[slot]} shown={slot === slots.shown} tracker={tracker} theme={theme} />
+  ));
 }
 
-const useLineShape = (route: MeasuredRoute | null) => useMemo(() => (route ? lineShape(route) : EMPTY_SHAPE), [route]);
+interface RouteSlotProps {
+  slot: RouteSlot;
+  line: MeasuredRoute | null;
+  shown: boolean;
+  tracker: VehicleTracker;
+  theme: MapThemeName;
+}
+
+/**
+ * The line itself. @rnmapbox/maps writes the whole of it as text every time its source renders:
+ * with the vehicle's frame here, a long route was 3 MB a second.
+ */
+const RouteSource = memo(function RouteSource(props: RouteSlotProps) {
+  const { slot, line } = props;
+  const shape = useMemo(() => (line ? lineShape(line) : EMPTY_SHAPE), [line]);
+  return (
+    <MapboxGL.ShapeSource id={`driver-route-${slot}`} shape={shape} lineMetrics>
+      <RouteStrokes {...props} />
+    </MapboxGL.ShapeSource>
+  );
+});
+
+/** How it is drawn, and how much of it is behind the vehicle: this is what changes in every frame. */
+function RouteStrokes({ slot, line, shown, tracker, theme }: RouteSlotProps) {
+  useVehicleFrame(tracker);
+  const driven = line ? shareAlong(line, tracker.drivenM(line)) : 0;
+  return routeLayers(theme, shown && line ? line.kind : null, slot, driven).map((layer) => (
+    <Layer key={layer.id} layer={layer} sourceID={`driver-route-${slot}`} />
+  ));
+}
 
 // ── Places ───────────────────────────────────────────────────
 

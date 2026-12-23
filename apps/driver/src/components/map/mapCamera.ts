@@ -55,6 +55,13 @@ export const STEP_CHANGE_MS = 1200;
 /** Driving, the vehicle goes in the lower part of the free map: what matters is ahead. */
 const AHEAD_SHARE = 0.3;
 
+/** What is free on the map in a step of the trip, for the middle of the camera. */
+export function viewPadding(status: string | null | undefined, padding: CameraPadding, height: number): CameraPadding {
+  if (!tripViewFor(status).headingUp) return padding;
+  const free = Math.max(0, height - padding.paddingTop - padding.paddingBottom);
+  return { ...padding, paddingTop: padding.paddingTop + free * AHEAD_SHARE };
+}
+
 /**
  * The camera of a trip: it goes with the vehicle, in the time the vehicle takes. `changing`: a
  * new step has just begun and its view is still on its way.
@@ -69,14 +76,13 @@ export function followStop(input: {
 }): CameraStop {
   const { status, vehicle, glideMs, changing, padding, height } = input;
   const view = tripViewFor(status);
-  const free = Math.max(0, height - padding.paddingTop - padding.paddingBottom);
   return {
     centerCoordinate: toPosition(vehicle.coordinate),
     zoomLevel: view.zoomLevel,
     pitch: view.pitch,
     ...(view.headingUp ? { heading: vehicle.heading ?? 0 } : null),
-    padding: view.headingUp ? { ...padding, paddingTop: padding.paddingTop + free * AHEAD_SHARE } : padding,
-    animationMode: changing ? 'easeTo' : 'linearTo',
+    padding: viewPadding(status, padding, height),
+    animationMode: changing ? 'easeTo' : glideMs > 0 ? 'linearTo' : 'none',
     animationDuration: changing ? STEP_CHANGE_MS : glideMs,
   };
 }

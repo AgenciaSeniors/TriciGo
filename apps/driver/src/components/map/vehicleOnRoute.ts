@@ -166,7 +166,8 @@ function place(prev: Vehicle | null, fix: VehicleFix, route: MeasuredRoute | nul
   let direction: 1 | -1 = same ? same.direction : 1;
   // It really went back over the line, or it came back to it from another street.
   if (same && (believed || !same.onRoute)) {
-    direction = directionOver(route, alongM, fix.heading ?? bearingBetween(same.movedAt, fix), direction);
+    const facing = fix.heading ?? (moved ? bearingBetween(same.movedAt, fix) : null);
+    if (facing !== null) direction = directionOver(route, alongM, facing, direction);
   }
   const turnsWithLine = same !== null && (same.onRoute ? Math.abs(drivenM - same.drivenM) >= 0.5 : moved);
   return {
@@ -202,6 +203,14 @@ export function settleDoubt(vehicle: Vehicle): Vehicle {
   return doubt.strangeM > NOISE_M ? place(vehicle, doubt.fix, vehicle.route, true) : { ...vehicle, doubt: null };
 }
 
+/**
+ * The vehicle after some time without a position. Nothing is strange then, but it knows which
+ * line it was driving, how far and which way: a route can go twice over the same street.
+ */
+export function vehicleBack(last: Vehicle, fix: VehicleFix, route: MeasuredRoute | null): Vehicle {
+  return place({ ...last, onRoute: false }, fix, route);
+}
+
 // ── Between two fixes ────────────────────────────────────────
 
 /** What one frame of the map draws. */
@@ -214,8 +223,29 @@ export interface VehicleFrame {
 
 /** A glide longer than this would race across the map: the app was in the background. */
 const GLIDE_MAX_M = 400;
+/** After this long without a position nobody knows which way the vehicle came. */
+const SILENCE_MS = 10_000;
+/** Then only this is a glide: a phone that waits at a light says nothing until it moves again. */
+const SILENT_GLIDE_M = 60;
 /** The share of a glide in which the heading catches up. */
 const TURN_SHARE = 0.3;
+
+/** Where the frame on screen is along the vehicle's line, null when it is not beside it. */
+function startOn(route: MeasuredRoute | null, from: VehicleFrame): number | null {
+  if (!route) return null;
+  return from.route === route ? from.drivenM : locate(route, from.coordinate, 0);
+}
+
+/** Metres a glide draws. Along the line: the two arms of a U are 100 m apart, and 2 km of street. */
+function glideM(from: VehicleFrame, to: Vehicle, startM: number | null): number {
+  const straightM = haversineDistance(from.coordinate, to.coordinate);
+  return startM === null ? straightM : Math.max(straightM, Math.abs(to.drivenM - startM));
+}
+
+/** Whether the vehicle appears in its next place, with nothing drawn on the way there. */
+export function jumps(from: VehicleFrame, to: Vehicle, silentMs: number): boolean {
+  return glideM(from, to, startOn(to.route, from)) > (silentMs > SILENCE_MS ? SILENT_GLIDE_M : GLIDE_MAX_M);
+}
 
 /**
  * The frame at `t` (0 to 1) of the way from the frame on screen to the vehicle. On the
@@ -224,14 +254,13 @@ const TURN_SHARE = 0.3;
 export function vehicleFrame(from: VehicleFrame | null, to: Vehicle, t: number): VehicleFrame {
   const { route } = to;
   const heading = to.heading ?? 0;
-  if (!from || t >= 1 || haversineDistance(from.coordinate, to.coordinate) > GLIDE_MAX_M) {
+  const startM = from && startOn(route, from);
+  if (!from || t >= 1 || glideM(from, to, startM) > GLIDE_MAX_M) {
     return { coordinate: to.coordinate, heading, route, drivenM: to.drivenM };
   }
   const progress = Math.max(0, t);
   const turn = Math.min(1, progress / TURN_SHARE);
 
-  // Where the frame on screen is along the line, if it is beside it.
-  const startM = !route ? null : from.route === route ? from.drivenM : locate(route, from.coordinate, 0);
   const start = route && startM !== null ? pointAlong(route, startM) : null;
   const drivenM = startM === null ? to.drivenM : startM + (to.drivenM - startM) * progress;
   if (!route || !start || !to.onRoute || haversineDistance(from.coordinate, start) > ON_ROUTE_M) {

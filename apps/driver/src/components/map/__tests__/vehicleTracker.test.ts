@@ -105,6 +105,60 @@ describe('the vehicle on the map', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  const U = measureRoute([at(0), at(0, 1000), at(100, 1000), at(100)], 'navigation')!;
+
+  it('after ten minutes without a position is where the driver is, and so are the route and the camera', () => {
+    tracker.update(at(0), 0, U);
+    pass(600_000);
+    frames = 0;
+    tracker.update(at(100), 180, U);
+    expect(haversineDistance(tracker.frame()!.coordinate, at(100))).toBeLessThan(1);
+    expect(tracker.drivenM(U)).toBeCloseTo(2100, 0);
+    expect(said.at(-1)!.glideMs, 'the camera does not travel either').toBe(0);
+    pass(2000);
+    expect(frames).toBe(1);
+  });
+
+  it('a driver who waited at a light glides away from it', () => {
+    tracker.update(at(100), 90, STREET);
+    pass(90_000);
+    tracker.update(at(108), 90, STREET);
+    pass(500);
+    expect(eastOf()).toBeCloseTo(104, 0);
+    expect(said.at(-1)!.glideMs).toBe(1000);
+  });
+
+  it('remembers the driver while the GPS is lost: which pass of a street they are on, and where they were', () => {
+    // Out and back over the same street, on the way back.
+    const back = measureRoute([at(0), at(1000), at(0)], 'navigation')!;
+    for (const east of [900, 960, 995]) { tracker.update(at(east), 90, back); pass(1000); }
+    for (const east of [960, 900]) { tracker.update(at(east), 270, back); pass(1000); }
+    expect(tracker.drivenM(back)).toBeCloseTo(1100, 0);
+    tracker.update(null, null, back);
+    expect(said.at(-1)).toMatchObject({ vehicle: null, last: { drivenM: expect.closeTo(1100, 0) } });
+    pass(2000);
+    tracker.update(at(870), 270, back);
+    expect(tracker.drivenM(back)).toBeCloseTo(1130, 0);
+    expect(said.at(-1)!.glideMs, 'close by: the camera eases there').toBeGreaterThan(0);
+    tracker.update(null, null, back);
+    pass(60_000);
+    tracker.update(at(300), 270, back);
+    expect(tracker.drivenM(back)).toBeCloseTo(1700, 0);
+    expect(said.at(-1)!.glideMs).toBe(0);
+  });
+
+  it('a parked driver whose GPS blinks goes on the way they were going', () => {
+    const south = measureRoute([at(0), at(0, -1000)], 'navigation')!;
+    for (const metres of [100, 110, 120]) { tracker.update(at(0, -metres), null, south); pass(1000); }
+    tracker.update(null, null, south);
+    tracker.update(at(0, -120), null, south);
+    expect(said.at(-1)!.vehicle).toMatchObject({ direction: 1, heading: expect.closeTo(180, 0) });
+    pass(1000);
+    tracker.update(at(0, -150), null, south);
+    pass(1000);
+    expect(tracker.drivenM(south)).toBeCloseTo(150, 0);
+  });
+
   it('stops with the map', () => {
     tracker.update(at(100), 90, STREET);
     pass(1000);

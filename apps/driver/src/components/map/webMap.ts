@@ -49,27 +49,40 @@ export interface WebMapHandle {
   addSource(id: string, source: object): unknown;
 }
 
+interface PictureSource {
+  id: string;
+  /** What it is drawn from: with the same, the map already has it. */
+  from: readonly unknown[];
+  data: () => object;
+  layers: MapLayer[];
+}
+
 /** Sources with their layers, from the bottom up, in the order NativeLayers mounts them. */
-function sourcesOf(picture: DriverPicture): { id: string; data: object; layers: MapLayer[] }[] {
+function sourcesOf(picture: DriverPicture): PictureSource[] {
   const { theme, route, drivenM, pickup, dropoff, vehicle, vehicleType, nearby, demand } = picture;
-  const place = (point: GeoPoint | null) => (point ? pointShape(point) : EMPTY_SHAPE);
+  const place = (point: GeoPoint | null) => ({ from: [point], data: () => (point ? pointShape(point) : EMPTY_SHAPE) });
   return [
-    { id: 'driver-demand', data: demandShape(demand), layers: demandLayers(theme) },
+    { id: 'driver-demand', from: [demand], data: () => demandShape(demand), layers: demandLayers(theme) },
     {
       id: 'driver-route',
-      data: route ? lineShape(route) : EMPTY_SHAPE,
+      from: [route],
+      data: () => (route ? lineShape(route) : EMPTY_SHAPE),
       layers: routeLayers(theme, route?.kind ?? null, 'a', route ? shareAlong(route, drivenM) : 0),
     },
-    { id: 'driver-pickup', data: place(pickup), layers: pickupLayers(theme) },
-    { id: 'driver-dropoff', data: place(dropoff), layers: [DROPOFF_LAYER] },
-    { id: 'driver-nearby', data: nearbyShape(nearby, new Map()), layers: [NEARBY_LAYER] },
+    { id: 'driver-pickup', ...place(pickup), layers: pickupLayers(theme) },
+    { id: 'driver-dropoff', ...place(dropoff), layers: [DROPOFF_LAYER] },
+    { id: 'driver-nearby', from: [nearby], data: () => nearbyShape(nearby, new Map()), layers: [NEARBY_LAYER] },
     {
       id: 'driver-vehicle',
-      data: ownVehicleShape(vehicle, vehicleType),
+      from: [vehicle, vehicleType],
+      data: () => ownVehicleShape(vehicle, vehicleType),
       layers: [haloDiscLayer(theme), haloWaveLayer(theme, null), puckLayer(theme), OWN_VEHICLE_LAYER],
     },
   ];
 }
+
+/** What every source of a map was last drawn from. */
+const drawn = new WeakMap<WebMapHandle, Map<string, readonly unknown[]>>();
 
 /** Draws the picture on a map whose style is loaded. Call it again with the next one. */
 export function drawDriverMap(map: WebMapHandle, picture: DriverPicture): void {
@@ -83,10 +96,13 @@ export function drawDriverMap(map: WebMapHandle, picture: DriverPicture): void {
     for (const { id, paint: colours } of mapBasePaint(theme)) if (map.getLayer(id)) paint(id, colours);
     add(buildings, { source: 'composite', 'source-layer': 'building' });
   }
-  for (const { id: source, data, layers } of sourcesOf(picture)) {
+  const before = drawn.get(map) ?? new Map<string, readonly unknown[]>();
+  drawn.set(map, before);
+  for (const { id: source, from, data, layers } of sourcesOf(picture)) {
     const known = map.getSource(source);
-    if (known) known.setData?.(data);
-    else map.addSource(source, { type: 'geojson', data, lineMetrics: true });
+    if (!known) map.addSource(source, { type: 'geojson', data: data(), lineMetrics: true });
+    else if (from.some((part, i) => part !== before.get(source)?.[i])) known.setData?.(data());
+    before.set(source, from);
     for (const layer of layers) {
       if (map.getLayer(layer.id)) paint(layer.id, layer.paint);
       else add(layer, { source });

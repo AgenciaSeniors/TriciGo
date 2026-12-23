@@ -236,7 +236,7 @@ function RideMapViewInner(
   const location = usePlace(driverLocation);
   const kind = routeKindFor(rideStatus, routeCoordinates, pickup, dropoff);
   const route = useMemo(() => (kind ? measureRoute(routeCoordinates, kind) : null), [routeCoordinates, kind]);
-  const { vehicle, glideMs, tracker } = useVehicleTracker(location, driverHeading, route && isDriven(route.kind) ? route : null);
+  const { vehicle, glideMs, last: lastVehicle, tracker } = useVehicleTracker(location, driverHeading, route && isDriven(route.kind) ? route : null);
   const stops = useMemo(
     () => (waypointLocations ?? []).flatMap((stop, index): MapStop[] => {
       const at = usablePosition(stop?.latitude, stop?.longitude);
@@ -288,7 +288,7 @@ function RideMapViewInner(
 
   // ── Camera ──
   const camera = useRef<DriverCameraRef>(null);
-  const cameraProps: DriverCameraProps = { status, follow: followMode, vehicle, glideMs, padding, height, points };
+  const cameraProps: DriverCameraProps = { status, follow: followMode, vehicle, glideMs, lastVehicle, padding, height, points };
   useImperativeHandle(ref, () => ({
     flyTo(lat, lng, zoom) {
       const target = usablePosition(lat, lng);
@@ -367,9 +367,10 @@ function RideMapViewInner(
           place={place}
           step={status ? t(STEP_KEYS[status] ?? 'trip.in_progress') : undefined}
           insets={padding}
+          located={location !== null}
           picture={{
             route,
-            drivenM: vehicle && vehicle.route === route ? vehicle.drivenM : 0,
+            drivenM: lastVehicle && lastVehicle.route === route ? lastVehicle.drivenM : 0,
             pickup,
             dropoff,
             stops,

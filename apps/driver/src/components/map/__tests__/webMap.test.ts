@@ -68,6 +68,21 @@ describe('the map in a browser', () => {
     expect(gl.paint.get('driver-route-a-casing')!['line-opacity']).toBe(0);
   });
 
+  it('sends a route once: only what is cut from it moves with the vehicle', () => {
+    const gl = fakeGl('light');
+    const first = picture('light');
+    drawDriverMap(gl.map, first);
+    const sent = gl.sources.get('driver-route')!.data;
+    for (let drivenM = 10; drivenM < 100; drivenM += 10) drawDriverMap(gl.map, { ...first, drivenM });
+    expect(gl.sources.get('driver-route')!.data).toBe(sent);
+    drawDriverMap(gl.map, { ...first, route: measureRoute([...RIDE].reverse(), 'navigation') });
+    expect(gl.sources.get('driver-route')!.data).not.toBe(sent);
+    const icon = () => (gl.sources.get('driver-vehicle')!.data as { properties: { icon?: string } }).properties.icon;
+    const moto = icon();
+    drawDriverMap(gl.map, { ...first, vehicleType: 'triciclo' });
+    expect(icon(), 'the type arrives after the vehicle').not.toBe(moto);
+  });
+
   it('gives the camera the same order in the other library\'s words, without what is not said', () => {
     expect(webCamera({ centerCoordinate: [-82, 23], pitch: 45, padding: { paddingTop: 1, paddingRight: 2, paddingBottom: 3, paddingLeft: 4 }, animationMode: 'easeTo', animationDuration: 800 }))
       .toEqual({ center: [-82, 23], pitch: 45, padding: { top: 1, right: 2, bottom: 3, left: 4 }, duration: 800 });
