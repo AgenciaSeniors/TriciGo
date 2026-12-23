@@ -732,6 +732,51 @@ describe('rideService.addWaypointToActiveRide', () => {
     await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, ends)).resolves.toBeDefined();
   });
 
+  // Review of #2038: one stop to the east and one to the west fit alone, 47 and 37 km; together they are 81.
+  it('adds two stops confirmed together one after the other, so the second counts the first', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    mockRpc.mockImplementation(async () => ({ data: [...saved], error: null }));
+    mockInsert.mockImplementation((row: Record<string, unknown>) => ({
+      select: () => ({
+        single: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          const [longitude, latitude] = String(row.location).match(/-?[\d.]+/g)!.map(Number);
+          saved.push({ ...row, id: `wp-${saved.length + 1}`, latitude, longitude });
+          return { data: row, error: null };
+        },
+      }),
+    }));
+    const [first, second] = await Promise.allSettled([
+      rideService.addWaypointToActiveRide('r-1', 'East', 23.17, -82.15, ends),
+      rideService.addWaypointToActiveRide('r-1', 'West', 23.08, -82.55, ends),
+    ]);
+    expect(first.status).toBe('fulfilled');
+    expect(second).toMatchObject({ status: 'rejected', reason: { code: 'RIDE_TOO_FAR' } });
+    expect(saved.map((row) => row.address)).toEqual(['East']);
+    // A refused stop does not block the next one.
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Near East', 23.17, -82.16, ends)).resolves.toMatchObject({ sort_order: 2 });
+  });
+
+  it('measures with the coordinates of the server when the screen has none, and saves nothing without any', async () => {
+    const blind = { pickup: { latitude: 0, longitude: 0 }, dropoff: ends.dropoff };
+    const ride = vi.fn();
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    mockFrom.mockImplementation((table: string) => (table === 'rides'
+      ? { select: () => ({ eq: () => ({ maybeSingle: ride }) }) }
+      : { insert: mockInsert }));
+
+    ride.mockResolvedValue({ data: { pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 }, error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Matanzas', 23.13, -81.24, blind)).rejects.toMatchObject({ code: 'RIDE_TOO_FAR' });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).resolves.toMatchObject({ sort_order: 1 });
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+
+    ride.mockResolvedValue({ data: { pickup_lat: null, pickup_lng: null, dropoff_lat: 23.1375, dropoff_lng: -82.3964 }, error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).rejects.toMatchObject({ code: 'RIDE_WITHOUT_COORDINATES' });
+    ride.mockResolvedValue({ data: null, error: { code: '', message: 'TypeError: Network request failed' } });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).rejects.toMatchObject({ code: '' });
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
   it('saves nothing when the stops of the ride cannot be read', async () => {
     mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST002', message: 'schema cache' } });
     await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toMatchObject({ code: 'PGRST002' });
