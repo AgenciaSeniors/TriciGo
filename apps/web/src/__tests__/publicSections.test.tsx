@@ -24,7 +24,7 @@ describe.each([
     size: '1.35rem',
     gap: '2.5rem',
     count: 4,
-    links: ['/empresas/registro', '/contact'],
+    links: ['/empresas/registro', '/refunds', '/contact'],
   },
 ])('$name sections', ({ Page, size, gap, count, links }) => {
   const styles = document.createElement('style');
@@ -104,7 +104,8 @@ describe('business page with enlarged text', () => {
     const links = page().querySelectorAll('a[href="/empresas/registro"]');
     expect(links).toHaveLength(3);
     for (const link of [links[0]!, links[2]!]) {
-      expect(link.getAttribute('style')).toContain('padding-inline:min(1.75rem, 5vw)');
+      // The shared button (ui/Button): its gutters shrink with the screen.
+      expect(link.getAttribute('style')).toContain('padding-inline:min(6vw, var(--space-lg))');
     }
     expect(links[2]!.parentElement!.getAttribute('style')).toContain('padding-inline:min(2rem, 5vw)');
   });
