@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Under **Panorama**, open **Pulso del lanzamiento** and choose 4, 8 or 12 weeks. The cards show the last full week in Cuba, Monday through Sunday. The arrows compare it with the previous week.
 2. In **Semana a semana**, scroll right to **Crecimiento**. **Con código** counts riders and drivers who signed up using an invitation code. **Aceptan novedades** counts people who opted in that week, even if they signed up earlier.
