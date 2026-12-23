@@ -86,42 +86,41 @@ describe('DraggableSheet always opens', () => {
   it('asks a sheet that did not open to go to its first height, and stops once it does', async () => {
     sheet.opens = 'when asked';
     await show();
-    await advance(1_900);
+    await advance(900);
     expect(sheet.asked).toEqual([]);
     await advance(20_000);
     expect(sheet.asked).toEqual([1]);
     expect(sheet.mounts).toBe(1);
   });
 
-  it('lets a slow opening end: it is neither asked again nor mounted again, and nothing flashes', async () => {
+  it('lets a slow opening end: it is not mounted again, and the button does not flash', async () => {
     sheet.opens = 'slowly';
     await show();
-    await advance(1_900);
-    // Two quiet seconds ask once, before the sheet said it was opening.
-    await advance(700);
-    const asked = sheet.asked.length;
-    await advance(4_100);
-    expect(sheet.asked).toHaveLength(asked);
+    for (let at = 0; at < 6_700; at += 100) {
+      await advance(100);
+      if (at > 2_500) expect(sheet.mounts).toBe(1);
+    }
     await advance(20_000);
-    expect(sheet.asked).toHaveLength(asked);
     expect(sheet.mounts).toBe(1);
   });
 
-  it('does not count a second in which the JS thread was stuck', async () => {
+  it('does not count a second in which the JS thread was stuck, but asks in it too', async () => {
     sheet.opens = 'never';
     await show();
     vi.setSystemTime(Date.now() + 5_000);
-    await advance(3_100);
-    // Three seconds were looked at and the first came 5 s late: two quiet ones, one request.
-    expect(sheet.asked).toEqual([1]);
-    expect(sheet.mounts).toBe(1);
+    await advance(2_100);
+    // Two seconds were looked at and the first came 5 s late: one quiet second.
+    expect(sheet.asked).toEqual([1, 1]);
+    expect(screenText()).not.toContain(SHOW_AGAIN());
+    await advance(1_000);
+    expect(screenText()).toContain(SHOW_AGAIN());
   });
 
   it('mounts it again when asking is not enough', async () => {
     sheet.opens = 2;
     await show();
     await advance(20_000);
-    expect(sheet.asked).toEqual([1, 1]);
+    expect(sheet.asked).toEqual([1, 1, 1]);
     expect(sheet.mounts).toBe(2);
     expect(screenText()).toContain('Panel del viaje 1');
   });
@@ -140,6 +139,16 @@ describe('DraggableSheet always opens', () => {
     expect(sheet.mounts).toBe(2);
     await advance(20_000);
     expect(sheet.mounts).toBe(2);
+  });
+
+  it('keeps that button away from a screen reader while the sheet is open over it', async () => {
+    const button = () => document.querySelector('[data-testid="sheet-show-again"]');
+    await show();
+    expect(button()!.getAttribute('aria-hidden')).toBe('true');
+    sheet.opens = 'never';
+    await press(button() as HTMLElement);
+    await advance(2_100);
+    expect(button()!.getAttribute('aria-hidden')).not.toBe('true');
   });
 
   it('offers that button only once the sheet is late, never while it comes up', async () => {

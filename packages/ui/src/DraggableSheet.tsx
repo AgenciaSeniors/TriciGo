@@ -20,13 +20,13 @@ import { Text } from './Text';
 const BUTTON_UNDER_FIELD = 92;
 
 /**
- * TG-463: a sheet that has not opened is looked at once a second. After ASK_AT quiet seconds it is
- * asked to open, each second; at REMOUNT_AT it is mounted again, REMOUNTS times at most. An
- * opening under way gets OPENING_MAX seconds: on a slow phone a good one ended 4 to 5 s after the
+ * TG-463: a sheet that has not opened is asked to, once a second. After OFFER_AT quiet seconds the
+ * button that brings it back shows; at REMOUNT_AT it is mounted again, REMOUNTS times at most. An
+ * opening under way gets OPENING_MAX seconds: on a slow phone a good one ended 5 to 13 s after the
  * first drawing.
  */
 const OPEN_CHECK_MS = 1000;
-const ASK_AT = 2;
+const OFFER_AT = 2;
 const REMOUNT_AT = 4;
 const OPENING_MAX = 5;
 const REMOUNTS = 2;
@@ -135,6 +135,9 @@ function SheetFooter(props: BottomSheetFooterProps) {
   );
 }
 
+/** Why the button that brings the sheet back is there: the sheet is late, or open over it. */
+type Offer = (why: 'late' | 'covered') => void;
+
 /**
  * TG-463: a sheet that never opens leaves the driver with the map alone: no «Llegué», chat,
  * cancel nor SOS in the middle of a trip.
@@ -154,7 +157,7 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
   const [mount, setMount] = useState(0);
   const opened = useRef(false);
   const opening = useRef(false);
-  const offer = useRef<(() => void) | null>(null);
+  const offer = useRef<Offer | null>(null);
   const indexRef = useRef(initialIndex);
   indexRef.current = initialIndex;
 
@@ -173,26 +176,19 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
       const due = Date.now() + OPEN_CHECK_MS;
       timer = setTimeout(() => {
         if (opened.current) return;
-        if (Date.now() - due > OPEN_CHECK_MS / 2) {
-          // The JS thread was stuck, or the app in the background: that second says nothing, and
-          // what the sheet had to say may be waiting right behind.
-          wait();
-          return;
-        }
-        if (opening.current && openingFor < OPENING_MAX) {
-          openingFor += 1;
-          wait();
-          return;
-        }
-        quiet += 1;
+        // A second that came late says nothing: the JS thread was stuck, or the app in the
+        // background, and what the sheet had to say may be waiting right behind.
+        const late = Date.now() - due > OPEN_CHECK_MS / 2;
+        if (!late && opening.current && openingFor < OPENING_MAX) openingFor += 1;
+        else if (!late) quiet += 1;
         if (quiet >= REMOUNT_AT) {
           if (mount < REMOUNTS) again();
           return;
         }
-        if (quiet >= ASK_AT) {
-          offer.current?.();
-          ref.current?.snapToIndex(indexRef.current);
-        }
+        if (quiet >= OFFER_AT) offer.current?.('late');
+        // Harmless in a good opening, so also in a late second: the library leaves when its layout is
+        // not measured yet or the sheet is already on its way there.
+        ref.current?.snapToIndex(indexRef.current);
         wait();
       }, OPEN_CHECK_MS);
     };
@@ -203,7 +199,7 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
   const onIndex = useCallback((index: number) => {
     if (index < 0) return;
     opened.current = true;
-    offer.current?.();
+    offer.current?.('covered');
   }, []);
   const onAnimate = useCallback((_from: number, to: number) => {
     if (to >= 0) opening.current = true;
@@ -218,26 +214,28 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
  * It keeps that to itself: a state of the sheet would draw the whole trip again.
  */
 function ShowAgain({ offer, background, ink, bottomPad, onPress }: {
-  offer: React.RefObject<(() => void) | null>;
+  offer: React.RefObject<Offer | null>;
   background: string;
   ink: string;
   bottomPad: number;
   onPress: () => void;
 }) {
   const { t } = useTranslation('common');
-  const [due, setDue] = useState(false);
+  const [why, setWhy] = useState<Parameters<Offer>[0] | null>(null);
   // Before the effects of the sheet, its next sibling: it can say it opened in its first one.
   useLayoutEffect(() => {
-    offer.current = () => setDue(true);
+    offer.current = setWhy;
     return () => {
       offer.current = null;
     };
   }, [offer]);
-  if (!due) return null;
+  if (!why) return null;
   return (
     <Pressable
       testID="sheet-show-again"
       accessibilityRole="button"
+      // Under an open sheet a screen reader would still find it, and it would mount the panel again.
+      aria-hidden={why === 'covered'}
       onPress={onPress}
       style={[styles.showAgain, { backgroundColor: background, paddingBottom: bottomPad, minHeight: SHOW_AGAIN_HEIGHT + bottomPad }]}
     >
