@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El mapa del conductor · TG-8</title>
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.20.0/mapbox-gl.css" rel="stylesheet">
+<style>
+  :root { --ink: #111; --quiet: #525252; --line: #e0e0dd; --page: #fafaf8; --card: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f5f5f5; --quiet: #b0b0b8; --line: #2e2e45; --page: #0d0d1a; --card: #1a1a2e; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 Inter, system-ui, sans-serif; }
+  main { max-width: 1160px; margin: 0 auto; padding: 48px 20px 96px; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; text-wrap: balance; }
+  h2 { font-size: 22px; letter-spacing: -0.01em; margin: 64px 0 4px; }
+  p { max-width: 68ch; margin: 0 0 16px; color: var(--quiet); }
+  #live { display: grid; grid-template-columns: 360px 1fr; gap: 32px; align-items: start; margin-top: 24px; }
+  #phone { height: 600px; border-radius: 28px; overflow: hidden; background: var(--line); display: grid; align-items: center; }
+  #live-map { height: 600px; }
+  #live-note { margin: 0; padding: 32px; color: var(--ink); text-align: center; }
+  #live-note:empty, #live-note:not(:empty) + #live-map { display: none; }
+  #live-map[data-scene='detail'] { height: 180px; }
+  #live-map.sun { filter: url(#sun); }
+  fieldset { border: 0; padding: 0; margin: 0 0 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+  legend { font-weight: 600; margin-bottom: 8px; }
+  button { font: inherit; min-height: 44px; padding: 0 18px; border-radius: 22px; border: 1.5px solid var(--quiet); background: none; color: var(--ink); cursor: pointer; }
+  button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--page); }
+  button[data-toggle='move'] { background: #ff4d00; border-color: #ff4d00; color: #000; font-weight: 600; }
+  button:focus-visible { outline: 3px solid #ff4d00; outline-offset: 2px; }
+  figure { margin: 20px 0 0; }
+  figure img { display: block; width: 100%; height: auto; border-radius: 12px; }
+  .scroll { overflow-x: auto; }
+  .scroll img { min-width: 860px; }
+  @media (max-width: 760px) { #live { grid-template-columns: 1fr; } #phone { width: 100%; max-width: 360px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true"><filter id="sun" color-interpolation-filters="linearRGB"><feComponentTransfer>
+  <feFuncR type="linear" slope="0.741" intercept="0.259"/><feFuncG type="linear" slope="0.741" intercept="0.259"/><feFuncB type="linear" slope="0.741" intercept="0.259"/>
+</feComponentTransfer></filter></svg>
+<main>
+  <h1>El mapa del conductor se lee al sol y de noche</h1>
+  <p>Ruta naranja con borde oscuro, vehículo de 44 puntos y lo ya recorrido sin dibujar. El mapa es claro u oscuro según el teléfono.</p>
+
+  <h2>Pruébalo</h2>
+  <p>El mismo código de la app sobre las calles reales de Mapbox, en Centro Habana. Necesita internet.</p>
+  <div id="live">
+    <div id="phone"><p id="live-note" role="status"></p><div id="live-map"></div></div>
+    <div>
+      <fieldset><legend>Pantalla</legend>
+        <button data-scene="home" aria-pressed="false">Inicio</button>
+        <button data-scene="pickup" aria-pressed="false">Ir a la recogida</button>
+        <button data-scene="navigate" aria-pressed="true">Navegar</button>
+        <button data-scene="detail" aria-pressed="false">Detalle</button>
+      </fieldset>
+      <fieldset><legend>Teléfono</legend>
+        <button data-theme="light" aria-pressed="true">Claro</button>
+        <button data-theme="dark" aria-pressed="false">Oscuro</button>
+        <button data-toggle="sun" aria-pressed="false">Al sol</button>
+      </fieldset>
+      <fieldset><legend>Viaje</legend><button data-toggle="move">Detener</button></fieldset>
+      <p>«Al sol» suma a toda la pantalla el reflejo de un día claro: un 35 % de su propio brillo máximo.</p>
+    </div>
+  </div>
+
+  <h2>Navegar</h2>
+  <p>La línea empieza bajo el vehículo. El nombre de la calle se lee encima de la ruta. La flecha de la maniobra es negra sobre blanco, y el naranja queda para el botón del paso.</p>
+  <figure class="scroll"><img src="navegar.webp" alt="Navegar, antes y después, con el teléfono claro y oscuro"></figure>
+  <figure class="scroll"><img src="al-sol-navegar.webp" alt="Navegar al sol, antes y después"></figure>
+
+  <h2>Ir a la recogida</h2>
+  <p>Punteada sobre un borde continuo: los huecos no rompen la forma de la calle.</p>
+  <figure class="scroll"><img src="ir-a-la-recogida.webp" alt="Ir a la recogida, antes y después"></figure>
+  <figure class="scroll"><img src="al-sol-ir-a-la-recogida.webp" alt="Ir a la recogida al sol, antes y después"></figure>
+
+  <h2>Paradas</h2>
+  <p>El número lleva siempre su círculo. En Android se dibujaba el número solo.</p>
+  <figure class="scroll"><img src="paradas.webp" alt="Un viaje con paradas, antes y después"></figure>
+
+  <h2>Detalle del viaje</h2>
+  <p>El viaje entero cabe con sus dos marcas. El mapa viejo pedía más margen del que tiene el cuadro. Aquí se le dio un margen que cabe, para poder compararlo.</p>
+  <figure class="scroll"><img src="detalle.webp" alt="Detalle de un viaje, antes y después"></figure>
+  <figure class="scroll"><img src="al-sol-detalle.webp" alt="Detalle de un viaje al sol, antes y después"></figure>
+
+  <h2>Inicio</h2>
+  <p>Las zonas con demanda son círculos naranjas: más grandes y llenos donde hay más pedidos, con el número solo donde alguien pide ahora.</p>
+  <figure class="scroll"><img src="inicio.webp" alt="Inicio en línea, antes y después"></figure>
+  <figure class="scroll"><img src="lugares-populares.webp" alt="Inicio con los lugares populares, antes y después"></figure>
+
+  <h2>Sin señal</h2>
+  <p>La ruta que el teléfono ya tiene, dónde está el chofer, por qué no hay mapa y qué hacer.</p>
+  <figure class="scroll"><img src="sin-senal-viaje.webp" alt="Un viaje sin señal, antes y después"></figure>
+  <figure class="scroll"><img src="sin-senal-inicio.webp" alt="Inicio sin señal, antes y después"></figure>
+
+  <h2>Cómo se hicieron las capturas</h2>
+  <p>Son las pantallas reales de la app, la de hoy y la nueva, con los mismos datos y en 360 puntos de ancho. Las dibuja un navegador, no un teléfono. Las calles son las de Centro Habana en la tabla de direcciones de TriciGo, y el fondo imita los estilos de Mapbox. Los edificios son de muestra. El mapa de arriba usa el fondo verdadero.</p>
+</main>
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.20.0/mapbox-gl.js"></script>
+<script>/* live.ts */</script>
+</body>
+</html>
