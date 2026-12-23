@@ -141,7 +141,12 @@ describe('support tickets follow the panel', () => {
     await press(getButton('Crear ticket de soporte'));
 
     await waitFor(() => getByText('¿Qué viaje? (opcional)'));
-    await press(queryAllButtons(/Hotel Nacional/)[0]!);
+    const ride = () => queryAllButtons(/Hotel Nacional/)[0]!;
+    // Both groups of options are big enough for a thumb, and the chosen trip is dark on the orange.
+    expect(getComputedStyle(getButton('Otro')).minHeight).toBe('44px');
+    expect(getComputedStyle(ride()).minHeight).toBe('44px');
+    await press(ride());
+    expect(getComputedStyle(getByText(/Hotel Nacional/)).color).toBe('rgb(17, 17, 17)');
     await typeInto(getField('Describe brevemente tu problema'), 'El pasajero no pagó');
     await press(getButton('Enviar ticket'));
 

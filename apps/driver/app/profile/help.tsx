@@ -293,8 +293,8 @@ export default function DriverHelpScreen() {
                 onPress={() => setCategory(cat.value)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: category === cat.value }}
-                className="min-h-[44px] justify-center px-4 rounded-full"
-                style={{ backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                className="justify-center px-4 rounded-full"
+                style={{ minHeight: 44, backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
               >
                 <Text
                   variant="caption"
@@ -322,8 +322,8 @@ export default function DriverHelpScreen() {
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       accessibilityLabel={label}
-                      className="min-h-[44px] justify-center px-4 rounded-full"
-                      style={{ backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                      className="justify-center px-4 rounded-full"
+                      style={{ minHeight: 44, backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
                     >
                       <Text
                         variant="caption"
