@@ -48,7 +48,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { workVehicle } from '@/utils/offerVehicle';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { homeSheetStops } from '@/utils/homeSheetStops';
+import { homeSheetStops, sheetIndexAfterStopsChange } from '@/utils/homeSheetStops';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -203,6 +203,8 @@ const DEFAULT_SNAP_INDEX_OFFLINE = 0;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+type SheetHandle = NonNullable<NonNullable<React.ComponentProps<typeof DraggableSheet>['sheetRef']>['current']>;
+
 function getTimeOfDayKey(): 'morning' | 'afternoon' | 'evening' {
   const h = new Date().getHours();
   if (h >= 5 && h < 12) return 'morning';
@@ -248,6 +250,22 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const cap = fit.capped && typeof maxSheetPx === 'number' ? maxSheetPx : undefined;
   const ladder = fit.stops;
   const initialIndex = fit.initialIndex;
+  // TG8-C4-03: when the cap moves (the high-demand notice under the header comes or goes),
+  // gorhom keeps its index; if that index is gone it does not move at all and stays over
+  // the new limit. The index the sheet rests at is followed here, and one past the new
+  // stops goes to the highest stop that is still there.
+  const sheetRef = useRef<SheetHandle | null>(null);
+  const sheetIndex = useRef<number>(initialIndex);
+  const stopsKey = `${props.isOnline ? 'on' : 'off'}|${ladder.join(',')}|${cap ?? ''}`;
+  const lastStopsKey = useRef(stopsKey);
+  useEffect(() => {
+    if (lastStopsKey.current === stopsKey) return;
+    const sameShift = lastStopsKey.current.split('|')[0] === stopsKey.split('|')[0];
+    lastStopsKey.current = stopsKey;
+    // The online⇄offline flip remounts the sheet at its initial index.
+    if (!sameShift) { sheetIndex.current = initialIndex; return; }
+    if (sheetIndexAfterStopsChange(sheetIndex.current, ladder.length) === 'top') sheetRef.current?.expand();
+  }, [stopsKey, initialIndex, ladder.length]);
   const { onSheetCover } = props;
   // TG-8: the desktop sidebar sits on the right and covers nothing at the map's bottom;
   // the web panel reports its own height; the native sheet its real top (SheetTopReporter).
@@ -284,6 +302,8 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       // The rest the library adds for the content's height, too.
       maxDynamicContentSize={cap}
       initialIndex={initialIndex}
+      sheetRef={sheetRef}
+      onChange={(index) => { sheetIndex.current = index; }}
       theme={isDark ? 'dark' : 'light'}
       scrollable
       onWebHeight={(height) => onSheetCover?.({ px: height })}

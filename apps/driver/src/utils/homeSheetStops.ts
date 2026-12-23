@@ -21,3 +21,14 @@ export function homeSheetStops(
   const stops = Array.from(new Set(px.map((p) => round(Math.min(p, cap))))).sort((a, b) => a - b);
   return { stops, initialIndex: stops.indexOf(round(rest)), capped: true };
 }
+
+/**
+ * TG8-C4-03: what the home sheet does when its stops change under it. gorhom keeps the
+ * index and moves to detents[index]; when that index is gone (the dynamic stop merged
+ * into the capped top one) it does not move at all. The library has the stops given
+ * here plus, at most, one dynamic stop above them: an index past the given ones goes
+ * to the highest stop still there ('top', expand()); any other is still a stop ('keep').
+ */
+export function sheetIndexAfterStopsChange(index: number | null | undefined, stopsCount: number): 'keep' | 'top' {
+  return typeof index === 'number' && index >= stopsCount ? 'top' : 'keep';
+}
