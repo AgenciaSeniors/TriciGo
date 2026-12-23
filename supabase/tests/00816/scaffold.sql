@@ -113,7 +113,8 @@ CREATE TABLE public.ride_waypoints (
   ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
   sort_order integer NOT NULL,
   location geography NOT NULL,
-  address text NOT NULL DEFAULT 'stop'
+  address text NOT NULL DEFAULT 'stop',
+  arrived_at timestamptz
 );
 
 CREATE TABLE public.ride_offers (

@@ -9,7 +9,7 @@ the panel had to warn that those rides cannot be accepted or charged.
 | --- | --- |
 | `complete_ride_and_pay` | raises: the ride stays in progress, not charged |
 | `accept_ride_v2`, `admin_assign_ride_to_driver` | `service_config_missing` |
-| `_waypoint_pricing` | no per-km rate: changing one stop prices every stop of the ride at 0 |
+| `_waypoint_pricing` | no per-km rate: adding, removing or marking one stop prices every stop of the ride at 0 |
 | `_write_ride_estimate_snapshot` | writes no price contract (a request that crosses the switch) |
 | INSERT on `rides` | accepted: only the quote of the apps reads `is_active` |
 

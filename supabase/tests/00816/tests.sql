@@ -166,6 +166,10 @@ SELECT rehearsal.t('W1 a second stop added with the service off costs what it co
 DELETE FROM public.ride_waypoints WHERE ride_id = (rehearsal.ride('e2')).id AND sort_order = 2;
 SELECT rehearsal.t('W2 taking it away leaves the price of the first one',
                    (rehearsal.ride('e2')).estimated_fare_cup = (SELECT fare FROM rehearsal.one_stop), rehearsal.state('e2'));
+-- The driver only marks the stop agreed before the switch: the same trigger prices the ride again.
+UPDATE public.ride_waypoints SET arrived_at = now() WHERE ride_id = (rehearsal.ride('e2')).id;
+SELECT rehearsal.t('W4 marking a stop keeps its price',
+                   (rehearsal.ride('e2')).estimated_fare_cup = (SELECT fare FROM rehearsal.one_stop), rehearsal.state('e2'));
 SELECT rehearsal.on_board('e2');
 INSERT INTO rehearsal.r SELECT 'W3', rehearsal.complete('e2');
 SELECT rehearsal.t('W3 and the driver charges it', rehearsal.charged('e2', (SELECT fare FROM rehearsal.one_stop)), rehearsal.state('e2'));

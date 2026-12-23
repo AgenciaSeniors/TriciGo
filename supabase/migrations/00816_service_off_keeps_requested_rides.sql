@@ -9,8 +9,8 @@
 --       passenger on board could not finish or charge until the service was on again.
 --     * accept_ride_v2 and admin_assign_ride_to_driver answered service_config_missing for a ride
 --       that was already searching.
---     * _waypoint_pricing found no per-km rate, so a stop added (or removed) on a live ride priced
---       every stop of the ride at 0.
+--     * _waypoint_pricing found no per-km rate, so a stop added, removed or just marked as reached
+--       by the driver priced every stop of the ride at 0.
 --     * _write_ride_estimate_snapshot wrote no price contract for a ride inserted while the service
 --       was being turned off, and complete_ride_and_pay then charges by the GPS trail.
 --     * And nothing refused a NEW request: only the apps' quote reads is_active.
