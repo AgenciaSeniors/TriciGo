@@ -29,6 +29,7 @@ import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
 import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
+import { callOpsRpc } from './_ops-rpc';
 import { notificationService } from './notification.service';
 
 /** 00697: driver_finish_ride closed and charged the ride. */
@@ -59,6 +60,31 @@ export interface RideVersionFields {
 }
 
 export type FinishRideResult = (FinishRideCompleted | FinishRideAwaitingRider) & RideVersionFields;
+
+/** TG-160 (00783): what a gated arrival answers about the current request. Absent without 00783. */
+export interface ArrivalGateFields {
+  request_id?: string | null;
+  requested_at?: string | null;
+  answer?: 'pending' | 'rejected' | null;
+  rejection_id?: string | null;
+  /** Destination only. */
+  deadline?: string | null;
+  remaining_s?: number | null;
+}
+
+/** TG-160 (00783): get_destination_arrival_eligibility, read by the driver sheet. */
+export interface DestinationArrivalEligibility {
+  manualEnabled: boolean;
+  eligible: boolean;
+  reason: string;
+  requestId: string | null;
+  target: 'pickup' | 'destination' | null;
+  answer: 'pending' | 'rejected' | 'confirmed' | null;
+  rejectionId: string | null;
+  remainingS: number | null;
+  rideVersion: number | null;
+  rideStatus: string | null;
+}
 
 /** Versioned trip actions the server answered PGRST202 for (00731 not applied): not asked again. */
 const missingVersionedRpcs = new Set<string>();
@@ -187,6 +213,9 @@ const DRIVER_GUARD_CODES = new Set([
   'driver_online',
   'driver_on_ride',
   'pilot_needs_moto',
+  // 00781: a bicycle only does deliveries and carries up to 15 kg.
+  'bicycle_cargo_required',
+  'bicycle_weight_limit',
 ]);
 
 /** PostgREST does not know this column yet (its migration is not applied). */
@@ -516,6 +545,43 @@ export const driverService = {
       throw driverGuardError(error) ?? error;
     }
     return data as Vehicle;
+  },
+
+  /**
+   * "Solo mensajería" (00781): only deliveries, or rides and deliveries. Throws an AppError whose
+   * code is the server's reason: cargo_only_requires_cargo, bicycle_cargo_only, busy, not_a_driver.
+   */
+  async setCargoOnly(on: boolean): Promise<void> {
+    await callOpsRpc('set_my_cargo_only', { p_on: on }, 'CARGO_ONLY_UNAVAILABLE');
+  },
+
+  /**
+   * Whether the server takes bicycles: 00782, the last of the TG-4 migrations (it lets a bicycle go
+   * without a plate in the multi-vehicle model), adds bicycles_supported(). Before it, a bicycle
+   * chosen in the app fails when the vehicle is saved, after the driver uploaded his documents. Any
+   * error answers false: the option stays off.
+   */
+  async isBicycleSupported(): Promise<boolean> {
+    try {
+      const { error } = await getSupabaseClient().rpc('bicycles_supported');
+      if (error) logger.info(`[driver.service] bicycles not available yet: ${error.code ?? ''} ${error.message}`);
+      return !error;
+    } catch (err) {
+      logger.info(`[driver.service] bicycle support check failed: ${String(err)}`);
+      return false;
+    }
+  },
+
+  /**
+   * The vehicle chosen during sign-up, before the vehicle row exists: the follow-up of an unfinished
+   * sign-up must not ask a cyclist for a license (00781). Best effort, it never blocks the form.
+   */
+  async saveSignupVehicleType(driverId: string, type: VehicleType): Promise<void> {
+    const { error } = await getSupabaseClient()
+      .from('driver_profiles')
+      .update({ signup_vehicle_type: type })
+      .eq('id', driverId);
+    if (error) logger.warn(`[driver.service] signup vehicle type not saved: ${error.message}`);
   },
 
   /**
@@ -938,7 +1004,7 @@ export const driverService = {
     offline_trail_used?: boolean;
     trail_arrived_at?: string;
     far_from_pin_override?: boolean;
-  } & RideVersionFields> {
+  } & ArrivalGateFields & RideVersionFields> {
     if (status === 'completed') {
       throw new Error('Use completeRide() for ride completion');
     }
@@ -994,7 +1060,7 @@ export const driverService = {
       trail_arrived_at?: string;
       far_from_pin_override?: boolean;
       new_status?: string;
-    } & RideVersionFields;
+    } & ArrivalGateFields & RideVersionFields;
     // If gated, the caller decides what to do (show "rider confirm?" prompt)
     if (result?.gated) {
       return result;
@@ -1063,15 +1129,70 @@ export const driverService = {
   },
 
   /**
-   * BUG-244: rider confirms driver arrived (used when GPS gate is between
-   * 100m and 500m and the rider can visually confirm).
+   * TG-160 (00783): whether the audited destination arrival can be offered now. Read-only. Any
+   * failure, a missing RPC or a malformed answer is null: the app then hides the manual action.
+   * The action is shown only when the server says manual_enabled is true (the switch) and eligible.
    */
-  async riderConfirmDriverArrival(rideId: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase.rpc('rider_confirm_driver_arrival', {
+  async getDestinationArrivalEligibility(rideId: string): Promise<DestinationArrivalEligibility | null> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_destination_arrival_eligibility', { p_ride_id: rideId });
+      if (error || !data || typeof data !== 'object') return null;
+      const r = data as Record<string, unknown>;
+      if (typeof r.error === 'string') return null;
+      const text = (v: unknown) => (typeof v === 'string' ? v : null);
+      return {
+        manualEnabled: r.manual_enabled === true,
+        eligible: r.eligible === true,
+        reason: text(r.reason) ?? 'unknown',
+        requestId: text(r.request_id),
+        target: r.target === 'pickup' || r.target === 'destination' ? r.target : null,
+        answer: r.answer === 'pending' || r.answer === 'rejected' || r.answer === 'confirmed' ? r.answer : null,
+        rejectionId: text(r.rejection_id),
+        remainingS: typeof r.remaining_s === 'number' ? r.remaining_s : null,
+        rideVersion: typeof r.ride_version === 'number' ? r.ride_version : null,
+        rideStatus: text(r.ride_status),
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * TG-160 (00783): the driver attests, after 60 s of rider silence, that the passenger reached
+   * the destination. It records the arrival only; it never completes the ride or charges anyone.
+   * Refusals are AppError codes ARRIVAL_MANUAL_<ERROR> (..._TOO_SOON, ..._RIDER_REJECTED,
+   * ..._MANUAL_ARRIVAL_DISABLED, ..._REQUEST_CHANGED, ..._GPS_REQUIRED, ...). A missing RPC is
+   * ARRIVAL_MANUAL_UNAVAILABLE.
+   */
+  async manualDestinationArrival(
+    rideId: string,
+    requestId: string,
+    position: { latitude: number; longitude: number },
+  ): Promise<{ success: true; ride_status: string; ride_version: number | null; replayed: boolean }> {
+    const { data, error } = await getSupabaseClient().rpc('driver_manual_destination_arrival', {
       p_ride_id: rideId,
+      p_request_id: requestId,
+      p_driver_lat: position.latitude,
+      p_driver_lng: position.longitude,
     });
-    if (error) throw new Error(error.message || JSON.stringify(error));
+    if (error) {
+      if (error.code === 'PGRST202') throw new AppError('manual arrival unavailable', 'ARRIVAL_MANUAL_UNAVAILABLE', 503);
+      throw new Error(error.message || JSON.stringify(error));
+    }
+    const r = (data ?? {}) as Record<string, unknown>;
+    if (typeof r.error === 'string') {
+      const { error: code, ...details } = r as { error: string } & Record<string, unknown>;
+      throw new AppError(code, `ARRIVAL_MANUAL_${code.toUpperCase()}`, 409, details);
+    }
+    if (r.success !== true || typeof r.ride_status !== 'string') {
+      throw new AppError('unexpected manual arrival answer', 'ARRIVAL_MANUAL_FAILED', 502);
+    }
+    return {
+      success: true,
+      ride_status: r.ride_status,
+      ride_version: typeof r.ride_version === 'number' ? r.ride_version : null,
+      replayed: r.replayed === true,
+    };
   },
 
   /**

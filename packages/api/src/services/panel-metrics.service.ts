@@ -1,6 +1,8 @@
 import { havanaDayRangeUtc, havanaHourOf, utcIsoToHavanaLocal } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { serverNowMs } from '../serverClock';
+import { AppError } from '../errors';
+import { missingTestAccountColumn } from './_test-accounts';
 
 export type MetricPeriodSelection = 1 | 7 | 30 | 90 | 'last-week';
 export interface MetricPeriodBounds {
@@ -67,6 +69,9 @@ export interface ReportRide {
   estimated_fare_cup: number | null;
   pickup_address: string | null;
   dropoff_address: string | null;
+  /** 00777 (TG-143): absent on the schema before 00777. */
+  customer_is_test?: boolean;
+  driver_is_test?: boolean;
 }
 export interface ReportDay { day: string; total: number; completed: number; canceled: number; revenue: number }
 export interface ReportForecastDay { day: string; revenue: number }
@@ -79,6 +84,11 @@ export interface PanelReportsComplete {
   payments: { payment_method: string; count: number; revenue: number }[];
   hours: { hour: number; avg_rides: number }[];
   forecast: ReportForecastDay[];
+  /**
+   * TG-143: true when the charts leave out test-account rides (00777 applied); false on the
+   * schema before it (they include them). rows always keep every ride, marked.
+   */
+  testAccountsExcluded: boolean;
 }
 export interface PanelReportsLimited { state: 'limited'; period: MetricPeriodBounds; cap: number; total: number }
 export type PanelReports = PanelReportsComplete | PanelReportsLimited;
@@ -87,6 +97,10 @@ const PAGE_SIZE = 500;
 // A disputed or unknown terminal status is never inferred to be an active acceptance.
 const OPEN_ACCEPTANCE_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
 const PROJECTION = 'id,created_at,status,service_type,payment_method,final_fare_cup,estimated_fare_cup,pickup_address,dropoff_address';
+const TEST_MARKS = ',customer_is_test,driver_is_test';
+
+/** The funnel on the schema before 00777: the page says it is not available yet, never shows zeros. */
+export const TEST_ACCOUNTS_UNAVAILABLE = 'TEST_ACCOUNTS_UNAVAILABLE';
 const share = (part: number, total: number): number | null => total > 0 ? part * 100 / total : null;
 
 function forecast(daily: ReportDay[]): ReportForecastDay[] {
@@ -109,7 +123,9 @@ export const panelMetricsService = {
   async getFunnel(period: MetricPeriodBounds): Promise<PanelFunnel> {
     const client = getSupabaseClient();
     const count = (field: 'created_at' | 'accepted_at') => client.from('panel_rides')
-      .select('id', { count: 'exact', head: true }).gte(field, period.start).lt(field, period.end);
+      .select('id', { count: 'exact', head: true }).gte(field, period.start).lt(field, period.end)
+      // TG-143: the funnel counts real customers only (the rule of /launch-pulse, 00621).
+      .eq('customer_is_test', false);
     const results = await Promise.all([
       count('created_at'),
       count('created_at').gt('estimated_fare_cup', 0),
@@ -120,6 +136,9 @@ export const panelMetricsService = {
       count('accepted_at').eq('status', 'canceled'),
       count('accepted_at').in('status', OPEN_ACCEPTANCE_STATUSES),
     ]);
+    if (results.some(result => missingTestAccountColumn(result.error as { code?: string; message?: string } | null))) {
+      throw new AppError('The funnel without test accounts is not available yet', TEST_ACCOUNTS_UNAVAILABLE, 409);
+    }
     const counts = results.map(result => {
       if (result.error) throw result.error;
       if (result.count == null || !Number.isInteger(result.count) || result.count < 0) throw new Error('Metric count unavailable');
@@ -143,13 +162,21 @@ export const panelMetricsService = {
     const rows: ReportRide[] = [];
     let total: number | null = null;
     const seen = new Set<string>();
+    // TG-143: read the test marks; on the schema before 00777 read without them (charts then include tests).
+    let marks = true;
     do {
       const offset = rows.length;
-      const { data, count, error } = await client.from('panel_rides')
-        .select(PROJECTION, { count: 'exact' })
+      const read = (columns: string) => client.from('panel_rides')
+        .select(columns, { count: 'exact' })
         .gte('created_at', period.start).lt('created_at', period.end)
         .order('created_at', { ascending: false }).order('id', { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1);
+      let answer = await read(marks ? PROJECTION + TEST_MARKS : PROJECTION);
+      if (marks && missingTestAccountColumn(answer.error as { code?: string; message?: string } | null)) {
+        marks = false;
+        answer = await read(PROJECTION);
+      }
+      const { data, count, error } = answer;
       if (error) throw error;
       if (count == null || !Number.isInteger(count) || count < 0 || !Array.isArray(data)) throw new Error('Report data unavailable');
       if (total !== null && count !== total) throw new Error('Report population changed during the read. Retry.');
@@ -157,7 +184,7 @@ export const panelMetricsService = {
       if (total > REPORT_CAP) return { state: 'limited', period, cap: REPORT_CAP, total };
       const expected = Math.min(PAGE_SIZE, total - offset);
       if (data.length !== expected) throw new Error('Incomplete report page');
-      for (const row of data as ReportRide[]) {
+      for (const row of data as unknown as ReportRide[]) {
         if (seen.has(row.id)) throw new Error('Report population changed during the read. Retry.');
         seen.add(row.id);
         rows.push(row);
@@ -172,6 +199,8 @@ export const panelMetricsService = {
     const payments = new Map<string, { payment_method: string; count: number; revenue: number }>();
     const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, avg_rides: 0 }));
     for (const row of rows) {
+      // TG-143: a ride whose customer is a test account is listed (marked) but not counted.
+      if (row.customer_is_test === true) continue;
       const day = byDay.get(utcIsoToHavanaLocal(row.created_at).slice(0, 10));
       const hour = havanaHourOf(row.created_at);
       if (!day || hour == null) throw new Error('Report row outside its period');
@@ -191,6 +220,9 @@ export const panelMetricsService = {
       const payment = payments.get(paymentKey) ?? { payment_method: paymentKey, count: 0, revenue: 0 };
       payment.count++; payment.revenue += fare; payments.set(paymentKey, payment);
     }
-    return { state: 'complete', period, rows, daily, services: [...services.values()], payments: [...payments.values()], hours, forecast: forecast(daily) };
+    return {
+      state: 'complete', period, rows, daily, services: [...services.values()], payments: [...payments.values()], hours,
+      forecast: forecast(daily), testAccountsExcluded: marks,
+    };
   },
 };

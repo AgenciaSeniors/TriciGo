@@ -25,7 +25,7 @@ interface Props {
   /** Written on WhatsApp under the ride code. */
   pickupAddress: string | null;
   dropoffAddress: string | null;
-  /** When the search started, in ms: created_at, or scheduled_at for a scheduled ride. */
+  /** When the search started, in ms: searchStartedAtMs(ride). */
   startedAtMs: number;
   sharedRide: boolean;
   /** Re-reads the ride, so an accepted change shows without waiting for the 3 s poll. */

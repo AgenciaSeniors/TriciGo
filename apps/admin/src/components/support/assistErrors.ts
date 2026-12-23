@@ -13,6 +13,8 @@ const CODES = new Set([
   'busy',
   'insufficient_balance',
   'wrong_vehicle_type',
+  'driver_cargo_only', // 00781
+  'vehicle_cannot_carry', // 00781: the package does not fit his vehicle
   'blocked',
   'not_in_fleet',
   'driver_not_approved',
@@ -28,6 +30,8 @@ const CODES = new Set([
   'split_not_supported',
   'payment_method_not_supported',
   'scheduled_not_due',
+  // The rider is on another ride: a ride for later taken early would hold their slot (00739).
+  'rider_busy',
   'invalid_service_type',
   // Rides that already have a driver (00660).
   'ride_changed',

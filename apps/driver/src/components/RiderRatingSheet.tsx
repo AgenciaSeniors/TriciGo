@@ -183,8 +183,9 @@ export function RiderRatingSheet({
             key={star}
             onPress={() => { setSelectedRating(star); triggerSelection(); }}
             accessibilityRole="radio"
-            accessibilityLabel={`${star} ${star === 1 ? 'star' : 'stars'}`}
-            accessibilityState={{ selected: selectedRating === star }}
+            accessibilityLabel={t('ride.rate_stars', { ns: 'rider', count: star })}
+            // `checked` is the one score chosen; the filled stars below are only the look.
+            accessibilityState={{ checked: selectedRating === star, selected: selectedRating === star }}
             style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
           >
             {/* Brand orange, not yellow (TG-114). */}

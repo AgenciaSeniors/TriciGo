@@ -70,6 +70,9 @@ export function HourlyHeatmap({ trips, theme = 'dark' }: HourlyHeatmapProps) {
 
   if (trips.length === 0) return null;
 
+  const hourDetail = (hour: number) =>
+    `${HOUR_LABELS[hour]}: ${t('earnings.trips_at_hour', { count: hourCounts[hour]! })}`;
+
   // Peak hours (top 3)
   const peakHours = hourCounts
     .map((count, hour) => ({ hour, count }))
@@ -139,6 +142,9 @@ export function HourlyHeatmap({ trips, theme = 'dark' }: HourlyHeatmapProps) {
               return (
                 <Pressable
                   key={hour}
+                  accessibilityRole="button"
+                  accessibilityLabel={hourDetail(hour)}
+                  aria-expanded={isSelected}
                   className="flex-1 items-center justify-center rounded-md"
                   style={{
                     height: 36,
@@ -178,7 +184,7 @@ export function HourlyHeatmap({ trips, theme = 'dark' }: HourlyHeatmapProps) {
           className="text-center mb-2"
           style={{ color: midnightEmber.accent[500] }}
         >
-          {HOUR_LABELS[selectedHour]}: {t('earnings.trips_at_hour', { count: hourCounts[selectedHour]! })}
+          {hourDetail(selectedHour)}
         </Text>
       )}
 

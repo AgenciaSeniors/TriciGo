@@ -16,6 +16,7 @@ import { KpiCard } from '@/components/dashboard/KpiCard';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { caseOpsService } from '@tricigo/api';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
+import { TestChip } from '@/components/ui/TestChip';
 
 const PAGE_SIZE = 20;
 
@@ -24,14 +25,16 @@ type RatingFilter = 'all' | '5' | '4' | '3' | '2' | '1';
 interface ReviewRow extends Review {
   reviewer_name?: string;
   reviewee_name?: string;
+  /** TG-143: the reviewer or the reviewee is a test account. */
+  involves_test?: boolean;
   tag_keys?: string[];
   is_featured?: boolean;
 }
 
 interface ReviewStats {
-  total: number;
-  average: number;
-  today: number;
+  total: number | null;
+  average: number | null;
+  today: number | null;
 }
 
 function Stars({ rating, ariaLabel }: { rating: number; ariaLabel: string }) {
@@ -66,7 +69,7 @@ export default function ReviewsPage() {
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [stats, setStats] = useState<ReviewStats>({ total: 0, average: 0, today: 0 });
+  const [stats, setStats] = useState<ReviewStats | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
 
@@ -79,37 +82,58 @@ export default function ReviewsPage() {
     { id: '1', label: '1 ★', tone: 'danger' },
   ], [t]);
 
+  const beginStats = useRequestGuard();
   const fetchStats = useCallback(async () => {
+    const current = beginStats();
+    setStats(null);
     const supabase = createBrowserClient();
-    const { count: totalCount } = await supabase
+    // TG-143: the stats leave out reviews where either side is a test account (users.is_test,
+    // there since 00488, so this works before 00777 too). The list keeps them, marked.
+    const realOnly = (columns: string, head: boolean) => supabase
       .from('reviews')
-      .select('*', { count: 'exact', head: true });
-
-    // "Hoy" anchored to Cuba's day, not the admin's browser timezone.
-    const todayStart = havanaMidnightUtc();
-    const { count: todayCount } = await supabase
-      .from('reviews')
-      .select('*', { count: 'exact', head: true })
-      .gte('created_at', todayStart.toISOString());
-
-    // Compute average rating from the reviews table directly.
-    // (An RPC `get_global_review_stats` would be cheaper at scale but is not
-    // deployed yet; admin volume is low enough that a full select is fine.)
-    let avg = 0;
-    if (totalCount && totalCount > 0) {
-      const { data: allRatings } = await supabase.from('reviews').select('rating');
-      if (allRatings && allRatings.length > 0) {
-        const sum = allRatings.reduce((acc: number, r: { rating: number }) => acc + r.rating, 0);
-        avg = sum / allRatings.length;
+      .select(`${columns}, reviewer:users!reviews_reviewer_id_fkey!inner(is_test), reviewee:users!reviews_reviewee_id_fkey!inner(is_test)`,
+        head ? { count: 'exact', head: true } : undefined)
+      .eq('reviewer.is_test', false)
+      .eq('reviewee.is_test', false);
+    const readCount = async (todayOnly: boolean) => {
+      try {
+        const query = realOnly('id', true);
+        if (todayOnly) query.gte('created_at', havanaMidnightUtc().toISOString());
+        const { count, error } = await query;
+        return !error && count != null && Number.isSafeInteger(count) && count >= 0 ? count : null;
+      } catch {
+        return null;
       }
-    }
+    };
 
-    setStats({
-      total: totalCount ?? 0,
-      average: Math.round(avg * 10) / 10,
-      today: todayCount ?? 0,
-    });
-  }, []);
+    const readAverage = async (total: number) => {
+      // A partial page cannot stand in for the whole collection. Keep the
+      // server's row limit separate from the visible directory page size.
+      let sum = 0;
+      try {
+        for (let offset = 0; offset < total; offset += 1000) {
+          if (!current()) return null;
+          const size = Math.min(1000, total - offset);
+          const { data, error } = await realOnly('rating', false)
+            .order('id', { ascending: true })
+            .range(offset, offset + size - 1);
+          if (error || !data || data.length !== size) return null;
+          for (const { rating } of data as unknown as { rating: number }[]) {
+            if (!Number.isInteger(rating) || rating < 1 || rating > 5) return null;
+            sum += rating;
+          }
+        }
+        return sum / total;
+      } catch {
+        return null;
+      }
+    };
+
+    const [total, today] = await Promise.all([readCount(false), readCount(true)]);
+    if (!current()) return;
+    const average = total ? await readAverage(total) : null;
+    if (current()) setStats({ total, today, average });
+  }, [beginStats]);
 
   const beginRequest = useRequestGuard();
   const fetchReviews = useCallback(async () => {
@@ -125,8 +149,8 @@ export default function ReviewsPage() {
         .from('reviews')
         .select(
           `*,
-          reviewer:users!reviews_reviewer_id_fkey(full_name),
-          reviewee:users!reviews_reviewee_id_fkey(full_name)`,
+          reviewer:users!reviews_reviewer_id_fkey(full_name, is_test),
+          reviewee:users!reviews_reviewee_id_fkey(full_name, is_test)`,
         )
         .order('created_at', { ascending: false })
         .range(from, to);
@@ -189,6 +213,8 @@ export default function ReviewsPage() {
         ...(r as unknown as Review),
         reviewer_name: (r.reviewer as { full_name?: string } | null)?.full_name ?? undefined,
         reviewee_name: (r.reviewee as { full_name?: string } | null)?.full_name ?? undefined,
+        involves_test: (r.reviewer as { is_test?: boolean } | null)?.is_test === true
+          || (r.reviewee as { is_test?: boolean } | null)?.is_test === true,
         tag_keys: tagsMap[(r as unknown as Review).id] ?? [],
         is_featured: (r as Record<string, unknown>).is_featured as boolean | undefined,
       }));
@@ -208,7 +234,8 @@ export default function ReviewsPage() {
 
   useEffect(() => {
     void fetchStats();
-  }, [fetchStats]);
+    return () => { beginStats(); };
+  }, [fetchStats, beginStats]);
 
   useEffect(() => {
     void fetchReviews();
@@ -280,8 +307,11 @@ export default function ReviewsPage() {
         header: t('reviews.col_from_to', { defaultValue: 'De → para' }),
         cell: (r) => (
           <span className="flex min-w-0 flex-col">
-            <span className="truncate font-medium text-ink">
-              {r.reviewer_name ?? r.reviewer_id.substring(0, 8) + '…'}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium text-ink">
+                {r.reviewer_name ?? r.reviewer_id.substring(0, 8) + '…'}
+              </span>
+              {r.involves_test && <TestChip />}
             </span>
             <span className="truncate text-[11.5px] text-ink-muted">
               → {r.reviewee_name ?? r.reviewee_id.substring(0, 8) + '…'}
@@ -393,16 +423,26 @@ export default function ReviewsPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <KpiCard label={t('reviews.kpi_total', { defaultValue: 'Total de reseñas' })} value={String(stats.total)} loading={false} />
+        <KpiCard label={t('reviews.kpi_total', { defaultValue: 'Total de reseñas' })} value={String(stats?.total ?? '—')} hint={t('test_accounts.excluded')} loading={stats === null} />
         <KpiCard
           label={t('reviews.kpi_average', { defaultValue: 'Promedio' })}
-          value={stats.average > 0 ? stats.average.toFixed(1) : '—'}
-          unit={stats.average > 0 ? '★' : undefined}
+          value={stats?.average?.toFixed(1) ?? '—'}
+          unit={stats?.average != null ? '★' : undefined}
           tone="warning"
-          loading={false}
+          hint={t('test_accounts.excluded')}
+          loading={stats === null}
         />
-        <KpiCard label={t('reviews.kpi_today', { defaultValue: 'Hoy' })} value={String(stats.today)} tone="primary" loading={false} />
+        <KpiCard label={t('reviews.kpi_today', { defaultValue: 'Hoy' })} value={String(stats?.today ?? '—')} hint={t('test_accounts.excluded')} tone="primary" loading={stats === null} />
       </div>
+
+      {stats && (stats.total === null || stats.today === null || (stats.total > 0 && stats.average === null)) && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+          <span>{t('reviews.summary_incomplete')}</span>
+          <button type="button" className="font-medium text-ink underline" onClick={() => void fetchStats()}>
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
 
       <FilterBar<RatingFilter>
         tabs={RATING_TABS}
