@@ -80,3 +80,30 @@ lettered logo is hard to read at 26 px. Prefer the small illustration there
 in a separate wallet change after area review. The sheet does not exercise
 the actual booking or wallet flows. Device and in-app checks remain open.
 No native dependency, config field, permission or app component changed.
+
+### Artwork revision (23/12/2026)
+
+Eduardo did not approve the gold bicitaxi medallion above. He asked for the
+coin to use the electric tricycle he approved for the vehicle picker (TG-456),
+keeping the TriciCoin name that replaced TRC.
+
+The three client 3x masters were redrawn as flat coins in the style of the
+approved vehicle set. Solid fills, one hard-edged shadow from the top left
+and a Trici Black (#111111) outline. The rim is brand orange (#FF4D00) with
+a dark orange (#BF3800) crescent. The face uses the palette's warm accent
+(#FFB547, `cuban.warm`), which the apps already use for prices. The tricycle
+is the approved `seleccion_triciclo.png`, scaled and pasted unchanged, not
+generated again. The large face adds "TriciCoin" in Bricolage Grotesque Bold
+(the display face of the apps) in Trici Black, 10.75:1 on the face. The
+small coin and the stack show the tricycle without text. The two lower coins
+of the stack show only their dark orange edge.
+
+The masters were encoded as 256-color PNGs with alpha and fed to
+`node scripts/regenerate-brand-images.js --only=coins`. All 19 files keep
+their names, sizes and transparent corners. A second export is byte
+identical, and the eight CLI and asset tests pass. The 19 files total
+192331 bytes, down from 313905 for the rejected set and 528406 on master.
+
+The lettered logo is still unreadable at the 26-point wallet size. The
+earlier note stands: prefer the small coin there in a separate wallet
+change. Device and in-app checks remain open.
