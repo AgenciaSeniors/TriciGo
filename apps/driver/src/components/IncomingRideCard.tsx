@@ -52,7 +52,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatRideAmount, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatRideAmount, riderExpectedFareCup, riderExpectedFareTrc, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -209,12 +209,14 @@ function IncomingRideCardInner({
   // `commissionRate` arriba); el hardcode 0.85 anterior mostraba un
   // número falso cuando la rate real no era 15%, y discrepaba con
   // TripCompleteView/Detail/Receipt que sí leen la rate real.
+  // Eduardo, 23/12: the server's estimate is the gross fare; the card shows
+  // what the rider will pay, the estimate minus the discount
+  // (riderExpectedFareCup), as the local fallback below already did. The
+  // net earnings, the profit tier, the telemetry and the TriciCoin
+  // equivalent all hang off this one number.
   const driverFare = useMemo(() => {
-    if (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) {
-      return { cup: ride.estimated_fare_cup, trc: ride.estimated_fare_trc };
-    }
-    if (!serviceConfig) {
-      return { cup: ride.estimated_fare_cup, trc: ride.estimated_fare_trc };
+    if ((ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) || !serviceConfig) {
+      return { cup: riderExpectedFareCup(ride), trc: riderExpectedFareTrc(ride) };
     }
     const effectiveRate = driverCustomRateCup ?? serviceConfig.per_km_rate_cup;
     const distKm = (ride.estimated_distance_m ?? 0) / 1000;

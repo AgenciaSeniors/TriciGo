@@ -113,7 +113,9 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     expect(screenText()).toMatch(new RegExp(`propina \\+40 ${unit}${method}`));
   }, 30000);
 
-  it('the offer card: the fare in the ride unit', async () => {
+  // Eduardo, 23/12: the offer shows what the rider will pay, the estimate
+  // minus the discount (4,568 − 300), not the gross estimate.
+  it('the offer card: the fare after the discount, in the ride unit', async () => {
     const offer = {
       ...ride, status: 'searching', final_fare_cup: null, final_fare_trc: null, tip_amount: 0,
       pickup_location: { latitude: 23.1352, longitude: -82.3597 }, dropoff_location: { latitude: 23.1436, longitude: -82.3828 },
@@ -122,7 +124,8 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     await renderScreen(IncomingRideCard, { onAccept: () => {}, driverCustomRateCup: null, serviceConfig: null, ride: offer });
     await waitFor(() => expect(screenText()).toContain('Hotel Nacional'), 3000);
     const label = document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label') ?? '';
-    expect(label).toMatch(new RegExp(`^Tarifa total: [\\d,]+ ${unit}$`));
+    expect(label).toBe(`Tarifa total: 4,268 ${unit}`);
+    expect(screenText()).not.toContain('4,568');
     expect(label).not.toMatch(LEGACY_NUMBERS);
   }, 30000);
 });
