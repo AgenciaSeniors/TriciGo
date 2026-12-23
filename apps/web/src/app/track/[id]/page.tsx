@@ -7,9 +7,9 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
+import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -232,7 +232,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     | null
   >(null);
   const [maxStopsReached, setMaxStopsReached] = useState(false);
-  const [addStopFailed, setAddStopFailed] = useState(false);
+  const [addStopFailure, setAddStopFailure] = useState<string | null>(null);
   const [finishBusy, setFinishBusy] = useState(false);
   const [finishFailed, setFinishFailed] = useState(false);
   const finishSubmittingRef = useRef(false);
@@ -435,15 +435,21 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);
-    setAddStopFailed(false);
+    setAddStopFailure(null);
     setEstimatingStop(true);
     try {
       const existing = waypoints.map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude }));
       const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition(
         rideId, result.latitude, result.longitude, existing,
+        ride ? { pickup: ride.pickup_location, dropoff: ride.dropoff_location } : undefined,
       );
       setPendingStop({ address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm, extraFareCup, extraDurationMin: extraMinFromKm(extraDistanceKm) });
-    } catch {
+    } catch (err) {
+      // TG-397: with this stop the ride is longer than the longest one we do.
+      if (isRideTooFarError(err)) {
+        alert(getErrorMessage(err, t));
+        return;
+      }
       // Fall back to adding without preview rather than blocking the feature —
       // but flag it so the modal says "estimate unavailable" instead of
       // rendering misleading "+$0 / +0.0 km" as if it were real data (the
@@ -457,11 +463,14 @@ function TrackedRide({ rideId, userId, authLoading }: {
   };
 
   const confirmAddStop = async () => {
-    if (!pendingStop || addingStop) return;
+    if (!pendingStop || !ride || addingStop) return;
     setAddingStop(true);
-    setAddStopFailed(false);
+    setAddStopFailure(null);
     try {
-      await rideService.addWaypointToActiveRide(rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude);
+      await rideService.addWaypointToActiveRide(
+        rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude,
+        { pickup: ride.pickup_location, dropoff: ride.dropoff_location },
+      );
       setPendingStop(null);
       refetchWaypoints();
       // The 00341 trigger recomputed rides.estimated_distance_m/duration_s/fare
@@ -473,9 +482,14 @@ function TrackedRide({ rideId, userId, authLoading }: {
       if (msg === 'MAX_WAYPOINTS_REACHED') {
         setMaxStopsReached(true);
         setPendingStop(null);
+      } else if (isRideTooFarError(err)) {
+        // TG-397: with the stops the ride has now, which can be more than the preview knew, it is
+        // too long. The dialog stays open with the stop chosen and says so.
+        setAddStopFailure(getErrorMessage(err, t));
+        refetchWaypoints();
       } else {
         // The network or the server: the dialog stays open and says so.
-        setAddStopFailed(true);
+        setAddStopFailure(t('track.add_stop_failed', { defaultValue: 'No se pudo agregar la parada. Intenta de nuevo.' }));
       }
     } finally {
       setAddingStop(false);
@@ -1457,7 +1471,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             fare: ride.payment_method === 'tricicoin' ? formatTRC(pendingStop.extraFareCup) : formatCUP(pendingStop.extraFareCup),
           }}
           busy={addingStop}
-          failed={addStopFailed}
+          failure={addStopFailure}
           onConfirm={() => { void confirmAddStop(); }}
           onClose={() => setPendingStop(null)}
         />

@@ -172,6 +172,27 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Expected** The full button remains usable. The status stays visible and leaves no gap after reconnection.
 - **Retest** The [browser checks and screenshots](../superpowers/plans/2026-12-18-tg14-offline-nav.md) cover both positions and the last link in a short mobile menu. Integrated site and physical device checks remain pending.
 
+## Before round A · Waiting for the passenger at the destination · TG-403 (2026-12-23)
+
+Driver 1.8.1, base `7eba0610`, made-up backend that answers as the server of today and as the one with 00783.
+
+| Where | What was wrong | Status |
+|---|---|---|
+| Notice of «Llegué» | It gave the straight line (260 m) next to the title's 338 m | Fixed, device pending |
+| Trip sheet | No way to call the passenger from the wait | Fixed, device pending |
+| Notice of the yes | Lost when the app coming back was the first to read it | Fixed with 00783, device pending |
+| Trip sheet | With the yes, nothing on the sheet and the step button stayed outlined | Fixed with 00783, device pending |
+| Trip sheet, seen on the emulator (3 of 3) | Once the passenger confirmed, the sheet went down to the button and stayed there | Fixed, to see again on the emulator |
+| Server of today | A yes at the pickup opens the destination for 5 minutes; after that, nobody asks the passenger again | Server, closed by 00783 |
+| Distance | «40 m» with the pin 195 m past the end of the road, and the arrival still held | Fixed, device pending |
+
+- **Retest, server of today.** With test accounts, tap «Llegué al destino» 100 to 500 m from the pin. The wait shows over the
+  button, which does not move; the title and the wait give the same distance; «Llamar al pasajero» opens the
+  dialer. When the passenger confirms, the notice comes once and the wait goes, as before.
+- **Retest, with 00783 and 2.0.0 on both phones.** Confirm with the driver's app in the background, and open it: the
+  notice comes once, the sheet says it and the button leads again.
+- Captures: [states](arrival-wait/states.png), [whole screens](arrival-wait/screens.png).
+
 ## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-177](https://edua56621636.atlassian.net/browse/TG-177).

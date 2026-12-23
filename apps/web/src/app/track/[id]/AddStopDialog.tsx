@@ -12,12 +12,13 @@ interface AddStopDialogProps {
   /** Null when the cost could not be read: the server still charges the real detour. */
   extra: { distanceKm: number; durationMin: number; fare: string } | null;
   busy: boolean;
-  failed: boolean;
+  /** Why the last try did not add it. */
+  failure: string | null;
   onConfirm: () => void;
   onClose: () => void;
 }
 
-export function AddStopDialog({ address, extra, busy, failed, onConfirm, onClose }: AddStopDialogProps) {
+export function AddStopDialog({ address, extra, busy, failure, onConfirm, onClose }: AddStopDialogProps) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const titleId = useId();
@@ -43,7 +44,7 @@ export function AddStopDialog({ address, extra, busy, failed, onConfirm, onClose
             {t('track.stop_estimate_unavailable', { defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.' })}
           </p>
         )}
-        {failed && <p role="alert" className="track-dialog-error">{t('track.add_stop_failed', { defaultValue: 'No se pudo agregar la parada. Intenta de nuevo.' })}</p>}
+        {failure && <p role="alert" className="track-dialog-error">{failure}</p>}
         <button type="button" className="track-dialog-btn track-dialog-btn--primary" onClick={onConfirm} disabled={busy}>
           {busy ? t('track.adding_stop', { defaultValue: 'Agregando...' }) : t('track.confirm_add_stop', { defaultValue: 'Confirmar parada' })}
         </button>

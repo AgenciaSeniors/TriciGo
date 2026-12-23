@@ -445,7 +445,7 @@
     "faq_q1": "¿Cómo solicito un viaje?",
     "faq_a1": "Abre la app, ingresa tu destino, elige el servicio y confirma. Un conductor cercano te recogerá.",
     "faq_q2": "¿Cómo funciona el precio?",
-    "faq_a2": "El precio se calcula según la distancia, el tiempo y el tipo de servicio. Verás una tarifa estimada antes de confirmar.",
+    "faq_a2": "Antes de confirmar se muestra el precio estimado en CUP. Depende del vehículo, la distancia, la duración prevista y la hora del día en Cuba: hay un precio para cada franja horaria. Puede subir por las paradas, según cuánto te desvíen, y por el mal tiempo. En Auto y Confort hay una tarifa mínima para entrar o salir del aeropuerto José Martí. Buscar conductores más lejos no sube el precio. En la recogida la espera tiene unos minutos gratis; después se cobra cada minuto completo, hasta un máximo. El recibo dice cada una de estas partes.",
     "faq_q3": "¿Cómo cancelo un viaje?",
     "faq_a3": "Puedes cancelar desde la pantalla del viaje. Mientras se busca conductor, y en los primeros minutos después de que acepta, cancelar no baja tu calificación. Después, la primera cancelación de cada 24 horas tampoco; las siguientes sí. Antes de confirmar, la app te dice si esta vez cuenta.",
     "faq_q4": "¿Cómo funcionan los pagos y TriciCoin?",
@@ -772,6 +772,7 @@
 
   "errors": {
     "ride_too_far": "El viaje mide más de {{km}} km, el máximo que hacemos. Cambia la recogida o el destino.",
+    "ride_too_far_stops": "Con las paradas, el viaje mide más de {{km}} km, el máximo que hacemos. Quita una parada o elige otra más cercana.",
     "upload_failed": "No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.",
     "upload_too_large": "El archivo pesa más de {{mb}} MB. Elige uno más liviano o toma una foto nueva.",
     "upload_unsupported_type": "No podemos subir ese tipo de archivo. Elige una foto (JPG, PNG, WEBP o HEIC) o un PDF.",

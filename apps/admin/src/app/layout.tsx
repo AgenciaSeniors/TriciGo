@@ -13,13 +13,13 @@ export const metadata: Metadata = {
 
 const themeInitScript = `
 (function () {
-  try {
-    var saved = localStorage.getItem('admin-theme');
-    var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    var theme = saved === 'light' || saved === 'dark' ? saved : (prefersDark ? 'dark' : 'light');
-    if (theme === 'dark') document.documentElement.classList.add('dark');
-    document.documentElement.style.colorScheme = theme;
-  } catch (_) {}
+  var saved = null;
+  // A browser may refuse storage: the system's theme still applies, without a flash of the other one.
+  try { saved = localStorage.getItem('admin-theme'); } catch (_) {}
+  var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var theme = saved === 'light' || saved === 'dark' ? saved : (prefersDark ? 'dark' : 'light');
+  if (theme === 'dark') document.documentElement.classList.add('dark');
+  document.documentElement.style.colorScheme = theme;
 })();
 `.trim();
 
