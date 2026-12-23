@@ -19,6 +19,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -31,6 +32,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useRideActions } from '@/hooks/useRide';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
@@ -1054,6 +1056,43 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
     expect((await openPromoField()).value).toBe('');
     expect(checks()).toBe(1);
+  });
+
+  // The rider finished a first ride and the home never left the screen: it still said "no rides".
+  it.each(['the foreground', 'the tab'] as const)('back to %s after a first completed ride: the next booking has no home code', async (from) => {
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    const events = vi.spyOn(AppState, 'addEventListener').mockImplementation((event, listener) => {
+      if (event === 'change') listeners.add(listener as (state: AppStateStatus) => void);
+      return { remove: () => { listeners.delete(listener as (state: AppStateStatus) => void); } };
+    });
+    const historyReads = () => requests('/rest/v1/rides?').filter((req) => req.path.includes('status=in.')).length;
+    try {
+      backend.onPath('/rest/v1/rpc/get_active_promotions', () => json([{
+        id: 'test-promo-0', code: 'HOLA20', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
+        title_es: 'Promoción de prueba', body_es: null, image_url: null, valid_until: null,
+      }]));
+      await renderScreen(HomeScreen);
+      await waitFor(() => getByText('HOLA20'));
+      await waitFor(() => expect(historyReads()).toBe(1));
+      backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+        id: RIDE_ID, customer_id: RIDER.id, status: 'completed',
+        pickup_address: 'Origen de prueba', dropoff_address: 'Museo de prueba',
+        pickup_lat: 23.135, pickup_lng: -82.358, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+      }]));
+      await act(async () => {
+        if (from === 'the tab') refocusScreens();
+        else for (const state of ['background', 'active'] as const) [...listeners].forEach((listener) => listener(state));
+      });
+      await waitFor(() => getButton(/Volver a Museo de prueba/));
+      expect(historyReads()).toBe(2);
+      await chooseHotelNacional({ render: false });
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await sleep(50);
+      expect((await openPromoField()).value).toBe('');
+      expect(checks()).toBe(0);
+    } finally {
+      events.mockRestore();
+    }
   });
 
   it('keeps a rider edit made while the automatic validation is in flight', async () => {
