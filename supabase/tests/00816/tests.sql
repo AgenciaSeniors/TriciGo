@@ -92,6 +92,19 @@ SELECT rehearsal.t('C4 without a snapshot, off charges what on charges',
                    (rehearsal.ride('c3')).final_fare_cup > 0
                    AND rehearsal.charged('c4', (rehearsal.ride('c3')).final_fare_cup),
                    rehearsal.state('c3') || ' / ' || rehearsal.state('c4'));
+-- From the wallet: the rider pays the fare, the driver gets it less the commission.
+SELECT rehearsal.service('moto_standard', true);
+INSERT INTO public.wallet_accounts (user_id, account_type, balance) VALUES ('a0000000-0000-4000-8000-000000000002', 'customer_cash', 10000);
+SELECT rehearsal.request('c6'); SELECT rehearsal.on_board('c6');
+UPDATE public.rides SET payment_method = 'tricicoin' WHERE id = (rehearsal.ride('c6')).id;
+CREATE TABLE rehearsal.before AS SELECT account_type::text AS k, balance FROM public.wallet_accounts;
+SELECT rehearsal.service('moto_standard', false);
+INSERT INTO rehearsal.r SELECT 'C6', rehearsal.complete('c6');
+SELECT rehearsal.t('C6 a ride paid from the wallet is charged with the service off',
+                   (SELECT string_agg(w.account_type || ' ' || (w.balance - b.balance), ', ' ORDER BY b.k COLLATE "C")
+                    FROM public.wallet_accounts w JOIN rehearsal.before b ON b.k = w.account_type::text
+                    WHERE w.account_type IN ('customer_cash', 'tricicoin')) = 'customer_cash -2240, tricicoin 1904',
+                   rehearsal.state('c6') || ' ' || (SELECT j::text FROM rehearsal.r WHERE k = 'C6'));
 -- Somebody else still cannot charge it.
 SELECT rehearsal.service('moto_standard', true);
 SELECT rehearsal.request('c5'); SELECT rehearsal.on_board('c5');
@@ -206,3 +219,15 @@ SELECT rehearsal.t('T1 never to a service that is off',
   public._ride_service_change_error(rehearsal.ride('f4'), 'moto_standard', 2240) = 'service_type_unavailable');
 SELECT rehearsal.t('T2 from a service that is off to one that is on',
   public._ride_service_change_error(rehearsal.ride('91'), 'auto_standard', 3500) IS NULL);
+
+-- ── O. The rider taps again after a lost answer, and the service is off by then ──
+-- Production's trigger, with its name; only here, because the other cases keep several rides at once.
+UPDATE public.rides SET status = 'canceled' WHERE status NOT IN ('completed', 'canceled');
+CREATE TRIGGER trg_enforce_one_active_ride_per_customer BEFORE INSERT ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_one_active_ride_per_customer();
+SELECT rehearsal.service('moto_standard', true);
+SELECT rehearsal.request('01');
+SELECT rehearsal.service('moto_standard', false);
+INSERT INTO rehearsal.r SELECT 'O1', rehearsal.request('02');
+SELECT rehearsal.t('O1 he is told about the ride he has, not about the service', (SELECT j ->> 'err' FROM rehearsal.r WHERE k = 'O1') = 'customer_has_active_ride',
+                   (SELECT j::text FROM rehearsal.r WHERE k = 'O1'));

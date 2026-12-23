@@ -16,10 +16,11 @@
 --     * And nothing refused a NEW request: only the apps' quote reads is_active.
 --
 -- WHAT
---   1. rides_service_type_active (BEFORE INSERT on rides): a new ride of a service that is off is
+--   1. trg_rides_service_type_active (BEFORE INSERT on rides): a new ride of a service that is off is
 --      refused for everybody (apps, booking functions, recurring cron, SQL). DETAIL
---      service_type_inactive, and a sentence for the rider in MESSAGE. It fires after
---      rides_moto_deportiva_guard, which keeps its own answer.
+--      service_type_inactive, and a sentence for the rider in MESSAGE. BEFORE triggers fire in name
+--      order, and this one goes after trg_enforce_one_active_ride_per_customer (a rider who taps
+--      again after a lost answer is sent to the ride he has) and rides_moto_deportiva_guard.
 --   2. The five functions above read the row of the service whatever is_active says. The row is
 --      always there: rides.service_type references service_type_configs(slug) ON DELETE RESTRICT.
 --
@@ -36,7 +37,7 @@
 -- five has to start from these bodies and keep the lines marked 00816.
 --
 -- IDEMPOTENT. LOCKS: rides, for the trigger (SHARE ROW EXCLUSIVE); gives way after 500 ms: run it again.
--- ROLLBACK: DROP TRIGGER rides_service_type_active ON public.rides, and patch the five lines back.
+-- ROLLBACK: DROP TRIGGER trg_rides_service_type_active ON public.rides, and patch the five lines back.
 -- Rehearsal: supabase/tests/00816/run.sh
 -- ============================================================
 
@@ -77,7 +78,7 @@ BEGIN
 END
 $crlf$;
 
-CREATE OR REPLACE TRIGGER rides_service_type_active
+CREATE OR REPLACE TRIGGER trg_rides_service_type_active
   BEFORE INSERT ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_service_type_active();
 
@@ -165,7 +166,7 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
-                 WHERE tgrelid = 'public.rides'::regclass AND tgname = 'rides_service_type_active'
+                 WHERE tgrelid = 'public.rides'::regclass AND tgname = 'trg_rides_service_type_active'
                    AND tgenabled = 'O' AND tgtype = 7  -- BEFORE INSERT FOR EACH ROW, nothing else
                    AND tgfoid = 'public.tg_rides_service_type_active()'::regprocedure) THEN
     RAISE EXCEPTION '00816 check: the trigger is not as expected';

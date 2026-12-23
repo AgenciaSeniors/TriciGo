@@ -1660,3 +1660,35 @@ BEGIN
 END;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.enforce_one_active_ride_per_customer()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NEW.status IN (
+    'searching','accepted','driver_en_route',
+    'arrived_at_pickup','in_progress','arrived_at_destination'
+  )
+  AND NOT (COALESCE(NEW.is_scheduled, false) AND NOT COALESCE(NEW.scheduled_notified, false)) THEN
+    IF EXISTS (
+      SELECT 1 FROM public.rides
+      WHERE customer_id = NEW.customer_id
+        AND requester_rides_along = NEW.requester_rides_along
+        AND status IN (
+          'searching','accepted','driver_en_route',
+          'arrived_at_pickup','in_progress','arrived_at_destination'
+        )
+        AND NOT (COALESCE(is_scheduled, false) AND NOT COALESCE(scheduled_notified, false))
+        AND (TG_OP = 'INSERT' OR id <> NEW.id)
+    ) THEN
+      RAISE EXCEPTION 'customer_has_active_ride'
+        USING ERRCODE = 'P0001',
+              HINT = 'Cancel the existing active ride before creating a new one';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$
+;

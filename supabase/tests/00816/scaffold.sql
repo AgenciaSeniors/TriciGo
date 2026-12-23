@@ -80,6 +80,8 @@ CREATE TABLE public.rides (
   exchange_rate_usd_cup numeric,
   scheduled_at timestamptz,
   is_scheduled boolean NOT NULL DEFAULT false,
+  scheduled_notified boolean DEFAULT false,
+  requester_rides_along boolean NOT NULL DEFAULT true,
   accepted_at timestamptz,
   driver_arrived_at timestamptz,
   pickup_at timestamptz,
@@ -282,7 +284,8 @@ BEGIN
     ('tg_rides_validate_estimated_fare',    'dd6175282efbc6d805c19a77cedba82b'),
     ('tg_rides_moto_deportiva_guard',       '2f812a853fcae15d16173825f81c771c'),
     ('_ride_service_change_error',          'f0a582bb615ed4c710e4973b7455a419'),
-    ('driver_can_afford_commission',        'cc0dde026b1e9262afbda4bde8f79723')
+    ('driver_can_afford_commission',        'cc0dde026b1e9262afbda4bde8f79723'),
+    ('enforce_one_active_ride_per_customer', 'cf49ca7b9c868bcab4dd5dbcf901216e')
   ) AS e(name, want)
   LEFT JOIN pg_proc p ON p.proname = e.name AND p.pronamespace = 'public'::regnamespace
   WHERE md5(p.prosrc) IS DISTINCT FROM e.want;

@@ -14,7 +14,7 @@ that changed. A price must be a whole number from 0: an empty field is
 refused, never saved as 0. An answer without the saved row is an error:
 RLS filters the update of somebody without permission to 0 rows.
 Turning a service off asks first. It stops new requests only: the apps
-do not quote it and `rides_service_type_active` (00816) refuses the
+do not quote it and `trg_rides_service_type_active` (00816) refuses the
 insert. A ride already requested is accepted, assigned, repriced and
 charged whatever `is_active` says.
 Bicycle delivery follows motorcycle prices. In `/settings/pricing`,
