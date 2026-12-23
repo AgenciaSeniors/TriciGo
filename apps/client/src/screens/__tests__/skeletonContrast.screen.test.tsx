@@ -11,7 +11,8 @@
 // of both themes is in the list too: a card can sit there.
 // ============================================================
 
-import { describe, expect, it } from 'vitest';
+import { Animated } from 'react-native';
+import { describe, expect, it, vi } from 'vitest';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { Skeleton, SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { renderScreen } from '@tricigo/screen-test/dom';
@@ -41,6 +42,16 @@ describe('Skeleton placeholders', () => {
     const { container } = await renderScreen(Skeleton, { testID: 'bar' });
     const bar = container.querySelector<HTMLElement>('[data-testid="bar"]')!;
     expect(Number(getComputedStyle(bar).opacity)).toBe(SKELETON_OPACITY.max);
+  });
+
+  // The contrast below is measured at SKELETON_OPACITY.min, so the animation must not go under it.
+  // The test kit does not run loops: this reads the opacities the pulse is given.
+  it('animate between those two opacities, never lower', async () => {
+    const timing = vi.spyOn(Animated, 'timing');
+    await renderScreen(Skeleton, { testID: 'bar' });
+    const targets = timing.mock.calls.map(([, config]) => config.toValue);
+    timing.mockRestore();
+    expect(targets).toEqual([SKELETON_OPACITY.min, SKELETON_OPACITY.max]);
   });
 
   it.each(['light', 'dark'] as const)('reach 3:1 on every %s surface, also at the faint end of the pulse', async (mode) => {
