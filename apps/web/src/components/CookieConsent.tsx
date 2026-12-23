@@ -16,7 +16,7 @@
  * does not let us save the answer, the banner says so and PostHog stays off.
  *
  * The banner floats at the bottom of the window while it leaves room for the page.
- * If not, it is the last thing in the page (hooks/useFloatingNotice.ts, TG-394).
+ * If not, it is the last thing in the page (lib/floatingNotice.ts, TG-394).
  */
 'use client';
 
@@ -27,7 +27,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { trackEvent } from '@tricigo/utils/analytics';
 import { realEmail } from '@tricigo/utils/validation';
 import { useAuth } from '@/app/providers';
-import { NOTICE_GAP, useFloatingNotice } from '@/hooks/useFloatingNotice';
+import { NOTICE_GAP, useFloatingNotice } from '@/lib/floatingNotice';
 import { analyticsGrant, onConsentChange, readConsent, writeConsent, type ConsentChoice } from '@/lib/cookieConsent';
 import { setAnalyticsAccount, startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 

@@ -36,7 +36,7 @@ focusing one of them scrolls the page half a screen (900 to 469 px at 1366).
 - When a covered edge changes (the font loads, the session adds a button, the connection drops), the
   focused control is shown again if it was in view, and an anchor the page still rests on is aligned
   again. Both without animation.
-- `hooks/useFloatingNotice.ts`: the cookie notice floats while at least a third of the window is left
+- `lib/floatingNotice.ts`: the cookie notice floats while at least a third of the window is left
   between the header and it. Otherwise it is the last thing in the page. It also goes there when the
   keyboard reaches a control that does not fit above it, until it is answered.
 - Smooth scrolling only without `prefers-reduced-motion`.
