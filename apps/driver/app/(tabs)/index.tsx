@@ -1296,7 +1296,7 @@ function NativeDriverHomeScreen() {
 
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-          <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
+          <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} onTrip t={t} />
         </View>
 
         {/* Layer 3: Trip DraggableSheet from bottom. Keyed by ride: a ride
@@ -1643,16 +1643,19 @@ function NativeDriverHomeScreen() {
 interface FloatingHeaderProps {
   isOnline: boolean;
   notifEnabled: boolean;
+  /** Over a trip: its sheet does not say «Fuera de línea», so the header keeps the words. */
+  onTrip?: boolean;
   t: (key: string, opts?: any) => string;
 }
 
-function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
+function FloatingHeader({ isOnline, notifEnabled, onTrip = false, t }: FloatingHeaderProps) {
   const reachable = useOnlineStatus();
   // Without signal, an icon: "Sin conexión · reintentando" ran off a 360 dp screen and pushed the
   // language over the logo. The banner above and the sheet below say it in words.
   const noSignal = isOnline && !reachable;
   const connectionState = noSignal ? 'reconnecting' : isOnline ? 'online' : 'offline';
   const connectionLabel = t(`home.${connectionState}`);
+  const dotOnly = !isOnline && !onTrip;
   const previousConnectionState = useRef(connectionState);
   useEffect(() => {
     if (Platform.OS === 'ios' && previousConnectionState.current !== connectionState) {
@@ -1683,17 +1686,17 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
         )}
 
         {/* Online status pill. Off shift, only the dot: its words covered the end of the logo at
-            360 dp (TG-389). The screen reader still says them. */}
+            360 dp (TG-389). The screen reader still says them, and Home's sheet shows them. */}
         {noSignal ? (
           <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
             <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
           </View>
         ) : (
-          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : [styles.statusPillOffline, styles.statusPillDotOnly]]}>
+          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline, dotOnly && styles.statusPillDotOnly]}>
             <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-            {isOnline && (
-              <RNText numberOfLines={1} style={[styles.statusPillText, { color: '#4ade80' }]}>
-                {t('home.online')}
+            {!dotOnly && (
+              <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
+                {isOnline ? t('home.online') : t('home.offline')}
               </RNText>
             )}
           </View>
