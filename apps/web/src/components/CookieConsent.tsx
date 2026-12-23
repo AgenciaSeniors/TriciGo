@@ -14,16 +14,20 @@
  * The choice can be changed on /cookies (CookieChoiceButton), which clears it
  * and brings the banner back, in this tab and in the others. When the browser
  * does not let us save the answer, the banner says so and PostHog stays off.
+ *
+ * The banner floats at the bottom of the window while it leaves room for the page.
+ * If not, it is the last thing in the page (lib/floatingNotice.ts, TG-394).
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
 import { trackEvent } from '@tricigo/utils/analytics';
 import { realEmail } from '@tricigo/utils/validation';
 import { useAuth } from '@/app/providers';
+import { NOTICE_GAP, useFloatingNotice } from '@/lib/floatingNotice';
 import { analyticsGrant, onConsentChange, readConsent, writeConsent, type ConsentChoice } from '@/lib/cookieConsent';
 import { setAnalyticsAccount, startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 
@@ -64,6 +68,56 @@ function PageViews() {
   return null;
 }
 
+const banner: CSSProperties = {
+  maxWidth: 560,
+  padding: '1rem 1.1rem',
+  background: 'var(--bg-card)',
+  color: 'var(--text-primary)',
+  border: '1px solid var(--border)',
+  borderRadius: '0.9rem',
+};
+
+const floating: CSSProperties = {
+  position: 'fixed',
+  left: NOTICE_GAP,
+  right: NOTICE_GAP,
+  bottom: NOTICE_GAP,
+  zIndex: 9000,
+  margin: '0 auto',
+  // A floating notice cannot be recovered by scrolling the page. Keep its gap above and below.
+  maxHeight: `calc(100dvh - ${2 * NOTICE_GAP}px)`,
+  overflowY: 'auto',
+  boxShadow: 'var(--shadow-elevated)',
+};
+
+const inThePage: CSSProperties = {
+  width: `calc(100% - ${2 * NOTICE_GAP}px)`,
+  margin: `${NOTICE_GAP}px auto`,
+};
+
+const button: CSSProperties = {
+  // The two answers fill the row, or one row each with enlarged text.
+  flex: '1 1 auto',
+  minHeight: 44,
+  padding: '0.6rem 1.1rem',
+  borderRadius: '0.6rem',
+  border: 'none',
+  background: 'var(--primary)',
+  color: 'var(--on-primary)',
+  fontFamily: 'inherit',
+  fontSize: '0.85rem',
+  fontWeight: 700,
+  cursor: 'pointer',
+};
+
+const secondButton: CSSProperties = {
+  ...button,
+  border: '1px solid var(--border)',
+  background: 'transparent',
+  color: 'var(--text-primary)',
+  fontWeight: 600,
+};
+
 export function CookieConsent() {
   const { t } = useTranslation('web');
   const { user, isLoading } = useAuth();
@@ -75,6 +129,8 @@ export function CookieConsent() {
   // Which of them PostHog is on for, 0 when it is off. What may be sent is not
   // decided with it: every event asks the stored answer (lib/webAnalytics.ts).
   const [running, setRunning] = useState(0);
+  const box = useRef<HTMLElement>(null);
+  const floats = useFloatingNotice(box, view !== 'hidden');
 
   useEffect(() => {
     const apply = () => {
@@ -130,28 +186,7 @@ export function CookieConsent() {
   return (
     <>
       {pageViews}
-      <section
-        role="region"
-        aria-label={t('cookie_consent.label')}
-        style={{
-          position: 'fixed',
-          left: 16,
-          right: 16,
-          bottom: 16,
-          zIndex: 9000,
-          maxWidth: 560,
-          // A fixed notice cannot be recovered by scrolling the page. Keep 16px above and below.
-          maxHeight: 'calc(100dvh - 32px)',
-          overflowY: 'auto',
-          margin: '0 auto',
-          padding: '1rem 1.1rem',
-          background: 'var(--bg-card)',
-          color: 'var(--text-primary)',
-          border: '1px solid var(--border)',
-          borderRadius: '0.9rem',
-          boxShadow: 'var(--shadow-elevated)',
-        }}
-      >
+      <section ref={box} role="region" aria-label={t('cookie_consent.label')} style={{ ...banner, ...(floats ? floating : inThePage) }}>
         <h2 style={{ fontSize: '0.95rem', fontWeight: 700, margin: '0 0 0.35rem' }}>{t('cookie_consent.title')}</h2>
         <p style={{ fontSize: '0.85rem', lineHeight: 1.5, color: 'var(--text-secondary)', margin: '0 0 0.85rem' }}>
           {t(view === 'ask' ? 'cookie_consent.body' : 'cookie_consent.not_saved')}{' '}
@@ -162,54 +197,15 @@ export function CookieConsent() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'flex-end' }}>
           {view === 'ask' ? (
             <>
-              <button
-                type="button"
-                onClick={() => answer('essential')}
-                style={{
-                  padding: '0.6rem 1rem',
-                  borderRadius: '0.6rem',
-                  border: '1px solid var(--border)',
-                  background: 'transparent',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
+              <button type="button" onClick={() => answer('essential')} style={secondButton}>
                 {t('cookie_consent.essential_only')}
               </button>
-              <button
-                type="button"
-                onClick={() => answer('all')}
-                style={{
-                  padding: '0.6rem 1.1rem',
-                  borderRadius: '0.6rem',
-                  border: 'none',
-                  background: 'var(--primary)',
-                  color: 'var(--on-primary)',
-                  fontSize: '0.85rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
+              <button type="button" onClick={() => answer('all')} style={button}>
                 {t('cookie_consent.accept')}
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => setView('hidden')}
-              style={{
-                padding: '0.6rem 1.1rem',
-                borderRadius: '0.6rem',
-                border: 'none',
-                background: 'var(--primary)',
-                color: 'var(--on-primary)',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
+            <button type="button" onClick={() => setView('hidden')} style={button}>
               {t('cookie_consent.not_saved_close')}
             </button>
           )}

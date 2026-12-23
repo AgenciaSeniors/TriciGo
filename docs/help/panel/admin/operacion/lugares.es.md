@@ -1,7 +1,7 @@
 ---
 {
   "title": "Revisar un lugar y decidir sobre una sugerencia",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-places"
@@ -22,9 +22,9 @@ Los administradores y superadministradores pueden modificar los lugares del mapa
 
 ## Revisar una sugerencia
 
-Abre **Lugares sugeridos**. La lista empieza con las sugerencias pendientes y muestra hasta 100 por filtro. Comprueba el nombre, la categoría y la ubicación antes de decidir.
+En **Puntos de interés**, pulsa **Lugares sugeridos**, arriba. Se abre **Sugerencias de lugares**. La lista empieza con las sugerencias pendientes y muestra hasta 100 por filtro. Comprueba el nombre, la categoría y la ubicación antes de decidir.
 
 - **Aprobar** pide confirmación y agrega el lugar al mapa y a las búsquedas para todos.
-- **Rechazar** requiere un motivo. Explica qué falta o qué está incorrecto. Quien sugirió el lugar podrá leerlo.
+- **Rechazar** requiere un motivo. Explica qué falta o qué está incorrecto. El motivo queda en el panel, debajo del nombre del lugar. La app no se lo muestra a quien lo sugirió.
 
-Si falla la carga de la lista, pulsa **Volver a intentar**. La pantalla **Validación automática** muestra la aceptación y la navegación automáticas de los viajes durante 7, 14 o 30 días. Para decidir sobre un lugar, vuelve a **Lugares sugeridos**.
+Si falla la carga de la lista, pulsa **Volver a intentar**. La página **Validación**, en **Operación**, no trata de lugares: muestra la aceptación y la navegación automáticas de los viajes en 7, 14 o 30 días. Para decidir sobre un lugar, vuelve a **Lugares sugeridos**.

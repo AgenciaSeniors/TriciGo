@@ -1,7 +1,7 @@
 ---
 {
   "title": "Configurar a carga e concluir uma entrega",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "delivery"
@@ -14,11 +14,12 @@
 }
 ---
 
-Em **Meus veículos**, toque em **Carga** no veículo que você vai usar. Informe o peso máximo em quilos, as medidas máximas em centímetros se souber e pelo menos uma categoria. Toque em **Salvar configuração** para habilitar entregas nesse veículo.
+Para receber entregas, abra **Meus veículos** e toque em **Carga** no veículo que vai usar. Informe o peso máximo em quilos, as medidas máximas em centímetros se souber e pelo menos uma categoria. Toque em **Salvar configuração**. Para deixar de recebê-las, abra **Editar perfil** e desligue **Aceita entregas**.
 
-1. Antes de aceitar, confira os dados do pacote que aparecem na oferta e se o remetente vai junto.
-2. Marque sua chegada ao local de retirada. Em **Foto de retirada**, toque em **Tirar foto**, fotografe o pacote e toque em **Confirmar foto**. Aguarde a foto ser salva e toque em **Iniciar viagem**.
-3. No destino, peça ao destinatário o código de quatro dígitos. Se ele não tiver o código, peça que entre em contato com o remetente. Digite o código e toque em **Validar código**.
-4. Após a verificação, tire a foto da entrega e toque em **Confirmar entrega**. Aguarde o app avançar. Se **Cheguei ao destino** ainda aparecer, toque nessa opção. Quando aparecer **Finalizar viagem**, siga as instruções para concluir a entrega.
+1. Antes de aceitar, confira os dados do pacote que aparecem na oferta e se o remetente vai com você.
+2. Ao chegar ao local de retirada, marque sua chegada. Em **Foto de retirada**, toque em **Tirar foto**, fotografe o pacote e toque em **Confirmar foto**. Espere salvar e toque em **Iniciar viagem**.
+3. No destino, peça ao destinatário o código de quatro dígitos. Se ele não tiver, diga para pedi-lo ao remetente. Digite o código e toque em **Validar código**.
+4. Tire a foto da entrega e toque em **Confirmar entrega**. Espere o app avançar. Se aparecer **Aguardando confirmação**, chegue mais perto do ponto marcado e toque em **Cheguei ao destino** de novo.
+5. Quando aparecer **Finalizar viagem**, toque com conexão à internet. A entrega é encerrada e aparece **Viagem concluída** com a tarifa.
 
-Se você reabrir a entrega e o app pedir uma foto ou um código que já registrou, verifique a conexão e aguarde o carregamento dos dados. Se o pedido persistir, fale com o suporte antes de repetir a etapa.
+Se você voltar à entrega e o app disser que não conseguiu verificar as provas salvas, confira sua conexão e toque em **Tentar novamente**. Se depois ele pedir a foto ou o código, é porque não foram salvos: repita essa etapa.

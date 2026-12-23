@@ -12,7 +12,9 @@
 }
 ---
 
-1. Abra **Incidentes** e escolha **Todos** para incluir casos que já saíram da lista de abertos. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Abra **Incidentes** e escolha **Todos** para incluir casos que já saíram da lista de abertos.
 2. Procure **SOS** na coluna **Tipo**. Confira **Estado**. Em uma tela ampla, consulte também **Fecha**.
 
 A equipe de marketing tem acesso apenas para consulta. Não recebe avisos pelo sino nem pode mudar a situação. Essa visão omite as evidências e as notas de resolução.

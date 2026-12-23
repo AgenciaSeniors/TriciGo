@@ -14,6 +14,10 @@ and 20 rides, plus the balance and fleet membership. The employee count
 is the length of that result. The commission field accepts 0 through 15
 percent. An empty value restores the general rate.
 
+For a pending request that is not a fleet, `BusinessRequestDetails` shows
+what the applicant wrote in the form (00796). It needs corporate.clients,
+so the operator does not see it. Requests sent before 00796 have no details.
+
 The Flota badge and review section use is_fleet_owner or a linked
 driver_fleets row. The account handlers use onboardingService.reviewFleetAccount
 only for a linked fleet. A flag alone can expose the section without
