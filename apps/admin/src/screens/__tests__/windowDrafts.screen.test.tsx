@@ -1,26 +1,34 @@
 // ============================================================
-// Panel: leaving a window by accident (TG-15, cross-review of #2061: B2, B3 and R1).
+// Panel: leaving a window by accident, and what a window does while it saves (TG-15, cross-review
+// of #2061).
 //
-// One rule for every window, also the ones a page draws by hand: with something typed, a click
-// outside or one Escape only says so, and leaving needs a second press. Where the focus is does not
-// count as the first one, and holding the key down is still one press. An action on its way runs
-// once, and a refused one keeps the reason.
+// One rule for every window: with something typed, a click outside or one Escape only says so, and
+// leaving needs a second press. Where the focus is does not count as the first one, and holding the
+// key down is still one press. An action on its way runs once and nothing closes its window, a
+// refused one keeps what was typed, and a late answer never touches the next window.
 // ============================================================
 
 import { act, useState, type ComponentType, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { AdminDialog } from '@/components/ui/AdminDialog';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
-import { ModalFocusGuard } from '@/components/ui/ModalFocusGuard';
+import BusinessPage from '@/app/businesses/[id]/page';
 import FraudPage from '@/app/fraud/page';
 import GiftsPage from '@/app/wallet/gifts/page';
+import PartnersPage from '@/app/partners/page';
+import PoisPage from '@/app/pois/page';
 import TeamPage from '@/app/equipo/page';
+import UserPage from '@/app/users/[id]/page';
 
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {} }), usePathname: () => '/', useParams: () => ({ id: 'x-1' }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: 'super_admin', loading: false }) }));
+vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ user: null, userId: 'admin-1', email: '', loading: false }) }));
+vi.mock('@/components/PlacePicker', () => ({ default: () => null }));
 
 let backend: FakeSupabase;
 beforeEach(async () => {
@@ -31,7 +39,7 @@ beforeEach(async () => {
 
 const UNSAVED = 'Lo que escribiste no se ha guardado';
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-const open = (Page: ComponentType) => renderScreen(() => <AdminToastProvider><ModalFocusGuard /><Page /></AdminToastProvider>);
+const open = (Page: ComponentType) => renderScreen(() => <AdminToastProvider><Page /></AdminToastProvider>);
 /** `repeat` is what the browser sends while the key is held down. */
 const escape = (repeat = false) => act(async () => {
   (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat, bubbles: true, cancelable: true }));
@@ -39,41 +47,21 @@ const escape = (repeat = false) => act(async () => {
 });
 const clickOutside = () => act(async () => { dialog()!.parentElement!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
-/** The window as /users/[id] draws it. */
-function ByHand() {
-  const [shown, setShown] = useState(false);
-  const [reason, setReason] = useState('');
-  return (
-    <>
-      <button onClick={() => setShown(true)}>Abrir</button>
-      {shown && (
-        <div>
-          <div role="dialog" aria-modal="true" aria-label="Bloquear">
-            <textarea aria-label="Motivo" value={reason} onChange={(e) => setReason(e.target.value)} />
-            <button onClick={() => { setShown(false); setReason(''); }}>Cancelar</button>
-            <button>Confirmar</button>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
 function Shared() {
   const [shown, setShown] = useState(false);
   return (
     <>
       <button onClick={() => setShown(true)}>Abrir</button>
-      <AdminDialog open={shown} title="Bloquear" onClose={() => setShown(false)} actions={<button onClick={() => setShown(false)}>Cancelar</button>}>
+      <AdminDialog open={shown} busy={false} title="Bloquear" onClose={() => setShown(false)} actions={<button onClick={() => setShown(false)}>Cancelar</button>}>
         <textarea aria-label="Motivo" />
       </AdminDialog>
     </>
   );
 }
 
-describe.each([['drawn by hand', ByHand], ['AdminDialog', Shared]])('a window (%s)', (_name, Page) => {
+describe('a window', () => {
   const start = async () => {
-    await open(Page);
+    await open(Shared);
     await press(getButton('Abrir'));
     await waitFor(() => expect(dialog()!.contains(document.activeElement)).toBe(true));
   };
@@ -130,16 +118,23 @@ const gift = {
   from_user: { id: 'sender-1', full_name: 'Yanelis Pérez', phone: null }, to_user: { id: 'r-1', full_name: 'Raúl', phone: null },
 };
 const member = { user_id: 'm-1', full_name: 'Marta', email: 'marta@example.com', role: 'operator', last_sign_in_at: null, gets_digest: true, is_me: false };
+const person = { id: 'x-1', full_name: 'Yanelis Pérez', phone: '+5355550111', email: null, role: 'customer', level: 'bronce', is_active: true, created_at: '2026-12-01T00:00:00Z' };
+const company = (status: string) => ({
+  id: 'x-1', name: 'Hotel Sol', status, is_fleet_owner: false, created_at: '2026-12-01T00:00:00Z', contact_phone: '+5355550111',
+  monthly_budget_trc: 0, current_month_spent: 0, per_ride_cap_trc: 0, allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null,
+});
+const place = (id: number, name: string) => ({ id, name, tricigo_category: 'restaurant', latitude: 23.1, longitude: -82.3, source: 'osm', is_admin: false, is_active: true, updated_at: '2026-12-01T00:00:00Z' });
+const servePlaces = () => backend.onPath('/rest/v1/rpc/admin_list_pois', () => json([place(1, 'Paladar A'), place(2, 'Paladar B')]));
 const alert = { id: 'a-1', user_id: 'u-1', alert_type: 'multiple_accounts', severity: 'high', details: {}, resolved: false, created_at: '2026-12-01T00:00:00Z' };
 
 const PAGES = [
   {
-    name: 'freezing a wallet', Page: GiftsPage, rpc: 'freeze_wallet', opener: 'Congelar emisor', confirm: /^Congelar$/, typed: 'cuenta robada',
+    name: 'freezing a wallet', Page: GiftsPage, path: 'rpc/freeze_wallet', opener: 'Congelar emisor', confirm: /^Congelar$/, typed: 'cuenta robada',
     serve: () => backend.onPath('/rest/v1/wallet_transfers', (req) => restRowsResponse(req, [gift])),
     sent: { p_user_id: 'sender-1', p_reason: 'cuenta robada', p_admin_id: 'admin-1' },
   },
   {
-    name: 'changing a role', Page: TeamPage, rpc: 'set_team_member_role', opener: 'Cambiar rol', confirm: /^Guardar$/, typed: 'pasa a administrar',
+    name: 'changing a role', Page: TeamPage, path: 'rpc/set_team_member_role', opener: 'Cambiar rol', confirm: /^Guardar$/, typed: 'pasa a administrar',
     serve: () => backend.onPath('/rest/v1/rpc/list_team', () => json({ members: [member], invitations: [] })),
     prepare: () => act(async () => {
       const select = dialog()!.querySelector('select')!;
@@ -149,13 +144,33 @@ const PAGES = [
     sent: { p_user: 'm-1', p_role: 'admin', p_reason: 'pasa a administrar' },
   },
   {
-    name: 'resolving a fraud alert', Page: FraudPage, rpc: 'ops_resolve_fraud_alert', opener: 'Resolver', confirm: new RegExp(`^${"Marcar como resuelto"}$`), typed: 'es la misma familia',
+    name: 'resolving a fraud alert', Page: FraudPage, path: 'rpc/ops_resolve_fraud_alert', opener: 'Resolver', confirm: new RegExp(`^${"Marcar como resuelto"}$`), typed: 'es la misma familia',
     serve: () => backend.onPath('/rest/v1/fraud_alerts', (req) => restRowsResponse(req, [alert])),
     sent: { p_alert_id: 'a-1' },
   },
+  {
+    name: 'editing a place', Page: PoisPage, path: 'rpc/admin_update_poi', opener: 'Editar', confirm: /^Guardar$/, typed: 'Paladar A, el nuevo',
+    serve: servePlaces,
+    sent: { p_id: 1, p_name: 'Paladar A, el nuevo' },
+  },
+  {
+    name: 'blocking a person', Page: UserPage, path: 'rpc/admin_set_user_active', opener: 'Más acciones', then: 'Bloquear usuario', confirm: /^Confirmar$/, typed: 'cobro repetido',
+    serve: () => backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [person])),
+    sent: { p_user_id: 'x-1', p_active: false, p_reason: 'cobro repetido' },
+  },
+  {
+    name: 'rejecting a company', Page: BusinessPage, path: 'corporate_accounts', method: 'PATCH', opener: 'Rechazar', confirm: /^Rechazar$/, typed: 'faltan papeles',
+    row: company('pending'),
+    sent: { status: 'rejected', suspended_reason: 'faltan papeles' },
+  },
+  {
+    name: 'suspending a company', Page: BusinessPage, path: 'corporate_accounts', method: 'PATCH', opener: 'Suspender', confirm: /^Suspender$/, typed: 'no pagó',
+    row: company('approved'),
+    sent: { status: 'suspended', suspended_reason: 'no pagó' },
+  },
 ];
 
-describe.each(PAGES)('$name', ({ Page, rpc, opener, confirm, typed, serve, prepare, sent }) => {
+describe.each(PAGES)('$name', ({ Page, path, method = 'POST', opener, then, confirm, typed, serve, row, prepare, sent }) => {
   let calls: FakeRequest[];
   let answers: ((answer: Response) => void)[];
   const field = () => dialog()!.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input')!;
@@ -164,11 +179,16 @@ describe.each(PAGES)('$name', ({ Page, rpc, opener, confirm, typed, serve, prepa
   beforeEach(async () => {
     calls = [];
     answers = [];
-    serve();
-    backend.onPath(`/rest/v1/rpc/${rpc}`, (req) => { calls.push(req); return new Promise<Response>((resolve) => { answers.push(resolve); }); });
+    serve?.();
+    backend.onPath(`/rest/v1/${path}`, (req) => {
+      if (req.method !== method) return restRowsResponse(req, row ? [row] : []);
+      calls.push(req);
+      return new Promise<Response>((resolve) => { answers.push(resolve); });
+    });
     await open(Page);
     await waitFor(() => expect(queryAllButtons(opener).length).toBeGreaterThan(0));
     await press(queryAllButtons(opener)[0]!);
+    if (then) await press(getButton(then));
     await prepare?.();
     await typeInto(field(), typed);
   });
@@ -201,4 +221,94 @@ describe.each(PAGES)('$name', ({ Page, rpc, opener, confirm, typed, serve, prepa
     expect(dialog()).toBeNull();
     expect(calls).toHaveLength(0);
   });
+});
+
+// A window closes when its answer arrives, and the page then reads its list again. Whatever comes
+// after that belongs to the past: it neither closes, empties nor holds the window opened meanwhile.
+describe('a late answer', () => {
+  const nameField = () => dialog()!.querySelector<HTMLInputElement>('input[type="text"]')!;
+
+  it('saving a place does not touch the next place, even one opened while it was still saving', async () => {
+    let answer: (response: Response) => void = () => {};
+    servePlaces();
+    backend.onPath('/rest/v1/rpc/admin_update_poi', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await open(PoisPage);
+    await waitFor(() => expect(queryAllButtons('Editar').length).toBeGreaterThan(1));
+    await press(queryAllButtons('Editar')[0]!);
+    await press(getButton('Guardar'));
+    // Codex's sequence: nothing was typed in A, so one Escape used to close it while it saved.
+    await escape();
+    await escape();
+    expect(nameField().value).toBe('Paladar A');
+    expect(nameField().matches(':disabled')).toBe(true);
+    // A mouse cannot reach the row behind the window; a script can, and B is still B.
+    await press(queryAllButtons('Editar')[1]!);
+    expect(nameField().value).toBe('Paladar B');
+    await typeInto(nameField(), 'Paladar B, el nuevo');
+    await act(async () => { answer(json(null)); });
+    expect(screenText()).toContain('POI actualizado');
+    expect(nameField().value).toBe('Paladar B, el nuevo');
+    expect(isDisabled(getButton('Cancelar'))).toBe(false);
+    expect(isDisabled(getButton('Guardar'))).toBe(false);
+  });
+
+  it.each([
+    ['places', PoisPage, 'Agregar POI', 'admin_list_pois', 'admin_create_poi', 'Crear', () => nameField()],
+    ['partner places', PartnersPage, 'Nuevo lugar', 'admin_list_partner_places', 'admin_upsert_partner_place', 'Guardar', () => dialog()!.querySelector<HTMLInputElement>('.grid input')!],
+  ] as const)('%s: a list that is read again slowly does not hold the next form', async (_name, Page, opener, list, save, submit, field) => {
+    let reads = 0;
+    backend.onPath(`/rest/v1/rpc/${list}`, () => (++reads === 1 ? json([]) : new Promise<Response>(() => {})));
+    backend.onPath(`/rest/v1/rpc/${save}`, () => json(7));
+    await open(Page);
+    await waitFor(() => expect(reads).toBe(1));
+    await press(queryAllButtons(opener)[0]!);
+    await typeInto(field(), 'Panadería');
+    await press(getButton(submit));
+    await waitFor(() => expect(dialog()).toBeNull());
+    await waitFor(() => expect(reads).toBe(2));
+    await press(queryAllButtons(opener)[0]!);
+    expect(field().value).toBe('');
+    expect(isDisabled(getButton('Cancelar'))).toBe(false);
+    await escape();
+    expect(dialog()).toBeNull();
+  });
+
+  it.each([['a question', AdminConfirmModal, 'Confirmar'], ['a send to many people', AudienceConfirmModal, 'Enviar a 7 personas']] as const)(
+    '%s: a list still being read after it closed neither holds nor unlocks the next one', async (_name, Modal, confirm) => {
+      const ends: (() => void)[] = [];
+      const run = vi.fn();
+      function Page() {
+        const [asked, setAsked] = useState<string | null>(null);
+        return (
+          <>
+            <button onClick={() => setAsked('A')}>Preguntar A</button>
+            <button onClick={() => setAsked('B')}>Preguntar B</button>
+            <Modal
+              open={asked !== null} title={`Avisar de ${asked}`} message="¿Seguro?" count={async () => 7} describe={(n: string) => n} cancelLabel="Volver"
+              onCancel={() => setAsked(null)}
+              onConfirm={async () => {
+                run(asked);
+                if (asked === 'A') setAsked(null);
+                // A: the list, after closing. B: its action.
+                await new Promise<void>((resolve) => { ends.push(resolve); });
+              }}
+            />
+          </>
+        );
+      }
+      await open(Page);
+      await press(getButton('Preguntar A'));
+      await press(await waitFor(() => getButton(confirm)));
+      await press(getButton('Preguntar B'));
+      expect(isDisabled(getButton('Volver'))).toBe(false);
+      const button = await waitFor(() => { const b = getButton(confirm); expect(isDisabled(b)).toBe(false); return b; });
+      await press(button);
+      expect(run.mock.calls).toEqual([['A'], ['B']]);
+      await act(async () => { ends[0]!(); });
+      // B is on its way: it does not run again and nothing closes it.
+      await press(button);
+      await escape();
+      expect(run.mock.calls).toEqual([['A'], ['B']]);
+      expect(dialog()!.textContent).toContain('Avisar de B');
+    });
 });

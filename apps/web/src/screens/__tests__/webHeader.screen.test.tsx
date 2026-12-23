@@ -20,7 +20,7 @@
 //   768 px. The phone menu stays until the longest nav fits.
 //
 // jsdom has no layout: the CSS checks below read the real globals.css. The
-// sizes were measured in Chrome with Montserrat (see the PR).
+// sizes were measured in Chrome (see the PR).
 // ============================================================
 
 import { readFileSync } from 'node:fs';
@@ -144,9 +144,9 @@ function maxWidthBlocks(css: string): { maxWidth: number; body: string }[] {
 }
 
 /**
- * Measured in Chrome with Montserrat: in Portuguese, with «Recarregar» and the
- * «9+» bubble, the signed-in links and the theme button reach the bar's
- * padding below 850 px. A classic scrollbar (Windows) takes up to 17 px of the
+ * Measured in Chrome with the previous font: in Portuguese, with «Recarregar»
+ * and the «9+» bubble, the signed-in links and the theme button reach the bar's
+ * padding below 850 px. In Inter they take 21 px less, so the limit holds. A classic scrollbar (Windows) takes up to 17 px of the
  * page but not of the width the media query sees.
  */
 const SIGNED_IN_NAV_NEEDS_PX = 850;

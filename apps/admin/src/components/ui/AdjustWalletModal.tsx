@@ -30,7 +30,7 @@ interface AdjustWalletModalProps {
   isDriver?: boolean;
   /** Default account type. Defaults to 'customer_cash' for riders, 'tricicoin' for drivers */
   defaultAccountType?: WalletAccountType;
-  loading?: boolean;
+  loading: boolean;
   onConfirm: (args: {
     accountType: WalletAccountType;
     amountCup: number;
@@ -44,7 +44,7 @@ export function AdjustWalletModal({
   userName,
   isDriver = false,
   defaultAccountType,
-  loading = false,
+  loading,
   onConfirm,
   onCancel,
 }: AdjustWalletModalProps) {
