@@ -5360,6 +5360,21 @@ WHERE key IN ('sms_login_status', 'sms_login_detail', 'sms_login_since_at', 'sms
 SELECT taken_at, balance_usd FROM sms_balance_samples ORDER BY taken_at DESC LIMIT 6;
 ```
 
+### Un acuse de D7 se guarda una sola vez y en orden (00810, TG-152, 2026-12-23)
+
+`process-sms-dlr` leía la fila, decidía y escribía en pedidos separados. Dos acuses que se cruzaban podían dejar una entrega como `sent`, un acuse repetido movía la hora de entrega, y una lectura fallida se tomaba como «no hay fila». En producción había una entrega guardada como `sent` por el cruce (2026-12-04) y, lo más probable, otra por la lectura (2026-09-07). Plan: `docs/superpowers/plans/2026-12-20-tg152-d7-receipt-only.md`.
+
+- **`apply_d7_sms_receipt(request_id, status, receipt)`** (solo `service_role`, SECURITY INVOKER) aplica un acuse en una transacción, con la fila bloqueada, y contesta qué hizo: `created`, `advanced`, `kept` (repetido o tarde) u `other_provider` (la fila es de Digits y no se toca).
+- **Qué reemplaza a qué** lo dice `_d7_receipt_rank`: `queued`, `scheduled` y `unknown` 0, `sent` 1, los siete fallos 2, `delivered` 3. Un acuse entra solo sobre un rango menor. Con el mismo rango queda el primero, así que `delivered_at` es siempre la hora de la primera entrega.
+- **Dos fallos distintos del mismo mensaje:** queda el primero (antes, el último). Es lo único que cambia en lo que leen los vigilantes con los mismos acuses. No sabemos si D7 llega a mandar dos.
+- **Un estado nuevo** se agrega en una migración nueva, que amplía el CHECK de `sms_deliveries` y redefine `_d7_receipt_rank` entera con `CREATE OR REPLACE`, y en `_shared/d7-receipt.ts`. Las pruebas del webhook comparan los tres, leyendo la migración más nueva que define cada uno. La 00810 y su ensayo se quedan con sus 12.
+- **El webhook contesta 200 solo si el acuse quedó guardado** o no había nada que guardar. Si la base falla, lo intenta una vez más a los 200 ms y después contesta 500, que le permite a D7 mandarlo otra vez; no está comprobado que lo haga. **La función de la base es el único camino:** si no existe (`PGRST202`) también contesta 500 y queda en el log. Guardar con pedidos separados mientras faltara se probó y se quitó: Codex reprodujo que dos acuses a la vez se pisaban el `msg_id`.
+- **Dos filas sin `sent_at` dejaron ciego a `check_sms_delivery_rate`.** Cuando el acuse llega antes de que `_shared/d7.ts` anote el envío, el webhook crea la fila, y no ponía `sent_at`. El vigilante ordena por `sent_at DESC`, donde un vacío va primero: con dos entregas así (26 y 27 de noviembre), la racha de fallos dio 0 en cada corrida desde entonces. La 00810 le pone `DEFAULT now()` a la columna y corrige las dos filas. Un NULL escrito a propósito todavía entra: nunca escribirlo. **Una consulta que ordene de más nuevo a más viejo por una hora que puede faltar lleva `NULLS LAST`.**
+- **Los logs no llevan el cuerpo ni un teléfono:** de un texto que no conoce muestran solo lo que no tiene seis dígitos o más, y el id entero solo si tiene la forma completa de un UUID (8-4-4-4-12). El mensaje de un error de JSON cita el texto, y un JSON mandado como formulario llega como un solo campo cuyo nombre es el cuerpo entero.
+- Ensayo: `supabase/tests/00810/run.sh`, con carreras reales entre dos sesiones. Su andamio arma la tabla con las migraciones que la crearon. El de 00710 le da a `sent_at` un `DEFAULT` que producción no tenía, así que con ese no se puede ver una fila sin hora.
+- **Orden de despliegue, obligatorio:** primero la 00810 y después `process-sms-dlr` (`verify_jwt = false`). Al revés, todo acuse recibe un 500 y puede perderse. Después de desplegar, correr otra vez el archivo de la 00810 (se puede repetir): corrige las filas que el webhook viejo haya dañado entre los dos pasos. Para volver atrás alcanza con desplegar el webhook anterior: en la base no hay que deshacer nada, y las funciones no se borran mientras el webhook nuevo esté desplegado.
+- **Estado:** la 00810 no está aplicada y la función no está desplegada.
+
 ### Un solo envío de SMS para todos: `_shared/sms.ts` y la tabla de rutas (TG-37, entrega 1, 2026-11-29)
 
 Todos los SMS (códigos, avisos de viaje, SOS, campañas) salen por `sendSms()` de `supabase/functions/_shared/sms.ts`. Solo ese archivo importa `_shared/d7.ts`, y una prueba de `sms.test.ts` falla si otra función lo importa directo.
