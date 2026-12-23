@@ -589,6 +589,13 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     expect(db.rows.get(id)?.status).toBe('sent');
   });
 
+  it('a delivery that had lost its state gets it back with its first hour', async () => {
+    // What the webhook left before TG-152, until 00810 corrects it.
+    db.rows.set(id, { status: 'sent', delivered_at: first });
+    await receipt('delivered');
+    expect(db.rows.get(id)).toMatchObject({ status: 'delivered', delivered_at: first });
+  });
+
   it('keeps what the send recorded and fills what it did not know', async () => {
     db.rows.set(id, { status: 'sent', recipient: '+5355512345', originator: 'TriciGo', msg_id: null });
     await dlr({ ...base, recipient: '5355512345', originator: 'other', status: 'delivered' });
@@ -625,13 +632,33 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     db.faults.set(step, fault);
     expect((await receipt(came)).status).toBe(500);
     expect(db.rows.get(id)).toEqual(before);
+    // One request that fails is enough to give up: D7 is the one that tries again.
+    expect([...db.applied, ...db.requests.filter((r) => r === step)]).toHaveLength(1);
 
     db.faults.clear();
     expect((await receipt(came)).status).toBe(200);
     expect(db.rows.get(id)?.status).toBe('delivered');
   });
 
+  it('does not store as a failure what the CHECK of the table refuses and is not one', async () => {
+    db.checkRejects = new Set(['delivered', 'unknown']);
+    expect((await receipt('delivered')).status).toBe(500);
+    expect((await receipt('weird')).status).toBe(500);
+    expect(db.rows.has(id)).toBe(false);
+  });
+
   // ── The body and the logs ──
+  it('says in the logs what it did with each receipt', async () => {
+    db.checkRejects = new Set(['spam_content']);
+    for (const status of ['Spam_Content', 'delivered', 'delivered', 'sent']) await receipt(status);
+    expect(logs.map((l) => l.replace(`[process-sms-dlr] ${id} `, ''))).toEqual([
+      '-> status=failed (spam_content not accepted yet)',
+      '-> status=delivered',
+      'already status=delivered',
+      'keep=delivered ignored=sent raw="sent" (out-of-order DLR)',
+    ]);
+  });
+
   it('reads a receipt posted as JSON, and refuses one that says nothing', async () => {
     expect((await post(JSON.stringify({ ...base, status: 'delivered' }), 'application/json')).status).toBe(200);
     expect(db.rows.get(id)?.status).toBe('delivered');
