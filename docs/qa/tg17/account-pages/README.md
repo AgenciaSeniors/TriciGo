@@ -1,0 +1,32 @@
+# TG-17 · The signed-in account pages
+
+Each sheet shows a page before (`master` at `7eba0610`) and after, in the light
+and dark theme, with the same made-up account. `-360` is a phone, `-1366` a
+laptop at 45 % scale. `estados-claro` and `estados-oscuro` put together what a
+phone shows when the server does not answer, while it loads, and for a
+suspended company.
+
+| Sheet | Page |
+| --- | --- |
+| `perfil` `configuracion` `editar` `dispositivos` `bloqueados` | /profile, settings, edit, devices, blocked-users |
+| `seguridad` `contactos` | /profile/safety, trusted-contacts |
+| `lugares` `lugares-nuevo` `preferencias` `recurrentes` | saved-locations (and its form), ride-preferences, recurring-rides |
+| `referidos` | /profile/referral |
+| `empresa` `empresa-solicitud` | /profile/corporate and /empresas/registro |
+| `soporte` `ticket` | /support with a session, and one ticket |
+| `notificaciones` | /notifications |
+
+## Measured in Chromium
+
+Production build (`next build`, standalone server) with every request to
+Supabase answered locally. 44 pages and states, each in Spanish, English and
+Portuguese, at 320, 360, 768 and 1440 px, with the root text at 16, 20.8 and
+32 px, and Spanish in both themes: 2112 views.
+
+| Check | Result |
+| --- | --- |
+| Something wider than the screen or cut | 0 |
+| A word broken in two lines (text at 100 and 130 %) | Only the referral link, which has no spaces |
+| Text under 4.5:1 (3:1 when large) on what is behind it | 0 |
+| Something to press under 44 × 44 px | Only the "Mapbox" logo, 88 × 23, which Mapbox draws |
+| Tab order, with a visible focus not covered by the header | Follows the page. The hour and the minutes inside a time field show the browser's own mark |
