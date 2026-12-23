@@ -8,7 +8,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight, fontFamily } from '@tricigo/theme';
 import { getButton, getByText, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
@@ -146,6 +146,8 @@ describe.each([
     expect(document.querySelector('[role="tablist"]')).toBeNull();
     const title = getByText(i18n.t('onboarding.slide1_title', { ns: 'rider' }));
     expect(title.closest('[role="heading"], h1, h2, h3')).not.toBeNull();
+    // The titles of the screens are in the display font (TG-104), this one too.
+    expect(getComputedStyle(title).fontFamily).toContain(fontFamily.display);
     expect(title.closest('[aria-live="polite"]')).not.toBeNull();
     await press(getButton(i18n.t('onboarding.next', { ns: 'rider' })));
     await settle();

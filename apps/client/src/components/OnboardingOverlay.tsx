@@ -294,8 +294,8 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontFamily: 'Montserrat_700Bold',
-    letterSpacing: -0.4,
+    fontFamily: 'BricolageGrotesque_700Bold',
+    letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 12,
   },
