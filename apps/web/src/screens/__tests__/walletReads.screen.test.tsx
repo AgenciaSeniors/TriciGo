@@ -11,7 +11,7 @@
 import type { ComponentProps } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { exchangeRateService, notificationService, paymentService } from '@tricigo/api';
+import { exchangeRateService, notificationService } from '@tricigo/api';
 import {
   flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
@@ -35,9 +35,12 @@ const GIFT = 'a0000000-0000-4000-8000-000000000001';
 const FAILED = 'No pudimos cargar tu saldo';
 const LAST_KNOWN = 'Último saldo conocido. No pudimos actualizarlo.';
 const NO_MOVEMENTS = 'No pudimos cargar tus movimientos';
+const NO_PURCHASE = 'No pudimos cargar la compra con tarjeta.';
+const OFF = 'no disponible temporalmente';
 const ZERO = /(^|[^\d.,])0 TriciCoin/;
 
 const ACCOUNTS = '/rest/v1/wallet_accounts';
+const CONFIG = '/rest/v1/platform_config';
 const MOVEMENTS = '/rest/v1/rpc/get_my_wallet_movements';
 const OLD_HISTORY = '/rest/v1/rpc/get_my_wallet_transactions';
 const MONTH = '/rest/v1/rpc/get_my_month_ride_value';
@@ -340,15 +343,55 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
     expect(reads(MOVEMENTS).at(-1)?.body).toMatchObject({ p_account_id: OTHER_ACCOUNT });
   });
 
-  it('without the payment provider the balance and the history show, and there is nothing to buy with', async () => {
-    vi.spyOn(paymentService, 'getActivePaymentProvider').mockRejectedValue(new Error('unavailable'));
+  it('without the settings of the payment provider the balance and the history show, and there is no way to pay until they are read', async () => {
+    backend.onPath(CONFIG, down);
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
     expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
     expect(screenText()).not.toContain(FAILED);
+    await waitFor(() => expect(screenText()).toContain(NO_PURCHASE));
+    await typeInto(getField('Monto de recarga en USD'), '50');
+    expect(queryAllButtons('Continuar al pago')).toHaveLength(0);
+    expect(screenText()).not.toContain(OFF);
+
+    backend.onPath(CONFIG, (req) => emptyRestResponse(req));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(isDisabled(getButton('Continuar al pago'))).toBe(false));
+    // The amount is still there, and nothing else was read again.
+    expect((getField('Monto de recarga en USD') as HTMLInputElement).value).toBe('50');
+    expect(screenText()).not.toContain(NO_PURCHASE);
+    expect(balanceReads()).toHaveLength(1);
+  });
+
+  it('a provider that is off says so, with nothing to retry; while it is read the card says nothing', async () => {
+    const slow = gate();
+    backend.onPath(CONFIG, async (req) => {
+      await slow.wait;
+      return req.path.includes('netopia_enabled') ? restRowsResponse(req, [{ key: 'netopia_enabled', value: false }]) : emptyRestResponse(req);
+    });
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
     await typeInto(getField('Monto de recarga en USD'), '50');
     expect(isDisabled(getButton('Continuar al pago'))).toBe(true);
-    expect(screenText()).toContain('no disponible temporalmente');
+    expect(screenText()).not.toContain(OFF);
+    await slow.open();
+    await waitFor(() => expect(screenText()).toContain(OFF));
+    expect(isDisabled(getButton('Continuar al pago'))).toBe(true);
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
+  });
+
+  it('a later read of the provider that fails does not close the purchase', async () => {
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    await typeInto(getField('Monto de recarga en USD'), '50');
+    await waitFor(() => expect(isDisabled(getButton('Continuar al pago'))).toBe(false));
+    const before = reads(CONFIG).length;
+    backend.onPath(CONFIG, down);
+    await comeBack();
+    await waitFor(() => expect(reads(CONFIG).length).toBeGreaterThan(before));
+    await flush();
+    expect(isDisabled(getButton('Continuar al pago'))).toBe(false);
+    expect(screenText()).not.toContain(NO_PURCHASE);
   });
 });
 

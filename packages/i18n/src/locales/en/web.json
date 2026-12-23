@@ -1019,6 +1019,7 @@
     "recharge_preparing": "Preparing payment...",
     "recharge_continue": "Continue to payment",
     "recharge_continue_aria": "Continue to payment",
+    "recharge_load_error": "We couldn't load card top-ups.",
     "recharge_unavailable": "Card top-ups are temporarily unavailable",
     "recharge_error_no_url": "The processor did not return a payment URL",
     "recharge_error_generic": "Error starting the top-up",

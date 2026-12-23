@@ -1019,6 +1019,7 @@
     "recharge_preparing": "Preparando pagamento...",
     "recharge_continue": "Continuar para o pagamento",
     "recharge_continue_aria": "Continuar para o pagamento",
+    "recharge_load_error": "Não conseguimos carregar a compra com cartão.",
     "recharge_unavailable": "Compra de TriciCoin com cartão temporariamente indisponível",
     "recharge_error_no_url": "O processador não retornou uma URL de pagamento",
     "recharge_error_generic": "Erro ao iniciar a recarga",

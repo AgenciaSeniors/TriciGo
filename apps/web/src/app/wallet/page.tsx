@@ -566,23 +566,39 @@ function WalletView({ userId }: { userId: string }) {
                 <p role="alert" aria-live="assertive" style={{ fontSize: '0.8rem', color: 'var(--ride-canceled-text)', margin: '0 0 0.5rem' }}>{rechargeError}</p>
               )}
 
-              <button
-                onClick={handleStartRecharge}
-                disabled={rechargeLoading || !rechargeAmount || !providerConfig?.enabled}
-                aria-label={t('wallet.recharge_continue_aria', { defaultValue: 'Continuar al pago' })}
-                className="btn-base btn-primary-solid"
-                style={{
-                  width: '100%',
-                  cursor: rechargeLoading || !rechargeAmount ? 'not-allowed' : 'pointer',
-                  opacity: rechargeLoading || !rechargeAmount ? 0.6 : 1,
-                }}
-              >
-                {rechargeLoading
-                  ? t('wallet.recharge_preparing', { defaultValue: 'Preparando pago...' })
-                  : t('wallet.recharge_continue', { defaultValue: 'Continuar al pago' })}
-              </button>
+              {/* Without the settings of the provider there is no way to the payment. The amount stays. */}
+              {wallet.providerFailed ? (
+                <>
+                  <p role="alert" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}>{t('wallet.recharge_load_error')}</p>
+                  <button
+                    type="button"
+                    onClick={wallet.retryProvider}
+                    aria-label={`${t('common:retry')}: ${t('wallet.recharge_title')}`}
+                    className="btn-base btn-secondary-outline"
+                    style={{ width: '100%' }}
+                  >
+                    {t('common:retry')}
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={handleStartRecharge}
+                  disabled={rechargeLoading || !rechargeAmount || !providerConfig?.enabled}
+                  aria-label={t('wallet.recharge_continue_aria', { defaultValue: 'Continuar al pago' })}
+                  className="btn-base btn-primary-solid"
+                  style={{
+                    width: '100%',
+                    cursor: rechargeLoading || !rechargeAmount ? 'not-allowed' : 'pointer',
+                    opacity: rechargeLoading || !rechargeAmount ? 0.6 : 1,
+                  }}
+                >
+                  {rechargeLoading
+                    ? t('wallet.recharge_preparing', { defaultValue: 'Preparando pago...' })
+                    : t('wallet.recharge_continue', { defaultValue: 'Continuar al pago' })}
+                </button>
+              )}
 
-              {!providerConfig?.enabled && (
+              {providerConfig && !providerConfig.enabled && (
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0.5rem 0 0', textAlign: 'center' }}>
                   {t('wallet.recharge_unavailable', { defaultValue: 'Compra de TriciCoin con tarjeta no disponible temporalmente' })}
                 </p>

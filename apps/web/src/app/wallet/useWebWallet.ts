@@ -57,6 +57,8 @@ interface WalletState {
   /** The last read of the balance failed. With a balance, it is the last one known. */
   failed: boolean;
   provider: PaymentProviderConfig | null;
+  /** The payment provider could not be read, and none is known: nothing can be bought (TG-464). */
+  providerFailed: boolean;
   month: MonthRideValue | null;
   history: WebWalletHistory;
 }
@@ -68,6 +70,8 @@ export interface WebWallet extends WalletState {
   reload: (options?: { credited?: boolean }) => void;
   /** "Reintentar" of the history: reads it now, whatever the balance is doing. */
   retryHistory: () => void;
+  /** "Reintentar" of the purchase card. */
+  retryProvider: () => void;
   setFilter: (filter: WalletMovementFilter) => void;
   loadMore: () => void;
 }
@@ -77,14 +81,14 @@ const EMPTY_HISTORY: WebWalletHistory = {
 };
 
 const EMPTY_WALLET: WalletState = {
-  balance: null, accountId: null, failed: false, provider: null, month: null, history: EMPTY_HISTORY,
+  balance: null, accountId: null, failed: false, provider: null, providerFailed: false, month: null, history: EMPTY_HISTORY,
 };
 
 function errorCode(err: unknown): string | undefined {
   return (err as { code?: string } | null)?.code;
 }
 
-interface Reader extends Pick<WebWallet, 'reload' | 'retryHistory' | 'setFilter' | 'loadMore'> {
+interface Reader extends Pick<WebWallet, 'reload' | 'retryHistory' | 'retryProvider' | 'setFilter' | 'loadMore'> {
   stop: () => void;
 }
 
@@ -101,6 +105,7 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
   let askedAgain = false;
   /** The newest read whose answer is on screen, of the balance and of what goes with it. */
   const shown = { balance: 0, provider: 0, month: 0 };
+  let providerReads = 0;
   let historySeq = 0;
   /** The history is being read from the top. */
   let historyReading = false;
@@ -182,6 +187,19 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
       });
   }
 
+  /** A refresh that fails keeps the provider already read: the server refuses one that was turned off. */
+  function readProvider(): void {
+    const n = ++providerReads;
+    if (state.providerFailed) set({ providerFailed: false });
+    paymentService.getActivePaymentProvider()
+      .then((name) => paymentService.getPaymentProviderConfig(name))
+      .then((provider) => answer('provider', n, { provider, providerFailed: false }))
+      .catch((err) => {
+        console.error('Failed to load the payment provider:', err);
+        if (n === providerReads && !state.provider) set({ providerFailed: true });
+      });
+  }
+
   async function readWallet(): Promise<void> {
     const n = ++started;
     startedAt = performance.now();
@@ -190,12 +208,9 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
     // "Reintentar" goes from the error straight to loading.
     if (!state.balance && state.failed) set({ failed: false });
     onRead();
-    // Neither decides the balance: without the provider the purchase says it is
-    // not available, and without the month its card is not shown.
-    void paymentService.getActivePaymentProvider()
-      .then((name) => paymentService.getPaymentProviderConfig(name))
-      .then((provider) => answer('provider', n, { provider }))
-      .catch((err) => console.error('Failed to load the payment provider:', err));
+    // Neither decides the balance: without the provider the purchase card says so,
+    // and without the month its card is not shown.
+    readProvider();
     void walletService.getMonthRideValue()
       .then((month) => answer('month', n, { month }))
       .catch((err) => console.error('Failed to load the rides of the month:', err));
@@ -238,6 +253,7 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
   return {
     reload,
     retryHistory: () => { void (state.failed ? readWallet() : readHistory()); },
+    retryProvider: readProvider,
     setFilter: (filter) => {
       if (filter === state.history.filter) return;
       setHistory({ ...EMPTY_HISTORY, filter, filtersOff: state.history.filtersOff });
@@ -278,8 +294,9 @@ export function useWebWallet(userId: string, onRead: () => void): WebWallet {
 
   const reload = useCallback<WebWallet['reload']>((options) => reader.current?.reload(options), []);
   const retryHistory = useCallback<WebWallet['retryHistory']>(() => reader.current?.retryHistory(), []);
+  const retryProvider = useCallback<WebWallet['retryProvider']>(() => reader.current?.retryProvider(), []);
   const setFilter = useCallback<WebWallet['setFilter']>((filter) => reader.current?.setFilter(filter), []);
   const loadMore = useCallback<WebWallet['loadMore']>(() => reader.current?.loadMore(), []);
 
-  return { ...state, loading: !state.balance && !state.failed, reload, retryHistory, setFilter, loadMore };
+  return { ...state, loading: !state.balance && !state.failed, reload, retryHistory, retryProvider, setFilter, loadMore };
 }
