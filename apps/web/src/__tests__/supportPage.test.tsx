@@ -8,9 +8,10 @@
 // had nowhere to ask, and Google saw an almost empty page.
 //
 // Now the help is a Server Component: H1, how to reach support (the e-mail and
-// phone of /contact) and the frequently asked questions, reused word for word
-// from the rider app's help screen and the home FAQ. The tickets stay a client
-// component, shown when there is a session.
+// phone of /contact) and the frequently asked questions: the approved ones,
+// reused word for word from the rider app's help screen and the home FAQ, and
+// then the ones the web's own Help had and /support did not (TG-18). The
+// tickets stay a client component, shown when there is a session.
 // ============================================================
 
 import { act, type ReactNode } from 'react';
@@ -24,6 +25,7 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import styles from '../components/ui/ui.module.css';
 import { HOME_FAQS } from '../lib/home-faq';
 
 vi.mock('next/link', () => ({
@@ -48,10 +50,22 @@ function homeFaq(question: string): { q: string; a: string } {
   return faq;
 }
 
-// Left out: app q4 and q10 (they name app-only tabs and settings), q5 ("Perfil >
-// Ayuda" does not exist on the web), q6 (lost_and_found_enabled is off in prod,
-// so the "Objeto perdido" button is hidden) and q7 (the contact block covers it).
-// There is no approved text for "no me llega el código por SMS".
+/** The questions of the web's Help that go last, in the order of the page. */
+function helpFaqs(lang: string): { q: string; a: string }[] {
+  const t = i18n.getFixedT(lang, 'web');
+  const help = (key: string) => ({ q: t(`help.${key}_question`), a: t(`help.${key}_answer`) });
+  return [
+    // The app's question, with an answer that holds for the web: when the code is typed.
+    { q: t('common:profile.faq_q9'), a: t('help.promo_answer', { apply: t('rider:ride.apply_promo') }) },
+    help('q6'),
+    help('q7'),
+    help('q5'),
+    help('q4'),
+  ];
+}
+
+// Left out: app q4, q5, q6, q7 and q10 name tabs, settings and screens that only
+// the app has. There is no approved text for "no me llega el código por SMS".
 const EXPECTED_FAQS = [
   appFaq(1),
   appFaq(2),
@@ -59,7 +73,7 @@ const EXPECTED_FAQS = [
   homeFaq('¿Cómo pago mi viaje?'),
   homeFaq('¿Necesito tarjeta de crédito para viajar?'),
   appFaq(8),
-  appFaq(9),
+  ...helpFaqs('es'),
 ];
 
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
@@ -94,20 +108,27 @@ describe('/support renders its help on the server', () => {
     expect(faqsIn(serverDom())).toEqual(EXPECTED_FAQS);
   });
 
-  // jsdom checks the rules. Browser measurements are in docs/qa/tg17/support.
-  it('bounds the page gutters to leave room for the enlarged title', () => {
-    expect(serverDom().querySelector('main')!.style.paddingInline).toBe('min(1rem, 5vw)');
+  // Its width, gutters and wrapping are the ones of every page of the account
+  // (accountUi.test.tsx). Browser measurements are in docs/qa/tg17/account.
+  it('draws the shared page, and each question is a heading that opens without JavaScript', () => {
+    const root = serverDom();
+    expect(root.querySelector('main')!.className).toBe(styles.page);
+    const topics = root.querySelectorAll('main details');
+    expect(topics).toHaveLength(EXPECTED_FAQS.length);
+    for (const topic of topics) {
+      expect(topic.id).not.toBe('');
+      expect(topic.hasAttribute('open')).toBe(false);
+      expect(topic.querySelector(':scope > summary > h3')).not.toBeNull();
+      expect(topic.querySelector(':scope > p')).not.toBeNull();
+    }
   });
 
-  it('lets long questions and answers wrap inside each card at enlarged text sizes', () => {
-    const cards = serverDom().querySelectorAll<HTMLDetailsElement>('details.faq-item');
-    expect(cards).toHaveLength(EXPECTED_FAQS.length);
-    for (const card of cards) {
-      expect(card.querySelector('summary')).not.toBeNull();
-      expect(card.querySelector('p')).not.toBeNull();
-      expect(card.style.overflowWrap).toBe('anywhere');
-      expect(card.style.paddingInline).toBe('min(1.25rem, 5vw)');
-    }
+  it('ends the questions with the way to write to a person, also without a session', () => {
+    const root = serverDom();
+    const write = [...root.querySelectorAll('a')].find((a) => a.textContent === 'Escribir a soporte')!;
+    const target = root.querySelector(write.getAttribute('href')!)!;
+    expect(target.textContent).toContain('WhatsApp');
+    expect(target.textContent).toContain(SUPPORT_EMAIL);
   });
 
   it('says how to write to support: the e-mail and phone of /contact, and a link to /contact', () => {
@@ -178,8 +199,9 @@ describe('/support in the browser', () => {
 
 // The title, the contact labels and the questions follow the language the
 // visitor chose (web i18n); only Spanish is the default of the server HTML.
-// The five app questions are the rider app's own en/pt help texts; the two
-// that come from the home FAQ (Spanish only there) are written here.
+// The app questions are the rider app's own en/pt help texts, the last five are
+// the web's Help; the two that come from the home FAQ (Spanish only there) are
+// written here.
 const TRANSLATED = {
   en: {
     title: 'Support',
@@ -223,7 +245,7 @@ function expectedFaqs(lang: 'en' | 'pt'): { q: string; a: string }[] {
   const t = i18n.getFixedT(lang, 'common');
   const app = (n: number) => ({ q: t(`profile.faq_q${n}`), a: t(`profile.faq_a${n}`) });
   const [pay, card] = TRANSLATED[lang].home;
-  return [app(1), app(2), app(3), pay, card, app(8), app(9)];
+  return [app(1), app(2), app(3), pay, card, app(8), ...helpFaqs(lang)];
 }
 
 describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {

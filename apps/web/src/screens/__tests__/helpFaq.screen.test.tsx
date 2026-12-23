@@ -112,11 +112,10 @@ describe('web help page', () => {
 
   it('keeps the support address intact and allows wrapping at the domain', async () => {
     await openHelp();
-    const email = document.querySelector<HTMLAnchorElement>('main a[href^="mailto:"]')!;
-    expect(email.textContent).toBe('soporte@tricigo.com');
-    expect(email.getAttribute('href')).toBe(`mailto:${email.textContent}`);
+    // The whole row is the link: the name of the channel and the address under it.
+    const email = document.querySelector<HTMLAnchorElement>('main a[href="mailto:soporte@tricigo.com"]')!;
+    expect(email.textContent).toBe(`${tr('support.contact_email_label', { ns: 'web' })}soporte@tricigo.com`);
     expect(email.querySelector('wbr')?.previousSibling?.textContent).toBe('soporte@');
-    expect(email.style.maxWidth).toBe('100%');
   });
 
   it('lists every question while the search is empty', async () => {

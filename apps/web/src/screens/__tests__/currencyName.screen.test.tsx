@@ -106,7 +106,8 @@ describe('TG-81: the web says TriciCoin', () => {
   it('the help page: how to pay', async () => {
     await renderScreen(HelpPage);
     await press(await waitFor(() => getButton(/métodos de pago/), 15000));
-    await waitFor(() => expect(screenText()).toContain('Aceptamos efectivo y TriciCoin. Puedes comprar TriciCoin con tarjeta'));
+    await waitFor(() => expect(screenText()).toContain('Aceptamos efectivo y TriciCoin.'));
+    expect(screenText()).toContain('TriciCoin se recarga con tarjeta');
     expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
 
