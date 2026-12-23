@@ -10,18 +10,20 @@ import { Text } from '@tricigo/ui/Text';
 import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
-import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
+import type { GeoPoint, AddressSearchResult, SearchBoxResult, SearchOutcome } from '@tricigo/utils';
 import type { SavedLocation } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { ConnectionNotice } from './ConnectionNotice';
 import { PartnerPlacesCarousel } from './PartnerPlacesCarousel';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
-import { HISTORY_SLOTS, selectSearchRows } from '@/lib/searchRowSelection';
+import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
@@ -179,15 +181,20 @@ function AddressSearchInputInner({
   const [isExpanded, setIsExpanded] = useState(autoExpand);
   const [isLocating, setIsLocating] = useState(false);
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useState(false);
+  /** The last search got no answer: `results` are the ones saved from an earlier one, or none (TG-408). */
+  const [searchFailed, setSearchFailed] = useState(false);
+  /** `results` come from a search without an origin in Cuba (see visibleRowCap). */
+  const [nationalResults, setNationalResults] = useState(false);
   // PR 4 of POI parity — when external search (Google/Mapbox) contributes
   // results, we surface attribution at the bottom of the dropdown per TOS.
   const [attribution, setAttribution] = useState<'google' | 'mapbox' | 'mixed' | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastQueryRef = useRef<string>('');
-  /** Bumped on every selection and on unmount; see handleSelectMerged. */
+  /** Bumped when the rider picks, types or clears, and on unmount: an answer asked before that is not theirs any more. */
   const selectGenRef = useRef(0);
+  /** A place was picked and the rider has not gone back to the field: a second tap picks nothing. */
+  const pickedRef = useRef(false);
   /** True once a search for the CURRENT query has settled. Gates the empty
    *  state: without it "No se encontraron resultados" flashed between the
    *  moment a stale search cleared `isSearching` and the moment the new one
@@ -259,6 +266,9 @@ function AddressSearchInputInner({
     setQuery(text);
     lastQueryRef.current = text;
     hasSearchedRef.current = false;
+    selectGenRef.current++;
+    pickedRef.current = false;
+    setIsLocating(false);
 
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
@@ -270,7 +280,7 @@ function AddressSearchInputInner({
     if (text.trim().length < 1) {
       setResults([]);
       setIsSearching(false);
-      setIsOffline(false);
+      setSearchFailed(false);
       setAttribution(null);
       // Empty/short input ends the typeahead session. Drop the token so
       // the next keystroke starts a fresh billable session.
@@ -284,8 +294,11 @@ function AddressSearchInputInner({
       sessionTokenRef.current = newSessionToken();
     }
 
+    // searchFailed stays as it was until this search settles, so its notice
+    // does not blink at every key while there is no connection.
     setIsSearching(true);
-    setIsOffline(false);
+    // After a pick the panel is closed and the field can still have the focus.
+    setIsExpanded(true);
     const controller = new AbortController();
     abortRef.current = controller;
     debounceRef.current = setTimeout(async () => {
@@ -327,6 +340,7 @@ function AddressSearchInputInner({
             if (lastQueryRef.current !== text) return;
             if (crossStreets.length > 0) {
               setResults(crossStreets.map(cs => mkSuggestion(`${cubanParsed.main} e/ ${cs}`)));
+              setSearchFailed(false);
               setIsSearching(false);
               return;
             }
@@ -337,6 +351,7 @@ function AddressSearchInputInner({
             const filtered = crossStreets.filter(cs => cs.toLowerCase() !== cubanParsed.cross1.toLowerCase());
             if (filtered.length > 0) {
               setResults(filtered.map(cs => mkSuggestion(`${cubanParsed.main} e/ ${cubanParsed.cross1} y ${cs}`)));
+              setSearchFailed(false);
               setIsSearching(false);
               return;
             }
@@ -357,6 +372,7 @@ function AddressSearchInputInner({
               latitude: intersection.latitude,
               longitude: intersection.longitude,
             }]);
+            setSearchFailed(false);
             setIsSearching(false);
             return;
           }
@@ -419,16 +435,18 @@ function AddressSearchInputInner({
           ? { latitude: userLocation.latitude, longitude: userLocation.longitude }
           : undefined;
 
+        const outcomes: SearchOutcome[] = [{}, {}, {}];
         const [unifiedAnswered, poisAnswered, streetsAnswered, cornerHit] = await Promise.all([
           gridOnly
             ? Promise.resolve<SearchBoxResult[]>([])
-            : searchAddressUnified(text, getSupabaseClient(), userLocation, controller.signal, 10, sessionTokenRef.current ?? undefined),
-          gridOnly ? Promise.resolve<SearchBoxResult[]>([]) : searchPoisSupabase(text, userLocation, 6),
-          searchStreetsSupabase(text, userLocation, 8),
+            : searchAddressUnified(text, getSupabaseClient(), userLocation, controller.signal, 10, sessionTokenRef.current ?? undefined, outcomes[0]),
+          gridOnly ? Promise.resolve<SearchBoxResult[]>([]) : searchPoisSupabase(text, userLocation, 6, controller.signal, outcomes[1]),
+          searchStreetsSupabase(text, userLocation, 8, outcomes[2]),
           corner
             ? lookupIntersectionPoint(corner.main, corner.cross1, undefined, cornerProximity).catch(() => null)
             : Promise.resolve(null),
         ]);
+        if (lastQueryRef.current !== text) return;
 
         // The category is chosen here, before any dedupe (Codex R1 on #1467):
         // Google listed "Banco Metropolitano" with a type we do not know and
@@ -486,11 +504,12 @@ function AddressSearchInputInner({
         // poiResults, not dedupedPois: when a provider row of the same place
         // absorbed our best row, that provider row is the one to keep visible
         // (R6-01, round 7).
+        const national = !searchOriginInCuba(userLocation);
         const rankedResults: AddressSearchResult[] = capSearchResults(
           ranked,
           searchResultCap(text),
           poiResults,
-          !searchOriginInCuba(userLocation),
+          national,
         ).map((r) => normalize(r));
 
         // The resolved corner goes first (displayName === address → it is a
@@ -520,9 +539,14 @@ function AddressSearchInputInner({
         const finalResults: AddressSearchResult[] = searchResults.length > 0 || categorySearch
           ? searchResults
           : await searchAddress(text, 5, userLocation);
+        if (lastQueryRef.current !== text) return;
+        // Nothing to show and a source that never answered is not "there is no
+        // such place": below, the results saved from an earlier search.
+        if (finalResults.length === 0 && outcomes.some((o) => o.failed)) throw new Error('search got no answer');
         setResults(finalResults);
+        setNationalResults(national);
         setAttribution(externalAttribution);
-        setIsOffline(false);
+        setSearchFailed(false);
         // Cache successful results
         setCachedResults(text, searchResults).catch(() => {});
 
@@ -580,22 +604,15 @@ function AddressSearchInputInner({
           });
         });
       } catch {
-        // Network error — try cache fallback
-        try {
-          // Rows an older version cached for a category word were not chosen
-          // by category (TG-105).
-          const cached = filterCategoryQueryResults((await getCachedResults(text)) ?? [], text);
-          if (cached.length > 0) {
-            setResults(cached);
-            setIsOffline(true);
-          } else {
-            setResults([]);
-            setIsOffline(true);
-          }
-        } catch {
-          setResults([]);
-          setIsOffline(true);
-        }
+        if (lastQueryRef.current !== text) return;
+        // Rows an older version cached for a category word were not chosen
+        // by category (TG-105).
+        const cached = filterCategoryQueryResults((await getCachedResults(text).catch(() => null)) ?? [], text);
+        if (lastQueryRef.current !== text) return;
+        setResults(cached);
+        setNationalResults(!searchOriginInCuba(userLocation));
+        setAttribution(null);
+        setSearchFailed(true);
       } finally {
         // Only the search for the query still in the box may settle the UI.
         // A slower, older search finishing here used to clear the spinner
@@ -607,6 +624,16 @@ function AddressSearchInputInner({
       }
     }, SEARCH_DEBOUNCE_MS);
   }, [userLocation]);
+
+  // A search that got no answer runs again when the connection comes back.
+  const online = useOnlineStatus();
+  const retryFailedSearch = useRef(() => {});
+  retryFailedSearch.current = () => {
+    if (searchFailed && query.trim()) handleTextChange(query);
+  };
+  useEffect(() => {
+    if (online) retryFailedSearch.current();
+  }, [online]);
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -678,12 +705,34 @@ function AddressSearchInputInner({
   // Casa / Trabajo slots + the rest of the saved places (00578).
   const fixedPlaces = useMemo(() => resolveFixedPlaces(savedLocations), [savedLocations]);
 
-  const handleSelectPreset = (preset: typeof HAVANA_PRESETS[number]) => {
-    triggerSelection();
+  /** The search under way, if any, is over: the rider picked a place or cleared the box. */
+  const endSearch = () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
+    lastQueryRef.current = '';
+    hasSearchedRef.current = false;
+    sessionTokenRef.current = null;
+    selectGenRef.current++;
     setQuery('');
     setResults([]);
+    setIsSearching(false);
+    setSearchFailed(false);
+    setAttribution(null);
+    setIsLocating(false);
+  };
+
+  /** Ends the search and closes the panel for a picked place. False for a second tap on the same panel. */
+  const pick = (): boolean => {
+    if (pickedRef.current) return false;
+    pickedRef.current = true;
+    endSearch();
     setIsExpanded(false);
-    sessionTokenRef.current = null;
+    return true;
+  };
+
+  const handleSelectPreset = (preset: typeof HAVANA_PRESETS[number]) => {
+    if (!pick()) return;
+    triggerSelection();
     // TG-87: with its name, not only its street.
     onSelect(presetAddress(preset), { latitude: preset.latitude, longitude: preset.longitude });
   };
@@ -691,20 +740,22 @@ function AddressSearchInputInner({
   const handleUseMyLocation = async () => {
     if (isLocating) return;
     setIsLocating(true);
+    setGeocodeError(null);
+    const gen = selectGenRef.current;
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
+      if (gen !== selectGenRef.current) return;
       if (status !== 'granted') {
-        setIsLocating(false);
+        setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));
         return;
       }
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
       const address = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
-      setQuery('');
-      setResults([]);
-      setIsExpanded(false);
-      sessionTokenRef.current = null;
+      // The fix can take many seconds. Meanwhile the rider may have picked
+      // another place, typed one or closed the search: that choice stays.
+      if (gen !== selectGenRef.current || !pick()) return;
       // Incident cd09ba9f: when reverse geocode finds nothing (data gap or
       // timeout), raw coordinates reached the driver's offer card. Fall back
       // to the nearest local preset ("Cerca de Vedado" — no network) first;
@@ -718,21 +769,17 @@ function AddressSearchInputInner({
         gpsPoint,
       );
     } catch {
-      setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));
+      if (gen === selectGenRef.current) setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));
     } finally {
-      setIsLocating(false);
+      // Not when another tap is already locating.
+      if (gen === selectGenRef.current) setIsLocating(false);
     }
   };
 
   const handleFocus = () => {
+    pickedRef.current = false;
     setIsExpanded(true);
     setGeocodeError(null);
-  };
-
-  const handleClear = () => {
-    setQuery('');
-    setResults([]);
-    sessionTokenRef.current = null;
   };
 
   // ── Local filtering (instant results while API is loading) ──
@@ -768,11 +815,8 @@ function AddressSearchInputInner({
     /** Details saved with the place (home/work/recents) — prefill the ride's notes. */
     notes?: string | null;
   }) => {
+    if (!pick()) return;
     trackEvent('address_searched', { query: query.trim() });
-    setQuery('');
-    setResults([]);
-    setIsExpanded(false);
-    sessionTokenRef.current = null;
     // Immediate select: "POI name, street" for a POI with a known address, so
     // the user sees the full label right away.
     const initial = pickedLabel(item);
@@ -784,10 +828,10 @@ function AddressSearchInputInner({
     // municipality) always confirms: its coordinate is a centroid, not a door.
     const zoneLike = !!item.zoneLike;
     const confirmPin = !!item.streetLike || zoneLike;
-    // Generation guard for the background label upgrade below. Bumped on every
-    // selection and on unmount so a slow reverseGeocode (up to ~6 s, it races
-    // Overpass) can't land after the user already moved on.
-    const selectGen = ++selectGenRef.current;
+    // Generation guard for the background label upgrade below: a slow
+    // reverseGeocode (up to ~6 s, it races Overpass) can't land after the user
+    // already moved on.
+    const selectGen = selectGenRef.current;
     onSelect(initial, { latitude: item.latitude, longitude: item.longitude }, { confirmPin, zoneLike, notes: item.notes ?? undefined });
     // Background: the street line of the point adds its corner to what the
     // rider picked, and the municipality if it is missing (TG-105). It never
@@ -1000,16 +1044,10 @@ function AddressSearchInputInner({
 
     const all = [...matchedPreds, ...matchedSvd, ...matchedRec, ...matchedApi];
 
-    // National search may have reserved its last slot for a local match
-    // (R6-01). Allow history its own space in the scrollable list so it
-    // cannot push that result out again. Nearby and history-only lists
-    // retain their existing limits. selectSearchRows still merges matching
-    // history and search rows before display (R7-02).
-    const resultLimit = matchedApi.length ? searchResultCap(queryLower) : 6;
-    const historySpace = !userLocation && matchedApi.length
-      ? Math.min(HISTORY_SLOTS, all.length - matchedApi.length)
-      : 0;
-    const visible = selectSearchRows(all, resultLimit + historySpace);
+    // Dedupe, history slots and length (see searchRowSelection): a place that
+    // is both a history row and a visible search result shows once, as the
+    // search result (QA R7-02).
+    const visible = selectSearchRows(all, visibleRowCap(all, queryLower, nationalResults));
 
     // A text completion has no point yet. haversineDistance returns zero
     // for invalid inputs, which would look like a place at the rider's feet.
@@ -1037,12 +1075,15 @@ function AddressSearchInputInner({
     return null;
   }, [hasActiveQuery, mergedResults.length, isSearching, query]);
 
+  const rowKeys = searchRowKeys(mergedResults);
+
   // If address is selected and not searching, show compact view
   if (selectedAddress && !isExpanded) {
     return (
       <Pressable
         className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-4 py-3 mb-2 flex-row items-center"
-        onPress={() => setIsExpanded(true)}
+        onPress={() => { pickedRef.current = false; setIsExpanded(true); }}
+        accessibilityRole="button"
       >
         <Ionicons name="location-outline" size={18} color={colors.brand.orange} />
         <Text variant="body" color="primary" className="flex-1 ml-2" numberOfLines={1}>
@@ -1073,8 +1114,8 @@ function AddressSearchInputInner({
         {isSearching && <ActivityIndicator size="small" color={colors.brand.orange} />}
         {query.length > 0 && !isSearching && (
           <Pressable
-            onPress={handleClear}
-            hitSlop={8}
+            onPress={endSearch}
+            hitSlop={13}
             accessibilityRole="button"
             accessibilityLabel={t('ride.clear_search_a11y', { defaultValue: 'Borrar búsqueda' })}
           >
@@ -1083,13 +1124,15 @@ function AddressSearchInputInner({
         )}
       </View>
 
-      {/* Offline banner */}
-      {isOffline && isExpanded && (
-        <View className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg px-3 py-2 mt-1 flex-row items-center">
-          <Ionicons name="cloud-offline-outline" size={14} color={isDark ? '#fbbf24' : '#b45309'} />
-          <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', marginLeft: 6, flex: 1 }}>
-            {t('home.offline_results', { defaultValue: 'Sin conexión — mostrando resultados guardados' })}
-          </Text>
+      {/* No answer: what we show instead, and how to ask again. */}
+      {searchFailed && isExpanded && hasActiveQuery && (
+        <View className="mt-2">
+          <ConnectionNotice
+            text={results.length > 0
+              ? t('home.offline_results', { defaultValue: 'No pudimos buscar. Mostramos resultados guardados.' })
+              : t('home.search_failed', { defaultValue: 'No pudimos buscar. Revisa tu conexión.' })}
+            action={{ label: t('common:retry', { defaultValue: 'Reintentar' }), onPress: () => handleTextChange(query) }}
+          />
         </View>
       )}
 
@@ -1103,14 +1146,15 @@ function AddressSearchInputInner({
       )}
 
       {/* Merged ranked results (query >= 2 chars) — max 5 */}
-      {isExpanded && hasActiveQuery && (
+      {isExpanded && hasActiveQuery && (mergedResults.length > 0 || isSearching || !searchFailed || !!didYouMean || !!onPickOnMap) && (
         <View className="bg-white dark:bg-neutral-900 rounded-xl mt-1 border border-neutral-200 dark:border-neutral-700 overflow-hidden">
           <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
             {mergedResults.map((item, index) => (
               <Pressable
-                key={`merged-${item.source}-${item.latitude}-${item.longitude}`}
+                key={rowKeys[index]}
                 className={`px-4 flex-row items-center border-b border-neutral-100 dark:border-neutral-800 ${index === 0 ? 'py-4' : 'py-3'}`}
                 onPress={() => handleSelectMerged(item)}
+                accessibilityRole="button"
                 accessibilityLabel={searchResultA11yLabel(shownName(item.displayName) || undefined, shownAddress(item.address))}
               >
                 {item.emoji ? (
@@ -1133,20 +1177,20 @@ function AddressSearchInputInner({
                       <Text
                         variant={index === 0 ? 'body' : 'bodySmall'}
                         className="font-semibold"
-                        numberOfLines={1}
+                        numberOfLines={2}
                       >
                         {shownName(item.displayName)}
                       </Text>
                       {item.address && item.address !== item.displayName && (
-                        <Text variant="caption" color="tertiary" numberOfLines={1} className="mt-0.5">
+                        <Text variant="caption" color="tertiary" numberOfLines={2} className="mt-0.5">
                           {shownAddress(item.address)}
                         </Text>
                       )}
                       {item.zoneLike && (
                         <View className="flex-row items-center mt-0.5">
                           <Ionicons name="alert-circle-outline" size={12} color={colors.brand.orange} />
-                          <Text variant="caption" numberOfLines={1} style={{ color: colors.brand.orange, marginLeft: 4 }}>
-                            {t('ride.zone_caption', { defaultValue: 'Zona amplia — te pediremos ajustar el pin' })}
+                          <Text variant="caption" style={{ color: isDark ? colors.brand.orange : colors.link.onLight, marginLeft: 4, flex: 1 }}>
+                            {t('ride.zone_caption', { defaultValue: 'Zona amplia: te pediremos ajustar el pin' })}
                           </Text>
                         </View>
                       )}
@@ -1191,18 +1235,25 @@ function AddressSearchInputInner({
               </View>
             )}
 
-            {/* No results — only once a search for THIS query has settled */}
+            {/* Nothing to list — only once a search for THIS query has settled.
+                Without an answer the notice above says so, not "no results". */}
             {!isSearching && hasSearchedRef.current && mergedResults.length === 0 && (
               <View className="px-4 py-3">
-                <Text variant="caption" color="secondary">
-                  {t('home.no_address_results', { defaultValue: 'No se encontraron resultados' })}
-                </Text>
-                <Text variant="caption" color="tertiary" className="mt-1">
-                  {t('home.try_another_address', { defaultValue: 'Intenta con otra dirección' })}
-                </Text>
+                {!searchFailed && (
+                  <>
+                    <Text variant="caption" color="secondary">
+                      {t('home.no_address_results', { defaultValue: 'No se encontraron resultados' })}
+                    </Text>
+                    <Text variant="caption" color="tertiary" className="mt-1">
+                      {t('home.try_another_address', { defaultValue: 'Intenta con otra dirección' })}
+                    </Text>
+                  </>
+                )}
                 {didYouMean && (
                   <Pressable
                     className="flex-row items-center mt-2 py-2"
+                    style={{ minHeight: 44 }}
+                    accessibilityRole="button"
                     onPress={() => handleSelectPreset(didYouMean)}
                   >
                     <Ionicons name="help-circle-outline" size={16} color={colors.brand.orange} />
@@ -1215,6 +1266,8 @@ function AddressSearchInputInner({
                 {onPickOnMap && (
                   <Pressable
                     className="flex-row items-center mt-3 py-2"
+                    style={{ minHeight: 44 }}
+                    accessibilityRole="button"
                     onPress={() => { setIsExpanded(false); onPickOnMap(); }}
                   >
                     <Ionicons name="map-outline" size={16} color={colors.brand.orange} />
@@ -1237,6 +1290,7 @@ function AddressSearchInputInner({
             <Pressable
               className="flex-row items-center px-3 py-3 mb-1 rounded-lg bg-neutral-50 dark:bg-neutral-800"
               onPress={() => { setIsExpanded(false); onPickOnMap(); }}
+              accessibilityRole="button"
             >
               <Ionicons name="map-outline" size={18} color={colors.brand.orange} />
               <Text variant="body" style={{ color: isDark ? colors.brand.orange : colors.link.onLight }} className="flex-1 ml-3">
@@ -1252,6 +1306,8 @@ function AddressSearchInputInner({
               className="flex-row items-center px-3 py-3 mb-1 rounded-lg bg-neutral-50 dark:bg-neutral-800"
               onPress={handleUseMyLocation}
               disabled={isLocating}
+              accessibilityRole="button"
+              accessibilityState={{ busy: isLocating, disabled: isLocating }}
             >
               <Ionicons
                 name="navigate"
@@ -1281,6 +1337,7 @@ function AddressSearchInputInner({
                       key={`fixed-${slot}`}
                       className="flex-row items-center px-3 py-3 rounded-lg"
                       onPress={() => handleSelectMerged({ address: place.address, latitude: place.latitude, longitude: place.longitude, priority: 0, source: 'saved', icon: iconName, distanceKm: null, notes: place.details ?? null })}
+                      accessibilityRole="button"
                     >
                       <Ionicons name={iconName} size={18} color={colors.brand.orange} />
                       <View className="flex-1 ml-3">
@@ -1322,6 +1379,7 @@ function AddressSearchInputInner({
                   className="flex-row items-center px-3 py-3 rounded-lg"
                   style={{ borderBottomWidth: i < fixedPlaces.others.length - 1 ? 1 : 0, borderBottomColor: isDark ? '#333' : '#f0f0f0' }}
                   onPress={() => handleSelectMerged({ address: loc.address, latitude: loc.latitude, longitude: loc.longitude, priority: 0, source: 'saved', icon: 'star', distanceKm: null, notes: loc.details ?? null })}
+                  accessibilityRole="button"
                 >
                   <Ionicons name="star" size={18} color={colors.brand.orange} />
                   <View className="flex-1 ml-3">
@@ -1345,7 +1403,9 @@ function AddressSearchInputInner({
                 <Pressable
                   key={`recent-${i}`}
                   className="flex-row items-center px-3 py-2.5 rounded-lg"
+                  style={{ minHeight: 44 }}
                   onPress={() => handleSelectMerged({ address: r.address, latitude: r.latitude, longitude: r.longitude, priority: 0, source: 'recent', icon: 'time-outline', distanceKm: null, notes: r.notes ?? null })}
+                  accessibilityRole="button"
                 >
                   <Ionicons name="time-outline" size={16} color={colors.brand.orange} />
                   <Text variant="bodySmall" color="primary" className="flex-1 ml-3 font-medium" numberOfLines={1}>{shownAddress(r.address)}</Text>
@@ -1377,7 +1437,9 @@ function AddressSearchInputInner({
                   <Pressable
                     key={`pred-${i}`}
                     className="flex-row items-center px-3 py-2.5 rounded-lg"
+                    style={{ minHeight: 44 }}
                     onPress={() => handleSelectMerged({ address: p.address, latitude: p.latitude, longitude: p.longitude, priority: 0, source: 'prediction', icon: 'navigate-outline', distanceKm: null })}
+                    accessibilityRole="button"
                   >
                     <Ionicons name={meta.icon as never} size={16} color={colors.brand.orange} />
                     <View className="flex-1 ml-3">
@@ -1456,21 +1518,27 @@ function AddressSearchInputInner({
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View className="flex-row gap-2">
                 {nearbyPresets.map((p) => (
+                  // The chip is 28 dp high; the touch around it, 44.
                   <Pressable
                     key={p.label}
-                    className={`px-3 py-1.5 rounded-full ${
-                      selectedAddress === presetAddress(p)
-                        ? 'bg-primary-500'
-                        : 'bg-neutral-100 dark:bg-neutral-800'
-                    }`}
+                    style={{ minHeight: 44, justifyContent: 'center' }}
                     onPress={() => handleSelectPreset(p)}
+                    accessibilityRole="button"
                   >
-                    <Text
-                      variant="caption"
-                      color={selectedAddress === presetAddress(p) ? 'inverse' : 'secondary'}
+                    <View
+                      className={`px-3 py-1.5 rounded-full ${
+                        selectedAddress === presetAddress(p)
+                          ? 'bg-primary-500'
+                          : 'bg-neutral-100 dark:bg-neutral-800'
+                      }`}
                     >
-                      {p.label}
-                    </Text>
+                      <Text
+                        variant="caption"
+                        color={selectedAddress === presetAddress(p) ? 'inverse' : 'secondary'}
+                      >
+                        {p.label}
+                      </Text>
+                    </View>
                   </Pressable>
                 ))}
               </View>

@@ -294,10 +294,10 @@ it('leaves no blank line for a missing summary and announces the open title as a
   const bare = { ...post(1), title_en: '', excerpt_es: ' ', excerpt_en: '', body_en: '' };
   replies.push(json([bare]));
   await openBlog();
-  const lines = [...getByText(bare.title_es).parentElement!.children].map(line => line.textContent?.trim());
+  const lines = Array.from(getByText(bare.title_es).parentElement!.children, line => line.textContent?.trim());
   expect(lines).toHaveLength(2);
   expect(lines).not.toContain('');
   await press(getByText(bare.title_es));
-  const headings = [...document.querySelectorAll('[role="heading"]')].map(heading => heading.textContent);
+  const headings = Array.from(document.querySelectorAll('[role="heading"]'), heading => heading.textContent);
   expect(headings).toContain(bare.title_es);
 });

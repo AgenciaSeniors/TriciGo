@@ -718,6 +718,12 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Reproduce** with GPS outside Cuba. Search for “reparto bahia” as in R6-01. Repeat with a different recent match such as “Reparto Bahía Norte”. The final list drops the Havana neighborhood even though the search kept it. Camagüey remains.
 - **Expected** the Havana row stays reachable with or without matching history. Selecting the neighborhood still requests pin confirmation.
 - **Retest** on Android and iOS with the keyboard open. Check pickup and destination, scrolling to the end with two recent matches, then repeat from a Cuban origin. No device verdict yet.
+- **Found while reviewing the fix, 2026-12-23** (screen tests of the rider app, simulated network, `7eba0610`), all fixed in the same pull request:
+  - Without internet the search said “No se encontraron resultados” and never showed the results it keeps from earlier searches: every search service answers an empty list when nobody answers. It now says “No pudimos buscar”, shows the saved rows and offers **Reintentar**.
+  - A slow answer for words the rider had already changed replaced the rows of the new ones.
+  - “Usar mi ubicación” that answered after the rider picked another place replaced that place.
+  - The completions of a street (“Infanta e/ …”) shared one React key, so rows of the previous street stayed on the list.
+- **Retest of these** in airplane mode: search twice for the same words, first online. Turn the network back on and check that the list refreshes by itself. On a slow network, type one place, change it to another and check that the first one never comes back.
 
 ### R6-02 · Direcciones con la ciudad repetida
 
