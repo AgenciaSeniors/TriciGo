@@ -188,7 +188,7 @@ export default async function BlogPage({
                   // post shows (opengraph-image.tsx). Orange stays for the button.
                   <div
                     style={{
-                      height: 'clamp(7.5rem, 25vw, 200px)',
+                      height: 'clamp(120px, 25vw, 200px)',
                       background: '#1a1a2e',
                       display: 'flex',
                       alignItems: 'center',
