@@ -1407,6 +1407,8 @@
     "list_delivered": "Entregue"
   },
   "deeplink": {
+    "lookup_failed": "Não foi possível consultar a viagem",
+    "lookup_retry": "Confira sua conexão e tente novamente.",
     "loading": "Carregando...",
     "ride_not_found": "Viagem não encontrada",
     "ride_not_found_desc": "O link da viagem é inválido ou expirou.",
