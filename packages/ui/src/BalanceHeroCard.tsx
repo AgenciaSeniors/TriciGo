@@ -99,7 +99,8 @@ export function BalanceHeroCard({
           <RNText style={[styles.unit, { color: tokens.ink.secondary }]}>TriciCoin</RNText>
         </View>
         {balanceTc !== null && balanceUsd !== null && (
-          <RNText style={[styles.usd, { color: tokens.accent.warm }]} numberOfLines={1}>
+          // The warm accent is for the dark card (8:1); on the light one it read at 1.6:1.
+          <RNText style={[styles.usd, { color: mode === 'dark' ? tokens.accent.warm : tokens.ink.secondary }]} numberOfLines={1}>
             {formatUsd(balanceUsd)} USD
           </RNText>
         )}
