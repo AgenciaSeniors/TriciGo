@@ -24,6 +24,7 @@ import {
   cubaTimeZone,
   HAVANA_CENTER,
   MAP_THEME,
+  type MapThemeName,
   trackEvent,
   haversineDistance,
   logger,
@@ -44,7 +45,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
-import { usePhoneScheme } from '@/stores/theme.store';
+import { phoneSchemeStore } from '@/stores/theme.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
 import {
   useDriverRideInit,
@@ -124,6 +125,7 @@ function ActiveTripMap({
   screenHeight,
   followMode,
   onUserInteraction,
+  onTheme,
 }: {
   mapRef: React.RefObject<RideMapViewRef | null>;
   driverLocation: { latitude: number; longitude: number } | null;
@@ -131,6 +133,7 @@ function ActiveTripMap({
   screenHeight: number;
   followMode: boolean;
   onUserInteraction: () => void;
+  onTheme: (theme: MapThemeName) => void;
 }) {
   const { pickupLocation, dropoffLocation, riderLocation, routeCoordinates, waypointLocations, waypointStatuses } = useActiveTripMapData();
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -171,6 +174,7 @@ function ActiveTripMap({
       vehicleType={vehicleType}
       followMode={followMode}
       onUserInteraction={onUserInteraction}
+      onTheme={onTheme}
       // BUG-267 v3 — drive the per-status cinematic camera profile
       // (zoom/pitch tailored to accepted → in_progress).
       rideStatus={rideStatus}
@@ -182,8 +186,9 @@ function ActiveTripMap({
 function NativeDriverHomeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
-  // The map follows the phone's theme (TG-8), and so does what floats over it.
-  const mapTheme = usePhoneScheme();
+  // What floats over the map goes with it (TG-8). The map follows the phone's theme, except
+  // without signal: then it keeps the one that is on the phone.
+  const [mapTheme, setMapTheme] = useState(() => phoneSchemeStore.getState().scheme);
   const mapLand = MAP_THEME[mapTheme].base.land;
   const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
@@ -1293,6 +1298,7 @@ function NativeDriverHomeScreen() {
             screenHeight={SCREEN_HEIGHT}
             followMode={followMode}
             onUserInteraction={handleUserMapInteraction}
+            onTheme={setMapTheme}
           />
         </View>
 
@@ -1338,6 +1344,7 @@ function NativeDriverHomeScreen() {
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
           // default snap ('45%'); +16 lifts it just above the sheet's edge.
           recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
+          onTheme={setMapTheme}
           vehicleType={ownVehicleType}
         />
         {/* A veil of the map's own land when offline: calmer in both themes. The state itself is

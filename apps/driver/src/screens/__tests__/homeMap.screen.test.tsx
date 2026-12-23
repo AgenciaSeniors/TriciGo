@@ -231,6 +231,24 @@ describe('the home over the map', () => {
     getByText(tr('home.hotspot_nearest', { ...D, km: '0.5' }));
   });
 
+  it.each(['home', 'trip'])('without signal what floats goes with the map on screen, which keeps the theme it was drawn in (%s)', async (place) => {
+    await showHome('light');
+    if (place === 'trip') await act(async () => useDriverRideStore.setState({ activeTrip: { id: 'r1', status: 'in_progress', service_type: 'moto_standard' } as never }));
+    await fakeMap.loads();
+    await act(async () => heard.forEach((listener) => listener({ isConnected: false, isInternetReachable: false })));
+    // Sunset without signal: the dark map is not on this phone.
+    await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+    const seen = () => ({
+      map: fakeMap.props!.styleURL,
+      clock: vi.mocked(StatusBar as unknown as (props: { barStyle?: string }) => null).mock.calls.at(-1)?.[0].barStyle,
+      // The one that fades to nothing from its own colour, at the top of the screen.
+      underTheClock: fades.filter(({ style, colors }) => style.top === 0 && colors.at(-1) === `${colors[0]}00`).at(-1)!.colors[0],
+    });
+    expect(seen()).toEqual({ map: mapStyleFor('light'), clock: 'dark-content', underTheClock: MAP_THEME.light.base.land });
+    await act(async () => heard.forEach((listener) => listener({ isConnected: true, isInternetReachable: true })));
+    await waitFor(() => expect(seen()).toEqual({ map: mapStyleFor('dark'), clock: 'light-content', underTheClock: MAP_THEME.dark.base.land }));
+  });
+
   it('a trip changes with the phone too', async () => {
     await showHome('light');
     await act(async () => useDriverRideStore.setState({ activeTrip: { id: 'r1', status: 'accepted', service_type: 'moto_standard' } as never }));
