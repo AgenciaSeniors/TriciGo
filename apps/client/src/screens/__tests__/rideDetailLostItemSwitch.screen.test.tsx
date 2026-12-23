@@ -1,7 +1,8 @@
 // TG-214/215 review R1: a load started for a ride the screen no longer shows
 // must never write the lost item state of the ride it shows now.
 import { act, createElement, useState } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { deliveryService } from '@tricigo/api';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flush, getByText, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
@@ -88,4 +89,86 @@ it('keeps the report of the new ride when the old ride\'s load finishes last', a
   expect(getByText(placeB)).toBeTruthy();
   // The old ride's load never even asks for its lost item.
   expect(backend.requests.filter(r => r.path.startsWith('/rest/v1/lost_items') && rideIdOf(r.path) === rideA.id)).toHaveLength(0);
+});
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+it.each(['failure', 'empty', 'held', 'success'])('keeps shipment B distinct on %s', async mode => {
+  const path = '/rest/v1/rpc/get_delivery_details_for_ride';
+  const read = vi.spyOn(deliveryService, 'getDeliveryDetails');
+  const seen: string[] = [];
+  const nameA = 'Fixture A';
+  const nameB = 'Fixture B';
+  const text = (name: string) => tr('delivery_trip.delivered_to', { ns: 'rider', name });
+  const details = (id: string, name: string) => json([{ ride_id: id, recipient_name: name }]);
+  let release: (() => void) | undefined;
+  backend.onPath('/rest/v1/ride_disputes', emptyRestResponse);
+  backend.onPath('/rest/v1/lost_items', emptyRestResponse);
+  backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [{
+    ...(rideIdOf(req.path) === rideB.id ? rideB : rideA),
+    ride_mode: 'cargo', service_type: 'mensajeria',
+  }]));
+  backend.onPath(path, req => {
+    const id = (req.body as { p_ride_id: string }).p_ride_id;
+    seen.push(id);
+    if (id === rideA.id) return details(id, nameA);
+    if (mode === 'failure') return json({ message: 'offline' }, { status: 503 });
+    if (mode === 'empty') return json([]);
+    if (mode === 'held') return new Promise<Response>(resolve => {
+      release = () => resolve(details(id, nameB));
+    });
+    return details(id, nameB);
+  });
+  setSearchParams({ id: rideA.id });
+  await renderScreen(Host);
+  await waitFor(() => getByText(text(nameA)));
+
+  setSearchParams({ id: rideB.id });
+  await act(async () => { rerender?.(); });
+  await waitFor(() => getByText(rideB.dropoff_address));
+  await waitFor(() => expect(seen).toEqual([rideA.id, rideB.id]));
+  if (mode !== 'held') {
+    const result = read.mock.results[1]!.value;
+    if (mode === 'failure') await expect(result).rejects.toThrow('offline');
+    else if (mode === 'empty') await expect(result).resolves.toBeNull();
+    else await waitFor(() => getByText(text(nameB)));
+  }
+  await flush();
+  const stale = queryAllByText(text(nameA)).length;
+  if (mode === 'held') {
+    expect(release).toBeTypeOf('function');
+    await act(async () => { release?.(); });
+  }
+  if (mode === 'success' || mode === 'held') {
+    await waitFor(() => getByText(text(nameB)));
+    expect(queryAllByText(text(nameA))).toHaveLength(0);
+  }
+  expect(stale).toBe(0);
+});
+
+it('ignores an old response after returning to the same shipment', async () => {
+  backend.onPath('/rest/v1/ride_disputes', emptyRestResponse);
+  backend.onPath('/rest/v1/lost_items', emptyRestResponse);
+  backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [{
+    ...(rideIdOf(req.path) === rideB.id ? rideB : rideA), ride_mode: 'cargo', service_type: 'mensajeria',
+  }]));
+  let finish!: (value: Response) => void;
+  let calls = 0;
+  backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', req => {
+    if (++calls === 1) return new Promise<Response>(resolve => { finish = resolve; });
+    return json([{ ride_id: (req.body as { p_ride_id: string }).p_ride_id, recipient_name: 'Current ' + calls }]);
+  });
+  const text = (name: string) => tr('delivery_trip.delivered_to', { ns: 'rider', name });
+  setSearchParams({ id: rideA.id });
+  await renderScreen(Host);
+  await waitFor(() => expect(calls).toBe(1));
+  for (const [id, name] of [[rideB.id, 'Current 2'], [rideA.id, 'Current 3']] as const) {
+    setSearchParams({ id });
+    await act(async () => { rerender?.(); });
+    await waitFor(() => getByText(text(name)));
+  }
+  await act(async () => { finish(json([{ ride_id: rideA.id, recipient_name: 'Earlier' }])); });
+  await flush();
+  expect(queryAllByText(text('Earlier'))).toHaveLength(0);
+  expect(getByText(text('Current 3'))).toBeTruthy();
 });

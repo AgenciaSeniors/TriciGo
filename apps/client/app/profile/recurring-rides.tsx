@@ -145,7 +145,7 @@ export default function RecurringRidesScreen() {
   // No create action while the list could not load.
   if (error) {
     return (
-      <Screen edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
+      <Screen bg="cuban" className="pt-4" edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
         <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); fetchRides(); }} />
       </Screen>
@@ -154,7 +154,7 @@ export default function RecurringRidesScreen() {
 
   if (!enabled) {
     return (
-      <Screen>
+      <Screen bg="cuban" className="pt-4">
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
         <View className="flex-1 items-center justify-center px-6">
           <Ionicons name="time-outline" size={48} color={isDark ? darkColors.text.tertiary : colors.neutral[300]} />
@@ -165,7 +165,7 @@ export default function RecurringRidesScreen() {
   }
 
   return (
-    <Screen edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" className="pt-4" edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('recurring.title')}
         onBack={() => router.back()}
