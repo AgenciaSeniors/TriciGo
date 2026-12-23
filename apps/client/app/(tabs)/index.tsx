@@ -54,7 +54,7 @@ import { usePickupFromGps } from '@/hooks/usePickupFromGps';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
-import { getHomeBadgeCount } from '@/lib/notificationBadge';
+import { refreshHomeBadge } from '@/lib/notificationReads';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -2653,7 +2653,6 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   );
   const notifCenterEnabled = useFeatureFlag('notification_center_enabled');
   const unreadCount = useNotificationStore((s) => s.unreadCount);
-  const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
   const incrementUnread = useNotificationStore((s) => s.incrementUnread);
 
   // Check location permission + pre-fetch pickup address on mount
@@ -2824,14 +2823,14 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   useEffect(() => {
     if (!user?.id || !notifCenterEnabled) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const count = await getHomeBadgeCount(user.id);
-        if (!cancelled) setUnreadCount(count);
-      } catch (err) { logger.warn('Failed to load unread count', { error: String(err) }); }
-    })();
+    const count = () => refreshHomeBadge(user.id, () => !cancelled)
+      .catch((err) => { logger.warn('Failed to load unread count', { error: String(err) }); });
+    void count();
     const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
-      if (!cancelled) incrementUnread(notification);
+      if (cancelled) return;
+      incrementUnread(notification);
+      // A count on its way may or may not have it already.
+      void count();
     });
     return () => {
       cancelled = true;

@@ -487,7 +487,11 @@
     "referral_title": "Indicações",
     "referral_your_code": "Seu código de indicação",
     "referral_share": "Compartilhar código",
+    "referral_share_neutral_rider": "Use meu código de indicação {{code}} no TriciGo. https://tricigo.com/refer/{{code}}",
+    "referral_accepted_neutral_rider": "Código de indicação aplicado.",
     "referral_share_message": "Use meu código de indicação {{code}} no TriciGo e ganhe um bônus. Baixe o app: https://tricigo.com/refer/{{code}}",
+    "referral_driver_only": "Você ganha {{bonus}} quando um motorista que você convidou completa a primeira viagem.",
+    "referral_rider_only": "Você ganha {{bonus}} quando um passageiro que você convidou completa a primeira viagem.",
     "referral_share_help": "Compartilhe seu código com amigos. Você receberá um bônus de {{bonus}} quando completarem a primeira viagem.",
     "referral_share_help_driver": "Compartilhe seu código: ganhe {{bonusDriver}} por cada motorista que entrar e completar a primeira viagem, e {{bonus}} por cada passageiro que completar a primeira viagem.",
     "referral_have_code": "Tem um código de indicação?",
@@ -540,6 +544,10 @@
     "ticket_no_messages": "Ainda sem mensagens. Escreva a primeira.",
     "ticket_message_placeholder": "Escreva uma mensagem...",
     "ticket_send_failed": "Não foi possível enviar sua mensagem. Confira a conversa caso ela já tenha chegado e toque em enviar para tentar de novo.",
+    "ticket_unavailable_title": "Não conseguimos carregar este ticket",
+    "ticket_unavailable_body": "Verifique sua conexão e tente novamente.",
+    "ticket_missing_title": "Não encontramos este ticket",
+    "ticket_missing_body": "Pode ser de outra conta. Seus tickets estão em Ajuda.",
     "ticket_closed_message": "Este ticket está {{status}}",
     "location_label_placeholder": "Casa, Trabalho...",
     "location_kind_home": "Casa",
@@ -589,7 +597,7 @@
     "location_address_placeholder": "Buscar endereço...",
     "location_saved": "Local salvo",
     "name_missing": "Usuário",
-    "phone_missing_hint": "+53 5XXXXXXX ou 6XXXXXXX"
+    "phone_missing_hint": "Nenhum telefone cadastrado"
   },
 
   "reviews": {
