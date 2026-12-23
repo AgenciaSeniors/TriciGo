@@ -110,8 +110,10 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   // Subscribe to network state changes
   useEffect(() => {
+    let online = true;
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setOnlineStatus(isOnlineFromNetInfo(state));
+      online = isOnlineFromNetInfo(state, online);
+      setOnlineStatus(online);
     });
     return () => unsubscribe();
   }, []);
