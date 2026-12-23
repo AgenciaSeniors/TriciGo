@@ -3,12 +3,16 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 
 /**
- * The server's answer, asked for again while something read here, or a notice that arrives, crosses it
- * on its way: used as it came, it would show the first one unread again, or take the second one off. `apply` takes it in the same step that checks it: handed
+ * The server's answer, asked for again while something read here crosses it on its way: used as it
+ * came, it would show that notice unread again. `apply` takes it in the same step that checks it: handed
  * back with a return, something could be read here in between. Not called once nobody wants it.
  */
-export async function askAfterReads<T>(ask: () => Promise<T>, wanted: () => boolean, apply: (answer: T) => void): Promise<void> {
-  const version = () => useNotificationStore.getState().readVersion;
+export async function askAfterReads<T>(
+  ask: () => Promise<T>,
+  wanted: () => boolean,
+  apply: (answer: T) => void,
+  version = () => useNotificationStore.getState().readVersion,
+): Promise<void> {
   for (;;) {
     const asked = version();
     const answer = await ask();
@@ -36,6 +40,11 @@ export async function refreshHomeBadge(userId: string, wanted = () => true): Pro
     (count) => {
       lastCountShown = ticket;
       useNotificationStore.getState().setUnreadCount(count);
+    },
+    // A count from before a notice arrived would take it off the bell. The list has nothing to lose with one.
+    () => {
+      const { readVersion, arrivalVersion } = useNotificationStore.getState();
+      return readVersion + arrivalVersion;
     },
   );
 }

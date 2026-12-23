@@ -329,4 +329,31 @@ describe('a list asked for before', () => {
       unread.map((n) => `${n.title}: Detalle`),
     );
   });
+
+  it.each(['was on its way', 'had not been asked for yet'])('a notice that arrives when the next page %s repeats no row', async (when) => {
+    let all = notices(1, 25);
+    const serve = (req: FakeRequest) => restRowsResponse(req, all.slice(offsetOf(req), offsetOf(req) + 20));
+    const arrives = () => act(async () => {
+      all = [notice(0), ...all];
+      useNotificationStore.getState().incrementUnread(notice(0) as never);
+    });
+    await openInbox(all.slice(0, 20));
+    const late = deferred();
+    if (when === 'was on its way') {
+      const page = json(all.slice(20));
+      answer = () => late.promise;
+      await act(async () => { list.end!(); });
+      answer = serve;
+      await arrives();
+      await act(async () => late.release(page));
+    } else {
+      answer = serve;
+      await arrives();
+      await act(async () => { list.end!(); });
+    }
+    await waitFor(() => row(25));
+    expect(queryAllButtons(/^Aviso \d+: Detalle$/).map((b) => b.getAttribute('aria-label'))).toEqual(
+      notices(1, 25).map((n) => `${n.title}: Detalle`),
+    );
+  });
 });

@@ -946,6 +946,18 @@ describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () 
       expect(screenText()).not.toContain(FAILED);
     });
 
+    it('with the history failing too, the retry of the history brings both', async () => {
+      backend.onPath(MOVEMENTS, () => answer());
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await waitFor(() => expect(queryAllButtons('Reintentar')).toHaveLength(2));
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? found() : json([RIDE_PAYMENT])));
+      await press(queryAllButtons('Reintentar')[1]!);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
     it('asks again on coming back to the tab, and not once it was seen', async () => {
       await renderScreen(WalletScreen);
       await waitFor(() => expect(screenText()).toContain(FAILED));

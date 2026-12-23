@@ -499,7 +499,7 @@ function WebWalletScreen() {
               icon="cloud-offline-outline"
               title={t('wallet.movements_load_failed')}
               description={t('wallet.movements_load_failed_desc')}
-              action={{ label: t('retry'), onPress: () => { void fetchData(); } }}
+              action={{ label: t('retry'), onPress: () => { if (openedGift.failed) openedGift.retry(); void fetchData(); } }}
             />
           ) : movements.length === 0 && !history?.next ? (
             activeFilter !== 'all' ? (
@@ -1051,11 +1051,14 @@ function NativeWalletScreen() {
     if (cameBack && loadFailed) void fetchData({ keepLoadedPages: true });
   }, [online, loadFailed, fetchData]);
 
-  const onRefresh = useCallback(async () => {
+  const openedGift = useOpenedGift(userId);
+
+  const onRefresh = async () => {
     setRefreshing(true);
+    if (openedGift.failed) openedGift.retry();
     await fetchData();
     setRefreshing(false);
-  }, [fetchData]);
+  };
 
   // Load the next page on reaching the list end (infinite scroll).
   const loadMore = useCallback(async () => {
@@ -1091,8 +1094,6 @@ function NativeWalletScreen() {
       if (mine === moreSeqRef.current) setLoadingMore(false);
     }
   }, [accountId, loadingMore, showHistory]);
-
-  const openedGift = useOpenedGift(userId);
 
   // Recharge handlers
   const handleRecharge = () => {
