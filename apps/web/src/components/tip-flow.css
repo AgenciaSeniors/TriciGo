@@ -53,6 +53,21 @@
 .tip-flow input {
   min-height: 48px;
 }
+.tip-flow-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 0.75rem;
+}
+.tip-flow-check > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
 @media (max-width: 768px) {
   .tip-flow {
     padding: 1rem;

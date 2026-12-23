@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient, useGuestRidesEnabled } from '@tricigo/api';
+import { rideService, getSupabaseClient } from '@tricigo/api';
 import { formatTRC, formatCUP, formatScheduledAt, getRelativeDay, formatTime, havanaLocalToUtcIso, rideCharge, riderChargedTotalTrc, generateHistoryCSV, rideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -62,7 +62,6 @@ function cubaDayBound(day: string, time: '00:00' | '23:59'): string | null {
 /* ── Page Component ── */
 export default function RidesPage() {
   const { t, i18n } = useTranslation('web');
-  const enabled = useGuestRidesEnabled();
   const { shownAddress } = useShownAddress();
   const router = useRouter();
 
@@ -438,7 +437,7 @@ export default function RidesPage() {
                             </span>
                             <span className="ride-card-meta-text">
                               <span className="ride-card-service-label">{SERVICE_LABELS[serviceType] ?? serviceType}</span>
-                              {enabled && ride.requester_rides_along === false && (
+                              {ride.requester_rides_along === false && (
                                 <span className="ride-card-guest">{t('guest_ride.guest_ride')}</span>
                               )}
                               <span className="ride-card-time">{formatTime(ride.created_at)}</span>

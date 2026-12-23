@@ -26,6 +26,8 @@ const ALLOWED: Allowed[] = [
   { text: '¡Gracias!', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: '5 minutos más', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: 'Espérame por favor', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
+  { text: 'Espera un momento, por favor', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
+  { text: 'Ya va en camino', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: 'Código de referido inválido', file: 'src/app/complete-profile/page.tsx', reason: 'not shown: compared with the message referralService.applyInviteCode throws (REFERRAL_CODE_INVALID)' },
   { text: 'Solicita la cuenta corporativa de TriciGo para tu empresa: viajes de tus empleados con presupuesto y control.', file: 'src/app/empresas/registro/layout.tsx', reason: 'page metadata (description, Open Graph) rendered on the server in Spanish for search engines and link previews' },
   { text: 'CUI 54552055 &middot; Nr. Reg. Com. J2026027319006', file: 'src/app/profile/about/page.tsx', reason: 'registration numbers of MACH DIGITAL TECH S.R.L. (Romania), legal identifiers' },

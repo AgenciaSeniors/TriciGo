@@ -19,10 +19,12 @@
  *   - ride.payment_method !== 'cash' (cash tips happen offline, in person)
  *   - !ride.tip_amount (don't re-prompt if the user already tipped)
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { getSupabaseClient, rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
+import { forgetTipSent, isTipUnanswered, rememberTipSent, tipWasRefused } from '@/lib/tipAttempt';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
 import './tip-flow.css';
@@ -51,7 +53,10 @@ async function tipOnRide(rideId: string): Promise<number> {
 export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProps) {
   const { t } = useTranslation('web');
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<'amount' | 'failed' | 'unknown' | null>(null);
+  const [error, setError] = useState<'amount' | 'failed' | null>(null);
+  // Sent, and nobody knows how it ended: it is never offered again from here (lib/tipAttempt.ts).
+  const [unanswered, setUnanswered] = useState(() => isTipUnanswered(rideId));
+  const [notYet, setNotYet] = useState(false);
   const [success, setSuccess] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [customValue, setCustomValue] = useState('');
@@ -61,41 +66,62 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
 
   const oneAtATime = useOneAtATime();
   const thank = () => {
+    forgetTipSent(rideId);
     setSuccess(true);
     // Give the user a beat to see the "Gracias" badge before the
     // parent refetches and unmounts us.
     setTimeout(() => onTipSubmitted?.(), 1200);
   };
-  // `add_tip` adds to the tip the ride already has, and its answer can be lost after the money moved:
-  // another tap would charge it twice. So a tip can be sent again only once the ride says it has none.
-  const checkSent = async () => {
+  /** A tip on the ride proves that it went out. None proves nothing: it may still be on its way. */
+  const wentOut = async () => {
     try {
-      if (await tipOnRide(rideId) > 0) thank();
-      else setError('failed');
+      return await tipOnRide(rideId) > 0;
     } catch (err) {
       console.error('[TipFlow] the tip could not be read back:', err);
-      setError('unknown');
+      return false;
     }
   };
   const check = () => oneAtATime(async () => {
     setSending(true);
-    await checkSent();
+    if (await wentOut()) thank();
+    else setNotYet(true);
     setSending(false);
   });
+  // Back on the page after closing it: maybe the ride has it already.
+  useEffect(() => {
+    if (!unanswered) return;
+    let alive = true;
+    void wentOut().then((out) => { if (alive && out) thank(); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the ride it opens with
+  }, []);
   const submit = (amount: number) => oneAtATime(async () => {
     if (amount <= 0 || amount > MAX_TIP_AMOUNT) {
       setError('amount');
       return;
     }
+    // Sent from another tab meanwhile.
+    if (isTipUnanswered(rideId)) {
+      setUnanswered(true);
+      return;
+    }
     setSending(true);
     setError(null);
+    rememberTipSent(rideId);
     try {
       await rideService.addTip(rideId, userId, amount);
       thank();
     } catch (err) {
       // What the server says is for the log, in English and about its tables.
       console.error('[TipFlow] add_tip failed:', err);
-      await checkSent();
+      if (tipWasRefused(err)) {
+        forgetTipSent(rideId);
+        setError('failed');
+      } else if (await wentOut()) {
+        thank();
+      } else {
+        setUnanswered(true);
+      }
     } finally {
       setSending(false);
     }
@@ -105,12 +131,15 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     return <div className="tip-flow"><h2 role="status">{t('ride.thanks_tip', { defaultValue: 'Gracias por tu propina' })}</h2></div>;
   }
 
-  if (error === 'unknown') {
+  if (unanswered) {
     return (
       <section className="tip-flow">
-        <h2>{t('ride.tip_title', { defaultValue: '¿Quieres dejar propina?' })}</h2>
-        <FormMessage tone="error">{t('ride.tip_unknown')}</FormMessage>
-        <FormButton variant="secondary" style={{ marginTop: '0.75rem' }} disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</FormButton>
+        <h2>{t('ride.tip_unknown_title')}</h2>
+        <p role="status">{notYet ? t('ride.tip_not_yet') : t('ride.tip_unknown')}</p>
+        <div className="tip-flow-check">
+          <FormButton variant="secondary" disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</FormButton>
+          <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
+        </div>
       </section>
     );
   }

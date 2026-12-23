@@ -1378,7 +1378,10 @@
   "ride": {
     "tip_amount_invalid": "The amount is outside the allowed range.",
     "tip_failed": "Couldn't send the tip. Try again.",
-    "tip_unknown": "We don't know if your tip went out. Check it before you send it again.",
+    "tip_unknown_title": "We don't know if your tip went out",
+    "tip_unknown": "The answer was lost. So you are not charged twice, check in your wallet if it was already taken.",
+    "tip_not_yet": "It is not on the ride yet. Check in your wallet if it was already taken.",
+    "tip_see_wallet": "See my wallet",
     "tip_check": "Check",
     "thanks_tip": "Thanks for your tip",
     "tip_title": "Want to leave a tip?",
@@ -1459,6 +1462,8 @@
     "quick_five_more_min": "5 more minutes",
     "quick_on_my_way": "I'm on my way",
     "quick_wait_please": "Please wait for me",
+    "quick_guest_on_the_way": "They are on their way",
+    "quick_guest_wait": "Please wait a moment",
     "quick_thank_you": "Thank you!",
     "error_title": "Chat error",
     "send_failed": "Couldn't send the message."

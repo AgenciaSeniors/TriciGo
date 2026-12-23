@@ -1378,7 +1378,10 @@
   "ride": {
     "tip_amount_invalid": "El monto está fuera del rango permitido.",
     "tip_failed": "No se pudo enviar la propina. Intenta de nuevo.",
-    "tip_unknown": "No sabemos si tu propina salió. Compruébalo antes de enviarla otra vez.",
+    "tip_unknown_title": "No sabemos si tu propina salió",
+    "tip_unknown": "Se perdió la respuesta. Para no cobrarte dos veces, mira en tu billetera si ya se descontó.",
+    "tip_not_yet": "Todavía no aparece en el viaje. Mira en tu billetera si ya se descontó.",
+    "tip_see_wallet": "Ver mi billetera",
     "tip_check": "Comprobar",
     "thanks_tip": "Gracias por tu propina",
     "tip_title": "¿Quieres dejar propina?",
@@ -1459,6 +1462,8 @@
     "quick_five_more_min": "5 minutos más",
     "quick_on_my_way": "Voy en camino",
     "quick_wait_please": "Espérame por favor",
+    "quick_guest_on_the_way": "Ya va en camino",
+    "quick_guest_wait": "Espera un momento, por favor",
     "quick_thank_you": "¡Gracias!",
     "error_title": "Error en el chat",
     "send_failed": "No se pudo enviar el mensaje."

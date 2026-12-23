@@ -1,6 +1,6 @@
 'use client';
 
-import { useGuestRidesEnabled, useRideGuestLabel } from '@tricigo/api';
+import { useRideGuestLabel } from '@tricigo/api';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
@@ -99,8 +99,8 @@ export default function RideDetailPage() {
 
   // ── Data state ──
   const [ride, setRide] = useState<RideWithDriver | null>(null);
-  const guestEnabled = useGuestRidesEnabled();
-  const guest = useRideGuestLabel(ride, userId, guestEnabled);
+  // Who travelled is a fact of the ride, whether or not a new one can be booked for someone else today.
+  const guest = useRideGuestLabel(ride, userId, true);
   const [loading, setLoading] = useState(true);
   // What went wrong loading the ride; the text is picked when it renders.
   const [error, setError] = useState<'not_found' | 'load_failed' | null>(null);

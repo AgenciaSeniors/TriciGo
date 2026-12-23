@@ -1378,7 +1378,10 @@
   "ride": {
     "tip_amount_invalid": "O valor está fora do intervalo permitido.",
     "tip_failed": "Não foi possível enviar a gorjeta. Tente de novo.",
-    "tip_unknown": "Não sabemos se sua gorjeta foi enviada. Verifique antes de enviar de novo.",
+    "tip_unknown_title": "Não sabemos se sua gorjeta foi enviada",
+    "tip_unknown": "A resposta se perdeu. Para não cobrar você duas vezes, veja na sua carteira se já foi descontada.",
+    "tip_not_yet": "Ainda não aparece na viagem. Veja na sua carteira se já foi descontada.",
+    "tip_see_wallet": "Ver minha carteira",
     "tip_check": "Verificar",
     "thanks_tip": "Obrigado pela sua gorjeta",
     "tip_title": "Quer deixar uma gorjeta?",
@@ -1459,6 +1462,8 @@
     "quick_five_more_min": "Mais 5 minutos",
     "quick_on_my_way": "Estou a caminho",
     "quick_wait_please": "Me espere, por favor",
+    "quick_guest_on_the_way": "Já está a caminho",
+    "quick_guest_wait": "Espere um momento, por favor",
     "quick_thank_you": "Obrigado!",
     "error_title": "Erro no chat",
     "send_failed": "Não foi possível enviar a mensagem."

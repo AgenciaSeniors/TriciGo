@@ -54,7 +54,8 @@ afterEach(() => vi.unstubAllGlobals());
 const open = async () => { await renderScreen(RideDetailPage); await waitFor(() => expect(screenText()).toContain('El Capitolio')); };
 
 describe('web /rides/[id]', () => {
-  it('names who travelled, and asks about their ride and not about the requester’s', async () => {
+  it.each([['on', true], ['off', false]])('names who travelled, and asks about their ride and not about the requester’s, with new guest rides %s', async (_, enabled) => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ key: 'guest_rides_enabled', value: enabled }]));
     ride.requester_rides_along = false;
     await open();
     await waitFor(() => expect(screenText()).toContain(web('guest_ride.ride_for', { name: 'María' })));

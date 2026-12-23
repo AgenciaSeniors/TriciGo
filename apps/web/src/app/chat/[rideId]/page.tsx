@@ -52,6 +52,8 @@ function RideChat({ rideId, userId, authLoading }: {
   const [sending, setSending] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [rideStatus, setRideStatus] = useState<string | null>(null);
+  // Who writes is not who gets in the car: "Voy en camino" would be about the wrong person (TG-10).
+  const [forSomeoneElse, setForSomeoneElse] = useState(false);
   // Block/report the driver (TG-18, as the app's chat menu): the driver's
   // users.id, and the ride's rider, who is the only one who may use it.
   const [driverUserId, setDriverUserId] = useState<string | null>(null);
@@ -96,6 +98,7 @@ function RideChat({ rideId, userId, authLoading }: {
         if (cancelled || !ride) return;
         driverReadRef.current = ride.driver_id;
         setRideStatus(ride.status);
+        setForSomeoneElse(ride.requester_rides_along === false);
         setDriverUserId(ride.driver_user_id);
         setRideCustomerId(ride.customer_id);
         if (ride.driver_name) setDriverName(ride.driver_name.split(' ')[0] || ride.driver_name);
@@ -182,14 +185,14 @@ function RideChat({ rideId, userId, authLoading }: {
   // Spanish whatever the page's language. The chip shows it translated.
   const QUICK_REPLY_MESSAGES: Record<string, string> = {
     five_more_min: '5 minutos más',
-    on_my_way: 'Voy en camino',
-    wait_please: 'Espérame por favor',
+    on_my_way: forSomeoneElse ? 'Ya va en camino' : 'Voy en camino',
+    wait_please: forSomeoneElse ? 'Espera un momento, por favor' : 'Espérame por favor',
     thank_you: '¡Gracias!',
   };
   const QUICK_REPLY_LABELS: Record<string, string> = {
     five_more_min: t('web:chat.quick_five_more_min', { defaultValue: '5 minutos más' }),
-    on_my_way: t('web:chat.quick_on_my_way', { defaultValue: 'Voy en camino' }),
-    wait_please: t('web:chat.quick_wait_please', { defaultValue: 'Espérame por favor' }),
+    on_my_way: forSomeoneElse ? t('web:chat.quick_guest_on_the_way') : t('web:chat.quick_on_my_way', { defaultValue: 'Voy en camino' }),
+    wait_please: forSomeoneElse ? t('web:chat.quick_guest_wait') : t('web:chat.quick_wait_please', { defaultValue: 'Espérame por favor' }),
     thank_you: t('web:chat.quick_thank_you', { defaultValue: '¡Gracias!' }),
   };
 

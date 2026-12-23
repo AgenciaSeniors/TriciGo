@@ -1,5 +1,5 @@
 // Two taps before a button is drawn as busy: one tip, one cancel, one rating (TG-18).
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
@@ -11,6 +11,7 @@ import { TipFlow } from '@/components/TipFlow';
 import { DRIVER_USER_ID, RIDE_ID, RIDER_ID, serveRide, type TrackServer } from './trackServer';
 
 const twice = async (button: HTMLElement) => { await act(async () => { button.click(); button.click(); }); await flush(); };
+vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a> }));
 let server: TrackServer;
 beforeEach(async () => { server = await serveRide({ status: 'searching', driver_id: null }); });
 afterEach(() => { vi.restoreAllMocks(); });
@@ -26,7 +27,7 @@ describe('one tap, one action', () => {
 
   describe('a tip whose answer is lost', () => {
     const lost = () => { throw new TypeError('Failed to fetch'); };
-    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+    beforeEach(() => { localStorage.clear(); vi.spyOn(console, 'error').mockImplementation(() => undefined); });
     const sendIt = async () => {
       await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
       await press(queryAllButtons(/%/)[0]!);
@@ -39,12 +40,73 @@ describe('one tap, one action', () => {
       expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
     });
 
-    it('can be sent again when the ride has none', async () => {
+    const unknown = () => waitFor(() => expect(screenText()).toContain(tr('ride.tip_unknown', { ns: 'web' })));
+    const notOffered = () => {
+      expect(queryAllButtons(/%/)).toHaveLength(0);
+      expect(queryAllButtons(tr('ride.tip_send', { ns: 'web' }))).toHaveLength(0);
+      expect(document.querySelector('a[href="/wallet"]')?.textContent).toBe(tr('ride.tip_see_wallet', { ns: 'web' }));
+    };
+
+    it('is not offered again though the ride has none: the first one may still be on its way', async () => {
       server.ride = { ...server.ride, tip_amount: 0 };
       server.backend.onPath('/rest/v1/rpc/add_tip', lost);
       await sendIt();
+      await unknown();
+      notOffered();
+      await press(getButton(tr('ride.tip_check', { ns: 'web' })));
+      await waitFor(() => expect(screenText()).toContain(tr('ride.tip_not_yet', { ns: 'web' })));
+      notOffered();
+      // Now the first one ends.
+      server.ride = { ...server.ride, tip_amount: 100 };
+      await press(getButton(tr('ride.tip_check', { ns: 'web' })));
+      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
+    });
+
+    it.each([
+      ['a gateway that got tired', () => new Response('<html>504</html>', { status: 504 })],
+      ['the connection of the server with its database', () => json({ code: '08006', message: 'connection failure' }, { status: 503 })],
+      ['the database going away', () => json({ code: '57P01', message: 'terminating connection' }, { status: 503 })],
+    ])('%s says nothing either', async (_, answer) => {
+      server.backend.onPath('/rest/v1/rpc/add_tip', answer);
+      await sendIt();
+      await unknown();
+      notOffered();
+    });
+
+    it('nor after closing the page and coming back, in this one or in the detail of the ride', async () => {
+      server.backend.onPath('/rest/v1/rpc/add_tip', lost);
+      const first = await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
+      await press(queryAllButtons(/%/)[0]!);
+      await unknown();
+      await first.unmount();
+      const again = await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
+      await unknown();
+      notOffered();
+      await again.unmount();
+      // Another ride has nothing to do with it.
+      await renderScreen(TipFlow, { rideId: '55555555-5555-4555-8555-555555555555', userId: RIDER_ID, fareCup: 1000 });
+      expect(queryAllButtons(/%/).length).toBeGreaterThan(0);
+    });
+
+    it('nor from another tab that was already open', async () => {
+      await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
+      localStorage.setItem(`tricigo_tip_sent:${RIDE_ID}`, '1');
+      await press(queryAllButtons(/%/)[0]!);
+      await unknown();
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(0);
+    });
+
+    it('can be sent again when the server said that it did not take it', async () => {
+      let balance = 0;
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => (balance ? json('id') : json({ code: 'P0001', message: 'Insufficient balance' }, { status: 400 })));
+      await sendIt();
       await waitFor(() => expect(screenText()).toContain(tr('ride.tip_failed', { ns: 'web' })));
       expect(isDisabled(queryAllButtons(/%/)[0]!)).toBe(false);
+      balance = 1;
+      await press(queryAllButtons(/%/)[0]!);
+      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      expect(localStorage.getItem(`tricigo_tip_sent:${RIDE_ID}`)).toBeNull();
     });
 
     it('is only checked while nobody knows', async () => {
@@ -52,8 +114,8 @@ describe('one tap, one action', () => {
       let online = false;
       server.backend.onPath('/rest/v1/rides', (req) => (online ? restRowsResponse(req, [server.ride]) : lost()));
       await sendIt();
-      await waitFor(() => expect(screenText()).toContain(tr('ride.tip_unknown', { ns: 'web' })));
-      expect(queryAllButtons(/%/)).toHaveLength(0);
+      await unknown();
+      notOffered();
       online = true;
       await press(getButton(tr('ride.tip_check', { ns: 'web' })));
       await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
