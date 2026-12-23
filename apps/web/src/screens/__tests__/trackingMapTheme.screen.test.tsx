@@ -10,6 +10,8 @@
 // the test says so and routes that answer when the test says so.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
@@ -248,4 +250,41 @@ describe('the glow of the Moto Deportiva (TG-66)', () => {
     expect(fake.imageLoads).toEqual([]);
     expect(fake.sources[DRIVER_GLOW_SOURCE_ID]).toBeUndefined();
   });
+});
+
+// TG8-C4-04 (cross-review tg8-map-attribution-c4): inside .track-map-hero the map kept its
+// 250 px minimum, so on a low desktop window it was taller than the hero and its bottom
+// corner (the logo and the "i", track.css) fell under the window's bottom edge. The test
+// renders the map with the style each tracking page gives it and reads the minimum the
+// real element gets.
+describe('the tracking pages let the map shrink to the hero (TG8-C4-04)', () => {
+  const pages = ['app/track/[id]/page.tsx', 'app/track/share/[token]/page.tsx'];
+  const pageStyle = (file: string): Record<string, string | number> => {
+    const src = readFileSync(join(__dirname, '../..', file), 'utf8');
+    const body = /<TrackingMap[\s\S]*?style=\{\{([^}]*)\}\}/.exec(src)?.[1] ?? '';
+    const style: Record<string, string | number> = {};
+    for (const [, k, v] of body.matchAll(/(\w+):\s*('[^']*'|\d+)/g)) style[k!] = v!.startsWith("'") ? v!.slice(1, -1) : Number(v);
+    return style;
+  };
+
+  it.each(pages.flatMap((p) => [[p, 844, 320, 104], [p, 900, 280, 68], [p, 1024, 300, 104]] as const))(
+    '%s at %d×%d with a %d px header: the logo corner is inside the window',
+    async (file, _w, view, header) => {
+      const style = pageStyle(file);
+      expect(style.height).toBe('100%');
+      await renderScreen(() => (
+        <div className="track-map-hero">
+          <TrackingMap pickupLat={PICKUP.lat} pickupLng={PICKUP.lng} dropoffLat={DROPOFF.lat} dropoffLng={DROPOFF.lng} style={style} />
+        </div>
+      ));
+      const map = document.querySelector('.track-map-hero > div') as HTMLElement;
+      const min = Number.parseFloat(map.style.minHeight || '0') || 0;
+      // track.css: the hero is the window under the header; the map fills it, or its minimum.
+      const heroH = view - header;
+      const mapBottom = header + Math.max(heroH, min);
+      // The corner: bottom 0, mapbox-gl's 10 px margin, the 24 px "i".
+      expect(mapBottom - 10).toBeLessThanOrEqual(view);
+      expect(mapBottom - 10 - 24).toBeGreaterThanOrEqual(header);
+    },
+  );
 });

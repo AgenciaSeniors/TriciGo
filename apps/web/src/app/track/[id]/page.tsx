@@ -925,7 +925,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
               departed_at: w.departed_at ?? null,
             }))}
             rideStatus={ride.status}
-            style={{ width: '100%', height: '100%', borderRadius: 0 }}
+            // TG8-C4-04: the hero sets the height; TrackingMap's 250 px minimum would push
+            // the map, and its bottom corner (track.css), past a low window's bottom.
+            style={{ width: '100%', height: '100%', minHeight: 0, borderRadius: 0 }}
           />
 
           {/* Minutes measured from the driver's position, and to where (D06). Without
