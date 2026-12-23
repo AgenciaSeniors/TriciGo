@@ -140,7 +140,7 @@ export function FareBreakdownCard({
             color={surgeType === 'weather' ? '#3b82f6' : '#f97316'}
           />
           <Text variant="bodySmall" className={`ml-2 font-medium ${
-            surgeType === 'weather' ? 'text-blue-600' : 'text-orange-600'
+            surgeType === 'weather' ? 'text-blue-600' : 'text-orange-700'
           }`}>
             {surgeType === 'weather'
               ? (weatherSurgeLabel ?? 'Weather fare')

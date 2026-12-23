@@ -237,8 +237,8 @@ export default function TripDetailScreen() {
   const toneText: Record<FareRow['tone'], { variant: 'caption' | 'bodySmall'; className?: string; color?: 'primary' }> = {
     main: { variant: 'caption', color: 'primary' },
     muted: { variant: 'caption', color: 'primary', className: 'opacity-40' },
-    warn: { variant: 'caption', className: 'text-orange-400' },
-    minus: { variant: 'bodySmall', className: 'text-red-400' },
+    warn: { variant: 'caption', className: 'text-orange-700 dark:text-orange-400' },
+    minus: { variant: 'bodySmall', className: 'text-red-700 dark:text-red-400' },
     plus: { variant: 'bodySmall', className: 'text-green-600' },
     total: { variant: 'bodySmall', color: 'primary' },
   };

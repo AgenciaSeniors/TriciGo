@@ -2177,7 +2177,7 @@ function WebHomeScreen() {
                 )}
               </div>
               {promoResult && (
-                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? '#22c55e' : '#ef4444' }}>
+                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'light' : 'dark'] }}>
                   {promoResult.valid
                     ? t('home.web_promo_discount', {
                         defaultValue: 'Descuento: -{{amount}}',
@@ -6174,8 +6174,8 @@ function ReviewingView() {
               {promoResult && (
                 <Text
                   variant="caption"
-                  color={promoResult.valid ? 'accent' : 'error'}
-                  className={promoResult.valid ? 'mt-2 text-green-600' : 'mt-2'}
+                  color={promoResult.valid ? 'success' : 'error'}
+                  className="mt-2"
                 >
                   {/* discountAmount comes back in CUP from validate_promo_code —
                       formatTRC labelled it "TRC" (TriciCoin), a different unit. */}

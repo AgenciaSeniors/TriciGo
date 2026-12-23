@@ -580,7 +580,7 @@ function WebWalletScreen() {
                       <View style={{ alignItems: 'flex-end' }}>
                         <Text
                           variant="body"
-                          className={`font-semibold ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}
+                          className={`font-semibold ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
                           {view.isZero ? '' : isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(signedAmount))}

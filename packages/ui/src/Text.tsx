@@ -11,7 +11,7 @@ export interface TextProps extends RNTextProps {
     | 'displayXl' | 'displayLg' | 'displayMd'
     | 'accentItalic'
     | 'captionMono' | 'numberMono';
-  color?: 'primary' | 'secondary' | 'tertiary' | 'inverse' | 'accent' | 'error' | 'muted';
+  color?: 'primary' | 'secondary' | 'tertiary' | 'inverse' | 'accent' | 'error' | 'success' | 'muted';
 }
 
 const variantClasses = {
@@ -75,6 +75,8 @@ const colorClasses = {
   // #EF4444 was 3.76:1 on white. A fixed surface (Screen bg="dark", a
   // bg-red-50 box) takes colors.error.light or .dark inline instead.
   error: 'text-error-dark dark:text-error-light',
+  // The same pair in green. A green class next to another `color` loses to it.
+  success: 'text-success-dark dark:text-success-light',
   muted: 'text-neutral-500 dark:text-neutral-400',
 } as const;
 

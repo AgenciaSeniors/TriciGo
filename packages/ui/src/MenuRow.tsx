@@ -109,8 +109,8 @@ export function MenuRow({
       <View className={`flex-1 ${iconBg ? 'ml-3' : 'ml-4'}`}>
         <Text
           variant="body"
-          className={destructive ? 'text-red-500' : ''}
-          style={!destructive && forceDark ? { color: '#f5f5f5' } : undefined}
+          color={destructive ? 'error' : 'primary'}
+          style={forceDark ? { color: destructive ? colors.error.light : '#f5f5f5' } : undefined}
         >
           {label}
         </Text>
