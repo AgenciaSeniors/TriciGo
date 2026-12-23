@@ -75,7 +75,7 @@ beforeAll(() => {
 describe('wallet copy (R8-01)', () => {
   it('reads the keys of the native wallet and the recharge sheet', () => {
     expect(names(usedKeys(nativeWallet, 'common'))).toEqual(
-      expect.arrayContaining(['common:wallet.balance_label', 'common:wallet.pay_with_card', 'common:wallet.filter_all']),
+      expect.arrayContaining(['common:wallet.balance_label', 'common:wallet.pay_with_card', 'common:wallet.txn_recharge']),
     );
   });
 

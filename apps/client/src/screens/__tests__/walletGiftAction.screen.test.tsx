@@ -30,7 +30,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([]));
   useAuthStore.setState({ user: { id: RIDER } as never });
   await backend.signIn({ id: RIDER });
 });
