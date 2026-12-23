@@ -147,6 +147,34 @@ describe('the close says what to collect and what stays', () => {
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
     expect(screenText()).toContain(tr('trip_payment.note_tricicoin_closed', D));
   });
+
+  // For every way of paying the three figures close: the cash and the balance make the fare, and the
+  // fare less the commission, plus what TriciGo paid for a discount, is what stays. None is a guess.
+  const promo = { discount_amount_cup: 1000, promo_code_id: '00000000-0000-4000-8000-0000000000a1' };
+  const partner = { discount_amount_cup: 400, partner_discount_cup: 400 };
+  it.each([
+    ['cash', 'cash', {}, { fare: 6271, cash: 6271, wallet: 0, commission: 627, cover: 0 }],
+    ['TriciCoin', 'tricicoin', {}, { fare: 6271, cash: 0, wallet: 6271, commission: 627, cover: 0 }],
+    ['mixed', 'mixed', { wallet_ratio: 0.5 }, { fare: 6271, cash: 3135, wallet: 3136, commission: 627, cover: 0 }],
+    ['a promo code', 'cash', promo, { fare: 3071, cash: 3071, wallet: 0, commission: 461, cover: 850 }],
+    ['a partner place', 'cash', partner, { fare: 3671, cash: 3671, wallet: 0, commission: 551, cover: 340 }],
+    ['a company with its own rate', 'corporate', { corporate_account_id: '00000000-0000-4000-8000-0000000000c0' }, { fare: 4071, cash: 0, wallet: 0, commission: 407, cover: 0 }],
+  ] as const)('%s: the figures close and carry no "~"', async (_name, method, extra, want) => {
+    backend.onPath('/rest/v1/ledger_transactions', () =>
+      json(want.cover ? [{ idempotency_key: `promo_subsidy:${RIDE_ID}`, ledger_entries: [{ amount: want.cover }] }] : []),
+    );
+    await finish(method, completed({
+      payment_method: method, final_fare_cup: want.fare, final_fare_trc: want.fare, commission_amount: want.commission,
+      driver_earnings: want.fare - want.commission, wait_time_charge_cup: 0,
+      wallet_amount_cup: method === 'mixed' ? want.wallet : 0, cash_amount_cup: method === 'mixed' ? want.cash : 0,
+    }), extra);
+    const amount = (figure: 'cash' | 'commission' | 'net') => Number((cell(figure).match(/\d[\d.,]*/)?.[0] ?? 'NaN').replace(/[^0-9]/g, ''));
+    await waitFor(() => expect(amount('net')).toBe(want.fare - want.commission + want.cover));
+    expect(amount('cash')).toBe(want.cash);
+    expect(amount('commission')).toBe(want.commission);
+    if (method !== 'corporate') expect(want.cash + want.wallet).toBe(want.fare);
+    for (const figure of ['cash', 'commission', 'net'] as const) expect(cell(figure)).not.toContain('~');
+  });
 });
 
 describe("a rider's discount: TriciGo's cover", () => {

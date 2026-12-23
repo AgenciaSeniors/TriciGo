@@ -72,6 +72,9 @@ describe('fetchDiscountCovers', () => {
     expect(request.pathname).toBe('/rest/v1/ledger_transactions');
     expect(request.searchParams.get('select')).toBe('idempotency_key,ledger_entries(amount)');
     expect(keysOf(request)).toEqual([`promo_subsidy:${id(1)}`, `promo_subsidy:${id(2)}`]);
+    // The rule of getDriverPromoSubsidy (the trip detail): only a posted transaction was paid, so
+    // the lists, the close and the receipt never say another amount than the detail.
+    expect(request.searchParams.get('status')).toBe('eq.posted');
   });
 
   it("counts only the positive entry: an admin also reads the platform's", async () => {

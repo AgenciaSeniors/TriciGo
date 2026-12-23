@@ -46,7 +46,8 @@ export async function fetchDiscountCovers(rideIds: readonly string[]): Promise<M
     const { data, error } = await supabase
       .from('ledger_transactions')
       .select('idempotency_key, ledger_entries(amount)')
-      .in('idempotency_key', keys);
+      .in('idempotency_key', keys)
+      .eq('status', 'posted');
     if (error) throw error;
     for (const row of (data ?? []) as unknown as CoverRow[]) {
       const rideId = row.idempotency_key.slice(DISCOUNT_COVER_KEY_PREFIX.length);
