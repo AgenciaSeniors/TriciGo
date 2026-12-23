@@ -754,6 +754,7 @@ export default function BookingMap({
         {/* Bottom address bar + confirm button */}
         {selectionStep !== 'done' && (
           <div
+            data-map-bottom-cover=""
             style={{
               position: 'absolute',
               bottom: 0,

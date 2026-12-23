@@ -37,3 +37,30 @@ describe('keepCornerUnderSiteTop', () => {
     expect(corner.style.top).toBe('154px');
   });
 });
+
+// TG8-C3-10 (cross-review tg8-map-attribution-c3): with an 68 px header and the 420 px map at
+// -267, the corner went down 335 px, onto /book's confirm bar (z-index 15, at most from 350).
+describe('the corner and /book’s confirm bar', () => {
+  it('stops right above the bar', () => {
+    const barH = 70;
+    const px = cornerInsetUnderSiteTop(68, -267, 420, barH);
+    // mapbox-gl's own 10 px margin and the 24 px "i" under the inset.
+    expect(px + 10 + 24).toBeLessThanOrEqual(420 - barH);
+    // Without a bar, as before.
+    expect(cornerInsetUnderSiteTop(68, -267, 420)).toBe(335);
+  });
+
+  it('reads the bar the page marks next to the map', async () => {
+    document.body.innerHTML = '<div data-site-top></div><div><div id="map"><div class="mapboxgl-ctrl-top-left"></div></div><div data-map-bottom-cover></div></div>';
+    const site = document.querySelector('[data-site-top]') as HTMLElement;
+    const container = document.getElementById('map') as HTMLElement;
+    const bar = document.querySelector('[data-map-bottom-cover]') as HTMLElement;
+    site.getBoundingClientRect = () => ({ bottom: 68, top: 0 } as DOMRect);
+    container.getBoundingClientRect = () => ({ top: -267, height: 420, bottom: 153 } as DOMRect);
+    bar.getBoundingClientRect = () => ({ height: 70 } as DOMRect);
+    const stop = keepCornerUnderSiteTop({ getContainer: () => container });
+    const corner = container.querySelector('.mapboxgl-ctrl-top-left') as HTMLElement;
+    expect(Number.parseFloat(corner.style.top) + 10 + 24).toBeLessThanOrEqual(420 - 70);
+    stop();
+  });
+});

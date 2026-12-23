@@ -3,13 +3,19 @@ import { MAP_ORNAMENT_STRIP, setWebMapOrnamentsInset, type WebMapWithContainer }
 /**
  * TG-8: how far the top-left corner of a map (logo and "i") moves down to stay under the
  * site's sticky header: what the header covers of the map's top, never so far that the
- * corner leaves the map.
+ * corner leaves the map, nor into what the page draws over the map's bottom (`bottomCover`,
+ * /book's confirm bar, TG8-C3-10). When the part of the map left between them is shorter
+ * than the strip, the bar keeps its place and the corner stops right above it.
  */
-export function cornerInsetUnderSiteTop(siteTopBottom: number, mapTop: number, mapHeight: number): number {
+export function cornerInsetUnderSiteTop(siteTopBottom: number, mapTop: number, mapHeight: number, bottomCover = 0): number {
   const covered = Math.ceil(siteTopBottom - mapTop);
   if (!(covered > 0)) return 0;
-  return Math.min(covered, Math.max(0, Math.floor(mapHeight - MAP_ORNAMENT_STRIP)));
+  const cover = Number.isFinite(bottomCover) && bottomCover > 0 ? bottomCover : 0;
+  return Math.min(covered, Math.max(0, Math.floor(mapHeight - cover - MAP_ORNAMENT_STRIP)));
 }
+
+/** What a page draws over its map's bottom edge marks itself with this attribute (a sibling of the map). */
+export const MAP_BOTTOM_COVER_ATTR = 'data-map-bottom-cover';
 
 /**
  * Keep a page map's top-left corner under the sticky header (SiteTop, with the offline notice)
@@ -24,7 +30,9 @@ export function keepCornerUnderSiteTop(map: WebMapWithContainer): () => void {
     const site = document.querySelector('[data-site-top]');
     if (!container || !site) return;
     const box = container.getBoundingClientRect();
-    setWebMapOrnamentsInset(map, 'top-left', cornerInsetUnderSiteTop(site.getBoundingClientRect().bottom, box.top, box.height));
+    const bar = container.parentElement?.querySelector(`[${MAP_BOTTOM_COVER_ATTR}]`);
+    const barH = bar ? bar.getBoundingClientRect().height : 0;
+    setWebMapOrnamentsInset(map, 'top-left', cornerInsetUnderSiteTop(site.getBoundingClientRect().bottom, box.top, box.height, barH));
   };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
   update();
