@@ -1,6 +1,6 @@
-import React, { useEffect, useCallback, useState } from 'react';
-import { View, Pressable, Linking, ActivityIndicator } from 'react-native';
-import { router } from 'expo-router';
+import React, { useEffect, useCallback, useRef, useState } from 'react';
+import { AppState, View, Pressable, Linking, ActivityIndicator } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
@@ -19,8 +19,13 @@ import { useOnboardingStore } from '@/stores/onboarding.store';
 import { hasSubmittedApplication, missingOnboardingStep } from '@/utils/onboardingProgress';
 
 export default function PendingScreen() {
+  const userId = useAuthStore(s => s.user?.id);
+  const session = useAuthStore(s => s.sessionGeneration);
+  return <ApplicationStatus key={session + ':' + userId} userId={userId} />;
+}
+
+function ApplicationStatus({ userId }: { userId?: string }) {
   const { t } = useTranslation('driver');
-  const user = useAuthStore((s) => s.user);
   // Support WhatsApp / phone: the operator on shift when the server names one (00683),
   // else the first of the numbers set in platform_config (00682). Never empty.
   const { phone: contactPhone } = useSupportPhone();
@@ -31,7 +36,7 @@ export default function PendingScreen() {
   // status is known it shows a spinner, never "Estamos revisando tu solicitud";
   // with nothing sent it goes to the onboarding step that is missing. Only the
   // server says that nothing was sent: the stored status can be from before.
-  const storedStatus = useDriverStore((s) => s.profile?.status);
+  const storedStatus = useDriverStore(s => s.profile?.user_id === userId ? s.profile?.status : undefined);
   const [driverStatus, setDriverStatus] = useState<string>(
     hasSubmittedApplication(storedStatus) ? storedStatus! : 'checking',
   );
@@ -73,64 +78,101 @@ export default function PendingScreen() {
   // in personal-info / vehicle-info / documents / review.
   const doLogout = useLogout();
 
-  const checkStatus = useCallback(async () => {
-    if (!user?.id) return;
-    try {
-      const profile = await driverService.getProfile(user.id);
-      if (!profile) {
-        // No row is not proof that nothing was sent: a request without a
-        // session also gets none (RLS), not an error. It counts only with a
-        // session and with no sent application known here.
-        if (hasSubmittedApplication(useDriverStore.getState().profile?.status)) return;
-        if (!(await authService.getSession())) return;
-        goToMissingStep();
-        return;
-      }
-      if (!hasSubmittedApplication(profile.status)) {
-        goToMissingStep();
-        return;
-      }
+  const left = useRef(false);
+  const stopWatching = useRef<(() => void) | null>(null);
+  useFocusEffect(useCallback(() => {
+    stopWatching.current?.();
+    if (!userId || left.current) return;
+    const session = useAuthStore.getState().sessionGeneration;
+    let active = AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
+    let generation = 0;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let outstanding = 0;
+    let started = 0;
 
-      setDriverStatus(profile.status);
-
-      if (profile.status === 'approved') {
-        setProfile(profile);
-        router.replace('/(tabs)');
-        return;
-      }
-
-      if (profile.status === 'rejected') {
-        // Fetch rejection reason from admin_actions
-        try {
+    const check = async () => {
+      if (!active || left.current) return;
+      const auth = useAuthStore.getState();
+      if (auth.sessionUserId !== undefined && auth.sessionUserId !== userId) return;
+      // One overlapping poll lets a newer approval through even when the
+      // first read hangs. Give a slow replacement two full ticks to finish.
+      if (outstanding >= 2 && Date.now() - started < 45000) return;
+      const mine = ++generation;
+      const initial = useDriverStore.getState().profile;
+      outstanding++;
+      started = Date.now();
+      const current = () => {
+        const now = useAuthStore.getState();
+        return active && !left.current && mine === generation && now.user?.id === userId
+          && now.sessionGeneration === session && useDriverStore.getState().profile === initial;
+      };
+      try {
+        const profile = await driverService.getProfile(userId);
+        if (!current()) return;
+        if (!profile) {
+          // An empty read without a session is not evidence of an unsent application.
+          if (initial?.user_id === userId && hasSubmittedApplication(initial.status)) return;
+          const signedIn = await authService.getSession();
+          if (!current() || signedIn?.user.id !== userId) return;
+        } else if (profile.user_id !== userId) return;
+        if (!profile || !hasSubmittedApplication(profile.status)) {
+          left.current = true;
+          goToMissingStep();
+          return;
+        }
+        if (profile.status === 'approved') {
+          left.current = true;
+          setProfile(profile);
+          router.replace('/(tabs)');
+          return;
+        }
+        setDriverStatus(profile.status);
+        setRejectionReason(null);
+        setSuspensionReason(profile.status === 'suspended'
+          ? (profile as { suspended_reason?: string }).suspended_reason ?? null : null);
+        if (profile.status === 'rejected') {
           const { getSupabaseClient } = await import('@tricigo/api');
-          const supabase = getSupabaseClient();
-          const { data: actions } = await supabase
+          if (!current()) return;
+          const { data: actions } = await getSupabaseClient()
             .from('admin_actions')
             .select('reason')
             .eq('target_id', profile.id)
             .eq('action', 'reject_driver')
             .order('created_at', { ascending: false })
             .limit(1);
-          setRejectionReason(actions?.[0]?.reason ?? null);
-        } catch {
-          setRejectionReason(null);
+          if (current()) setRejectionReason(actions?.[0]?.reason ?? null);
         }
+      } catch {
+        // Keep the previous application on screen until a successful read.
+      } finally {
+        if (mine === generation) outstanding = 0;
       }
-
-      if (profile.status === 'suspended') {
-        setSuspensionReason((profile as any).suspended_reason ?? null);
-      }
-    } catch {
-      // Ignore — will retry
+    };
+    function pause() {
+      active = false;
+      generation++;
+      outstanding = 0;
+      clearInterval(interval);
     }
-  }, [user?.id, setProfile, goToMissingStep]);
-
-  // Poll every 15 seconds
-  useEffect(() => {
-    checkStatus();
-    const interval = setInterval(checkStatus, 15000);
-    return () => clearInterval(interval);
-  }, [checkStatus]);
+    function resume() {
+      active = true;
+      void check();
+      clearInterval(interval);
+      interval = setInterval(() => { void check(); }, 15000);
+    }
+    if (active) resume();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') pause();
+      else if (!active) resume();
+    });
+    const stop = () => {
+      pause();
+      subscription.remove();
+      stopWatching.current = null;
+    };
+    stopWatching.current = stop;
+    return () => stopWatching.current?.();
+  }, [userId, setProfile, goToMissingStep]));
 
   if (driverStatus === 'checking') {
     return (
