@@ -78,7 +78,7 @@ and the home and the trip stay dark, so there is no half state on screen.
 ## The header of the home (2053)
 
 On a phone of 360 points the role was cut ("Condu…"), and with the bell and "Fuera de línea"
-the language covered half of the logo. The four parts asked for 385 points and there are 328.
+the language covered half of the logo. The four parts asked for 442 points and there are 328.
 
 - The role goes under the wordmark. The card is as wide as the wordmark and does not give way.
 - The language is a round button of 44, like the bell. Its menu is solid.
