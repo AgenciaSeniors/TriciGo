@@ -276,16 +276,24 @@ export function DraggableSheet({
             ]}
           />
         </View>
-        {withFooter ? (
+        {withFooter || scrollable ? (
           <>
             {/* The panel hides what overflows: with a footer, the content scrolls in its own
-                region and the footer stays in view after it (Codex, tg78-driver-trip-v7). */}
+                region and the footer stays in view after it (Codex, tg78-driver-trip-v7).
+                TG8-C3-07: a scrollable sheet without a footer scrolls too, or a capped
+                panel cut its last actions. */}
             <ScrollView testID="sheet-web-content" style={styles.webContent} keyboardShouldPersistTaps="handled">
               {children}
             </ScrollView>
-            <View testID="sheet-footer" style={[styles.footer, styles.webFooter, { backgroundColor: sheetColor }]}>
-              {footer}
-            </View>
+            {withFooter ? (
+              <View
+                testID="sheet-footer"
+                onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
+                style={[styles.footer, styles.webFooter, { backgroundColor: sheetColor }]}
+              >
+                {footer}
+              </View>
+            ) : null}
           </>
         ) : (
           children

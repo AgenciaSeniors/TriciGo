@@ -57,6 +57,32 @@ describe('DraggableSheet on the web', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  // TG8-C3-07 (cross-review tg8-map-attribution-c3): the trip summary is scrollable with no
+  // footer and its panel is capped for the logo strip: its last actions must scroll into view.
+  it('a scrollable sheet without a footer scrolls its content (capped at 312 px)', async () => {
+    await renderScreen(() => createElement(DraggableSheet, { snapPoints: ['50%', '90%'], scrollable: true, style: { maxHeight: 312 } } as never, rows(60)));
+    const content = document.querySelector('[data-testid="sheet-web-content"]');
+    expect(content).not.toBeNull();
+    expect(content!.textContent).toContain('Fila 60');
+    expect(['auto', 'scroll']).toContain(getComputedStyle(content!).overflowY);
+    expect(getComputedStyle(content!).flexShrink).toBe('1');
+    expect(document.querySelector('[data-testid="sheet-footer"]')).toBeNull();
+    const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
+    expect(getComputedStyle(panel).maxHeight).toBe('312px');
+  });
+
+  it('a footer reports its height on the web too (the trip panel needs it to keep its room)', async () => {
+    const onFooterHeight = vi.fn();
+    const { installFakeLayout, layoutView } = await import('@tricigo/screen-test/layout');
+    installFakeLayout();
+    await renderScreen(() => createElement(DraggableSheet, {
+      snapPoints: ['50%'], scrollable: true, onFooterHeight, footer: createElement(Text, null, 'Acción'),
+    } as never, rows(3)));
+    const { act } = await import('react');
+    await act(async () => { await layoutView(document.querySelector('[data-testid="sheet-footer"]')!, { y: 200, height: 72 }); });
+    expect(onFooterHeight).toHaveBeenLastCalledWith(72);
+  });
+
   it('a sheet without a footer draws its content as before', async () => {
     await renderScreen(() => createElement(DraggableSheet, { snapPoints: ['50%'] } as never, rows(3)));
     expect(document.querySelector('[data-testid="sheet-web-content"]')).toBeNull();
