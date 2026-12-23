@@ -179,10 +179,14 @@ export function ConfirmLocationScreen({
   const mountedRef = useRef(true);
   useEffect(() => { return () => { mountedRef.current = false; }; }, []);
 
+  /** The last point asked about. The answer to another one is late: the pin is not there any more. */
+  const askedRef = useRef(0);
   const geocodeCenter = useCallback((lat: number, lng: number) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    const asked = ++askedRef.current;
+    const wanted = () => mountedRef.current && askedRef.current === asked;
     debounceRef.current = setTimeout(async () => {
-      if (!mountedRef.current) return;
+      if (!wanted()) return;
       setIsGeocoding(true);
       setDisplay(null); // Show shimmer
       setSource(null);
@@ -218,7 +222,7 @@ export function ConfirmLocationScreen({
       // Retry up to 3 times
       let result: StructuredAddress | null = null;
       for (let attempt = 0; attempt < 3; attempt++) {
-        if (!mountedRef.current) break;
+        if (!wanted()) break;
         if (attempt > 0) await new Promise(r => setTimeout(r, 1000));
         try {
           result = await reverseGeocodeStructured(lat, lng);
@@ -226,7 +230,7 @@ export function ConfirmLocationScreen({
         } catch { /* continue to next attempt */ }
       }
 
-      if (mountedRef.current) {
+      if (wanted()) {
         {
           const d = toDisplay(result, t('common:location.no_address', { defaultValue: 'Punto en el mapa' }));
           if (visiblePoi) d.line1 = visiblePoi;
@@ -303,6 +307,7 @@ export function ConfirmLocationScreen({
     // A ref, not the state: two taps in one frame both read the old state, and confirmed twice.
     if (confirmingRef.current) return;
     confirmingRef.current = true;
+    let confirmed = false;
     setConfirming(true);
     void triggerHaptic('light');
     // Every exit path clears the spinner. The parent usually unmounts this
@@ -320,6 +325,7 @@ export function ConfirmLocationScreen({
         haversineDistance(center, initialLocation) < 20
       ) {
         onConfirm(initialAddress, center);
+        confirmed = true;
         return;
       }
       // Seed from whatever is already on screen (joined back to one string), then
@@ -352,8 +358,11 @@ export function ConfirmLocationScreen({
           : `${center.latitude.toFixed(5)}, ${center.longitude.toFixed(5)}`;
       }
       onConfirm(finalAddress, center);
+      confirmed = true;
     } finally {
-      confirmingRef.current = false;
+      // A point is confirmed once: the screen is closing, and a second tap would add the stop
+      // again. If it could not be saved, the rider can try again.
+      confirmingRef.current = confirmed;
       if (mountedRef.current) setConfirming(false);
     }
   };

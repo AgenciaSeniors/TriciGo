@@ -125,6 +125,28 @@ it('vehicles around that have no room do not pile up, and the ride\'s own is alw
   expect(styleOf('driver-marker-icon')).toMatchObject({ iconAllowOverlap: true });
 });
 
+it('a vehicle around that is kilometres from where it was appears there: it does not fly across the city in a second', async () => {
+  const taxi = (latitude: number) => ({
+    pickupLocation: CAPITOLIO, nearbyVehicles: [{ driver_profile_id: 'a', latitude, longitude: -82.36, vehicle_type: 'moto', heading: 90 }],
+  });
+  const seen = async (ms: number) => {
+    const latitudes: number[] = [];
+    for (let passed = 0; passed < ms; passed += 100) {
+      await settle(100);
+      latitudes.push((shapeOf('nearby-vehicles').features![0]!.geometry as { coordinates: number[] }).coordinates[1]!);
+    }
+    return latitudes;
+  };
+  await renderMap(taxi(23.13));
+  await settle();
+  // The app was in the background, and the list is another one.
+  await setProps(taxi(23.16));
+  for (const latitude of await seen(1500)) expect([23.13, 23.16]).toContain(latitude);
+  // A street further is still a movement.
+  await setProps(taxi(23.163));
+  expect((await seen(1500)).filter((latitude) => latitude > 23.1601 && latitude < 23.1629).length).toBeGreaterThan(3);
+});
+
 describe('the drawing behind each vehicle', () => {
   it('is the PNG its length was measured on', () => {
     const files = Object.fromEntries(Object.keys(ARTWORK).map((image) => {

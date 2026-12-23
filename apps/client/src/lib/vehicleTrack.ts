@@ -64,8 +64,10 @@ export interface VehicleSample {
   position: GeoPoint;
   /** What the phone said. 0, null and negative values can all mean "I do not know". */
   heading: number | null | undefined;
-  /** When this phone read it, in ms. */
+  /** When this phone got it, in ms. */
   at: number;
+  /** When it is looked at, if that is later: the same sample again, because no other came. */
+  now?: number;
   /** It is the last one kept on the phone, from before the app was opened. */
   cached?: boolean;
 }
@@ -80,10 +82,10 @@ export interface VehicleTrack {
   alongM: number | null;
   /** Metres of `path` that are not drawn any more. Kept while the vehicle is off the line. */
   behindM: number;
-  /** The sample behind all this. */
+  /** The last good sample and when it came, also if the vehicle did not move with it: the next one is measured from here. */
   fix: GeoPoint;
   at: number;
-  /** A sample too far to be true, waiting for another one that says the same. */
+  /** A sample too far to be true, or on another stretch of the line, waiting for another one that says the same. */
   doubt: { position: GeoPoint; at: number } | null;
   /** The sample was the one kept on the phone: nothing is too far from it. */
   cached: boolean;
@@ -107,12 +109,18 @@ export const DOUBT_MS = 5_000;
 const knownHeading = (heading: number | null | undefined): number | null =>
   typeof heading === 'number' && Number.isFinite(heading) && heading > 0 && heading <= 360 ? heading % 360 : null;
 
-/** The sample is further than any vehicle gets in that time. */
-function isJump(prev: VehicleTrack, sample: VehicleSample): boolean {
-  if (prev.cached) return false;
-  const seconds = Math.max(0, sample.at - prev.at) / 1000;
-  return haversineDistance(prev.fix, sample.position) > Math.max(FIX_ERROR_M, MAX_SPEED_MS * seconds);
-}
+/** As far as any vehicle gets in that time. */
+const reachM = (ms: number) => Math.max(FIX_ERROR_M, (MAX_SPEED_MS * Math.max(0, ms)) / 1000);
+/** The same along a line, which has corners: round one, the way is up to 1.4 times the straight one. */
+const lineReachM = (ms: number) => 1.5 * reachM(ms);
+
+/**
+ * Whether a vehicle that is `metres` away from where it was, `ms` later, can have come `alongM`
+ * along the line. A route goes out and comes back, so two streets a hundred metres apart can be
+ * kilometres apart on the line: being near both does not mean having driven what is in between.
+ */
+const sameStretch = (alongM: number, metres: number, ms: number) =>
+  alongM <= FIX_ERROR_M + 2 * metres && alongM <= lineReachM(ms);
 
 function placeOnPath(path: RoutePath, sample: GeoPoint, lastM: number | null): { alongM: number; offM: number } {
   const look = (window: Parameters<typeof projectPointOnPolylineWithin>[2]) => {
@@ -140,14 +148,14 @@ export function trackVehicle(
 ): VehicleTrack | null {
   if (!sample || !isFinitePoint(sample.position)) return prev && rebase(prev, path, hint);
 
-  if (prev && isJump(prev, sample)) {
-    const since = prev.doubt && haversineDistance(prev.doubt.position, sample.position) <= FIX_ERROR_M ? prev.doubt : null;
-    // The same place again, or nothing else for a while: that is where the driver is.
-    const confirmed = since !== null && (sample.at - since.at >= DOUBT_MS || since.position !== sample.position);
-    if (!confirmed) {
-      return { ...rebase(prev, path, hint), doubt: since ?? { position: sample.position, at: sample.at } };
-    }
-  }
+  const ms = prev ? sample.at - prev.at : 0;
+  const metres = prev ? haversineDistance(prev.fix, sample.position) : 0;
+  const since = prev?.doubt && haversineDistance(prev.doubt.position, sample.position) <= FIX_ERROR_M ? prev.doubt : null;
+  // The same place again, or nothing else for a while: that is where the driver is.
+  const confirmed = since !== null && ((sample.now ?? sample.at) - since.at >= DOUBT_MS || since.position !== sample.position);
+  const believed = !prev || prev.cached || confirmed;
+  const doubt = since ?? { position: sample.position, at: sample.at };
+  if (!believed && metres > reachM(ms)) return { ...rebase(prev, path, hint), doubt };
 
   const hintM = path && hint != null && Number.isFinite(hint) ? clampToPath(path, hint * path.lengthM) : null;
   // The bar measures a line once it is drawn, one render later: until then the pass is a guess.
@@ -159,6 +167,11 @@ export function trackVehicle(
     const { alongM: rawM, offM } = placeOnPath(path, sample.position, lastM);
     const wasOnLine = samePath && prev!.alongM !== null;
     if (offM <= (wasOnLine ? OFF_LINE_M : ON_LINE_M)) {
+      if (samePath && !believed && !sameStretch(Math.abs(rawM - prev!.behindM), metres, ms)) {
+        // On the street of another stretch. The vehicle is where the phone says; that everything in
+        // between is behind, the next sample has to say.
+        return { ...offLine(prev, sample), path, alongM: null, behindM: prev!.behindM, guessed, doubt };
+      }
       const back = samePath ? prev!.behindM - rawM : 0;
       const alongM = back > 0 && back <= NOISE_BACK_M ? prev!.behindM : rawM;
       return {
@@ -204,7 +217,7 @@ export function sameTrack(a: VehicleTrack | null, b: VehicleTrack | null): boole
 }
 
 /** What is drawn at one moment of the way between two samples. */
-export type VehicleShown = Pick<VehicleTrack, 'position' | 'heading' | 'path' | 'alongM' | 'behindM'>;
+export type VehicleShown = Pick<VehicleTrack, 'position' | 'heading' | 'path' | 'alongM' | 'behindM' | 'at'>;
 
 /** Further than this the vehicle appears in its place instead of flying across the city. */
 const GLIDE_MAX_M = 2_000;
@@ -220,25 +233,31 @@ function turn(from: number | null, to: number | null, t: number): number | null 
 
 /**
  * The way from what is drawn to the new sample, for `t` from 0 to 1: along the street when
- * both are on the line, straight when they are not. Null when there is nothing to glide.
+ * both are on the line, straight when they are not. Null when there is nothing to glide, and
+ * when the vehicle cannot have come that way in that time: it appears in its place.
  */
 export function glideTo(from: VehicleShown, to: VehicleTrack): ((t: number) => VehicleShown) | null {
   const metres = haversineDistance(from.position, to.position);
-  if (!(metres <= GLIDE_MAX_M)) return null;
+  const ms = to.at - from.at;
+  if (!(metres <= Math.min(GLIDE_MAX_M, reachM(ms)))) return null;
   const { path } = to;
+  const at = (t: number) => mix(from.at, to.at, t);
   if (path && to.alongM !== null) {
     const end = to.alongM;
     // Another line (the live route asked again, the trip after the pickup): from the same spot on it.
-    const start = from.path === path && from.alongM !== null ? from.alongM : placeNear(path, from.position, end);
+    const start = from.path === path && from.alongM !== null ? from.alongM : placeNear(path, from.position, end, ms);
     if (start !== null) {
+      const wayM = Math.abs(end - start);
+      if (wayM > GLIDE_MAX_M || !sameStretch(wayM, metres, ms)) return null;
       return (t) => {
         const alongM = mix(start, end, t);
-        return { position: pointAt(path, alongM), heading: turn(from.heading, headingAt(path, alongM), Math.min(1, t * 3)), path, alongM, behindM: alongM };
+        return { position: pointAt(path, alongM), heading: turn(from.heading, headingAt(path, alongM), Math.min(1, t * 3)), path, alongM, behindM: alongM, at: at(t) };
       };
     }
   }
   if (metres === 0 && from.heading === to.heading && from.path === path && from.behindM === to.behindM) return null;
-  const behind = from.path === path ? from.behindM : to.behindM;
+  // Back on the line much further on, what is left starts where the vehicle joins it.
+  const behind = from.path === path && sameStretch(Math.abs(to.behindM - from.behindM), metres, ms) ? from.behindM : to.behindM;
   return (t) => ({
     position: {
       latitude: mix(from.position.latitude, to.position.latitude, t),
@@ -248,11 +267,12 @@ export function glideTo(from: VehicleShown, to: VehicleTrack): ((t: number) => V
     path,
     alongM: t < 1 ? null : to.alongM,
     behindM: mix(behind, to.behindM, t),
+    at: at(t),
   });
 }
 
 /** Metres along the line of a point that is on it, just before `endM`. */
-function placeNear(path: RoutePath, point: GeoPoint, endM: number): number | null {
-  const { distanceAlongRouteM, projectedPoint } = projectPointOnPolylineWithin(point, path.points, { fromM: endM - GLIDE_MAX_M, toM: endM + 50 });
+function placeNear(path: RoutePath, point: GeoPoint, endM: number, ms: number): number | null {
+  const { distanceAlongRouteM, projectedPoint } = projectPointOnPolylineWithin(point, path.points, { fromM: endM - lineReachM(ms), toM: endM + 50 });
   return haversineDistance(point, projectedPoint) <= ON_LINE_M ? clampToPath(path, distanceAlongRouteM) : null;
 }

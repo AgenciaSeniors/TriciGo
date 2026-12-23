@@ -140,6 +140,8 @@ const FIXED_ZOOM = 14;
 /** What the map of this ride remembers from one position to the next. */
 interface Memory {
   rideKey: string;
+  /** The driver's last position and when it came. A new line, or its share, is not a new position. */
+  heard: { position: GeoPoint; at: number } | null;
   track: VehicleTrack | null;
   camera: TripCamera | null;
   stop: CameraStop | null;
@@ -147,7 +149,7 @@ interface Memory {
   offsets: TripView['offsets'];
 }
 
-const fresh = (rideKey: string): Memory => ({ rideKey, track: null, camera: null, stop: null, side: 'above', offsets: {} });
+const fresh = (rideKey: string): Memory => ({ rideKey, heard: null, track: null, camera: null, stop: null, side: 'above', offsets: {} });
 
 /** Read and written while rendering, like the padding of the booking's camera: the same inputs give the same answer. */
 function recall(ref: { current: Memory }, rideKey: string): Memory {
@@ -170,9 +172,13 @@ export function useTripView(input: TripViewInput): TripView {
   const [asked, askAgain] = useState(0);
   const track = useMemo(() => {
     const m = recall(memory, rideKey);
-    const next = trackVehicle(m.track, driver ? { position: driver, heading, at: Date.now(), cached } : null, path, hint);
+    const now = Date.now();
+    if (driver && m.heard?.position !== driver) m.heard = { position: driver, at: now };
+    const next = trackVehicle(m.track, driver ? { position: driver, heading, at: m.heard!.at, now, cached } : null, path, hint);
     if (!sameTrack(m.track, next)) m.track = next;
-    else if (m.track && next) Object.assign(m.track, { doubt: next.doubt, cached: next.cached, guessed: next.guessed });
+    // The same drawing, so the same object. Everything else in it is the last sample's: measured from
+    // the last one that moved, a vehicle that waited 20 s could be anywhere one second later.
+    else if (m.track && next) Object.assign(m.track, next);
     return m.track;
     // `asked`: the same position again, some seconds later.
     // eslint-disable-next-line react-hooks/exhaustive-deps

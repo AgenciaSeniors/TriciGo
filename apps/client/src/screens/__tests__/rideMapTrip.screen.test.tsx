@@ -455,6 +455,40 @@ describe('what is behind the driver is not drawn', () => {
     expect(gap('routeLine')).toBeLessThan(8);
   });
 
+  it('nor after the driver waited at a light: the last position heard is the one of one second ago, not the last that moved', async () => {
+    // Cross-review of #2074, B1: 20 positions a metre around the same place, and then one 667 metres away.
+    await renderMap({ ...base, ...travelling(0.4).props });
+    await finishStyle();
+    const here = along(ROUTE, 0.4);
+    const metresNorth = (m: number) => ({ latitude: here.latitude + m / 111_320, longitude: here.longitude });
+    for (let i = 0; i < 20; i++) {
+      await setProps({ ...travelling(0.4).props, driverLocation: metresNorth(i % 2) });
+      await settle(1000);
+    }
+    const before = vehicleAt();
+    await setProps({ ...travelling(0.4).props, driverLocation: metresNorth(-667) });
+    await settle(1000);
+    expect(vehicleAt()).toEqual(before);
+    // The second one from there is believed, as always.
+    await setProps({ ...travelling(0.4).props, driverLocation: metresNorth(-660) });
+    await settle(1000);
+    expect(haversineDistance(vehiclePoint(), metresNorth(-660))).toBeLessThan(1);
+  });
+
+  it('a new route is not a new position: after a minute without signal the next one is not held back', async () => {
+    const last = travelling(0.2).props;
+    await renderMap({ ...base, ...last });
+    await finishStyle();
+    await settle(60_000);
+    // The live route answers. The position is still the one of a minute ago.
+    const live = [along(ROUTE, 0.2), ...ROUTE.slice(12)];
+    await setProps({ ...last, routeCoordinates: live, routeProgress: 0 });
+    await settle(1000);
+    await setProps({ ...travelling(0.45).props, routeCoordinates: live, routeProgress: 0 });
+    await settle(4500);
+    expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.45))).toBeLessThan(5);
+  });
+
   it('a jump that nobody takes back is where the driver is, also when no other position comes', async () => {
     await renderMap({ ...base, ...travelling(0.1).props });
     await finishStyle();
@@ -464,7 +498,7 @@ describe('what is behind the driver is not drawn', () => {
     await settle(2000);
     expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.1))).toBeLessThan(5);
     await settle(4000);
-    // It is believed, and it glides there.
+    // It is believed, and the vehicle is there.
     await settle();
     expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.7))).toBeLessThan(5);
   });
@@ -501,6 +535,37 @@ describe('between two positions', () => {
     expect(new Set(seen.map((p) => `${p.latitude},${p.longitude}`)).size).toBeGreaterThan(8);
     await settle();
     expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.2))).toBeLessThan(3);
+  });
+
+  it('after a wait it moves in the time the two positions are apart, not in the time it waited', async () => {
+    await renderMap({ ...base, ...travelling(0.4).props });
+    await finishStyle();
+    for (let i = 0; i < 20; i++) {
+      await setProps({ ...travelling(0.4).props, driverLocation: { ...along(ROUTE, 0.4) } });
+      await settle(1000);
+    }
+    await setProps(travelling(0.405).props);
+    await settle(1100);
+    expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.405))).toBeLessThan(1);
+  });
+
+  it('on a route that comes back along the next street, it does not drive the whole of it to cross 100 metres', async () => {
+    // Cross-review of #2074, B2: 4,550 metres of line in four seconds.
+    const U: GeoPoint[] = [
+      { latitude: 23.12, longitude: -82.36 }, { latitude: 23.14, longitude: -82.36 }, { latitude: 23.14, longitude: -82.359 }, { latitude: 23.12, longitude: -82.359 },
+    ];
+    const props = { rideStatus: 'in_progress', driverHeading: null, driverToPickupRoute: null, routeCoordinates: U, dropoffLocation: U[3] };
+    await renderMap({ ...base, ...props, driverLocation: U[0], routeProgress: 0 });
+    await finishStyle();
+    await settle(1000);
+    for (const driverLocation of [U[3]!, { ...U[3]!, latitude: 23.1201 }]) {
+      await setProps({ ...props, driverLocation });
+      for (let i = 0; i < 20; i++) {
+        await settle(100);
+        expect(haversineDistance(vehiclePoint(), U[0]!)).toBeLessThan(115);
+      }
+    }
+    expect(haversineDistance(vehiclePoint(), U[3]!)).toBeLessThan(15);
   });
 
   it('opening the ride again, the position kept on the phone gives way to the first live one', async () => {

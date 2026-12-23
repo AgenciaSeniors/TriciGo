@@ -29,7 +29,8 @@
 // ============================================================
 
 import {
-  act, Children, cloneElement, createContext, createElement, isValidElement, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode,
+  act, Children, cloneElement, createContext, createElement, isValidElement, useContext, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode,
+  type Ref,
 } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { mapBasePaint } from '@tricigo/utils';
@@ -59,6 +60,8 @@ export const mapStandIn = {
   /** Camera moves asked through the ref (`setCamera`). */
   setCamera: [] as Record<string, unknown>[],
   mapProps: {} as Record<string, unknown>,
+  /** What the map says is in its middle, when it is asked. */
+  center: null as null | [number, number],
   puck: null as Record<string, unknown> | null,
   images: new Set<string>(),
   drag: {} as Record<string, (payload: unknown) => void>,
@@ -105,6 +108,7 @@ export function resetMapStandIn() {
   mapStandIn.cameras.length = 0;
   mapStandIn.setCamera.length = 0;
   mapStandIn.mapProps = {};
+  mapStandIn.center = null;
   mapStandIn.puck = null;
   mapStandIn.images = new Set();
   mapStandIn.drag = {};
@@ -126,6 +130,11 @@ function MapView(props: Record<string, unknown> & { children?: ReactNode }) {
   if (current !== style) setStyle(current);
   mapStandIn.mapProps = props;
   mapStandIn.styleURL = styleURL;
+  useImperativeHandle(props.ref as Ref<unknown>, () => ({
+    getCenter: async () => mapStandIn.center,
+    getPointInView: async () => null,
+    queryRenderedFeaturesInRect: async () => null,
+  }), []);
   const onLoaded = useRef<(() => void) | undefined>(undefined);
   onLoaded.current = props.onDidFinishLoadingStyle as (() => void) | undefined;
   useLayoutEffect(() => {

@@ -16,7 +16,8 @@ const GLIDE_MS = { min: 800, max: 4_000 } as const;
  */
 export function useVehicleGlide(track: VehicleTrack | null, still: boolean): VehicleShown | null {
   const [shown, setShown] = useState<VehicleShown | null>(track);
-  const last = useRef<{ shown: VehicleShown; at: number } | null>(track ? { shown: track, at: track.at } : null);
+  // Its `at` is read when the next one comes: while the vehicle waits the track is the same object, and its time goes on.
+  const last = useRef<{ shown: VehicleShown; track: VehicleTrack } | null>(track && { shown: track, track });
 
   useEffect(() => {
     if (!track) {
@@ -27,13 +28,13 @@ export function useVehicleGlide(track: VehicleTrack | null, still: boolean): Veh
     const from = last.current;
     const glide = from && !still ? glideTo(from.shown, track) : null;
     if (!from || !glide) {
-      last.current = { shown: track, at: track.at };
+      last.current = { shown: track, track };
       setShown(track);
       return;
     }
 
-    const duration = Math.min(GLIDE_MS.max, Math.max(GLIDE_MS.min, track.at - from.at));
-    from.at = track.at;
+    const duration = Math.min(GLIDE_MS.max, Math.max(GLIDE_MS.min, track.at - from.track.at));
+    from.track = track;
     const start = Date.now();
     let drawnAt = 0;
     let frame: number;

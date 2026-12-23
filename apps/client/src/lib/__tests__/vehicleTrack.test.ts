@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { haversineDistance, type GeoPoint } from '@tricigo/utils';
-import { DOUBT_MS, headingAt, pointAt, routePath, trackVehicle, type VehicleTrack } from '../vehicleTrack';
+import { DOUBT_MS, glideTo, headingAt, pointAt, routePath, trackVehicle, type VehicleTrack } from '../vehicleTrack';
 
 // A trip in Centro Habana with a corner: north along Galiano, then west along Neptuno.
 const START: GeoPoint = { latitude: 23.1330, longitude: -82.3640 };
@@ -198,5 +198,114 @@ describe('a sample that cannot be true', () => {
     const on = drive([{ position: pointAt(PATH, 100) }]);
     expect(trackVehicle(on, { position: { latitude: Number.NaN, longitude: 0 }, heading: 0, at: 99_999 }, PATH)).toBe(on);
     expect(trackVehicle(null, null, PATH)).toBeNull();
+  });
+});
+
+// Out along one street and back along the next one, 102 metres apart: 4,550 metres of line (cross-review of #2074, B2).
+describe('a line that comes back along the next street', () => {
+  const U = routePath([
+    { latitude: 23, longitude: -82 }, { latitude: 23.02, longitude: -82 }, { latitude: 23.02, longitude: -81.999 }, { latitude: 23, longitude: -81.999 },
+  ])!;
+  const here = U.points[0]!;
+  const across = U.points[3]!;
+  const at = (position: GeoPoint, ms: number, prev: VehicleTrack | null) => trackVehicle(prev, { position, heading: null, at: ms }, U)!;
+
+  /** Every place the vehicle goes through on its way from one track to the next. */
+  const way = (from: VehicleTrack, to: VehicleTrack) => {
+    const glide = glideTo(from, to);
+    return glide ? Array.from({ length: 41 }, (_, i) => glide(i / 40)) : [];
+  };
+  const furthest = (from: VehicleTrack, to: VehicleTrack) =>
+    Math.max(0, ...way(from, to).map((shown) => Math.max(haversineDistance(shown.position, here), haversineDistance(shown.position, across))));
+
+  it('one position on the other street is drawn there, and the way in between is not taken for driven', () => {
+    const before = at(here, 0, null);
+    const one = at(across, 1_000, before);
+    expect(haversineDistance(one.position, across)).toBeLessThan(1);
+    expect(one.behindM).toBeCloseTo(0, 0);
+    expect(furthest(before, one)).toBeLessThan(110);
+    // The phone takes it back: nothing was lost.
+    const back = at(north(here, 12), 2_000, one);
+    expect(back.behindM).toBeCloseTo(12, 0);
+    expect(back.doubt).toBeNull();
+  });
+
+  it('also when the phone is some metres off that street', () => {
+    const one = at(east(across, 36), 1_000, at(here, 0, null));
+    expect(one.behindM).toBeCloseTo(0, 0);
+  });
+
+  it('the second one says it is there, and the vehicle does not drive the 4,550 metres to get there', () => {
+    const before = at(here, 0, null);
+    const one = at(across, 1_000, before);
+    const two = at(north(across, 12), 2_000, one);
+    expect(two.behindM).toBeCloseTo(U.lengthM - 12, 0);
+    expect(furthest(one, two)).toBeLessThan(110);
+    // Also if the screen missed the one in the middle.
+    expect(furthest(before, two)).toBeLessThan(110);
+  });
+
+  it('and so does the first one, when the driver stops there and no other comes', () => {
+    const one = at(across, 1_000, at(here, 0, null));
+    const later = trackVehicle(one, { position: across, heading: null, at: 1_000, now: 1_000 + DOUBT_MS }, U)!;
+    expect(later.behindM).toBeCloseTo(U.lengthM, 0);
+  });
+
+  it('after minutes without a position it is on the other street at once, without flying there', () => {
+    const before = at(here, 0, null);
+    const after = at(across, 180_000, before);
+    expect(haversineDistance(after.position, across)).toBeLessThan(1);
+    expect(furthest(before, after)).toBeLessThan(110);
+  });
+
+  it('two parts of the line that nobody compared are not joined either', () => {
+    const [a, b] = [at(here, 0, null), at(across, 4_000, null)];
+    expect(b.behindM).toBeCloseTo(U.lengthM, 0);
+    expect(furthest(a, b)).toBeLessThan(110);
+  });
+});
+
+describe('the way between two positions', () => {
+  it('goes along the street and through the corner when there was time for it', () => {
+    const before = drive([{ position: pointAt(PATH, TO_CORNER - 40) }]);
+    const after = trackVehicle(before, { position: pointAt(PATH, TO_CORNER + 40), heading: null, at: before.at + 6_000 }, PATH)!;
+    const glide = glideTo(before, after)!;
+    expect(haversineDistance(glide(0.5).position, CORNER)).toBeLessThan(2);
+    expect(glide(0.5).behindM).toBeCloseTo(TO_CORNER, 0);
+    expect(glide(0.5).at).toBeCloseTo((before.at + after.at) / 2, 0);
+  });
+
+  it('is not driven when there was no time for it: the vehicle appears in its place', () => {
+    const on = drive([{ position: pointAt(PATH, 200) }]);
+    const jumped = trackVehicle(on, { position: pointAt(PATH, 900), heading: null, at: on.at + 1_000 }, PATH)!;
+    const again = trackVehicle(jumped, { position: pointAt(PATH, 912), heading: null, at: on.at + 2_000 }, PATH)!;
+    expect(again.behindM).toBeCloseTo(912, 0);
+    expect(glideTo(on, again)).toBeNull();
+  });
+
+  it('the other pass of a street driven out and back is the same place: the vehicle does not drive to the end and back', () => {
+    const TURN = north(START, 600);
+    const outAndBack = routePath([START, TURN, START, east(START, 400)])!;
+    const here = { position: north(START, 200), heading: null };
+    const guess = trackVehicle(null, { ...here, at: 0 }, outAndBack, null)!;
+    const told = trackVehicle(guess, { ...here, at: 60_000 }, outAndBack, 1_000 / outAndBack.lengthM)!;
+    expect(told.behindM).toBeCloseTo(1_000, -1);
+    const glide = glideTo(guess, told);
+    for (const t of [0.25, 0.5, 0.75]) expect(haversineDistance((glide?.(t) ?? told).position, here.position)).toBeLessThan(2);
+  });
+
+  it('back on the line further on: the vehicle is not held, and the line does not run after it', () => {
+    const on = drive([{ position: pointAt(PATH, 100) }]);
+    // A parallel street for a minute, and back one kilometre later.
+    let track = on;
+    for (let m = 200; m <= 1_100; m += 150) track = trackVehicle(track, { position: north(pointAt(PATH, m), -90 * (m > TO_CORNER ? 1 : 0)), heading: null, at: track.at + 10_000 }, PATH)!;
+    const off = { ...track, alongM: null, behindM: 100, position: north(pointAt(PATH, 1_100), -90) } as VehicleTrack;
+    const back = trackVehicle(off, { position: pointAt(PATH, 1_150), heading: null, at: off.at + 3_000 }, PATH)!;
+    expect(haversineDistance(back.position, pointAt(PATH, 1_150))).toBeLessThan(1);
+    const sure = trackVehicle(back, { position: pointAt(PATH, 1_180), heading: null, at: back.at + 3_000 }, PATH)!;
+    expect(sure.behindM).toBeCloseTo(1_180, 0);
+    const glide = glideTo(back, sure)!;
+    // The line that is left starts where the vehicle joins it, not somewhere in the kilometre it did not drive.
+    for (const t of [0.1, 0.5]) expect(glide(t).behindM).toBeGreaterThan(1_140);
   });
 });

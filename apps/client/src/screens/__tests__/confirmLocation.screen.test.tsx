@@ -21,11 +21,11 @@ vi.mock('@/lib/mapbox', async (original) =>
   (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
 
 /** What the geocoder says of the point under the pin: which layer answered decides the note below the address. */
-const geocoder = vi.hoisted(() => ({ source: 'cross_streets' as string | null }));
+const geocoder = vi.hoisted(() => ({ source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>) }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
   reverseGeocode: async () => 'Calle 23 e/ L y M, Vedado',
-  reverseGeocodeStructured: async () => ({ street: 'Calle 23 e/ L y M', municipality: 'Plaza', province: 'La Habana', source: geocoder.source }),
+  reverseGeocodeStructured: async (lat: number) => ({ street: await geocoder.answer?.(lat) ?? 'Calle 23 e/ L y M', municipality: 'Plaza', province: 'La Habana', source: geocoder.source }),
 }));
 
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
@@ -56,6 +56,7 @@ const isGreenOrBlue = (colour: string) => {
 beforeEach(() => {
   resetMapStandIn();
   geocoder.source = 'cross_streets';
+  geocoder.answer = null;
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => {
@@ -179,6 +180,52 @@ describe('the buttons', () => {
     await wait(500);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith('Calle 23 e/ L y M, Vedado', CAPITOLIO);
+  });
+
+  it('and once too when the address is the one that was picked, which has nothing to wait for', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm, initialAddress: 'Hotel Nacional, Calle 21 y O' });
+    await finishStyle();
+    const button = confirmButton();
+    await act(async () => { button.click(); button.click(); });
+    // A finger that is slower than the screen that closes.
+    await act(async () => { button.click(); });
+    await wait(500);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith('Hotel Nacional, Calle 21 y O', CAPITOLIO);
+  });
+
+  it('a point that could not be saved can be confirmed again', async () => {
+    const onConfirm = vi.fn().mockImplementationOnce(() => { throw new Error('no'); });
+    await open({ onConfirm, initialAddress: 'Hotel Nacional, Calle 21 y O' });
+    await finishStyle();
+    const lost = vi.fn();
+    process.on('unhandledRejection', lost);
+    await press(confirmButton());
+    await wait(100);
+    await press(confirmButton());
+    await wait(100);
+    process.off('unhandledRejection', lost);
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the address under the pin', () => {
+  it('is the one of the last place, also when the one before answers later', async () => {
+    let slow: (street: string) => void = () => undefined;
+    geocoder.answer = (lat) => (lat === CAPITOLIO.latitude ? new Promise((resolve) => { slow = resolve; }) : Promise.resolve('Calle 21 e/ O y N'));
+    await open();
+    await finishStyle();
+    await wait(400);
+    // The rider moves the map before the first address arrives.
+    mapStandIn.center = [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude];
+    await act(async () => (mapStandIn.mapProps.onMapIdle as () => void)());
+    await wait(400);
+    expect(screenText()).toContain('Calle 21 e/ O y N');
+    await act(async () => slow('Paseo de Martí'));
+    await wait(100);
+    expect(screenText()).toContain('Calle 21 e/ O y N');
+    expect(screenText()).not.toContain('Paseo de Martí');
   });
 });
 

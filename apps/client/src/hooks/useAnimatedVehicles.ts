@@ -6,6 +6,8 @@ import { stepVehicles, type AnimatedVehicle, type VehicleAnimState, type Vehicle
  *  are slower, and a slide that finishes early just sits still. */
 const MOVE_MS = 1000;
 const FADE_MS = 400;
+/** The list is asked every 15 s, and nobody drives further in between: more is a list from before the app went to the background. */
+const MAX_SLIDE_M = 1_000;
 /** ~30 FPS. Matches the ant-march loop already running in this component. */
 const FRAME_MS = 33;
 
@@ -45,7 +47,7 @@ export function useAnimatedVehicles(targets: VehicleTarget[] | null | undefined)
           stateRef.current,
           targetsRef.current,
           now,
-          { moveMs: MOVE_MS, fadeMs: FADE_MS },
+          { moveMs: MOVE_MS, fadeMs: FADE_MS, maxSlideM: MAX_SLIDE_M },
         );
         stateRef.current = next;
         // With nothing left to animate, hand back the SAME empty array and
