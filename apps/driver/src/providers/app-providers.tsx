@@ -81,7 +81,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <QueryClientProvider client={queryClient}>
         <OfflineBanner />
-        {children}
+        {/* Its own measure: with a notice above, the pages do not start under the clock,
+            and counting that space again left an empty strip below the notice (TG-334). */}
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          {children}
+        </SafeAreaProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

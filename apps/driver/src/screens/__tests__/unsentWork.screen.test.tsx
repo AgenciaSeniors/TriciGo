@@ -9,10 +9,10 @@
 
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Alert } from 'react-native';
+import { Alert, Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
@@ -129,6 +129,16 @@ it('tells the driver about a rating rejected for good, until it is discarded', a
   expect(screenText()).toContain('No pudimos enviar tu calificación del viaje');
   await press(getButton(tr('offline_banner.discard')));
   expect(screenText()).not.toContain('No pudimos enviar');
+});
+
+it('leaves the pages their own measure, so no strip the height of the clock opens under the notice', async () => {
+  await restartWith([{
+    id: 'kept-1', action: 'review.submit', timestamp: Date.now(), retries: 3, failedAt: Date.now(),
+    params: [{ ride_id: RIDE_ID, reviewer_id: DRIVER.id, reviewee_id: RIDER_ID, rating: 4 }],
+  }]);
+  await renderScreen(() => <AppProviders><Text>Una página</Text></AppProviders>);
+  const measured = getByText('Una página').closest('[data-testid="safe-area-provider"]')!;
+  expect(measured.contains(getByText('No pudimos enviar tu calificación del viaje'))).toBe(false);
 });
 
 // The surface of the brand toasts (TG-103). Each driver screen picks the ink of the clock, so the

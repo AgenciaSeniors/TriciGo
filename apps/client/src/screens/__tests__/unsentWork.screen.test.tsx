@@ -10,6 +10,7 @@
 // ============================================================
 
 import { act } from 'react';
+import { Text } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
@@ -136,6 +137,13 @@ describe('a ticket the server rejected for good', () => {
     await press(getButton(tr('retry')));
     await waitFor(() => expect(screenText()).not.toContain(NOTICE));
     expect(posts('support_tickets')).toHaveLength(1);
+  });
+
+  it('leaves the pages their own measure, so no strip the height of the clock opens under it', async () => {
+    await restartWith([failedTicket]);
+    await renderScreen(() => <AppProviders><Text>Una página</Text></AppProviders>);
+    const measured = getByText('Una página').closest('[data-testid="safe-area-provider"]')!;
+    expect(measured.contains(getByText(NOTICE))).toBe(false);
   });
 
   it('is not shown to another account of the same phone', async () => {
