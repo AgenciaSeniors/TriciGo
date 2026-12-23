@@ -301,3 +301,71 @@ it.each([
   expect(getButton(/Origen 40\b/)).toBeTruthy();
   expect(queryAllButtons(/Origen 41\b/)).toHaveLength(0);
 });
+
+it('restarts at the first page after a failed append and retries the same boundary', async () => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  backend.onPath(path, unavailable);
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  await waitFor(() => expect(screenText()).toContain(label('error_title')));
+
+  servePages(Array.from({ length: 21 }, (_, i) => trip(i + 1)));
+  await press(getButton(tr('common.retry', { ns: 'driver' })));
+  checkRead(paid);
+  expect(screenText()).not.toContain(label('error_title'));
+  expect(getButton(/Origen 20\b/)).toBeTruthy();
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  expect(getButton(/Origen 21\b/)).toBeTruthy();
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it('starts one append for two immediate taps and continues on the next page', async () => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  const more = await waitFor(() => getButton(label('load_more')));
+  const rows = Array.from({ length: 41 }, (_, i) => trip(i + 1));
+  const release = servePagesHolding(rows, [20]);
+  const before = offsets().length;
+  // Both taps precede the render that disables the button.
+  await act(async () => {
+    more.click();
+    more.click();
+  });
+  await flush();
+  expect(offsets().slice(before)).toEqual(['20']);
+  await release(20);
+  expect(getButton(/Origen 21\b/)).toBeTruthy();
+  expect(getButton(/Origen 40\b/)).toBeTruthy();
+  await press(getButton(label('load_more')));
+  checkRead(paid, 40);
+  expect(getButton(/Origen 41\b/)).toBeTruthy();
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it.each(['success', 'failure'])('drops a late append %s after the driver profile disappears', async outcome => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  const profile = useDriverStore.getState().profile;
+  const finish = holdNextRead();
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  const before = history().length;
+  await act(async () => { useDriverStore.getState().setProfile(null); });
+  expect(queryAllButtons(/Origen 1\b/)).toHaveLength(0);
+  await finish(outcome === 'success' ? json([trip(21)]) : unavailable());
+  expect(history()).toHaveLength(before);
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+  expect(queryAllButtons(label('export_csv'))).toHaveLength(0);
+  expect(screenText()).not.toContain(label('error_title'));
+
+  backend.onPath(path, () => json([trip(42)]));
+  await act(async () => { useDriverStore.getState().setProfile(profile); });
+  await waitFor(() => getButton(/Origen 42\b/));
+  checkRead(paid);
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+});

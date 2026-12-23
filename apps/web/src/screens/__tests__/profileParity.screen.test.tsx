@@ -130,6 +130,27 @@ describe('web /profile/referral', () => {
     );
   });
 
+  it('shows neither Apply nor an accepted invitation when status fails', async () => {
+    backend.onPath('/rest/v1/referrals', req => req.path.includes('referee_id=')
+      ? json({ message: 'Unavailable' }, { status: 503 }) : json([]));
+    await renderScreen(ReferralPage);
+    await waitFor(() => expect(screenText()).toContain('MYCODE01'));
+    expect(document.querySelector('input')).toBeNull();
+    expect(screenText()).not.toContain(tr('web.referral_already_applied'));
+  });
+
+  it('keeps a successful application even if the next status read is empty', async () => {
+    backend.onPath('/rest/v1/rpc/apply_referral_code', () => json('incoming'));
+    backend.onPath('/rest/v1/referrals', req => restRowsResponse(req,
+      req.path.includes('id=eq.incoming') ? [referral('incoming', USER)] : []));
+    await renderScreen(ReferralPage);
+    await waitFor(() => expect(screenText()).toContain('MYCODE01'));
+    await typeInto(document.querySelector('input')!, 'TEST1234');
+    await press(getButton(tr('web.referral_apply')));
+    await waitFor(() => expect(screenText()).toContain(tr('web.referral_already_applied')));
+    expect(document.querySelector('input')).toBeNull();
+  });
+
   it('shows who was invited and that the code also receives gifts', async () => {
     await renderScreen(ReferralPage);
     await waitFor(() => expect(screenText()).toContain('Ana P.'));
