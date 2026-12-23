@@ -21,7 +21,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { View } from 'react-native';
-import { cubanDark, midnightEmber } from '@tricigo/theme';
+import { cubanDark, cubanLight, midnightEmber } from '@tricigo/theme';
 import { getButton, getByText, press, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { DriverFleet } from '@tricigo/types';
@@ -84,6 +84,7 @@ vi.mock('@gorhom/bottom-sheet', async () => {
 const ELEV1 = parseColor(cubanDark.bg.elev1)!;
 const ELEV2 = parseColor(cubanDark.bg.elev2)!;
 const PAPER = parseColor(cubanDark.bg.paper)!;
+const CREAM = parseColor(cubanLight.bg.paper)!;
 const BORDER = parseColor(cubanDark.border)!;
 // What the components sit on: the passenger's navy page, and #171717, the dark
 // page of the few screens still on Screen bg="white".
@@ -199,6 +200,17 @@ describe('sheets in the dark theme', () => {
     const sheet = byTestId('sheet-background');
     expectColor(paints(sheet, 'backgroundColor', nw, 'dark'), PAPER);
     expectColor(paints(sheet, 'borderColor', nw, 'dark'), BORDER);
+  });
+
+  // TG-104: white, the home of the driver had a white frame around its cream card.
+  it('DraggableSheet (theme="light") is the cream of the page', async () => {
+    await renderScreen(() => (
+      <DraggableSheet snapPoints={['50%']} theme="light">
+        <View />
+      </DraggableSheet>
+    ));
+    const nw = await compiled(document.body);
+    expectColor(paints(byTestId('sheet-background'), 'backgroundColor', nw, 'light'), CREAM);
   });
 
   // Only the driver uses DraggableSheet (home, trip, trip complete), with the

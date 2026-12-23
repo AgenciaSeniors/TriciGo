@@ -249,7 +249,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
             <LinearGradient
               colors={[palette.accent.orangeGlow, 'transparent']}
               start={{ x: 1, y: 0 }}
-              end={{ x: 0.3, y: 0.7 }}
+              end={{ x: 0.5, y: 0.5 }}
               style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
               pointerEvents="none"
             />

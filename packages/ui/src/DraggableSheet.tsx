@@ -12,7 +12,7 @@ import BottomSheetLib, {
   type BottomSheetHandleProps,
 } from '@gorhom/bottom-sheet';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanDark } from '@tricigo/theme';
+import { cubanDark, cubanLight } from '@tricigo/theme';
 import { onKeyboardShown, revealFocusedField, withFocusedField, type ShownKeyboard } from './useRevealFocusedField';
 
 /** Left free under a field of the sheet: the button that sends it (the delivery code's "Validar código"). */
@@ -149,7 +149,8 @@ export function DraggableSheet({
 
   const isDark = theme === 'dark';
   // Dark: the brand's navy page color (cubanDark, TG-101), also under the footer.
-  const sheetColor = isDark ? cubanDark.bg.paper : '#FFFFFF';
+  // Light: the page color too. In white, the driver home had a white frame around its cream card (TG-104).
+  const sheetColor = isDark ? cubanDark.bg.paper : cubanLight.bg.paper;
   const withFooter = hasContent(footer);
   const [footerHeight, setFooterHeightState] = useState(0);
   const onFooterHeightRef = useRef(onFooterHeight);
