@@ -178,7 +178,7 @@ export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
 export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
-export { mapboxOrnaments, mapboxWebOrnaments, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_HEIGHT, MAPBOX_LOGO_WIDTH, coverFromTops, mapOrnamentsStrip, stripsOverlap, aboveMapOrnaments, snapPointPx, homeMapOrnamentsCover, createMapboxWebMap, setWebMapOrnamentsInset } from './mapOrnaments';
+export { mapboxOrnaments, mapboxWebOrnaments, placeMapOrnaments, MAP_ORNAMENT_STRIP, type MapOrnamentCovers, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_HEIGHT, MAPBOX_LOGO_WIDTH, coverFromTops, mapOrnamentsStrip, stripsOverlap, aboveMapOrnaments, snapPointPx, homeMapOrnamentsCover, createMapboxWebMap, setWebMapOrnamentsInset } from './mapOrnaments';
 export type { MapOrnamentPosition, NativeMapOrnaments, MapCorner, WebMapOrnaments, MapStrip, WebMapboxConstructor, WebMapWithContainer } from './mapOrnaments';
 export { estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance } from './mapCallout';
 export { stepVehicles } from './animateVehicles';

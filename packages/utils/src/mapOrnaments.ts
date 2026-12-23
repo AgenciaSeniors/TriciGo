@@ -19,6 +19,40 @@ export const MAPBOX_LOGO_WIDTH = 88;
  * mapbox-gl 3: 21 and 24 px). Rounded up, so a strip computed from it is never too short.
  */
 export const MAP_ORNAMENT_HEIGHT = 28;
+/** The free height a map needs for the ornaments: one row and a margin on each side (44 pt). */
+export const MAP_ORNAMENT_STRIP = MAP_ORNAMENT_HEIGHT + 2 * MAP_ORNAMENT_MARGIN;
+
+/**
+ * What covers a map, in its own coordinates, measured on screen: `top` is the height
+ * covered from its top edge (a header, an address card), `bottom` the height covered
+ * from its bottom edge (a sheet, a banner). `mapHeight` is the map's rendered height.
+ */
+export interface MapOrnamentCovers {
+  mapHeight?: number | null;
+  top?: number | null;
+  bottom?: number | null;
+}
+
+/**
+ * The one rule for where the logo and the "i" sit (their `bottom`, from the map's
+ * bottom edge). The free strip is what the two covers leave. With 44 pt of it
+ * (MAP_ORNAMENT_STRIP) they sit one margin above the bottom cover. With less (only
+ * the keyboard open on a short phone should get here) they stay on the map, just
+ * under the top cover, never at a negative coordinate. A cover that is not a number
+ * counts as nothing; without the map's height only the bottom cover counts.
+ */
+export function placeMapOrnaments(c: MapOrnamentCovers): number {
+  const num = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0);
+  const bottom = num(c.bottom);
+  const above = bottom + MAP_ORNAMENT_MARGIN;
+  const h = c.mapHeight;
+  if (typeof h !== 'number' || !Number.isFinite(h) || h <= 0) return above;
+  const top = num(c.top);
+  if (h - top - bottom >= MAP_ORNAMENT_STRIP) return above;
+  const underTop = h - top - MAP_ORNAMENT_MARGIN - MAP_ORNAMENT_HEIGHT;
+  return Math.max(0, Math.min(underTop, h - MAP_ORNAMENT_HEIGHT));
+}
+
 /** The "i" button's width, rounded up (24 in both SDKs). */
 const ATTRIBUTION_BUTTON_WIDTH = 28;
 
@@ -36,13 +70,12 @@ export interface NativeMapOrnaments {
 
 /**
  * Props for an `@rnmapbox/maps` MapView: the logo and the "i" button on the
- * bottom-left corner, side by side, `bottom` points above the map's bottom edge.
- * Pass the height of what covers the map's bottom (a sheet, a banner, a button
- * row) so they sit just above it. Spread it: `<MapboxGL.MapView {...mapboxOrnaments(b)}>`.
+ * bottom-left corner, side by side, placed by `placeMapOrnaments`. Pass what
+ * covers the map (`{ mapHeight, top, bottom }`, measured on screen), or only the
+ * height of what covers its bottom. Spread it: `<MapboxGL.MapView {...mapboxOrnaments(c)}>`.
  */
-export function mapboxOrnaments(bottom = 0): NativeMapOrnaments {
-  const covered = Number.isFinite(bottom) && bottom > 0 ? bottom : 0;
-  const b = covered + MAP_ORNAMENT_MARGIN;
+export function mapboxOrnaments(cover: number | MapOrnamentCovers = 0): NativeMapOrnaments {
+  const b = placeMapOrnaments(typeof cover === 'number' ? { bottom: cover } : cover);
   return {
     logoEnabled: true,
     attributionEnabled: true,

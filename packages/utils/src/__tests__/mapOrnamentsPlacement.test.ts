@@ -1,0 +1,79 @@
+// TG-8 cycle 2 (TG8-01..04): one rule places the logo and the "i" inside the free strip of
+// a map, between what covers its top and what covers its bottom. Numbers in points, the
+// map's own coordinates. `top` is the height covered from the map's top edge, `bottom` the
+// height covered from its bottom edge; placeMapOrnaments returns the ornaments' `bottom`.
+import { describe, expect, it } from 'vitest';
+import {
+  MAP_ORNAMENT_HEIGHT,
+  MAP_ORNAMENT_MARGIN,
+  MAP_ORNAMENT_STRIP,
+  mapboxOrnaments,
+  placeMapOrnaments,
+} from '../mapOrnaments';
+
+const H = MAP_ORNAMENT_HEIGHT;
+const M = MAP_ORNAMENT_MARGIN;
+
+describe('placeMapOrnaments', () => {
+  it('needs one ornament row and a margin on each side', () => {
+    expect(MAP_ORNAMENT_STRIP).toBe(H + 2 * M);
+    expect(MAP_ORNAMENT_STRIP).toBe(44);
+  });
+
+  it.each([
+    // [what, mapHeight, top, bottom, expected bottom of the ornaments]
+    ['nothing covers the map', 800, 0, 0, M],
+    ['a sheet covers the bottom', 800, 0, 300, 300 + M],
+    ['a header covers the top, the sheet the bottom, room left', 800, 90, 300, 300 + M],
+    ['exactly 44 pt free', 800, 100, 656, 656 + M],
+    ['the map is not measured: only the bottom cover counts', Number.NaN, 120, 300, 300 + M],
+    ['the map is not measured and nothing is known', Number.NaN, Number.NaN, Number.NaN, M],
+  ])('%s', (_what, mapHeight, top, bottom, expected) => {
+    expect(placeMapOrnaments({ mapHeight, top, bottom })).toBe(expected);
+  });
+
+  it.each([
+    // Less than 44 pt free: just under the top cover, never off the map.
+    ['30 pt free', 640, 90, 520, 640 - 90 - M - H],
+    ['the covers meet', 640, 300, 340, 640 - 300 - M - H],
+    ['the covers overlap', 640, 400, 400, 640 - 400 - M - H],
+    ['a bottom cover taller than the map', 640, 0, 900, 640 - M - H],
+    ['a top cover taller than the map', 640, 900, 0, 0],
+    ['both covers taller than the map', 640, 700, 700, 0],
+    ['a negative top', 640, -30, 620, 640 - M - H],
+  ])('%s', (_what, mapHeight, top, bottom, expected) => {
+    const got = placeMapOrnaments({ mapHeight, top, bottom });
+    expect(got).toBe(expected);
+    expect(got).toBeGreaterThanOrEqual(0);
+    expect(got + H).toBeLessThanOrEqual(mapHeight);
+  });
+
+  it('a map shorter than one row puts them at its bottom edge', () => {
+    expect(placeMapOrnaments({ mapHeight: 20, top: 0, bottom: 0 })).toBe(0);
+  });
+
+  it('NaN covers count as nothing', () => {
+    expect(placeMapOrnaments({ mapHeight: 640, top: Number.NaN, bottom: Number.NaN })).toBe(M);
+  });
+
+  it('with room, the strip stays clear of both covers', () => {
+    for (let top = 0; top <= 400; top += 37) {
+      for (let bottom = 0; bottom <= 400; bottom += 41) {
+        const mapHeight = 800;
+        const b = placeMapOrnaments({ mapHeight, top, bottom });
+        if (mapHeight - top - bottom >= MAP_ORNAMENT_STRIP) {
+          expect(b).toBeGreaterThanOrEqual(bottom + M);
+          expect(mapHeight - (b + H)).toBeGreaterThanOrEqual(top + M);
+        }
+      }
+    }
+  });
+
+  it('mapboxOrnaments takes its position from it', () => {
+    const o = mapboxOrnaments({ mapHeight: 640, top: 90, bottom: 520 });
+    expect(o.logoPosition.bottom).toBe(640 - 90 - M - H);
+    expect(o.attributionPosition.bottom).toBe(o.logoPosition.bottom);
+    // A bare number is the bottom cover, as before.
+    expect(mapboxOrnaments(300).logoPosition.bottom).toBe(300 + M);
+  });
+});
