@@ -297,6 +297,25 @@ describe('the inbox', () => {
     expect(queryAllButtons(web('notifications.mark_all_read'))).toHaveLength(0);
   });
 
+  // Review of #2063: the answer of the mark arrived after the new one, and hid it as read.
+  it('one that arrives after the server marked them all stays unread', async () => {
+    rows[ANA.id] = [row(2, { read: false })];
+    let answer: (() => void) | undefined;
+    backend.onPath('/rest/v1/notifications', (req) => {
+      const done = inbox(req);
+      return req.method === 'PATCH' ? new Promise<Response>((resolve) => { answer = () => resolve(done as Response); }) : done;
+    });
+    await open();
+    await press(getButton(web('notifications.filter_unread')));
+    await waitFor(() => expect(titles()).toEqual(['Aviso 2']));
+    await press(getButton(web('notifications.mark_all_read')));
+    await waitFor(() => expect(answer).toBeDefined());
+    rows[ANA.id]!.push(row(1, { read: false }));
+    await act(async () => { listeners.forEach((tell) => tell(rows[ANA.id]![1]!)); });
+    await act(async () => { answer!(); });
+    await waitFor(() => expect(titles()).toEqual(['Aviso 1']));
+  });
+
   it('says that it could not mark them, and they stay unread', async () => {
     rows[ANA.id] = [row(1, { read: false })];
     failWrites = true;

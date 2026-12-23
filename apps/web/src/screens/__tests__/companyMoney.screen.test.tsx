@@ -43,6 +43,7 @@ vi.mock('jspdf', () => ({
 }));
 
 import CorporatePage from '@/app/profile/corporate/page';
+import { SignedIn } from '@/components/SignedIn';
 import { STILL_HERE_MS } from '@/components/company/useCompanyRecharge';
 import styles from '@/components/ui/ui.module.css';
 
@@ -99,10 +100,14 @@ async function open() {
 
 describe('back from a recharge that was credited', () => {
   let result: string;
+  /** The database shows a payment only to its account. */
+  let seenBy: string;
   beforeEach(() => {
+    seenBy = ANA.id;
     result = 'processing';
     navigation.params = new URLSearchParams({ intent: INTENT });
     backend.onPath('/rest/v1/rpc/get_recharge_result', () => json(result));
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, seenBy === ANA.id ? [{ id: INTENT, user_id: ANA.id, corporate_account_id: null }] : []));
   });
 
   /** The balance of before is on the page; then the result arrives. */
@@ -114,7 +119,7 @@ describe('back from a recharge that was credited', () => {
   }
 
   it('its card says so and shows the new balance', async () => {
-    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, corporate_account_id: COMPANY.id }]));
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: ANA.id, corporate_account_id: COMPANY.id }]));
     balance = () => json([{ available: result === 'credited' ? 26_000 : 1_000, held: 0 }]);
     await credit();
     await waitFor(() => expect(screenText()).toContain('26,000 TriciCoin'));
@@ -122,8 +127,7 @@ describe('back from a recharge that was credited', () => {
     expect(screenText().split(web('corporate_recharge_success'))).toHaveLength(2);
   });
 
-  it('also when nobody can say which company it was for: the balance is read again and the page says it', async () => {
-    backend.onPath('/rest/v1/payment_intents', failed);
+  it('also when the payment names no company: the balance is read again and the page says it', async () => {
     balance = () => json([{ available: result === 'credited' ? 26_000 : 1_000, held: 0 }]);
     await credit();
     await waitFor(() => expect(screenText()).toContain('26,000 TriciCoin'));
@@ -138,12 +142,39 @@ describe('back from a recharge that was credited', () => {
   });
 
   it('says nothing of it to another account that signs in', async () => {
-    backend.onPath('/rest/v1/payment_intents', failed);
     result = 'credited';
     await open();
     await waitFor(() => expect(screenText()).toContain(web('corporate_recharge_success')));
     await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });
     await waitFor(() => expect(screenText()).toContain(web('corporate_request.page_session_changed')));
+    expect(screenText()).not.toContain(web('corporate_recharge_success'));
+  });
+
+  // Review of #2063: SignedIn draws the page anew for the other account, and the address still has the payment.
+  // Anyone with its id can read its result (00736).
+  it.each(['credited', 'declined', 'processing'])('nor when the page is drawn anew for it, with one %s', async (answer) => {
+    result = answer;
+    const said = web(answer === 'credited' ? 'corporate_recharge_success' : `recharge.${answer}`);
+    await renderScreen(() => <SignedIn><CorporatePage /></SignedIn>);
+    await waitFor(() => expect(screenText()).toContain(said));
+    seenBy = LUIS;
+    await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });
+    await waitFor(() => {
+      expect(screenText()).toContain(COMPANY.name);
+      expect(screenText()).not.toContain(said);
+    });
+    await flush();
+    expect(screenText()).not.toContain(said);
+    // And it can recharge: that payment is not its own.
+    await press(await waitFor(() => getButton(web('corporate_recharge_btn'))));
+    await typeInto(field('recharge'), '1500');
+    expect(isDisabled(getButton(web('account.company_pay')))).toBe(false);
+  });
+
+  it('says nothing while nobody can say whose it is', async () => {
+    backend.onPath('/rest/v1/payment_intents', failed);
+    result = 'credited';
+    await open();
     expect(screenText()).not.toContain(web('corporate_recharge_success'));
   });
 

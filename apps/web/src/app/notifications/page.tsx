@@ -134,7 +134,9 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
     if (marked === seen.current) return;
     seen.current = marked;
     change((now) => (filter === 'unread' ? { rows: [], more: false } : { ...now, rows: now.rows.map((row) => ({ ...row, read: true })) }));
-  }, [marked, filter, change]);
+    // One that arrived after the server marked them is not read: the list on the screen cannot tell.
+    void reload();
+  }, [marked, filter, change, reload]);
 
   function showOlder(shown: number) {
     size.current = Math.max(PAGE, shown) * 2;

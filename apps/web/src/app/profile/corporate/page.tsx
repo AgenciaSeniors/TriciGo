@@ -158,10 +158,19 @@ export default function CorporatePage() {
   };
 
   // Back from the provider with ?intent=<id>: the same result, and the same wait
-  // after a decline, as the other recharge pages (TG-133).
+  // after a decline, as the other recharge pages (TG-133). The address keeps the
+  // payment when another account signs in here: nothing is said of it until the
+  // server says that it is of this account, and one of another is as if it were
+  // not there.
   const searchParams = useSearchParams();
-  const returnIntentId = (userId && searchParams?.get('intent')) || '';
-  const recharge = useRechargeResult(returnIntentId);
+  const intentInAddress = searchParams?.get('intent') || '';
+  const [notOurs, setNotOurs] = useState('');
+  const returnIntentId = userId && intentInAddress !== notOurs ? intentInAddress : '';
+  const recharge = useRechargeResult(returnIntentId, userId ?? undefined);
+  useEffect(() => {
+    // Once it is out, `foreign` still speaks of it for one render: it must not come back.
+    if (recharge.foreign && returnIntentId) setNotOurs(returnIntentId);
+  }, [recharge.foreign, returnIntentId]);
   const returnResult = recharge.result;
   // A credited recharge makes every balance on the page old: they are read again
   // at once. The payment says which company it was for, and its card says so; if
