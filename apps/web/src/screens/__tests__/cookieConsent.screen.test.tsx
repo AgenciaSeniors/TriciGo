@@ -6,10 +6,11 @@
 // is identified and the pages and store links are counted. A stored answer is
 // applied without the banner; taking it back on /cookies stops PostHog and
 // brings the banner back, also when that happened in another tab. The server
-// HTML has no banner.
+// HTML has no banner. It floats over the page only while it leaves room to read
+// and to see the control with the focus (TG-394).
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { i18n } from '@tricigo/i18n';
@@ -44,6 +45,7 @@ vi.mock('next/link', () => ({
 
 import { CookieConsent, storeLinkTarget } from '../../components/CookieConsent';
 import { CookieChoiceButton } from '../../components/CookieChoiceButton';
+import { SiteTop } from '../../components/SiteTop';
 import { CONSENT_STORAGE_KEY, analyticsGrant, clearConsent, readConsent } from '../../lib/cookieConsent';
 
 function stored(choice: string, v = 1) {
@@ -195,6 +197,125 @@ describe('cookie banner', () => {
 
   it('the server HTML has no banner', () => {
     expect(renderToString(<CookieConsent />)).toBe('');
+  });
+});
+
+// jsdom has no layout: the window, the header and the notice have the heights each test gives
+// them. The real pages are in scripts/qa/web-focus.spec.mjs.
+describe('the banner never covers what the reader is on (TG-394)', () => {
+  let heights: { header: number; notice: number; control: number };
+  let resized: Set<() => void>;
+  const { innerHeight } = window;
+  const banner = () => document.querySelector<HTMLElement>('section[role="region"]')!;
+  const floats = () => banner().style.position === 'fixed';
+  const coveredBottom = () => document.documentElement.style.getPropertyValue('--covered-bottom');
+  const relayout = () => act(async () => { resized.forEach((run) => run()); window.dispatchEvent(new Event('resize')); });
+
+  /** The page as the layout has it: the header, the page and, at the end, the banner. */
+  function Page() {
+    return (
+      <>
+        <SiteTop><header><button type="button">Menú</button></header></SiteTop>
+        <main><a href="/blog">Leer</a></main>
+        <CookieConsent />
+      </>
+    );
+  }
+
+  /** The focus arriving with Tab: with a click it would not be :focus-visible. */
+  const focus = (el: HTMLElement) => act(async () => {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    el.focus();
+    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', bubbles: true }));
+  });
+
+  beforeEach(() => {
+    heights = { header: 69, notice: 210, control: 25 };
+    resized = new Set();
+    window.innerHeight = 800;
+    vi.stubGlobal('ResizeObserver', class {
+      private readonly run: () => void;
+      constructor(run: () => void) { this.run = run; }
+      observe() { resized.add(this.run); }
+      disconnect() { resized.delete(this.run); }
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const height = this.matches('.site-top') ? heights.header : this.matches('section[role="region"]') ? heights.notice : heights.control;
+      return { top: 300, bottom: 300 + height, height } as DOMRect;
+    });
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    window.innerHeight = innerHeight;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  });
+
+  it('floats while there is room, and says how much of the page it covers until it is answered', async () => {
+    await renderScreen(Page);
+    expect(floats()).toBe(true);
+    expect(coveredBottom()).toBe('226px');
+    await press(getButton('Solo esenciales'));
+    expect(coveredBottom()).toBe('');
+  });
+
+  it('with enlarged text it is the last thing in the page, whole and covering nothing', async () => {
+    heights = { header: 135, notice: 499, control: 38 }; // measured at 360x800 with 24px text
+    await renderScreen(Page);
+    expect(floats()).toBe(false);
+    expect(banner().style.maxHeight).toBe('');
+    expect(coveredBottom()).toBe('');
+    expect(document.querySelector('main')!.compareDocumentPosition(banner()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(getButton('Aceptar')).toBeTruthy();
+  });
+
+  it('floats again when there is room for it: a turned phone, a closed menu', async () => {
+    await renderScreen(Page);
+    window.innerHeight = 360;
+    await relayout();
+    expect(floats()).toBe(false);
+    window.innerHeight = 800;
+    await relayout();
+    expect(floats()).toBe(true);
+    heights.header = 618; // the open phone menu
+    await relayout();
+    expect(floats()).toBe(false);
+    heights.header = 69;
+    await relayout();
+    expect(floats()).toBe(true);
+  });
+
+  it('steps aside for a control that does not fit above it, and stays there until it is answered', async () => {
+    await renderScreen(Page);
+    heights.control = 480; // 800 - 69 - 226 leaves 505, and the outline and its air take 16 more
+    await focus(document.querySelector('main a')!);
+    expect(floats()).toBe(true);
+    await focus(getButton('Menú'));
+    heights.control = 500;
+    await focus(document.querySelector('main a')!);
+    expect(floats()).toBe(false);
+    await relayout();
+    expect(floats()).toBe(false);
+
+    await press(getButton('Solo esenciales'));
+    heights.control = 25;
+    await act(async () => { clearConsent(); });
+    expect(floats()).toBe(true);
+  });
+
+  it('stays where it is while the focus is in the header or in the banner itself', async () => {
+    heights.control = 600;
+    await renderScreen(Page);
+    await focus(getButton('Menú'));
+    await focus(getButton('Aceptar'));
+    expect(floats()).toBe(true);
+  });
+
+  it('its buttons are big enough for a finger', async () => {
+    await renderScreen(Page);
+    for (const label of ['Solo esenciales', 'Aceptar']) expect(getButton(label).style.minHeight).toBe('44px');
   });
 });
 

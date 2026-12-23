@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { announceFeatureFlagsChanged } from '@/lib/menuFlags';
 
 export default function FeatureFlagsPage() {
   const { t } = useTranslation('admin');
@@ -54,6 +55,7 @@ export default function FeatureFlagsPage() {
     setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
     try {
       await adminService.updateFeatureFlag(flag.id, { value: newValue });
+      announceFeatureFlagsChanged();
     } catch (err) {
       showToast('error', getErrorMessage(err));
       setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
@@ -73,6 +75,7 @@ export default function FeatureFlagsPage() {
         value: false,
         description: newDesc.trim(),
       });
+      announceFeatureFlagsChanged();
       const data = await adminService.getFeatureFlags();
       setFlags(data);
       setNewKey('');

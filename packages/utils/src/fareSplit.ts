@@ -216,7 +216,8 @@ export function requesterOwnPayment(
   splits: readonly RideSplit[] | null,
 ): { walletCup: number; cashCup: number } | null {
   const own = {
-    walletCup: Math.max(0, Math.round(ride.wallet_amount_cup ?? 0)),
+    // A tip always comes out of the wallet (add_tip), as completedSplitBreakdown counts it.
+    walletCup: Math.max(0, Math.round(ride.wallet_amount_cup ?? 0)) + Math.max(0, Math.round(ride.tip_amount ?? 0)),
     cashCup: Math.max(0, Math.round(ride.cash_amount_cup ?? 0)),
   };
   if (!ride.is_split) return own;

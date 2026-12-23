@@ -45,6 +45,7 @@ export function PublicFares({ table, maxBillableWaitMinutes, zoneMinimums }: Pro
         <>
           <p style={note}>{T.intro}</p>
           <div
+            className="public-fares"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 17rem), 1fr))',
