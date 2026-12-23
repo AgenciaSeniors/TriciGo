@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ComponentProps, ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
@@ -91,6 +91,47 @@ describe('settings without effect are gone', () => {
     }
   });
 
+  it.each(['super_admin', 'admin'])('D06 hides both retired keys but keeps unknown rows for %s', async role => {
+    nav.role = role;
+    rows('platform_config', [
+      { key: 'auto_close_incidents_enabled', value: 'true' },
+      { key: 'auto_close_incidents_hours', value: '72' },
+      { key: 'other_setting', value: 'keep' },
+    ]);
+    await open(PlatformConfigPage);
+    await waitFor(() => expect(screenText()).toContain('other_setting'));
+    expect(screenText()).not.toContain('auto_close_incidents');
+    expect(writes).toHaveLength(0);
+  });
+
+  it('D06 shows an empty list when only retired settings exist', async () => {
+    rows('platform_config', [{ key: 'auto_close_incidents_enabled', value: true }]);
+    await open(PlatformConfigPage);
+    await waitFor(() => expect(screenText()).toContain(at('platform_config.empty', { defaultValue: 'No hay ajustes para mostrar.' })));
+  });
+
+  it('D06 saves only the fraud threshold when old incident settings still exist', async () => {
+    rows('platform_config', [
+      { key: 'auto_resolve_fraud_hours', value: '24' },
+      { key: 'auto_close_incidents_hours', value: '72' },
+    ]);
+    await open(AutomationPage);
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('24'));
+    await typeInto(document.querySelector<HTMLInputElement>('input[type="number"]')!, '48');
+    await press(getButton(at('common.save')));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({ key: 'auto_resolve_fraud_hours', value: '48' });
+  });
+
+  it('D06 keeps the fraud threshold read-only for admins', async () => {
+    nav.role = 'admin';
+    rows('platform_config', [{ key: 'auto_resolve_fraud_hours', value: '24' }]);
+    await open(AutomationPage);
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('24'));
+    expect(document.querySelectorAll('input[type="number"]')).toHaveLength(1);
+    expect(document.querySelector<HTMLInputElement>('input[type="number"]')?.disabled).toBe(true);
+  });
+
   it('automation: no face score input; the rule says it does not compare faces', async () => {
     rows('platform_config', [
       { key: 'auto_approve_drivers_enabled', value: 'false' },
@@ -101,14 +142,16 @@ describe('settings without effect are gone', () => {
     await open(AutomationPage);
     await waitFor(() => expect(screenText()).toContain(at('automation.driver_approval')));
     expect(document.querySelector('[aria-label="Score facial mínimo (%)"]')).toBeNull();
-    expect(document.querySelectorAll('input[type="number"]')).toHaveLength(2);
+    expect(document.querySelectorAll('input[type="number"]')).toHaveLength(1);
+    expect(document.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('24');
+    expect(screenText()).not.toContain('Auto-cierre de incidentes');
     expect(screenText()).toContain('No compara la cara de la selfie con el documento.');
   });
 
   it('settings hub: the automation card names what the page does', async () => {
     await open(SettingsPage);
     expect(screenText()).not.toContain('auto-accept');
-    expect(screenText()).toContain('Aprobación de conductores, alertas de fraude e incidentes');
+    expect(screenText()).toContain('Aprobación de conductores y alertas de fraude');
   });
 
   it('zones: no "Surge" type label', async () => {
@@ -174,8 +217,8 @@ describe('menu', () => {
   const menuHrefs = () => Array.from(document.querySelectorAll('aside nav a[href]')).map((a) => a.getAttribute('href'));
   function flags(on: boolean) {
     backend.onPath('/rest/v1/feature_flags', (req) => {
-      const key = (query(req).get('key') ?? '').replace(/^eq\./, '');
-      return restRowsResponse(req, [{ key, value: on }]);
+      const keys = (query(req).get('key') ?? '').replace(/^in\.\(|\)$/g, '').split(',');
+      return restRowsResponse(req, keys.map((key) => ({ key, value: on })));
     });
   }
   const Shell = () => <AdminToastProvider><Sidebar /><Header /></AdminToastProvider>;
@@ -183,7 +226,7 @@ describe('menu', () => {
   it('hides disputes and lost items while their features are off, and the competitors entry always', async () => {
     flags(false);
     await renderScreen(Shell);
-    await waitFor(() => expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/feature_flags'))).toHaveLength(2));
+    await waitFor(() => expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/feature_flags'))).toHaveLength(1));
     expect(menuHrefs()).toContain('/rides');
     expect(menuHrefs()).not.toContain('/disputes');
     expect(menuHrefs()).not.toContain('/lost-found');
@@ -191,9 +234,6 @@ describe('menu', () => {
   });
 
   it('shows disputes and lost items once their features are on; the routes keep their names', async () => {
-    // The flag hook caches answers for 5 minutes: start this test after that.
-    const now = Date.now() + 10 * 60_000;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
     flags(true);
     nav.pathname = '/competitors';
     await renderScreen(Shell);
@@ -202,4 +242,10 @@ describe('menu', () => {
     expect(menuHrefs()).not.toContain('/competitors');
     expect(Array.from(document.querySelectorAll('header h1')).map((h) => h.textContent)).toContain(at('sidebar.competitors'));
   });
+});
+
+it('D07 keeps feature flags and drops the experiments card', async () => {
+  await open(SettingsPage);
+  expect(document.querySelector('a[href="/settings/feature-flags"]')).not.toBeNull();
+  expect(document.querySelector('a[href="/settings/experiments"]')).toBeNull();
 });

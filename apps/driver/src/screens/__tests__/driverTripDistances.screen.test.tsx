@@ -1659,3 +1659,18 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     expect(manualButton()).toBeNull();
   });
 });
+
+// TG-36: the estimate has the passenger's discounts in it. The platform pays the driver back a
+// promotion (00481) but not the shared-ride discount (00347), and the screen promised that one too.
+describe('what the trip should leave the driver', () => {
+  it.each([
+    ['no discount', {}, '2,125'],
+    ['a promotion', { discount_amount_cup: 500 }, '2,125'],
+    ['a shared ride', { discount_amount_cup: 500, shared_ride_discount_cup: 500 }, '1,700'],
+  ])('with %s', async (_, fields, keeps) => {
+    useDriverRideStore.setState({ activeTrip: ride('accepted', fields as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    const label = `${tr('trip.earned', D)}: ${keeps} CUP`;
+    await waitFor(() => expect(document.querySelector(`[aria-label="${label}"]`)).not.toBeNull(), WAIT_MS);
+  });
+});

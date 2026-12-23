@@ -14,7 +14,6 @@ import type {
   VehicleType,
   SearchingDriverPresence,
   DriverAcceptedBroadcast,
-  PartnerDiscount,
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
@@ -27,7 +26,6 @@ import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from
 export type RideFlowStep =
   | 'idle'
   | 'selecting'
-  | 'reviewing'
   | 'searching'
   | 'active'
   | 'completed';
@@ -166,14 +164,6 @@ export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' |
 }
 
 /** No price, neither shown nor on its way. */
-/**
- * Where a paused booking resumes. A confirmation with no price left would render empty, so the trip
- * form, which prices it again, takes its place (TG-10 review v5, B1).
- */
-function pausedBookingStep(s: { bookingStep: 'selecting' | 'reviewing' | null; fareEstimate: unknown }) {
-  return s.bookingStep === 'reviewing' && !s.fareEstimate ? 'selecting' : s.bookingStep;
-}
-
 const NO_FARES = {
   fareEstimate: null,
   fareEstimatedAt: null,
@@ -301,7 +291,7 @@ interface RideState {
   /** Rides whose rating the rider gave or closed in this session: a late read never queues them again. */
   closedReviewIds: Record<string, true>;
   selectedRideId: string | null;
-  bookingStep: 'selecting' | 'reviewing' | null;
+  bookingStep: 'selecting' | null;
   motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
   startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
@@ -343,12 +333,6 @@ interface RideState {
    * field and the next booking validates it without a tap, like the signup code.
    */
   carriedPromoCode: string | null;
-
-  // Partner-place discount for the current destination (00559). Display only —
-  // the charged amount is recomputed server-side from the ride's dropoff, so
-  // nothing here is sent with createRide. Promo and partner do not stack: the
-  // larger of the two wins, which is resolved in the same trigger.
-  partnerDiscount: PartnerDiscount | null;
 
   // Multi-type fare estimates for comparison UI
   allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
@@ -399,7 +383,6 @@ interface RideState {
   setSignupPromo: (promo: SignupPromotion | null) => void;
   /** TG-106: keep an applied code for the next booking after the rider cancels. */
   carryPromoCode: (code: string) => void;
-  setPartnerDiscount: (discount: PartnerDiscount | null) => void;
   setCorporateAccount: (id: string | null) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
   addWaypoint: () => void;
@@ -433,7 +416,7 @@ interface RideState {
 }
 
 type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
-  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult' | 'partnerDiscount'>;
+  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult'>;
 
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits) => set({ splits }));
@@ -463,7 +446,6 @@ export const useRideStore = create<RideState>((set, get) => {
   signupPromo: null,
   carriedPromoCode: null,
 
-  partnerDiscount: null,
   allFareEstimates: null,
   splits: [],
   searchingDrivers: [],
@@ -475,7 +457,7 @@ export const useRideStore = create<RideState>((set, get) => {
   setFlowStep: (flowStep) => set((s) => ({
     flowStep,
     bookingStep: !s.guestRidesEnabled && !s.trackingRideSlots ? null
-      : flowStep === 'selecting' || flowStep === 'reviewing' ? flowStep
+      : flowStep === 'selecting' ? flowStep
       : flowStep === 'idle' ? null : s.bookingStep,
   })),
 
@@ -495,7 +477,6 @@ export const useRideStore = create<RideState>((set, get) => {
       promoCode: s.promoCode,
       carriedPromoCode: s.carriedPromoCode,
       promoResult: s.promoResult,
-      partnerDiscount: s.partnerDiscount,
     };
     s.setActiveRide(null);
     set({
@@ -520,7 +501,6 @@ export const useRideStore = create<RideState>((set, get) => {
       },
       ...NO_FARES,
       error: null,
-      partnerDiscount: null,
       ...(pausedBooking && { promoCode: '', carriedPromoCode: null, promoResult: null }),
     });
   },
@@ -589,7 +569,7 @@ export const useRideStore = create<RideState>((set, get) => {
     if (next) s.selectRide(next.id);
     else {
       s.setActiveRide(null);
-      s.setFlowStep(pausedBookingStep(get()) ?? 'idle');
+      s.setFlowStep(get().bookingStep ?? 'idle');
     }
   },
 
@@ -604,7 +584,7 @@ export const useRideStore = create<RideState>((set, get) => {
       }
     }
     s.setActiveRide(null);
-    s.setFlowStep(pausedBookingStep(get()) ?? 'selecting');
+    s.setFlowStep(get().bookingStep ?? 'selecting');
   },
 
   // BUG-253 (Capa 3.4): refuse to mutate pickup/dropoff while a ride is
@@ -886,7 +866,6 @@ export const useRideStore = create<RideState>((set, get) => {
         carriedPromoCode: null,
         promoResult: null,
 
-        partnerDiscount: null,
         splits: [],
         activeRide: null,
         rideWithDriver: null,
@@ -932,7 +911,6 @@ export const useRideStore = create<RideState>((set, get) => {
       const c = code.trim();
       return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
     }),
-  setPartnerDiscount: (partnerDiscount) => set({ partnerDiscount }),
   setCorporateAccount: (corporateAccountId) =>
     set((s) => {
       // Bug 23: Save previous payment method before switching to corporate so we can restore it on deselect
@@ -1048,7 +1026,6 @@ export const useRideStore = create<RideState>((set, get) => {
       carriedPromoCode: null,
       promoResult: null,
 
-      partnerDiscount: null,
       splits: [],
       prefetchedPickup: null,
     }));
@@ -1084,7 +1061,6 @@ export const useRideStore = create<RideState>((set, get) => {
       promoResult: null,
       signupPromo: null,
 
-      partnerDiscount: null,
       splits: [],
       prefetchedPickup: null,
       searchingDrivers: [],

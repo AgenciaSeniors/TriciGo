@@ -89,8 +89,10 @@ export interface HomeBottomSheetProps {
   tripFeedback?: React.ReactNode;
 
   // ── Data ──
-  todayEarnings: { amount: number; trips: number };
-  yesterdayEarnings: { amount: number; trips: number } | null;
+  /** Null while it is being read; `amount` null when it could not be read. */
+  todayEarnings: { amount: number | null; trips: number | null } | null;
+  yesterdayEarnings: { amount: number | null; trips: number } | null;
+  onRetryEarnings?: () => void;
   userName?: string;
 
   // ── Auto-nav ──
@@ -193,12 +195,12 @@ function getTimeOfDayKey(): 'morning' | 'afternoon' | 'evening' {
   return 'evening';
 }
 
-function compareEarnings(today: number, yesterday: number | null): {
+function compareEarnings(today: number | null, yesterday: number | null): {
   delta: number | null;
   symbol: '↑' | '↓' | '→' | null;
   color: 'success' | 'warning' | 'neutral' | null;
 } {
-  if (yesterday == null || yesterday <= 0) return { delta: null, symbol: null, color: null };
+  if (today == null || yesterday == null || yesterday <= 0) return { delta: null, symbol: null, color: null };
   const ratio = today / yesterday;
   const pct = Math.round((ratio - 1) * 100);
   if (Math.abs(pct) < 3) return { delta: 0, symbol: '→', color: 'neutral' };
@@ -285,6 +287,7 @@ function SheetContent({
   tripFeedback,
   todayEarnings,
   yesterdayEarnings,
+  onRetryEarnings,
   userName,
   navCountdown,
   nearestHotZone,
@@ -670,7 +673,7 @@ function SheetContent({
         <View style={{ marginTop: 16 }}>{tripFeedback}{banners}</View>
 
         {/* Yesterday recap */}
-        {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
+        {yesterdayEarnings?.amount != null && yesterdayEarnings.amount > 0 && (
           <RNText
             style={{
               fontSize: 13,
@@ -692,7 +695,7 @@ function SheetContent({
   }
 
   // ── State 2 & 3: ONLINE (IDLE or ON-BREAK) ─────────────────────
-  const cmp = compareEarnings(todayEarnings.amount, yesterdayEarnings?.amount ?? null);
+  const cmp = compareEarnings(todayEarnings?.amount ?? null, yesterdayEarnings?.amount ?? null);
 
   return (
     <View style={styles.sheetContent}>
@@ -765,7 +768,7 @@ function SheetContent({
             numberOfLines={1}
             adjustsFontSizeToFit
           >
-            {formatCUP(todayEarnings.amount)}
+            {todayEarnings?.amount == null ? '—' : formatCUP(todayEarnings.amount)}
           </RNText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 8, gap: 6 }}>
             {cmp.symbol && cmp.delta !== null && (
@@ -786,10 +789,20 @@ function SheetContent({
             {cmp.symbol && (
               <RNText style={{ fontSize: 13, color: palette.ink.subtle }}>·</RNText>
             )}
-            <RNText style={{ fontSize: 13, color: palette.ink.secondary, ...TABULAR }}>
-              {t('home.trips_count', { count: todayEarnings.trips, defaultValue: '{{count}} viajes' })}
-            </RNText>
+            {todayEarnings?.trips != null && (
+              <RNText style={{ fontSize: 13, color: palette.ink.secondary, ...TABULAR }}>
+                {t('home.trips_count', { count: todayEarnings.trips, defaultValue: '{{count}} viajes' })}
+              </RNText>
+            )}
           </View>
+          {todayEarnings && todayEarnings.amount === null && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <RNText accessibilityRole="alert" style={{ fontSize: 13, color: palette.ink.secondary }}>{t('earnings.amount_unread')}</RNText>
+              <Pressable onPress={onRetryEarnings} accessibilityRole="button" accessibilityLabel={t('common.retry')} style={{ minHeight: 44, justifyContent: 'center' }}>
+                <RNText style={{ fontSize: 13, fontWeight: '700', color: palette.ink.primary, textDecorationLine: 'underline' }}>{t('common.retry')}</RNText>
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
 

@@ -39,7 +39,8 @@ function getTodayKey(): string {
 }
 
 interface EarningsGoalCardProps {
-  currentEarnings: number;
+  /** Null when it is not known: no progress, percentage or milestone. */
+  currentEarnings: number | null;
 }
 
 export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
@@ -76,7 +77,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
 
   // Milestone toasts
   useEffect(() => {
-    if (goal <= 0 || currentEarnings <= 0) return;
+    if (goal <= 0 || currentEarnings === null || currentEarnings <= 0) return;
     const pct = (currentEarnings / goal) * 100;
     const todayKey = getTodayKey();
 
@@ -127,7 +128,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
     setEditing(false);
   }, [inputValue]);
 
-  const pct = goal > 0 ? Math.min((currentEarnings / goal) * 100, 100) : 0;
+  const pct = goal > 0 && currentEarnings !== null ? Math.min((currentEarnings / goal) * 100, 100) : 0;
 
   // PR-B: collapse the 3-hex progress rainbow onto semantic state tokens.
   const progressColor =
@@ -289,7 +290,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
           backgroundColor: midnightEmber.screen.line.hairline,
         }}
         accessibilityRole="progressbar"
-        accessibilityValue={{ min: 0, max: goal, now: Math.min(currentEarnings, goal) }}
+        accessibilityValue={currentEarnings === null ? undefined : { min: 0, max: goal, now: Math.min(currentEarnings, goal) }}
       >
         <View
           style={{
@@ -306,7 +307,9 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
           variant="bodySmall"
           style={{ color: midnightEmber.screen.text.secondary }}
         >
-          {formatCUP(currentEarnings)} / {formatCUP(goal)} — {Math.round(pct)}% {t('earnings.completed', { defaultValue: 'completado' })}
+          {currentEarnings === null
+            ? `${t('earnings.amount_unread')} / ${formatCUP(goal)}`
+            : `${formatCUP(currentEarnings)} / ${formatCUP(goal)} — ${Math.round(pct)}% ${t('earnings.completed', { defaultValue: 'completado' })}`}
         </Text>
       </View>
 
