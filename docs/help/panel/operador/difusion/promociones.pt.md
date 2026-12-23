@@ -19,4 +19,6 @@ O painel está só em espanhol. Os botões e as seções aparecem aqui como voc�
 2. Em **Referidos**, selecione **Pendientes** ou **Premiados** e confira a linha do convite. Os indicadores do topo são independentes do filtro. Se o carregamento falhar, clique em **Reintentar** antes de concluir que o convite está ausente.
 3. Consulte **Montos de referidos (CUP)** para distinguir o bônus de quem convida das boas-vindas de quem chega. O valor zero nos campos de motorista usa o valor correspondente do passageiro.
 
+**Cruzado** marca os dois convites quando duas pessoas se convidaram entre si. O painel não invalida nenhum por conta própria. **¿Viajó?** conta as viagens concluídas da pessoa convidada, sem as que fez com quem a convidou. Os dias pendentes são períodos completos de 24 horas.
+
 Seu acesso é de consulta. Peça à administração que analise pagamentos ou invalidações. A administração e o marketing podem alterar promoções e valores.

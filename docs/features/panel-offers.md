@@ -29,6 +29,22 @@ uses its rider counterpart. Zero rider welcome disables that bonus.
 Individual actions call admin_reward_referral or admin_invalidate_referral
 for pending rows after confirmation.
 
+admin_referral_review (migration 00799) gives the page, for up to 100
+rows: the referral in the other direction when two people invited each
+other, the complete 24-hour periods a row has been pending, the completed
+rides of the invited person that count, whether their phone was already
+paid, and the amounts. For a pending row the amounts are what
+admin_reward_referral would pay now. referrals.bonus_amount is only the
+value stored when the code was applied: on 2026-12-23, 12 of the 33
+pending rows showed 500 CUP and would have paid 1000. The page reads the
+review when the reward dialog opens and again on confirm, and asks again
+if anything changed. Nothing is invalidated by itself. If the review
+fails, the list stays and a pending amount shows as a dash.
+
+Migration 00798 refuses to delete a promotion that a scheduled or sending
+campaign uses (DETAIL promotion_in_pending_campaign). Turning it off is
+always possible, and send-campaign then stops the campaign.
+
 For a local check, compare read-only and editable roles, a stale promotion
 revision, an expired public code and a private coupon. Use synthetic rows
 and stop before any actual broadcast or reward.

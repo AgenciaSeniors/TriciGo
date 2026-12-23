@@ -22,4 +22,6 @@ O painel está só em espanhol. Os botões e as seções aparecem aqui como voc�
 
 Para terminar a revisão sem agendar nada, volte ao formulário sem confirmar. O sistema recalcula o grupo na hora do envio. Com uma conta de marketing, você só pode cancelar as próprias campanhas agendadas antes do início do envio.
 
-Deixe **Código promocional (opcional)** em branco. A oferta pode ficar indisponível antes da entrega. **Por provincia** em Segmentos e **Por ciudad** em Campañas usam uma cidade. Não conte com essa seleção para alcançar uma província inteira.
+**Código promocional (opcional)** só oferece códigos públicos, aprovados e ativos que podem ser usados na hora do envio. O sistema confere o código outra vez ao salvar e logo antes de enviar. Se o código não servir mais, a campanha não sai por nenhum canal e a lista mostra **Falló** com o motivo. Enquanto a campanha está agendada, esse código não pode ser excluído. O código só aparece no e-mail: em uma campanha push, escreva-o na mensagem.
+
+**Por provincia de recogida** agrupa os passageiros pela província onde pediram a viagem mais recente. Pode não ser onde moram. **Desconocida (sin pedidos)** reúne quem nunca pediu e os poucos que pediram fora das 16 províncias.

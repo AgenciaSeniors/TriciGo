@@ -19,4 +19,6 @@
 
 Si el envío ya empezó, no puedes detenerlo desde aquí. Consulta el estado y **Enviados**. Esa cifra no indica cuántas personas leyeron el mensaje.
 
-Deja **Código promocional (opcional)** sin seleccionar. La promoción puede dejar de estar disponible antes de la entrega. **Por provincia** en Segmentos y **Por ciudad** en Campañas usan una ciudad. No te guíes por esa selección para llegar a una provincia entera.
+**Código promocional (opcional)** solo ofrece códigos públicos, aprobados y activos que se pueden usar a la hora del envío. El sistema lo comprueba otra vez al guardar y justo antes de enviar. Si el código ya no sirve, la campaña no sale por ningún canal y la lista muestra **Falló** con el motivo. Mientras la campaña está programada, ese código no se puede eliminar. El código solo aparece en el correo: para una campaña push, escríbelo en el mensaje.
+
+**Por provincia de recogida** agrupa a los pasajeros según la provincia donde pidieron su viaje más reciente. Puede no ser donde viven. **Desconocida (sin pedidos)** reúne a quienes nunca pidieron y a los pocos que pidieron fuera de las 16 provincias.

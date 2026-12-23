@@ -18,3 +18,5 @@
 3. La casilla **Activa** viene sin marcar. Márcala si el código debe funcionar ya y pulsa **Guardar**. También puedes usar **Activar** en la fila más tarde. No hace falta esperar la aprobación de administración. Avisar a todos requiere otra confirmación y solo se ofrece para promociones públicas, activas, vigentes y con usos disponibles.
 4. En **Referidos**, mira la tarjeta **Montos de referidos (CUP)**, arriba de la lista. Distingue el pago a quien invita de la bienvenida de quien llega. Escribe números enteros desde cero. En los campos de chofer, cero usa el importe correspondiente de pasajero. En la bienvenida del pasajero, cero la desactiva.
 5. Comprueba los cambios antes de pulsar **Guardar montos**. Se aplican a los próximos pagos. Pide a administración que resuelva los referidos individuales.
+
+**Cruzado** marca las dos invitaciones cuando dos personas se invitaron entre sí. El panel no invalida ninguna por su cuenta. **¿Viajó?** cuenta los viajes completados de la persona invitada, sin los que hizo con quien la invitó. Los días pendientes son períodos completos de 24 horas.
