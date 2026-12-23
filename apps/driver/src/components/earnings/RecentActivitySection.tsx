@@ -20,22 +20,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { formatCUP, classifyWalletTxn, walletTxnIcon } from '@tricigo/utils';
+import { formatCUP, walletTxnIcon } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
-import type { LedgerTransaction } from '@tricigo/types';
+import { movementView, type DriverMovement } from '@/utils/driverMovements';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 
-export type TransactionWithAmount = LedgerTransaction & {
-  ledger_entries: { account_id: string; amount: number }[];
-};
+export type TransactionWithAmount = DriverMovement;
 
 interface RecentActivitySectionProps {
   transactions: TransactionWithAmount[];
   userId?: string;
-  /** Driver's wallet account id — sum entries for THIS account (a mixed-ride
-   *  txn credits the wallet portion AND debits commission; reading entry[0]
-   *  would show the gross wallet portion instead of the net). */
+  /** Scope for authorized ride lookups. Amounts already refer to this account. */
   accountId?: string | null;
   loading: boolean;
   hasMore: boolean;
@@ -145,15 +141,15 @@ export function RecentActivitySection({
               </Text>
             )}
             {transactions.map((tx) => {
-              const view = classifyWalletTxn(tx, accountId);
+              const view = movementView(tx);
               const amount = view.signedAmount;
               const isCredit = view.isCredit;
               const txColor = isCredit
                 ? midnightEmber.state.success
                 : midnightEmber.state.danger;
               const iconName = walletTxnIcon(view) as keyof typeof Ionicons.glyphMap;
-              const ride = view.kind === 'commission' && tx.reference_type === 'ride' && tx.reference_id
-                ? rides?.get(tx.reference_id)
+              const ride = view.kind === 'commission' && tx.ride_id
+                ? rides?.get(tx.ride_id)
                 : undefined;
               const date = formatWalletMovementDate(tx.created_at);
               const details = ride ? walletRidePresentation(ride, date, t) : undefined;

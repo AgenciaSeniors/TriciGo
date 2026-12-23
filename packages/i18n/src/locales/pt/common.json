@@ -70,6 +70,10 @@
     "passenger_no_show": "O passageiro não apareceu",
     "user_canceled": "Cancelada pelo passageiro"
   },
+  "sheet": {
+    "handle_label": "Altura do painel",
+    "handle_hint": "Arraste para cima ou para baixo para aumentar ou diminuir."
+  },
   "loading": "Carregando...",
   "loading_slow": "A conexão está lenta. Ainda carregando...",
   "error": "Ocorreu um erro",
