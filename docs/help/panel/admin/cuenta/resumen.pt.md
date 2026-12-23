@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir o resumo diário da equipe e sua distribuição",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "digest"
@@ -25,4 +25,4 @@ Quando o envio estiver ativo, o resumo pode chegar pela manhã ao e-mail verific
 
 Se o e-mail não chegar, abra **Configuración de plataforma** nos ajustes e confira **Resumen diario del equipo**. O campo **Resumen diario: enviar solo a esta cuenta** limita o envio a uma única conta. O teste conta como envio daquele dia. Só um superadministrador pode salvar essas alterações e consultar a coluna **Resumen diario** na página da equipe em uma tela larga.
 
-Para cancelar a inscrição, abra **Dejar de recibir este resumen** no rodapé do e-mail e pressione o botão de mesmo nome na página. Aguarde a confirmação. Para voltar a receber o resumo, pressione **Volver a recibirlo**. Se o link falhar, abra-o de novo pelo último e-mail. Mantenha seu link pessoal em sigilo.
+Para cancelar a inscrição, abra **Dejar de recibir este resumen** no rodapé do e-mail e pressione o botão de mesmo nome na página. Aguarde a confirmação. Para voltar a receber na hora, pressione **Volver a recibirlo**. Se decidir em outro dia, abra o link de um e-mail anterior, pressione outra vez **Dejar de recibir este resumen** e depois **Volver a recibirlo**. Se o link falhar, abra-o de novo pelo último e-mail. Mantenha seu link pessoal em sigilo.

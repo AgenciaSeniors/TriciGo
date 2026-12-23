@@ -39,10 +39,12 @@ next page. Check for a retry action and no partial total. Switch to a
 successful referral tab and verify that all 1,001 invitations count.
 
 The source code tab uses
-`acquisitionCodeService.getStats`. Its CSV includes separate passenger
-and driver first ride counts. To check a conversion ratio locally, use
-a synthetic row with 20 signups and 5 first rides. The result is 25%
-regardless of the funnel date selection.
+`acquisitionCodeService.getStats`. The first ride figure adds passengers
+and drivers, and the split shows under it. The CSV has them in separate
+columns. A driver who also rode as a passenger counts in both. The tab has
+its own error and empty states. To check a conversion ratio locally, use
+a synthetic row with 20 signups and 5 passenger first rides. The result
+is 25% regardless of the funnel date selection.
 
 These figures describe past activity. They do not establish whether a
 discount will still apply at delivery. Follow the precaution in

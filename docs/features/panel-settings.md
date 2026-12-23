@@ -14,7 +14,8 @@ The database policies in migration 00292 separately restrict writes.
 - Automation reads platform values through `adminService`. Boolean true
   and the string "true" both render as on. Each switch writes immediately.
   Thresholds have a separate save button. The form rejects empty,
-  nonfinite and nonpositive input. Check the unit on each rule.
+  nonfinite and nonpositive input. Driver approval has no threshold. The
+  rules with one count hours.
 - The flags page lists `feature_flags` by key. Creation defaults to off.
   An existing switch opens a confirmation before the optimistic update.
   The dialog names the key, describes the scope and offers the opposite

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check who will receive a campaign and when you can cancel it",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-campaigns"
@@ -15,7 +15,7 @@
 
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-1. In **Crecimiento**, open **Segmentos** to check the passenger group. Choose the group and select **Ver usuarios**. Check **Correo confirmado** and **Acepta novedades** separately. A confirmed address alone does not establish consent to receive updates.
+1. In **Crecimiento**, open **Segmentos** to check the passenger group. Choose the group and select **Ver usuarios**. The table shows **Correo confirmado**. To know who accepts news, select **Exportar CSV**: the file has the **Acepta novedades** column. Having a confirmed email does not mean the person agreed to receive news.
 2. In **Campañas**, find the name and review **Segmento**, **Canal**, **Estado** and **Programada para**. The list you checked is a snapshot. The system recalculates the group at send time. For a driver campaign, the passenger list cannot tell you how many drivers it will reach.
 3. To stop a campaign marked **Programada**, verify its name and message title on the same row before selecting **Cancelar**. As an administrator, you can also cancel someone else's campaign. Choose **Sí, cancelar campaña** only if appropriate and check that the status changes to **Cancelada**.
 

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir o destinatário de um aviso individual",
-  "date": "2026-12-19",
+  "date": "2026-12-23",
   "audience": "panel/operador",
   "features": [
     "panel-notifications"
@@ -21,4 +21,8 @@ Como operador, você pode enviar um aviso a uma pessoa e consultar o histórico 
 3. Se você editar ou limpar a busca, a seleção é apagada. Mesmo que digite o mesmo nome, confira o telefone e selecione a linha de novo. Em caso de dúvida, escolha **Cancelar** e recomece.
 4. Preencha **Título** e **Cuerpo** sem incluir dados privados. Confira o destinatário e o texto antes de selecionar **Enviar push**. O envio começa imediatamente, sem outra confirmação.
 
-**Enviados** conta as notificações aceitas para dispositivos. Uma pessoa pode ter vários dispositivos. O número não confirma que ela leu o aviso. Se o histórico não carregar, **Reintentar** recarrega os registros. Se faltar um registro ou o envio tiver sido interrompido, consulte a equipe antes de repetir o envio para evitar duplicações.
+**Enviados** conta as notificações aceitas para dispositivos. Uma pessoa pode ter vários dispositivos. O número não confirma que ela leu o aviso.
+
+Se aparecer "Enviadas 0", o aviso não chegou a nenhum celular. Se a pessoa não tiver as notificações ativadas, vai vê-lo ao abrir o app. Se ela desativou as promoções e ofertas no app, o aviso não chega de nenhuma forma. Quando for importante, use outra via.
+
+ Se o histórico não carregar, **Reintentar** recarrega os registros. Se faltar um registro ou o envio tiver sido interrompido, consulte a equipe antes de repetir o envio para evitar duplicações.

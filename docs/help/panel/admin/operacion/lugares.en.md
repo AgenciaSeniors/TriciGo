@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check a place and review a suggestion",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-places"
@@ -24,9 +24,9 @@ Admins and super admins can change the places shown on the map. Check for an exi
 
 ## Review a suggestion
 
-Open **Lugares sugeridos**. The list starts with pending suggestions and shows up to 100 per filter. Check the name, category and location before deciding.
+In **Puntos de interés**, select **Lugares sugeridos** at the top. It opens **Sugerencias de lugares**. The list starts with pending suggestions and shows up to 100 per filter. Check the name, category and location before deciding.
 
 - **Aprobar** asks for confirmation and adds the place to the map and search results for everyone.
-- **Rechazar** requires a reason. Explain what is missing or incorrect. The person who suggested the place can read your explanation.
+- **Rechazar** requires a reason. Explain what is missing or incorrect. The reason stays in the panel, below the place's name. The app does not show it to the person who suggested the place.
 
-If the list fails to load, select **Volver a intentar**. **Validación automática** reports automatic ride acceptance and navigation over 7, 14 or 30 days. Return to **Lugares sugeridos** to review a place.
+If the list fails to load, select **Volver a intentar**. The **Validación** page, under **Operación**, is not about places: it reports automatic ride acceptance and navigation over 7, 14 or 30 days. Return to **Lugares sugeridos** to review a place.

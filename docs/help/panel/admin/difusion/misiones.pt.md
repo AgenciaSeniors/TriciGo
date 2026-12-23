@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir quando uma missão começa e qual é a recompensa",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-quests"
@@ -14,13 +14,11 @@
 
 O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-Mantenha as missões desativadas. O valor exibido na tela não garante o pagamento ao motorista.
+Mantenha as missões desativadas. Hoje o sistema não conta o avanço dos motoristas nem paga a recompensa, embora a tela mostre um valor e o motorista possa ver a missão nos ganhos dele. Por enquanto, não crie uma missão nova nem ative outra. Se alguma continuar **Activa**, clique em **Desactivar** na linha dela.
 
-1. Em **Crecimiento**, abra **Misiones** e selecione **Todas**. Procure o título em espanhol. Se a lista não carregar, selecione **Reintentar**.
-2. Confira **Tipo** e **Objetivo** em conjunto. Por exemplo, se o tipo for **Número de viajes** e a meta for 10, o motorista precisa concluir 10 viagens. **Recompensa** mostra o valor em CUP.
-3. Confira as duas datas em **Periodo**. Se faltarem colunas, amplie a janela. Uma missão que começa amanhã já pode aparecer como **Activa** hoje.
-4. Selecione **Activas**, **Inactivas** ou **Expiradas** para filtrar a página atual. Se aparecer **Sin misiones**, volte a **Todas** e confira as outras páginas. Cada página carrega até 20 missões.
+1. Em **Crecimiento**, abra **Misiones** e selecione **Todas**. Procure o título em espanhol. Se a lista não carregar, use **Reintentar**.
+2. Compare **Tipo** com **Objetivo**. Por exemplo, se o tipo for **Número de viajes** e o objetivo for 10, a meta é concluir 10 viagens. **Recompensa** mostra o valor em CUP.
+3. Confira as duas datas de **Periodo**. Se faltarem colunas, aumente a janela. Uma missão que começa amanhã pode aparecer hoje como **Activa**.
+4. Use **Activas**, **Inactivas** ou **Expiradas** para filtrar a página atual. Se aparecer **Sin misiones**, volte a **Todas** e confira as outras páginas. O painel carrega até 20 missões por página.
 
-No último dia, o painel pode mostrar **Expirada** enquanto o aplicativo do motorista ainda inclui a missão. Confira a data de encerramento antes de responder ao motorista.
-
-**Activar** e **Desactivar** alteram a missão assim que você seleciona a opção. Para conferir o estado, basta ler a linha. Ativar uma missão expirada mantém a data de encerramento.
+No último dia da missão, o painel pode mostrar **Expirada** enquanto o app do motorista ainda a inclui. Confira a data de encerramento antes de responder ao motorista.

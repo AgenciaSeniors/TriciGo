@@ -1,7 +1,7 @@
 ---
 {
   "title": "Publicar una noticia o mostrar un anuncio en el inicio",
-  "date": "2026-12-19",
+  "date": "2026-12-23",
   "audience": "panel/marketing",
   "features": [
     "panel-posts"
@@ -21,12 +21,18 @@ Para un artículo completo, usa **Blog**. Para una tarjeta que se muestra durant
 2. Pulsa **Guardar**. El artículo nuevo queda como **Borrador**. Si editas uno que ya está publicado, al guardar cambias el texto público.
 3. Cuando esté listo, selecciona **Publicar**. Para retirarlo sin borrarlo, selecciona **Despublicar**.
 
-### Anuncios y avisos
+### Anuncios
 
 Revisa el título, el destino del botón y las fechas en la hora de La Habana. Deja el anuncio inactivo mientras lo preparas.
 
-El formulario no permite ver ni elegir una ciudad. Un anuncio nuevo es para todas las ciudades. Si el mensaje es local, no crees un anuncio aquí.
+El anuncio sale en el inicio de la app de pasajeros. En la web sale debajo del formulario para pedir un viaje, solo a quien inició sesión. La app de conductores no lo muestra.
 
-Al editar un anuncio, el panel conserva la ciudad que tenga asignada en el momento de guardar. Si el mensaje es local, comprueba por otro medio la ciudad asignada antes de guardar y antes de activarlo. Si no puedes confirmarla, sal sin guardar.
+Un anuncio nuevo es para todas las ciudades: el formulario no permite ver ni elegir una. Si el mensaje es local, no crees un anuncio aquí. Un anuncio antiguo que tenga una ciudad asignada no se muestra a nadie, aunque esté activo. Si un anuncio activo no aparece, pide al equipo técnico que revise si tiene una ciudad.
 
-Publicar y enviar una notificación son decisiones distintas. El aviso puede llegar a personas de otras ciudades. Si el mensaje es local, no confirmes un envío general. Revisa el texto y la cantidad de destinatarios. Si el anuncio empieza más tarde, vuelve cuando esté activo y dentro del horario para enviar el aviso. Si el envío se interrumpe, comprueba si ya llegó a algunas personas antes de repetirlo.
+### Avisos al teléfono
+
+Publicar y avisar son decisiones distintas. Para avisar, pulsa **Notificar ahora** en la fila. Esa opción solo sale si el artículo está publicado, o si el anuncio está activo y dentro de sus fechas. Si marcaste **Notificar al publicar**, el mismo cuadro sale al publicar o activar.
+
+El cuadro dice a cuántas personas llega como máximo. El aviso puede llegar a personas de cualquier ciudad y también a conductores: si el mensaje es local, no lo envíes. Si tienes dudas, pulsa **No enviar**.
+
+Si el panel dice que el envío se detuvo, no lo repitas: quienes ya lo recibieron lo recibirían otra vez. Cierra el cuadro con **No enviar**. Si solo dice que no se pudo enviar, también puede haber llegado a algunas personas: consulta al equipo antes de repetirlo.

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Comparar cadastros e promoções no resumo diário",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/marketing",
   "features": [
     "digest"
@@ -22,4 +22,4 @@ Quando o envio estiver ativo, o resumo pode chegar pela manhã ao e-mail verific
 
 Se o e-mail não chegar, confira a pasta de spam e peça a um administrador que verifique se o envio está ativo ou limitado a uma única conta.
 
-Para cancelar a inscrição, abra **Dejar de recibir este resumen** no rodapé do e-mail e pressione o botão de mesmo nome na página. Aguarde a confirmação. Para voltar a receber o resumo, pressione **Volver a recibirlo**. Se o link falhar, abra-o de novo pelo último e-mail. Mantenha seu link pessoal em sigilo.
+Para cancelar a inscrição, abra **Dejar de recibir este resumen** no rodapé do e-mail e pressione o botão de mesmo nome na página. Aguarde a confirmação. Para voltar a receber na hora, pressione **Volver a recibirlo**. Se decidir em outro dia, abra o link de um e-mail anterior, pressione outra vez **Dejar de recibir este resumen** e depois **Volver a recibirlo**. Se o link falhar, abra-o de novo pelo último e-mail. Mantenha seu link pessoal em sigilo.

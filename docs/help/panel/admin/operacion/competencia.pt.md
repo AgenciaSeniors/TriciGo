@@ -1,7 +1,7 @@
 ---
 {
   "title": "Comparar o preço de uma rota com o da La Nave ou da CINCO",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-competitors"
@@ -14,8 +14,12 @@
 
 O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-1. Abra **Competencia**. Escolha **La Nave** ou **CINCO** e localize a rota. Confira a província e a categoria do veículo antes de comparar duas linhas.
-2. Veja a data da cotação em **Capturado**. Se a coluna estiver oculta, aumente a largura da janela. A idade indicada no topo se refere ao dado mais recente de toda a tabela.
-3. Compare os dois preços na mesma linha. O valor de **Δ** é o preço da concorrente menos o da TriciGo. Se a concorrente cobra 600 CUP e a TriciGo cobra 550 CUP, a diferença é +50 CUP. Um valor negativo significa que a TriciGo custa mais.
+Por enquanto esta página não está em uso: não aparece no menu e não tem preços para mostrar. As tarifas do TriciGo ficam em **Ajustes**, em **Reglas de tarifa**.
 
-**n/d** indica que falta o preço da concorrente. A média exclui essa linha. O filtro altera apenas as linhas visíveis. Os indicadores no topo continuam considerando as duas empresas. Escolha **Todos** para vê-las juntas.
+## Quando a página estiver em uso
+
+1. Abra **Competencia**. Escolha **La Nave** ou **CINCO** e procure a rota. Confira a província e a categoria antes de comparar duas linhas.
+2. Confira **Capturado**. Essa é a data do dado da linha. Se você não vir a coluna, aumente a janela. A idade que aparece no topo é a do dado mais recente de toda a tabela.
+3. Compare o preço da outra empresa com o do TriciGo na mesma linha. A coluna **Δ** mostra quanto custa a outra empresa menos o que custa o TriciGo. Se a outra empresa cobra 600 CUP e o TriciGo 550 CUP, a diferença é +50 CUP. Se for negativa, o TriciGo custa mais.
+
+Se aparecer **n/d**, falta o preço da outra empresa. Essa linha fica fora da média. O filtro só muda as linhas visíveis. Os indicadores do topo continuam incluindo as duas empresas. Volte a **Todos** para vê-las juntas.

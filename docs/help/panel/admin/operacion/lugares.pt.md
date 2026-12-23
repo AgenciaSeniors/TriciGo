@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir um lugar e avaliar uma sugestão",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-places"
@@ -24,9 +24,9 @@ Administradores e superadministradores podem alterar os lugares do mapa. Confira
 
 ## Avaliar uma sugestão
 
-Abra **Lugares sugeridos**. A lista começa com as sugestões pendentes e mostra até 100 por filtro. Confira o nome, a categoria e a localização antes de decidir.
+Em **Puntos de interés**, selecione **Lugares sugeridos**, no topo. Abre-se **Sugerencias de lugares**. A lista começa com as sugestões pendentes e mostra até 100 por filtro. Confira o nome, a categoria e a localização antes de decidir.
 
 - **Aprobar** pede confirmação e inclui o lugar no mapa e nas buscas de todos.
-- **Rechazar** exige um motivo. Explique o que falta ou o que está incorreto. Quem sugeriu o lugar poderá ler a explicação.
+- **Rechazar** exige um motivo. Explique o que falta ou o que está incorreto. O motivo fica no painel, abaixo do nome do lugar. O app não o mostra a quem sugeriu o lugar.
 
-Se a lista não carregar, selecione **Volver a intentar**. A tela **Validación automática** mostra a aceitação e a navegação automáticas das viagens em 7, 14 ou 30 dias. Para avaliar um lugar, volte a **Lugares sugeridos**.
+Se a lista não carregar, selecione **Volver a intentar**. A página **Validación**, em **Operación**, não trata de lugares: mostra a aceitação e a navegação automáticas das viagens em 7, 14 ou 30 dias. Para avaliar um lugar, volte a **Lugares sugeridos**.

@@ -473,7 +473,7 @@
       }
     },
     "panel-competitors": {
-      "state": "on",
+      "state": "off",
       "flags": [],
       "screens": [
         "apps/admin/src/app/competitors/page.tsx"

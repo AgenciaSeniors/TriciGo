@@ -23,7 +23,10 @@ The screen reloads the list. Reopen the item to check the saved values.
 
 ## Before changing terms
 
-Migration 00275 synchronized the terms and privacy text. Both apps
+Migration 00275 synchronized the terms and privacy text. Migration 00788
+(TG-128) later rewrote several sentences and the date of both, in Spanish
+and English. The Romanian annex still carries the text of 2026-05-30
+(`TERMS_RO_BASED_ON`). Both apps
 and the web read those slugs. Only the terms editor associates the
 contract reminder with the save button. The reminder is advisory.
 Saving neither updates the Romanian text nor requests renewed acceptance.

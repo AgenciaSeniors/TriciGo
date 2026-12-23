@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check when a quest starts and what it pays",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-quests"
@@ -14,13 +14,11 @@
 
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-Keep quests turned off. The amount shown on this screen does not guarantee the driver will be paid.
+Keep quests turned off. Today the system does not count drivers' progress or pay the reward, although the screen shows an amount and the driver may see the quest in their earnings. For now, do not create a new quest or turn one on. If one is still **Activa**, select **Desactivar** in its row.
 
-1. Under **Crecimiento**, open **Misiones** and select **Todas**. Look for the Spanish title. If the list fails to load, select **Reintentar**.
-2. Read **Tipo** together with **Objetivo**. For example, a **Número de viajes** target of 10 means the driver needs to complete 10 trips. **Recompensa** shows the amount in CUP.
-3. Check both dates in **Periodo**. Widen the window if columns are missing. A quest that starts tomorrow can already appear as **Activa** today.
-4. Select **Activas**, **Inactivas** or **Expiradas** to filter the current page. If you see **Sin misiones**, return to **Todas** and check the other pages. Each page loads up to 20 quests.
+1. In **Crecimiento**, open **Misiones** and select **Todas**. Look for the title in Spanish. If the list does not load, use **Reintentar**.
+2. Compare **Tipo** with **Objetivo**. For example, if the type is **Número de viajes** and the goal is 10, the target is to complete 10 trips. **Recompensa** shows the amount in CUP.
+3. Check both dates in **Periodo**. If columns are missing, widen the window. A quest that starts tomorrow can appear today as **Activa**.
+4. Use **Activas**, **Inactivas** or **Expiradas** to filter the current page. If **Sin misiones** appears, go back to **Todas** and check the other pages. The panel loads up to 20 quests per page.
 
-On the last day, the panel can show **Expirada** while the driver app still lists the quest. Check the end date before replying to the driver.
-
-**Activar** and **Desactivar** change the quest as soon as you select them. Read the row to check its status. Activating an expired quest leaves its end date unchanged.
+On the last day of the quest, the panel can show **Expirada** while the driver app still includes it. Check the end date before you answer the driver.

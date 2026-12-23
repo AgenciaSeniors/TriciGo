@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check cities and operational zones",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-zones"
@@ -21,6 +21,8 @@ Admins and super admins can view and change these tables under **Ajustes**.
 2. Check **Límites**. **Configurado** means all four coordinates for the city's bounding box are present. To correct the name or **Zona horaria**, select **Editar** and then **Guardar**. Bounds are read-only here.
 3. Return to **Ajustes** and open **Zonas operativas**. Check the **Tipo** before editing. You can change only the zone name and status here. This table has no controls for drawing boundaries or setting fares.
 
-Selecting **Activo** or **Inactivo** in either table changes the status immediately. **Cancelar** discards what you typed on the row but leaves the status change in place. If you see an error, reopen the page and check the status before trying again.
+In **Ciudades**, selecting **Activo** or **Inactivo** opens a dialog. Read it before confirming with **Desactivar** or **Activar**: while a city is off, nobody can request rides with pickup there. In **Zonas operativas** the change applies at once, with no dialog. **Cancelar** on the row discards what you typed but does not undo a status change. If you see an error, reopen the page and check the status before trying again.
 
-Treat **Viajes** as a guide. The count may be incomplete, and a failed ride lookup can also produce a zero.
+Only a super administrator can turn on or off a zone that has a minimum fare, such as the airport.
+
+Treat the **Viajes** column in **Ciudades** as a guide only. The count may be incomplete, and a failed ride lookup can also produce a zero.
