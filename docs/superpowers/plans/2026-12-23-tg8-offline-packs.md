@@ -37,6 +37,11 @@ library changes any of these.
   waits for `setAccessToken` to answer first.
 - `createPack` resolves when the load starts. A failure arrives later as an error
   event with a free text message, or as nothing.
+- Without signal there is no error either (read in the binary of Mapbox's store after the test
+  in the emulator, 2026-12-23). A tile pack that fails is counted and the load goes on; at the
+  end it says `complete`, short of some, with no text. So the runner asks the phone: a failure
+  without a reason is the signal if the phone lost it during the download, or if it notices
+  within 90 s. NetInfo looks once a minute, so the runner has it look right away.
 - Events are dropped until `createPack` has resolved. If everything was already on
   the phone, Android reports the end without progress and sends **no** event.
 - `state: 'complete'` only means `completed === required`, so an empty region
@@ -108,6 +113,8 @@ Rules:
    was the signal or a question that costs nothing. Up to 6 h, starting at 30 min with a
    full phone, when it was anything else: each of those tries can fetch what the phone
    then loses. That wait is remembered, so opening the app again is not one more try.
+   What failed for the signal is tried as soon as the signal is back, whatever its wait was,
+   but never twice in 25 s: a line can come and go every few seconds.
 6. A pack that two tries could not get any further is started over once per session. If
    that did not help, doing it again only costs more data.
 7. A download is timed only while the app is open and there is signal. Hours in a

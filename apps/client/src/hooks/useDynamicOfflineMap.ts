@@ -40,6 +40,7 @@ const offlineMap = createOfflineMapSync({
   styleURL: () => mapStyleFor(themeStore.getState().resolvedScheme),
   isOnline: getOnlineStatus,
   watchNetwork: (heard) => NetInfo.addEventListener(({ isConnected }) => heard(isConnected !== false)),
+  recheckNetwork: () => void NetInfo.refresh().catch(() => {}),
   lookUpRegion: ({ lat, lng }) => nearbyService.getOfflineRegionForPoint(lat, lng),
 });
 

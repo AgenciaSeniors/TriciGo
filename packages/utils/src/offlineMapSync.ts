@@ -15,6 +15,9 @@
 //   takes a turn of the UI thread. So the token is waited for before anything else.
 // - createPack resolves when the download STARTS. A failure is a later event.
 // - The end can come with no event at all, when nothing had to be fetched.
+// - A tile pack that cannot be fetched is not an error, whatever the cause. The
+//   load goes on and ends "complete", short of some, with no word of why. That is
+//   what a download without signal looks like, so the phone is asked for the signal.
 // - "complete" is `completed === required` of the tiles: an empty region says it
 //   too, and so does the last tile pack with the style still on its way. The
 //   library stops listening at every "complete", so it has to be told again.
@@ -117,6 +120,8 @@ export interface OfflineMapDeps {
    * not the same as `isOnline`, which is our server answering: without it Mapbox can answer all the same.
    */
   watchNetwork(heard: (connected: boolean) => void): () => void;
+  /** Has the phone look again at whether there is signal. What it finds comes by `watchNetwork` and `isOnline`. */
+  recheckNetwork(): void;
   /** Streets of the cell around a point (get_offline_region_for_point), null where there are none. */
   lookUpRegion(point: LatLng): Promise<(RegionBounds & { cellKey: string }) | null>;
 }
@@ -161,6 +166,8 @@ const MAX_STEPS = 200;
 /** Both apps look more often than this. A longer time between two looks is an app that was closed, or a clock that was moved. */
 const CLOSED_AFTER_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
+/** NetInfo looks once a minute, for up to 15 s. Until then the app believes that there is signal. */
+const NOTICED_LATE_MS = 90_000;
 /** A failure is told to analytics when it stops looking like a bad moment of the line. */
 const REPORT_AT_ATTEMPT = 3;
 
@@ -175,6 +182,8 @@ interface Download extends OfflineDownload {
   bytes: number;
   fetched: number;
   gained: boolean;
+  /** There was a moment without signal since it started. */
+  lostSignal: boolean;
 }
 
 interface SavedPack {
@@ -283,9 +292,27 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   let cuts = 0;
   let isCut = false;
 
+  const hasSignal = (): boolean => !isCut && deps.isOnline();
+
   function heardOfTheNetwork(connected: boolean): void {
     if (!connected && !isCut) cuts++;
     isCut = !connected;
+    lookAtTheClock();
+    // It may be the signal coming back. What waits for it does not wait for the next poll.
+    if (connected) void run();
+  }
+
+  /** The app has just noticed that there is no signal. What failed a moment ago without a reason has one now. */
+  function theSignalWent(): void {
+    if (download) download.lostSignal = true;
+    const isRecent = (at: number): boolean => now - at <= NOTICED_LATE_MS;
+    for (const pack of packs) pack.brokenAttempts = pack.brokenAttempts?.filter((at) => !isRecent(at));
+    for (const [key, failure] of Object.entries(failures)) {
+      if (failure.reason !== 'other' || !isRecent(failure.at)) continue;
+      failure.reason = 'network';
+      logger.info('[OfflineMap] that failure was the signal', { reason: failure.reason, attempt: failure.attempts });
+      if (failure.download) void save(key);
+    }
   }
 
   // ── Time ──
@@ -294,12 +321,15 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   let onlineFor = 0;
   let lookedAt = now;
   let wasOnline = false;
+  let signalBackAt = now;
 
   function lookAtTheClock(): void {
     const at = Date.now();
     const passed = Math.max(0, at - lookedAt);
-    const online = deps.isOnline();
+    const online = hasSignal();
     now += passed;
+    if (online && !wasOnline) signalBackAt = now;
+    if (!online && wasOnline) theSignalWent();
     if (online && wasOnline && passed <= CLOSED_AFTER_MS) onlineFor += passed;
     // A download that waits for its style without signal is as quiet as one that ended without a
     // word. So its quiet minute starts when the signal is back.
@@ -385,14 +415,17 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     logger.warn(`[OfflineMap] ${what}`, { ...facts, retry_in_s: offlineRetryWaitMs(failure) / 1000 });
     const lasting = reason === 'no-space' || reason === 'limit';
     if (failure.attempts === (lasting ? 1 : REPORT_AT_ATTEMPT)) trackEvent('offline_map_failed', { what, ...facts });
+    if (reason === 'other') deps.recheckNetwork();
   }
 
-  function downloadFailed(mine: Download, reason: OfflineFailureReason): void {
+  function downloadFailed(mine: Download, said: OfflineFailureReason): void {
+    lookAtTheClock();
+    const reason = said === 'other' && mine.lostSignal ? 'network' : said;
     if (download === mine) download = null;
     const pack = find(mine.name);
     const partial = !mine.whole && !isWhole(mine.completed, mine.required);
     if (pack && partial && mine.resumed && !mine.gained && (reason === 'stalled' || reason === 'other') && !startedOver.has(mine.name)) {
-      pack.brokenAttempts = (pack.brokenAttempts ?? 0) + 1;
+      pack.brokenAttempts = [...(pack.brokenAttempts ?? []), now];
     }
     fail(mine.name, 'pack failed', reason, mine.gained, {
       theme: themeOf(mine.styleURL),
@@ -445,7 +478,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       // The tiles were done and the style did not arrive.
       pack.complete = false;
       publish();
-      fail(pack.name, 'the style of a pack failed', reason, false, { theme: themeOf(pack.styleURL) });
+      fail(pack.name, 'the style of a pack failed', reason === 'other' && !hasSignal() ? 'network' : reason, false, { theme: themeOf(pack.styleURL) });
       void save(pack.name);
     }
     void run();
@@ -534,7 +567,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       if (!region) logger.info('[OfflineMap] no streets in this area, nothing to download');
     } catch (error) {
       logger.debug('[OfflineMap] look-up', { cell: key, message: textOf(error) });
-      fail(`look-up ${key}`, 'could not ask for the streets of this area', reasonOf(error));
+      fail(`look-up ${key}`, 'could not ask for the streets of this area', hasSignal() ? reasonOf(error) : 'network');
     }
   }
 
@@ -543,7 +576,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     lookAtTheClock();
     download = {
       name, styleURL, resumed, whole: !!find(name)?.hasTiles, startedAt: now, heardAt: onlineFor, gainedAt: onlineFor, ended: false,
-      completed: 0, required: 0, bytes: 0, fetched: 0, gained: false,
+      completed: 0, required: 0, bytes: 0, fetched: 0, gained: false, lostSignal: false,
     };
     return download;
   }
@@ -617,6 +650,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (status) hear(mine, status);
     // Also without having said that it ended: one that had nothing to fetch ends without a word.
     if (status && isWhole(status.completedResourceCount, status.requiredResourceCount)) return finish(mine);
+    // It ended short of tile packs, and the SDK does not say why.
     if (mine.ended) downloadFailed(mine, 'other');
   }
 
@@ -626,7 +660,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (!pack) return;
     const wasComplete = pack.complete;
     pack.complete = pack.hasTiles = true;
-    pack.brokenAttempts = 0;
+    pack.brokenAttempts = undefined;
     pack.goneOver = mine.whole ? { times: (pack.goneOver?.times ?? 0) + 1, at: now } : undefined;
     // All the counts are of the tiles. Its style can be on its way, and fail. Until that is known the
     // failures before this one still count, or a style that never arrives would be tried every minute.
@@ -723,7 +757,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
         publish();
         // No await from here to the first line of the step: what is decided is still true when it starts.
         const action = decideOfflineMapAction({
-          now, onlineFor, online: deps.isOnline(), cellKey, stayedMs: stays[0]?.stayedMs ?? 0, styleURL: deps.styleURL(), provenStyles: [...provenStyles],
+          now, onlineFor, online: hasSignal(), signalBackAt, cellKey, stayedMs: stays[0]?.stayedMs ?? 0, styleURL: deps.styleURL(), provenStyles: [...provenStyles],
           packs: packsRead ? packs : null, regions, download, failures,
         });
         if (action.do === 'wait') {

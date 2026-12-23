@@ -90,7 +90,11 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
     return () => {};
   });
   const network = (isConnected: boolean | null) => { connected = isConnected; heard.forEach((listener) => listener({ isConnected })); };
-  const signal = (is: boolean) => { phone.online = is; setOnlineStatus(is); network(is); };
+  // The map can hear of it before the rest of the app does: both listen to NetInfo.
+  const signal = (is: boolean) => { phone.online = is; network(is); setOnlineStatus(is); };
+  // It asks our server again, and takes a moment. The network is there all along.
+  const lookAgain = () => { network(true); setOnlineStatus(phone.online); };
+  vi.mocked(NetInfo.refresh).mockImplementation(async () => { setTimeout(lookAgain, 2_000); return {} as never; });
   const phoneTheme = (scheme: 'light' | 'dark') => themeStore.getState().setSystemScheme(scheme);
   phoneTheme(theme);
   signal(online);
@@ -117,6 +121,7 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
     storage, streets, backend, Root, Map, map,
     lookUps: () => backend.requests.filter((r) => r.path.startsWith(RPC)),
     signal: (is: boolean) => act(async () => signal(is)),
+    internetIsBack: () => act(async () => { phone.online = true; lookAgain(); }),
     /** Our server does not answer, and the phone has a network all the same, or does not know. */
     serverDown: (isConnected: true | null) => act(async () => { setOnlineStatus(false); network(isConnected); }),
     phoneTheme: (scheme: 'light' | 'dark') => act(async () => phoneTheme(scheme)),
@@ -193,6 +198,36 @@ describe('the cases of #1930', () => {
     await poll();
     expect(created()).toEqual([LIGHT_PACK, DARK_PACK]);
     expect(phone.complete).toContain(DARK_PACK);
+  });
+
+  it('finishes a download that lost the signal as soon as it is back, not at the next poll', async () => {
+    const app = await openApp();
+    await renderScreen(app.Root);
+    await pass(4_500);
+    await app.signal(false);
+    // Polls at 45 and 90 s. The SDK ends short of tile packs, and says nothing of why.
+    await pass(70_000);
+    expect(phone.downloading).toEqual([]);
+    expect(phone.complete).toEqual([]);
+    await app.signal(true);
+    await pass(8_000);
+    expect(phone.complete).toEqual([LIGHT_PACK]);
+    expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
+  });
+
+  it('with a network that has no internet behind it, it does not try over and over, and finishes when there is', async () => {
+    const app = await openApp();
+    await renderScreen(app.Root);
+    await pass(4_500);
+    // The app goes on believing that there is signal, as with the signal cut by iptables.
+    phone.online = false;
+    await pass(10 * 60_000);
+    expect(phone.names('resumePackDownload')).toEqual([]);
+    await app.internetIsBack();
+    await pass(8_000);
+    expect(phone.complete).toEqual([LIGHT_PACK]);
+    expect(phone.names('resumePackDownload')).toEqual([LIGHT_PACK]);
+    expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
   });
 
   it('uses the latest theme if a pending region lookup completes after a switch', async () => {

@@ -160,9 +160,14 @@ describe('the wait after a failure', () => {
     ['No space left on device', 'no-space'],
     ['Disk is full', 'no-space'],
     ['SQLite error: database or disk is full', 'no-space'],
-    ['Tile region requires more tiles than the tile count limit allows', 'limit'],
+    // Read in the binary of Mapbox's store (offlineManagerFacts.test.ts says which and how).
+    ["The tile region 'cell_192_-687_dark-v11_r1' can't be loaded because it would increase the number of mapbox tiles to 751, which is beyond the maximum allowed 750 tiles. Please contact Mapbox if your use case requires a larger region size.", 'limit'],
+    ['Group load with same identifier started', 'canceled'],
+    ['Load was canceled', 'canceled'],
+    ["Failed to resolve tileset descriptors: Couldn't connect to server: net::ERR_INTERNET_DISCONNECTED", 'network'],
+    ['Not connected', 'network'],
+    ['Connection lost', 'network'],
     ['TILE_COUNT_EXCEEDED', 'limit'],
-    ['Tile region load was canceled', 'canceled'],
     ['Cancelled', 'canceled'],
     ['The Internet connection appears to be offline.', 'network'],
     ['Failed to resolve host', 'network'],
@@ -245,6 +250,7 @@ const situation = (over: Partial<OfflineMapSituation> = {}): OfflineMapSituation
   now: NOW,
   onlineFor: UP,
   online: true,
+  signalBackAt: NOW - UP,
   cellKey: HAV_CELL,
   stayedMs: STAY_BEFORE_DOWNLOAD_MS,
   styleURL: LIGHT,
@@ -314,7 +320,7 @@ describe('what to do next', () => {
   });
 
   it('starts a pack over when finishing it twice got nowhere', () => {
-    const broken = pack({ complete: false, brokenAttempts: 2 });
+    const broken = pack({ complete: false, brokenAttempts: [NOW, NOW] });
     expect(decideOfflineMapAction(situation({ packs: [broken] }))).toEqual({ do: 'delete', name: broken.name, why: 'broken' });
     // Nothing to gain offline: the half that is there may still draw something.
     expect(decideOfflineMapAction(situation({ packs: [broken], online: false }))).toEqual({ do: 'wait', why: 'offline' });
@@ -349,6 +355,22 @@ describe('what to do next', () => {
     expect(decideOfflineMapAction(failed(25_000))).toMatchObject({ do: 'download' });
     expect(decideOfflineMapAction(failed(60_000, 3))).toEqual({ do: 'wait', why: 'retry-later' });
     expect(decideOfflineMapAction(failed(100_000, 3))).toMatchObject({ do: 'download' });
+  });
+
+  it('tries what failed for the signal as soon as it is back, and nothing else', () => {
+    const name = offlinePackName(HAV_CELL, LIGHT);
+    const after = (reason: 'network' | 'other', failedAgo: number, backAgo: number) => decideOfflineMapAction(situation({
+      signalBackAt: NOW - backAgo, failures: { [name]: { reason, attempts: 9, at: NOW - failedAgo, download: true } },
+    }));
+    expect(after('network', MIN, 1_000)).toMatchObject({ do: 'download' });
+    expect(after('other', MIN, 1_000)).toEqual({ do: 'wait', why: 'retry-later' });
+    // It failed with the signal already back: that wait is another one.
+    expect(after('network', MIN, 2 * MIN)).toEqual({ do: 'wait', why: 'retry-later' });
+    // A line that comes and goes does not make a try each time.
+    expect(after('network', 24_000, 1_000)).toEqual({ do: 'wait', why: 'retry-later' });
+    expect(after('network', 25_000, 1_000)).toMatchObject({ do: 'download' });
+    const asking = { reason: 'network' as const, attempts: 9, at: NOW - MIN, download: false };
+    expect(decideOfflineMapAction(situation({ regions: {}, signalBackAt: NOW - 1_000, failures: { [`look-up ${HAV_CELL}`]: asking } }))).toEqual({ do: 'look-up', cellKey: HAV_CELL });
   });
 
   it('the failure of one pack does not hold another one, but a full phone holds them all', () => {
