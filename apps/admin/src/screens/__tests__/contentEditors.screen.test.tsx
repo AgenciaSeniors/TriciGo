@@ -2,10 +2,11 @@
 import type { ComponentType } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  getButton, getByText, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
+  getButton, getByText, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { ANNOUNCEMENT_CTA_TARGETS } from '@tricigo/utils';
 import Announcements from '@/app/announcements/page';
 import Blog from '@/app/blog/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
@@ -66,19 +67,26 @@ describe('/announcements', () => {
   };
   const existing = { ...card, id: 'card', created_at: at, notified_at: null };
 
-  it('rejects whitespace titles and unknown destinations before writing', async () => {
+  // The destination is a list (TG-142, D14), so it is not one of the text fields.
+  function destination() {
+    const select = getByText('Destino del botón').closest('label')?.querySelector('select');
+    if (!select) throw new Error('Missing list: Destino del botón');
+    return select;
+  }
+
+  it('rejects whitespace titles before writing and offers no destination outside the list', async () => {
     table(path);
     await open(Announcements);
     await clickAction('Nuevo anuncio');
+    // An unknown destination cannot be typed any more: a new card has these nine choices.
+    expect(Array.from(destination().options, option => option.value))
+      .toEqual(['', ...ANNOUNCEMENT_CTA_TARGETS.map(target => target.value)]);
+    await selectOption(destination(), card.cta_url);
     await typeInto(field('Título'), '   ');
     await press(getButton('Guardar'));
     expect(screenText()).toContain('El título es obligatorio');
-    await typeInto(field('Título'), card.title_es);
-    await typeInto(field('Destino del botón'), '/ruta-inexistente');
-    await press(getButton('Guardar'));
-    expect(screenText()).toContain('Destino del botón no válido');
-    expect(field('Destino del botón').getAttribute('aria-invalid')).toBe('true');
-    expect(field('Título').value).toBe(card.title_es);
+    // The rest of the draft is still there to correct.
+    expect(destination().value).toBe(card.cta_url);
     expect(writes()).toEqual([]);
   });
 
@@ -89,7 +97,7 @@ describe('/announcements', () => {
     await typeInto(field('Título'), `  ${card.title_es}  `);
     await typeInto(field('Cuerpo'), card.body_es);
     await typeInto(field('Etiqueta del botón'), card.cta_label_es);
-    await typeInto(field('Destino del botón'), card.cta_url);
+    await selectOption(destination(), card.cta_url);
     await typeInto(field('Prioridad (mayor = primero)'), '3');
     await typeInto(field('Inicio (hora de Cuba, opcional)'), '2026-01-15T09:30');
     await typeInto(field('Fin (hora de Cuba, opcional)'), '2026-07-15T09:30');
@@ -100,24 +108,40 @@ describe('/announcements', () => {
     expect(writes()).toEqual([['POST', `${path}?select=*`, { ...card, notified_at: null }]]);
   });
 
-  it('edits a global card without shifting the schedule or resetting its notification history', async () => {
+  it('edits a global card without shifting the schedule, touching its button or resetting its notification history', async () => {
     table(path, { ...existing, is_active: true, notified_at: at });
     await open(Announcements);
     await clickAction('Editar');
     expect(field('Inicio (hora de Cuba, opcional)').value).toBe('2026-01-15T09:30');
     expect(field('Fin (hora de Cuba, opcional)').value).toBe('2026-07-15T09:30');
+    expect(destination().value).toBe(card.cta_url);
     await typeInto(field('Título'), 'Evento actualizado');
     await typeInto(field('Cuerpo'), '   ');
     await press(getButton('Guardar'));
     await waitFor(() => getByText('Evento actualizado'));
     expect(screenText()).toContain('Anuncio actualizado');
-    const { city_id: city, ...content } = card;
+    const { city_id: city, cta_label_es, cta_url, ...content } = card;
     expect(writes()).toEqual([['PATCH', `${path}?id=eq.card`, expect.objectContaining({
       ...content, is_active: true, title_es: 'Evento actualizado', body_es: null,
     })]]);
+    // What this edit did not change is not sent, so the row keeps what it has. For the button that
+    // is the same whether its destination is on the list or older (D14).
     const patch = backend.requests.find(req => req.method === 'PATCH')!.body as object;
-    expect(patch).not.toHaveProperty('notified_at');
-    expect({ ...existing, ...patch }).toHaveProperty('city_id', city);
+    for (const untouched of ['notified_at', 'cta_label_es', 'cta_url']) expect(patch).not.toHaveProperty(untouched);
+    expect({ ...existing, ...patch }).toMatchObject({ city_id: city, cta_label_es, cta_url });
+  });
+
+  it('sends the button of an edited card once the person changes it', async () => {
+    table(path, existing);
+    await open(Announcements);
+    await clickAction('Editar');
+    await typeInto(field('Etiqueta del botón'), 'Invitar');
+    await selectOption(destination(), '/profile/referral');
+    await press(getButton('Guardar'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()).toEqual([['PATCH', `${path}?id=eq.card`, expect.objectContaining({
+      title_es: card.title_es, cta_label_es: 'Invitar', cta_url: '/profile/referral',
+    })]]);
   });
 
   it('activates and deactivates only the selected card without sending a notice', async () => {
