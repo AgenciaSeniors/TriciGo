@@ -2,7 +2,7 @@
 
 Each sheet shows a page before (`7eba0610`) and after, in the light and dark
 theme, with the same made-up account. `-360` is a phone, `-1366` a laptop at
-45 % scale.
+60 % scale (45 % in `soporte-sin-sesion`, `contacto` and `empresas`).
 
 | Sheet | Page or state |
 | --- | --- |
