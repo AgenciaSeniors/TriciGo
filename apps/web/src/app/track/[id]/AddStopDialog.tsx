@@ -4,6 +4,7 @@
 
 import { useId, useRef } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useDialog } from './useDialog';
 
 interface AddStopDialogProps {
@@ -18,6 +19,7 @@ interface AddStopDialogProps {
 
 export function AddStopDialog({ address, extra, busy, failed, onConfirm, onClose }: AddStopDialogProps) {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   useDialog(panelRef, onClose, busy);
@@ -25,7 +27,7 @@ export function AddStopDialog({ address, extra, busy, failed, onConfirm, onClose
     <div className="track-dialog-backdrop" onClick={() => { if (!busy) onClose(); }}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="track-dialog" onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId} className="track-dialog-title">{t('track.confirm_stop_title', { defaultValue: '¿Agregar esta parada?' })}</h2>
-        <p className="track-dialog-text">{address}</p>
+        <p className="track-dialog-text">{shownAddress(address)}</p>
         {extra ? (
           <>
             <dl className="track-dialog-list">

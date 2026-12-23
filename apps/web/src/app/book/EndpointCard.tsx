@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /** The place and its address, each thing once: an address often starts with the name of the place. */
-export function endpointLines(name: string, address?: string | null): { name: string; line: string | null } {
-  if (!address || name === address || name.startsWith(`${address},`)) return { name, line: null };
-  return { name, line: address.startsWith(`${name}, `) ? address.slice(name.length + 2) : address };
+export function endpointLines(name: string, full?: string | null): { name: string; line: string | null } {
+  if (!full || name === full || name.startsWith(`${full},`)) return { name, line: null };
+  return { name, line: full.startsWith(`${name}, `) ? full.slice(name.length + 2) : full };
 }
 
 interface EndpointCardProps {
@@ -17,7 +18,8 @@ interface EndpointCardProps {
 
 /** Where the ride starts, stops or ends, with the note for the driver below. */
 export function EndpointCard({ side, label, name, address, action, children }: EndpointCardProps) {
-  const lines = endpointLines(name, address);
+  const { shownAddress } = useShownAddress();
+  const lines = endpointLines(name, address ? shownAddress(address) : null);
   return (
     <div className="book-endpoint">
       <div className="book-endpoint-head">

@@ -1448,7 +1448,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
       {pendingStop && (
         <AddStopDialog
-          address={shownAddress(pendingStop.address)}
+          address={pendingStop.address}
           extra={pendingStop.estimateFailed ? null : {
             distanceKm: pendingStop.extraDistanceKm,
             durationMin: pendingStop.extraDurationMin,

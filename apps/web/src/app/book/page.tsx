@@ -1746,7 +1746,7 @@ export default function BookPage() {
                 side="pickup"
                 label={t('book.map_pickup_label')}
                 name={shownName(pickup.label)}
-                address={shownAddress(pickupAddress)}
+                address={pickupAddress}
               >
                 <input
                   type="text"
@@ -1764,7 +1764,7 @@ export default function BookPage() {
                 side="dropoff"
                 label={t('book.map_dropoff_label')}
                 name={shownName(dropoff.label)}
-                address={shownAddress(dropoffAddress)}
+                address={dropoffAddress}
               >
                 <input
                   type="text"
