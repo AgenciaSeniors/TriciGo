@@ -2394,6 +2394,13 @@ a.bento-tile:hover {
   color: var(--primary-text);
 }
 
+.footer-link[aria-current='page'] {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: underline 2px var(--primary);
+  text-underline-offset: 0.3em;
+}
+
 /* ── Footer contact icon (support e-mail; no social accounts, TG-135) ── */
 .footer-social-label {
   font-size: var(--text-xs);
