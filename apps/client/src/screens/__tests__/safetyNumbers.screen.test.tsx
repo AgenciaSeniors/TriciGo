@@ -1,4 +1,3 @@
-import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -63,7 +62,7 @@ describe.each(['es', 'en', 'pt'] as const)('passenger Safety Center in %s', (lan
   });
 });
 
-// Seen on the emulator (P11): white on the red of errors was 3.8:1.
+// Seen on the emulator (P11): white on the red of errors was 3.8:1. The red buttons are in dangerButton.
 describe.each(['light', 'dark'] as const)('the red of an emergency in the %s theme', (mode) => {
   const initial = themeStore.getState().mode;
   afterEach(() => setThemeMode(initial));
@@ -74,25 +73,6 @@ describe.each(['light', 'dark'] as const)('the red of an emergency in the %s the
     expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
     return contrast('#FFFFFF', backgroundColor);
   };
-
-  it('is readable under the three numbers', async () => {
-    setThemeMode(mode);
-    installFakeSupabase().onPath('/rest/v1/', (request) => emptyRestResponse(request));
-    useAuthStore.setState({ user, isAuthenticated: true, isLoading: false });
-    await renderScreen(SafetyCenterScreen);
-    for (const { number } of services) {
-      const button = getButton(new RegExp(number));
-      const colour = () => getComputedStyle(button).backgroundColor;
-      const atRest = colour();
-      expect(underWhite(button)).toBeGreaterThanOrEqual(4.5);
-      // And the touch shows.
-      await act(async () => { button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 })); });
-      await waitFor(() => expect(colour()).not.toBe(atRest));
-      expect(underWhite(button)).toBeGreaterThanOrEqual(4.5);
-      await act(async () => { button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })); });
-      await waitFor(() => expect(colour()).toBe(atRest));
-    }
-  });
 
   it('is readable under the badge of an emergency contact', async () => {
     setThemeMode(mode);

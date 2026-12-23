@@ -159,7 +159,7 @@ export default function DriverSafetyCenterScreen() {
         {/* Emergency Services */}
         <Card theme="light" variant="filled" padding="md" className="mb-3 bg-white">
           <View className="flex-row items-center mb-3">
-            <View className="w-10 h-10 rounded-full bg-error items-center justify-center mr-3">
+            <View className="w-10 h-10 rounded-full bg-red-600 items-center justify-center mr-3">
               <Ionicons name="warning" size={20} color="white" />
             </View>
             <View className="flex-1">

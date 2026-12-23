@@ -62,8 +62,9 @@ const variantStyles = {
     container: 'bg-transparent active:bg-neutral-100 dark:active:bg-white/10',
     text: 'text-neutral-900 dark:text-neutral-100',
   },
+  // The red of the SOS button: white is 4.8:1 on it, and 3.8:1 on `bg-error`.
   danger: {
-    container: 'bg-error active:bg-error-dark',
+    container: 'bg-red-600 active:bg-error-dark',
     text: 'text-white',
   },
 } as const;
