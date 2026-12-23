@@ -928,7 +928,7 @@
     "group_more": "Mais",
     "crop_title": "Ajustar foto",
     "crop_zoom": "Zoom",
-    "crop_hint": "Arraste a imagem e use o zoom para centralizar seu rosto no círculo.",
+    "crop_hint": "Arraste a foto, ou toque no seu rosto, até ele ficar dentro do círculo.",
     "about_description": "Peça viagens e envios de triciclo, moto ou carro com motoristas revisados pelo TriciGo. Hoje funcionamos sobretudo em Havana.",
     "about_privacy": "Política de privacidade",
     "about_terms": "Termos e condições",
@@ -941,6 +941,11 @@
     "menu_blocked_users": "Usuários bloqueados"
   },
   "account": {
+    "crop_photo": "Sua foto. Mova-a com as setas.",
+    "crop_use": "Usar esta foto",
+    "photo_saving": "Enviando…",
+    "photo_failed": "Não conseguimos enviar a foto. Tente de novo.",
+    "photo_unreadable": "Não conseguimos abrir essa foto. Tente com outra, em JPG ou PNG.",
     "save_error": "Não foi possível salvar. Verifique sua conexão e tente de novo.",
     "payment_load_error": "Não foi possível carregar sua forma de pagamento",
     "notices_load_error": "Não foi possível carregar suas notificações",

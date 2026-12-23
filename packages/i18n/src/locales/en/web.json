@@ -928,7 +928,7 @@
     "group_more": "More",
     "crop_title": "Adjust photo",
     "crop_zoom": "Zoom",
-    "crop_hint": "Drag the image and use the zoom to center your face in the circle.",
+    "crop_hint": "Drag the photo, or tap your face, until it is inside the circle.",
     "about_description": "Request rides and deliveries by tricycle, motorcycle or car with drivers reviewed by TriciGo. Today we work mostly in Havana.",
     "about_privacy": "Privacy policy",
     "about_terms": "Terms and conditions",
@@ -941,6 +941,11 @@
     "menu_blocked_users": "Blocked users"
   },
   "account": {
+    "crop_photo": "Your photo. Move it with the arrow keys.",
+    "crop_use": "Use this photo",
+    "photo_saving": "Uploading…",
+    "photo_failed": "We couldn't upload the photo. Try again.",
+    "photo_unreadable": "We couldn't open that photo. Try another one, in JPG or PNG.",
     "save_error": "It could not be saved. Check your connection and try again.",
     "payment_load_error": "We could not load your payment method",
     "notices_load_error": "We could not load your notification settings",

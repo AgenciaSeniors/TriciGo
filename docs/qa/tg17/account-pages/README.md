@@ -9,6 +9,7 @@ suspended company.
 | Sheet | Page |
 | --- | --- |
 | `perfil` `configuracion` `editar` `dispositivos` `bloqueados` | /profile, settings, edit, devices, blocked-users |
+| `foto` | The crop of the photo, in /profile/edit |
 | `seguridad` `contactos` | /profile/safety, trusted-contacts |
 | `lugares` `lugares-nuevo` `preferencias` `recurrentes` | saved-locations (and its form), ride-preferences, recurring-rides |
 | `referidos` | /profile/referral |

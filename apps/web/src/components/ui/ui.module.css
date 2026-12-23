@@ -757,6 +757,112 @@
   flex: 1 1 100%;
 }
 
+/* A dialog over the page (components/AvatarCropModal). It scrolls when it does not fit. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: min(1rem, 4vmin);
+  background: rgb(0 0 0 / 0.6);
+}
+
+.dialog {
+  width: 100%;
+  max-width: 400px;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: min(1.5rem, 6vmin);
+  border-radius: 16px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+}
+
+/* It takes the focus only so the reader starts at its title. */
+.dialog:focus-visible {
+  outline: none;
+}
+
+.dialogTitle {
+  margin: 0 0 16px;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* Side by side when both fit in one line, one over the other when not. */
+.dialogActions > button {
+  flex: 1 1 auto;
+}
+
+/* The square of the photo, and the circle everybody will see. */
+.cropFrame {
+  position: relative;
+  width: min(100%, 320px, 50dvh);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #0d0d1a;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.cropFrame:active {
+  cursor: grabbing;
+}
+
+.cropFrame > img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+.cropFrame::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.55);
+  pointer-events: none;
+}
+
+.cropHint {
+  margin: 12px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.cropZoom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.cropZoom > input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
 .textLink {
   color: var(--primary-text);
   font-weight: 600;

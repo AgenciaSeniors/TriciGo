@@ -1,10 +1,12 @@
+'use client';
+
 // The profile photo, the same on /profile and /profile/edit (TG-135, V39).
 //
 // Before, /profile drew the initial inside the gradient ring and /profile/edit a
 // gray silhouette inside a flat orange border, so the avatar changed between
 // the two pages.
 
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Icon } from './ui/Icon';
 
 interface ProfileAvatarProps {
@@ -16,10 +18,12 @@ interface ProfileAvatarProps {
 
 export function ProfileAvatar({ url, name, style }: ProfileAvatarProps) {
   const initial = name?.trim()[0]?.toUpperCase();
+  // A photo that does not load (a slow line, a file that is gone) is the initial, not a broken picture.
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <div className="profile-avatar-ring" data-testid="profile-avatar" style={{ flexShrink: 0, marginBottom: 0, ...style }}>
-      {url ? (
-        <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
+      {url && url !== broken ? (
+        <img src={url} alt="" onError={() => setBroken(url)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
       ) : (
         <div
           aria-hidden="true"

@@ -233,7 +233,6 @@ function PhotoField({ userId, name, url }: { userId: string; name: string; url: 
   const inputRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [current, setCurrent] = useState(url);
-  const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
 
   // The picked file is freed when the crop closes, not whenever the browser gets to it.
@@ -252,50 +251,53 @@ function PhotoField({ userId, name, url }: { userId: string; name: string; url: 
     setPicked(URL.createObjectURL(file));
   }
 
+  /** Throws if it could not be saved: the crop stays open and says it. */
   async function upload(blob: Blob) {
-    setUploading(true);
-    try {
-      const supabase = getSupabaseClient();
-      const path = `${userId}/avatar.jpg`;
-      // Through the storage-upload Edge Function, which checks that the folder
-      // is the caller's: the bucket takes no upload straight from a browser.
-      const form = new FormData();
-      form.append('file', blob, 'avatar.jpg');
-      form.append('bucket', 'avatars');
-      form.append('path', path);
-      form.append('upsert', 'true');
-      form.append('contentType', 'image/jpeg');
-      const { data, error } = await supabase.functions.invoke('storage-upload', { body: form });
-      if (error) throw error;
-      if ((data as { error?: string } | null)?.error) throw new Error(String((data as { error?: string }).error));
-      const next = `${supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl}?t=${Date.now()}`;
-      // The session's metadata is what this site and the apps show; public.users
-      // is what the lists read, and best effort.
-      await stillSignedIn(userId);
-      const { error: metadataError } = await supabase.auth.updateUser({ data: { avatar_url: next } });
-      if (metadataError) throw metadataError;
-      await supabase.from('users').update({ avatar_url: next }).eq('id', userId).then(() => {}, () => {});
-      setCurrent(next);
-      setMessage({ tone: 'success', text: t('profile.photo_updated') });
-    } catch (err) {
-      console.error('Error uploading the photo:', err);
-      setMessage({ tone: 'error', text: t('web.avatar_upload_failed') });
-    } finally {
-      setPicked(null);
-      setUploading(false);
-    }
+    const supabase = getSupabaseClient();
+    const path = `${userId}/avatar.jpg`;
+    // Through the storage-upload Edge Function, which checks that the folder
+    // is the caller's: the bucket takes no upload straight from a browser.
+    const form = new FormData();
+    form.append('file', blob, 'avatar.jpg');
+    form.append('bucket', 'avatars');
+    form.append('path', path);
+    form.append('upsert', 'true');
+    form.append('contentType', 'image/jpeg');
+    const { data, error } = await supabase.functions.invoke('storage-upload', { body: form });
+    if (error) throw error;
+    if ((data as { error?: string } | null)?.error) throw new Error(String((data as { error?: string }).error));
+    const next = `${supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl}?t=${Date.now()}`;
+    // The session's metadata is what this site and the apps show; public.users
+    // is what the lists read, and best effort.
+    await stillSignedIn(userId);
+    const { error: metadataError } = await supabase.auth.updateUser({ data: { avatar_url: next } });
+    if (metadataError) throw metadataError;
+    await supabase.from('users').update({ avatar_url: next }).eq('id', userId).then(() => {}, () => {});
+    setCurrent(next);
+    setPicked(null);
+    setMessage({ tone: 'success', text: t('profile.photo_updated') });
   }
 
   return (
     <div className={styles.photo}>
       <ProfileAvatar url={current} name={name} style={{ width: 80, height: 80 }} />
-      <Button small busy={uploading} onClick={() => inputRef.current?.click()}>
+      <Button small onClick={() => inputRef.current?.click()}>
         <Icon name="camera" size={18} />
-        {uploading ? t('web.uploading_photo') : t('profile.change_photo')}
+        {t('profile.change_photo')}
       </Button>
       <input ref={inputRef} type="file" accept="image/*" hidden aria-label={t('profile.change_photo')} onChange={onPicked} />
       {message && <div className={styles.photoMessage}><FormMessage tone={message.tone}>{message.text}</FormMessage></div>}
-      <AvatarCropModal visible={!!picked} imageUrl={picked} onCancel={() => setPicked(null)} onConfirm={upload} />
+      {picked && (
+        <AvatarCropModal
+          imageUrl={picked}
+          onCancel={() => setPicked(null)}
+          onUnreadable={() => {
+            setPicked(null);
+            setMessage({ tone: 'error', text: t('web:account.photo_unreadable') });
+          }}
+          onConfirm={upload}
+        />
+      )}
     </div>
   );
 }
