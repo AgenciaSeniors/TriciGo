@@ -15,10 +15,11 @@ import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-te
 import { rowFit, sideMargin } from '@tricigo/screen-test/brand-layout';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { SCREEN_GUTTER } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import ProfileScreen from '../../../app/(tabs)/profile';
+import { expectTabMargins } from './support/creamPage';
 
 // Records className, which react-native-web drops, so the margins can be read.
 vi.mock('react-native', async (original) =>
@@ -28,7 +29,6 @@ const DRIVER = {
   id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Conductor Prueba',
   role: 'driver', level: 'bronce', is_active: true, email: null, avatar_url: null,
 } as const;
-const CREAM = 'rgb(255, 251, 245)';
 const LONGEST_WORD = 62.3;
 const pt = (v: string) => parseFloat(v) || 0;
 
@@ -46,20 +46,6 @@ beforeEach(async () => {
   } as never);
 });
 
-/** The space above `el` up to the cream page, from inline styles. */
-function topSpace(el: HTMLElement, page: HTMLElement): number {
-  let total = 0;
-  for (let node = el.parentElement; node && node !== page.parentElement; node = node.parentElement) total += pt(node.style.paddingTop);
-  return total;
-}
-
-function creamPage(from: HTMLElement): HTMLElement {
-  let page: HTMLElement | null = from;
-  while (page && page.style.backgroundColor !== CREAM) page = page.parentElement;
-  if (!page) throw new Error('no cream page');
-  return page;
-}
-
 async function showProfile() {
   await renderScreen(ProfileScreen);
   await waitFor(() => expect(screenText()).toContain('Conductor Prueba'));
@@ -69,9 +55,7 @@ describe('driver Perfil tab layout (TG-104)', { timeout: 30_000 }, () => {
   it('has one 20 pt gutter inside a page that runs to the edges, 14 pt on top', async () => {
     await showProfile();
     const title = getByText(tr('profile.title'));
-    expect(sideMargin(title)).toBe(SCREEN_GUTTER);
-    expect(sideMargin(creamPage(title)), 'white strip beside the page').toBe(0);
-    expect(topSpace(title, creamPage(title))).toBe(SCREEN_HEADER_TOP);
+    expectTabMargins(title);
     // The hero, the figures and the menu start where the title does.
     const row = getByText(tr('earnings.rating', { ns: 'driver' })).parentElement!.parentElement!;
     expect(sideMargin(row)).toBe(SCREEN_GUTTER);
@@ -87,9 +71,7 @@ describe('driver Perfil tab layout (TG-104)', { timeout: 30_000 }, () => {
     useAuthStore.setState({ user: DRIVER as never, isLoading: true });
     await renderScreen(ProfileScreen);
     const title = getByText(tr('profile.title'));
-    expect(sideMargin(title)).toBe(SCREEN_GUTTER);
-    expect(sideMargin(creamPage(title)), 'white strip beside the page').toBe(0);
-    expect(topSpace(title, creamPage(title))).toBe(SCREEN_HEADER_TOP);
+    expectTabMargins(title);
   });
 
   it.each([320, 360, 390])('at %i pt no word of the three figures is cut', async (width) => {

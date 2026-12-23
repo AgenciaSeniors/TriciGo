@@ -38,7 +38,7 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, midnightEmber, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { formatCUP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -213,10 +213,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
         });
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, paddingBottom: 32 }}
           // TG-326: a first tap on "Guardar meta" reaches the button with the keyboard open.
           keyboardShouldPersistTaps="handled"
           refreshControl={

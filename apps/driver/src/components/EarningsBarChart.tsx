@@ -11,7 +11,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Dimensions, type LayoutChangeEvent } from 'react-native';
 import Svg, { Rect, Text as SvgText, Line } from 'react-native-svg';
-import { midnightEmber } from '@tricigo/theme';
+import { midnightEmber, SCREEN_GUTTER } from '@tricigo/theme';
 import { formatCUP } from '@tricigo/utils';
 
 export interface BarChartDataPoint {
@@ -28,18 +28,16 @@ interface EarningsBarChartProps {
 
 const CARD_PADDING = 12;
 const CARD_BORDER = 1;
-/** Horizontal padding of the Earnings scroll view (app/(tabs)/earnings.tsx). */
-const SCREEN_PADDING = 16;
 
 /**
- * The card's inner width before the first layout: the screen less the scroll
- * view's padding, the card's padding and its border. onLayout replaces it with
+ * The card's inner width before the first layout: the screen less the gutter
+ * of app/(tabs)/earnings.tsx, the card's padding and its border. onLayout replaces it with
  * the measured width. TG-97, improvement 9: the width used to come from the
  * screen (`screen − 56`), not from the card, 2 px more than the space inside
  * it, and the card's padding was a NativeWind class the math depended on.
  */
 function estimatedChartWidth(): number {
-  const width = Dimensions.get('window').width - 2 * SCREEN_PADDING - 2 * CARD_PADDING - 2 * CARD_BORDER;
+  const width = Dimensions.get('window').width - 2 * SCREEN_GUTTER - 2 * CARD_PADDING - 2 * CARD_BORDER;
   return Math.max(0, Math.floor(width));
 }
 

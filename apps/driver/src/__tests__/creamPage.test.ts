@@ -3,20 +3,12 @@
  * its Screen is `padded={false}` and the page carries the 20 pt gutter. Inside a
  * padded Screen it leaves a white strip on each side, and each state a screen
  * returns early (loading, a failed read) has its own Screen (TG-104).
- *
- * ALLOWED lists the tabs left for later, each with its reason. An entry that no
- * longer finds anything fails, so the list only shrinks.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const APP = path.resolve(__dirname, '../../app');
-
-const ALLOWED: Record<string, string> = {
-  '(tabs)/earnings.tsx': 'Ganancias, left for later',
-  '(tabs)/trips.tsx': 'Viajes, left for later',
-};
 
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -46,10 +38,6 @@ describe('the cream page has no white strips (TG-104)', () => {
   });
 
   it('no screen draws it inside a padded Screen', () => {
-    expect(found.filter((f) => !(f in ALLOWED))).toEqual([]);
-  });
-
-  it('every allowed entry still finds something', () => {
-    expect(Object.keys(ALLOWED).filter((f) => !found.includes(f))).toEqual([]);
+    expect(found).toEqual([]);
   });
 });

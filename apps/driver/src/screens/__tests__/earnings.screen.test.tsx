@@ -22,6 +22,7 @@ import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from 
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
+import { SCREEN_GUTTER } from '@tricigo/theme';
 import EarningsScreen from '../../../app/(tabs)/earnings';
 
 const DRIVER = 'd0000000-0000-4000-8000-000000000097';
@@ -160,9 +161,9 @@ describe('driver Earnings tab', () => {
     }
     expect(svg.querySelectorAll('rect')).toHaveLength(7);
 
-    // The card's inner width: the phone less the scroll view's padding (16 each
-    // side), the card's padding (12 each side) and its border (1 each side).
-    const cardInner = phoneWidth - 2 * 16 - 2 * 12 - 2 * 1;
+    // The card's inner width: the phone less the tab's gutter (20 each side),
+    // the card's padding (12 each side) and its border (1 each side).
+    const cardInner = phoneWidth - 2 * SCREEN_GUTTER - 2 * 12 - 2 * 1;
     const svgWidth = Number(svg.getAttribute('width'));
     expect(svgWidth).toBeGreaterThan(0);
     expect(svgWidth).toBeLessThanOrEqual(cardInner);
