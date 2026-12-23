@@ -6,10 +6,11 @@ import { partnerPlaceService } from '../services/partner-place.service';
  * The discount of the partner place at the destination (00559), for the price on screen. Without it
  * the quote was higher than the charge (TG-36). Only to show it: the server works out the one it
  * takes off from the ride's dropoff, and nothing here is sent. It is read again when the
- * destination, the fare or the kind of ride changes, and it is null until the answer for the fare
- * on screen arrives. `quote` is the quote it goes with: a new one (they renew while the screen is
- * open) reads again even at the same price, so a place that stopped being a partner stops showing.
- * A read that fails is "no discount": the rider pays less than shown.
+ * destination, the fare, the kind of ride or the quote changes. `quote` is the quote it goes with
+ * (they renew while the screen is open), and an answer counts only for the quote it was asked for:
+ * until this one's arrives it is null and the button says the whole fare, even at the same price. A
+ * place that stopped being a partner would otherwise leave a promise the server does not keep.
+ * A read that fails is "no discount": the rider never pays more than shown.
  *
  * `fareCup` is the fare the server discounts: without the stops (discountBaseCup).
  */
@@ -19,7 +20,7 @@ export function usePartnerDiscount(
   rideMode: 'passenger' | 'cargo',
   quote: unknown,
 ): PartnerDiscount | null {
-  const [read, setRead] = useState<{ key: string; discount: PartnerDiscount | null }>();
+  const [read, setRead] = useState<{ key: string; quote: unknown; discount: PartnerDiscount | null }>();
   const key = dropoff && fareCup > 0 ? [dropoff.latitude, dropoff.longitude, fareCup, rideMode].join(',') : null;
 
   useEffect(() => {
@@ -27,10 +28,10 @@ export function usePartnerDiscount(
     let current = true;
     partnerPlaceService.getDiscountForDropoff(dropoff.latitude, dropoff.longitude, fareCup, rideMode)
       .catch((): PartnerDiscount => ({ found: false }))
-      .then((d) => { if (current) setRead({ key, discount: d.found ? d : null }); });
+      .then((d) => { if (current) setRead({ key, quote, discount: d.found ? d : null }); });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds every value the read uses.
   }, [key, quote]);
 
-  return read && read.key === key ? read.discount : null;
+  return read && read.key === key && read.quote === quote ? read.discount : null;
 }

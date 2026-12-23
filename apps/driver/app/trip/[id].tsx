@@ -17,6 +17,7 @@ import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDisput
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
+import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
 import { paymentMethodLabel } from '@/utils/paymentMethodLabel';
 
 /** The promo or partner part of a ride's discount, as complete_ride_and_pay computes v_promo_disc. */
@@ -36,6 +37,7 @@ export default function TripDetailScreen() {
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
   // TG332-R1-01: the promo subsidy the server credited for this ride (CUP); null = could not be read.
   const [promoSubsidy, setPromoSubsidy] = useState<number | null>(0);
+  const [readingSubsidy, setReadingSubsidy] = useState(false);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -110,6 +112,14 @@ export default function TripDetailScreen() {
     load();
     return () => { cancelled = true; };
   }, [id]);
+
+  async function retrySubsidy() {
+    setReadingSubsidy(true);
+    try {
+      setPromoSubsidy(await rideService.getDriverPromoSubsidy(id));
+    } catch { /* still not known: the notice stays */ }
+    setReadingSubsidy(false);
+  }
 
   async function handleEmailReceipt() {
     if (!ride || receiptInFlight.current) return;
@@ -311,6 +321,13 @@ export default function TripDetailScreen() {
             </>
           )}
         </Card>
+
+        {/* Outside the card, which a screen reader hears as one: its button would not be reachable. */}
+        {paid && promoSubsidy === null && (
+          <View className="mb-4">
+            <SubsidyUnreadNotice retrying={readingSubsidy} onRetry={retrySubsidy} />
+          </View>
+        )}
 
         {isPaidTrip(ride) && (
           <Button

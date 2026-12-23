@@ -8,7 +8,8 @@ import type { PeriodStats } from '@/components/earnings/EarningsStatsCards';
  * so the main figure, the bar chart, the goal card and the previous period
  * (the trend) add up the same way. `totalEarnings` (the fares),
  * `totalCommission` and `avgPerTrip` leave tips out: a tip is not part of
- * the fare and pays no commission.
+ * the fare and pays no commission. When a subsidy could not be read, `totalSubsidy` and
+ * `netEarnings` are null: a total that is missing an amount is not a total.
  */
 export function periodEarningsStats(
   trips: Array<Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null }>,
@@ -17,8 +18,7 @@ export function periodEarningsStats(
   let totalEarnings = 0;
   let totalCommission = 0;
   let totalTips = 0;
-  let totalSubsidy = 0;
-  let subsidyUnread = false;
+  let totalSubsidy: number | null = 0;
   let completedCount = 0;
   let totalDurationSec = 0;
 
@@ -30,14 +30,13 @@ export function periodEarningsStats(
       ? serverCommission
       : Math.round(fare * commissionRate);
     totalTips += trip.tip_amount ?? 0;
-    totalSubsidy += trip.promo_subsidy_cup ?? 0;
-    if (trip.promo_subsidy_cup === null) subsidyUnread = true;
+    totalSubsidy = totalSubsidy === null || trip.promo_subsidy_cup === null ? null : totalSubsidy + (trip.promo_subsidy_cup ?? 0);
     completedCount++;
     totalDurationSec += trip.actual_duration_s ?? trip.estimated_duration_s ?? 0;
   }
 
   const avgPerTrip = completedCount > 0 ? Math.round(totalEarnings / completedCount) : 0;
-  const netEarnings = totalEarnings - totalCommission + totalTips + totalSubsidy;
+  const netEarnings = totalSubsidy === null ? null : totalEarnings - totalCommission + totalTips + totalSubsidy;
   const totalHours = totalDurationSec / 3600;
   const ridesPerHour = totalHours > 0 ? completedCount / totalHours : 0;
 
@@ -46,7 +45,6 @@ export function periodEarningsStats(
     totalCommission,
     totalTips,
     totalSubsidy,
-    subsidyUnread,
     netEarnings,
     completedCount,
     avgPerTrip,

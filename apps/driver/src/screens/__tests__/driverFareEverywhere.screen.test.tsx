@@ -138,12 +138,34 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     await waitFor(() => expect(screenText()).toContain(`${tr('earnings.breakdown_net', { ns: 'driver' })}${keeps}`));
   });
 
-  it('a subsidy that could not be read is said, not left out in silence', async () => {
-    show(named('with a promotion, in TriciCoin'));
-    backend.onPath('/rest/v1/ledger_transactions', () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+  // Codex R1-02: a fare of 800 with 120 of commission said 680, and the 170 TriciGo paid made it 850.
+  it.each([
+    ['Mis viajes', TripsScreen, tr('trips_history.you_earned', { ns: 'driver' })],
+    ['Ganancias', EarningsScreen, tr('earnings.breakdown_net', { ns: 'driver' })],
+  ] as const)('%s: a subsidy that could not be read gives no smaller amount, and can be asked again', async (_, Screen, label) => {
+    const promo = named('with a promotion, in TriciCoin');
+    const paid = { estimated_fare_cup: 1000, final_fare_cup: 800, discount_amount_cup: 200, wallet_amount_cup: 800 };
+    show({
+      ...promo,
+      ride: { ...promo.ride, ...paid },
+      snapshots: promo.snapshots.map((s) => (s.snapshot_type === 'final' ? { ...s, total: 800, commission_amount: 120 } : s)),
+    } as FareRideCase);
+    let fails = true;
+    backend.onPath('/rest/v1/ledger_transactions', () => (fails
+      ? json({ code: '57014', message: 'timeout' }, { status: 500 })
+      : json([{ idempotency_key: `promo_subsidy:${promo.ride.id}`, ledger_entries: [{ amount: 170 }] }])));
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await renderScreen(TripsScreen);
-    await waitFor(() => expect(screenText()).toContain('Subsidio de la promoción: No se pudo leer'));
+    await renderScreen(Screen as ComponentType);
+    await waitFor(() => expect(screenText()).toContain(tr('earnings.subsidy_unread', { ns: 'driver' })));
+    expect(screenText()).toMatch(/Subsidio de la promoción:? ?No se pudo leer/);
+    expect(screenText()).toContain(`${label}—`);
+    expect(document.body.innerHTML).not.toMatch(/\b680\b/);
+
+    fails = false;
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain(`${label}850 CUP`));
+    expect(screenText()).toContain('+170 CUP');
+    expect(screenText()).not.toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
   });
 
   it('a canceled ride: nothing was charged, and there is no commission', async () => {

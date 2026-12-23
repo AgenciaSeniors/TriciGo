@@ -26,13 +26,13 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
   it('counts the tips in the net, like the chart, the goal card and the previous period', () => {
     const stats = periodEarningsStats(trips, 0.15);
     expect(stats.netEarnings).toBe(9000);
-    expect(stats.netEarnings).toBe(trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15), 0));
+    expect(stats.netEarnings).toBe(trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15)!, 0));
   });
 
   it('gives a 0% trend for two identical periods (the previous one is a sum of tripNetEarnings)', () => {
     const stats = periodEarningsStats(trips, 0.15);
-    const prevPeriodEarnings = trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15), 0);
-    expect(Math.round(((stats.netEarnings - prevPeriodEarnings) / prevPeriodEarnings) * 100)).toBe(0);
+    const prevPeriodEarnings = trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15)!, 0);
+    expect(Math.round(((stats.netEarnings! - prevPeriodEarnings) / prevPeriodEarnings) * 100)).toBe(0);
   });
 
   it('reports tips separately from fares, commission and average per trip', () => {
@@ -47,11 +47,11 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
     });
   });
 
-  it('counts what TriciGo paid for the discounts, and says when one could not be read', () => {
+  it('counts what TriciGo paid for the discounts, and gives no total when one could not be read', () => {
     const promo = trip({ final_fare_cup: 1500, commission_amount: 225, promo_subsidy_cup: 425 });
-    expect(periodEarningsStats([promo], 0.15)).toMatchObject({ netEarnings: 1700, totalSubsidy: 425, subsidyUnread: false });
+    expect(periodEarningsStats([promo], 0.15)).toMatchObject({ netEarnings: 1700, totalSubsidy: 425 });
     expect(periodEarningsStats([promo, { ...promo, promo_subsidy_cup: null }], 0.15))
-      .toMatchObject({ netEarnings: 2975, totalSubsidy: 425, subsidyUnread: true });
+      .toMatchObject({ netEarnings: null, totalSubsidy: null, totalEarnings: 3000 });
   });
 
   it('is all zeros with no trips', () => {
@@ -60,7 +60,6 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
       totalCommission: 0,
       totalTips: 0,
       totalSubsidy: 0,
-      subsidyUnread: false,
       netEarnings: 0,
       completedCount: 0,
       avgPerTrip: 0,

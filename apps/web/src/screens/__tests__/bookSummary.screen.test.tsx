@@ -7,7 +7,7 @@
 // stub that records what the page gives it.
 // ============================================================
 
-import { useState, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -176,18 +176,41 @@ describe('web /book, a partner place at the destination', () => {
     expect(document.querySelector('.booking-estimate-card')!.textContent).toContain('1,700 CUP');
   });
 
-  it('is read again with a new quote at the same price, and goes when the place stops being a partner', async () => {
-    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
-    const Shown = () => {
-      const [quote, setQuote] = useState({ fare: 2000 });
-      const place = usePartnerDiscount(DRAFT.dropoff, quote.fare, 'passenger', quote)?.place_name ?? 'sin descuento';
-      return <button type="button" onClick={() => setQuote({ fare: 2000 })}>{place}</button>;
-    };
-    await renderScreen(Shown);
-    const button = await waitFor(() => getButton('Paladar La Prueba'));
-    partner({ found: false });
+  // A button with the price, that renews the quote at the same fare.
+  const Quoted = () => {
+    const [quote, setQuote] = useState({ fare: 1000 });
+    const place = usePartnerDiscount(DRAFT.dropoff, quote.fare, 'passenger', quote);
+    return <button type="button" onClick={() => setQuote({ fare: 1000 })}>{`Pagas ${quote.fare - (place?.discount_cup ?? 0)}`}</button>;
+  };
+
+  // Codex R1-01: with the first quote's answer still up, a button said 800 for a ride charged 1,000.
+  it('counts only for the quote it was asked for: a new one at the same price says the whole fare until its answer', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 200 });
+    await renderScreen(Quoted);
+    const button = await waitFor(() => getButton('Pagas 800'));
+
+    let answer!: (response: Response) => void;
+    const asked = vi.fn();
+    backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => {
+      asked();
+      return new Promise<Response>((resolve) => { answer = resolve; });
+    });
     await press(button);
-    await waitFor(() => expect(screenText()).toContain('sin descuento'));
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(screenText()).toBe('Pagas 1000');
+
+    // The place is no longer a partner.
+    await act(async () => { answer(json({ found: false })); });
+    expect(screenText()).toBe('Pagas 1000');
+  });
+
+  it('comes back with the answer for the new quote', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 200 });
+    await renderScreen(Quoted);
+    const button = await waitFor(() => getButton('Pagas 800'));
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 150 });
+    await press(button);
+    await waitFor(() => expect(screenText()).toBe('Pagas 850'));
   });
 });
 

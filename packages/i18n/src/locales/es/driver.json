@@ -719,6 +719,7 @@
     "breakdown_fares": "Cobraste",
     "breakdown_tips": "Propinas",
     "amount_unread": "No se pudo leer",
+    "subsidy_unread": "No se pudo leer lo que TriciGo pagó por un descuento. Sin ese dato no se sabe cuánto te queda.",
     "tx_commission": "Comisión",
     "tx_ride_to": "Viaje a {{destination}}, {{date}}",
     "tx_ride_on": "Viaje del {{date}}",

@@ -719,6 +719,7 @@
     "breakdown_fares": "Valor recebido",
     "breakdown_tips": "Gorjetas",
     "amount_unread": "Não foi possível ler",
+    "subsidy_unread": "Não foi possível ler o que a TriciGo pagou por um desconto. Sem esse dado, não se sabe quanto fica para você.",
     "tx_commission": "Comissão",
     "tx_ride_to": "Viagem para {{destination}}, {{date}}",
     "tx_ride_on": "Viagem de {{date}}",

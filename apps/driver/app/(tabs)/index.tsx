@@ -235,11 +235,14 @@ function NativeDriverHomeScreen() {
   }, []);
 
   // DT-2: Today's earnings state
-  const [todayEarnings, setTodayEarnings] = useState({ amount: 0, trips: 0 });
+  // Null until the first answer; `amount` null when it could not be read. Neither is 0 CUP.
+  const [todayEarnings, setTodayEarnings] = useState<{ amount: number | null; trips: number | null } | null>(null);
+  const [earningsAttempt, setEarningsAttempt] = useState(0);
+  const retryEarnings = useCallback(() => setEarningsAttempt((n) => n + 1), []);
   // V2: Yesterday's earnings — fed into HomeBottomSheet for storytelling
   // ("Ayer ganaste $X · N viajes" + "+18% vs ayer" comparison).
   const [yesterdayEarnings, setYesterdayEarnings] = useState<
-    { amount: number; trips: number } | null
+    { amount: number | null; trips: number } | null
   >(null);
 
   // DT-2: Crossfade animation for trip transitions
@@ -439,6 +442,7 @@ function NativeDriverHomeScreen() {
     if (!profile?.id) return;
     // An answer of an earlier run (another driver, a trip that ended since) is not shown.
     let current = true;
+    const notRead = () => { if (current) setTodayEarnings((shown) => (shown?.amount == null ? { amount: null, trips: null } : shown)); };
     const fetchEarnings = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -460,13 +464,13 @@ function NativeDriverHomeScreen() {
           .gte('completed_at', sinceUtc.toISOString());
         if (error) {
           console.warn('[home/earnings] query error', error.message);
+          notRead();
           return;
         }
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
         const paid = await driverService.withPromoSubsidy(data ?? []);
-        // A total without a subsidy that could not be read would be wrong: keep the one shown.
-        if (!current || paid.some((trip) => trip.promo_subsidy_cup === null)) return;
+        if (!current) return;
         const { amount, trips, gross } = homeEarnings(
           paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
@@ -484,13 +488,14 @@ function NativeDriverHomeScreen() {
         setTodayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
+        notRead();
       }
     };
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
     return () => { current = false; clearInterval(interval); };
-  }, [profile?.id, activeTrip?.id]);
+  }, [profile?.id, activeTrip?.id, earningsAttempt]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
   // HomeBottomSheet can show "Ayer ganaste $X · N viajes" + the
@@ -544,8 +549,7 @@ function NativeDriverHomeScreen() {
           return;
         }
         const paid = await driverService.withPromoSubsidy(data ?? []);
-        // A total without a subsidy that could not be read would be wrong: keep the one shown.
-        if (!current || paid.some((trip) => trip.promo_subsidy_cup === null)) return;
+        if (!current) return;
         const { amount, trips } = homeEarnings(
           paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
@@ -1553,6 +1557,7 @@ function NativeDriverHomeScreen() {
         locationMissing={positionMissing}
         onRetryLocation={retryPosition}
         todayEarnings={todayEarnings}
+        onRetryEarnings={retryEarnings}
         yesterdayEarnings={yesterdayEarnings}
         userName={user?.full_name?.split(' ')[0] ?? user?.full_name}
         navCountdown={navCountdown}

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupabaseClient } from '@tricigo/api';
 import { formatCUP } from '@tricigo/utils';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -142,13 +142,15 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
         : json([{ idempotency_key: 'promo_subsidy:tg36', ledger_entries: [{ amount: 425 }] }]);
     });
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const home = await renderScreen(HomeScreen);
+    await renderScreen(HomeScreen);
     await waitFor(() => expect(asked).toHaveBeenCalled());
     await act(async () => { await new Promise((done) => setTimeout(done, 100)); });
+    // Neither the fare without it nor "0 CUP": it is not known, and it can be asked again.
     expect(screenText()).not.toContain('1,275 CUP');
-    await home.unmount();
+    expect(screenText()).not.toMatch(/(^|\D)0 CUP/);
+    expect(screenText()).toContain(tr('earnings.amount_unread', { ns: 'driver' }));
     fails = false;
-    await renderScreen(HomeScreen);
+    await press(getButton('Reintentar'));
     await waitFor(() => expect(screenText()).toContain('1,700 CUP'));
   });
 });

@@ -15,10 +15,10 @@ describe('tripNetEarnings (one trip in "Viajes" and the earnings screen)', () =>
   });
 
   // TG-36: fare 2,000 less a promotion of 500; TriciGo pays the driver the 425 the promotion took.
-  it('adds what TriciGo paid for the discount, and leaves out one that could not be read', () => {
+  it('adds what TriciGo paid for the discount, and gives no net when it could not be read', () => {
     const promo = { final_fare_cup: 1500, commission_amount: 225 };
     expect(tripNetEarnings(trip({ ...promo, promo_subsidy_cup: 425 }), 0.15)).toBe(1700);
-    expect(tripNetEarnings(trip({ ...promo, promo_subsidy_cup: null }), 0.15)).toBe(1275);
+    expect(tripNetEarnings(trip({ ...promo, promo_subsidy_cup: null }), 0.15)).toBeNull();
   });
 
   it('treats a missing tip as 0', () => {
@@ -36,7 +36,13 @@ describe('homeEarnings (the "Hoy" and "Ayer" cards of the home screen)', () => {
     // Three fares of 1003 minus three commissions of 150 = 2559.
     // The old aggregate calculation rounded 3009 * 0.85 to 2558.
     expect(homeEarnings(rows, 0.15)).toEqual({ amount: 2559, trips: 3, gross: 3009 });
-    expect(rows.reduce((sum, row) => sum + tripNetEarnings(row, 0.15), 0)).toBe(2559);
+    expect(rows.reduce((sum, row) => sum + tripNetEarnings(row, 0.15)!, 0)).toBe(2559);
+  });
+
+  it('gives no total when the net of a trip is not known', () => {
+    const rows = [trip({ final_fare_cup: 1000, commission_amount: 150 }), trip({ final_fare_cup: 800, commission_amount: 120, promo_subsidy_cup: null })];
+    expect(homeEarnings(rows, 0.15)).toEqual({ amount: null, trips: 2, gross: 1800 });
+    expect(homeEarnings([...rows].reverse(), 0.15).amount).toBeNull();
   });
 
   it('keeps the final snapshot commission when the live rate changes', () => {
