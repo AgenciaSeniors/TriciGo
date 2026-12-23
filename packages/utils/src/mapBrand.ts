@@ -138,18 +138,19 @@ export const MAP_PICKUP_SIZE = { disc: 39, rim: 4.5, dot: 13.5 } as const;
 export const VEHICLE_MARKER_LENGTH = { trip: 44, nearby: 28 } as const;
 
 /**
- * Length of the drawing inside each marker PNG at @1x, in points, without the
- * empty margin around it (measured on the @2x files, 2026-12-23). It changes
- * only together with the PNG.
+ * Length of the drawing inside each marker PNG at @1x, in points. Every vehicle
+ * is drawn 48 long and its PNG has no empty margin, so this is also the height
+ * of the file. It changes only together with the PNG:
+ * scripts/generate-vehicle-markers.mjs exports them and checks these numbers.
  */
 export const VEHICLE_ARTWORK_LENGTH: Record<string, number> = {
-  triciclo: 40.5,
-  moto: 37,
-  auto: 40,
+  triciclo: 48,
+  moto: 48,
+  auto: 48,
   auto_clasico: 48,
-  confort: 40,
-  bicicleta: 41.5,
-  mensajeria: 35,
+  confort: 48,
+  bicicleta: 48,
+  mensajeria: 48,
 };
 
 /**

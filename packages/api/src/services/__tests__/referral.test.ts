@@ -334,6 +334,19 @@ describe('referralService', () => {
   });
 
   describe('hasBeenReferred', () => {
+    it('propagates a failed status query instead of reporting no referral', async () => {
+      const error = { message: 'Unavailable', code: '503' };
+      mockFrom.mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue({ data: null, error }),
+          }),
+        }),
+        insert: mockInsert,
+      });
+      await expect(referralService.hasBeenReferred('user-1')).rejects.toBe(error);
+    });
+
     it('returns true if user has a referral as referee', async () => {
       mockFrom.mockReturnValueOnce({
         select: vi.fn().mockReturnValue({
