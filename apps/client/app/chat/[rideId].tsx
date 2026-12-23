@@ -27,12 +27,16 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
 import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
-import { colors } from '@tricigo/theme';
+import { colors, midnightEmberScreen } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
 import { ownMessageStatus } from '@/lib/chatMessageStatus';
+
+// The rider's own bubble is the brand orange in both themes, and white reaches only
+// 3.33:1 on it: navy, 5.4:1, as in the driver's chat (TG-100, Eduardo 23/12).
+const OWN_BUBBLE_INK = { color: midnightEmberScreen.text.primary };
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -156,7 +160,7 @@ export default function ChatScreen() {
         >
           <Text
             variant="body"
-            color={isOwn ? 'inverse' : 'primary'}
+            style={isOwn ? OWN_BUBBLE_INK : undefined}
           >
             {item.body}
           </Text>
