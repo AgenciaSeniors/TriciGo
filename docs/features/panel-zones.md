@@ -27,9 +27,14 @@ This page has no fare controls. City edits save name and time zone.
 Both screens request a fresh list after saving an edit.
 
 In each table the status button writes `is_active` separately and
-updates the row on success. Canceling an open edit cannot roll back
-that write. A failed toggle reports an error and leaves the local
-badge unchanged.
+updates the row on success. A city asks for confirmation first, because
+migration 00238 rejects rides picked up in an inactive city. A zone
+changes at once. Canceling an open edit cannot roll back that write. A
+failed toggle reports an error and leaves the local badge unchanged.
+
+A zone with a row in `zone_fare_minimums`, such as the airport, can only
+be turned on or off by a super admin (00725, DETAIL
+`zone_super_admin_only`). Any admin can still rename it.
 
 ## Local checks
 

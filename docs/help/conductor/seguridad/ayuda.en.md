@@ -1,7 +1,7 @@
 ---
 {
   "title": "Find emergency numbers and get help as a driver",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "safety"
@@ -14,10 +14,10 @@
 }
 ---
 
-If you are in danger, seek help immediately. If you are driving, pull over safely before using the phone.
+If you are in danger, ask for help right away. If you are driving, stop in a safe place before you use the phone. During a trip the app does not show **Profile**: dial the number directly or use the [SOS on the trip panel](sos.en.md).
 
-1. In your driver profile, open **Safety Center**. In Cuba, choose **Police · 106**, **Ambulance · 104** or **Fire brigade · 105** according to the help you need. These shortcuts open the dialer without alerting your contacts.
-2. Before heading out, open **Safety Tips**. To check who may receive an SOS, return to your profile and open **Trusted Contacts**.
-3. For a nonurgent issue, tap **Report Safety Issue**. This opens help. Tap **Create support ticket** to write to the team.
+1. Without an active trip, open **Profile** and go to **Safety Center**. In Cuba, choose **Police · 106**, **Ambulance · 104** or **Fire brigade · 105** depending on the help you need. These shortcuts open the phone without telling your contacts.
+2. Before you set out, open **Safety Tips**. To check who SOS can tell, go back to your profile and open **Trusted contacts**.
+3. For a problem that is not urgent, tap **Report Safety Issue**. Help opens. Tap **Create support ticket** to write to the team.
 
-Under **My Safety Reports** you can see up to five recent incidents and their status. If one is missing, check the list again when connected. Find your support messages in the help section.
+Under **My Safety Reports** you will see up to five recent incidents and their status. If the list does not load, tap **Retry** when you are connected. Support messages are in Help.

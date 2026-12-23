@@ -6,7 +6,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { bookSignedOutTarget } from '@/lib/bookSignedOutRedirect';
 import { DEMO_MODE, getMapFallbackLatLng } from '@/config/demo';
 import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsBlock, usableAutoPosition } from '@/lib/pickedLocation';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
@@ -1507,7 +1507,7 @@ export default function BookPage() {
   /* ─── Auth gate (after all hooks) ─── */
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
-      router.replace(BOOK_SIGNED_OUT_TARGET);
+      router.replace(bookSignedOutTarget(window.location.search));
     }
   }, [authLoading, isAuthenticated, router]);
 
