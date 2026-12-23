@@ -18,7 +18,7 @@ import { Alert, Dimensions, Linking, Text } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { advance, flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
@@ -104,10 +104,12 @@ vi.mock('@/lib/nativeMapbox', async () => {
 });
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
+const network = vi.hoisted(() => ({ tell: [] as ((state: object) => void)[] }));
+const signal = (is: boolean) => act(async () => network.tell.forEach((tell) => tell({ isConnected: is, isInternetReachable: is })));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
     configure: vi.fn(), refresh: vi.fn(async () => ({})),
-    addEventListener: () => () => {},
+    addEventListener: (tell: (state: object) => void) => { network.tell.push(tell); return () => {}; },
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
   },
 }));
@@ -970,6 +972,8 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
   it('offline preparation offers Retry and keeps the confirmed step and its action', async () => {
     vi.useFakeTimers();
     mapSignals.gate = { ready: false, error: 'no_network' };
+    await signal(false);
+    onTestFinished(() => signal(true));
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(TripWithMap);
     await advance(2000); // A map saved on the phone comes in less: until then it is not said.

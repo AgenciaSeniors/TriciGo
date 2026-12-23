@@ -649,6 +649,18 @@ describe('without a map', () => {
     expect([...document.querySelectorAll('circle')].at(-1)!.getAttribute('fill')).toBe(MAP_THEME.light.self.fill);
   });
 
+  it('says there is no signal only when the header and the sheet do: the phone has one answer', async () => {
+    // The network was not up yet when the map asked, and nobody asks again: the driver has signal,
+    // the header says "En línea", and the map said that no rides would come.
+    Object.assign(prewarm, { ready: false, error: 'no_network' });
+    await renderMap({ driverLocation: at(0, 0), recenterBottom: 376 });
+    await advance(12_000);
+    expect(screenText()).not.toContain(tr('map.no_signal', D));
+    expect(screenText()).toContain(tr('map.not_loading', D));
+    await signal(false);
+    expect(screenText()).toContain(tr('map.no_signal_home', D));
+  });
+
   it('comes back by itself with the signal', async () => {
     await signal(false);
     await renderMap(tripAt('in_progress', at(300, 400)));

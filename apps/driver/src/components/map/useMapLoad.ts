@@ -45,9 +45,10 @@ const start = (of: string): Progress => ({ of, styleLoaded: false, drawn: false,
  * the style is there; then the map shows whatever it has. A new trip starts that wait again.
  */
 export function useMapLoad(theme: string, coverMs: number, tripId?: string | null): MapLoad {
-  const connected = useOnlineStatus();
-  const { ready, error, retry: prewarm } = useMapboxReady();
-  const online = connected && error !== 'no_network';
+  // The only word on the signal, the one the header and the sheet have: `useMapboxReady` asks once,
+  // and one that asked too early said "no signal" under an "En línea" for as long as it stayed.
+  const online = useOnlineStatus();
+  const { ready, retry: prewarm } = useMapboxReady();
   const [attempt, setAttempt] = useState(0);
   const map = `${theme}-${attempt}`;
   const [seen, setSeen] = useState(() => start(map));
@@ -82,12 +83,12 @@ export function useMapLoad(theme: string, coverMs: number, tripId?: string | nul
   }, [failed, styleLoaded, online, retry]);
 
   // The signal is back and the map never came: it does not find out by itself.
-  const wasConnected = useRef(connected);
+  const wasOnline = useRef(online);
   useEffect(() => {
-    const back = connected && !wasConnected.current;
-    wasConnected.current = connected;
+    const back = online && !wasOnline.current;
+    wasOnline.current = online;
     if (back && !styleLoaded) retry();
-  }, [connected, styleLoaded, retry]);
+  }, [online, styleLoaded, retry]);
 
   let cover: MapLoad['cover'] = null;
   if (!drawn) cover = styleLoaded || !(late || failed) ? 'loading' : online ? 'failed' : 'offline';
