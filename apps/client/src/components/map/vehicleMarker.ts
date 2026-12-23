@@ -7,7 +7,7 @@
 import {
   driverMarkerLook, vehicleIconSize, vehicleMarkerRotationOffset, VEHICLE_ARTWORK_LENGTH, VEHICLE_MARKER_LENGTH,
 } from '@tricigo/utils';
-import { MAP_MARKER_IMAGES, markerVehicleImage } from '../mapMarkerImages';
+import { markerVehicleImage } from '../mapMarkerImages';
 
 export interface VehicleMarker {
   image: string;
@@ -23,13 +23,10 @@ export interface VehicleMarker {
 
 /** `marker-auto` is the almendrón (BUG-218), so its drawing is the almendrón's. */
 const ARTWORK: Record<string, string> = { auto: 'auto_clasico' };
-const FALLBACK = 'auto';
 
 export function vehicleMarker(type: string | null | undefined, where: keyof typeof VEHICLE_MARKER_LENGTH): VehicleMarker {
   const look = driverMarkerLook(type);
-  // A layer that names an image nobody registered draws nothing, with no error.
-  const named = markerVehicleImage(type);
-  const image = named in MAP_MARKER_IMAGES ? named : `marker-${FALLBACK}`;
+  const image = markerVehicleImage(type);
   const vehicle = image.slice('marker-'.length);
   const length = VEHICLE_MARKER_LENGTH[where] * look.scale;
   return {
