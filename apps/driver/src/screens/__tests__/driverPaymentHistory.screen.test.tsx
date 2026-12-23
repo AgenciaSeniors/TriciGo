@@ -76,8 +76,15 @@ function keepRowAmount(): number {
 
 let backend: FakeSupabase;
 
+/** The row with only the columns the read asked for, as PostgREST answers. */
+function selected(path: string, row: Record<string, unknown>): Record<string, unknown> {
+  const columns = new Set((new URL(`http://x${path}`).searchParams.get('select') ?? '').split(',').map((c) => c.trim()));
+  if (columns.has('*') || columns.has('')) return row;
+  return Object.fromEntries(Object.entries(row).filter(([column]) => columns.has(column)));
+}
+
 async function showDetail(ride: Record<string, unknown>, snapshot: Record<string, unknown> | null) {
-  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [selected(req.path, ride)]));
   backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
     restRowsResponse(req, snapshot ? [snapshot] : []),
   );

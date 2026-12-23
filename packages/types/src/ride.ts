@@ -161,6 +161,11 @@ export interface Ride {
   shared_ride?: boolean;
   shared_ride_seats_occupied?: number | null;
   shared_ride_discount_cup?: number;
+  /**
+   * 00558/00559: the partner-place part of discount_amount_cup, set by the server. The driver is paid
+   * for it like for a promo code (00560), so the driver's figures need it (TG-109).
+   */
+  partner_discount_cup?: number;
 
   // Surge & Tips
   surge_multiplier: number;

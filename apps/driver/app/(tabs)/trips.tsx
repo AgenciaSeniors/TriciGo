@@ -38,6 +38,7 @@ import {
   getRelativeDay,
   formatTime,
   riderChargedTotal,
+  rideCharge,
   getErrorMessage,
 } from '@tricigo/utils';
 import { walletService } from '@tricigo/api';
@@ -322,9 +323,15 @@ function NativeTripsScreen() {
     const isCompleted = isPaidTrip(item);
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
-    const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
+    // A trip that never closed (TG-123): a canceled one says nothing was charged, never its estimate.
+    const charge = rideCharge(item);
+    const nothingCharged = !isCompleted && charge.kind === 'not_charged';
+    const chargeLabel = isCompleted || nothingCharged
+      ? null
+      : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee') : t('common:ride_charge.estimated');
+    const chargedCup = isCompleted ? riderChargedTotal(item) : charge.cup;
     const rate = item.exchange_rate_usd_cup;
-    const primaryUsd = isUsableUsdCupRate(rate) ? (isCompleted ? netEarningsCup : chargedCup) / rate : null;
+    const primaryUsd = !nothingCharged && isUsableUsdCupRate(rate) ? (isCompleted ? netEarningsCup : chargedCup) / rate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
@@ -339,7 +346,7 @@ function NativeTripsScreen() {
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
-            : formatCUP(chargedCup)
+            : nothingCharged ? t('common:ride_charge.not_charged') : `${chargeLabel} ${formatCUP(chargedCup)}`
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
@@ -468,15 +475,18 @@ function NativeTripsScreen() {
               </>
             ) : (
               <>
+                {chargeLabel && (
+                  <Text style={{ color: palette.ink.secondary, fontSize: 11, marginBottom: 2 }}>{chargeLabel}</Text>
+                )}
                 <Text
                   style={{
                     color: palette.ink.primary,
                     fontFamily: 'Inter_700Bold',
-                    fontSize: 18,
+                    fontSize: nothingCharged ? 15 : 18,
                     ...TABULAR,
                   }}
                 >
-                  {formatCUP(chargedCup)}
+                  {nothingCharged ? t('common:ride_charge.not_charged') : formatCUP(chargedCup)}
                 </Text>
                 {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                   ≈ {formatUSDWithCode(primaryUsd)}

@@ -13,6 +13,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubanDark, cubanLight } from '@tricigo/theme';
 import { getButton, getByText, press, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { formatCUP } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import TripsScreen from '../../../app/(tabs)/trips';
 
@@ -102,8 +104,7 @@ beforeEach(() => {
   useDriverStore.getState().setProfile({ id: 'd1' } as never);
 });
 
-it('labels the dollar equivalent of a canceled trip', async () => {
-  const canceled = { ...TRIPS[0]!, status: 'canceled' };
+async function showCanceled(canceled: Record<string, unknown> & { pickup_address: string }): Promise<HTMLElement> {
   backend.onPath('/rest/v1/rides', (req) => {
     const status = new URL(`http://x${req.path}`).searchParams.get('status');
     return restRowsResponse(req, status === 'in.(canceled)' ? [canceled] : []);
@@ -111,9 +112,26 @@ it('labels the dollar equivalent of a canceled trip', async () => {
   await renderScreen(TripsScreen);
   await press(await waitFor(() => getButton('Filtros')));
   await press(getByText('Cancelado'));
-  const card = await waitFor(() => cardOf(canceled.pickup_address));
+  return waitFor(() => cardOf(canceled.pickup_address));
+}
+
+const NEVER_CHARGED = { ...TRIPS[0]!, status: 'canceled', completed_at: null, final_fare_cup: null };
+
+it('labels the dollar equivalent of the amount of a canceled trip', async () => {
+  const card = await showCanceled({ ...NEVER_CHARGED, cancellation_fee_cup: 1544 });
+  expect(card.textContent).toContain(`${tr('ride_charge.cancellation_fee', { ns: 'common' })}${formatCUP(1544)}`);
   expect(card.textContent).toContain('≈ 2.22 USD');
   expect(card.textContent).not.toMatch(/[$↗]/);
+});
+
+it('a canceled trip says nothing was charged, not its estimate (TG-109, TG-123)', async () => {
+  const card = await showCanceled(NEVER_CHARGED);
+  const nothing = tr('ride_charge.not_charged', { ns: 'common' });
+  expect(card.textContent).toContain(nothing);
+  expect(card.getAttribute('aria-label')).toContain(nothing);
+  expect(card.textContent).not.toContain(formatCUP(1544));
+  expect(card.getAttribute('aria-label')).not.toContain(formatCUP(1544));
+  expect(card.textContent).not.toContain('USD');
 });
 
 describe.each([
