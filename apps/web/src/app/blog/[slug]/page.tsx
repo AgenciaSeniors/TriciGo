@@ -9,6 +9,7 @@ import { TextBlocksView } from '@/components/TextBlocksView';
 import { BlogShareButton } from '@/components/BlogShareButton';
 import { cubaTimeZone } from '@tricigo/utils/date';
 import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
+import { APP_STORE_CLIENT, PLAY_STORE_CLIENT } from '@/lib/storeLinks';
 import './article.css';
 
 // Server-rendered article: crawlers receive the title, body and structured data
@@ -182,7 +183,7 @@ export default async function BlogPostPage() {
             Pedir un viaje
           </Link>
           <a
-            href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+            href={PLAY_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
             style={{ color: 'var(--primary-text)', fontWeight: 700, fontSize: '0.9rem' }}
@@ -190,7 +191,7 @@ export default async function BlogPostPage() {
             Descargar la app para Android
           </a>
           <a
-            href="https://apps.apple.com/app/id6785157005"
+            href={APP_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
             style={{ color: 'var(--primary-text)', fontWeight: 700, fontSize: '0.9rem' }}

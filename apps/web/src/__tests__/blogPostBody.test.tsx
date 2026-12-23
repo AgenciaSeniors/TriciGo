@@ -16,6 +16,11 @@ import { renderToString } from 'react-dom/server';
 
 const blog = vi.hoisted(() => ({ view: vi.fn() }));
 vi.mock('@/lib/blogView', () => ({ readBlogView: blog.view }));
+// A change to the shared passenger listings must reach the article, too.
+vi.mock('@/lib/storeLinks', () => ({
+  PLAY_STORE_CLIENT: 'https://example.com/android',
+  APP_STORE_CLIENT: 'https://example.com/ios',
+}));
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -137,6 +142,19 @@ describe('blog post body', () => {
     const html = await render('Usa <x-tag onclick=alert(1)> si 3 < 5.\nOtra línea.');
     expect(html).not.toContain('<x-tag');
     expect(html).toContain('&lt;x-tag');
+  });
+
+  it('uses the shared passenger listings for the Android and iPhone downloads', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = await render(GUIDE);
+    const links = root.querySelectorAll('section[aria-label="Pide tu viaje"] a[target="_blank"]');
+    expect(Array.from(links, link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Descargar la app para Android', 'https://example.com/android'],
+      ['Descargar la app para iPhone', 'https://example.com/ios'],
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute('rel')?.split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
+    }
   });
 
   it('ends with a call to book and a way to share the post', async () => {
