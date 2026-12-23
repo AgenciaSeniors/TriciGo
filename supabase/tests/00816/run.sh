@@ -4,9 +4,10 @@
 # (live-bodies.sql); tests.sql turns the service off in the middle and records what does not hold in
 # rehearsal._t_fail.
 #   supabase/tests/00816/run.sh none                                                              -> must FAIL (exit 1)
-#   supabase/tests/00816/run.sh supabase/migrations/00816_service_off_keeps_requested_rides.sql   -> must PASS, with two
+#   supabase/tests/00816/run.sh supabase/migrations/00816_service_off_keeps_requested_rides.sql   -> must PASS, with
 #     negative proofs on a fresh database: N1 an unknown body of any of the five functions stops the whole
-#     migration; N2 a CRLF copy (pasted from Windows into the SQL Editor) leaves the same bodies.
+#     migration; N2 a CRLF copy (pasted from Windows into the SQL Editor) leaves the same bodies; N3 a
+#     wrong grant, a missing foreign key or a lost SECURITY DEFINER stops it.
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -55,6 +56,7 @@ if [ "$MIG" != none ]; then
   neg -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($NEG)"; exit 2; }
   # N1: each function in turn has a body nobody reviewed (one comment more), and is put back after.
   before=$(neg -c "$BODIES") || { echo "could not read the bodies ($NEG)"; exit 2; }
+  applied=0
   for fn in complete_ride_and_pay accept_ride_v2 admin_assign_ride_to_driver _waypoint_pricing _write_ride_estimate_snapshot; do
     neg -c "DO \$d\$ DECLARE d text; BEGIN
               SELECT pg_get_functiondef(oid) INTO d FROM pg_proc WHERE proname = '$fn';
@@ -62,18 +64,39 @@ if [ "$MIG" != none ]; then
             END \$d\$" >/dev/null || { echo "could not change $fn ($NEG)"; exit 2; }
     changed=$(neg -c "$BODIES") || exit 2
     [ "$changed" != "$before" ] || ko "N1 $fn was not changed by the test"
-    if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then ko "N1 an unknown body of $fn does not stop the migration"; fi
+    if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
+      # It is applied now: nothing after this can be proved on this database.
+      ko "N1 an unknown body of $fn does not stop the migration"; applied=1; break
+    fi
     [ "$(neg -c "$BODIES")" = "$changed" ] || ko "N1 the refused migration left something behind ($fn)"
     neg -c "DO \$d\$ DECLARE d text; BEGIN
               SELECT pg_get_functiondef(oid) INTO d FROM pg_proc WHERE proname = '$fn';
               EXECUTE replace(d, 'BEGIN  -- another change' || chr(10), 'BEGIN' || chr(10));
             END \$d\$" >/dev/null || { echo "could not restore $fn ($NEG)"; exit 2; }
   done
-  [ "$(neg -c "$BODIES")" = "$before" ] || { echo "the bodies were not restored ($NEG)"; exit 2; }
-  # N2
-  sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
-  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || ko "N2 the CRLF copy does not apply"
-  [ "$(neg -c "$BODIES")" = "$(db -c "$BODIES")" ] || ko "N2 the CRLF copy leaves other bodies"
+  if [ "$applied" = 0 ]; then
+    [ "$(neg -c "$BODIES")" = "$before" ] || { echo "the bodies were not restored ($NEG)"; exit 2; }
+    # N3: each condition the migration checks at the end, broken by a statement of the same transaction.
+    refuses() {
+      if neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1; then
+        ko "N3 $1 does not stop the migration"; applied=1
+      elif ! grep -q "$3" "$TMP"; then
+        ko "N3 $1 stops it for another reason"
+      fi
+    }
+    refuses "a client that can execute accept_ride_v2 without a session" \
+      "GRANT EXECUTE ON FUNCTION public.accept_ride_v2(uuid, uuid) TO anon" "00816 check: wrong grants"
+    [ "$applied" = 1 ] || refuses "a rides.service_type with no foreign key" \
+      "ALTER TABLE public.rides DROP CONSTRAINT rides_service_type_fkey" "00816 check: rides.service_type no longer references"
+    [ "$applied" = 1 ] || refuses "a function that is not SECURITY DEFINER any more" \
+      "ALTER FUNCTION public.complete_ride_and_pay(uuid, uuid, integer, integer) SECURITY INVOKER" "00816 check: unexpected function body"
+  fi
+  if [ "$applied" = 0 ]; then
+    # N2
+    sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
+    neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || ko "N2 the CRLF copy does not apply"
+    [ "$(neg -c "$BODIES")" = "$(db -c "$BODIES")" ] || ko "N2 the CRLF copy leaves other bodies"
+  fi
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
