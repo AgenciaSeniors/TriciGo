@@ -64,9 +64,15 @@ export default function BlogScreen() {
   const reload = useCallback(() => { void fetchPosts(); }, [fetchPosts]);
   useRefreshOnFocus(reload);
 
-  const getTitle = (post: BlogPost) => (lang === 'en' ? post.title_en : post.title_es);
-  const getExcerpt = (post: BlogPost) => (lang === 'en' ? post.excerpt_en : post.excerpt_es);
-  const getBody = (post: BlogPost) => (lang === 'en' ? post.body_en : post.body_es);
+  // A publication may have a translated summary but no translated title or body.
+  const localized = (es: string, en: string) => {
+    const preferred = lang === 'en' ? en : es;
+    const fallback = lang === 'en' ? es : en;
+    return preferred?.trim() ? preferred : fallback?.trim() ? fallback : '';
+  };
+  const getTitle = (post: BlogPost) => localized(post.title_es, post.title_en);
+  const getExcerpt = (post: BlogPost) => localized(post.excerpt_es, post.excerpt_en);
+  const getBody = (post: BlogPost) => localized(post.body_es, post.body_en);
 
   return (
     <Screen

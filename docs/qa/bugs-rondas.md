@@ -1335,6 +1335,14 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 | [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Fixed locally, device pending |
 | [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed locally, device pending |
 
+### [TG-411](https://edua56621636.atlassian.net/browse/TG-411) · Partially translated driver articles
+
+Driver 1.8.1 at `f60c0ff7`, 2026-12-20 14:59 UTC. Medium severity. In a synthetic
+screen, a blank English title left only the summary. Switching an open article to
+English hid its Spanish body. Spanish and Portuguese skipped an English-only summary.
+[Four failing cases now pass locally](../superpowers/plans/2026-12-20-tg12-driver-blog-language.md#results).
+Verify the per-field fallback and refreshed translations on Android and iOS.
+
 ## Before round A · Mobile 404 recovery · TG-12 and TG-13 (2026-12-19)
 
 | ID | App | Where | Reproduction | Status |
