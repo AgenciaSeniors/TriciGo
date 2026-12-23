@@ -97,6 +97,7 @@ vi.mock('@tricigo/utils', () => ({
   ),
   MOTO_DEPORTIVA_OFFSET_KEY: 'moto_deportiva_price_offset_cup',
   MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP: -200,
+  RIDE_CONFIG: { MIN_DISTANCE_M: 200, MAX_DISTANCE_M: 50_000 },
   trimNotes: vi.fn().mockImplementation((s: string | null | undefined) => (s && s.trim() ? s.trim() : null)),
 }));
 

@@ -159,7 +159,8 @@ it('R3 derives the service and payment options, groups Tarjeta and keeps Mensaje
   await render(RidesPage);
   await openFilters();
   const service = selectWith('mensajeria');
-  expect(Array.from(service.options).map(o => o.value)).toEqual(['', 'triciclo_basico', 'triciclo_premium', 'triciclo_cargo', 'moto_deportiva', 'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria']);
+  expect(Array.from(service.options).map(o => o.value)).toEqual(['', 'triciclo_basico', 'triciclo_premium', 'triciclo_cargo', 'moto_deportiva', 'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria', 'bicicleta_envio']);
+  expect(Array.from(service.options).find(o => o.value === 'bicicleta_envio')?.textContent).toBe(tr('admin:rides.type_bicicleta'));
   const payment = selectWith('cash');
   const cards = Array.from(payment.options).filter(o => o.textContent === tr('admin:rides.payment_tropipay'));
   expect(cards.map(o => o.value)).toEqual(['tropipay,stripe']);

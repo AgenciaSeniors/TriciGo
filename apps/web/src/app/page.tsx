@@ -25,9 +25,11 @@ const serviceJsonLd = {
     url: 'https://tricigo.com',
   },
   description: 'Servicio de transporte bajo demanda. Triciclos, motos y autos, con el precio antes de viajar.',
+  // No availability claim: today the service runs mostly in La Habana, and the
+  // home page speaks for all of Cuba (TG-124).
   offers: {
     '@type': 'Offer',
-    availability: 'https://schema.org/InStock',
+    priceCurrency: 'CUP',
   },
 };
 

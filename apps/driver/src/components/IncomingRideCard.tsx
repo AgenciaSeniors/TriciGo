@@ -46,6 +46,7 @@
  */
 import { offerAttemptKey, useDriverRideStore } from '@/stores/ride.store';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
 import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
@@ -848,8 +849,8 @@ function IncomingRideCardInner({
           </Pressable>
         </View>
 
-        {!reachable && <RNText accessibilityRole="alert">{t('common.connection_required')}</RNText>}
-        {(notice || renewed) && <RNText accessibilityRole="alert">{notice?.message ?? t('home.offer_renewed')}</RNText>}
+        {!reachable && <TripNotice icon="cloud-offline-outline" alert text={t('common.connection_required')} style={{ marginTop: 12 }} />}
+        {(notice || renewed) && <TripNotice alert text={notice?.message ?? t('home.offer_renewed')} style={{ marginTop: 12 }} />}
         {/* ── Offer expiry caption ── */}
         <View style={{
           flexDirection: 'row',

@@ -7,6 +7,13 @@ import { Ionicons } from '@expo/vector-icons';
 // HistoryFilters — Collapsible filter bar for ride/trip history
 // ============================================================
 
+// TG-336: the chips and the toggle were 24 dp tall at 360 dp. The Pressable is
+// the 44 dp touch area (a plain style, never a style function, which can lose
+// its layout on the phone); the pill keeps its size inside it.
+export const HISTORY_FILTER_TOUCH = { minHeight: 44, justifyContent: 'center' } as const;
+// The header row spreads its title and chevron to the two ends, so it keeps space-between.
+export const HISTORY_FILTER_HEADER = { minHeight: 44, justifyContent: 'space-between' } as const;
+
 export interface HistoryFilterState {
   status?: ('completed' | 'canceled')[];
   serviceType?: string;
@@ -56,18 +63,21 @@ function Chip({
   return (
     <Pressable
       onPress={onPress}
-      className={`px-3 py-1.5 rounded-full mr-2 ${active ? bgActive : bgInactive}`}
+      className="mr-2"
+      style={HISTORY_FILTER_TOUCH}
       accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
+      aria-checked={active}
     >
-      <Text
-        variant="caption"
-        color={textColor as any}
-        className={active ? 'font-semibold text-white' : 'font-medium'}
-      >
-        {label}
-      </Text>
+      <View className={`px-3 py-1.5 rounded-full ${active ? bgActive : bgInactive}`}>
+        <Text
+          variant="caption"
+          color={textColor as any}
+          className={active ? 'font-semibold text-white' : 'font-medium'}
+        >
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -102,16 +112,19 @@ function DropdownChip({
         accessibilityRole="button"
         accessibilityLabel={selectedLabel ?? label}
         accessibilityState={{ expanded: open }}
-        className={`px-3 py-1.5 rounded-full flex-row items-center ${
-          active
-            ? dark
-              ? 'bg-primary-600'
-              : 'bg-primary-500'
-            : dark
-              ? 'bg-cuban-dark-elev2'
-              : 'bg-neutral-100'
-        }`}
+        style={HISTORY_FILTER_TOUCH}
       >
+        <View
+          className={`px-3 py-1.5 rounded-full flex-row items-center ${
+            active
+              ? dark
+                ? 'bg-primary-600'
+                : 'bg-primary-500'
+              : dark
+                ? 'bg-cuban-dark-elev2'
+                : 'bg-neutral-100'
+          }`}
+        >
         <Text
           variant="caption"
           color={active ? 'inverse' : dark ? 'secondary' : 'primary'}
@@ -125,6 +138,7 @@ function DropdownChip({
           color={active ? '#fff' : dark ? '#9ca3af' : '#6b7280'}
           style={{ marginLeft: 4 }}
         />
+        </View>
       </Pressable>
     </View>
   );
@@ -169,7 +183,8 @@ export function HistoryFilters({
       {/* Header row */}
       <Pressable
         onPress={() => setExpanded(!expanded)}
-        className="flex-row items-center justify-between py-1"
+        className="flex-row items-center justify-between"
+        style={HISTORY_FILTER_HEADER}
         accessibilityRole="button"
         accessibilityLabel={labels.filters}
         accessibilityState={{ expanded }}
@@ -200,7 +215,7 @@ export function HistoryFilters({
 
       {/* Filter chips */}
       {expanded && (
-        <View className="mt-2 gap-3">
+        <View className="gap-1">
           {/* Status chips */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <Chip
@@ -272,7 +287,7 @@ export function HistoryFilters({
 
           {/* Clear filters */}
           {hasActiveFilters && (
-            <Pressable onPress={clearFilters} className="self-start" accessibilityRole="button" accessibilityLabel={labels.clearFilters}>
+            <Pressable onPress={clearFilters} className="self-start" style={HISTORY_FILTER_TOUCH} accessibilityRole="button" accessibilityLabel={labels.clearFilters}>
               <Text variant="caption" color="accent" className="font-medium">
                 {labels.clearFilters}
               </Text>

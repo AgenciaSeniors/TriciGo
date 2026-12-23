@@ -1,0 +1,40 @@
+# City settings and operational zones
+
+The settings hub links to `/settings/cities` and `/settings/zones`.
+Both are open to admins and super admins. Neither is on the marketing
+or operator allow-list in `adminPanelAccess.ts`. The operator's separate
+weather settings permission does not extend to zones. No feature flag
+gates either route.
+
+## Cities
+
+The Active cities link opens a name-ordered read of `cities` with no
+active filter. The city page uses the browser client directly. It
+checks the four northeast and southwest coordinate fields for non-null
+values. This indicates completeness only. The screen neither validates
+the rectangle nor edits the bounds.
+
+A separate unpaginated `rides.city_id` read supplies the ride counts.
+The page counts returned rows with a city ID regardless of ride status.
+A row limit can truncate the count. A failed lookup with no rows leaves
+every city at zero without a separate warning.
+
+## Zones and state changes
+
+The zone page calls `adminService.getZones`, which omits the polygon.
+The edit form passes only the name to `updateZone`. Type is read-only.
+This page has no fare controls. City edits save name and time zone.
+Both screens request a fresh list after saving an edit.
+
+In each table the status button writes `is_active` separately and
+updates the row on success. Canceling an open edit cannot roll back
+that write. A failed toggle reports an error and leaves the local
+badge unchanged.
+
+## Local checks
+
+The route guard returned the expected results for both paths and all
+four roles. For a simulated screen check use an inactive city with one
+missing coordinate and a failed ride lookup. Expect the city to remain
+listed, its bounds to be incomplete and its count to read zero. Mock a
+successful toggle and cancel a name edit. Verify the new status remains.

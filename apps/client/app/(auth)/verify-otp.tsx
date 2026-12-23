@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Pressable, ScrollView } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useNavigation, usePreventRemove } from '@react-navigation/native';
+import {
+  useNavigation,
+  usePreventRemove,
+  type NavigationAction,
+  type NavigationProp,
+  type ParamListBase,
+} from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
@@ -29,6 +35,35 @@ import { useThemeStore } from '@/stores/theme.store';
 import { getDeviceInfo } from '@/lib/device';
 import { otpWaitText } from '@/lib/otpWaitText';
 
+type AnyNavigation = NavigationProp<ParamListBase>;
+
+/**
+ * Re-dispatch a removal this screen held back, from the navigator the action is
+ * addressed to. The auth guard's `router.replace('/(tabs)')` targets the ROOT
+ * stack. Dispatched from this screen it would carry this screen's key as its
+ * source, which the root stack does not have, so the replace was dropped and
+ * sign-in froze on this screen whenever the auth listener set the user before
+ * this screen's own profile read finished (TG-325). From the owning navigator
+ * the source is the route that holds the auth group, and the replace applies.
+ * Untargeted actions keep the old path.
+ */
+function forwardToOwningNavigator(navigation: AnyNavigation, action: NavigationAction) {
+  const target = action.target;
+  if (target && navigation.getState()?.key !== target) {
+    let owner = navigation.getParent<AnyNavigation>();
+    while (owner && owner.getState()?.key !== target) owner = owner.getParent<AnyNavigation>();
+    if (owner) {
+      // Drop this screen's source: the owner adds the key of its own route.
+      // The spread keeps react-navigation's visited-route marker, so this screen
+      // is not asked again for the same action.
+      const { source: _source, ...forwarded } = action;
+      owner.dispatch(forwarded);
+      return;
+    }
+  }
+  navigation.dispatch(action);
+}
+
 export default function VerifyOTPScreen() {
   const { t } = useTranslation('common');
   const { phone, wait } = useLocalSearchParams<{ phone: string; wait?: string }>();
@@ -39,11 +74,11 @@ export default function VerifyOTPScreen() {
   const isDark = resolvedScheme === 'dark';
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
-  const navigation = useNavigation();
+  const navigation = useNavigation<AnyNavigation>();
   // Block back actions during verification, but let auth guards finish sign-in.
   usePreventRemove(loading, ({ data }) => {
     if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(data.action.type)) {
-      navigation.dispatch(data.action);
+      forwardToOwningNavigator(navigation, data.action);
     }
   });
   const [error, setError] = useState('');

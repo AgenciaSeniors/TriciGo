@@ -37,6 +37,12 @@ interface DriverPaymentLineProps {
   size?: 'hero' | 'compact';
   /** 'light' for a white screen (the trip history); the trip screens are dark. */
   tone?: 'dark' | 'light';
+  /**
+   * Only the figures the server confirmed, for a past trip: a commission no final snapshot holds,
+   * or a discount cover the ledger did not answer, is left out instead of shown with "~" (the rule
+   * of the trip detail, TG332-R1-01).
+   */
+  confirmedOnly?: boolean;
   testID?: string;
 }
 
@@ -72,6 +78,7 @@ export function DriverPaymentLine({
   notes = true,
   size = 'hero',
   tone = 'dark',
+  confirmedOnly = false,
   testID = 'driver-payment-line',
 }: DriverPaymentLineProps) {
   const { t } = useTranslation('driver');
@@ -109,10 +116,13 @@ export function DriverPaymentLine({
     net: t('trip_payment.net', { defaultValue: 'Te quedan' }),
   };
 
-  const leadFigure: Figure | null = lead === 'auto'
+  const all: Figure[] = ['cash', 'commission', 'net'];
+  const order = confirmedOnly ? all.filter((f) => !isApprox(f)) : all;
+  if (order.length === 0) return null;
+  const wanted: Figure | null = lead === 'auto'
     ? (view.cashCup > 0 ? 'cash' : 'net')
     : lead ?? null;
-  const order: Figure[] = ['cash', 'commission', 'net'];
+  const leadFigure = wanted && !order.includes(wanted) ? (order[0] ?? null) : wanted;
   const rest = leadFigure ? order.filter((f) => f !== leadFigure) : order;
 
   const noteLines: string[] = [];
@@ -131,21 +141,22 @@ export function DriverPaymentLine({
     } else {
       noteLines.push(t('trip_payment.note_corporate', { defaultValue: 'Paga la empresa: no le cobres.' }));
     }
-    if (view.tipCup > 0) {
+    if (view.tipCup > 0 && order.includes('net')) {
       noteLines.push(t('trip_payment.note_tip', { amount: formatTRC(view.tipCup), defaultValue: 'Incluye una propina de {{amount}}.' }));
     }
     if (!view.fixed && view.phase === 'arrived') {
       noteLines.push(t('trip_payment.note_estimate', { defaultValue: 'Aproximado: el monto final sale al finalizar y puede sumar la espera.' }));
     }
   }
-  if (view.promoCup > 0) {
+  if (view.promoCup > 0 && order.includes('net')) {
     noteLines.push(t('trip_payment.note_promo', {
       amount: `${view.coverExact ? '' : '~'}${formatTRC(view.promoCup)}`,
       defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
     }));
   }
 
-  const a11y = order.map((f) => `${labels[f]}: ${spoken(f)}`).join('. ');
+  // The label replaces what is inside for a screen reader, so it carries the notes too ("no le cobres").
+  const a11y = [...order.map((f) => `${labels[f]}: ${spoken(f)}`), ...noteLines.map((l) => l.replace(/\.$/, ''))].join('. ');
 
   const cell = (figure: Figure) => (
     <View key={figure} style={{ flex: 1, minWidth: 0 }} testID={`driver-payment-${figure}`}>

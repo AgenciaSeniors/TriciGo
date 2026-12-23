@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Alert, Pressable, ActionSheetIOS, Platform, Image, useColorScheme } from 'react-native';
+import { View, Alert, Pressable, ActionSheetIOS, Platform, Image } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -36,11 +37,13 @@ import type { Vehicle } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'avatar-edit';
 
-const VEHICLE_TYPE_LABELS: Record<string, string> = {
-  triciclo: 'Triciclo',
-  moto: 'Moto',
-  auto: 'Auto',
-  confort: 'Confort',
+/** The vehicle names in the app's language (driver namespace: this screen also has a common t). */
+const VEHICLE_TYPE_LABEL_KEYS: Record<string, { labelKey: string; label: string }> = {
+  triciclo: { labelKey: 'driver:onboarding.triciclo', label: 'Triciclo' },
+  moto: { labelKey: 'driver:onboarding.moto', label: 'Moto' },
+  auto: { labelKey: 'driver:onboarding.auto', label: 'Auto' },
+  confort: { labelKey: 'driver:onboarding.vehicle_confort', label: 'Confort' },
+  bicicleta: { labelKey: 'driver:onboarding.bicicleta', label: 'Bicicleta' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -50,13 +53,14 @@ const VEHICLE_IMAGES: Record<string, any> = {
   // almendrón marker stays on the live map only.
   auto: require('../../assets/vehicles/selection/auto.png'),
   confort: require('../../assets/vehicles/selection/confort.png'),
+  bicicleta: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 export default function EditProfileScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const { t: td, i18n } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const user = useAuthStore((s) => s.user);
@@ -478,10 +482,12 @@ export default function EditProfileScreen() {
               )}
               <View className="flex-1">
                 <Text variant="body" color="primary" className="font-bold">
-                  {VEHICLE_TYPE_LABELS[vehicle.type] ?? vehicle.type}
+                  {VEHICLE_TYPE_LABEL_KEYS[vehicle.type]
+                    ? td(VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.labelKey, { defaultValue: VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.label })
+                    : vehicle.type}
                 </Text>
                 <Text variant="bodySmall" color="primary" className="opacity-50">
-                  {vehicle.make} {vehicle.model} ({vehicle.year})
+                  {[vehicle.make, vehicle.model, vehicle.year > 0 && `(${vehicle.year})`].filter(Boolean).join(' ')}
                 </Text>
               </View>
             </View>
@@ -491,6 +497,8 @@ export default function EditProfileScreen() {
               <View className="px-3 py-1.5 rounded-full" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Text variant="caption" color="primary">{vehicle.color}</Text>
               </View>
+              {vehicle.type !== 'bicicleta' && (
+              <>
               <View className="px-3 py-1.5 rounded-full" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Text variant="caption" color="primary">{vehicle.plate_number}</Text>
               </View>
@@ -498,6 +506,8 @@ export default function EditProfileScreen() {
                 <Ionicons name="people" size={12} color={midnightEmber.screen.text.tertiary} />
                 <Text variant="caption" color="primary">{td('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
               </View>
+              </>
+              )}
             </View>
 
             {/* Cargo details */}
@@ -539,6 +549,8 @@ export default function EditProfileScreen() {
         )}
 
         {/* ── Accepts deliveries toggle ─────────────────────────────────────── */}
+        {/* A bicycle only does deliveries: there is nothing to turn off. */}
+        {vehicle?.type !== 'bicicleta' && (
         <View className="flex-row items-center justify-between py-4 px-1 mb-4 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
           <View className="flex-1 mr-4">
             <Text variant="body" color="primary">
@@ -554,6 +566,7 @@ export default function EditProfileScreen() {
             accessibilityLabel={td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })}
           />
         </View>
+        )}
 
         {/* Save button */}
         <Button

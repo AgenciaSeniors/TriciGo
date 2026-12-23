@@ -250,7 +250,8 @@ export function RideCompleteView() {
     };
   }, [activeRide?.id, activeRide?.is_split, refreshSplits, addSplit, updateSplit]);
 
-  // UBER-4.1: When rating changes, pre-select first tag of the appropriate category
+  // UBER-4.1: When rating changes, pre-select first tag of the appropriate category.
+  // TG-177: only while the categories are shown; with them off nothing is selected.
   const ratingCategory = selectedRating ? (selectedRating >= 4 ? 'positive' : 'negative') : null;
   useEffect(() => {
     // Bugfix: guarded array access for noUncheckedIndexedAccess.
@@ -258,16 +259,18 @@ export function RideCompleteView() {
     // despite the length check above — narrow with a local var so
     // setSelectedTags receives a concrete string[] instead of
     // `(string | undefined)[]`.
-    if (selectedRating && selectedRating >= 4) {
-      const first = positiveTags[0];
-      setSelectedTags(first ? [first] : []);
-    } else if (selectedRating && selectedRating <= 3) {
-      const first = negativeTags[0];
-      setSelectedTags(first ? [first] : []);
-    } else {
+    if (!categorizedRatingsEnabled || !ratingCategory) {
       setSelectedTags([]);
+      return;
     }
-  }, [ratingCategory]);
+    const first = ratingCategory === 'positive' ? positiveTags[0] : negativeTags[0];
+    setSelectedTags(first ? [first] : []);
+  }, [ratingCategory, categorizedRatingsEnabled]);
+  // TG-177: the tag choices on screen right now. Only these can be sent: a tag the
+  // rider cannot see (categories off, a late catalogue that moved it) never is.
+  const visibleTagOptions = categorizedRatingsEnabled && selectedRating
+    ? (selectedRating >= 4 ? positiveTags : negativeTags).slice(0, 3)
+    : [];
 
   // Submit-success bounce animation. Hook must run before any early-return
   // to satisfy rules-of-hooks; activeRide guard is checked just below.
@@ -351,6 +354,7 @@ export function RideCompleteView() {
   const handleSubmitReview = async () => {
     if (hasSubmitted) return;
     if (!selectedRating || !userId || !rideWithDriver?.driver_user_id) return;
+    const submittedTags = selectedTags.filter((tag) => visibleTagOptions.includes(tag));
     setSubmitting(true);
     try {
       await reviewService.submitReview({
@@ -359,7 +363,7 @@ export function RideCompleteView() {
         reviewee_id: rideWithDriver.driver_user_id,
         rating: selectedRating as 1 | 2 | 3 | 4 | 5,
         comment: comment.trim() || undefined,
-        tags: selectedTags.length > 0 ? selectedTags : undefined,
+        tags: submittedTags.length > 0 ? submittedTags : undefined,
       });
       setHasSubmitted(true);
       setSubmitted(true);
@@ -973,7 +977,7 @@ export function RideCompleteView() {
                 {t('ride.rating_tags_title')}
               </Text>
               <View className="flex-row flex-wrap gap-2">
-                {(selectedRating >= 4 ? positiveTags : negativeTags).slice(0, 3).map((tag) => {
+                {visibleTagOptions.map((tag) => {
                   const isSelected = selectedTags.includes(tag);
                   return (
                     <Pressable
@@ -992,6 +996,7 @@ export function RideCompleteView() {
                       }`}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: isSelected }}
+                      aria-checked={isSelected}
                       accessibilityLabel={t(`ride.tag_${tag}`)}
                     >
                       <Text
