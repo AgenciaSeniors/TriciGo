@@ -1,0 +1,591 @@
+/* The account pages, Help and Support: one frame, one card, one list, one
+   button (TG-17). Paddings are in px, so enlarged text grows the text and not
+   the empty space around it. */
+
+/* ── Page ─────────────────────────────────── */
+
+/* 560px of content, the width of /rides and /wallet, with 20px at each side. */
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 600px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 8px 20px max(56px, env(safe-area-inset-bottom));
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-right: 8px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* The drawing of the arrow starts 3px inside its box: this lines it up with the title. */
+.back > svg {
+  margin-left: -3px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 24px;
+}
+
+/* A page without a way back starts a little lower, where the link would be. */
+.head:first-child {
+  margin-top: 24px;
+}
+
+.headText {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: min(clamp(1.5rem, 4vw, 2rem), 11vw);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.lead {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+/* ── Group, card and list ─────────────────── */
+
+.page > section + section {
+  margin-top: 32px;
+}
+
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.groupTitle {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.groupNote {
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-card);
+}
+
+.padded {
+  padding: 20px;
+}
+
+/* Cards one after another, closer than two groups. minmax: a long word at 200%
+   text size wraps inside its card instead of widening the page. */
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.prose {
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container: rows / inline-size;
+}
+
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+/* The pressed and focused row follows the round corners of its card. */
+.item:first-child > .row {
+  border-top-left-radius: 15px;
+  border-top-right-radius: 15px;
+}
+
+.item:last-child > .row {
+  border-bottom-left-radius: 15px;
+  border-bottom-right-radius: 15px;
+}
+
+.action {
+  cursor: pointer;
+}
+
+.action:focus-visible {
+  outline-offset: -3px;
+}
+
+.rowIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--primary-alpha-10);
+  color: var(--primary-text);
+}
+
+.rowText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowTitle {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.rowDetail {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.rowEnd {
+  color: var(--text-tertiary);
+}
+
+/* 320px with the text at 175% or more: the words need the room of the drawing. */
+@container rows (width < 11rem) {
+  .rowIcon {
+    display: none;
+  }
+}
+
+.featureTitle {
+  margin: 14px 0 0;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.featureText {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+/* ── Button ───────────────────────────────── */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding-block: 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.primary:hover {
+  border-color: var(--primary-dark);
+  background: var(--primary-dark);
+  color: var(--on-primary);
+}
+
+.secondary {
+  border-color: var(--control-line);
+  background: transparent;
+  color: var(--text-primary);
+}
+
+/* Red for what cannot be undone or ends the session: text and outline, so the
+   orange button stays the one that stands out. */
+.danger {
+  border-color: currentColor;
+  background: transparent;
+  color: var(--ride-canceled-text);
+}
+
+.small {
+  min-height: 44px;
+  padding-block: 8px;
+  font-size: 0.875rem;
+}
+
+.wide {
+  width: 100%;
+}
+
+/* As DISABLED_BUTTON_STYLE of FormField: readable, never faded. */
+.button:disabled {
+  border-color: var(--border);
+  background: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+.button[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* ── Search field ─────────────────────────── */
+
+.search {
+  position: relative;
+}
+
+.searchIcon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  color: var(--text-secondary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* 16px or more: iPhone zooms the page when a smaller field takes the focus. */
+.search .searchInput {
+  display: block;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 12px 48px 12px 44px;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+}
+
+.search .searchInput:focus-visible {
+  border-color: var(--primary);
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* Our own button clears the search: the browser's has no name and is 16px. */
+.searchInput::-webkit-search-cancel-button {
+  display: none;
+}
+
+.searchClear {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-secondary);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+/* The number of answers has its line from the start: typing moves nothing. */
+.searchCount {
+  margin: 8px 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* ── Questions ────────────────────────────── */
+
+/* The sticky header must not cover a question opened from a link. */
+.topic {
+  scroll-margin-top: 96px;
+}
+
+.topic + .topic {
+  border-top: 1px solid var(--line);
+}
+
+/* The pressable question: a <summary> or a button, drawn alike. */
+.topicHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 14px 16px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  list-style: none;
+  cursor: pointer;
+}
+
+.topicHead::-webkit-details-marker {
+  display: none;
+}
+
+.topicHead:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The hovered and focused question follows the round corners of the card. */
+.topic:first-child .topicHead {
+  border-top-left-radius: 15px;
+  border-top-right-radius: 15px;
+}
+
+.topic:last-child:not([open]) .topicHead:not([aria-expanded='true']) {
+  border-bottom-left-radius: 15px;
+  border-bottom-right-radius: 15px;
+}
+
+.topicQuestion {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.topicMark {
+  color: var(--text-secondary);
+  transition: transform var(--transition-base);
+}
+
+.topic[open] .topicMark,
+.topicHead[aria-expanded='true'] .topicMark {
+  transform: rotate(180deg);
+}
+
+.topicAnswer {
+  margin: 0;
+  padding: 0 16px 14px;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.topicActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+.topicStatus {
+  flex: 1 1 100%;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.topicStatus:empty {
+  display: none;
+}
+
+.noMatch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── Empty and error states ───────────────── */
+
+.state {
+  text-align: center;
+}
+
+/* The double ring of the app's empty and error states: 64px inside 88px. */
+.stateIcon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 12px auto 24px;
+  border-radius: 50%;
+  background: var(--primary-alpha-10);
+  box-shadow: 0 0 0 12px rgba(var(--primary-rgb), 0.05);
+  color: var(--primary-text);
+}
+
+.stateIconError {
+  background: rgba(239, 68, 68, 0.12);
+  box-shadow: 0 0 0 12px rgba(239, 68, 68, 0.06);
+  color: var(--ride-canceled-text);
+}
+
+.stateTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.stateText {
+  max-width: 26rem;
+  margin: 6px auto 0;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.stateAction {
+  margin-top: 20px;
+}
+
+/* ── Waiting ──────────────────────────────── */
+
+/* Its own keyframes: a CSS module renames an animation it uses, so the global
+   "shimmer" would not be found. */
+@keyframes bone {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.bone {
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(128, 128, 148, 0.16) 25%, rgba(128, 128, 148, 0.3) 50%, rgba(128, 128, 148, 0.16) 75%);
+  background-size: 200% 100%;
+  animation: bone 1.6s linear infinite;
+}
+
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.boneCard {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 16px;
+}
+
+.boneLines {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The way back (44px) and the title of AccountPage. */
+.bonePageHead {
+  display: grid;
+  gap: 15px;
+  margin-bottom: 24px;
+  padding-top: 15px;
+}
+
+/* ── Pointer and motion ───────────────────── */
+
+/* Only for a pointer that can hover: on a phone the last thing touched stayed
+   gray. An open question keeps its background, or the band touches the answer. */
+@media (hover: hover) {
+  .back:hover,
+  .searchClear:hover {
+    color: var(--text-primary);
+  }
+
+  .action:hover,
+  .secondary:hover,
+  .danger:hover,
+  .topicHead:hover {
+    background: var(--bg-hover);
+  }
+
+  .topic[open] > .topicHead:hover,
+  .topicHead[aria-expanded='true']:hover {
+    background: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topicMark {
+    transition: none;
+  }
+}

@@ -71,6 +71,7 @@
     "user_canceled": "Cancelado por el pasajero"
   },
   "loading": "Cargando...",
+  "loading_slow": "La conexión está lenta. Seguimos cargando...",
   "error": "Ha ocurrido un error",
   "retry": "Reintentar",
   "cancel": "Cancelar",
