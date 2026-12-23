@@ -69,11 +69,26 @@ async function choose(stop: Stop) {
   await press(getButton('Elegir la parada'));
 }
 
-it('says why a far stop cannot be added and does not ask to confirm it', async () => {
+it('says by the field why a far stop cannot be added, and leaves the field open to choose another', async () => {
   await choose({ address: 'Varadero', latitude: 23.1557, longitude: -81.2442 });
-  await waitFor(() => expect(window.alert).toHaveBeenCalledWith(TOO_FAR));
+  await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe(TOO_FAR));
   expect(screenText()).not.toContain('Varadero');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(backend.requests.some((r) => r.path.includes('estimate_waypoint_surcharge_preview'))).toBe(false);
+
+  chosen.stop = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
+  await press(getButton('Elegir la parada'));
+  await waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Parque Trillo'));
+  expect(screenText()).not.toContain(TOO_FAR);
+  expect(window.alert).not.toHaveBeenCalled();
+});
+
+it('forgets the reason when the field is closed', async () => {
+  await choose({ address: 'Varadero', latitude: 23.1557, longitude: -81.2442 });
+  await waitFor(() => expect(screenText()).toContain(TOO_FAR));
+  await press(getButton('Cancelar'));
+  await press(getButton('Agregar parada'));
+  expect(screenText()).not.toContain(TOO_FAR);
 });
 
 it('still asks to confirm a near stop', async () => {

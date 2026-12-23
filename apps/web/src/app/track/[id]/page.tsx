@@ -233,6 +233,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
   >(null);
   const [maxStopsReached, setMaxStopsReached] = useState(false);
   const [addStopFailure, setAddStopFailure] = useState<string | null>(null);
+  /** Why the stop just chosen does not fit in the ride (TG-397). Said by the field, to choose another. */
+  const [stopTooFar, setStopTooFar] = useState<string | null>(null);
   const [finishBusy, setFinishBusy] = useState(false);
   const [finishFailed, setFinishFailed] = useState(false);
   const finishSubmittingRef = useRef(false);
@@ -436,7 +438,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);
     setAddStopFailure(null);
+    setStopTooFar(null);
     setEstimatingStop(true);
+    let chooseAnother = false;
     try {
       const existing = waypoints.map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude }));
       const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition(
@@ -447,7 +451,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
     } catch (err) {
       // TG-397: with this stop the ride is longer than the longest one we do.
       if (isRideTooFarError(err)) {
-        alert(getErrorMessage(err, t));
+        setStopTooFar(getErrorMessage(err, t));
+        chooseAnother = true;
         return;
       }
       // Fall back to adding without preview rather than blocking the feature —
@@ -457,7 +462,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
       setPendingStop({ address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm: 0, extraFareCup: 0, extraDurationMin: 0, estimateFailed: true });
     } finally {
       setEstimatingStop(false);
-      setAddStopOpen(false);
+      setAddStopOpen(chooseAnother);
       setShowStopMap(false);
     }
   };
@@ -1276,7 +1281,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               )}
               {ride.status === 'in_progress' && waypoints.length < 3 && (!addStopOpen ? (
                 <div className="track-buttons">
-                  <button type="button" className="track-btn" onClick={() => { setAddStopOpen(true); setMaxStopsReached(false); }}>
+                  <button type="button" className="track-btn" onClick={() => { setAddStopOpen(true); setMaxStopsReached(false); setStopTooFar(null); }}>
                     <PlusIcon size={18} /> {t('track.add_stop', { defaultValue: 'Agregar parada' })}
                   </button>
                 </div>
@@ -1291,6 +1296,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   <p role="status" className={estimatingStop ? 'track-text' : 'sr-only'}>
                     {estimatingStop ? t('track.estimating_stop', { defaultValue: 'Calculando costo adicional...' }) : ''}
                   </p>
+                  {stopTooFar && <p role="alert" className="track-error" style={{ marginTop: '0.5rem' }}>{stopTooFar}</p>}
                   <div className="track-buttons">
                     <button type="button" className="track-btn" onClick={() => setShowStopMap(true)}>
                       <PinIcon size={18} /> {t('track.pick_on_map', { defaultValue: 'Marcar en el mapa' })}
