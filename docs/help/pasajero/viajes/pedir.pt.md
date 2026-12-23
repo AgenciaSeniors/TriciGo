@@ -22,7 +22,7 @@
 
 Se o preço não aparecer, confira os dois pontos e sua conexão. **Tentar novamente** recalcula a tarifa. Espere o preço aparecer antes de pedir a viagem. Se a viagem tiver mais de 50 km, o app avisa e o botão mostra **A viagem é longa demais**: mude o embarque ou o destino.
 
-Se a busca disser **Não foi possível buscar**, confira a conexão e toque em **Tentar novamente**. Enquanto isso, você pode escolher um dos resultados salvos, se aparecerem, ou **Escolher no mapa**.
+Se a busca disser **Não foi possível buscar. Verifique sua conexão.**, confira a conexão e toque em **Tentar novamente**. Enquanto isso, você pode usar **Escolher no mapa**. Se disser **Não foi possível buscar. Mostrando resultados salvos.**, você pode escolher um desses lugares.
 
 ## No site
 

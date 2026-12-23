@@ -22,7 +22,7 @@
 
 Si falta el precio, revisa los dos puntos y tu conexión. **Reintentar** vuelve a calcular la tarifa. Espera a que aparezca el precio antes de pedir el viaje. Si el viaje mide más de 50 km, la app lo dice y el botón queda en **El viaje es demasiado largo**: cambia la recogida o el destino.
 
-Si la búsqueda dice **No pudimos buscar**, revisa tu conexión y toca **Reintentar**. Mientras tanto puedes elegir uno de los resultados guardados, si aparecen, o **Elegir en el mapa**.
+Si la búsqueda dice **No pudimos buscar. Revisa tu conexión.**, revisa tu conexión y toca **Reintentar**. Mientras tanto puedes usar **Elegir en el mapa**. Si dice **No pudimos buscar. Mostramos resultados guardados.**, puedes elegir uno de esos lugares.
 
 ## En la web
 
