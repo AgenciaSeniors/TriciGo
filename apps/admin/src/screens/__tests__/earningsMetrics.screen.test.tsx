@@ -93,6 +93,31 @@ describe('coherent Earnings metrics', () => {
     await waitFor(() => expect(screenText()).toContain('Fixture Driver'), 20_000);
   });
 
+  // Eduardo, 23/12: the screen reader announces only the page's error. With
+  // every read down, the page's notice is read and the ranking's box is not;
+  // with only the ranking down, its box is the one notice and is read.
+  it('announces an outage once: the page notice, not the ranking box too', async () => {
+    const down = () => json({ code: '57014', message: 'Servicio caído' }, { status: 500 });
+    backend.onPath('/rest/v1/rpc/get_platform_earnings', down);
+    backend.onPath('/rest/v1/rpc/get_admin_dashboard_metrics', down);
+    rankFailure = true;
+    await renderScreen(Earnings);
+    await waitFor(() => expect(screenText()).toContain('Ranking unavailable'), 20_000);
+    await waitFor(() => expect(document.querySelectorAll('[role="alert"]').length).toBeGreaterThan(0), 20_000);
+    const alerts = Array.from(document.querySelectorAll('[role="alert"]'));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.textContent).not.toContain('Ranking unavailable');
+  });
+
+  it('still announces the ranking box when it is the only error', async () => {
+    rankFailure = true;
+    await renderScreen(Earnings);
+    await waitFor(() => expect(screenText()).toContain('Ranking unavailable'), 20_000);
+    const alerts = Array.from(document.querySelectorAll('[role="alert"]'));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.textContent).toContain('Ranking unavailable');
+  });
+
   it.each([null, 'operator', 'marketing'])('does not start admin money reads for role %s', async (role) => {
     panel.role = role;
     await renderScreen(Earnings);

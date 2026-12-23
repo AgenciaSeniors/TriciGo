@@ -65,6 +65,12 @@ type Props<T> = {
   keyField: keyof T;
   loading?: boolean;
   error?: string | null;
+  /**
+   * Read the error box out (role="alert"). False when the page already
+   * announces the same failure in its own notice, so a screen reader hears it
+   * once (Eduardo, 23/12). True by default.
+   */
+  announceError?: boolean;
   onRetry?: () => void;
 
   /** Empty state to show when rows.length === 0 and no error/loading */
@@ -124,6 +130,7 @@ export function DataTable<T>({
   keyField,
   loading,
   error,
+  announceError = true,
   onRetry,
   empty,
   rowHref,
@@ -195,7 +202,7 @@ export function DataTable<T>({
     <div className={`admin-card flex min-w-0 flex-col overflow-hidden ${className}`}>
       {error && (
         // #1566: a failed read is announced, not only shown, so it is not taken for an empty list.
-        <div role="alert" className="flex items-start gap-3 border-b border-line bg-red-500/5 px-5 py-3">
+        <div role={announceError ? 'alert' : undefined} className="flex items-start gap-3 border-b border-line bg-red-500/5 px-5 py-3">
           <AlertCircle className="mt-0.5 h-4 w-4 text-red-500" />
           <div className="flex-1">
             <p className="text-[13px] font-medium text-red-600 dark:text-red-400">
