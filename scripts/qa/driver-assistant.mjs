@@ -61,9 +61,10 @@ function parseEvidence(input, kind) {
   let retained = 0;
   const data = JSON.parse(input, (key, value, context) => {
     if (value && typeof value === 'object' && !Array.isArray(value)) retained += Object.keys(value).length;
-    // Validate the token before a rounded number can pass Number.isSafeInteger.
+    // Validate the token before a rounded number can pass Number.isSafeInteger. Node 20 does not give
+    // the token: there only the rounded number is checked, so score a paid run with Node 22 or later.
     if (typeof value === 'number' && (kind === 'Budget' || key === 'costMicroUsd')) {
-      check(/^\d+$/.test(context.source), `${kind}: use whole micro-USD.`);
+      check(/^\d+$/.test(context?.source ?? String(value)), `${kind}: use whole micro-USD.`);
     }
     return value;
   });
