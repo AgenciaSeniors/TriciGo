@@ -101,4 +101,43 @@ describe('web /book, a trip over 50 km (TG-357)', () => {
     }, WAIT);
     expect(screenText()).toMatch(/\d[\d,]* CUP/);
   }, 60_000);
+
+  it.each(['es', 'en', 'pt'])('in %s, correcting pickup restores both request bars without changing language', async (lng) => {
+    localStorage.setItem('tricigo_recent_addresses', JSON.stringify([
+      { address: 'Avenida 1ra y Calle 56, Varadero', place_name: 'Parque Josone', latitude: 23.1477, longitude: -81.2530 },
+    ]));
+    await i18n.changeLanguage(lng);
+    await renderScreen(BookPage);
+
+    // A page-wide assertion can pass even when the phone's fixed bar has no warning.
+    const requestBars = () => {
+      const bars = Array.from(document.querySelectorAll('.booking-cta-inline, .booking-cta-fixed'));
+      expect(bars).toHaveLength(2);
+      return bars;
+    };
+    await waitFor(() => {
+      for (const bar of requestBars()) {
+        expect(bar.querySelector('[role="alert"]')?.textContent).toBe(NOTICE[lng]);
+        expect(bar.querySelector('button')?.disabled).toBe(true);
+      }
+    }, WAIT);
+
+    const pickup = getField(i18n.t('book.pickup_placeholder', { ns: 'web' }));
+    const destination = getField(i18n.t('book.dropoff_placeholder', { ns: 'web' })).value;
+    expect(destination).toContain('Varadero');
+    await typeInto(pickup, '');
+    await act(async () => { pickup.focus(); });
+    await press(await waitFor(() => getByText('Parque Josone'), WAIT));
+
+    await waitFor(() => {
+      for (const bar of requestBars()) {
+        expect(bar.querySelector('[role="alert"]')).toBeNull();
+        const button = bar.querySelector('button');
+        expect(button?.disabled).toBe(false);
+        expect(button?.textContent).toMatch(/\d[\d,]* CUP/);
+      }
+    }, WAIT);
+    expect(i18n.language).toBe(lng);
+    expect(getField(i18n.t('book.dropoff_placeholder', { ns: 'web' })).value).toBe(destination);
+  }, 60_000);
 });

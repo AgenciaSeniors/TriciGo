@@ -257,7 +257,7 @@ export default function RideLostItemPage() {
 
       {/* Category picker */}
       <span style={labelStyle}>{t('lost_found.category_label', { defaultValue: 'Categoría' })}</span>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem', marginBottom: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, max(6rem, calc((100% - 3 * 0.6rem) / 4))), 1fr))', gap: '0.6rem', marginBottom: '1.5rem' }}>
         {CATEGORIES.map((c) => (
           <button
             key={c.key}
@@ -266,14 +266,14 @@ export default function RideLostItemPage() {
             aria-pressed={category === c.key}
             style={{
               display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
-              padding: '0.75rem 0.25rem', borderRadius: '0.75rem',
+              minWidth: 0, padding: '0.75rem 0.25rem', borderRadius: '0.75rem',
               border: category === c.key ? '2px solid var(--primary)' : '2px solid var(--border)',
               background: category === c.key ? 'rgba(255,106,0,0.08)' : 'var(--bg-card)',
               cursor: 'pointer',
             }}
           >
             <span style={{ fontSize: '1.4rem' }} aria-hidden="true">{c.emoji}</span>
-            <span style={{ fontSize: '0.7rem', fontWeight: category === c.key ? 600 : 400, color: category === c.key ? 'var(--primary-text)' : 'var(--text-secondary)', textAlign: 'center' }}>
+            <span style={{ fontSize: '0.7rem', fontWeight: category === c.key ? 600 : 400, color: category === c.key ? 'var(--primary-text)' : 'var(--text-secondary)', textAlign: 'center', overflowWrap: 'anywhere' }}>
               {t(c.labelKey, { defaultValue: c.defaultLabel })}
             </span>
           </button>
@@ -293,7 +293,7 @@ export default function RideLostItemPage() {
           width: '100%', minHeight: 120, padding: '0.75rem 1rem', marginBottom: '1.5rem',
           border: '1px solid var(--border)', borderRadius: '0.75rem',
           fontSize: '0.95rem', background: 'var(--bg-card)', color: 'var(--text-primary)',
-          boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', outline: 'none',
+          boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit',
         }}
       />
 

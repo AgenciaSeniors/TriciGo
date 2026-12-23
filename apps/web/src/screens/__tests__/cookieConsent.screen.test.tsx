@@ -76,6 +76,12 @@ function Both() {
   );
 }
 
+function choiceStatus(button: HTMLElement) {
+  const description = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+  expect(description?.getAttribute('role')).toBe('status');
+  return description;
+}
+
 /** The events sent, without the page views. */
 const clicks = () => shared.trackEvent.mock.calls.filter(([name]) => name !== '$pageview');
 
@@ -384,16 +390,27 @@ describe('when the browser does not let us store the answer', () => {
     stored('all');
     await renderScreen(Both);
     expect(analytics.stop).not.toHaveBeenCalled();
+    const change = getButton('Cambiar mi elección');
+    change.focus();
+    const status = choiceStatus(change);
+    expect(status?.textContent).toBe('Aceptaste las cookies de analítica.');
     const fix = breakStorage('setItem', 'removeItem');
     try {
-      await press(getButton('Cambiar mi elección'));
+      await press(change);
       expect(analytics.stop).toHaveBeenCalledTimes(1);
       expect(analytics.start).toHaveBeenCalledTimes(1);
       expect(screenText()).toContain('Tu navegador no nos dejó guardar tu elección.');
+      expect(status?.textContent).toContain('Tu navegador no nos dejó guardar tu elección.');
+      expect(document.activeElement).toBe(change);
       expect(analyticsGrant()).toBeNull();
     } finally {
       fix();
     }
+    await press(change);
+    expect(choiceStatus(change)).toBe(status);
+    expect(status?.textContent).toContain('Todavía no elegiste');
+    expect(document.activeElement).toBe(change);
+    expect(readConsent()).toBeNull();
   });
 
   it.each([
@@ -422,11 +439,27 @@ describe('the /cookies button', () => {
     await i18n.changeLanguage(language);
     stored('all');
     await renderScreen(Both);
+    const button = getButton(change);
+    const status = choiceStatus(button);
     expect(screenText()).toContain(accepted);
-    await press(getButton(change));
+    expect(status?.textContent).toBe(accepted);
+    await press(button);
     expect(screenText()).toContain(none);
+    expect(status?.textContent).toBe(none);
     await press(getButton(essentialOnly));
     expect(screenText()).toContain(essential);
+    expect(status?.textContent).toBe(essential);
+  });
+
+  it('links to the choice only after mounting and updates it when another tab changes it', async () => {
+    stored('all');
+    expect(renderToString(<CookieChoiceButton />)).not.toContain('aria-describedby');
+    await renderScreen(CookieChoiceButton);
+    const button = getButton('Cambiar mi elección');
+    const status = choiceStatus(button);
+    expect(status?.textContent).toBe('Aceptaste las cookies de analítica.');
+    await inAnotherTab(() => stored('essential'));
+    expect(status?.textContent).toBe('Elegiste solo las cookies esenciales.');
   });
 
   it('shows the current choice and takes it back', async () => {

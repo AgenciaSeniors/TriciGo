@@ -52,6 +52,8 @@ export default function SupportPage() {
   // Unsent text per ticket id, only in memory for this mounted page (TG-204). Never in browser storage.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Only a confirmed status change on this ticket supersedes a pending reply.
+  const statusRevision = useRef(new Map<string, number>());
   const sendingRef = useRef(new Set<string>());
   // Which ticket is on screen, and a revision that changes on every selection, filter change,
   // deselection and unmount. A late answer checks it before it touches the detail.
@@ -180,6 +182,7 @@ export default function SupportPage() {
     const text = drafts[ticketId] ?? '';
     if (!text.trim() || sendingRef.current.has(ticketId)) return;
     const rev = selectionRef.current.rev;
+    const revision = statusRevision.current.get(ticketId);
     sendingRef.current.add(ticketId);
     setSendingIds(new Set(sendingRef.current));
     try {
@@ -192,7 +195,7 @@ export default function SupportPage() {
         delete next[ticketId];
         return next;
       });
-      setTicketStatus(ticketId, status);
+      if (statusRevision.current.get(ticketId) === revision) setTicketStatus(ticketId, status);
       confirmedRef.current.set(ticketId, withMessage(confirmedRef.current.get(ticketId) ?? [], msg));
       if (selectionRef.current.id === ticketId) {
         if (selectionRef.current.rev === rev) {
@@ -221,6 +224,7 @@ export default function SupportPage() {
     if (!shown) return;
     try {
       await caseOpsService.updateTicket(ticketId, newStatus, shown);
+      statusRevision.current.set(ticketId, (statusRevision.current.get(ticketId) ?? 0) + 1);
       setTicketStatus(ticketId, newStatus);
       showToast('success', t('support.toast_status_updated', { defaultValue: 'Estado actualizado' }));
     } catch (err) {
