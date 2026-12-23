@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // TG-8 cycle 2 (TG8-01..04): one rule places the logo and the "i" inside the free strip of
 // a map, between what covers its top and what covers its bottom. Numbers in points, the
 // map's own coordinates. `top` is the height covered from the map's top edge, `bottom` the
@@ -9,6 +10,8 @@ import {
   MAP_ORNAMENT_STRIP,
   mapboxOrnaments,
   placeMapOrnaments,
+  createMapboxWebMap,
+  setWebMapOrnamentsInset,
 } from '../mapOrnaments';
 
 const H = MAP_ORNAMENT_HEIGHT;
@@ -75,5 +78,37 @@ describe('placeMapOrnaments', () => {
     expect(o.attributionPosition.bottom).toBe(o.logoPosition.bottom);
     // A bare number is the bottom cover, as before.
     expect(mapboxOrnaments(300).logoPosition.bottom).toBe(300 + M);
+  });
+});
+
+describe('web corners (TG8-05, TG8-07)', () => {
+  it('createMapboxWebMap lays the logo and the "i" side by side in its corner', () => {
+    document.body.innerHTML = '<div id="m"><div class="mapboxgl-ctrl-top-left"></div></div>';
+    const container = document.getElementById('m')!;
+    class AttributionControl { constructor(public options: { compact: boolean }) {} }
+    class Map {
+      constructor(public options: Record<string, unknown>) {}
+      addControl() { return this; }
+      getContainer() { return container; }
+    }
+    createMapboxWebMap({ Map, AttributionControl }, {}, 'top-left');
+    const corner = container.querySelector('.mapboxgl-ctrl-top-left') as HTMLElement;
+    expect(corner.style.display).toBe('flex');
+    expect(corner.style.flexDirection).toBe('row');
+  });
+
+  it('setWebMapOrnamentsInset places the corner with the same rule as native maps', () => {
+    document.body.innerHTML = '<div id="m"><div class="mapboxgl-ctrl-bottom-left"></div></div>';
+    const container = document.getElementById('m')!;
+    const map = { getContainer: () => container };
+    const corner = () => (container.querySelector('.mapboxgl-ctrl-bottom-left') as HTMLElement).style.bottom;
+    // The 736 px map of TG8-07, a 626 px panel and an 82 px header: 28 px free.
+    setWebMapOrnamentsInset(map, 'bottom-left', { mapHeight: 736, top: 82, bottom: 626 });
+    const b = Number.parseFloat(corner());
+    expect(b).toBeGreaterThanOrEqual(0);
+    expect(736 - b - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(82);
+    // With room, the cover itself (the control keeps its own margin).
+    setWebMapOrnamentsInset(map, 'bottom-left', { mapHeight: 736, top: 82, bottom: 300 });
+    expect(corner()).toBe('300px');
   });
 });

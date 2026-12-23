@@ -227,6 +227,14 @@ export function createMapboxWebMap<M extends WebMapForOrnaments>(
   const MapClass = gl.Map as unknown as new (options: object) => M;
   const map = new MapClass({ ...options, ...ornaments.options });
   ornaments.addTo(map, gl);
+  // The logo and the "i" side by side: mapbox-gl stacks a corner's controls (clear: both),
+  // which needs two rows of the map's free strip. One row is what placeMapOrnaments keeps.
+  const el = (map as Partial<WebMapWithContainer>).getContainer?.()?.querySelector?.(`.mapboxgl-ctrl-${corner}`) as HTMLElement | null | undefined;
+  if (el) {
+    el.style.display = 'flex';
+    el.style.flexDirection = 'row';
+    el.style.alignItems = corner.startsWith('top') ? 'flex-start' : 'flex-end';
+  }
   return map;
 }
 
@@ -237,13 +245,16 @@ export interface WebMapWithContainer {
 
 /**
  * Lift a web map's corner (logo and attribution) clear of what the page draws
- * over that edge: `px` from the corner's own edge (bottom for the bottom
- * corners, top for the top ones). Call it again when that cover changes.
+ * over that edge: a number is the px from the corner's own edge (bottom for the
+ * bottom corners, top for the top ones); covers measured on screen go through
+ * placeMapOrnaments (bottom corners). Call it again when that cover changes.
  */
-export function setWebMapOrnamentsInset(map: WebMapWithContainer, corner: MapCorner, px: number): void {
+export function setWebMapOrnamentsInset(map: WebMapWithContainer, corner: MapCorner, cover: number | MapOrnamentCovers): void {
   const container = map.getContainer?.();
   const el = container?.querySelector?.(`.mapboxgl-ctrl-${corner}`) as HTMLElement | null | undefined;
   if (!el) return;
+  // Same rule as the native maps; mapbox-gl's controls keep their own margin, so ours goes.
+  const px = typeof cover === 'number' ? cover : placeMapOrnaments(cover) - MAP_ORNAMENT_MARGIN;
   const value = `${finite(px) ? Math.max(0, Math.round(px)) : 0}px`;
   if (corner.startsWith('bottom')) el.style.bottom = value;
   else el.style.top = value;
