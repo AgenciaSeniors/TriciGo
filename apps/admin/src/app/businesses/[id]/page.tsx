@@ -30,7 +30,7 @@ const statusClasses: Record<CorporateAccountStatus, string> = {
 
 export default function BusinessDetailPage() {
   const { t } = useTranslation('admin');
-  const { can } = usePanelCan();
+  const { can, ready } = usePanelCan();
   // A fleet account is fleets.review, a corporate client account corporate.clients (00668).
   const canReviewAccount = (isFleet: boolean) => (isFleet ? can('fleets.review') : can('corporate.clients'));
   const { showToast } = useToast();
@@ -227,6 +227,11 @@ export default function BusinessDetailPage() {
           )}
         </div>
       </div>
+
+      {ready && adminUserId && can('corporate.clients') && account.id === id &&
+        account.status === 'pending' && !account.is_fleet_owner && !hasFleet && (
+          <BusinessRequestDetails key={`${adminUserId}:${id}`} accountId={id} />
+        )}
 
       {/* Info cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -467,5 +472,60 @@ export default function BusinessDetailPage() {
         </div>
       )}
     </div>
+  );
+}
+
+type RequestDetails = Awaited<ReturnType<typeof corporateService.getRequestDetails>>;
+
+function BusinessRequestDetails({ accountId }: { accountId: string }) {
+  const { t } = useTranslation('admin');
+  const [details, setDetails] = useState<RequestDetails | 'failed'>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    corporateService.getRequestDetails(accountId).then(
+      value => { if (active) setDetails(value); },
+      () => { if (active) setDetails('failed'); },
+    );
+    return () => { active = false; };
+  }, [accountId, attempt]);
+
+  const unknown = t('businesses.request.unknown');
+  return (
+    <section className="bg-surface-elevated border-line rounded-xl p-5">
+      <h3 className="font-medium mb-3">{t('businesses.request.title')}</h3>
+      {details === undefined ? (
+        <p role="status">{t('businesses.request.loading')}</p>
+      ) : details === 'failed' ? (
+        <div role="alert">
+          {t('businesses.request.failed')}{' '}
+          <button type="button" className="underline" onClick={() => {
+            setDetails(undefined);
+            setAttempt(n => n + 1);
+          }}>{t('businesses.request.retry')}</button>
+        </div>
+      ) : details === null ? (
+        <p>{t('businesses.request.empty')}</p>
+      ) : (
+        <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          {([
+            ['contact', details.contact_name],
+            ['sector', details.sector && t(`businesses.request.${details.sector}`)],
+            ['size', details.employees_count_range],
+            ['rides', details.estimated_rides_per_month],
+            ['payment', details.preferred_payment && t(`businesses.request.${details.preferred_payment}`)],
+            ['invoice', details.requires_invoice == null ? null
+              : t(details.requires_invoice ? 'businesses.request.yes' : 'businesses.request.no')],
+            ['comments', details.comments],
+          ] as const).map(([label, value]) => (
+            <div key={label} className={label === 'comments' ? 'col-span-full min-w-0' : 'min-w-0'}>
+              <dt className="text-ink-muted">{t(`businesses.request.${label}`)}</dt>
+              <dd className="whitespace-pre-wrap break-words" data-testid={`request-${label}`}>{value ?? unknown}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
   );
 }

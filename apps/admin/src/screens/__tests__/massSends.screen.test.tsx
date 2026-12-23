@@ -4,6 +4,7 @@
 // The backend is HTTP, so "nothing was sent" means no request reached send-push / send-campaign.
 // ============================================================
 
+import { act } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -393,6 +394,95 @@ describe('campaigns', () => {
     );
   });
 
+  it('D11 clean control closes immediately and never submits', async () => {
+    await open(CampaignsPage);
+    await press(queryAllButtons('Nueva campaña')[0]!);
+    await press(getButton(at('campaigns.cancel')));
+    expect(dialog()).toBeNull();
+    expect(queryAllButtons(at('campaigns.cancel'))).toHaveLength(0);
+    expect(created).toHaveLength(0);
+    expect(backend.calls('send-campaign')).toHaveLength(0);
+  });
+
+  it('D11 asks before dropping a changed draft with a hidden time', async () => {
+    await open(CampaignsPage);
+    await fill();
+    const toggle = () => checkboxOf(at('campaigns.send_now'));
+    const date = () => document.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    await press(toggle());
+    await typeInto(date(), '2021-06-05T12:00');
+    await press(getButton(at('campaigns.schedule_btn')));
+    expect(screenText()).toContain(at('campaigns.future_error'));
+    await press(toggle());
+    expect(date()).toBeNull();
+    await press(getButton(at('campaigns.cancel')));
+    const warned = !!dialog();
+    if (!warned) {
+      await press(queryAllButtons('Nueva campaña')[0]!);
+      await press(toggle());
+      expect(date().value).toBe('2021-06-05T12:00');
+      expect(screenText()).toContain(at('campaigns.future_error'));
+      expect(getField(at('campaigns.placeholder_name')).value).toBe('Vuelta');
+    }
+    expect(created).toHaveLength(0);
+    expect(backend.calls('send-campaign')).toHaveLength(0);
+    expect(warned).toBe(true);
+  });
+
+  it('D11 keeps the draft on Escape and resets it only on explicit discard', async () => {
+    await open(CampaignsPage);
+    await fill();
+    await press(getButton(at('campaigns.cancel')));
+    expect(dialog()).not.toBeNull();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(dialog()).toBeNull();
+    expect(getField(at('campaigns.placeholder_name')).value).toBe('Vuelta');
+    await press(getButton(at('campaigns.cancel')));
+    await press(getButton(at('campaigns.discard_submit')));
+    await waitFor(() => expect(queryAllButtons(at('campaigns.cancel'))).toHaveLength(0));
+    await press(queryAllButtons('Nueva campaña')[0]!);
+    expect(getField(at('campaigns.placeholder_name')).value).toBe('');
+    expect(created).toHaveLength(0);
+    expect(backend.calls('send-campaign')).toHaveLength(0);
+  });
+
+  it('D11 blocks closing the draft while creation is pending', async () => {
+    const hold = deferred();
+    backend.onPath('/rest/v1/rpc/admin_campaign_audience_count', () => json(57));
+    backend.onPath('/rest/v1/campaigns', req => {
+      if (req.method !== 'POST') return json([]);
+      created.push(req.body);
+      return hold.promise;
+    });
+    await open(CampaignsPage);
+    await fill();
+    await press(checkboxOf(at('campaigns.send_now')));
+    await typeInto(document.querySelector<HTMLInputElement>('input[type="datetime-local"]')!,
+      utcIsoToHavanaLocal(inMinutes(60)));
+    const schedule = at('campaigns.schedule_btn');
+    await press(getButton(schedule));
+    await press(Array.from(dialog()!.querySelectorAll('button'))
+      .find(b => b.textContent === schedule)!);
+    expect(created).toHaveLength(1);
+    const close = getButton(at('campaigns.cancel'));
+    const locked = isDisabled(close);
+    if (!locked) {
+      await press(close);
+      await press(queryAllButtons('Nueva campaña')[0]!);
+      await typeInto(getField(at('campaigns.placeholder_name')), 'Second');
+      expect(getField(at('campaigns.placeholder_name')).value).toBe('Second');
+    }
+    hold.release(json({ id: 'c-1' }, { status: 201 }));
+    await waitFor(() => expect(queryAllButtons(at('campaigns.cancel'))).toHaveLength(0));
+    await press(queryAllButtons('Nueva campaña')[0]!);
+    expect(getField(at('campaigns.placeholder_name')).value).toBe('');
+    expect(created).toHaveLength(1);
+    expect(backend.calls('send-campaign')).toHaveLength(0);
+    expect(locked).toBe(true);
+  });
+
   it('counts the audience and saves or sends nothing until it is confirmed', async () => {
     backend.onPath('/rest/v1/rpc/admin_campaign_audience_count', () => json(57));
     await open(CampaignsPage);
@@ -507,3 +597,6 @@ describe('WhatsApp group invitation', () => {
     expect(backend.calls('send-push')).toHaveLength(1);
   });
 });
+
+import { deferred } from './pagingFixture';
+import { waitFor } from '@tricigo/screen-test/dom';

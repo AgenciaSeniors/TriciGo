@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Ticket, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { promotionService, notificationService, PushBatchError } from '@tricigo/api';
@@ -107,8 +107,12 @@ export default function PromotionsAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  // One request per Save (R1-01 of #2023): the ref stops the second click before React renders.
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Pick<Promotion, 'id' | 'revision' | 'is_active'> | null>(null);
+  const editingId = editing?.id;
   const [form, setForm] = useState<FormState>({ ...emptyForm });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
@@ -171,7 +175,7 @@ export default function PromotionsAdminPage() {
 
   const resetForm = () => {
     setForm({ ...emptyForm });
-    setEditingId(null);
+    setEditing(null);
     setShowForm(false);
   };
 
@@ -238,11 +242,14 @@ export default function PromotionsAdminPage() {
   };
 
   const handleSave = async () => {
+    if (savingRef.current) return;
     const invalid = validateForm();
     if (invalid) {
       showToast('error', invalid);
       return;
     }
+    savingRef.current = true;
+    setSaving(true);
     try {
       // bonus_credit is percentage-based server-side (validate_promo_code and
       // the rides trigger read discount_percent for it) — only fixed_discount
@@ -270,18 +277,10 @@ export default function PromotionsAdminPage() {
       // The column-missing retry for `first_ride_only` (00482) / `is_public`
       // (00519) lives in promotionService — it strips those columns and
       // retries so the promo still saves before the migration lands.
-      if (editingId) {
-        // No silent case here: before 00666 the server refuses marketing's activation or live edit
-        // with an error (promo_activation_requires_admin / promo_active_locked), shown below.
-        await promotionService.update(editingId, payload);
+      if (editing) {
+        const updated = await promotionService.saveEdit(editing, payload);
         showToast('success', t('promotions.toast_updated', { defaultValue: 'Promoción actualizada' }));
-        const prev = items.find((i) => i.id === editingId);
-        offerNotifyOnPublish({
-          ...(prev as Promotion),
-          ...payload,
-          id: editingId,
-          notified_at: prev?.notified_at ?? null,
-        });
+        offerNotifyOnPublish(updated);
       } else {
         // grant_only is chosen once at creation. Ordinary promotions omit it so they
         // still save before 00674; updates never carry this immutable flag.
@@ -306,6 +305,12 @@ export default function PromotionsAdminPage() {
       resetForm();
       await loadItems();
     } catch (err) {
+      if (promotionChanged(err)) {
+        resetForm();
+        showToast('error', t('promotions.edit_conflict'));
+        await loadItems();
+        return;
+      }
       // `promotions_code_key` UNIQUE(code) → the raw Postgres text
       // ("duplicate key value violates unique constraint …") was shown to the
       // admin verbatim. Say what actually happened.
@@ -321,6 +326,9 @@ export default function PromotionsAdminPage() {
             })
           : raw,
       );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -343,7 +351,7 @@ export default function PromotionsAdminPage() {
       is_public: p.is_public ?? true,
       grant_only: p.grant_only ?? false,
     });
-    setEditingId(p.id);
+    setEditing({ id: p.id, revision: p.revision, is_active: p.is_active });
     setShowForm(true);
   };
 
@@ -614,6 +622,7 @@ export default function PromotionsAdminPage() {
                 : t('promotions.new', { defaultValue: 'Nueva promoción' })}
             </p>
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-md p-1.5 text-ink-muted hover:bg-surface-sunken hover:text-ink"
               aria-label={t('promotions.close', { defaultValue: 'Cerrar' })}
@@ -810,12 +819,14 @@ export default function PromotionsAdminPage() {
 
           <div className="mt-4 flex justify-end gap-2">
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
             >
               {t('promotions.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
+              disabled={saving}
               onClick={() => void handleSave()}
               className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
             >
@@ -849,7 +860,7 @@ export default function PromotionsAdminPage() {
         pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
         pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
-        rowActions={canWrite ? [
+        rowActions={canWrite && !saving ? [
           { label: t('promotions.action_edit', { defaultValue: 'Editar' }), onClick: (p) => handleEdit(p) },
           {
             label: t('promotions.action_activate', { defaultValue: 'Activar' }),
