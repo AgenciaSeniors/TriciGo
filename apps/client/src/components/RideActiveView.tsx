@@ -50,9 +50,6 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
-
-/** The recenter button's room over the map's bottom cover: 14 pt margin and 44 pt tall (RideMapView). */
-const RECENTER_FAB_SPACE = 14 + 44;
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { arrivedFarFromPin, destinationArrivalBodyKey, destinationArrivalTitleKey } from '@/lib/arrivalCopy';
@@ -62,6 +59,9 @@ import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
 import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+
+/** The recenter button's room over the map's bottom cover: 14 pt margin and 44 pt tall (RideMapView). */
+const RECENTER_FAB_SPACE = 14 + 44;
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
 const STATUS_TITLE_CHILD_INDEX = 1;
