@@ -70,6 +70,7 @@ vi.mock('@tricigo/ui/AnimatedCard', async () => {
   const s = await import('./tabScreenStubs');
   return { AnimatedCard: s.stub(), StaggeredList: s.stub() };
 });
+vi.mock('@tricigo/ui/motion', async () => ({ SuccessOverlay: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/EmptyState', async () => ({ EmptyState: (await import('./tabScreenStubs')).StateStub }));
 vi.mock('@tricigo/ui/ErrorState', async () => ({ ErrorState: (await import('./tabScreenStubs')).ErrorStateStub }));
 vi.mock('@tricigo/ui/StatusBadge', async () => ({ StatusBadge: (await import('./tabScreenStubs')).stub() }));
