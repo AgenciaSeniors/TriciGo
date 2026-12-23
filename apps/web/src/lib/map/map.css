@@ -33,9 +33,11 @@
 .map-frame .mapboxgl-ctrl-top-right {
   top: var(--map-covered-top, 0px);
 }
+/* The logo and the credit have to be seen: over the sheet, and over the pins below. */
 .map-frame .mapboxgl-ctrl-bottom-left,
 .map-frame .mapboxgl-ctrl-bottom-right {
   bottom: var(--map-covered-bottom, 0px);
+  z-index: 6;
 }
 .map-frame .mapboxgl-ctrl-group {
   border-radius: 12px;

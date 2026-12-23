@@ -135,7 +135,6 @@ export default function BookingMap({
     }),
     ownSources: [ROUTE_SOURCE, NEARBY_SOURCE],
     onCreate: (next) => {
-      next.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
       // The camera is followed from the start, not from its first style.
       next.on('movestart', (e) => {
         setIsMapMoving(true);

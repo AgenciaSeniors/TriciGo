@@ -183,9 +183,6 @@ export default function TrackingMap({
     // The glow is not one of ownSources: those come back on top of the style,
     // and it goes under the street names. Its own effect adds it again.
     ownSources: [ROUTE_SOURCE, APPROACH_SOURCE, NEARBY_SOURCE],
-    onCreate: (next) => {
-      next.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
-    },
     onOpen: (next, theme) => {
       themeRef.current = theme;
       lines.current = {};

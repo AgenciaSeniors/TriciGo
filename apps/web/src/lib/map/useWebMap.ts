@@ -2,8 +2,8 @@
 // One map of the web, from its container to its first style (TG-8).
 //
 // The four maps share this: the theme and the language of the page, the zoom
-// buttons, the name for a screen reader, and what happens when it does not
-// come. Each map adds its own pins and layers once `map` is there.
+// buttons, the credit, the name for a screen reader, and what happens when it
+// does not come. Each map adds its own pins and layers once `map` is there.
 // ============================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -114,6 +114,8 @@ export function useWebMap(options: WebMapOptions): WebMap {
       createdRef.current = next;
       setCreated(true);
       next.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+      // Mapbox and OpenStreetMap ask for it on every map. Folded, and over what covers the map (map.css).
+      next.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
       onCreate?.(next);
       appearanceRef.current = followPageAppearance(next, {
         ownSources,
