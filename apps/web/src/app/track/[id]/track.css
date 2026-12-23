@@ -28,6 +28,18 @@
   border-radius: 0 !important;
 }
 
+/* TG8-06: when the footer comes in, the sticky map is pushed up and its top goes under the
+   header. Its bottom never does: it is the grid's bottom, above the footer, and the window's
+   bottom before it. So on a desktop the logo and the "i" (createWebMap's top-left corner) sit
+   in the map's bottom-left corner, with mapbox-gl's 10px margin under them instead of over. */
+.track-map-hero .mapboxgl-ctrl-top-left {
+  top: auto;
+  bottom: 0;
+}
+.track-map-hero .mapboxgl-ctrl-top-left .mapboxgl-ctrl {
+  margin: 0 0 10px 10px;
+}
+
 /* ── Info Panel (right panel) ── */
 .track-panel {
   background: var(--bg-card);
@@ -347,7 +359,8 @@
 /* ── ETA Badge (floating on map) ── */
 .track-eta-badge {
   position: absolute;
-  bottom: var(--space-lg);
+  /* TG8-06: above the logo's 44px strip on the map's bottom edge. */
+  bottom: calc(var(--space-lg) + 44px);
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
@@ -723,6 +736,15 @@
   .track-map-hero .mapboxgl-ctrl-top-left,
   .track-map-hero .mapboxgl-ctrl-top-right {
     top: var(--site-top-h, 64px);
+    bottom: auto;
+  }
+  .track-map-hero .mapboxgl-ctrl-top-left .mapboxgl-ctrl {
+    margin: 10px 0 0 10px;
+  }
+
+  /* The phone map's bottom is under the panel: the badge keeps its place. */
+  .track-eta-badge {
+    bottom: var(--space-lg);
   }
 
   /* A sheet the rider drags (TrackPanel): its height is --track-panel-pct % of the screen. */

@@ -70,4 +70,50 @@ describe('track.css puts the map controls under the header on a phone', () => {
     expect(hero).toMatch(/top:\s*var\(--site-top-h,\s*64px\)/);
     expect(hero).toMatch(/height:\s*calc\(100vh\s*-\s*var\(--site-top-h,\s*64px\)\)/);
   });
+
+  // TG8-06 round 2: the footer pushes the sticky map up and its top goes under the header.
+  // On a desktop the logo and the "i" go to the map's bottom-left corner, which is the grid's
+  // bottom (above the footer) or the window's: the header never reaches it.
+  it('on a desktop the logo corner is the map’s bottom edge, clear of the header and the ETA badge', () => {
+    const desktop = css.slice(0, css.indexOf('@media (max-width: 768px)'));
+    const corner = /\.track-map-hero\s+\.mapboxgl-ctrl-top-left\s*\{([^}]*)\}/.exec(desktop)?.[1] ?? '';
+    expect(corner).toMatch(/top:\s*auto/);
+    expect(corner).toMatch(/bottom:\s*0/);
+    const margin = /\.track-map-hero\s+\.mapboxgl-ctrl-top-left\s+\.mapboxgl-ctrl\s*\{([^}]*)\}/.exec(desktop)?.[1] ?? '';
+    expect(margin).toMatch(/margin:\s*0 0 10px 10px/);
+    const badge = /\.track-eta-badge\s*\{([^}]*)\}/.exec(desktop)?.[1] ?? '';
+    expect(badge).toMatch(/bottom:\s*calc\(var\(--space-lg\)\s*\+\s*44px\)/);
+    // The phone keeps the corner under the header.
+    const phoneCorner = /\.track-map-hero\s+\.mapboxgl-ctrl-top-left,[^{]*\{([^}]*)\}/.exec(media)?.[1] ?? '';
+    expect(phoneCorner).toMatch(/bottom:\s*auto/);
+  });
+
+  // The sticky geometry track.css gives: a map of 100vh minus the header, sticking under it,
+  // inside a grid of at least 100vh after the header, with the footer after the grid.
+  const ROW = 28; // MAP_ORNAMENT_HEIGHT: the logo and the "i" in one row
+  // Which edge the desktop corner sits on, as track.css says it.
+  const desktopCss = css.slice(0, css.indexOf('@media (max-width: 768px)'));
+  const onBottom = /bottom:\s*0/.test(/\.track-map-hero\s+\.mapboxgl-ctrl-top-left\s*\{([^}]*)\}/.exec(desktopCss)?.[1] ?? '');
+  function logoBand(view: number, header: number, grid: number, scroll: number) {
+    const heroH = view - header;
+    const docTop = Math.min(Math.max(scroll + header, header), header + grid - heroH);
+    const top = docTop - scroll;
+    const bottom = top + heroH;
+    const logo = onBottom ? [bottom - 10 - ROW, bottom - 10] as const : [top + 10, top + 10 + ROW] as const;
+    return { heroTop: top, heroBottom: bottom, logo };
+  }
+  it.each([
+    // window, header (104 = with the offline notice), grid (100vh or a long panel), scroll
+    [800, 69, 800, 0], [800, 69, 800, 69], [800, 69, 800, 117], [800, 69, 800, 300],
+    [800, 104, 800, 0], [800, 104, 800, 104], [800, 104, 800, 152], [800, 104, 1400, 900],
+    [600, 69, 600, 69 + 48], [1080, 69, 1080, 200],
+  ])('window %d, header %d, grid %d, scroll %d: the logo is under the header and in the window', (view, header, grid, scroll) => {
+    const b = logoBand(view, header, grid, scroll);
+    // While the map shows more than the strip under the header, the logo is in it.
+    if (b.heroBottom - header < 44) return;
+    expect(b.logo[0]).toBeGreaterThanOrEqual(header);
+    expect(b.logo[1]).toBeLessThanOrEqual(view);
+    // Before any scroll the map ends where the window ends.
+    if (scroll === 0) expect(b.heroBottom).toBe(view);
+  });
 });
