@@ -11,6 +11,9 @@
 //  - painting a layer that is not there is an error;
 //  - it draws in the size it had when it was made or told to resize(), whatever its
 //    box measures now, and follows the window only with `trackResize`;
+//  - the padding of a move stays on the map for the ones after it, and getCenter() is
+//    the middle of what the padding leaves, not of the box. With `retainPadding: false`
+//    the move frames the same and the map keeps the padding it had;
 //  - once removed, asking it for a source, a layer or an image throws;
 //  - a gesture, a key or a zoom button bring `originalEvent`; our moves do not.
 //
@@ -28,6 +31,7 @@ export type LngLat = { lng: number; lat: number };
 type LngLatLike = [number, number] | LngLat;
 type Bounds = [[number, number], [number, number]];
 interface Padding { top: number; bottom: number; left: number; right: number }
+interface PaddingOptions { padding?: Partial<Padding>; retainPadding?: boolean }
 export interface LineData {
   type: string;
   features?: unknown[];
@@ -51,6 +55,7 @@ const mercatorX = (lng: number) => (lng + 180) / 360;
 const mercatorY = (lat: number) => (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2;
 const latOfMercatorY = (y: number) => (Math.atan(Math.exp((1 - 2 * y) * Math.PI)) * 360) / Math.PI - 90;
 const TILE = 512;
+const NO_PADDING: Padding = { top: 0, bottom: 0, left: 0, right: 0 };
 
 /** What the tests read and steer. */
 export const gl = {
@@ -96,6 +101,7 @@ export class FakeMap {
   private handlers: { type: string; fn: Handler; once: boolean }[] = [];
   private center: LngLat;
   private zoom: number;
+  private padding = NO_PADDING;
   private size: { width: number; height: number };
   private readonly onWindow = (event: Event) => this.resize({ originalEvent: event });
   bearing = 0;
@@ -224,6 +230,7 @@ export class FakeMap {
   setCooperativeGestures(on: boolean) { this.cooperative = on; return this; }
   getCenter() { return { ...this.center }; }
   getZoom() { return this.zoom; }
+  getPadding() { return { ...this.padding }; }
   getBearing() { return this.bearing; }
   getPitch() { return this.pitch; }
   isMoving() { return this.moving; }
@@ -241,23 +248,32 @@ export class FakeMap {
   }
   private boxSize() { return { width: this.container.clientWidth, height: this.container.clientHeight }; }
   private scale(zoom = this.zoom) { return TILE * 2 ** zoom; }
+  /** Where the center of the camera is on the screen: the middle of what the padding leaves. */
+  private centerPoint({ top, bottom, left, right } = this.padding) {
+    const { width, height } = this.size;
+    return { x: (left + width - right) / 2, y: (top + height - bottom) / 2 };
+  }
+  /** The place some pixels away from another one. */
+  private awayFrom({ lng, lat }: LngLat, dx: number, dy: number, zoom = this.zoom): LngLat {
+    if (dx === 0 && dy === 0) return { lng, lat };
+    const scale = this.scale(zoom);
+    return { lng: (mercatorX(lng) + dx / scale) * 360 - 180, lat: latOfMercatorY(mercatorY(lat) + dy / scale) };
+  }
   project(at: LngLatLike) {
     const { lng, lat } = lngLat(at);
-    const { width, height } = this.size;
+    const middle = this.centerPoint();
     return {
-      x: (mercatorX(lng) - mercatorX(this.center.lng)) * this.scale() + width / 2,
-      y: (mercatorY(lat) - mercatorY(this.center.lat)) * this.scale() + height / 2,
+      x: (mercatorX(lng) - mercatorX(this.center.lng)) * this.scale() + middle.x,
+      y: (mercatorY(lat) - mercatorY(this.center.lat)) * this.scale() + middle.y,
     };
   }
   unproject([x, y]: [number, number]): LngLat {
-    const { width, height } = this.size;
-    return {
-      lng: (mercatorX(this.center.lng) + (x - width / 2) / this.scale()) * 360 - 180,
-      lat: latOfMercatorY(mercatorY(this.center.lat) + (y - height / 2) / this.scale()),
-    };
+    const middle = this.centerPoint();
+    return this.awayFrom(this.center, x - middle.x, y - middle.y);
   }
-  cameraForBounds([[w, s], [e, n]]: Bounds, { padding, maxZoom = 22 }: { padding?: Padding; maxZoom?: number } = {}) {
-    const room = padding ?? { top: 0, bottom: 0, left: 0, right: 0 };
+  /** The middle of the bounds, wherever the padding is: who moves there puts it in the middle of what the padding leaves. */
+  cameraForBounds([[w, s], [e, n]]: Bounds, { padding, maxZoom = 22 }: PaddingOptions & { maxZoom?: number } = {}) {
+    const room = { ...NO_PADDING, ...(padding ?? this.padding) };
     const width = this.size.width - room.left - room.right;
     const height = this.size.height - room.top - room.bottom;
     const wide = mercatorX(e) - mercatorX(w);
@@ -267,16 +283,21 @@ export class FakeMap {
       wide > 0 ? Math.log2(width / (wide * TILE)) : Infinity,
       tall > 0 ? Math.log2(height / (tall * TILE)) : Infinity,
     );
-    const scale = this.scale(zoom);
-    const x = (mercatorX(e) + mercatorX(w)) / 2 - (room.left - room.right) / 2 / scale;
-    const y = (mercatorY(s) + mercatorY(n)) / 2 - (room.top - room.bottom) / 2 / scale;
-    return { center: { lng: x * 360 - 180, lat: latOfMercatorY(y) }, zoom };
+    return { center: { lng: (w + e) / 2, lat: latOfMercatorY((mercatorY(s) + mercatorY(n)) / 2) }, zoom };
   }
-  private goTo({ center = this.center, zoom = this.zoom }: { center?: LngLatLike; zoom?: number }, event: Record<string, unknown> = {}) {
+  private goTo(
+    { center, zoom = this.zoom, offset: [dx, dy] = [0, 0], padding, retainPadding = true }:
+    PaddingOptions & { center?: LngLatLike; zoom?: number; offset?: [number, number] },
+    event: Record<string, unknown> = {},
+  ) {
     if (gl.frozen && !event.originalEvent) return;
     this.moving = true;
     this.fire('movestart', event);
-    this.center = lngLat(center);
+    const room = { ...NO_PADDING, ...(padding ?? this.padding) };
+    const aim = this.centerPoint(room);
+    if (retainPadding) this.padding = room;
+    const middle = this.centerPoint();
+    if (center) this.center = this.awayFrom(lngLat(center), middle.x - aim.x - dx, middle.y - aim.y - dy, zoom);
     this.zoom = zoom;
     this.fire('move', event);
     if (!gl.holdMoves) this.finishMove(event);
@@ -286,20 +307,14 @@ export class FakeMap {
     this.moving = false;
     this.fire('moveend', event);
   }
-  fitBounds(bounds: Bounds, options: { padding?: Padding; maxZoom?: number; duration?: number } = {}) {
+  fitBounds(bounds: Bounds, options: PaddingOptions & { maxZoom?: number; duration?: number } = {}) {
     this.moves.push({ kind: 'fitBounds', to: bounds, options });
-    this.goTo(this.cameraForBounds(bounds, options));
+    const { padding, retainPadding } = options;
+    this.goTo({ ...this.cameraForBounds(bounds, options), padding, retainPadding });
   }
-  flyTo(options: { center: LngLatLike; zoom?: number; duration?: number; offset?: [number, number] }) {
+  flyTo(options: PaddingOptions & { center: LngLatLike; zoom?: number; duration?: number; offset?: [number, number] }) {
     this.moves.push({ kind: 'flyTo', to: options.center, options });
-    const zoom = options.zoom ?? this.zoom;
-    const [dx, dy] = options.offset ?? [0, 0];
-    const { lng, lat } = lngLat(options.center);
-    const scale = this.scale(zoom);
-    this.goTo({
-      zoom,
-      center: { lng: (mercatorX(lng) - dx / scale) * 360 - 180, lat: latOfMercatorY(mercatorY(lat) - dy / scale) },
-    });
+    this.goTo(options);
   }
   /** The camera is somewhere else and no event said so. */
   drift(center: LngLatLike) { this.center = lngLat(center); }

@@ -5,7 +5,7 @@
 import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAP_ROUTE, MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
-import { cleanupScreens, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
@@ -177,6 +177,23 @@ describe('choosing an end (TG-8)', () => {
     const { lat, lng } = theMap().getCenter();
     expect(theMap().project([lng, lat])).toEqual({ x: mapSize.width / 2, y: 301 / 2 });
     expect(centers.at(-1)).toEqual({ latitude: lat, longitude: lng });
+  });
+
+  // Mapbox keeps the padding of a fitBounds for every view after it. With the uneven one of the
+  // trip its center was 18 px under the pin, and another address was saved (review of TG-8).
+  it.each(['as it is', 'after moving the map'])('after seeing the whole trip, the point confirmed %s is the one under the pin', async (how) => {
+    const onConfirmLocation = vi.fn();
+    let settled: { latitude: number; longitude: number } | null = null;
+    await open({ ...PROPS, waypoints: [], onConfirmLocation, onMapCenterChange: (c) => { settled = c; } });
+    await layoutChanged({ height: 420 });
+    await change({ pickup: null, dropoff: null, selectionStep: 'pickup' });
+    await layoutChanged({ height: 301 });
+    if (how === 'after moving the map') await act(async () => theMap().moveByHand({ center: [-82.36, 23.12], zoom: 16 }));
+    await change({ centerAddress: 'Calle 23 e/ L y M', centerAddressPoint: settled });
+    await press(getButton(tr('book.confirm_pickup', { ns: 'web' })));
+    expect(onConfirmLocation).toHaveBeenCalledOnce();
+    const { latitude, longitude } = onConfirmLocation.mock.calls[0]![0];
+    expect(theMap().project([longitude, latitude])).toEqual({ x: 390 / 2, y: 301 / 2 });
   });
 
   it('a window that changes size is not the hand of the rider', async () => {

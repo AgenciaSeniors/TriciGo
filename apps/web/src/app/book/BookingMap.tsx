@@ -235,7 +235,9 @@ export default function BookingMap({
     // now, so the camera is computed for the size it has.
     map.resize();
     const padding = framePadding({ width: box.clientWidth, height: box.clientHeight }, { top: 0, bottom: 0 });
-    if (padding) map.fitBounds(bounds, { padding, maxZoom: STREET_ZOOM + 1, duration: MOVE_MS });
+    // The padding is for this view only. Mapbox keeps it for the next ones otherwise, and getCenter(),
+    // the point that is confirmed, is no longer in the middle of the box, where the pin is.
+    if (padding) map.fitBounds(bounds, { padding, retainPadding: false, maxZoom: STREET_ZOOM + 1, duration: MOVE_MS });
   }, [map, containerRef]);
   useEffect(() => {
     if (!map) return;
