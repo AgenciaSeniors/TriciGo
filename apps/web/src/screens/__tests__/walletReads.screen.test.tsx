@@ -493,6 +493,46 @@ describe('TG-122: "Este mes" and the value in dollars', { timeout: 30_000 }, () 
   });
 });
 
+// jsdom checks the rules. The measurements at 360, 390 and 1366 px, with text at 200 % and in both
+// themes, are in the PR.
+describe('the history with large text and in both themes', { timeout: 30_000 }, () => {
+  const LONG = 'Feliz cumple, que lo pases muy bien con tu familia';
+
+  it('the amount has its own line when both do not fit, and a message is not cut', async () => {
+    wallet.rows = [gift('in', LONG), gift('out', 'Para Ana', -200)];
+    await renderScreen(WalletPage);
+    const message = await waitFor(() => getByText(LONG));
+    expect(message.style.whiteSpace).not.toBe('nowrap');
+    expect(message.style.textOverflow).not.toBe('ellipsis');
+    const rows = [...document.querySelectorAll<HTMLElement>('.wallet-tx-item')];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.style.flexWrap).toBe('wrap');
+      // The words ask for room of their own; the amount goes to the end of its line.
+      expect((row.children[0] as HTMLElement).style.flex).toBe('1 1 8rem');
+      expect((row.children[1] as HTMLElement).style.marginLeft).toBe('auto');
+    }
+    expect(getByText('Ver recibos →').parentElement!.style.flexWrap).toBe('wrap');
+  });
+
+  it('what came in and what went out use the green and red that can be read on the card', async () => {
+    wallet.rows = [gift('in', LONG), gift('out', 'Para Ana', -200)];
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText(LONG));
+    expect(getByText('+600 TriciCoin').style.color).toBe('var(--ride-completed-text)');
+    expect(getByText('−200 TriciCoin').style.color).toBe('var(--ride-canceled-text)');
+  });
+
+  it('a movement worth less than a cent says nothing in dollars', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]));
+    wallet.rows = [gift('in', LONG), movement('one', { txn_type: 'adjustment', kind: 'adjustment', net_amount: 1, leg_amounts: [1] })];
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('≈ +$0.62'));
+    expect(screenText()).toContain('+1 TriciCoin');
+    expect(screenText()).not.toContain('$0.00');
+  });
+});
+
 describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () => {
   function serveGift(row: Record<string, unknown> | null) {
     backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id

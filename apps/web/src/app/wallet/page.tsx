@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { walletService, exchangeRateService, paymentService, isCardRegionRefusal } from '@tricigo/api';
@@ -71,6 +71,12 @@ function movementLabel(movement: Pick<WalletMovement, 'kind' | 'net_amount'>, t:
     default: return t('wallet.tx_other', { defaultValue: 'Movimiento' });
   }
 }
+
+// A row of the history. With large text the amount goes under the words: beside
+// them it left no room to read them.
+const ROW_STYLE: CSSProperties = { flexWrap: 'wrap', gap: '0.25rem 0.5rem' };
+const ROW_TEXT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 8rem', minWidth: 'min(8rem, 100%)' };
+const ROW_AMOUNT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto', textAlign: 'right' };
 
 // Label for a filter tab (i18n). Module-scope helper takes `t`.
 function filterTabLabel(key: WalletMovementFilter, t: TFn): string {
@@ -350,12 +356,12 @@ function WalletView({ userId }: { userId: string }) {
   return (
     <>
     <main className="page-main">
-      <div className="page-container">
-        <Link href="/" aria-label={t('wallet.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
+      <div className="page-container" style={{ overflowWrap: 'anywhere' }}>
+        <Link href="/" aria-label={t('wallet.back_home', { defaultValue: 'Volver al inicio' })} style={{ display: 'inline-block', padding: '0.25rem 0', color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
           {t('wallet.back_home_link', { defaultValue: '← Inicio' })}
         </Link>
 
-        <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 800, marginTop: '1rem', marginBottom: '1.5rem' }}>
+        <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 800, marginTop: '0.75rem', marginBottom: '1.5rem' }}>
           {t('wallet.title', { defaultValue: 'TriciCoin' })}
         </h1>
 
@@ -368,13 +374,13 @@ function WalletView({ userId }: { userId: string }) {
           const showsBonus = bonusPct > 0;
           const bonusUsd = (usdCents / 100 / (1 + bonusPct / 100)) * (bonusPct / 100);
           return (
-            <div role="alert" style={{ marginBottom: '1rem', borderRadius: '1rem', border: '1px solid rgba(245,158,11,0.4)', background: 'rgba(245,158,11,0.08)', padding: '1rem' }}>
-              <p style={{ fontSize: '0.85rem', fontWeight: 700, color: '#b45309', margin: '0 0 0.25rem' }}>
+            <div role="alert" style={{ marginBottom: '1rem', borderRadius: '1rem', border: '1px solid var(--warning-border)', background: 'var(--warning-bg)', color: 'var(--warning-text)', padding: '1rem' }}>
+              <p style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0 0 0.25rem' }}>
                 {showsBonus
                   ? t('wallet.migration_bonus_title', { defaultValue: '🎁 ¡Nuevo TriciCoin con bono!' })
                   : t('wallet.migration_title', { defaultValue: 'TriciCoin actualizado' })}
               </p>
-              <p style={{ fontSize: '0.8rem', color: '#92400e', margin: '0 0 0.75rem', lineHeight: 1.4 }}>
+              <p style={{ fontSize: '0.8rem', margin: '0 0 0.75rem', lineHeight: 1.4 }}>
                 {showsBonus
                   ? t('wallet.migration_bonus_text', { bonus: bonusUsd.toFixed(2), percent: bonusPct.toFixed(0), defaultValue: 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD. Te regalamos ~${{bonus}} ({{percent}}%) como bienvenida al nuevo modelo.' })
                   : t('wallet.migration_text', { defaultValue: 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD.' })}
@@ -416,7 +422,7 @@ function WalletView({ userId }: { userId: string }) {
                 {t('wallet.available_balance', { defaultValue: 'Saldo disponible' })}
               </p>
               {/* The whole balance at today's rate, followed by its protected part (TG-111). */}
-              <p style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.1rem' }}>
+              <p style={{ fontSize: 'clamp(1.5rem, 8.9vw, 2rem)', fontWeight: 800, margin: '0 0 0.1rem' }}>
                 {formatTriciCoin(balance.available)}
               </p>
               {balanceUsdLine && (
@@ -444,8 +450,8 @@ function WalletView({ userId }: { userId: string }) {
           href="/wallet/gift"
           aria-label={t('wallet.gift_aria', { defaultValue: 'Enviar un regalo de TriciCoin' })}
           style={{
-            display: 'flex', alignItems: 'center', gap: '0.85rem',
-            width: '100%', padding: '1rem', marginBottom: '1rem', borderRadius: '0.9rem',
+            display: 'flex', alignItems: 'center', gap: 'min(0.85rem, 4vw)',
+            width: '100%', padding: '1rem min(1rem, 4.5vw)', marginBottom: '1rem', borderRadius: '0.9rem',
             border: '1.5px solid var(--primary)', background: 'rgba(255,77,0,0.10)',
             color: 'var(--text-primary)', textDecoration: 'none',
           }}
@@ -461,11 +467,11 @@ function WalletView({ userId }: { userId: string }) {
             <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>{t('wallet.gift', { defaultValue: 'Regalar' })}</span>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{t('wallet.gift_subtitle', { defaultValue: 'Envía saldo a un amigo' })}</span>
           </span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="9 18 15 12 9 6" /></svg>
         </Link>
 
         {/* ═══ Recharge section ═══ */}
-        <div id="wallet-recharge" className="wallet-section-card" style={{ marginBottom: '1rem' }}>
+        <div id="wallet-recharge" className="wallet-section-card" style={{ marginBottom: '1rem', paddingInline: 'min(1rem, 4.5vw)' }}>
           <p style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.75rem' }}>
             {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
           </p>
@@ -479,7 +485,7 @@ function WalletView({ userId }: { userId: string }) {
               {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
                   the amount, not after "Continuar al pago". */}
               <p
-                style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'var(--bg-hover)', borderRadius: '0.6rem', padding: '0.6rem 0.75rem', margin: '0 0 0.75rem', lineHeight: 1.45 }}
+                style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'var(--bg-hover)', borderRadius: '0.6rem', padding: '0.6rem min(0.75rem, 3.5vw)', margin: '0 0 0.75rem', lineHeight: 1.45 }}
               >
                 {t('wallet.recharge_cuba_notice')}{' '}
                 <Link href="/recargar" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
@@ -523,7 +529,7 @@ function WalletView({ userId }: { userId: string }) {
                   onBlur={() => { if (rechargeAmount.trim()) showAmountProblem(); }}
                   aria-describedby="wallet-recharge-range"
                   className="input-base"
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', paddingInline: 'min(1rem, 5vw)' }}
                 />
                 <p id="wallet-recharge-range" style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0.35rem 0 0', lineHeight: 1.45 }}>
                   {t('recharge.amount_range', { ...RECHARGE_LIMITS.customer, pct: RECHARGE_FEE_PCT * 100, feeMin: RECHARGE_FEE_MIN_USD.toFixed(2) })}
@@ -542,7 +548,7 @@ function WalletView({ userId }: { userId: string }) {
               )}
 
               {rechargeError && (
-                <p role="alert" aria-live="assertive" style={{ fontSize: '0.8rem', color: '#dc2626', margin: '0 0 0.5rem' }}>{rechargeError}</p>
+                <p role="alert" aria-live="assertive" style={{ fontSize: '0.8rem', color: 'var(--ride-canceled-text)', margin: '0 0 0.5rem' }}>{rechargeError}</p>
               )}
 
               <button
@@ -690,7 +696,7 @@ function WalletView({ userId }: { userId: string }) {
                 </svg>
               </div>
               <p style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 0.25rem' }}>{t('wallet.failed_title', { defaultValue: 'Pago no completado' })}</p>
-              <p style={{ fontSize: '0.8rem', color: '#dc2626', margin: '0 0 1rem' }}>
+              <p style={{ fontSize: '0.8rem', color: 'var(--ride-canceled-text)', margin: '0 0 1rem' }}>
                 {rechargeError ?? t('wallet.failed_desc', { defaultValue: 'El pago no pudo ser procesado.' })}
               </p>
               <button
@@ -708,7 +714,7 @@ function WalletView({ userId }: { userId: string }) {
         {monthRides > 0 && (
           <div style={{ marginBottom: '1.5rem' }}>
             <p style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0 0 0.5rem' }}>{t('wallet.this_month', { defaultValue: 'Este mes' })}</p>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))', gap: '0.5rem' }}>
               {[
                 { label: t('wallet.month_rides', { count: monthRides }), value: String(monthRides), cup: null as number | null },
                 // A ride without a stored fare leaves the total unknown: only the count.
@@ -717,7 +723,7 @@ function WalletView({ userId }: { userId: string }) {
                   { label: t('wallet.month_average'), value: formatCUP(monthValue / monthRides), cup: monthValue / monthRides },
                 ] : []),
               ].map((m) => (
-                <div key={m.label} style={{ flex: 1, minWidth: 0, padding: '0.85rem 0.6rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)', textAlign: 'center' }}>
+                <div key={m.label} style={{ padding: '0.85rem 0.6rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)', textAlign: 'center' }}>
                   <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-primary)' }}>{m.value}</div>
                   {m.cup != null && isUsableUsdCupRate(exchangeRate) ? (
                     <div style={{ fontSize: '0.62rem', color: 'var(--text-tertiary)', marginTop: 1 }}>&asymp; ${(m.cup / exchangeRate).toFixed(2)}</div>
@@ -733,19 +739,19 @@ function WalletView({ userId }: { userId: string }) {
         <div>
           {/* Persistent receipts link — antes /wallet/receipts sólo era
               alcanzable tras una recarga; ahora siempre desde el wallet. */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0 0 0.75rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: '1rem', margin: '0 0 0.5rem' }}>
             <p style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>{t('wallet.history_title', { defaultValue: 'Historial de transacciones' })}</p>
-            <Link href="/wallet/receipts" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary-text)', textDecoration: 'none', flexShrink: 0 }}>
+            <Link href="/wallet/receipts" style={{ padding: '0.35rem 0', fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary-text)', textDecoration: 'none' }}>
               {t('wallet.view_receipts', { defaultValue: 'Ver recibos →' })}
             </Link>
           </div>
 
           {openedGift && (
-            <div className="wallet-tx-item" style={{ marginBottom: '0.75rem', borderColor: 'var(--primary)' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="wallet-tx-item" style={{ ...ROW_STYLE, marginBottom: '0.75rem', borderColor: 'var(--primary)' }}>
+              <div style={{ ...ROW_TEXT_STYLE, display: 'block' }}>
                 <p style={{ fontSize: 'var(--text-sm)', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{t('wallet.gift_opened_title')}</p>
                 {openedGift.gift_note && (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0', overflowWrap: 'anywhere' }}>{openedGift.gift_note}</p>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{openedGift.gift_note}</p>
                 )}
                 {openedGift.gift_reversed && (
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{t('wallet.gift_opened_reversed')}</p>
@@ -757,7 +763,7 @@ function WalletView({ userId }: { userId: string }) {
                   {getRelativeDay(openedGift.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(openedGift.created_at)}
                 </p>
               </div>
-              <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#16a34a', marginLeft: '0.5rem' }}>+{formatTriciCoin(openedGift.net_amount)}</span>
+              <span style={{ ...ROW_AMOUNT_STYLE, fontSize: '0.9rem', fontWeight: 700, color: 'var(--ride-completed-text)' }}>+{formatTriciCoin(openedGift.net_amount)}</span>
             </div>
           )}
 
@@ -838,57 +844,56 @@ function WalletView({ userId }: { userId: string }) {
                     ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
                     : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) })
                   : movement.gift_note;
+                // FX rows preserve USD value by design: never show a USD gain/loss. The rest
+                // take the rate of the migration if there is one, otherwise today's (parity
+                // with the mobile wallet), and say nothing of a value that rounds to $0.00.
+                const usdRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
+                const usdValue = isUsableUsdCupRate(usdRate) ? Math.abs(amount) / usdRate : 0;
+                const usdCaption = movement.kind === 'fx'
+                  ? t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })
+                  : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '−'}$${usdValue.toFixed(2)}`;
                 const content = (
                   <>
-                    <span style={{
-                      width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
-                      background: isCredit ? 'var(--success)' : 'var(--error)',
-                      marginRight: '0.75rem',
-                    }} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
-                        {movementLabel(movement, t)}
-                      </p>
-                      {description && (
-                        <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: fare ? 'normal' : 'nowrap' }}>
-                          {description}
+                    <div style={ROW_TEXT_STYLE}>
+                      <span style={{
+                        width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
+                        background: isCredit ? 'var(--success)' : 'var(--error)',
+                        marginRight: '0.75rem',
+                      }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
+                          {movementLabel(movement, t)}
                         </p>
-                      )}
-                      <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                        {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
-                      </p>
+                        {description && (
+                          <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
+                            {description}
+                          </p>
+                        )}
+                        <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
+                          {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
+                        </p>
+                      </div>
                     </div>
-                    <div style={{ flexShrink: 0, marginLeft: '0.5rem', textAlign: 'right' }}>
-                      <span style={{ fontSize: '0.9rem', fontWeight: 700, color: isCredit ? '#16a34a' : '#dc2626' }}>
-                        {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
-                      </span>
-                      {(() => {
-                        // FX rows preserve USD value by design — never show a USD gain/loss.
-                        if (movement.kind === 'fx') {
-                          return (
-                            <span style={{ display: 'block', fontSize: '0.65rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                              {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
-                            </span>
-                          );
-                        }
-                        // USD caption: the rate of the migration if there is one, otherwise today's
-                        // (parity with the mobile wallet).
-                        const usdRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
-                        return isUsableUsdCupRate(usdRate) ? (
+                    <div style={ROW_AMOUNT_STYLE}>
+                      <div>
+                        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: isCredit ? 'var(--ride-completed-text)' : 'var(--ride-canceled-text)' }}>
+                          {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
+                        </span>
+                        {usdCaption && (
                           <span style={{ display: 'block', fontSize: '0.65rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                            &asymp; {isCredit ? '+' : '-'}${(Math.abs(amount) / usdRate).toFixed(2)}
+                            {usdCaption}
                           </span>
-                        ) : null;
-                      })()}
+                        )}
+                      </div>
+                      {ride && <span aria-hidden="true" style={{ color: 'var(--text-secondary)' }}>›</span>}
                     </div>
                   </>
                 );
                 return ride ? (
-                  <Link key={movement.transaction_id} href={`/rides/${ride.id}`} className="wallet-tx-item" style={{ textDecoration: 'none' }}>
+                  <Link key={movement.transaction_id} href={`/rides/${ride.id}`} className="wallet-tx-item" style={{ ...ROW_STYLE, textDecoration: 'none' }}>
                     {content}
-                    <span aria-hidden="true" style={{ marginLeft: '0.5rem', color: 'var(--text-secondary)' }}>›</span>
                   </Link>
-                ) : <div key={movement.transaction_id} className="wallet-tx-item">{content}</div>;
+                ) : <div key={movement.transaction_id} className="wallet-tx-item" style={ROW_STYLE}>{content}</div>;
               })}
 
               {history.moreFailed && (

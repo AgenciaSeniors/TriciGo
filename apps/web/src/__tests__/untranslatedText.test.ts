@@ -60,7 +60,6 @@ const ALLOWED: Allowed[] = [
   { text: '&larr;', file: 'src/app/wallet/gift/page.tsx', reason: 'arrow symbol' },
   { text: '+53XXXXXXXX', file: 'src/app/wallet/gift/page.tsx', reason: 'phone number format, the same in every language' },
   { text: '&larr;', file: 'src/app/wallet/gift/scan/page.tsx', reason: 'arrow symbol' },
-  { text: '&asymp;', file: 'src/app/wallet/page.tsx', reason: 'symbols and currency code, the same in every language' },
   { text: '&asymp; $', file: 'src/app/wallet/page.tsx', reason: 'symbols and currency code, the same in every language' },
   { text: '&middot;', file: 'src/app/wallet/page.tsx', reason: 'separator dot' },
   { text: '&middot;', file: 'src/app/web-footer.tsx', reason: 'separator dot' },
