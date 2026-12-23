@@ -37,6 +37,8 @@ import type { PackageCategory, PaymentMethod, RideStatus, ServiceTypeSlug, Vehic
 import {
   cubaTimeZone,
   haversineDistance,
+  rideTooFarCause,
+  usablePosition,
   plausibleRoute,
   estimateRoadDistance,
   estimateDuration,
@@ -78,7 +80,7 @@ import { corporatePreCheckRejection, corporateServerRejection } from './_corpora
 import { notificationService } from './notification.service';
 import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
-import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, ReceiptData, RideFareRecord } from '@tricigo/utils';
+import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
@@ -795,6 +797,56 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
   };
 }
 
+/** RIDE_TOO_FAR: over the longest ride TriciGo does. getErrorMessage says it in the rider's language. */
+function rideTooFarError(cause: RideTooFarCause): AppError {
+  return new AppError('ride_too_far', 'RIDE_TOO_FAR', 400, { max_km: RIDE_CONFIG.MAX_DISTANCE_M / 1000, cause });
+}
+
+type RideEnds = { pickup: GeoPoint; dropoff: GeoPoint };
+
+/** Both ends of a ride, or null: a ride read without its coordinates has 0,0 there (_ride-coordinates). */
+function usableEnds(ends: RideEnds | undefined): RideEnds | null {
+  const pickup = usablePosition(ends?.pickup?.latitude, ends?.pickup?.longitude);
+  const dropoff = usablePosition(ends?.dropoff?.latitude, ends?.dropoff?.longitude);
+  return pickup && dropoff ? { pickup, dropoff } : null;
+}
+
+/** Throws RIDE_TOO_FAR when `stop`, after `stops`, makes the ride longer than the longest one TriciGo does. */
+function assertStopFits(ends: RideEnds | null, stops: GeoPoint[], stop: GeoPoint) {
+  if (ends && rideTooFarCause([ends.pickup, ...stops, stop, ends.dropoff])) throw rideTooFarError('stops');
+}
+
+/** The ends to measure a stop with before saving it: the screen's, or the server's when those are missing. */
+async function endsToMeasure(rideId: string, ends: RideEnds): Promise<RideEnds> {
+  const known = usableEnds(ends);
+  if (known) return known;
+  const { data, error } = await getSupabaseClient()
+    .from('rides')
+    .select('pickup_lat, pickup_lng, dropoff_lat, dropoff_lng')
+    .eq('id', rideId)
+    .maybeSingle();
+  if (error) throw error;
+  const read = usableEnds(data ? {
+    pickup: { latitude: data.pickup_lat, longitude: data.pickup_lng },
+    dropoff: { latitude: data.dropoff_lat, longitude: data.dropoff_lng },
+  } : undefined);
+  if (!read) throw new AppError('ride_without_coordinates', 'RIDE_WITHOUT_COORDINATES', 409);
+  return read;
+}
+
+const addingStop = new Map<string, Promise<unknown>>();
+
+/** One stop of a ride at a time: two confirmed together were each measured without the other. */
+function afterOtherStops<T>(rideId: string, add: () => Promise<T>): Promise<T> {
+  const turn = (addingStop.get(rideId) ?? Promise.resolve()).then(add);
+  const settled = turn.then(() => undefined, () => undefined);
+  addingStop.set(rideId, settled);
+  void settled.then(() => {
+    if (addingStop.get(rideId) === settled) addingStop.delete(rideId);
+  });
+  return turn;
+}
+
 /** respondDriverArrival: the saved answer, or `legacy` when the server has no request UUIDs. */
 export type RiderArrivalResponse = { legacy: true } | ({ legacy: false } & ArrivalAnswerResult);
 
@@ -852,22 +904,15 @@ export const rideService = {
       };
     }
 
-    // Validate ride distance is within reasonable bounds (50km max).
+    // Validate ride distance is within reasonable bounds (50km max, stops included: TG-397).
     // TG-357: a typed code, so screens say it in the rider's language and do
     // not offer a retry that cannot change the distance (getErrorMessage maps it).
-    const directDistance = haversineDistance(
+    const tooFar = rideTooFarCause([
       { latitude: params.pickup_lat, longitude: params.pickup_lng },
+      ...(params.waypoints ?? []).map((w) => ({ latitude: w.lat, longitude: w.lng })),
       { latitude: params.dropoff_lat, longitude: params.dropoff_lng },
-    );
-    if (directDistance > RIDE_CONFIG.MAX_DISTANCE_M) {
-      const maxKm = RIDE_CONFIG.MAX_DISTANCE_M / 1000;
-      throw new AppError(
-        `El viaje mide más de ${maxKm} km, el máximo que hacemos. Cambia la recogida o el destino.`,
-        'RIDE_TOO_FAR',
-        400,
-        { max_km: maxKm, distance_m: Math.round(directDistance) },
-      );
-    }
+    ]);
+    if (tooFar) throw rideTooFarError(tooFar);
 
     const supabase = getSupabaseClient();
 
@@ -3466,6 +3511,9 @@ export const rideService = {
    *
    * I3 ride-flow review: drivers and riders need to see the incremental
    * cost before committing the stop.
+   *
+   * With `ends`, a stop that takes the ride over the longest one TriciGo does
+   * is refused with RIDE_TOO_FAR (TG-397), as when the ride is priced.
    */
   async estimateWaypointAddition(
     rideId: string,
@@ -3478,7 +3526,9 @@ export const rideService = {
      * having to parse PostGIS GEOGRAPHY on the client.
      */
     existingWaypointsLatLng: Array<{ latitude: number; longitude: number }> = [],
+    ends?: { pickup: GeoPoint; dropoff: GeoPoint },
   ): Promise<{ extraDistanceKm: number; extraFareCup: number; newTotalCup?: number }> {
+    assertStopFits(usableEnds(ends), existingWaypointsLatLng, { latitude, longitude });
     const supabase = getSupabaseClient();
 
     // Server-authoritative preview (mig 00386): the same `_waypoint_pricing`
@@ -3546,42 +3596,44 @@ export const rideService = {
 
   /**
    * Add a waypoint to an active ride (max 3 waypoints).
+   *
+   * The stops are read here, right before saving, and not taken from the screen: its list
+   * may not have loaded yet, or may have changed since the preview (TG-397). If they, or the
+   * ends of the ride, cannot be read, nothing is saved.
    */
-  async addWaypointToActiveRide(
+  addWaypointToActiveRide(
     rideId: string,
     address: string,
     latitude: number,
     longitude: number,
+    ends: { pickup: GeoPoint; dropoff: GeoPoint },
   ): Promise<Waypoint> {
-    const supabase = getSupabaseClient();
-    // Get current max sort_order
-    const { data: existing } = await supabase
-      .from('ride_waypoints')
-      .select('sort_order')
-      .eq('ride_id', rideId)
-      .order('sort_order', { ascending: false })
-      .limit(1);
-    const nextOrder = (existing?.[0]?.sort_order ?? 0) + 1;
-    if (nextOrder > 3) throw new ValidationError('MAX_WAYPOINTS_REACHED');
-    const { data, error } = await supabase
-      .from('ride_waypoints')
-      .insert({
-        ride_id: rideId,
-        address,
-        location: `POINT(${longitude} ${latitude})`,
-        sort_order: nextOrder,
-      })
-      .select()
-      .single();
-    if (error) {
-      // 00655: the server caps a ride at 3 stops and closes them once the trip ends.
-      if (error.details === 'waypoint_limit') throw new ValidationError('MAX_WAYPOINTS_REACHED');
-      if (error.details === 'waypoint_locked' && error.message) {
-        throw new AppError(error.message, 'WAYPOINT_LOCKED', 409);
+    return afterOtherStops(rideId, async () => {
+      const stops = await this.getRideWaypoints(rideId);
+      const nextOrder = Math.max(0, ...stops.map((stop) => stop.sort_order)) + 1;
+      if (nextOrder > 3) throw new ValidationError('MAX_WAYPOINTS_REACHED');
+      assertStopFits(await endsToMeasure(rideId, ends), stops.map((stop) => stop.location), { latitude, longitude });
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase
+        .from('ride_waypoints')
+        .insert({
+          ride_id: rideId,
+          address,
+          location: `POINT(${longitude} ${latitude})`,
+          sort_order: nextOrder,
+        })
+        .select()
+        .single();
+      if (error) {
+        // 00655: the server caps a ride at 3 stops and closes them once the trip ends.
+        if (error.details === 'waypoint_limit') throw new ValidationError('MAX_WAYPOINTS_REACHED');
+        if (error.details === 'waypoint_locked' && error.message) {
+          throw new AppError(error.message, 'WAYPOINT_LOCKED', 409);
+        }
+        throw error;
       }
-      throw error;
-    }
-    return data as Waypoint;
+      return data as Waypoint;
+    });
   },
 
   /**

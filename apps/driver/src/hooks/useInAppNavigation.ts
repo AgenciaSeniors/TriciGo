@@ -88,8 +88,8 @@ export interface InAppNavState {
   /** Which leg of the ride that point ends (pickup or destination), when the caller said so. */
   leg: TripLeg | null;
   /**
-   * What is left along the route from the driver's projection onto it, live with every
-   * GPS fix (TG-78). Null without a route or a position.
+   * What is left along the route from the driver's projection onto it, up to the point it
+   * goes to, live with every GPS fix (TG-78). Null without a route or a position.
    */
   progress: RouteLegMeasure | null;
   /** Remaining distance to destination in meters (progress, or 0 without one) */
@@ -295,8 +295,11 @@ export function useInAppNavigation(
       route.coordinates,
       route.duration_s,
       routeWindow,
+      // The pin, not only the end of the road (TG-403); its stops come first.
+      destination,
+      waypointsRef.current.length === 0,
     );
-  }, [route, driverLat, driverLng, routeWindow]);
+  }, [route, driverLat, driverLng, routeWindow, destination]);
   const remainingDistance_m = progress?.distanceM ?? 0;
   const remainingDuration_s = progress?.durationS ?? 0;
 

@@ -816,6 +816,22 @@ describe('a trip longer than the longest ride priced', () => {
     expect(screenText()).not.toContain('exceeds maximum');
   }, 30000);
 
+  // TG-397: the 50 km count the stops. Before, this trip had a price.
+  it('says to change the stop when only the stop makes it too long, and prices it again without it', async () => {
+    await chooseHotelNacional();
+    await act(async () => {
+      useRideStore.getState().addWaypoint();
+      useRideStore.getState().updateWaypoint(0, 'Varadero', VARADERO);
+    });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')?.textContent)
+      .toBe('Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.'));
+    expect(isDisabled(getButton('El viaje es demasiado largo'))).toBe(true);
+
+    await act(async () => { useRideStore.getState().removeWaypoint(0); });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')).toBeNull());
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje/))).toBe(false));
+  }, 30000);
+
   it('says it in English with the app in English', async () => {
     await chooseHotelNacional();
     await act(async () => { await i18n.changeLanguage('en'); });
