@@ -11,7 +11,7 @@ import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/scr
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
-import { setOnlineStatus } from '@tricigo/api';
+import { initOfflineQueue, setOnlineStatus, type QueuedMutation } from '@tricigo/api';
 import { cubanDark, cubanLight } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -19,6 +19,12 @@ import { setThemeMode, themeStore } from '@/stores/theme.store';
 import { contrast, sameColour } from './colour';
 import HomeScreen from '../../../app/(tabs)/index';
 
+// The pin picker draws nothing without the map library.
+vi.mock('@/lib/mapbox', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getMapboxGL: () => new Proxy({}, { get: () => () => null }),
+  ensureMapboxToken: () => undefined,
+}));
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
 vi.mock('@/hooks/useWeather', () => ({ useWeather: () => ({ data: undefined }) }));
@@ -107,6 +113,34 @@ it('leaves no space for the clock while the offline notice is over it', async ()
   setOnlineStatus(false);
   await openHome(2);
   expect(paddingTop(byTestId('ride-choices'))).toBeLessThan(CLOCK);
+});
+
+it('leaves no space for the clock while changes wait to be sent, with connection', async () => {
+  const waiting = (rows: QueuedMutation[]) => act(async () => {
+    await initOfflineQueue({ getItem: async () => JSON.stringify(rows), setItem: async () => {}, removeItem: async () => {} });
+  });
+  await waiting([{ id: 'q', action: 'review.submit', timestamp: Date.now(), params: [], retries: 1, nextAttemptAt: Date.now() + 600_000 }]);
+  try {
+    await openHome(2);
+    expect(paddingTop(byTestId('ride-choices'))).toBeLessThan(CLOCK);
+  } finally {
+    await waiting([]);
+  }
+  await waitFor(() => expect(paddingTop(byTestId('ride-choices'))).toBeGreaterThanOrEqual(CLOCK));
+});
+
+it('takes the space of the clock from the pin picker too', async () => {
+  const pickerTop = () => parseFloat(getComputedStyle(byTestId('picker-address')).top);
+  await openHome(1);
+  await press(getButton(label('book_another')));
+  await press(await waitFor(() => getByText('Elegir en el mapa')));
+  await waitFor(() => byTestId('picker-address'));
+  expect(byTestId('ride-choices')).toBeDefined();
+  expect(pickerTop()).toBeLessThan(CLOCK);
+  // Without the bar, the picker leaves the space itself.
+  await act(async () => { useRideStore.getState().replaceActiveRides({}); });
+  await waitFor(() => expect(document.querySelector('[data-testid="ride-choices"]')).toBeNull());
+  expect(pickerTop()).toBeGreaterThanOrEqual(CLOCK);
 });
 
 it('marks the ride on screen with more than its colour, and changes it with a tap', async () => {

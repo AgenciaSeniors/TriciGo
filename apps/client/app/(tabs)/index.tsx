@@ -119,6 +119,7 @@ import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useTopNotice } from '@/hooks/useTopNotice';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { KeptRoom } from '@/components/KeptRoom';
@@ -2500,6 +2501,7 @@ function NativeHomeScreen() {
             confirmPrompt={picker.confirm}
             confirmHint={picker.zoneHint ? 'zone' : null}
             counterpart={counterpart}
+            topInset={topEdgeFree ? undefined : 0}
             onConfirm={(address, location) => {
               if (!isValidCoordinate(location.latitude, location.longitude)) { setPicker(null); return; }
               // Adjusting the pin does not discard the note the rider wrote.
@@ -4556,6 +4558,8 @@ function SelectingView({ openPicker }: {
   if (showsFare) hadFare.current = true;
   else if (ctaState.kind !== 'calculating' && ctaState.kind !== 'no_price') hadFare.current = false;
   const keepsFare = !showsFare && hadFare.current;
+  // In the place of an amount: a price that failed is not on its way.
+  const noAmount = ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—';
   const offersSharing = draft.serviceType === 'triciclo_basico' && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
@@ -4577,7 +4581,7 @@ function SelectingView({ openPicker }: {
     isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
       ? deliverySheetMaxHeight(mapHeight, topBarBottom)
       : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
-      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
+      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, topInset)
       : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
@@ -5356,7 +5360,7 @@ function SelectingView({ openPicker }: {
                     // Of what the rider pays: the server splits the fare after the discount (TG-36).
                     wallet: formatCUP(mixedWalletCup),
                     cash: formatCUP(netCup - mixedWalletCup),
-                  }) : t('home.calculating', { defaultValue: 'Calculando...' })}
+                  }) : noAmount}
                 </Text>
               </View>
             )}
@@ -5418,7 +5422,7 @@ function SelectingView({ openPicker }: {
                     </Text>
                     <Text variant="caption" color="tertiary">
                       {/* TG-106: the amount, with the server's terms; without them, no amount. */}
-                      {keepsFare ? t('home.calculating', { defaultValue: 'Calculando...' })
+                      {keepsFare && draft.shareRide ? noAmount
                         : draft.shareRide && sharePreview && sharePreview.discount > 0
                         ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatFare(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })
                         : !draft.shareRide && sharePreview && sharePreview.discount > 0
@@ -5463,9 +5467,7 @@ function SelectingView({ openPicker }: {
                 {!selectedEstimate || !showsFare ? (
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
-                    <Text variant="caption" color="secondary">
-                      {ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—'}
-                    </Text>
+                    <Text variant="caption" color="secondary">{noAmount}</Text>
                   </View>
                 ) : (
                   <>
@@ -6922,21 +6924,21 @@ function rideChoicesOf(state: ReturnType<typeof useRideStore.getState>, userId: 
 
 /**
  * Whether the screen under them still has the clock over it. The bar of rides and
- * the offline notice (app-providers) are above every home screen and take that
- * space: whoever is under them must not leave it again.
+ * the notice of the connection (app-providers) are above every home screen and take
+ * that space: whoever is under them must not leave it again.
  */
 function useTopEdgeFree(): boolean {
-  const online = useOnlineStatus();
+  const notice = useTopNotice();
   const userId = useAuthStore((state) => state.user?.id);
   const choices = useRideStore((state) => rideChoicesOf(state, userId) !== null);
-  return online && !choices;
+  return !notice && !choices;
 }
 
 function RideChoices() {
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
-  const online = useOnlineStatus();
+  const notice = useTopNotice();
   const tokens = useTokens();
   const mode = useThemeStore((state) => state.resolvedScheme);
   const userId = useAuthStore((state) => state.user?.id);
@@ -6953,7 +6955,7 @@ function RideChoices() {
   return (
     <View testID="ride-choices" style={{
       flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingBottom: 10,
-      paddingTop: (online ? insets.top : 0) + 8, backgroundColor: tokens.bg.paper,
+      paddingTop: (notice ? 0 : insets.top) + 8, backgroundColor: tokens.bg.paper,
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: tokens.line,
     }}>
       {/* The clock is over this bar, not over the screen below. */}

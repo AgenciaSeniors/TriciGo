@@ -117,6 +117,7 @@ it.each([3, 4])('with categories off, %i stars sends no hidden tag', async stars
   await renderScreen(RideCompleteView);
   await rate(stars);
   expect(screenText()).not.toContain(label('rating_tags_title'));
+  expect(screenText()).not.toContain(label('rating_tags_title_low'));
   expect(visibleTags()).toEqual([]);
   expect(await submit(stars)).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -74,7 +75,16 @@ describe.each(['light', 'dark'] as const)('the red of an emergency in the %s the
     useAuthStore.setState({ user, isAuthenticated: true, isLoading: false });
     await renderScreen(SafetyCenterScreen);
     for (const { number } of services) {
-      expect(contrast('#FFFFFF', getComputedStyle(getButton(new RegExp(number))).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+      const button = getButton(new RegExp(number));
+      const colour = () => getComputedStyle(button).backgroundColor;
+      const atRest = colour();
+      expect(contrast('#FFFFFF', atRest)).toBeGreaterThanOrEqual(4.5);
+      // And the touch shows.
+      await act(async () => { button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 })); });
+      await waitFor(() => expect(colour()).not.toBe(atRest));
+      expect(contrast('#FFFFFF', colour())).toBeGreaterThanOrEqual(4.5);
+      await act(async () => { button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })); });
+      await waitFor(() => expect(colour()).toBe(atRest));
     }
   });
 

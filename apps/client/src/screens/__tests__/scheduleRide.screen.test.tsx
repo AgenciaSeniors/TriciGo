@@ -17,7 +17,7 @@ import { Alert, Platform } from 'react-native';
 import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { calendarDays, dialogOpenings, dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
@@ -206,9 +206,10 @@ describe('rider app, "Programar viaje"', () => {
       expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
       expect(room('share-text')).toEqual(['240px', '52px']);
       expect(overPayment()).toEqual(before);
-      // They need a price, and stay while it comes.
+      // They need a price, and stay while it comes. No amount is left, not even a zero, but the balance.
       expect(sharing()).not.toBeNull();
       expect(screenText()).toMatch(/Billetera: \d+%/);
+      expect(screenText().replace(/Saldo: [\d,]+ TriciCoin/g, '')).not.toMatch(/\d (CUP|TriciCoin)/);
 
       await act(async () => answer());
       await waitFor(() => getButton(/^Programar Triciclo · 2,000 CUP/));
@@ -219,6 +220,47 @@ describe('rider app, "Programar viaje"', () => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     }
+  }, 30000);
+
+  it('what the rider changes while the price is on its way is what the ride is booked with', async () => {
+    const sharing = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Compartir viaje"]')!;
+    const amounts = () => screenText().replace(/Saldo: [\d,]+ TriciCoin/g, '').match(/[\d,]+ (CUP|TriciCoin)/g) ?? [];
+    /** The "+" of the control with this label. */
+    const plus = (text: string | RegExp) => {
+      let block: HTMLElement = getByText(text);
+      while (!/\+/.test(block.textContent ?? '')) block = block.parentElement!;
+      const sign = Array.from(block.querySelectorAll<HTMLElement>('*')).find((el) => el.children.length === 0 && el.textContent === '+')!;
+      return sign.closest<HTMLElement>('[tabindex]')!;
+    };
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ id: 'w1', user_id: RIDER.id, account_type: 'customer_cash', balance: 50000, held_balance: 0, currency: 'CUP', is_active: true }]));
+    await openBookingSheet();
+    await waitFor(() => expect(toggle()).not.toBeNull());
+    await press(getButton('Mixto'));
+    await press(toggle()!);
+    await waitFor(() => getButton(/^Programar Triciclo · /));
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/pricing_rules', async (req) => { await slow; return restRowsResponse(req, [DAWN]); });
+    await press(getButton(/^Hora:/));
+    await pickWallClock(year, month, day, 3, 30);
+    await waitFor(() => getButton('Calculando...'));
+
+    await press(sharing());
+    await press(plus('¿Cuántos van contigo?'));
+    await press(plus(/^Billetera: /));
+    expect(amounts()).toEqual([]);
+    expect(isDisabled(getButton('Calculando...'))).toBe(true);
+    await press(getButton('Calculando...'));
+    expect(inserts()).toHaveLength(0);
+
+    await act(async () => answer());
+    // 2,000 less 14 % for the two free seats, 60 % of it from the wallet.
+    const book = await waitFor(() => getButton(/^Programar Triciclo · 1,720 CUP/));
+    expect(screenText()).toContain('1,032 CUP billetera + 688 CUP efectivo');
+    await press(book);
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: 2000, shared_ride: true, shared_ride_seats_occupied: 2, payment_method: 'mixed', wallet_ratio: 0.6 });
   }, 30000);
 
   it('an hour that is too close is said on the sheet and never sent', async () => {
@@ -587,6 +629,7 @@ describe('TG-395 schedule and seat controls during repricing', () => {
 
   it('keeps the schedule ahead of passengers after a failure and retry', async () => {
     await start(true);
+    await press(getButton('Mixto'));
     let fail = true;
     backend.onPath('/rest/v1/service_type_configs', req => {
       if (!req.path.includes('slug=eq.triciclo_basico')) return restRowsResponse(req, []);
@@ -595,6 +638,8 @@ describe('TG-395 schedule and seat controls during repricing', () => {
     await pickDate();
     const retry = await waitFor(() => getButton('Reintentar'));
     expect(fareBox()).toBe('Tarifa estimada—');
+    // Nothing is on its way: no line says that it is.
+    expect(screenText()).not.toContain('Calculando');
     checkOrder(true);
     fail = false;
     await press(retry);

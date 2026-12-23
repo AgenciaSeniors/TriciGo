@@ -10,7 +10,7 @@ import { i18n, useTranslation } from '@tricigo/i18n';
 import { rideService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useTokens } from '@/hooks/useTokens';
-import { EMERGENCY_RED } from '@/lib/emergencyRed';
+import { EMERGENCY_RED, EMERGENCY_RED_PRESSED } from '@/lib/emergencyRed';
 import { logger, cubaTimeZone } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -21,6 +21,22 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 
 const SAFETY_TIPS = ['tip_1', 'tip_2', 'tip_3', 'tip_4', 'tip_5'] as const;
+
+/** An inline colour wins over the button's classes, so its touched colour is set here too. */
+function EmergencyCall({ title, number }: { title: string; number: string }) {
+  const [pressed, setPressed] = useState(false);
+  return (
+    <Button
+      title={title}
+      variant="danger"
+      fullWidth
+      style={{ backgroundColor: pressed ? EMERGENCY_RED_PRESSED : EMERGENCY_RED }}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      onPress={() => Linking.openURL(`tel:${number}`)}
+    />
+  );
+}
 
 export default function SafetyCenterScreen() {
   const { t } = useTranslation('common');
@@ -119,9 +135,9 @@ export default function SafetyCenterScreen() {
             </View>
           </View>
           <View style={{ gap: 8 }}>
-            <Button title={t('safety.police_number')} variant="danger" fullWidth style={{ backgroundColor: EMERGENCY_RED }} onPress={() => Linking.openURL('tel:106')} />
-            <Button title={t('safety.ambulance_number')} variant="danger" fullWidth style={{ backgroundColor: EMERGENCY_RED }} onPress={() => Linking.openURL('tel:104')} />
-            <Button title={t('safety.fire_number')} variant="danger" fullWidth style={{ backgroundColor: EMERGENCY_RED }} onPress={() => Linking.openURL('tel:105')} />
+            <EmergencyCall title={t('safety.police_number')} number="106" />
+            <EmergencyCall title={t('safety.ambulance_number')} number="104" />
+            <EmergencyCall title={t('safety.fire_number')} number="105" />
           </View>
         </View>
 

@@ -4,3 +4,5 @@
  * (#EF4444, `bg-error`) it stays at 3.8:1.
  */
 export const EMERGENCY_RED = '#DC2626';
+/** The same button while it is touched. */
+export const EMERGENCY_RED_PRESSED = '#991B1B';
