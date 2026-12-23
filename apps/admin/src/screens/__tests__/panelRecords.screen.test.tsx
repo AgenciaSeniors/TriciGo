@@ -96,6 +96,33 @@ describe('person record histories and summaries', () => {
     expect(screenText()).not.toContain('Ajustar saldo');
     expect(backend.requests.some(req => req.method !== 'GET' && req.method !== 'HEAD' && !req.path.includes('/rpc/'))).toBe(false);
   });
+  // TG-470: the balance of this page says TriciCoin and its movements said CUP. Both accounts are wallets.
+  it.each(['customer_cash', 'tricicoin'])('writes the movements of %s in TriciCoin, like the balance', async type => {
+    backend.onPath('/rest/v1/wallet_accounts', req => {
+      const asked = query(req).get('account_type')!.slice(3);
+      return restRowsResponse(req, [{ id: asked, account_type: asked, balance: 1500, held_balance: 0, is_active: true }]);
+    });
+    backend.onPath('/rest/v1/ledger_entries', req => json(query(req).get('account_id') !== `eq.${type}` ? [] : [
+      { id: 'top-up', amount: 1800, balance_after: 1800, created_at: '2026-12-01', transaction: { id: 'one', description: 'Test top-up' } },
+      { id: 'ride', amount: -300, balance_after: 1500, created_at: '2026-12-02', transaction: { id: 'two', description: null } },
+      // A movement whose transaction cannot be read, for nothing.
+      { id: 'empty', amount: 0, balance_after: 0, created_at: '2026-12-03', transaction: null },
+    ]));
+    await show(User); await waitFor(() => expect(screenText()).toMatch(/Saldo disponible1\D?500 TriciCoin/));
+    const section = [...document.querySelectorAll('section')].find(s => s.textContent?.includes('Movimientos de billetera'))!;
+    if (type === 'tricicoin') await selectOption(section.querySelector('select')!, type);
+    await waitFor(() => expect(section.querySelectorAll('li')).toHaveLength(3));
+    const text = [...section.querySelectorAll('li')].map(li => li.textContent);
+    expect(text[0]).toMatch(/\+1\D?800 TriciCoinSaldo después del movimiento: 1\D?800 TriciCoin$/);
+    expect(text[1]).toMatch(/-300 TriciCoinSaldo después del movimiento: 1\D?500 TriciCoin$/);
+    expect(text[2]).toMatch(/No disponible0 TriciCoinSaldo después del movimiento: 0 TriciCoin$/);
+    expect(section.textContent).not.toContain('CUP');
+  });
+  it('writes no amount for a wallet without movements', async () => {
+    rows('wallet_accounts', { id: 'wallet', account_type: 'customer_cash', balance: 0, held_balance: 0, is_active: true });
+    await renderScreen(() => <RecordWalletEntries userId="u" />); await waitFor(() => expect(screenText()).toContain('Sin movimientos'));
+    expect(screenText()).not.toMatch(/CUP|TriciCoin/);
+  });
   it.each(['panel_driver_documents', 'driver_score_events', 'panel_driver_churn_risk'])('isolates %s failure in marketing detail', async table => {
     panel.role = 'marketing'; backend.onPath('/rest/v1/' + table, fail); await show(Driver);
     await waitFor(() => expect(document.querySelector('a[href="/rides/ride-0"]')).not.toBeNull());
