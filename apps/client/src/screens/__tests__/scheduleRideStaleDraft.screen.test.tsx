@@ -146,6 +146,9 @@ function holdStep(step: Step) {
       address: 'Detectando dirección...',
       location: { latitude: s.draft.pickup!.location.latitude + 0.003 * unseenPoint, longitude: s.draft.pickup!.location.longitude },
     } } }));
+    // The phone is there too: with the rider somewhere else, the tap asks about the pickup (TG-355).
+    const { draft, noteLatestPosition } = useRideStore.getState();
+    noteLatestPosition({ ...draft.pickup!.location, measuredAt: Date.now() });
     backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () =>
       g.hold(() => json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }])));
   }

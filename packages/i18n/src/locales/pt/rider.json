@@ -348,6 +348,7 @@
     "confirm_pin_prompt": "O destino é aqui? Ajuste se não for",
     "confirm_pickup_pin_prompt": "Buscamos você aqui? Ajuste se não for",
     "zone_adjust_prompt": "É uma área ampla — mova o pino para o local exato",
+    "old_pickup_prompt": "Talvez você não esteja mais aqui: confirme o ponto de embarque",
     "zone_caption": "Área ampla — vamos pedir que ajuste o pino",
     "pin_exact": "Endereço exato",
     "pin_no_street": "Sem rua por perto — aproxime o pino de uma rua",

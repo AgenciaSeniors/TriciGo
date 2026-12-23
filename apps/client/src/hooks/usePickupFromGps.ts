@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { reverseGeocode } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { startPickupFromGps, type LatLng } from '@/lib/pickupFromGps';
+import { noteCachedFix, noteNewFix } from '@/lib/latestPosition';
 
 const toLatLng = (pos: Location.LocationObject): LatLng => ({
   latitude: pos.coords.latitude,
@@ -35,15 +36,20 @@ export function usePickupFromGps(): void {
       hasPermission: async () => (await Location.getForegroundPermissionsAsync()).status === 'granted',
       lastKnown: async () => {
         const pos = await Location.getLastKnownPositionAsync();
+        if (pos) noteCachedFix(pos);
         return pos ? toLatLng(pos) : null;
       },
       watchFirstFix: (onFix) => {
         let subscription: Location.LocationSubscription | null = null;
         let stopped = false;
+        const askedAt = Date.now();
         Location.watchPositionAsync(
           // No "turn on location" dialog: the rider did not ask for this.
           { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
-          (pos) => onFix(toLatLng(pos)),
+          (pos) => {
+            noteNewFix(pos, askedAt);
+            onFix(toLatLng(pos));
+          },
         )
           .then((sub) => {
             if (stopped) sub.remove();
@@ -61,14 +67,15 @@ export function usePickupFromGps(): void {
       fill: (address, loc) => {
         const store = useRideStore.getState();
         store.setPrefetchedPickup({ address, location: loc });
-        store.setPickup(address, loc);
+        store.setAutomaticPickup(address, loc);
       },
       // Only the text changes: the rider's notes stay, and the trip is the same.
       setAddress: (address) => {
         const store = useRideStore.getState();
         const current = store.draft.pickup;
         if (!current) return;
-        store.setPrefetchedPickup({ address, location: current.location });
+        // A point the rider chose is not the phone's position for the next booking.
+        if (current.automatic) store.setPrefetchedPickup({ address, location: current.location });
         store.setEndpointAddress('pickup', address);
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

@@ -7,9 +7,11 @@ import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { useGuestRidesEnabled, rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
+import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
+import { pickupNeedsConfirmation } from '@/lib/positionReading';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
@@ -493,12 +495,23 @@ export function useRideActions() {
   const isSubmittingRef = useRef(false);
   const pendingRequestIdRef = useRef<string | null>(null);
 
-  const confirmRide = useCallback(async () => {
+  /**
+   * `confirmPickup` opens the map on a pickup the app wrote from a GPS reading, when nothing recent
+   * says the rider is still there (TG-355). It is decided here, in the tap, with what is known at
+   * that moment, and the tap ends there: nothing waits for the answer on the map.
+   */
+  const confirmRide = useCallback(async (confirmPickup?: (pickup: { address: string; location: GeoPoint }) => void) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
       return;
     }
     if (pendingRequestIdRef.current !== null) return; // Request already in flight
+
+    const { draft: { pickup: offered }, latestPosition } = useRideStore.getState();
+    if (confirmPickup && offered && pickupNeedsConfirmation(offered, latestPosition, Date.now())) {
+      confirmPickup(offered);
+      return;
+    }
 
     const requestId = Date.now().toString(36) + Math.random().toString(36).slice(2);
     pendingRequestIdRef.current = requestId;

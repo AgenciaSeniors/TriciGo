@@ -72,6 +72,24 @@ describe('getFreshPosition', () => {
     expect(mockGetCurrent).toHaveBeenCalledTimes(1);
   });
 
+  // TG-355: "Centrar en mi ubicación" took the pin to a position hours old.
+  it('asks the OS only for a recent fix', async () => {
+    mockGetLastKnown.mockResolvedValue(null);
+    mockGetCurrent.mockResolvedValue({ coords: HAVANA });
+    await getFreshPosition();
+    expect(mockGetLastKnown).toHaveBeenCalledWith({ maxAge: 2 * 60_000 });
+  });
+
+  it('gives up after 10 s without a signal', async () => {
+    vi.useFakeTimers();
+    mockGetLastKnown.mockResolvedValue(null);
+    mockGetCurrent.mockReturnValue(new Promise(() => undefined));
+    const answer = getFreshPosition();
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.useRealTimers();
+    await expect(answer).resolves.toBeNull();
+  });
+
   it('caches whatever it resolves so sibling views reuse it', async () => {
     mockGetLastKnown.mockResolvedValue({ coords: HAVANA });
     await getFreshPosition();

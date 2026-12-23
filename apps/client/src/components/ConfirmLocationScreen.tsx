@@ -45,8 +45,10 @@ interface ConfirmLocationScreenProps {
   confirmPrompt?: boolean;
   /** The point being confirmed came from a ZONE search result (neighbourhood
    *  / municipality centroid, see `isZoneLevelResult`): the caption asks to
-   *  move the pin to the exact spot instead of "¿El destino es aquí?". */
-  confirmHint?: 'zone' | null;
+   *  move the pin to the exact spot instead of "¿El destino es aquí?".
+   *  'old_pickup' (TG-355): "Solicitar" opened this on a pickup the app wrote
+   *  from an old GPS reading. */
+  confirmHint?: 'zone' | 'old_pickup' | null;
   /** Opened to adjust/confirm an EXISTING point: open close (zoom 17) so the
    *  street under the tip is readable. From scratch the picker opens wider. */
   seeded?: boolean;
@@ -564,6 +566,11 @@ export function ConfirmLocationScreen({
         </Pressable>
 
         <View style={{ flex: 1 }}>
+          {confirmHint === 'old_pickup' ? (
+            <Text variant="bodySmall" color="primary" style={{ marginBottom: 4, fontWeight: '600' }}>
+              {t('ride.old_pickup_prompt', { defaultValue: 'Puede que ya no estés aquí: confirma el punto de recogida' })}
+            </Text>
+          ) : (
           <Text variant="caption" color="secondary" style={{ marginBottom: 2 }}>
             {confirmHint === 'zone'
               ? t('ride.zone_adjust_prompt', { defaultValue: 'Es una zona amplia — ajusta el pin al lugar exacto' })
@@ -575,6 +582,7 @@ export function ConfirmLocationScreen({
                   ? t('ride.pickup', { defaultValue: 'Recogida' })
                   : t('ride.dropoff', { defaultValue: 'Destino' })}
           </Text>
+          )}
           {isGeocoding ? (
             <Animated.View
               style={{

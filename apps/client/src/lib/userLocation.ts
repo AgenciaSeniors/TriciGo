@@ -9,8 +9,12 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { POSITION_RECENT_MS } from './positionReading';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
+
+/** With no signal the phone can go on looking forever, and the button would spin with it. */
+const FRESH_FIX_LIMIT_MS = 10_000;
 
 export interface LatLng {
   latitude: number;
@@ -42,8 +46,9 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
 
 /**
  * Resolve a fresh position, cheapest source first: the OS last-known fix
- * (instant when any app touched GPS recently), then an actual fix. The
- * result is written to the cache.
+ * when it is recent (instant when any app touched GPS a moment ago), then an
+ * actual fix. An old one is not where the rider is: "Centrar en mi ubicación"
+ * would take the pin to it (TG-355). The result is written to the cache.
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
@@ -51,9 +56,15 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
 export async function getFreshPosition(
   accuracy: Location.Accuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
-    let pos = await Location.getLastKnownPositionAsync();
-    if (!pos) pos = await Location.getCurrentPositionAsync({ accuracy });
+    let pos = await Location.getLastKnownPositionAsync({ maxAge: POSITION_RECENT_MS });
+    if (!pos) {
+      pos = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy }),
+        new Promise<null>((resolve) => { limit = setTimeout(() => resolve(null), FRESH_FIX_LIMIT_MS); }),
+      ]);
+    }
     if (!pos) return null;
     const { latitude, longitude } = pos.coords;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
@@ -62,6 +73,8 @@ export async function getFreshPosition(
     return loc;
   } catch {
     return null;
+  } finally {
+    clearTimeout(limit);
   }
 }
 
