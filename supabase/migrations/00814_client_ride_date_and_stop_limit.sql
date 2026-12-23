@@ -127,6 +127,8 @@ $patch$;
 -- ── Checks. A failed one stops the migration ─────────────────────────────────
 DO $check$
 DECLARE
+  -- r_update of 00001 as Postgres writes it back, without spaces nor "public.".
+  c_update_policy constant text := '((customer_id=(SELECTauth.uid()ASuid))OR(driver_idIN(SELECTdriver_profiles.idFROMdriver_profilesWHERE(driver_profiles.user_id=(SELECTauth.uid()ASuid))))ORis_admin())';
   r       record;
   v_first name;
 BEGIN
@@ -162,13 +164,16 @@ BEGIN
     RAISE EXCEPTION '00814 check: tg_ride_waypoints_client_guard() does not guard insert, update and delete of ride_waypoints';
   END IF;
 
-  -- Without them no client could lock its ride, and every stop would be refused.
+  -- The lock needs it: with a narrower one the rider or the driver could not change a stop. So it is
+  -- the policy of 00001 as it is written, for clients, and no other policy takes a part of it away.
   IF NOT has_any_column_privilege('authenticated', 'public.rides', 'UPDATE')
      OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy p
                      WHERE p.polrelid = 'public.rides'::regclass AND p.polpermissive AND p.polcmd IN ('w', '*')
-                       AND pg_get_expr(p.polqual, p.polrelid) LIKE '%customer_id%'
-                       AND pg_get_expr(p.polqual, p.polrelid) LIKE '%driver_id%') THEN
-    RAISE EXCEPTION '00814 check: the rider and the driver need an UPDATE policy on rides (r_update) for the lock of the stops';
+                       AND p.polroles && ARRAY[0, 'authenticated'::regrole]::oid[]
+                       AND regexp_replace(pg_get_expr(p.polqual, p.polrelid), '\s+|public\.', '', 'g') = c_update_policy)
+     OR EXISTS (SELECT 1 FROM pg_catalog.pg_policy p
+                 WHERE p.polrelid = 'public.rides'::regclass AND NOT p.polpermissive AND p.polcmd IN ('w', '*')) THEN
+    RAISE EXCEPTION '00814 check: the rider and the driver need the UPDATE policy of 00001 on rides (r_update), with nothing that narrows it, for the lock of the stops';
   END IF;
 END
 $check$;

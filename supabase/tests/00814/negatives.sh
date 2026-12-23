@@ -29,9 +29,14 @@ refuses 'N3 no stops guard' 'DROP FUNCTION public.tg_ride_waypoints_client_guard
 refuses 'N4 the stops guard is off' 'ALTER TABLE public.ride_waypoints DISABLE TRIGGER trg_ride_waypoints_client_guard' 'does not guard insert, update and delete'
 refuses 'N5 a trigger on rides that fires first' \
   'CREATE TRIGGER a_first BEFORE INSERT ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_normalize_scheduling()' 'a_first fires before it'
-refuses 'N6 clients without an UPDATE policy on rides' 'DROP POLICY r_update ON public.rides' 'need an UPDATE policy on rides'
+refuses 'N6 clients without an UPDATE policy on rides' 'DROP POLICY r_update ON public.rides' 'need the UPDATE policy of 00001 on rides'
 refuses 'N7 the stops guard is SECURITY DEFINER' 'ALTER FUNCTION public.tg_ride_waypoints_client_guard() SECURITY DEFINER' 'is SECURITY DEFINER'
 refuses 'N8 a client may call the stops guard' 'GRANT EXECUTE ON FUNCTION public.tg_ride_waypoints_client_guard() TO authenticated' 'can be called by a client'
+refuses 'N9 the driver may only update an accepted ride' \
+  "ALTER POLICY r_update ON public.rides USING (customer_id = (SELECT auth.uid()) OR (driver_id IN (SELECT id FROM public.driver_profiles WHERE user_id = (SELECT auth.uid())) AND status = 'accepted') OR public.is_admin())" 'need the UPDATE policy of 00001 on rides'
+refuses 'N10 another policy narrows the updates of rides' \
+  "CREATE POLICY r_narrow ON public.rides AS RESTRICTIVE FOR UPDATE USING (status = 'accepted')" 'need the UPDATE policy of 00001 on rides'
+refuses 'N11 the UPDATE policy is not for the clients' 'ALTER POLICY r_update ON public.rides TO service_role' 'need the UPDATE policy of 00001 on rides'
 
 # A CRLF copy (pasted from Windows into the SQL Editor), over a guard saved with CRLF too, applies
 # twice and leaves the same bodies.
@@ -39,7 +44,7 @@ neg -c "$(edit 'chr(10)' 'chr(13) || chr(10)')" >/dev/null || { echo "could not 
 [ "$(neg -c "$BODIES")" != "$before" ] || { echo "the guard was not saved with CRLF"; exit 2; }
 sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"
 for pass in 1 2; do
-  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$OUT/crlf.sql" >/dev/null 2>"$OUT/err" || ko "N9 a CRLF copy applies (pass $pass)" "$(cat "$OUT/err")"
+  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$OUT/crlf.sql" >/dev/null 2>"$OUT/err" || ko "N12 a CRLF copy applies (pass $pass)" "$(cat "$OUT/err")"
 done
-[ "$(neg -c "$BODIES")" = "$want" ] || ko 'N10 a CRLF copy leaves the same bodies'
+[ "$(neg -c "$BODIES")" = "$want" ] || ko 'N13 a CRLF copy leaves the same bodies'
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
