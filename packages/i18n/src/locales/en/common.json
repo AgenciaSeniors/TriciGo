@@ -505,6 +505,8 @@
     "ticket_no_messages": "No messages yet. Write the first one.",
     "ticket_message_placeholder": "Write a message...",
     "ticket_send_failed": "Your message could not be sent. Check the conversation in case it arrived, then tap send to try again.",
+    "ticket_unavailable_title": "We couldn't load this ticket",
+    "ticket_unavailable_body": "Check your connection and try again.",
     "ticket_closed_message": "This ticket is {{status}}",
     "location_label_placeholder": "Home, Work...",
     "location_kind_home": "Home",

@@ -29,7 +29,10 @@ ID. It has no recent-trip picker. The database checks ride ownership (00653).
 
 `supportService` reads the account's tickets newest first and each message
 thread oldest first. All three detail screens hide the reply field on
-resolved or closed tickets. Mobile refreshes on focus. Support replies and
+resolved or closed tickets. Mobile refreshes on focus. When the first read
+fails, or there is no such ticket, the apps say so with a retry instead of
+drawing an open ticket with no messages. In the rider app a later read that
+fails keeps the conversation on screen. Support replies and
 status changes can trigger push attempts (00673, 00732). Delivery is not
 guaranteed. A web request failure can leave the form open without a visible
 error, so verify the ticket list before retrying.
@@ -38,3 +41,4 @@ With a stub backend, compare a blank description across platforms, switch
 from a ride issue to an account issue on mobile and verify the trip is
 omitted. Check signed-out web contact links without following them. Load a
 waiting ticket, then a resolved one, and verify the reply field disappears.
+Fail the first read and verify neither a status nor a reply field shows.

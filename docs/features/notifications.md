@@ -11,7 +11,8 @@ phone received a push, and marking it read does not change device permissions.
   and can show a count larger than the number of rows loaded.
 - Both apps support pulling to refresh and refreshing on focus. Opening an
   unread item attempts to mark it read. On mobile a failed read update does
-  not prevent routing. A support reply goes to the ticket. A chat message
+  not prevent routing, and the rider app opens the notice without waiting for
+  it. A support reply goes to the ticket. A chat message
   with a ride ID goes to the conversation before the generic ride route.
 - `markAllAsRead` updates unread rows for the account, including rows outside
   the current page. It neither deletes the records nor changes push settings.
