@@ -88,6 +88,34 @@ describe.each(['light', 'dark'] as const)('Expo Web home with no trip, %s theme'
   }, 30000);
 });
 
+// ---------- the plain fields: their example text is painted by a ::placeholder rule ----------
+
+/** The colour the page's own rules give the example text of `field` (the last rule that matches). */
+function exampleInk(field: Element): string | undefined {
+  let ink: string | undefined;
+  for (const sheet of Array.from(document.styleSheets)) {
+    for (const rule of Array.from(sheet.cssRules) as CSSStyleRule[]) {
+      const base = /^(.+)::placeholder$/.exec(rule.selectorText ?? '')?.[1];
+      if (base && field.matches(base) && rule.style.color) ink = rule.style.color;
+    }
+  }
+  return ink;
+}
+
+describe.each(['light', 'dark'] as const)('the promo code field of the web home, %s theme', (mode) => {
+  it('shows its example text at 4.5:1 or more, not in the #9ca3af of the base sheet', async () => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    await renderScreen(HomeScreen);
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    const hint = tr('home.web_promo_placeholder', { ns: 'rider' });
+    await waitFor(() => { if (!document.querySelector(`input[placeholder="${hint}"]`)) throw new Error('no promo field'); }, 10000);
+    const field = document.querySelector(`input[placeholder="${hint}"]`)!;
+    const p = painted(field, PAGE[mode], exampleInk(field) ?? '#9ca3af');
+    expect(p.ratio, `${mode}: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+    expect(exampleInk(field), 'its own ink').toBeDefined();
+  }, 30000);
+});
+
 // ---------- answer 4: a card that cannot be chosen says so and does nothing ----------
 
 const CARDS = ['Triciclo', 'Moto', 'Moto Deportiva', 'Auto', 'Confort'];

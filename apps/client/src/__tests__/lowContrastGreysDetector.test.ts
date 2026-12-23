@@ -62,6 +62,9 @@ const CAUGHT: Array<[string, string]> = [
   ["colors.neutral['400'] in a style", "<Text style={{ color: colors.neutral['400'] }} />"],
   ["colors.gray['300'] as a placeholder", "<TextInput placeholderTextColor={colors.gray['300']} />"],
   ['colors.neutral["400"] in the light branch', '<Text style={{ color: isDark ? \'#fff\' : colors.neutral["400"] }} />'],
+  // A DOM field paints its example text #9ca3af (Tailwind's base sheet) unless it says otherwise.
+  ['the example text of a plain field', '<input type="text" value={v} placeholder={t("promo")} style={{ color: c.text }} />'],
+  ['the example text of a plain text area', '<textarea placeholder="Escribe aquí" />'],
 ];
 
 const PASSED: Array<[string, string]> = [
@@ -97,6 +100,8 @@ const PASSED: Array<[string, string]> = [
   ['the resolved scheme of the store', "<Text style={{ color: useThemeStore((s) => s.resolvedScheme) !== 'light' ? colors.neutral[400] : colors.neutral[600] }} />"],
   ["the dark branch of a string index", "<Text style={{ color: isDark ? colors.neutral['400'] : subtleText.light }} />"],
   ["a darker string index", "<Text style={{ color: colors.neutral['500'] }} />"],
+  ['a plain field that takes the readable example ink', '<input data-example-ink="" placeholder={t("promo")} />'],
+  ['a plain field with no example text', '<input type="datetime-local" value={v} />'],
 ];
 
 describe('low-contrast greys detector', () => {

@@ -2,11 +2,14 @@
 // own cases (lowContrastGreysDetector.test.ts) can prove what it catches and
 // what it lets through.
 //
-// Three ways a grey below 4.5:1 on a light surface reaches a text colour:
+// Four ways a grey below 4.5:1 on a light surface reaches a text colour:
 //   1. a literal hex (`color: '#9ca3af'`, `textFaint: '#999'`);
 //   2. a palette token in a style (`color: colors.neutral[400]`) or as a
 //      placeholder colour (`placeholderTextColor={colors.neutral[400]}`);
-//   3. a class (`text-neutral-400`, `text-gray-400`, `placeholder:text-…`).
+//   3. a class (`text-neutral-400`, `text-gray-400`, `placeholder:text-…`);
+//   4. nothing at all: a DOM `<input>` or `<textarea>` paints its example text
+//      #9ca3af (Tailwind's base sheet) unless it carries `data-example-ink`,
+//      which the web home's own rule paints with the readable ink.
 // Not text, so not matched: `color=` JSX props (icons, 3:1), borders,
 // backgrounds, and the branch a condition on the dark theme picks
 // (`isDark ? colors.neutral[400] : …`, `dark:text-neutral-400`).
@@ -33,6 +36,8 @@ import ts from 'typescript';
 const LOW_HEX = /^#(?:a3a3a3|9ca3af|999999|999|888888|888|94a3b8|6b7f8f|737373)$/i;
 /** Keys whose value is a text colour. */
 const TEXT_KEYS = /^(?:color|text(?:Subtle|Faint|Muted)|placeholderTextColor)$/;
+/** A DOM field: its example text has no colour of ours unless the field asks for it. */
+const DOM_FIELD = /^(?:input|textarea)$/;
 /** A low grey class that is not the dark-theme variant. */
 const CLASS = /(?<!dark:)(?<![\w-])(?:placeholder:)?text-(?:neutral|gray)-(?:300|400)\b/g;
 
@@ -169,6 +174,9 @@ export function findLowGreys(source: string): Hit[] {
       if (TEXT_KEYS.test(key)) report(node, node.initializer);
     } else if (ts.isJsxAttribute(node) && node.name.getText(sf) === 'placeholderTextColor' && node.initializer) {
       report(node, node.initializer);
+    } else if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && DOM_FIELD.test(node.tagName.getText(sf))) {
+      const has = (name: string) => node.attributes.properties.some((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === name);
+      if (has('placeholder') && !has('data-example-ink')) found.push({ index: node.getStart(sf), text: `<${node.tagName.getText(sf)} placeholder>` });
     }
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       const text = (node as ts.LiteralLikeNode).text;

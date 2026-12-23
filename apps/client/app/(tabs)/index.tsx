@@ -1736,6 +1736,9 @@ function WebHomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {/* TG-100: a DOM field paints its example text #9ca3af (Tailwind's base sheet), 2.5:1 on white.
+          A plain field with an example text carries data-example-ink (lowContrastGreysGuard asks for it). */}
+      <style dangerouslySetInnerHTML={{ __html: `[data-example-ink]::placeholder{color:${c.textMuted};opacity:1}` }} />
       <div style={{ display: 'flex', flexDirection: 'row', height: 'calc(100vh - 60px)', fontFamily: 'Montserrat, system-ui, sans-serif', background: c.bg }}>
         {/* ═══ LEFT SIDEBAR — Booking controls ═══ */}
         <div style={{
@@ -2023,7 +2026,7 @@ function WebHomeScreen() {
                   <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
                     {t('delivery.web_recipient_label', { defaultValue: 'Destinatario *' })}
                   </label>
-                  <input type="text" value={deliveryName} onChange={(e) => setDeliveryName(e.target.value)}
+                  <input data-example-ink="" type="text" value={deliveryName} onChange={(e) => setDeliveryName(e.target.value)}
                     placeholder={t('common:profile.name', { defaultValue: 'Nombre completo' })}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
@@ -2043,7 +2046,7 @@ function WebHomeScreen() {
                       <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
                         {t('delivery.web_phone_label', { defaultValue: 'Teléfono *' })}
                       </label>
-                      <input type="tel" value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)}
+                      <input data-example-ink="" type="tel" value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)}
                         placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                         style={{
                           width: '100%', padding: '8px 10px', borderRadius: 8,
@@ -2085,7 +2088,7 @@ function WebHomeScreen() {
                   <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
                     {t('delivery.web_instructions_label', { defaultValue: 'Instrucciones' })}
                   </label>
-                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS}
+                  <input data-example-ink="" type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS}
                     placeholder={t('ride.special_instructions', { defaultValue: 'Instrucciones especiales' })}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
@@ -2214,6 +2217,7 @@ function WebHomeScreen() {
               </label>
               <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                 <input
+                  data-example-ink=""
                   type="text"
                   value={promoCode}
                   onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); dropPromo(); }}
