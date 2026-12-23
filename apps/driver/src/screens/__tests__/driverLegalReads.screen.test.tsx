@@ -7,6 +7,7 @@ import { flush, getButton, getByText, press, queryAllByText, renderScreen } from
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { scrollViewHolding } from '@tricigo/screen-test/layout';
 import PrivacyScreen from '../../../app/profile/privacy';
 import TermsScreen from '../../../app/profile/terms';
 import {
@@ -116,6 +117,19 @@ describe.each([
     expect(document.querySelector('a, iframe')).toBeNull();
     expect(queryAllByText(error)).toHaveLength(0);
     expect(queryAllByText(retry)).toHaveLength(0);
+  });
+
+  // With the largest text on a small phone, the message, the link and Retry are taller than the screen.
+  it('scrolls when the document cannot be read, with a link and a Retry big enough to tap', async () => {
+    (Platform as { OS: string }).OS = 'web';
+    await open(unavailable());
+    const area = scrollViewHolding(tr('load_error'));
+    const link = document.querySelector('a')!;
+    const retry = getButton(tr('retry'));
+    expect(area.contains(link) && area.contains(retry)).toBe(true);
+    expect(Number.parseFloat(link.style.minHeight)).toBeGreaterThanOrEqual(44);
+    expect(link.style.textDecorationLine).toBe('underline');
+    expect(Number.parseFloat(getComputedStyle(retry).minHeight)).toBeGreaterThanOrEqual(44);
   });
 
   it.each(['onError', 'onHttpError'] as const)('reopens the fallback after %s and another failed read', async failure => {

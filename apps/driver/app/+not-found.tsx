@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, useIsFocused } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight, midnightEmber, spacing } from '@tricigo/theme';
 import { usePageScheme } from '@/hooks/usePageScheme';
 
 export default function NotFoundScreen() {
@@ -12,11 +12,14 @@ export default function NotFoundScreen() {
   const focused = useIsFocused();
   const dark = usePageScheme() === 'dark';
   const page = dark ? midnightEmber.map : midnightEmber.screen;
+  // The paper of the tabs and the profile pages, where the button leads.
+  const paper = (dark ? cubanDark : cubanLight).bg.paper;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: page.bg.canvas }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: paper }}>
+      {/* React Native keeps the bar style of the last mounted screen, so this one sets it only while it is in front. */}
       {focused && <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />}
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: spacing[5] }}>
         <Text style={{
           color: page.text.secondary, fontFamily: 'JetBrainsMono_600SemiBold',
           fontSize: 16, lineHeight: 24, textAlign: 'center',

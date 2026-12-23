@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, spacing } from '@tricigo/theme';
 import { cmsService, type CmsContent } from '@tricigo/api/services/cms';
 
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -63,9 +63,9 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: cmsBody ? 0 : insets.bottom }}>
-        <View className="pt-4 px-4">
+        <View className="pt-4" style={{ paddingHorizontal: spacing[5] }}>
           <ProfileScreenHeader
             title={headerTitle}
             onBack={() => router.back()}
@@ -82,8 +82,9 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
           // CMS body available → render natively (no WebView at all).
           // Paragraphs are split on blank lines to preserve authoring intent.
           <ScrollView
-            className="flex-1 px-5"
-            contentContainerStyle={{ paddingBottom: 48 + insets.bottom }}
+            className="flex-1"
+            // The same margin as the header: the text started 3.5 dp to its right.
+            contentContainerStyle={{ paddingHorizontal: spacing[5], paddingBottom: 48 + insets.bottom }}
             showsVerticalScrollIndicator={false}
           >
             {cmsBody.split(/\n\s*\n/).map((paragraph, idx) => (
@@ -105,7 +106,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
             style={{ flex: 1 }}
             startInLoadingState
             renderLoading={() => (
-              <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: midnightEmber.screen.bg.canvas }}>
+              <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.bg.paper }}>
                 <ActivityIndicator size="large" color={midnightEmber.accent[500]} />
               </View>
             )}
@@ -113,18 +114,25 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
             onHttpError={failFallback}
           />
         ) : (
-          <View className="flex-1 items-center justify-center px-6">
+          // It scrolls: with large text on a small phone the link and Retry covered the message.
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing[5], paddingBottom: spacing[5] }}
+          >
             <Ionicons name="cloud-offline-outline" size={48} color={midnightEmber.screen.text.tertiary} />
             <Text variant="body" color="tertiary" className="mt-4 mb-4 text-center">
               {t('load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
             </Text>
-            {/* The public site disallows framing. Leave this tab available for Retry. */}
+            {/* The public site forbids framing, so the document opens in its own tab and Retry stays in this one. */}
             {Platform.OS === 'web' && (
               <a
                 href={fallbackUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ color: palette.ink.primary, textAlign: 'center', padding: 12, marginBottom: 12 }}
+                style={{
+                  color: palette.ink.primary, textAlign: 'center', textDecorationLine: 'underline',
+                  display: 'flex', alignItems: 'center', minHeight: 44, marginBottom: 12,
+                }}
               >
                 {defaultTitle} · {new URL(fallbackUrl).hostname}
               </a>
@@ -133,13 +141,13 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
               accessibilityRole="button"
               onPress={loadCms}
               className="px-6 py-3 rounded-xl"
-              style={{ backgroundColor: midnightEmber.accent[500] }}
+              style={{ backgroundColor: midnightEmber.accent[500], minHeight: 48, justifyContent: 'center' }}
             >
               <Text variant="body" color="primary" className="font-semibold">
                 {t('retry', { defaultValue: 'Reintentar' })}
               </Text>
             </Pressable>
-          </View>
+          </ScrollView>
         )}
       </View>
     </Screen>

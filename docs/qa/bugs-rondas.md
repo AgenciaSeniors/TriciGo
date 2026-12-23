@@ -1048,12 +1048,29 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
 
-- [TG-425](https://edua56621636.atlassian.net/browse/TG-425). Medium severity.
-  Driver 1.8.1 on `757db753`, 16:19 UTC. After a CMS failure, both Terms and
-  Privacy attempted to embed a page that refuses framing. Retry was missing.
-- [Local checks](../superpowers/plans/2026-12-20-tg12-driver-legal-web.md).
-  Six Chromium fixtures now open a direct link and retain Retry. Integrated
-  Expo web and real Android and iOS checks remain pending.
+### [TG-425](https://edua56621636.atlassian.net/browse/TG-425) · Terms and Privacy when the document cannot be read
+
+- **Medium severity, web build of the driver app only.** Driver 1.8.1 on `757db753`. When the
+  document could not be read, both pages embedded tricigo.com, which refuses to be embedded: an
+  empty page without «Reintentar».
+- **Fixed.** The page says the document could not be loaded, with a link that opens it in another
+  tab and «Reintentar». Phones still open the public page inside the app. The message, the link
+  and the button scroll, so large text never covers them.
+- **Retest.** On a phone without data, Perfil → Acerca de → Términos de servicio shows the error
+  with «Reintentar»; with data again, the button loads the document. Repeat with 200 % text.
+
+## Before round A · Driver profile pages · TG-7 (2026-12-23)
+
+| Where | What was wrong | Status |
+|---|---|---|
+| Acerca de, Blog | A white strip of 14 dp on each side of the cream page | Fixed, device pending |
+| Acerca de | With large text the app name took two lines aligned to the left | Fixed, device pending |
+| Términos, Privacidad | The text started 3.5 dp to the right of the title | Fixed, device pending |
+| Blog | A card without a summary kept an empty line; in the dark theme the title was almost white on white | Fixed, device pending |
+| Missing page (404) | Grey page with a small button, whatever the theme | Fixed, device pending |
+
+The same white strips are in 12 more driver pages (vehicles, trusted contacts, documents, gift,
+settings, safety, referral, help, edit profile, edit vehicle, devices, cargo settings): not fixed here.
 
 ## Before round A · Driver legal document contrast · TG-12, item 13 (2026-12-19)
 
@@ -1346,11 +1363,12 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 
 ### [TG-411](https://edua56621636.atlassian.net/browse/TG-411) · Partially translated driver articles
 
-Driver 1.8.1 at `f60c0ff7`, 2026-12-20 14:59 UTC. Medium severity. In a synthetic
-screen, a blank English title left only the summary. Switching an open article to
-English hid its Spanish body. Spanish and Portuguese skipped an English-only summary.
-[Four failing cases now pass locally](../superpowers/plans/2026-12-20-tg12-driver-blog-language.md#results).
-Verify the per-field fallback and refreshed translations on Android and iOS.
+- **Medium severity.** Driver 1.8.1 at `f60c0ff7`. A post with a blank English title showed
+  only its date and summary, and an open article with no English body went empty when the
+  app changed to English. Spanish and Portuguese had the same gap with English-only fields.
+- **Fixed.** Each field falls back to the other language on its own.
+- **Retest.** Publish a test post with one field empty in one language. In Perfil → Acerca de →
+  Blog, open it in Spanish, English and Portuguese: the title and the body are never blank.
 
 ## Before round A · Mobile 404 recovery · TG-12 and TG-13 (2026-12-19)
 

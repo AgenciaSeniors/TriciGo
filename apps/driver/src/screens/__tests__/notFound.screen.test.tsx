@@ -4,7 +4,7 @@ import { StatusBar } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import NotFoundScreen from '../../../app/+not-found';
-import { midnightEmber } from '@tricigo/theme';
+import { cubanDark, cubanLight } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import {
@@ -54,10 +54,10 @@ it.each(['light', 'dark'] as const)('follows the %s page scheme even when the ph
   const { container } = await renderScreen(NotFoundScreen);
   const nw = await compileNativewind(allClasses(container));
   const title = getByText(tr('not_found.title'));
-  const page = scheme === 'dark' ? midnightEmber.map : midnightEmber.screen;
-  const opposite = scheme === 'dark' ? midnightEmber.screen : midnightEmber.map;
-  const base = parseColor(opposite.bg.canvas)!;
-  expect(hex(backgroundBehind(title, nw, scheme, base))).toBe(hex(parseColor(page.bg.canvas)!));
+  // The same paper as the tabs and the profile pages, in the page's scheme and not the phone's.
+  const page = scheme === 'dark' ? cubanDark : cubanLight;
+  const base = parseColor((scheme === 'dark' ? cubanLight : cubanDark).bg.paper)!;
+  expect(hex(backgroundBehind(title, nw, scheme, base))).toBe(hex(parseColor(page.bg.paper)!));
   for (const el of [getByText('404'), title, getByText(tr('auth.back_to_home'))]) {
     const ink = textColor(el, nw, scheme);
     if (!ink) throw new Error(`No color for ${el.textContent}`);

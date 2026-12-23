@@ -9,7 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, midnightEmber, spacing } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, spacing } from '@tricigo/theme';
 import Constants from 'expo-constants';
 
 // Read the version from the build instead of hardcoding it. This was
@@ -26,12 +26,12 @@ export default function AboutScreen() {
   const { t } = useTranslation('common');
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
-  const palette = isDark ? midnightEmber.map : midnightEmber.screen;
+  const palette = isDark ? cubanDark : cubanLight;
 
-  const links: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; route: RoutePath; iconBg: 'primary' | 'info' | 'success' }[] = [
-    { label: t('profile.terms_of_service'), icon: 'document-text-outline', route: '/profile/terms', iconBg: 'primary' },
-    { label: t('profile.privacy_policy'), icon: 'shield-outline', route: '/profile/privacy', iconBg: 'info' },
-    { label: t('profile.blog', { defaultValue: 'Blog' }), icon: 'newspaper-outline', route: '/profile/blog', iconBg: 'success' },
+  const links: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; route: RoutePath }[] = [
+    { label: t('profile.terms_of_service'), icon: 'document-text-outline', route: '/profile/terms' },
+    { label: t('profile.privacy_policy'), icon: 'shield-outline', route: '/profile/privacy' },
+    { label: t('profile.blog', { defaultValue: 'Blog' }), icon: 'newspaper-outline', route: '/profile/blog' },
   ];
 
   return (
@@ -40,12 +40,9 @@ export default function AboutScreen() {
       bg="cuban"
       padded={false}
       edges={SCREEN_EDGES_NO_BOTTOM}
-      style={{
-        backgroundColor: isDark ? cubanDark.bg.paper : cubanLight.bg.paper,
-        paddingHorizontal: spacing[5],
-        paddingTop: 14,
-        paddingBottom: insets.bottom,
-      }}
+      className="pt-4"
+      // The paper reaches both edges: inside a padded Screen it left a white strip on each side (TG-7).
+      style={{ backgroundColor: palette.bg.paper, paddingHorizontal: spacing[5], paddingBottom: insets.bottom }}
     >
       <ProfileScreenHeader
         title={t('profile.about_title')}
@@ -53,7 +50,7 @@ export default function AboutScreen() {
         backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
       />
 
-      {/* App info */}
+      {/* App info. The texts center themselves: at 200 % the name takes two lines and filled the row. */}
       <View className="items-center mb-8">
         <View className="mb-3 rounded-2xl overflow-hidden" style={{ elevation: 6 }}>
           <Image
@@ -61,8 +58,8 @@ export default function AboutScreen() {
             style={{ width: 80, height: 80, borderRadius: 16 }}
           />
         </View>
-        <Text variant="h4" style={{ color: palette.text.primary }}>{t('profile.driver_app_name', { defaultValue: 'TriciGo Conductor' })}</Text>
-        <Text variant="bodySmall" style={{ color: palette.text.secondary }}>
+        <Text variant="h4" color="primary" className="text-center">{t('profile.driver_app_name', { defaultValue: 'TriciGo Conductor' })}</Text>
+        <Text variant="bodySmall" color="secondary" className="text-center">
           {t('profile.version', { version: APP_VERSION })}
         </Text>
       </View>
@@ -70,12 +67,12 @@ export default function AboutScreen() {
       <View
         className="rounded-2xl p-4 mb-6"
         style={{
-          backgroundColor: palette.bg.surface,
+          backgroundColor: palette.bg.elev1,
           borderWidth: 1,
-          borderColor: palette.line.default,
+          borderColor: isDark ? cubanDark.border : midnightEmber.screen.line.default,
         }}
       >
-        <Text variant="bodySmall" style={{ color: palette.text.secondary }} className="text-center">
+        <Text variant="bodySmall" color="secondary" className="text-center">
           {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de transporte en triciclo para Cuba. Conectamos pasajeros con conductores de forma rápida y segura.' })}
         </Text>
       </View>
@@ -85,7 +82,7 @@ export default function AboutScreen() {
           key={String(link.route)}
           icon={link.icon}
           label={link.label}
-          iconBg={link.iconBg}
+          iconBg="primary"
           onPress={() => router.push(link.route)}
           showBorder={i < links.length - 1}
         />
