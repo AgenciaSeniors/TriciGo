@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, serviceMarkerType, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
@@ -40,6 +40,8 @@ import { createShareReadGuard, keepShareToken, shareOrCopy, withoutShareToken } 
 import { buildShareUrl } from '@tricigo/utils/shareRide';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { MapLoading } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import './track.css';
 
 // Inline "hace X" formatter (parity con formatTimeAgo de @tricigo/utils, que
@@ -55,18 +57,9 @@ function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<st
 /** The server takes a rider's cancel in these (and the app offers it in the same ones). */
 const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
 
-function MapLoadingFallback() {
-  const { t } = useTranslation('web');
-  return (
-    <div style={{ width: '100%', height: '300px', background: 'var(--bg-light)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <span style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>{t('web.loading_map', { defaultValue: 'Cargando mapa...' })}</span>
-    </div>
-  );
-}
-
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
   ssr: false,
-  loading: () => <MapLoadingFallback />,
+  loading: () => <MapLoading />,
 });
 
 /* ── SVG Icons ── */
@@ -756,7 +749,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
     driverLocation: progressDriverLocation,
     routeCoordinates: tripRoute?.coordinates ?? null,
     totalDistanceM: tripRoute?.distanceM ?? null,
-    etaMinutes: dynamicEtaMin ?? (ride && ride.estimated_duration_s > 0 ? Math.ceil(ride.estimated_duration_s / 60) : null),
+    // Of the whole trip: the hook takes off the part already driven.
+    etaMinutes: ride && ride.estimated_duration_s > 0 ? Math.ceil(ride.estimated_duration_s / 60) : null,
     rideStatus: ride?.status ?? null,
   });
 
@@ -845,7 +839,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
       <div className="track-page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ padding: '2rem', textAlign: 'center' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: '#00C853' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>{t('track.loading_trip_data', { defaultValue: 'Cargando datos del viaje...' })}</p>
         </div>
@@ -895,6 +889,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
     && ride.status === 'in_progress'
     && haversineDistance({ latitude: driverLocation.lat, longitude: driverLocation.lng }, { latitude: dropoffLat, longitude: dropoffLng }) < PROXIMITY_THRESHOLD_M;
 
+  // Measured from where the driver is; without a position, the part of the estimate that is left.
+  const tripMinutesLeft = dynamicEtaMin ?? tripProgress.etaMinutes;
+
   const statusBadgeClass = ride.status === 'completed' ? 'track-status-badge--completed'
     : ride.status === 'searching' ? 'track-status-badge--searching'
     : 'track-status-badge--active';
@@ -905,6 +902,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   return (
     <div className="track-page">
+      <MapThemeStyle />
       <div className="track-layout">
         {/* ═══ LEFT: Map Hero ═══ */}
         <div className="track-map-hero">
@@ -915,7 +913,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
             dropoffLng={dropoffLng}
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
-            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+            driverHeading={driverLocation ? driverPos.position?.heading ?? undefined : undefined}
+            // The ride does not say its driver's vehicle (vehicle_type comes empty): its service does.
+            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
+            etaMinutes={dynamicEtaMin}
             nearbyVehicles={nearbyVehicles}
             waypoints={waypoints.map((w) => ({
               latitude: w.location.latitude,
@@ -931,28 +932,18 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {/* Minutes measured from the driver's position, and to where (D06). Without
               a position there is none: the badge used to show the length of the
               trip while nobody had accepted it yet. */}
-          {dynamicEtaMin != null && ['accepted', 'driver_en_route', 'in_progress'].includes(ride.status) && (
-            <div className="track-eta-badge">
+          {dynamicEtaMin != null && ['accepted', 'driver_en_route'].includes(ride.status) && (
+            <div className="track-eta-badge" data-covers-map>
               <IconClock />
-              <span>
-                {ride.status === 'in_progress'
-                  ? t('track.eta_dropoff', { min: dynamicEtaMin })
-                  : t('track.eta_pickup', { min: dynamicEtaMin })}
-              </span>
+              <span>{t('track.eta_pickup', { min: dynamicEtaMin })}</span>
             </div>
           )}
 
           {/* Nearby drivers count during searching */}
           {ride.status === 'searching' && (
-            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, background: 'rgba(0,0,0,0.7)', color: '#fff', padding: '6px 12px', borderRadius: 20, fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                background: (searchingDrivers.length > 0 || nearbyVehicles.length > 0) ? '#00C853' : 'var(--primary, #FF4D00)',
-                display: 'inline-block',
-                animation: (searchingDrivers.length === 0 && nearbyVehicles.length === 0) ? 'searchPulse 1.5s ease-in-out infinite' : 'none',
-              }} />
+            <div className="track-eta-badge" role="status" data-covers-map>
+              <span className="track-search-dot" aria-hidden="true" />
+              <span>
               {searchingDrivers.length > 0
                 ? t('track.drivers_reviewing', { count: searchingDrivers.length })
                 : searchRound > 0
@@ -960,6 +951,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   : nearbyVehicles.length > 0
                     ? t('track.drivers_nearby', { defaultValue: '{{count}} conductores cerca', count: nearbyVehicles.length })
                     : t('rider:searching.no_drivers_yet', { defaultValue: 'Buscando conductores cercanos...' })}
+              </span>
             </div>
           )}
 
@@ -967,17 +959,19 @@ function TrackedRide({ rideId, userId, authLoading }: {
               during the trip (parity con TripProgressBar móvil; useTripProgress
               proyecta el GPS del conductor sobre la polyline → % monótono). */}
           {tripProgress.isActive && (
-            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, right: 16, background: 'var(--bg-card)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <div className="track-trip-progress" data-covers-map>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 12, marginBottom: 8 }}>
+                <span style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   {tripProgress.progressPercent >= 100
                     ? t('track.progress_arrived', { defaultValue: 'Llegando al destino' })
-                    : t('track.progress_en_route', { defaultValue: 'En camino al destino' })}
+                    : tripMinutesLeft != null && tripMinutesLeft > 0
+                      ? t('track.eta_dropoff', { min: tripMinutesLeft })
+                      : t('track.progress_en_route', { defaultValue: 'En camino al destino' })}
                 </span>
-                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  {tripProgress.distanceRemainingKm} km
-                  {tripProgress.etaMinutes != null && tripProgress.etaMinutes > 0 ? ` · ~${tripProgress.etaMinutes} min` : ''}
-                </span>
+                {/* Without the route yet, the distance is not zero: it is not known. */}
+                {tripProgress.distanceRemainingM > 0 && (
+                  <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>{tripProgress.distanceRemainingKm} km</span>
+                )}
               </div>
               <div style={{ height: 6, borderRadius: 999, background: 'var(--switch-off)', overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${tripProgress.progressPercent}%`, background: 'var(--primary, #FF4D00)', borderRadius: 999, transition: 'width 0.5s ease' }} />
@@ -1894,7 +1888,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
       {/* Map picker for the add-stop flow (parity con el map-picker móvil). */}
       {showStopMap && (
         <StopPickerMap
-          center={{ latitude: pickupLat, longitude: pickupLng }}
+          // Where the ride is now: the stop goes ahead of it.
+          center={driverLocation ? { latitude: driverLocation.lat, longitude: driverLocation.lng } : { latitude: pickupLat, longitude: pickupLng }}
+          number={waypoints.length + 1}
           onConfirm={handleSelectStop}
           onClose={() => setShowStopMap(false)}
         />

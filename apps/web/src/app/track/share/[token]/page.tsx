@@ -8,13 +8,15 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';
-import { rideDriverMarkerType } from '@tricigo/utils';
+import { rideDriverMarkerType, serviceMarkerType } from '@tricigo/utils';
+import { MapLoading } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import { shareOrCopy } from '@/lib/rideShare';
 import { TrackPanel } from '../../TrackPanel';
 import '../../[id]/track.css';
 import { useShownAddress } from '@/lib/useShownAddress';
 
-const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false });
+const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false, loading: () => <MapLoading /> });
 
 /* ── SVG Icons ── */
 const IconCheck = () => (
@@ -322,6 +324,7 @@ export default function SharedTrackingPage() {
 
   return (
     <div className="track-page track-page--shared">
+      <MapThemeStyle />
       <div className="track-layout">
         {/* ═══ LEFT: Map Hero ═══ */}
         <div className="track-map-hero">
@@ -333,7 +336,7 @@ export default function SharedTrackingPage() {
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
             driverHeading={driverLocation?.heading ?? undefined}
-            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
             waypoints={ride.waypoints}
             rideStatus={ride.status}
             style={{ width: '100%', height: '100%', borderRadius: 0 }}

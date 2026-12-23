@@ -7,18 +7,25 @@
   font-family: 'Montserrat', system-ui, sans-serif;
 }
 
+/* --map-page-header is the measured height of the header (lib/map/useRideCamera). */
 .track-layout {
   display: grid;
   grid-template-columns: 1fr 440px;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--map-page-header, 69px));
 }
 
 /* ── Map Hero (left panel) ── */
 .track-map-hero {
-  position: relative;
-  height: 100vh;
   position: sticky;
-  top: 0;
+  top: var(--map-page-header, 69px);
+  height: calc(100vh - var(--map-page-header, 69px));
+}
+/* What the page writes over the map sits over the sheet, and goes with it. */
+.track-map-hero > [data-covers-map] {
+  bottom: calc(var(--map-sheet, 0px) + 16px);
+}
+.track-map-hero--covered > [data-covers-map] {
+  visibility: hidden;
 }
 
 .track-map-hero .mapboxgl-map {
@@ -30,7 +37,7 @@
   background: var(--bg-card);
   border-left: 1px solid var(--border-light);
   overflow-y: auto;
-  max-height: 100vh;
+  max-height: calc(100vh - var(--map-page-header, 69px));
   padding: var(--space-xl) var(--space-lg);
   display: flex;
   flex-direction: column;
@@ -214,8 +221,9 @@
   flex-shrink: 0;
 }
 
-.track-route-dot--pickup { background: var(--success); }
-.track-route-dot--dropoff { background: var(--error); }
+/* The colours of their pins on the map (lib/map/theme.ts). */
+.track-route-dot--pickup { background: var(--map-pickup-disc); }
+.track-route-dot--dropoff { background: var(--map-dropoff-fill); }
 
 .track-route-line {
   width: 2px;
@@ -344,7 +352,6 @@
 /* ── ETA Badge (floating on map) ── */
 .track-eta-badge {
   position: absolute;
-  bottom: var(--space-lg);
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
@@ -360,13 +367,37 @@
   font-weight: 700;
   color: var(--text-primary);
   z-index: 10;
-  animation: slideUp 0.4s ease both;
+  width: max-content;
+  max-width: calc(100% - 32px);
 }
 
 .track-eta-badge svg {
   width: 16px;
   height: 16px;
   color: var(--primary-text);
+}
+
+.track-search-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: searchPulse 1.5s ease-in-out infinite;
+}
+
+/* The bar of the trip, at the bottom of the map */
+.track-trip-progress {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--border-light), 0 4px 16px rgba(0, 0, 0, 0.18);
+  z-index: 10;
 }
 
 .track-eta-badge--urgent {
@@ -702,8 +733,6 @@
     grid-template-columns: 1fr;
     grid-template-rows: 1fr;
     position: relative;
-    /* The texts over the map stay above the panel at rest. */
-    --track-map-overlay-bottom: calc(55vh + 16px);
   }
 
   .track-map-hero {
@@ -712,6 +741,8 @@
     height: 100vh;
     height: 100dvh;
     z-index: 0;
+    /* Until it is measured: the panel at rest. */
+    --map-sheet: 55vh;
   }
 
   /* A sheet the rider drags (TrackPanel): its height is --track-panel-pct % of the screen. */
@@ -925,6 +956,11 @@
   background: #dc2626;
   color: #fff;
 }
+.track-dialog-btn--primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--on-primary);
+}
 .track-dialog-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -940,6 +976,35 @@
     padding-bottom: max(20px, env(safe-area-inset-bottom));
     border-radius: 20px 20px 0 0;
   }
+}
+
+/* ── Choosing a stop on the map (StopPickerMap) ── */
+.track-dialog--map {
+  max-width: 480px;
+}
+.track-dialog-map {
+  height: 320px;
+  height: clamp(200px, 48vh, 360px);
+  border-radius: 12px;
+}
+.track-dialog-picked {
+  /* Two lines from the start: the buttons do not move when the address comes. */
+  min-height: 2.8em;
+  margin: 12px 0 4px;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.track-dialog-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.track-dialog-row > .track-dialog-btn {
+  flex: 1 1 140px;
+  width: auto;
+  margin-top: 0;
 }
 
 /* ── Rating: a card only when RateDriverCard has something to show ── */

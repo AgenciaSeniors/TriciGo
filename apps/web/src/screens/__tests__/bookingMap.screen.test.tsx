@@ -1,39 +1,21 @@
-// BookingMap draws the stops of the trip and forgets the location notice once
-// both ends are chosen (TG-131). Mapbox GL needs a real browser: a fake one
-// records the markers and the area the map frames.
+// The map of the booking: it moves under a pin while an end is chosen, and then
+// shows the whole trip, numbered stops included (TG-131), in the colours of the
+// brand (TG-8).
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { act, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAP_ROUTE, MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
+import { cleanupScreens, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 
-const gl = vi.hoisted(() => ({ markers: [] as { text: string; at: number[]; live: boolean }[], bounds: [] as number[][], line: [] as number[][] }));
-
+vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
-vi.mock('mapbox-gl', () => {
-  const source = { setData: (d: { geometry?: { type: string; coordinates: number[][] } }) => { if (d.geometry?.type === 'LineString') gl.line = d.geometry.coordinates; } };
-  class FakeMap {
-    addControl() {} addSource() {} addLayer() {} off() {} remove() {} flyTo() {} setPaintProperty() {} addImage() {}
-    hasImage() { return true; }
-    getLayer() { return undefined; }
-    getSource() { return source; }
-    getCenter() { return { lat: 23.1, lng: -82.3 }; }
-    fitBounds(b: { points: number[][] }) { gl.bounds = b.points; }
-    on(event: string, cb: () => void) { if (event === 'load') setTimeout(cb, 0); }
-  }
-  class Marker {
-    entry: { text: string; at: number[]; live: boolean };
-    constructor({ element }: { element: HTMLElement }) { this.entry = { text: element.textContent!.trim(), at: [], live: true }; gl.markers.push(this.entry); }
-    setLngLat(at: number[]) { this.entry.at = at; return this; }
-    addTo() { return this; }
-    remove() { this.entry.live = false; }
-  }
-  class LngLatBounds { points: number[][] = []; extend(p: number[]) { this.points.push(p); } }
-  class Control {}
-  return { default: { supported: () => true, Map: FakeMap, Marker, LngLatBounds, NavigationControl: Control, AttributionControl: Control, accessToken: '' } };
-});
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
 
 import BookingMap, { type BookingMapProps } from '@/app/book/BookingMap';
+import { setThemePreference } from '@/lib/webTheme';
+import { finishStyle, gl, lineOn, mapSize, markersOf, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
+import { finishDownloads, stubVehicleImages } from './support/vehicleImages';
 
 const at = (label: string, latitude: number, longitude: number) => ({ label, address: label, latitude, longitude });
 const noop = () => undefined;
@@ -43,17 +25,45 @@ const PROPS: BookingMapProps = {
   locationLoading: false, locationError: 'denied', selectionStep: 'done', pickupAddress: null, dropoffAddress: null,
   centerAddress: null, centerAddressLoading: false, flyToTarget: null, routeCoords: null, routeLoading: false,
 };
+const CHOOSING: BookingMapProps = { ...PROPS, pickup: null, dropoff: null, waypoints: [], selectionStep: 'pickup', locationError: null };
 
-beforeEach(() => { gl.markers = []; gl.bounds = []; gl.line = []; });
+let setProps: (props: Partial<BookingMapProps>) => void;
+function Booking(first: BookingMapProps) {
+  const [props, set] = useState(first);
+  setProps = (next) => set((now) => ({ ...now, ...next }));
+  return <BookingMap {...props} />;
+}
+const change = (props: Partial<BookingMapProps>) => act(async () => setProps(props));
+const open = async (props: BookingMapProps) => {
+  await renderScreen(Booking, props);
+  await finishStyle();
+};
+const inView = (point: number[]) => {
+  const { x, y } = theMap().project(point as [number, number]);
+  return x > 0 && x < mapSize.width && y > 0 && y < mapSize.height;
+};
+const paintOf = (layer: string) => theMap().getLayer(layer)!.paint!;
+
+beforeEach(() => {
+  resetMapbox();
+  stubVehicleImages();
+  setThemePreference('light');
+});
+afterEach(async () => {
+  await cleanupScreens();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  setThemePreference('system');
+});
 
 describe('BookingMap', () => {
   it('numbers the stops, frames them and draws the line through them', async () => {
-    await renderScreen(BookingMap, PROPS);
-    await waitFor(() => expect(gl.markers.filter((m) => m.live && m.text).map((m) => [m.text, m.at])).toEqual([
+    await open(PROPS);
+    expect(markersOf('map-stop').map((m) => [m.getElement().textContent, placeOf(m)])).toEqual([
       ['1', [-82.38, 23.12]], ['2', [-82.4, 23.11]],
-    ]));
-    expect(gl.bounds).toContainEqual([-82.4, 23.11]);
-    expect(gl.line).toEqual([[-82.35, 23.13], [-82.38, 23.12], [-82.4, 23.11], [-82.38, 23.14]]);
+    ]);
+    for (const point of lineOn('route')) expect(inView(point), `${point} is in view`).toBe(true);
+    expect(lineOn('route')).toEqual([[-82.35, 23.13], [-82.38, 23.12], [-82.4, 23.11], [-82.38, 23.14]]);
   });
 
   it('the denied location is said only while there is an end to choose', async () => {
@@ -63,5 +73,111 @@ describe('BookingMap', () => {
     await first.unmount();
     await renderScreen(BookingMap, PROPS);
     expect(screenText()).not.toContain(denied);
+  });
+});
+
+describe.each<MapThemeName>(['light', 'dark'])('the trip in the %s theme (TG-8)', (theme) => {
+  beforeEach(() => setThemePreference(theme));
+
+  it('has the base, the route and the pins of the brand', async () => {
+    await open(PROPS);
+    expect(theMap().styles).toEqual([mapStyleFor(theme)]);
+    expect(paintOf('land')['background-color']).toBe(MAP_THEME[theme].base.land);
+    expect([paintOf('route-line')['line-color'], paintOf('route-line')['line-width']]).toEqual([MAP_THEME[theme].route.center, MAP_ROUTE.preview.width]);
+    expect([paintOf('route-casing')['line-color'], paintOf('route-casing')['line-width']]).toEqual([MAP_THEME[theme].route.casing, MAP_ROUTE.preview.casing]);
+    expect(markersOf('map-pickup').map(placeOf)).toEqual([[-82.35, 23.13]]);
+    expect(markersOf('map-dropoff').map((m) => [placeOf(m), m.anchor])).toEqual([[[-82.38, 23.14], 'bottom']]);
+  });
+});
+
+describe('the line of the trip (TG-8)', () => {
+  const AROUND: [number, number][] = [[23.1301, -82.35], [23.17, -82.36], [23.1399, -82.38]];
+
+  it('goes from pin to pin, and the camera shows all of it', async () => {
+    await open({ ...PROPS, waypoints: [] });
+    expect(inView([-82.36, 23.17])).toBe(false);
+    await change({ routeCoords: AROUND });
+    // The router stops at the nearest street: the line goes on to the two pins.
+    expect(lineOn('route')[0]).toEqual([-82.35, 23.13]);
+    expect(lineOn('route').at(-1)).toEqual([-82.38, 23.14]);
+    expect(inView([-82.36, 23.17])).toBe(true);
+  });
+
+  it('is not a straight line while the real one is on its way', async () => {
+    await open({ ...PROPS, routeLoading: true });
+    expect(lineOn('route')).toEqual([]);
+    await change({ routeLoading: false, routeCoords: AROUND });
+    expect(lineOn('route')).toHaveLength(5);
+  });
+
+  it('keeps the trip through a change of theme', async () => {
+    await open({ ...PROPS, routeCoords: AROUND });
+    const line = lineOn('route');
+    await act(async () => setThemePreference('dark'));
+    await finishStyle();
+    expect(lineOn('route')).toEqual(line);
+    expect(paintOf('route-line')['line-color']).toBe(MAP_THEME.dark.route.center);
+    expect(paintOf('route-casing')['line-color']).toBe(MAP_THEME.dark.route.casing);
+  });
+});
+
+describe('choosing an end (TG-8)', () => {
+  const pin = () => document.querySelector('.map-center-pin');
+
+  it('the pin over the map is the one that will be left there', async () => {
+    await open(CHOOSING);
+    expect(pin()!.querySelector('.map-pickup')).not.toBeNull();
+    // For the eye: the hint above says how it is used.
+    expect(pin()!.getAttribute('aria-hidden')).toBe('true');
+    const canvas = theMap().getCanvas();
+    expect(document.getElementById(canvas.getAttribute('aria-describedby')!)!.textContent).toBe(tr('book.map_instruction_pickup', { ns: 'web' }));
+    await change({ pickup: PROPS.pickup, selectionStep: 'dropoff' });
+    expect(pin()!.querySelector('.map-dropoff svg')).not.toBeNull();
+    await change({ dropoff: PROPS.dropoff, selectionStep: 'done' });
+    expect(pin()).toBeNull();
+  });
+
+  it('the pickup that was just chosen is not under the pin of the destination', async () => {
+    await open(CHOOSING);
+    await change({ pickup: PROPS.pickup, selectionStep: 'dropoff' });
+    const { x, y } = theMap().project(placeOf(markersOf('map-pickup')[0]!));
+    // The pin of the destination is 48 px tall over the middle of the map.
+    expect(Math.hypot(x - mapSize.width / 2, y - mapSize.height / 2)).toBeGreaterThan(60);
+    expect(inView(placeOf(markersOf('map-pickup')[0]!))).toBe(true);
+  });
+
+  it('the person is a neutral dot with a name, and never a vehicle', async () => {
+    await open({ ...CHOOSING, userLocation: { latitude: 23.13, longitude: -82.36 } });
+    expect(markersOf('map-self').map((m) => [placeOf(m), m.getElement().getAttribute('aria-label')])).toEqual([[[-82.36, 23.13], 'Tu ubicación']]);
+  });
+
+  it('the vehicles near the pickup are there, and again after a change of theme', async () => {
+    const nearbyVehicles = [{ driver_profile_id: 'd1', latitude: 23.131, longitude: -82.351, heading: 90, vehicle_type: 'moto', custom_per_km_rate_cup: null }];
+    await open({ ...CHOOSING, nearbyVehicles: nearbyVehicles as never });
+    await finishDownloads();
+    const shown = () => (theMap().sources['nearby-vehicles']?.data.features ?? []).length;
+    expect(shown()).toBe(1);
+    await act(async () => setThemePreference('dark'));
+    await finishStyle();
+    await act(async () => undefined);
+    expect(shown()).toBe(1);
+    expect(theMap().getLayer('nearby-vehicles-layer')).toBeDefined();
+    // The new style came without the drawings.
+    expect(theMap().hasImage('nearby-moto')).toBe(true);
+  });
+
+  it('does not open a map in a box without a size', async () => {
+    let grow: () => void = noop;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(run: () => void) { grow = run; }
+      observe() {}
+      disconnect() {}
+    });
+    Object.assign(mapSize, { width: 0, height: 0 });
+    await renderScreen(Booking, CHOOSING);
+    expect(gl.maps).toEqual([]);
+    Object.assign(mapSize, { width: 390, height: 420 });
+    await act(async () => grow());
+    expect(gl.maps).toHaveLength(1);
   });
 });
