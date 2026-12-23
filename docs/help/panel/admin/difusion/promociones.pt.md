@@ -13,10 +13,13 @@
 }
 ---
 
-1. Em **Promoções**, confira o **Código**, o desconto, o estado e os **Usos**. **Programada** ainda não começou, **Vencida** já terminou e **Sem usos** esgotou os resgates. Se aparecer **Aguardando aprovação**, leia as condições antes de clicar em **Aprovar e ativar**. Se a versão mudou, confira os novos termos antes de decidir novamente.
-2. Em **Indicações**, selecione **Pendentes**. Confira quem fez o convite, quem o recebeu e o bônus da linha. Os indicadores do topo são calculados separadamente e mantêm o mesmo alcance quando você filtra a lista.
-3. Se a indicação for válida e o pagamento for devido, escolha **Premiar**. O painel pede o valor ao servidor nesse momento e diz quanto cada pessoa recebe. Se mudar antes de você confirmar, ele pergunta de novo. **Invalidar** descarta a indicação de forma irreversível. Confira o estado após a atualização da lista.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-**Cruzado** marca os dois convites quando duas pessoas se convidaram entre si. O painel não invalida nenhum sozinho. **Viajou?** conta as viagens concluídas da pessoa convidada, sem as que fez com quem a convidou. Os dias pendentes são períodos completos de 24 horas. Revise os dois antes de premiar.
+1. Em **Promociones**, confira o **Código**, o desconto, o **Estado** e os **Usos**. **Programada** ainda não começou, **Vencida** já terminou e **Sin usos** esgotou os usos. O marketing pode criar e ativar promoções sem a sua aprovação, então confira também as que já estão ativas. **Pendiente de aprobación** só pode aparecer em uma promoção antiga: leia as condições antes de usar **Aprobar y activar**. Se a versão mudou, leia a nova antes de decidir de novo.
+2. Em **Referidos**, selecione **Pendientes**. Uma indicação fica ali até que a pessoa convidada conclua a primeira viagem. Então o bônus é pago sozinho. Os indicadores do topo são calculados à parte e mantêm o alcance quando você filtra.
+3. Use **Premiar** só se for preciso pagar uma indicação à mão. Enquanto está pendente, a linha mostra o que seria pago hoje. Ao clicar em **Premiar**, o painel pede de novo o valor ao servidor e diz quanto cada pessoa recebe. Se algo mudar antes de você confirmar, ele pergunta outra vez. O painel não deixa pagar duas vezes pelo mesmo telefone.
+4. **Invalidar** descarta a indicação de forma irreversível. Verifique a situação depois de atualizar a lista.
 
-**Valores das indicações (CUP)** define os valores dos próximos pagamentos. Alterar os valores e decidir sobre uma indicação são operações distintas. Se a confirmação falhar, confira o estado atual antes de repetir a ação.
+**Cruzado** marca os dois convites quando duas pessoas se convidaram entre si. O painel não invalida nenhum por conta própria. **¿Viajó?** conta as viagens concluídas da pessoa convidada, sem as que fez com quem a convidou. Os dias pendentes são períodos completos de 24 horas. Confira as duas coisas antes de premiar.
+
+Mudar os valores só afeta os próximos pagamentos. Se uma confirmação falhar, consulte a situação de novo antes de repeti-la.

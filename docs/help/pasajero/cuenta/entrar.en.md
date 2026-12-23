@@ -1,7 +1,7 @@
 ---
 {
   "title": "Sign in as a rider and confirm your phone number",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "sign-in"
@@ -20,10 +20,20 @@
 }
 ---
 
-1. In the rider app or [on the web](https://tricigo.com/login), check the country code. For a Cuban mobile number, enter the eight digits after +53. For another country, change the country code first.
-2. Tap **Send code**. If the screen says you already have a code, find your most recent text message. Enter its six digits. The code is checked when you enter the last digit. If the app reports a connection problem and asks you to reload your profile, tap **Verify** again.
-3. If your code expired or never arrived, check your number and wait for the countdown to finish before choosing **Resend code**. If text messages are paused, try later. Keep your code private.
+1. In the app or on [the website](https://tricigo.com/login), enter your number. For a Cuban mobile, enter the eight digits after +53. If it is from another country, tap **My number is from another country** in the app and type + and the country code before the number. On the website, replace +53 with your country code.
+2. Tap **Send code** and enter the six digits from the text message. The code is checked as soon as you enter the last one. Do not share it with anyone.
+3. If this is your first time signing in with your phone, enter your name and tap **Continue**. Everything else is optional.
 
-If you choose Google or Apple, return to TriciGo when you finish. You may still need to confirm your phone by text and enter your full name. Receiving promotional messages is optional.
+## If the code does not arrive or does not work
 
-If you opened a link to confirm your email address, return to the app after confirmation. If the link expired, save the address again in your profile to request a new link.
+- Check the number. If it is wrong, tap **Back** in the app or **Change number** on the website.
+- Wait for the countdown to finish and tap **Resend code**. If you got several texts, use the latest one.
+- If you read that too many codes were requested and you already have one, tap **Already got a code? Enter it** in the app. On the website, enter it on the screen that opens.
+- If you read that the connection is unstable, tap **Verify** again. Do not ask for another code.
+- If you read that codes cannot be sent by SMS right now, try again later.
+
+## Sign in with Google or Apple
+
+Tap **Continue with Google** or, if it appears, **Continue with Apple**. The first time, you have to confirm your phone with a code by text. In the app, tap **Verify** after entering it.
+
+If you already have an account with your phone, sign in with your phone, because Google and Apple can open another one. If you read that the number already has an account, tap **Wrong account? Sign out** and sign in with your phone.
