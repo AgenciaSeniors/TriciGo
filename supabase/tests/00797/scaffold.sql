@@ -1,6 +1,6 @@
 -- Scaffold of the rehearsal of 00797 (the 50 km maximum counts the stops, TG-397). Needs PostGIS.
 -- rides and ride_waypoints with the columns, policies and grants the guard and the booking use, and
--- the three live functions, copied from production on 2026-12-23 (md5 of each body next to it).
+-- the live functions, copied from production on 2026-12-23 (md5 of each body next to it).
 SET client_min_messages = warning;
 
 DO $roles$
@@ -45,7 +45,8 @@ CREATE TABLE public.rides (
   status public.ride_status NOT NULL DEFAULT 'searching',
   ride_mode text NOT NULL DEFAULT 'passenger',
   pickup_location geography NOT NULL,
-  dropoff_location geography NOT NULL
+  dropoff_location geography NOT NULL,
+  estimated_fare_cup integer NOT NULL DEFAULT 1000
 );
 ALTER TABLE public.rides ENABLE ROW LEVEL SECURITY;
 CREATE POLICY r_select_customer ON public.rides FOR SELECT USING (customer_id = (SELECT auth.uid()) OR is_admin());
@@ -290,4 +291,40 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.create_ride_with_stops(jsonb, jsonb) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.create_ride_with_stops(jsonb, jsonb) TO authenticated;
+
+CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb NOT NULL);
+CREATE TABLE public.rpc_attempt_log (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, rpc_name text NOT NULL, caller_uid uuid, target_id uuid,
+  outcome text NOT NULL, metadata jsonb, created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE public.rpc_attempt_log ENABLE ROW LEVEL SECURITY;
+
+-- Live body of 2026-12-23.
+CREATE OR REPLACE FUNCTION public.log_rpc_attempt(p_rpc_name text, p_caller_uid uuid, p_target_id uuid, p_outcome text, p_metadata jsonb DEFAULT NULL::jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  INSERT INTO rpc_attempt_log (rpc_name, caller_uid, target_id, outcome, metadata)
+  VALUES (p_rpc_name, p_caller_uid, p_target_id, p_outcome, p_metadata);
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.log_rpc_attempt(text, uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.log_rpc_attempt(text, uuid, uuid, text, jsonb) TO service_role;
+
+-- A stand-in for the fare recalculation of a stop (trg_recalc_fare_on_waypoint_change): the same two
+-- writes in the same order as recalc_ride_estimate_with_waypoints, the snapshot and then the ride.
+CREATE TABLE public.ride_pricing_snapshots (ride_id uuid PRIMARY KEY REFERENCES public.rides(id), total integer NOT NULL DEFAULT 1000);
+CREATE FUNCTION public.tg_recalc_fare_on_waypoint_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog' AS $$
+BEGIN
+  UPDATE ride_pricing_snapshots SET total = total + 1 WHERE ride_id = coalesce(NEW.ride_id, OLD.ride_id);
+  UPDATE rides SET estimated_fare_cup = estimated_fare_cup + 1 WHERE id = coalesce(NEW.ride_id, OLD.ride_id);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_recalc_fare_on_waypoint_change AFTER INSERT OR DELETE OR UPDATE ON public.ride_waypoints
+  FOR EACH ROW EXECUTE FUNCTION public.tg_recalc_fare_on_waypoint_change();
 RESET ROLE;

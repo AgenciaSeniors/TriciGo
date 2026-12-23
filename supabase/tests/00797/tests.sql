@@ -1,5 +1,6 @@
 -- Checks of 00797: a rider's stop may not take the ride over 50 km, measured from the pickup to the
--- destination through every stop. A check that does not hold inserts a row into rehearsal._t_fail.
+-- destination through every stop, and only with the switch on. The races are in run.sh, after this
+-- file. A check that does not hold inserts a row into rehearsal._t_fail.
 -- Every point is on one meridian, so a leg is the difference of its two distances from the pickup.
 -- The destination is 2 km north of it.
 
@@ -43,6 +44,73 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA rehearsal TO PUBLIC;
 CREATE FUNCTION rehearsal.expect(p_name text, p_got text, p_want text) RETURNS void LANGUAGE sql AS
 $$ INSERT INTO rehearsal._t_fail SELECT p_name, format('expected %s, got %s', p_want, coalesce(p_got, 'NULL'))
     WHERE p_got IS DISTINCT FROM p_want $$;
+
+-- The switch, as a super admin leaves it.
+CREATE FUNCTION rehearsal.enforce(p_value jsonb) RETURNS void LANGUAGE sql AS
+$$ INSERT INTO public.platform_config VALUES ('ride_stops_max_length_enforced', p_value)
+   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value $$;
+CREATE FUNCTION rehearsal.logged(p_ride uuid) RETURNS text LANGUAGE sql AS
+$$ SELECT coalesce(string_agg(outcome || ' ' || (metadata->>'length_m'), ', ' ORDER BY id), 'nothing')
+     FROM public.rpc_attempt_log WHERE rpc_name = 'ride_stops_max_length' AND target_id = p_ride $$;
+
+SELECT rehearsal.expect('S1 the switch starts off',
+  (SELECT value::text FROM public.platform_config WHERE key = 'ride_stops_max_length_enforced'), 'false');
+
+-- Switch off: every stop is saved, and a ride over the maximum leaves a row in the log.
+DO $off$
+DECLARE
+  c_rider constant uuid := 'a0000000-0000-4000-8000-000000000001';
+  r uuid;
+  v_value jsonb;
+BEGIN
+  r := rehearsal.ride();
+  PERFORM rehearsal.expect('F1 off: a far stop is added', rehearsal.add_stops(c_rider, 'authenticated', r, 1, 30000), 'ok');
+  PERFORM rehearsal.expect('F2 off: and it is saved', (SELECT count(*)::text FROM public.ride_waypoints WHERE ride_id = r), '1');
+  PERFORM rehearsal.expect('F3 off: its length is logged', rehearsal.logged(r), 'over_limit 58000');
+  PERFORM rehearsal.expect('F4 off: with who added it and the limit',
+    (SELECT caller_uid::text || ' ' || (metadata->>'limit_m') || ' ' || (metadata->>'sort_order') FROM public.rpc_attempt_log WHERE target_id = r),
+    c_rider || ' 50100 1');
+  r := rehearsal.ride();
+  PERFORM rehearsal.expect('F5 off: a near stop is added', rehearsal.add_stops(c_rider, 'authenticated', r, 1, 10000), 'ok');
+  PERFORM rehearsal.expect('F6 off: and leaves nothing in the log', rehearsal.logged(r), 'nothing');
+  -- What the panel or a hand could leave there. Only true turns it on.
+  FOREACH v_value IN ARRAY ARRAY['"false"', '""', '"yes"', '1', 'null', '{}']::jsonb[] LOOP
+    PERFORM rehearsal.enforce(v_value);
+    r := rehearsal.ride();
+    PERFORM rehearsal.expect('F7 ' || v_value::text || ' is off', rehearsal.add_stops(c_rider, 'authenticated', r, 1, 30000), 'ok');
+  END LOOP;
+  DELETE FROM public.platform_config WHERE key = 'ride_stops_max_length_enforced';
+  r := rehearsal.ride();
+  PERFORM rehearsal.expect('F8 no row is off', rehearsal.add_stops(c_rider, 'authenticated', r, 1, 30000), 'ok');
+  -- The panel saves text.
+  PERFORM rehearsal.enforce('"true"');
+  r := rehearsal.ride();
+  PERFORM rehearsal.expect('F9 "true" as text is on', rehearsal.add_stops(c_rider, 'authenticated', r, 1, 30000), 'waypoint_too_far');
+END
+$off$;
+
+-- Off: a failure to measure never blocks a stop. The broken function goes away with the block.
+SELECT rehearsal.enforce('false');
+SET client_min_messages = error;
+DO $broken$
+DECLARE r uuid; v_got text;
+BEGIN
+  r := rehearsal.ride();
+  BEGIN
+    CREATE OR REPLACE FUNCTION public._ride_length_with_stop_m(p_ride_id uuid, p_location geography, p_sort_order integer)
+      RETURNS double precision LANGUAGE plpgsql AS 'BEGIN RETURN 1 / (p_sort_order - p_sort_order); END';
+    v_got := rehearsal.add_stops('a0000000-0000-4000-8000-000000000001', 'authenticated', r, 1, 1000);
+    RAISE EXCEPTION 'undo';
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+  PERFORM rehearsal.expect('F10 off: a ride that cannot be measured still takes its stop', v_got, 'ok');
+END
+$broken$;
+SET client_min_messages = notice;
+
+-- Switch on, from here to the end of the file.
+SELECT rehearsal.enforce('true');
 
 DO $t$
 DECLARE
@@ -142,3 +210,26 @@ SELECT rehearsal.expect('T21 a booking with a near stop is made',
   rehearsal.book('e0000000-0000-4000-8000-000000000002', 5000), 'ok');
 SELECT rehearsal.expect('T22 it keeps its stop',
   (SELECT count(*)::text FROM public.ride_waypoints WHERE ride_id = 'e0000000-0000-4000-8000-000000000002'), '1');
+
+-- The rows of a refusal go with it: the log of the switch off is not the log of the refusals.
+SELECT rehearsal.expect('T23 a refused booking leaves nothing in the log',
+  rehearsal.logged('e0000000-0000-4000-8000-000000000001'), 'nothing');
+
+-- The rides of the races in run.sh.
+INSERT INTO public.rides (id, customer_id, driver_id, status, pickup_location, dropoff_location)
+  SELECT ('b0000000-0000-4000-8000-00000000000' || n)::uuid, 'a0000000-0000-4000-8000-000000000001',
+         'd1000000-0000-4000-8000-000000000001', 'in_progress', rehearsal.pt(0), rehearsal.pt(2000)
+    FROM generate_series(1, 3) n;
+INSERT INTO public.ride_pricing_snapshots (ride_id) SELECT id FROM public.rides WHERE id::text LIKE 'b0000000%';
+
+-- Wait up to 10 s for the other session of a race to be stopped by a lock.
+CREATE FUNCTION rehearsal.wait_for_second() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  FOR i IN 1..200 LOOP
+    PERFORM pg_stat_clear_snapshot();
+    IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'race_second'
+                AND datname = current_database() AND wait_event_type = 'Lock') THEN RETURN; END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  RAISE EXCEPTION USING ERRCODE = 'XX000', MESSAGE = 'the second session never waited for a lock';
+END $$;

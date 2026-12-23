@@ -1859,6 +1859,8 @@
     "fare_raise_enabled_help": "Allows the rider to raise the offer when nobody accepted the first round (TG-34).",
     "zone_fare_floor_enforced": "Minimum fare enforcement in special zones",
     "zone_fare_floor_enforced_help": "Rejects a zone ride (airport) quoted below its minimum. Turn it on when almost nobody uses an app version older than the one that quotes the minimum (TG-36, with 2.0.0).",
+    "ride_stops_max_length_enforced": "50 km maximum with stops, on the server",
+    "ride_stops_max_length_enforced_help": "Refuses a stop that takes the ride over 50 km. Off, it only records it. Turn it on when nobody has opened a rider app older than 2.0.0 in 30 days: 1.8.1 would book without that stop and without a warning (TG-397).",
     "fare_raise_after_s": "Wait before raising the offer (seconds)",
     "fare_raise_after_s_help": "Seconds of searching before showing the option (default 45).",
     "fare_raise_steps_pct": "Raise steps (%)",
