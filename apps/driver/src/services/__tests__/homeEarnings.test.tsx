@@ -77,15 +77,18 @@ describe('fetchHomeEarnings (the "Hoy" and "Ayer" cards)', () => {
     ]);
   });
 
-  it('without the ledger the cards still show the fares and tips', async () => {
+  it('without the ledger it throws, so a card keeps its last figure instead of one without the cover', async () => {
     backend.onPath('/rest/v1/ledger_transactions', () => json({ message: 'timeout' }, { status: 500 }));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    expect(await fetchHomeEarnings(DRIVER, '2026-12-10T04:00:00.000Z', null, 0.15)).toEqual({
-      amount: 2507 + 100,
-      trips: 2,
-      gross: 2950,
-    });
+    await expect(fetchHomeEarnings(DRIVER, '2026-12-10T04:00:00.000Z', null, 0.15)).rejects.toThrow();
+  });
+
+  it('without the ledger, a day with no covered discount still adds up', async () => {
+    backend.onPath('/rest/v1/rides', () => json([PLAIN_TRIP]));
+    backend.onPath('/rest/v1/ledger_transactions', () => json({ message: 'timeout' }, { status: 500 }));
+
+    expect(await fetchHomeEarnings(DRIVER, '2026-12-10T04:00:00.000Z', null, 0.15)).toEqual({ amount: 850 + 100, trips: 1, gross: 1000 });
   });
 
   it("takes each trip's commission from its final snapshot, as Ganancias does", async () => {

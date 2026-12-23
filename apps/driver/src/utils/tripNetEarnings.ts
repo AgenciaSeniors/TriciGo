@@ -5,6 +5,8 @@ type EarningsTrip = {
   commission_amount?: number | null;
   /** What the server paid for a rider's discount, read from the ledger (TG-109). */
   discount_cover_cup?: number | null;
+  /** The ledger could not be read for this trip's covered discount: its net is not final. */
+  discount_cover_unknown?: boolean;
 };
 
 /**

@@ -60,12 +60,19 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
     expect(stats.totalEarnings - stats.totalCommission + stats.totalTips + stats.totalDiscountCovers).toBe(stats.netEarnings);
   });
 
+  it('says the covers are unknown when the ledger could not be read for a trip (TG-109)', () => {
+    const trip = { final_fare_cup: 800, commission_amount: 120, discount_cover_unknown: true } as never;
+    expect(periodEarningsStats([trip], 0.15).coversUnknown).toBe(true);
+    expect(periodEarningsStats([{ final_fare_cup: 800, commission_amount: 120, discount_cover_cup: 170 } as never], 0.15).coversUnknown).toBe(false);
+  });
+
   it('is all zeros with no trips', () => {
     expect(periodEarningsStats([], 0.15)).toEqual({
       totalEarnings: 0,
       totalCommission: 0,
       totalTips: 0,
       totalDiscountCovers: 0,
+      coversUnknown: false,
       netEarnings: 0,
       completedCount: 0,
       avgPerTrip: 0,

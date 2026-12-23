@@ -133,14 +133,17 @@ describe('attachDiscountCovers', () => {
     expect((await attachDiscountCovers([promoRide]))[0]?.discount_cover_cup).toBe(0);
   });
 
-  it('never throws: without the ledger the rows come back without the field', async () => {
+  it('never throws: without the ledger a covered ride is marked unknown, and a plain one is 0', async () => {
     failWith = 500;
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const rows = await attachDiscountCovers([promoRide, plain]);
 
     expect(rows).toHaveLength(2);
-    expect(rows.every((r) => !('discount_cover_cup' in r))).toBe(true);
+    expect('discount_cover_cup' in rows[0]!).toBe(false);
+    expect(rows[0]?.discount_cover_unknown).toBe(true);
+    expect(rows[1]?.discount_cover_cup).toBe(0);
+    expect(rows[1]?.discount_cover_unknown).toBeUndefined();
     expect(console.warn).toHaveBeenCalled();
   });
 });

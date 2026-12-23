@@ -22,6 +22,8 @@ export interface PeriodStats {
   totalTips: number;
   /** What the server paid for the riders' discounts, read from the ledger (TG-109). */
   totalDiscountCovers: number;
+  /** The ledger could not be read for some trip's cover: the net and the cover are approximate. */
+  coversUnknown?: boolean;
   netEarnings: number;
   completedCount: number;
   avgPerTrip: number;

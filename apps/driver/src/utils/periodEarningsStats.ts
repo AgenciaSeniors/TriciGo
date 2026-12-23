@@ -13,13 +13,14 @@ import type { PeriodStats } from '@/components/earnings/EarningsStatsCards';
  * the fare and pays no commission.
  */
 export function periodEarningsStats(
-  trips: Array<Ride & { commission_amount?: number | null; discount_cover_cup?: number | null }>,
+  trips: Array<Ride & { commission_amount?: number | null; discount_cover_cup?: number | null; discount_cover_unknown?: boolean }>,
   commissionRate: number,
 ): PeriodStats {
   let totalEarnings = 0;
   let totalCommission = 0;
   let totalTips = 0;
   let totalDiscountCovers = 0;
+  let coversUnknown = false;
   let completedCount = 0;
   let totalDurationSec = 0;
 
@@ -32,6 +33,7 @@ export function periodEarningsStats(
       : Math.round(fare * commissionRate);
     totalTips += trip.tip_amount ?? 0;
     totalDiscountCovers += trip.discount_cover_cup ?? 0;
+    if (trip.discount_cover_unknown) coversUnknown = true;
     completedCount++;
     totalDurationSec += trip.actual_duration_s ?? trip.estimated_duration_s ?? 0;
   }
@@ -46,6 +48,7 @@ export function periodEarningsStats(
     totalCommission,
     totalTips,
     totalDiscountCovers,
+    coversUnknown,
     netEarnings,
     completedCount,
     avgPerTrip,

@@ -317,12 +317,15 @@ function NativeTripsScreen() {
   const onRefresh = useCallback(() => { readTrips('refresh'); }, [readTrips]);
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
-  const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null } }) => {
+  const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null; discount_cover_unknown?: boolean } }) => {
     // A disputed trip was paid when it completed: it shows its earnings like a
     // completed one, with its own pill.
     const isCompleted = isPaidTrip(item);
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
+    // TG-109: the ledger could not be read for this trip's discount cover, so the figure leaves
+    // it out and is not final: it says so with "~".
+    const netShown = `${item.discount_cover_unknown ? '~' : ''}${formatCUP(netEarningsCup)}`;
     // A trip that never closed (TG-123): a canceled one says nothing was charged, never its estimate.
     const charge = rideCharge(item);
     const nothingCharged = !isCompleted && charge.kind === 'not_charged';
@@ -345,7 +348,7 @@ function NativeTripsScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
-            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
+            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + netShown
             : nothingCharged ? t('common:ride_charge.not_charged') : `${chargeLabel} ${formatCUP(chargedCup)}`
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
@@ -455,7 +458,7 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {formatCUP(netEarningsCup)}
+                  {netShown}
                 </Text>
                 <Text
                   style={{

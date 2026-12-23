@@ -65,12 +65,13 @@ export async function fetchDiscountCovers(rideIds: readonly string[]): Promise<M
  * The rows with `discount_cover_cup` set: the cover paid for a ride with a covered
  * discount, 0 for any other. Only rides whose discount the server covers are looked
  * up, so most lists cost no extra request. Never throws: if the ledger cannot be
- * read, the rows come back without the field (the figures leave the cover out,
- * as they did before) and the error is logged.
+ * read, the rows with a covered discount come back without the field and with
+ * `discount_cover_unknown: true`, and the error is logged. A figure that includes
+ * such a row is not final: callers say so ("~") or keep the figure they had.
  */
 export async function attachDiscountCovers<T extends DiscountCoverInput & { id: string }>(
   rows: readonly T[],
-): Promise<(T & { discount_cover_cup?: number })[]> {
+): Promise<(T & { discount_cover_cup?: number; discount_cover_unknown?: boolean })[]> {
   const covered = rows.filter(hasCoveredDiscount).map((r) => r.id);
   if (covered.length === 0) return rows.map((r) => ({ ...r, discount_cover_cup: 0 }));
   try {
@@ -78,6 +79,6 @@ export async function attachDiscountCovers<T extends DiscountCoverInput & { id: 
     return rows.map((r) => ({ ...r, discount_cover_cup: covers.get(r.id) ?? 0 }));
   } catch (err) {
     console.warn('[discount-cover] ledger read failed; the earnings leave the cover out', err);
-    return rows.map((r) => ({ ...r }));
+    return rows.map((r) => (hasCoveredDiscount(r) ? { ...r, discount_cover_unknown: true } : { ...r, discount_cover_cup: 0 }));
   }
 }

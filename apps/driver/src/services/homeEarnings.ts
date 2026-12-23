@@ -34,8 +34,8 @@ type EarningsQueryRow = Omit<EarningsRow, 'commission_amount'> & {
 
 /**
  * The earnings of the paid trips completed from `sinceIso` (inclusive) to `untilIso`
- * (exclusive; open when null). Throws the query's error; a ledger that cannot be read
- * leaves the covers out (attachDiscountCovers logs it).
+ * (exclusive; open when null). Throws the query's error, and throws when the ledger
+ * cannot be read for a trip with a covered discount (attachDiscountCovers logs it).
  */
 export async function fetchHomeEarnings(
   driverProfileId: string,
@@ -63,5 +63,8 @@ export async function fetchHomeEarnings(
     }),
   );
   const rows = await attachDiscountCovers(trips);
+  // Without the cover the figure is short of what the server paid: throw, so the card keeps
+  // the figure it had, as when the query itself fails.
+  if (rows.some((row) => row.discount_cover_unknown)) throw new Error('discount cover unknown: the ledger could not be read');
   return homeEarnings(rows, commissionRate);
 }

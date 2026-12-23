@@ -204,10 +204,15 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
     breakdown.push({ label: t('earnings.breakdown_tips'), amount: `+${formatCUP(periodStats.totalTips)}` });
   }
   // TG-109: what the server paid for the riders' discounts is part of the net, so it gets its own line.
-  if (periodStats.totalDiscountCovers > 0) {
+  // When the ledger could not be read for some trip, the line and the net are approximate ("~").
+  const approx = periodStats.coversUnknown ? '~' : '';
+  if (periodStats.totalDiscountCovers > 0 || periodStats.coversUnknown) {
     breakdown.push({
       label: t('earnings.breakdown_discount_cover'),
-      amount: `+${formatCUP(periodStats.totalDiscountCovers)}`,
+      // None read at all: not a figure, the same dash as while loading.
+      amount: periodStats.coversUnknown && periodStats.totalDiscountCovers === 0
+        ? '—'
+        : `+${approx}${formatCUP(periodStats.totalDiscountCovers)}`,
     });
   }
 
@@ -278,7 +283,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
-                {loading ? '—' : formatCUP(periodStats.netEarnings)}
+                {loading ? '—' : `${approx}${formatCUP(periodStats.netEarnings)}`}
               </Text>
               {!loading && (
                 <View style={{ marginTop: 12, gap: 4 }}>
