@@ -3182,7 +3182,7 @@ function IdleView({ online }: { online: boolean }) {
                   style={{
                     fontFamily: 'Inter',
                     fontSize: 13,
-                    color: tokens.ink.subtle,
+                    color: mode === 'dark' ? tokens.ink.secondary : tokens.ink.subtle,
                     marginBottom: 2,
                   }}
                 >

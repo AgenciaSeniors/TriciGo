@@ -3,11 +3,13 @@ import { View, Pressable, Image, ScrollView, useWindowDimensions } from 'react-n
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { partnerPlaceService } from '@tricigo/api';
+import { colors } from '@tricigo/theme';
 import type { PartnerPlace } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { tricigoCategoryEmoji } from '@tricigo/utils';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import type { Tokens } from '@/hooks/useTokens';
+import { useThemeStore } from '@/stores/theme.store';
 
 interface Props {
   latitude: number | null;
@@ -30,6 +32,8 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
   const { t } = useTranslation('rider');
   const { width } = useWindowDimensions();
   const [places, setPlaces] = useState<PartnerPlace[]>([]);
+  // `subtle` is 4.29:1 on the dark card, under the 4.5:1 of a small text (TG-100).
+  const detailInk = useThemeStore((s) => s.resolvedScheme) === 'dark' ? tokens.ink.secondary : tokens.ink.subtle;
   // IdleView's scroll container is paddingHorizontal: 20, so the usable width
   // is width - 40. The 340 cap keeps a sliver of the next card visible on wide
   // screens, which is what tells the passenger the row scrolls at all.
@@ -109,7 +113,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                   }}>
                     <Text style={{
                       fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 9,
-                      letterSpacing: 1.2, color: '#fff',
+                      letterSpacing: 1.2, color: colors.brand.black,
                     }}>
                       {t('home.partner_discount_badge', {
                         pct: Math.round(p.discount_percent),
@@ -124,7 +128,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                   </Text>
                   {!!p.tagline && (
                     <Text numberOfLines={2} style={{
-                      fontFamily: 'Inter', fontSize: 12, color: tokens.ink.subtle,
+                      fontFamily: 'Inter', fontSize: 12, color: detailInk,
                       lineHeight: 16, marginTop: 3,
                     }}>
                       {p.tagline}
@@ -132,7 +136,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                   )}
                   <Text style={{
                     fontFamily: 'JetBrainsMono_400Regular', fontSize: 10,
-                    color: tokens.ink.subtle, letterSpacing: 0.5, marginTop: 7,
+                    color: detailInk, letterSpacing: 0.5, marginTop: 7,
                   }}>
                     {(p.municipality ?? '').toUpperCase()}
                     {p.municipality ? ' · ' : ''}
