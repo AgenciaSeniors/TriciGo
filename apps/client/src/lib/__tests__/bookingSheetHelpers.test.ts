@@ -15,8 +15,9 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, pickDefaultService, SERVICE_SEATS } from '../defaultService';
 import { tabBarHidden } from '../tabBar';
+import { MAP_PICKUP_SIZE } from '@tricigo/utils';
 import { maxSharedOccupied, shareRideDiscount } from '../shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight, MAP_BAND_MIN } from '../mapPadding';
+import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight, MAP_BAND_MIN, OVER_SHEET, tripPinReach } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
 
 describe('pickDefaultService', () => {
@@ -218,6 +219,47 @@ describe('bookingMapPadding', () => {
     expect(780 - pad.top - pad.bottom).toBe(MAP_BAND_MIN);
     // One more point and the camera holds.
     expect(bookingMapPadding({ mapHeight: 780, topReserved: 175, sheetTop: 780 - max - 1 })).toBe('hold');
+  });
+
+  // The points of the trip were fitted, not its pins: the drop of a destination to the north went
+  // under the address card, and the pickup under the distance over the sheet (TG-8).
+  describe('the pins of the trip', () => {
+    const NORTH = { latitude: 23.16, longitude: -82.37 };
+    const MIDDLE = { latitude: 23.14, longitude: -82.36 };
+    const SOUTH = { latitude: 23.12, longitude: -82.38 };
+    const at = { mapHeight: 844, topReserved: 175, sheetTop: 470 };
+
+    it('a destination to the north keeps its whole drop under the card, and the pickup over the distance', () => {
+      const reach = tripPinReach({ pickup: SOUTH, dropoff: NORTH, stops: [] });
+      expect(reach).toEqual({ top: 51, bottom: MAP_PICKUP_SIZE.disc / 2 });
+      const pad = bookingMapPadding({ ...at, reach }) as { top: number; bottom: number };
+      expect(pad.top - at.topReserved).toBeGreaterThanOrEqual(51);
+      expect(pad.bottom - (at.mapHeight - at.sheetTop)).toBeGreaterThanOrEqual(OVER_SHEET + MAP_PICKUP_SIZE.disc / 2);
+    });
+
+    it('a destination to the south stands on its point: only the distance is under it', () => {
+      const reach = tripPinReach({ pickup: NORTH, dropoff: SOUTH, stops: [] });
+      expect(reach).toEqual({ top: MAP_PICKUP_SIZE.disc / 2, bottom: 0 });
+    });
+
+    it('a stop farther out than both ends counts', () => {
+      const reach = tripPinReach({ pickup: MIDDLE, dropoff: { ...MIDDLE, longitude: -82.4 }, stops: [SOUTH] });
+      expect(reach.bottom).toBeGreaterThan(0);
+      expect(reach.top).toBe(51);
+    });
+
+    it('on a small screen the pins share what there is, and the trip never gets smaller than its minimum', () => {
+      const reach = tripPinReach({ pickup: SOUTH, dropoff: NORTH, stops: [] });
+      const max = deliverySheetMaxHeight(780, 175);
+      const pad = bookingMapPadding({ mapHeight: 780, topReserved: 175, sheetTop: 780 - max, reach }) as { top: number; bottom: number };
+      expect(780 - pad.top - pad.bottom).toBe(88);
+      expect(pad.top).toBeGreaterThan(191);
+      expect(pad.bottom).toBeGreaterThan(469);
+    });
+
+    it('nothing chosen yet: no reach', () => {
+      expect(tripPinReach({ pickup: null, dropoff: null, stops: [] })).toEqual({ top: 0, bottom: 0 });
+    });
   });
 
   it('a sheet on the Android keyboard: half the screen, and under the status bar on a short phone (TG-84)', () => {

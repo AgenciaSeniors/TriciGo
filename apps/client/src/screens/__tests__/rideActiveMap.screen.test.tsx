@@ -21,12 +21,17 @@ import { contrast, over, parseColour } from './colour';
 
 const driver = vi.hoisted(() => ({ current: null as unknown }));
 const map = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
+const pill = vi.hoisted(() => ({ variant: undefined as string | undefined }));
 
 vi.mock('@/components/RideMapView', () => ({
   RideMapView: (props: Record<string, unknown>) => {
     map.props = props;
     return createElement('div', { 'data-testid': 'ride-map' });
   },
+}));
+// The colours of the arrival time are classes, which are not painted here: its variant decides them.
+vi.mock('@tricigo/ui/ETABadge', () => ({
+  ETABadge: ({ label, variant }: { label: string; variant?: string }) => { pill.variant = variant; return createElement('span', null, label); },
 }));
 vi.mock('@/hooks/useDriverPosition', () => ({
   useDriverPositionWithCache: () => ({ position: driver.current, isCached: false, cachedAt: null, isStale: false }),
@@ -103,6 +108,15 @@ describe('the SOS button', () => {
     await waitFor(() => expect(document.querySelector('[role="alert"]')).not.toBeNull(), 3000);
     const banner = document.querySelector<HTMLElement>('[role="alert"]')!;
     expect(Number(css(sos()).zIndex)).toBeGreaterThan(Number(css(banner).zIndex));
+  });
+});
+
+describe('the arrival time under the map', () => {
+  it.each(['light', 'dark'] as const)('has the colours of the app\'s theme (%s), whatever the phone\'s is', async (theme) => {
+    // It asked the phone: with the dark theme chosen in Ajustes on a light phone it was white on white.
+    themeStore.setState({ resolvedScheme: theme });
+    await open();
+    await waitFor(() => expect(pill.variant).toBe(theme), 3000);
   });
 });
 

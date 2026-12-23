@@ -1521,9 +1521,9 @@ export function RideActiveView() {
               }
               isCalculating={isCalculating}
               urgent={shownEtaMinutes > 0 && shownEtaMinutes <= 3}
-              /* variant defaults to 'auto' — follows the OS theme so the
-                 pill stays readable on dark mode (was a cream pill with
-                 near-invisible text under the status stepper). */
+              // The app's theme, not the phone's: 'auto' asks the phone, and with the dark
+              // theme chosen in Ajustes on a light phone it was white on white.
+              variant={isDark ? 'dark' : 'light'}
             />
           </Animated.View>
         </View>

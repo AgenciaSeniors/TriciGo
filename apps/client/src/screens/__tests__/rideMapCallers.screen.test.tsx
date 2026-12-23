@@ -109,23 +109,52 @@ describe('the addresses over the booking map', () => {
   }, 30_000);
 });
 
-describe('how to move a pin', () => {
-  it('is said under the addresses, not behind them', async () => {
+describe('the trip on the booking map', () => {
+  it('has room for its pins between the addresses and the sheet, and for the distance', async () => {
     const draft = useRideStore.getState().draft;
     useRideStore.setState({
       flowStep: 'selecting',
       draft: { ...draft, pickup: { address: 'Prado e/ Dragones y San José', location: PICKUP }, dropoff: { address: 'Hotel Nacional', location: DROPOFF } },
     });
     await renderScreen(HomeScreen);
+    const sheet = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]');
+      if (!found) throw new Error('no sheet');
+      return found;
+    }, 5000);
+    await layOut(sheet.parentElement, { width: 390, height: 844, x: 0, y: 0 });
+    await layOut(document.querySelector('[data-testid="address-bar"]'), { width: 366, height: 139, x: 12, y: 36 });
+    await layOut(sheet, { width: 390, height: 374, x: 0, y: 470 });
+    // The Hotel Nacional is north of the Capitolio: its drop is 51 points tall, over its point.
+    const { top, bottom } = map.props!.fitPadding as { top: number; bottom: number };
+    expect(top).toBeGreaterThanOrEqual(175 + 51);
+    // The distance is 8 points over the sheet and 27 tall; the disc of the pickup reaches down to it.
+    expect(bottom).toBeGreaterThanOrEqual(374 + 35 + 16);
+  }, 30_000);
+});
+
+describe('how to move a pin', () => {
+  it('is said over the sheet, where no pin is', async () => {
+    const draft = useRideStore.getState().draft;
+    useRideStore.setState({
+      flowStep: 'selecting',
+      draft: { ...draft, pickup: { address: 'Prado e/ Dragones y San José', location: PICKUP }, dropoff: { address: 'Hotel Nacional', location: DROPOFF } },
+    });
+    const { container } = await renderScreen(HomeScreen);
     const hint = await waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-testid="drag-hint"]');
       if (!found) throw new Error('no hint');
       return found;
     }, 5000);
-    const card = document.querySelector('[data-testid="address-bar"]');
-    // Two addresses with their notes and "Agregar parada": 178 points, not 100.
-    expect(await layOut(card, { width: 336, height: 178, x: 12, y: 36 })).toBe(true);
-    expect(parseFloat(getComputedStyle(hint).top)).toBeGreaterThanOrEqual(36 + 178);
+    const screen = document.querySelector('[data-testid="booking-sheet"]')!.parentElement;
+    expect(container.contains(screen)).toBe(true);
+    expect(await layOut(screen, { width: 360, height: 800, x: 0, y: 0 })).toBe(true);
+    expect(await layOut(document.querySelector('[data-testid="booking-sheet"]'), { width: 360, height: 420, x: 0, y: 380 })).toBe(true);
+    // Under the address card it was on the destination: the drop of the pin reaches up to the card.
+    expect(getComputedStyle(hint).top).toBe('');
+    expect(getComputedStyle(hint).bottom).toBe('428px');
+    // One thing at a time in that place: the distance of the trip comes back after the hint.
+    expect(document.querySelector('[data-testid="route-distance"]')).toBeNull();
   }, 30_000);
 });
 

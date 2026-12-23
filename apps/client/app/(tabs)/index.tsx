@@ -112,7 +112,7 @@ import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, tripPinReach, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -4547,7 +4547,12 @@ function SelectingView({ openPicker }: {
   const [sheetTop, setSheetTop] = useState<number | null>(null);
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
   // While the sheet is not on screen (searching an address) the last framing stays.
-  const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop }) : 'hold';
+  const pinReach = tripPinReach({
+    pickup: draft.pickup?.location ?? null,
+    dropoff: draft.dropoff?.location ?? null,
+    stops: draft.waypoints.flatMap((wp) => (wp.location ? [wp.location] : [])),
+  });
+  const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop, reach: pinReach }) : 'hold';
   // A delivery's form is long: its sheet may grow, as long as the band for the
   // trip stays (deliverySheetMaxHeight). On the keyboard it is half the screen at most.
   const sheetMaxHeight: number | `${number}%` =
@@ -4815,9 +4820,11 @@ function SelectingView({ openPicker }: {
         />
       )}
 
-      {/* One-time hint: the drag starts with a long-press on the pin. */}
+      {/* One-time hint: the drag starts with a long-press on the pin. It takes the
+          place of the distance for its seven seconds: at the top it was behind the
+          address card, and under the card it was on the destination (TG-8). */}
       {!searchingField && showDragHint && (
-        <View testID="drag-hint" pointerEvents="none" style={{ position: 'absolute', top: (topBarBottom ?? topInset + 8 + 100) + 8, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
+        <View testID="drag-hint" pointerEvents="none" style={{ position: 'absolute', bottom: routePillBottom, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(17,17,17,0.85)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 }}>
             <Ionicons name="hand-left-outline" size={14} color="#fff" />
             <Text variant="caption" style={{ color: '#fff', marginLeft: 6 }}>
@@ -4920,9 +4927,9 @@ function SelectingView({ openPicker }: {
           keeps the previous trip's answer while it loads, so after swapping
           the points it could read another distance than the quote. No quote
           for this trip yet, no pill: the store drops another trip's prices. */}
-      {!searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
+      {!searchingField && !showDragHint && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
-        <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
+        <View testID="route-distance" style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
