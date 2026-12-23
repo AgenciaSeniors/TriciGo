@@ -236,3 +236,18 @@ it('refreshes the current search when a simulated activation finishes after a fi
   await waitFor(() => expect(reads).toHaveLength(4));
   expect(reads[3]).toMatchObject({ p_search: 'New', p_only_active: false });
 });
+
+// #1566 review: Spanish and Portuguese use the «many» plural for a million; without that form
+// i18next shows the key instead of the count.
+it.each([
+  ['es', 'resultados.'],
+  ['pt', 'resultados.'],
+  ['en', 'results.'],
+])('counts a million places in %s', async (lang, word) => {
+  await i18n.changeLanguage(lang);
+  backend.onPath('/rest/v1/rpc/admin_list_pois', () => json([park('Big Park', 1_000_000)]));
+  await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain('Big Park'));
+  expect(screenText()).toContain((1_000_000).toLocaleString() + ' ' + word);
+  expect(screenText()).not.toContain('pois.result');
+});

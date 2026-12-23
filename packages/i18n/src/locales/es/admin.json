@@ -4151,6 +4151,7 @@
   "pois": {
     "result_one": "{{formatted}} resultado.",
     "result_other": "{{formatted}} resultados.",
+    "result_many": "{{formatted}} resultados.",
     "edit_hint": "Los lugares que edita el equipo no cambian con la actualización automática.",
     "empty_filtered": "No hay lugares con estos filtros",
     "empty": "No hay lugares activos",
