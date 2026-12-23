@@ -1109,6 +1109,7 @@
     "rider_reported": "Um passageiro reportou um objeto perdido",
     "item_description": "Descrição do objeto",
     "item_category": "Categoria",
+    "submission_failed": "Não foi possível confirmar a alteração. Confira o estado do objeto e tente novamente se ainda estiver pendente.",
     "respond": "Responder",
     "found_item": "Encontrei",
     "not_found_item": "Não encontrei",

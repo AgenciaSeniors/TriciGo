@@ -1109,6 +1109,7 @@
     "rider_reported": "A rider reported a lost item",
     "item_description": "Item description",
     "item_category": "Category",
+    "submission_failed": "We could not confirm the update. Check the item status and try again if the change is still pending.",
     "respond": "Respond",
     "found_item": "I found it",
     "not_found_item": "I didn't find it",
