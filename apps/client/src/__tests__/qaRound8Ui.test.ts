@@ -159,15 +159,15 @@ describe('R8-08: each chat passes the ride status to its quick replies', () => {
     expect(web).toContain('setInterval(');
     // While searching too: the chat opens when a driver accepts (TG-131).
     expect(web).toContain("!(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus))");
-    // Only the status column: getRideWithDriver also fetches the driver's phone.
-    expect(web).toContain(".select('status')");
+    // Only the status and whose ride it is: getRideWithDriver also fetches the driver's phone.
+    expect(web).toContain(".select('status, driver_id')");
   });
 });
 
 describe('R8-09: the stop surcharge is in the ride currency', () => {
   it.each([
     ['apps/client/src/components/RideActiveView.tsx', "activeRide?.payment_method === 'tricicoin'"],
-    ['apps/web/src/app/track/[id]/page.tsx', "ride?.payment_method === 'tricicoin'"],
+    ['apps/web/src/app/track/[id]/page.tsx', "ride.payment_method === 'tricicoin'"],
   ])('%s', (rel, condition) => {
     const code = parse(rel).getText();
     expect(code).toContain(`${condition}\n`.trimEnd());
