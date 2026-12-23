@@ -666,11 +666,13 @@ export const notificationService = {
    */
   async getSmsPreference(userId: string): Promise<boolean> {
     const supabase = getSupabaseClient();
-    const { data } = await supabase
+    // A failed read is not "off": the settings showed it as the person's choice (TG-17).
+    const { data, error } = await supabase
       .from('users')
       .select('sms_notifications_enabled')
       .eq('id', userId)
-      .single();
+      .maybeSingle();
+    if (error) throw error;
     return data?.sms_notifications_enabled ?? false;
   },
 
@@ -691,7 +693,8 @@ export const notificationService = {
 
   async getPreferences(userId: string) {
     const supabase = getSupabaseClient();
-    const { data } = await supabase.rpc('ensure_notification_preferences', { p_user_id: userId });
+    const { data, error } = await supabase.rpc('ensure_notification_preferences', { p_user_id: userId });
+    if (error) throw error;
     return data as {
       id: string;
       user_id: string;

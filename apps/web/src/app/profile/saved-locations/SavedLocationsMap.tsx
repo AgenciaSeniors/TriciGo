@@ -10,6 +10,7 @@ import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import { createWebMap } from '@/lib/createWebMap';
+import styles from '@/components/ui/ui.module.css';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -34,30 +35,25 @@ interface SavedLocationsMapProps {
   selectMode?: boolean;
 }
 
-function getMarkerColor(label: string): string {
-  const lower = label.toLowerCase();
-  if (lower === 'casa' || lower === 'home') return '#38a169';
-  if (lower === 'trabajo' || lower === 'work') return '#3182ce';
-  return '#FF4D00';
-}
-
+/** The place's initial on the brand's orange, in black: white is 3.3:1 on it. The selected one is bigger. */
 function createMarkerEl(label: string, isSelected: boolean): HTMLDivElement {
-  const color = getMarkerColor(label);
   const el = document.createElement('div');
   el.style.cursor = 'pointer';
+  // 44px to touch; the point stays at the bottom, in the middle.
+  el.style.padding = isSelected ? '4px 4px 0' : '7px 7px 0';
   el.innerHTML = `
     <div style="position:relative;display:flex;flex-direction:column;align-items:center;">
       <div style="
         width:${isSelected ? 36 : 30}px;
         height:${isSelected ? 36 : 30}px;
         border-radius:50%;
-        background:${color};
+        background:var(--primary, #FF4D00);
         border:3px solid white;
         box-shadow:0 2px 8px rgba(0,0,0,0.3);
         display:flex;
         align-items:center;
         justify-content:center;
-        color:white;
+        color:var(--on-primary, #000);
         font-weight:700;
         font-size:${isSelected ? '14px' : '12px'};
         transition:all 0.2s ease;
@@ -66,7 +62,7 @@ function createMarkerEl(label: string, isSelected: boolean): HTMLDivElement {
         width:0;height:0;
         border-left:6px solid transparent;
         border-right:6px solid transparent;
-        border-top:8px solid ${color};
+        border-top:8px solid var(--primary, #FF4D00);
         margin-top:-1px;
       "></div>
     </div>
@@ -231,7 +227,8 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     if (locations.length === 1) {
       map.flyTo({ center: [locations[0].longitude, locations[0].latitude], zoom: 15, duration: 800 });
     } else {
-      map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
+      // More room at the right: the zoom buttons are over the map there.
+      map.fitBounds(bounds, { padding: { top: 60, right: 86, bottom: 40, left: 40 }, maxZoom: 15, duration: 800 });
     }
   }, [locations, selectedIndex, shownAddress]);
 
@@ -241,6 +238,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     <div
       key={mapUnavailable ? 'unavailable' : 'map'}
       ref={mapUnavailable ? null : mapContainerRef}
+      className={styles.map}
       style={{
         width: '100%',
         height: 280,
