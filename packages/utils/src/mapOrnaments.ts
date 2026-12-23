@@ -36,8 +36,8 @@ export interface MapOrnamentCovers {
 /**
  * The one rule for where the logo and the "i" sit (their `bottom`, from the map's
  * bottom edge). The free strip is what the two covers leave. With 44 pt of it
- * (MAP_ORNAMENT_STRIP) they sit one margin above the bottom cover. With less (only
- * the keyboard open on a short phone should get here) they stay on the map, just
+ * (MAP_ORNAMENT_STRIP) they sit one margin above the bottom cover. With less (a bug:
+ * every screen keeps the strip, the cover gives way) they stay on the map, just
  * under the top cover, never at a negative coordinate. A cover that is not a number
  * counts as nothing; without the map's height only the bottom cover counts.
  */
