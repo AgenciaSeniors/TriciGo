@@ -404,7 +404,7 @@ function NativeProfileScreen() {
                       {user?.full_name ?? t('profile.name_missing', { defaultValue: 'Usuario' })}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {formatAccountPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+                      {formatAccountPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: 'Sin teléfono registrado' })}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow
