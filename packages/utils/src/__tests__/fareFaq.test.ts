@@ -13,12 +13,12 @@ import ptWeb from '../../../i18n/src/locales/pt/web.json';
 // names for the two car services.
 describe.each([
   { lang: 'es', app: es, web: esWeb, search: 'precio', band: /hora del día/i, weather: /mal tiempo/i,
-    floor: /tarifa mínima/i, stops: /paradas/i, cars: esRider.service_type, pickup: /recogida/i, wait: /espera/i },
+    floor: /tarifa mínima/i, stops: /puede subir por las paradas, según cuánto te desvíen/i, minute: /cada minuto completo/i, cars: esRider.service_type, pickup: /recogida/i, wait: /espera/i },
   { lang: 'en', app: en, web: enWeb, search: 'price', band: /time of day/i, weather: /bad weather/i,
-    floor: /minimum fare/i, stops: /stops/i, cars: enRider.service_type, pickup: /pickup/i, wait: /wait/i },
+    floor: /minimum fare/i, stops: /stops can raise it, depending on how far/i, minute: /each full minute/i, cars: enRider.service_type, pickup: /pickup/i, wait: /wait/i },
   { lang: 'pt', app: pt, web: ptWeb, search: 'preço', band: /horário|hora do dia/i, weather: /mau tempo/i,
-    floor: /tarifa mínima/i, stops: /paradas/i, cars: ptRider.service_type, pickup: /embarque/i, wait: /espera/i },
-])('fare FAQ in $lang (TG-36)', ({ app, web, search, band, weather, floor, stops, cars, pickup, wait }) => {
+    floor: /tarifa mínima/i, stops: /pode subir com as paradas, conforme o desvio/i, minute: /cada minuto completo/i, cars: ptRider.service_type, pickup: /embarque/i, wait: /espera/i },
+])('fare FAQ in $lang (TG-36)', ({ app, web, search, band, weather, floor, stops, minute, cars, pickup, wait }) => {
   const answer = app.profile.faq_a2;
 
   it('remains searchable by the word for price in Help', () => {
@@ -34,6 +34,13 @@ describe.each([
     expect(answer).toMatch(weather);
   });
 
+  // A stop on the way costs nothing: what is charged is the detour (preview_stops_surcharge, 00633).
+  // The wait is charged by the full minute after the free ones (_wait_charge_for, 00660).
+  it('says that a stop may raise the price, by its detour, and that the wait is charged by the full minute', () => {
+    expect(answer).toMatch(stops);
+    expect(answer).toMatch(minute);
+  });
+
   it('names the airport minimum and pickup wait without hardcoding changing amounts', () => {
     expect(answer).toContain('José Martí');
     for (const [text, labels] of [
@@ -42,7 +49,6 @@ describe.each([
     ] as const) {
       for (const label of labels) expect(text.split(/[^\p{L}]+/u)).toContain(label);
     }
-    expect(answer).toMatch(stops);
     expect(answer).toMatch(floor);
     expect(answer).toMatch(pickup);
     expect(answer).toMatch(wait);
