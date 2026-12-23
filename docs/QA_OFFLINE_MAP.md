@@ -80,6 +80,20 @@ adb shell "am force-stop app.tricigo.client; rm -rf /data/data/app.tricigo.clien
 
 El pasajero toma la posición que dejan sus pantallas: después de cada `geo fix`, toca el botón de ubicación del inicio. El conductor la sigue solo.
 
+**Una zona nueva se baja cuando la persona lleva 15 minutos en ella**, no apenas entra. Cuenta el tiempo con la app abierta y también el que estuvo cerrada, si al volver el GPS da una posición de la misma zona. Quien vuelve a una zona antes de una hora sigue la cuenta donde estaba. Terminar un paquete a medias no espera.
+
+Para no esperar en el emulador, con la app abierta y ya en la zona, adelanta el reloj 20 minutos y da una posición un poco distinta. La cuenta toma ese tiempo como si la app hubiera estado dormida:
+
+```bash
+adb shell 'date @$(($(date +%s)+1200))'
+```
+
+```bash
+adb emu geo fix -82.3660 23.1350
+```
+
+Esa posición es la del Capitolio: en otra zona, cambia los últimos números de la suya. En el pasajero, toca después el botón de ubicación. Hace falta una vez por zona: borrar la carpeta de los mapas no borra la cuenta.
+
 ## 2. Baja el paquete del tema que se usa
 
 Desde cero, con señal, en el Capitolio y en tema claro:
@@ -88,7 +102,7 @@ Desde cero, con señal, en el Capitolio y en tema claro:
 adb shell cmd uimode night no
 ```
 
-Abre la app. En menos de 45 segundos:
+Abre la app. La primera línea sale en menos de 45 segundos. Las otras dos, a los 15 minutos o después de adelantar el reloj (paso 1):
 
 ```
 [OfflineMap] packs on this phone { complete: 0, half: 0, styles_drawn: 'none', tile_packs: 0 }
@@ -99,6 +113,8 @@ Abre la app. En menos de 45 segundos:
 `tile_packs: 7` es la señal de que corre este código en esta zona. **Anota `mb`, `downloaded_mb` y `seconds`** (paso 9).
 
 Repítelo desde cero con el teléfono en oscuro (`adb shell cmd uimode night yes`): la primera línea de descarga tiene que decir `theme: 'dark'`, y nunca `'light'`. Era el fallo de #1930.
+
+**De paso no se baja nada.** Ve a Miramar, a Santiago y al Capitolio, unos dos minutos en cada uno y sin tocar el reloj: no puede salir ninguna línea `downloading`. En desarrollo sale `waiting { why: 'just-arrived' }`.
 
 Deja pasar tres minutos sin moverte: no puede haber otra línea `downloading`. Mapbox avisa que terminaron las teselas, y el estilo todavía puede fallar.
 
@@ -211,7 +227,7 @@ adb shell du -sh /data/data/app.tricigo.client/files/.mapbox
 
 1. Desde cero, en claro, espera `pack ready`. Mide la carpeta (**A**).
 2. Pon el teléfono en oscuro, espera el segundo `pack ready`. Mide otra vez (**B**).
-3. Ve a Miramar y espera otro `pack ready`. Mide (**C**).
+3. Ve a Miramar y espera otro `pack ready` (15 minutos, o el reloj del paso 1). Mide (**C**).
    En el conductor, mide también con el paquete de antes y el nuevo a la vez: es el espacio de más que ocupa hasta que un mapa se dibuje sin red.
 4. Repite 1 y 2 empezando en oscuro: el orden no debería importar.
 
@@ -242,7 +258,7 @@ En un build de tienda, la consola no puede mostrar ninguna línea con `cell_`: l
 | Línea | Qué pasó | Qué hacer |
 |---|---|---|
 | Ninguna con `[OfflineMap]` en un minuto | La app no monta el hook, o es la versión web | Revisar `app/_layout.tsx` |
-| `waiting { why }` (solo en desarrollo) | `no-position`: falta la ubicación. `no-style`: el conductor no tiene ningún mapa abierto. `offline`: la app se cree sin señal | Lo que diga |
+| `waiting { why }` (solo en desarrollo) | `no-position`: falta la ubicación. `no-style`: el conductor no tiene ningún mapa abierto. `offline`: la app se cree sin señal. `just-arrived`: la persona lleva menos de 15 minutos en esta zona | Lo que diga |
 | `no streets in this area, nothing to download` | El servidor no tiene calles en esa zona | Probar en el Capitolio |
 | `could not ask for the streets of this area` | Falló `get_offline_region_for_point` | Mirar la API. Se reintenta solo |
 | `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar, con señal y la app abierta) u `other` | En `other`, leer `the SDK said` en desarrollo. Salvo `network`, la espera llega a seis horas y sigue al reabrir la app |
@@ -275,12 +291,17 @@ La zona del Capitolio:
 | La zona de al lado | 4 a 6 | 1,5 a 8,5 MB |
 | El otro tema en la misma zona | 0 | Menos de 1 MB, si comparten teselas como creemos |
 | Subir `OFFLINE_MAP_REVISION` | Los que falten | El estilo y lo nuevo. Lo que ya está no se vuelve a bajar |
-| Ir de La Habana a Santiago con la app abierta | 293, en 83 zonas | 40 a 140 MB. El campo pesa menos que la ciudad |
+| Ir de La Habana a Santiago con la app abierta | 0 en el camino | Nada. Se baja solo donde la persona se queda 15 minutos. Antes eran 293 bloques en 83 zonas, de 40 a 140 MB |
 
 En todo el país, la mitad de las zonas necesita 5 bloques o menos, y la que más, 14.
 
 **Esto es una estimación.** Las cuentas de teselas y de bloques son exactas. De los tamaños solo se midieron dos, en agosto y en La Habana: 1,3 KB por tesela en zoom 16 y 6 KB en zoom 12. Mapbox publica unos 74 MB para Chicago y 136 MB para Berlín en 15 km de radio; con esa densidad de dibujo, el primer paquete de La Habana pesaría de 35 a 60 MB. El paso 9 dice cuál es.
 
-Hoy baja con cualquier red, con Wi-Fi o con datos móviles, y en cada zona nueva apenas la persona entra. Las dos cosas ya eran así.
+Baja con cualquier red, con Wi-Fi o con datos móviles, hasta que se mida el peso (decisión de Eduardo, 2026-12-23). Una zona nueva, a los 15 minutos de estar en ella (`STAY_BEFORE_DOWNLOAD_MS`).
+
+**Cómo se mide el peso real del primer mapa:**
+
+- **En un teléfono:** el paso 9. La fila A, desde cero, dice lo que ocupa. `downloaded_mb` dice lo que vino de la red, sin el estilo.
+- **En la gente:** en PostHog, el primer `offline_map_ready` de cada persona, con la mediana y el percentil 90 de `downloaded_mb`, separado por app. Los siguientes no valen: comparten bloques con el primero.
 
 Fuentes: [conceptos en Android](https://docs.mapbox.com/android/maps/guides/offline/concepts/), [conceptos en iOS](https://docs.mapbox.com/ios/maps/guides/offline/concepts/), [tamaños que publica Mapbox](https://docs.mapbox.com/android/navigation/guides/advanced/offline/).
