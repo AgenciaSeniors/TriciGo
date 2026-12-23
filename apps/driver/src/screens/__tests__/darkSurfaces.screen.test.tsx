@@ -21,7 +21,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { View } from 'react-native';
-import { cubanDark, midnightEmber } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmber } from '@tricigo/theme';
 import { getButton, getByText, press, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { DriverFleet } from '@tricigo/types';
@@ -319,10 +319,21 @@ describe('the form to edit a fleet, with errors, in the dark theme', () => {
     const box = container.querySelector('input')!.parentElement!;
     expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
     expect(paints(box, 'borderColor', nw, 'dark')?.from).toBe('border-error');
-    const messages = textsIn(container).filter((el) => classesOf(el).includes('text-error'));
-    // The name, the vehicle types and the line by the button.
-    expect(messages).toHaveLength(3);
-    for (const el of messages) {
+    // The field uses a lighter error ink than the two standalone messages.
+    const messages = [
+      [tr('fleet.edit_name_required', { ns: 'driver' }), colors.error.light],
+      [tr('fleet.edit_vehicle_types_required', { ns: 'driver' }), colors.error.DEFAULT],
+      [tr('fleet.add_driver_fix_fields', { ns: 'driver' }), colors.error.DEFAULT],
+    ] as const;
+    const texts = textsIn(container);
+    const errorInks = new Set(messages.map(([, ink]) => hex(parseColor(ink)!)));
+    expect(texts.filter((el) => {
+      const paint = textColor(el, nw, 'dark');
+      return paint && errorInks.has(hex(paint.color));
+    })).toHaveLength(3);
+    for (const [message, ink] of messages) {
+      const el = getByText(message);
+      expectColor(textColor(el, nw, 'dark'), parseColor(ink)!);
       const m = worstContrast(el, nw);
       expect(m.ratio, `«${el.textContent}»: ${m.why}`).toBeGreaterThanOrEqual(4.5);
     }
