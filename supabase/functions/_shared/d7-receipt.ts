@@ -9,11 +9,9 @@
 // for the first reason (2026-12-04) and, most likely, one for the second
 // (2026-09-07).
 //
-// While the database does not have the function (migrations are applied by
-// hand), storeWithoutFunction keeps the same scale with separate requests: it
-// looks at the error of every one, and a write that moves the row only goes
-// through if the row still says what was read. It can go once 00810 is in
-// production for good and the log no longer says it is in use.
+// It is the only way in: 00810 is applied BEFORE process-sms-dlr is deployed.
+// Without the function (PGRST202) a receipt is an error like any other, never
+// stored another way: separate requests are what lost receipts.
 //
 // A failure is tried once more here. The caller then answers D7 with a 500,
 // but nothing we have read says that D7 sends a receipt again.
@@ -71,8 +69,6 @@ export interface StoredReceipt {
   outcome: 'created' | 'advanced' | 'kept' | 'other_provider';
   /** The status the row ends with. */
   status: string;
-  /** Stored by storeWithoutFunction: the database does not have apply_d7_sms_receipt. */
-  withoutFunction?: boolean;
 }
 
 export interface StoreError {
@@ -82,10 +78,6 @@ export interface StoreError {
 
 export type StoreResult = { stored: StoredReceipt; error: null } | { stored: null; error: StoreError };
 
-const done = (outcome: StoredReceipt['outcome'], status: string): StoreResult => ({
-  stored: { outcome, status, withoutFunction: true },
-  error: null,
-});
 const failed = (error: StoreError): StoreResult => ({ stored: null, error });
 
 /** Wrong data (22) and a refused value (23) fail the same way every time. */
@@ -127,88 +119,8 @@ async function store(db: SupabaseClient, receipt: D7Receipt): Promise<StoreResul
     p_status: receipt.status,
     p_receipt: receipt.payload,
   });
-  if (!error) {
-    // Only an answer that says what happened counts as stored.
-    const stored = data as StoredReceipt | null;
-    return stored?.outcome ? { stored, error: null } : failed({ code: 'no_outcome', message: 'unexpected answer' });
-  }
-  // PGRST202: PostgREST has no such function. After any other error, storing the receipt another
-  // way could write over what the function protects.
-  if (error.code !== 'PGRST202') return failed(error);
-  return storeWithoutFunction(db, receipt);
-}
-
-/** How many times the row may change between our read and our write before giving up. */
-const MAX_ROUNDS = 4;
-
-async function storeWithoutFunction(db: SupabaseClient, receipt: D7Receipt): Promise<StoreResult> {
-  const { requestId, status, payload } = receipt;
-  const field = (key: string) => (payload[key] ? String(payload[key]) : null);
-
-  for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const now = new Date().toISOString();
-    const { data: row, error: readError } = await db
-      .from('sms_deliveries')
-      .select('status, provider, recipient, originator, msg_id, tag, delivered_at')
-      .eq('request_id', requestId)
-      .retry(false) // supabase-js would repeat a read for 7 s; storeD7Receipt has its own second try
-      .maybeSingle();
-    if (readError) return failed(readError);
-
-    if (!row) {
-      const { error } = await db.from('sms_deliveries').insert({
-        request_id: requestId,
-        recipient: field('recipient') ?? '',
-        originator: field('originator'),
-        msg_id: field('msg_id'),
-        tag: field('tag'),
-        provider: 'd7',
-        status,
-        // The receipt came before the send was recorded. Without a sent_at the row would sort first
-        // in check_sms_delivery_rate for ever and hide every outage after it.
-        sent_at: now,
-        last_event_at: now,
-        raw_dlr: payload,
-        ...(status === 'delivered' ? { delivered_at: now } : {}),
-      });
-      if (!error) return done('created', status);
-      if (error.code !== '23505') return failed(error);
-      continue; // our send, or another receipt, made the row in between: read it
-    }
-
-    if (row.provider !== 'd7') return done('other_provider', row.status);
-
-    // What the row already says stays; the receipt fills what is missing.
-    const missing: Record<string, unknown> = {};
-    for (const key of ['recipient', 'originator', 'msg_id', 'tag'] as const) {
-      const value = field(key);
-      if (!row[key] && value) missing[key] = value;
-    }
-
-    if (receiptRank(status) > receiptRank(row.status)) {
-      const { data: moved, error } = await db
-        .from('sms_deliveries')
-        .update({
-          ...missing,
-          status,
-          last_event_at: now,
-          raw_dlr: payload,
-          ...(status === 'delivered' && !row.delivered_at ? { delivered_at: now } : {}),
-        })
-        .eq('request_id', requestId)
-        .eq('status', row.status) // only if it still says what we read
-        .select('status');
-      if (error) return failed(error);
-      if (moved.length > 0) return done('advanced', status);
-      continue; // another receipt moved it first: decide again with what it left
-    }
-
-    const { error } = await db
-      .from('sms_deliveries')
-      .update({ ...missing, last_event_at: now })
-      .eq('request_id', requestId);
-    if (error) return failed(error);
-    return done('kept', row.status);
-  }
-  return failed({ code: 'row_kept_changing', message: `not stored after ${MAX_ROUNDS} rounds` });
+  if (error) return failed(error);
+  // Only an answer that says what happened counts as stored.
+  const stored = data as StoredReceipt | null;
+  return stored?.outcome ? { stored, error: null } : failed({ code: 'no_outcome', message: 'unexpected answer' });
 }

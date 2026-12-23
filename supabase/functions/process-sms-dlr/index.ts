@@ -7,7 +7,8 @@ import { receiptStatus, storeD7Receipt } from '../_shared/d7-receipt.ts';
 // ============================================================
 // process-sms-dlr — Receives delivery receipt webhooks from
 // D7 Networks and stores them in the sms_deliveries table
-// (_shared/d7-receipt.ts, 00810).
+// (_shared/d7-receipt.ts, 00810). Deploy it only after 00810 is
+// applied: without its function every receipt gets a 500.
 //
 // D7 doesn't sign requests, so we use a shared secret in the
 // query string: D7 dashboard must be configured to POST to
@@ -88,7 +89,8 @@ Deno.serve(async (req) => {
   // 25-11 outage this function dropped 2239 of them as 'unknown' without logging the raw value,
   // so nothing saw that the account had run out of credit. Matched without regard to case.
   const status = receiptStatus(rawStatus);
-  const isD7Id = /^[0-9a-f-]{36}$/i.test(requestId);
+  // The whole shape: 36 hexadecimal characters alone could be a phone with letters after it.
+  const isD7Id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId);
   // Printable, short and on one line: it goes to the logs and comes from outside. With six digits
   // or more, however they are written or separated, it could carry the phone: none of it is printed.
   const forLog = (v: string, max: number) =>
@@ -155,9 +157,6 @@ Deno.serve(async (req) => {
     return new Response('DB error', { status: 500 });
   }
 
-  if (stored.withoutFunction) {
-    console.warn('[process-sms-dlr] apply_d7_sms_receipt (00810) is not in the database: stored without it');
-  }
   if (stored.outcome === 'created' || stored.outcome === 'advanced') {
     // A failure that the CHECK of the table does not know (23514) is stored as a plain failure.
     const note = stored.status === status ? '' : ` (${status} not accepted yet)`;

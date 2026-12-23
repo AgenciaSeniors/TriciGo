@@ -115,6 +115,13 @@ races() {
   race c8 "$(receive c8 delivered)" COMMIT "SELECT rehearsal.send('c8', '+5355530008')"
   expect "C8 the send finds the row of the receipt and leaves it" "$(row c8 | cut -d' ' -f1) $(grep -c 'duplicate key value violates unique constraint "sms_deliveries_request_id_key"' "$OUT/c8.b")" "delivered 1"
 
+  # C11: two receipts at once, each with its own msg_id and tag, over a row that has none.
+  local ids="rehearsal.payload('c11', 'sent') || jsonb_build_object('msg_id', 'first', 'tag', 'first')"
+  db -c "SELECT rehearsal.send('c11', '+5355530011')" >/dev/null || exit 2
+  race c11 "SELECT rehearsal.receive('c11', 'sent', $ids)" COMMIT "SELECT rehearsal.receive('c11', 'delivered', replace(($ids)::text, 'first', 'second')::jsonb)"
+  expect "C11 the receipt that waited keeps the ids that the first one stored" \
+    "$(one "SELECT status || ' ' || msg_id || ' ' || tag FROM public.sms_deliveries WHERE request_id = 'c11'")" "delivered first first"
+
   if [ "$has" = t ]; then
     expect "C9 the answers of the sessions that waited" \
       "$(for i in c1 c2 c3 c4 c5 c6 c7; do answer "$i.b" | sed 's/.*"changed": \([a-z]*\), "outcome": "\([a-z_]*\)".*/\1:\2/'; done | tr '\n' ' ')" \

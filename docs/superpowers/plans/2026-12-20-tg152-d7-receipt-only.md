@@ -202,11 +202,12 @@ describe('D7 receipt persistence only', () => {
   first one. The old webhook kept the last one: it is the one reading of the watchdogs that changes.
 - **Webhook:** `process-sms-dlr` calls it through `_shared/d7-receipt.ts`. It acknowledges only a
   receipt that was stored or needs nothing stored. A failure of the database is tried once more and
-  then gets a 500, which lets D7 send the receipt again; whether it does is not verified. Without the
-  function (`PGRST202`) it uses the same scale with separate requests, a write that moves the row
-  only goes through if its status is still the one that was read, and the log says so.
-- **The six probes** live in `process-sms-dlr/index.test.ts` and run both ways, with the function
-  and without it.
+  then gets a 500, which lets D7 send the receipt again; whether it does is not verified. A missing
+  function (`PGRST202`) is one more failure, so 00810 has to be applied before the webhook is
+  deployed. A second path with separate requests for that case was written and removed: the
+  cross-review reproduced two receipts at once writing over each other's `msg_id` in it.
+- **The six probes** live in `process-sms-dlr/index.test.ts`. The two about a single request that
+  fails (the status read, the timestamp write) now fail the function, which is the only request left.
 - **Two sessions:** `supabase/tests/00810/run.sh` holds one transaction open until Postgres says that
   it blocks the other one, for eight crossings, plus a burst of six clients over the same messages.
 - **Found while building it:** a receipt that arrived before the send was recorded left a row without

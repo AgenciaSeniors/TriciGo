@@ -29,9 +29,10 @@
 -- different failures of one message, the last one used to stay and now the first one does (W6 of the
 -- rehearsal).
 --
--- ORDER: this first, then process-sms-dlr. The deployed webhook does not know the function, and the
--- new one stores receipts by itself while the function does not exist (PGRST202).
--- TO GO BACK: deploy the previous process-sms-dlr. Nothing here has to be undone for it to work.
+-- ORDER, not optional: this first, then process-sms-dlr. The deployed webhook does not know the function
+-- and goes on as always; the new one stores receipts only with it and answers 500 while it is missing.
+-- TO GO BACK: deploy the previous process-sms-dlr. Nothing here has to be undone for it to work, and
+-- the functions must not be dropped while the new one is deployed.
 --
 -- Needs 00710 (the statuses insufficient_credit, not_reachable and spam_content).
 

@@ -7,9 +7,9 @@ import { RECEIPT_RANKS, receiptRank, receiptStatus } from '../_shared/d7-receipt
 // (esm.sh) with a fake client that keeps sms_deliveries rows in memory and records the RPC calls,
 // fetch (D7's balance endpoint), and Deno.
 //
-// Migrations are applied by hand, so the handler has to work with apply_d7_sms_receipt in the
-// database and without it: every check about storing runs both ways. The function here is a model
-// of 00810; the real one runs in supabase/tests/00810, against real sessions.
+// The webhook stores a receipt only with apply_d7_sms_receipt: the fake client has no tables, so a
+// request to one fails the test. The function here is a model of 00810; the real one runs in
+// supabase/tests/00810, against real sessions.
 interface Row {
   status: string;
   [k: string]: unknown;
@@ -19,26 +19,21 @@ interface DbError {
   message: string;
   details?: string;
 }
-// The requests that store a receipt: the function alone, or the ones the webhook makes by itself.
-type Step = 'apply' | 'read' | 'insert' | 'move' | 'touch';
 
 const db = vi.hoisted(() => ({
   rows: new Map<string, Row>(),
   // Calls about the credit alert.
   rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   rpcError: null as null | { code: string; message: string },
-  // Whether the database has apply_d7_sms_receipt, and what it was given.
-  hasApply: true,
+  // What apply_d7_sms_receipt was given.
   applied: [] as Array<Record<string, unknown>>,
   // What it answers instead of its own answer, when set.
   oddAnswer: undefined as unknown,
-  // The requests the webhook made to the table by itself.
-  requests: [] as Step[],
-  // Steps that fail: with an answer that carries an error, or with a client that throws. With
-  // faultsLeft, only that many times.
-  faults: new Map<Step, DbError | 'throws'>(),
+  // How the function fails: with an answer that carries an error, or with a client that throws.
+  // With faultsLeft, only that many times.
+  fault: null as null | DbError | 'throws',
   faultsLeft: Infinity,
-  // Runs once between a receipt reading the row (or asking the function) and its write.
+  // Runs once between a receipt asking the function and its write.
   meanwhile: null as null | (() => void | Promise<void>),
   // A write with one of these statuses fails with 23514 (the CHECK of a database that does not
   // have 00710 yet).
@@ -83,12 +78,17 @@ const CHECK_ERROR: DbError = {
   code: '23514',
   message: 'new row for relation "sms_deliveries" violates check constraint "sms_deliveries_status_check"',
 };
-/** The error of a step, if it is set to fail. */
-const trip = (step: Step, status?: unknown): DbError | null => {
-  const fault = db.faultsLeft > 0 ? db.faults.get(step) : undefined;
+/** What PostgREST answers while 00810 is not applied. */
+const NO_FUNCTION: DbError = {
+  code: 'PGRST202',
+  message: 'Could not find the function public.apply_d7_sms_receipt(p_receipt, p_request_id, p_status) in the schema cache',
+};
+/** The error of this call, if it is set to fail. */
+const trip = (status: string): DbError | null => {
+  const fault = db.faultsLeft > 0 ? db.fault : null;
   if (fault) db.faultsLeft -= 1;
   if (fault === 'throws') throw new TypeError('the client broke');
-  return fault ?? (db.checkRejects.has(String(status)) ? CHECK_ERROR : null);
+  return fault ?? (db.checkRejects.has(status) ? CHECK_ERROR : null);
 };
 const pause = async () => {
   const run = db.meanwhile;
@@ -96,15 +96,14 @@ const pause = async () => {
   await run?.();
 };
 
-/** public.apply_d7_sms_receipt, or what PostgREST answers when the database does not have it. */
+/** public.apply_d7_sms_receipt. */
 async function applyReceipt(args: Record<string, unknown>) {
-  if (!db.hasApply) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function in the schema cache' } };
   db.applied.push(args);
   await pause();
   const id = String(args.p_request_id);
   const status = String(args.p_status);
   const receipt = args.p_receipt as Record<string, unknown>;
-  const error = trip('apply', status);
+  const error = trip(status);
   if (error) return { data: null, error };
   if (db.oddAnswer !== undefined) return { data: db.oddAnswer, error: null };
   const now = new Date().toISOString();
@@ -130,67 +129,6 @@ async function applyReceipt(args: Record<string, unknown>) {
   return answer('kept', row.status);
 }
 
-/** The table, as PostgREST serves it to the requests the webhook makes without the function. */
-const table = {
-  // Only the columns asked for, and only by request_id: a column missing from the select has to show.
-  select: (columns: string) => ({
-    eq: (col: string, id: string) => {
-      let clientRepeats = true; // supabase-js repeats a failed read three times unless told not to
-      const query = {
-        retry: (on: boolean) => {
-          clientRepeats = on;
-          return query;
-        },
-        maybeSingle: async () => {
-          db.requests.push('read');
-          const error = trip('read');
-          if (error && clientRepeats) db.requests.push('read', 'read', 'read');
-          if (error) return { data: null, error };
-          const row = col === 'request_id' ? db.rows.get(id) : undefined;
-          await pause();
-          const whole: Record<string, unknown> = { provider: 'd7', ...row }; // provider has a default
-          return { data: row ? Object.fromEntries(columns.split(', ').map((c) => [c, whole[c] ?? null])) : null, error: null };
-        },
-      };
-      return query;
-    },
-  }),
-  insert: async (row: Row) => {
-    db.requests.push('insert');
-    const error = trip('insert', row.status);
-    if (error) return { error };
-    const id = String(row.request_id);
-    if (db.rows.has(id)) {
-      return { error: { code: '23505', message: 'duplicate key value violates unique constraint "sms_deliveries_request_id_key"' } };
-    }
-    db.rows.set(id, row);
-    return { error: null };
-  },
-  update: (patch: Record<string, unknown>) => {
-    const step: Step = 'status' in patch ? 'move' : 'touch';
-    const where: Record<string, unknown> = {};
-    const run = async () => {
-      db.requests.push(step);
-      const error = trip(step, patch.status);
-      if (error) return { data: null, error };
-      const id = String(where.request_id);
-      const row = db.rows.get(id);
-      if (!row || ('status' in where && where.status !== row.status)) return { data: [], error: null };
-      db.rows.set(id, { ...row, ...patch });
-      return { data: [{ status: patch.status ?? row.status }], error: null };
-    };
-    const query = {
-      eq: (col: string, value: unknown) => {
-        where[col] = value;
-        return query;
-      },
-      select: () => run(),
-      then: (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => run().then((r) => ok({ ...r, data: null }), ko), // no select, no data
-    };
-    return query;
-  },
-};
-
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
     rpc: async (fn: string, args?: Record<string, unknown>) => {
@@ -201,8 +139,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       return { data: { alerted: true }, error: null };
     },
     from: (name: string) => {
-      if (name !== 'sms_deliveries') throw new Error(`unexpected table ${name}`);
-      return table;
+      throw new Error(`the webhook went to the table ${name} by itself`);
     },
   }),
 }));
@@ -245,11 +182,9 @@ beforeEach(() => {
   db.rows = new Map();
   db.rpcCalls = [];
   db.rpcError = null;
-  db.hasApply = true;
   db.applied = [];
   db.oddAnswer = undefined;
-  db.requests = [];
-  db.faults = new Map();
+  db.fault = null;
   db.faultsLeft = Infinity;
   db.meanwhile = null;
   db.checkRejects = new Set();
@@ -285,23 +220,13 @@ const dlr = (fields: Record<string, string>) => {
 
 const base = { request_id: '0b7c4f9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f', recipient: '+5355512345', originator: 'TriciGo', msg_id: 'm-1' };
 
-const WAYS = [
-  ['with apply_d7_sms_receipt', true],
-  ['before 00810 is applied', false],
-] as const;
-/** Makes the request that stores a receipt fail: `step` without the function, the function with it. */
-const fail = (step: Step, fault: DbError | 'throws' = { code: '08006', message: 'connection failure' }) =>
-  db.faults.set(db.hasApply ? 'apply' : step, fault);
+const DOWN: DbError = { code: '08006', message: 'connection failure' };
 
-describe.each(WAYS)('process-sms-dlr, %s: D7 failure statuses', (_way, hasApply) => {
-  beforeEach(() => {
-    db.hasApply = hasApply;
-  });
-
+describe('process-sms-dlr: D7 failure statuses', () => {
   it('acknowledges a guest acceptance receipt without recording the recipient', async () => {
     const res = await dlr({ ...base, tag: 'guest_ride_accepted', status: 'delivered' });
     expect(res.status).toBe(200);
-    expect([db.applied, db.requests, db.rows.size]).toEqual([[], [], 0]);
+    expect([db.applied, db.rows.size]).toEqual([[], 0]);
     expect(logs).toEqual([]);
   });
 
@@ -445,7 +370,7 @@ describe.each(WAYS)('process-sms-dlr, %s: D7 failure statuses', (_way, hasApply)
   });
 
   it('never logs the phone number, and keeps a request id on one line', async () => {
-    fail('insert');
+    db.fault = DOWN;
     const res = await dlr({ ...base, request_id: 'r1\nsecond line', status: 'delivered' });
     expect(res.status).toBe(500);
     await dlr({ recipient: '+5355512345', status: '' });
@@ -466,7 +391,7 @@ describe.each(WAYS)('process-sms-dlr, %s: D7 failure statuses', (_way, hasApply)
   });
 });
 
-describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order (TG-152)', (_way, hasApply) => {
+describe('process-sms-dlr: a receipt is stored once and in order (TG-152)', () => {
   const id = base.request_id;
   const first = '2026-01-01T00:00:00.000Z';
   const receipt = (status: string) => dlr({ ...base, status });
@@ -480,7 +405,6 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     return new Date(now).toISOString();
   };
   beforeEach(() => {
-    db.hasApply = hasApply;
     vi.useFakeTimers({ toFake: ['Date'] });
     now = Date.parse('2026-12-23T10:00:00Z');
     tick();
@@ -494,26 +418,24 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     delivered();
     expect((await receipt('sent')).status).toBe(200);
     expect(db.rows.get(id)).toMatchObject({ status: 'delivered', delivered_at: first });
-    expect(db.requests).not.toContain('move');
   });
 
   it('requests a retry when the main write fails', async () => {
-    fail('insert');
+    db.fault = DOWN;
     expect((await receipt('delivered')).status).toBe(500);
     expect(db.rows.has(id)).toBe(false);
   });
 
   it('does not treat a failed status read as a missing record', async () => {
     delivered();
-    fail('read');
+    db.fault = DOWN;
     const result = await receipt('sent');
     expect([result.status, db.rows.get(id)?.status]).toEqual([500, 'delivered']);
-    expect(db.requests).toEqual(hasApply ? [] : ['read', 'read']);
   });
 
   it('does not acknowledge a failed timestamp write', async () => {
     delivered();
-    fail('touch');
+    db.fault = DOWN;
     expect((await receipt('sent')).status).toBe(500);
   });
 
@@ -632,48 +554,54 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     expect(logs.at(-1)).toContain("status=delivered ignored: the message is not D7's");
   });
 
-  // ── The database down at each step ──
+  // ── The database down ──
   const FAULTS: Array<[string, DbError | 'throws']> = [
     ['an error of Postgres', { code: '57014', message: 'canceling statement due to statement timeout' }],
     ['no answer', { code: '', message: 'TypeError: fetch failed' }],
+    ['no function, 00810 is not applied', NO_FUNCTION],
     ['a client that throws', 'throws'],
   ];
   const RECEIPTS = [
-    ['of a message with no row', undefined, 'delivered', 'insert'],
-    ['that moves the row', 'sent', 'delivered', 'move'],
-    ['that comes late', 'delivered', 'sent', 'touch'],
+    ['of a message with no row', undefined, 'delivered'],
+    ['that moves the row', 'sent', 'delivered'],
+    ['that comes late', 'delivered', 'sent'],
   ] as const;
-  const DOWN = RECEIPTS.flatMap(([what, stored, came, write]) =>
-    (hasApply ? (['apply'] as const) : (['read', write] as const)).flatMap((step) =>
-      FAULTS.map(([how, fault]) => [what, how, step, stored, came, fault] as const),
-    ),
+  const CASES = RECEIPTS.flatMap(([what, stored, came]) =>
+    FAULTS.map(([how, fault]) => [what, how, stored, came, fault] as const),
   );
-  it.each(DOWN)('a receipt %s, %s at "%s": 500, the row as it was, and D7 can send it again', async (_what, _how, step, stored, came, fault) => {
+  it.each(CASES)('a receipt %s, %s: 500, the row as it was, and D7 can send it again', async (_what, _how, stored, came, fault) => {
     if (stored) db.rows.set(id, { request_id: id, status: stored, ...(stored === 'delivered' ? { delivered_at: first } : {}) });
     const before = db.rows.get(id);
-    db.faults.set(step, fault);
+    db.fault = fault;
     expect((await receipt(came)).status).toBe(500);
     expect(db.rows.get(id)).toEqual(before);
     // A second try, and no more.
-    expect([...db.applied, ...db.requests.filter((r) => r === step)]).toHaveLength(2);
+    expect(db.applied).toHaveLength(2);
+    expect(logs.at(-1)).toContain(`DB error, receipt not confirmed: ${id} ${fault === 'throws' ? 'threw' : fault.code}`);
 
-    db.faults.clear();
+    db.fault = null;
     expect((await receipt(came)).status).toBe(200);
     expect(db.rows.get(id)?.status).toBe('delivered');
   });
 
-  it.each(DOWN)('a receipt %s, %s once at "%s": the second try stores it', async (_what, _how, step, stored, came, fault) => {
+  it.each(CASES)('a receipt %s, %s once: the second try stores it', async (_what, _how, stored, came, fault) => {
     if (stored) db.rows.set(id, { request_id: id, status: stored, ...(stored === 'delivered' ? { delivered_at: first } : {}) });
-    db.faults.set(step, fault);
+    db.fault = fault;
     db.faultsLeft = 1;
     expect((await receipt(came)).status).toBe(200);
     expect(db.rows.get(id)?.status).toBe('delivered');
   });
 
+  it('names the missing function in the log', async () => {
+    db.fault = NO_FUNCTION;
+    await receipt('delivered');
+    expect(logs.at(-1)).toContain('PGRST202 Could not find the function public.apply_d7_sms_receipt');
+  });
+
   it('does not try twice what fails the same way every time', async () => {
-    fail('insert', { code: '22P05', message: 'unsupported Unicode escape sequence' });
+    db.fault = { code: '22P05', message: 'unsupported Unicode escape sequence' };
     expect((await receipt('delivered')).status).toBe(500);
-    expect([...db.applied, ...db.requests.filter((r) => r === 'insert')]).toHaveLength(1);
+    expect(db.applied).toHaveLength(1);
   });
 
   it('does not store as a failure what the CHECK of the table refuses and is not one', async () => {
@@ -687,9 +615,7 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
   it('says in the logs what it did with each receipt', async () => {
     db.checkRejects = new Set(['spam_content']);
     for (const status of ['Spam_Content', 'delivered', 'delivered', 'sent']) await receipt(status);
-    const without = logs.filter((l) => l.includes('(00810) is not in the database'));
-    expect(without).toHaveLength(hasApply ? 0 : 4);
-    expect(logs.filter((l) => !without.includes(l)).map((l) => l.replace(`[process-sms-dlr] ${id} `, ''))).toEqual([
+    expect(logs.map((l) => l.replace(`[process-sms-dlr] ${id} `, ''))).toEqual([
       '-> status=failed (spam_content not accepted yet)',
       '-> status=delivered',
       'already status=delivered',
@@ -717,9 +643,7 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     for (const w of written) await dlr({ ...base, request_id: `msg to ${w}`, status: 'sent' });
     db.rows.set('digits', { provider: 'digits', status: 'sent', recipient: phone });
     await dlr({ ...base, request_id: 'digits', status: 'sent' });
-    for (const step of ['apply', 'read'] as const) {
-      db.faults.set(step, { code: '23502', message: `null value for ${phone}`, details: `Failing row contains (${phone})` });
-    }
+    db.fault = { code: '23502', message: `null value for ${phone}`, details: `Failing row contains (${phone})` };
     await receipt('sent');
     // A body that is not what it says: the text of the error, or the name of the only field, is the body.
     await post(`{"recipient":${phone}}`, 'application/json');
@@ -731,22 +655,44 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     expect(logs.length).toBeGreaterThan(12);
     expect(logs.filter((l) => /5551|５５５１/.test(l))).toEqual([]);
   });
+
+  it.each([
+    ['36 hexadecimal characters', `5355512345${'a'.repeat(26)}`],
+    ['the dashes of a UUID in other places', '5355512345-aaaa-aaaa-aaaa-aaaaaaaaaa'],
+    ['a UUID with something after it', '0b7c4f9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f 5355512345'],
+  ])('does not take a request id for a UUID when it is %s', async (_what, requestId) => {
+    // Every line that carries the id: unknown, stored, repeated, late, failed, and the credit alert.
+    for (const status of ['weird', 'delivered', 'delivered', 'sent', 'insufficient_credit']) {
+      await dlr({ ...base, request_id: requestId, status });
+    }
+    db.fault = DOWN;
+    await dlr({ ...base, request_id: requestId, status: 'sent' });
+    expect(logs.length).toBeGreaterThan(5);
+    expect(logs.filter((l) => l.includes('5355512345'))).toEqual([]);
+    expect(db.rpcCalls.map((c) => c.args.p_request_id)).toEqual([undefined, null]);
+  });
+
+  it('takes a UUID in capitals for one', async () => {
+    const requestId = id.toUpperCase();
+    await dlr({ ...base, request_id: requestId, status: 'delivered' });
+    expect(logs).toEqual([`[process-sms-dlr] ${requestId} -> status=delivered`]);
+  });
 });
 
 describe('process-sms-dlr and apply_d7_sms_receipt', () => {
-  it('gives it the receipt as D7 posted it and makes no request to the table', async () => {
+  it('gives it the receipt as D7 posted it', async () => {
     const fields = { ...base, status: 'Delivered', tag: 'None' };
     await dlr(fields);
     expect(db.applied).toEqual([{ p_request_id: base.request_id, p_status: 'delivered', p_receipt: fields }]);
-    expect(db.requests).toEqual([]);
   });
 
-  it('does not go around it when it fails, also when it is a function it needs that is missing', async () => {
-    for (const code of ['57014', '55P03', '42883', 'PGRST002', '']) {
-      db.faults.set('apply', { code, message: 'failure' });
+  it('does not go around it when it fails, also when it is the one that is missing', async () => {
+    // The fake client throws if the webhook goes to a table, and the log would say "threw".
+    for (const code of ['PGRST202', '57014', '55P03', '42883', 'PGRST002', '']) {
+      db.fault = { code, message: 'failure' };
       expect([code, (await dlr({ ...base, status: 'delivered' })).status]).toEqual([code, 500]);
+      expect(logs.at(-1)).toContain(`${base.request_id} ${code} failure`);
     }
-    expect(db.requests).toEqual([]);
     expect(db.rows.size).toBe(0);
   });
 
@@ -755,38 +701,6 @@ describe('process-sms-dlr and apply_d7_sms_receipt', () => {
       db.oddAnswer = odd;
       expect([odd, (await dlr({ ...base, status: 'delivered' })).status]).toEqual([odd, 500]);
     }
-  });
-});
-
-describe('process-sms-dlr before 00810 is applied', () => {
-  const id = base.request_id;
-  beforeEach(() => {
-    db.hasApply = false;
-  });
-
-  it('a send recorded while the receipt was making the row keeps its data and takes the receipt', async () => {
-    db.meanwhile = () => {
-      db.rows.set(id, { request_id: id, status: 'sent', recipient: '+5355500007', sent_at: '2026-12-23T10:00:00.000Z' });
-    };
-    expect((await dlr({ ...base, status: 'delivered' })).status).toBe(200);
-    expect(db.rows.get(id)).toMatchObject({ status: 'delivered', recipient: '+5355500007', sent_at: '2026-12-23T10:00:00.000Z' });
-    expect(db.requests).toEqual(['read', 'insert', 'read', 'move']);
-  });
-
-  it('asks for another try when the row changes under it every time', async () => {
-    // Each read finds a row that is gone when the insert comes, or the other way round.
-    const flip = () => {
-      if (db.rows.has(id)) db.rows.delete(id);
-      else db.rows.set(id, { request_id: id, status: 'sent' });
-      db.meanwhile = flip;
-    };
-    db.meanwhile = flip;
-    expect((await dlr({ ...base, status: 'delivered' })).status).toBe(500);
-    expect(db.requests.filter((r) => r === 'read')).toHaveLength(8); // four rounds, twice
-
-    db.meanwhile = null;
-    expect((await dlr({ ...base, status: 'delivered' })).status).toBe(200);
-    expect(db.rows.get(id)?.status).toBe('delivered');
   });
 });
 
