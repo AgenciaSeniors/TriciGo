@@ -129,7 +129,8 @@ describe('DraggableSheet always opens', () => {
   it('gives up after two more mounts instead of blinking for the whole trip', async () => {
     sheet.opens = 'never';
     await show();
-    await advance(60_000);
+    // In steps: React mounts the next one when each step ends.
+    for (let i = 0; i < 6; i += 1) await advance(10_000);
     expect(sheet.mounts).toBe(3);
   });
 
