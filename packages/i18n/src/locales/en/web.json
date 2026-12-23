@@ -1590,6 +1590,14 @@
     "availability": "Check whether drivers are available before you leave.",
     "unavailable": "We can't show you the prices right now. Check the estimate in the app."
   },
+  "airport_fares": {
+    "title": "What it costs by car",
+    "intro": "Approximate price from Terminal 3 to {{place}}, without traffic. The price of your trip depends on the exact address and the time.",
+    "any_time": "At any time",
+    "one_price": "{{vehicle}}: {{amount}}",
+    "price_range": "{{vehicle}}: {{low}} to {{high}}, depending on the time",
+    "hub_note": "Prices are approximate: for a car, without traffic, from Terminal 3 to the place named."
+  },
   "place_page": {
     "services_title": "TriciGo services in {{place}}",
     "how_title": "How does it work?",

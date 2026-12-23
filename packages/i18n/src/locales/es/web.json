@@ -1590,6 +1590,14 @@
     "availability": "Consulta si hay conductores disponibles antes de salir.",
     "unavailable": "Ahora no podemos mostrarte los precios. Consulta el estimado en la app."
   },
+  "airport_fares": {
+    "title": "Cuánto cuesta en auto",
+    "intro": "Precio aproximado desde la Terminal 3 hasta {{place}}, sin tránsito. El de tu viaje depende de la dirección exacta y de la hora.",
+    "any_time": "A cualquier hora",
+    "one_price": "{{vehicle}}: {{amount}}",
+    "price_range": "{{vehicle}}: {{low}} a {{high}}, según la hora",
+    "hub_note": "Los precios son aproximados: para un auto, sin tránsito, desde la Terminal 3 hasta el lugar que se nombra."
+  },
   "place_page": {
     "services_title": "Servicios de TriciGo en {{place}}",
     "how_title": "¿Cómo funciona?",

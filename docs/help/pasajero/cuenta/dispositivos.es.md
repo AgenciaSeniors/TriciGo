@@ -1,7 +1,7 @@
 ---
 {
   "title": "Revisar tus dispositivos y cerrar sesiones",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "devices"
@@ -13,9 +13,11 @@
 }
 ---
 
-En **Perfil** de TriciGo, abre **Tus dispositivos**. Revisa el modelo y la última actividad que aparece en la lista. Un dispositivo conocido puede seguir en la lista aunque ya hayas cerrado sesión.
+En **Perfil**, abre **Tus dispositivos**. Cada uno muestra la última vez que se entró a tu cuenta desde él. No es la última vez que se usó.
 
-- **Para quitar un dispositivo conocido**, toca **Quitar** junto a su nombre y confirma. En la web, usa la papelera junto al dispositivo. En la app, esta opción solo aparece para otros dispositivos cuando se puede identificar el que estás usando. El próximo inicio de sesión desde el dispositivo que quitaste se tratará como nuevo.
-- **Para cerrar las sesiones**, selecciona **Cerrar sesión en todos los dispositivos** y confirma. También saldrás del dispositivo actual. Ten a mano lo que necesitas para volver a entrar.
+- Para sacar uno de la lista, toca **Quitar** en la app o la papelera en la web, y confirma. Eso no cierra su sesión. La próxima vez que alguien entre desde él contará como un dispositivo nuevo.
+- Para cerrar la sesión, toca **Cerrar sesión en todos los dispositivos** y confirma. También saldrás del que estás usando. Los demás pueden tardar hasta una hora.
 
-Quitar un dispositivo de la lista no cierra su sesión. Si no reconoces un dispositivo, usa la opción de cerrar todas las sesiones y contacta con soporte si necesitas ayuda.
+Puede haber dispositivos con tu sesión abierta que no salgan en la lista, por ejemplo si entraste en la app con Google o Apple. Cerrar la sesión en todos los incluye también.
+
+Si no reconoces un dispositivo, cierra la sesión en todos y [escribe a soporte](../ayuda/contacto.es.md) si necesitas ayuda.

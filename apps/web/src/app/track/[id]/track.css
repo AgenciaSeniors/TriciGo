@@ -4,7 +4,6 @@
 .track-page {
   min-height: 100vh;
   background: var(--bg-page);
-  font-family: 'Montserrat', system-ui, sans-serif;
 }
 
 /* --map-page-header is the measured height of the header (lib/map/useRideCamera). */
