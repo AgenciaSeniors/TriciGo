@@ -258,9 +258,10 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
     // The content's own top padding (8) sits above it in the sheet.
     setPeekH(Math.ceil(y + height + 8));
   }, []);
-  // DraggableSheet pads the footer by 8 above and 8 below.
-  const onFooterLayout = useCallback((e: LayoutChangeEvent) => {
-    setFooterH(Math.ceil(e.nativeEvent.layout.height + 16));
+  // The pinned footer as DraggableSheet measures it (its 8 above and 8 below included; no safe area
+  // here): the same measurement the trip sheet reads (onFooterHeight, TG-160), one rule for both.
+  const onFooterHeight = useCallback((height: number) => {
+    setFooterH(Math.ceil(height));
   }, []);
   // TG-110 m2 B5: what the auto-navigation countdown must leave room for, measured (0: unknown).
   const [actionH, setActionH] = useState(0);
@@ -437,7 +438,8 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       topInset={topInset}
       theme={isDark ? 'dark' : 'light'}
       scrollable
-      footer={<View onLayout={onFooterLayout}>{action}</View>}
+      onFooterHeight={onFooterHeight}
+      footer={action}
     >
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}
