@@ -35,6 +35,10 @@ it.each([
   expect(readableTextOn(fill)).toBe(expected);
 });
 
+it.each(['#FFF', '#FF4D0', 'rgba(255, 77, 0, 1)', 'orange', ''])('refuses %j, which is not an opaque #RRGGBB', fill => {
+  expect(() => readableTextOn(fill)).toThrow(TypeError);
+});
+
 it.each(['light', 'dark'] as const)('keeps button labels readable in %s mode', async scheme => {
   startPhone(scheme);
   const { container } = await renderScreen(() => (
