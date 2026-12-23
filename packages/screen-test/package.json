@@ -9,6 +9,8 @@
   "exports": {
     "./corporateRequest": "./src/corporateRequest.ts",
     "./dom": "./src/dom.ts",
+    "./fare-backend": "./src/fareBackend.ts",
+    "./fare-rides": "./src/fareRides.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
     "./i18n": "./src/i18n.ts",
     "./i18n-keys": "./src/i18nKeys.ts",

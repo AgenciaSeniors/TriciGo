@@ -39,6 +39,26 @@
     "estimated": "Estimate",
     "cancellation_fee": "Cancellation fee"
   },
+  "fare_detail": {
+    "title": "Fare breakdown",
+    "trip": "Trip fare",
+    "stops": "Stops surcharge",
+    "raise": "Offer increase (+{{pct}}%)",
+    "discount": "Discount",
+    "share": "Shared ride discount",
+    "company": "Company rate adjustment",
+    "wait": "Waiting charge",
+    "wait_minutes": "Waiting charge ({{min}} min)",
+    "tip": "Tip",
+    "total_charged": "Total charged",
+    "total_estimated": "Estimated fare",
+    "band": "Price for {{from}} to {{to}} (Cuba time)",
+    "weather": "Includes ×{{times}} for bad weather",
+    "zone": "Zone minimum fare: {{zone}}",
+    "minimum": "Minimum fare applied",
+    "wait_rule": "Waiting at pickup: {{free}} min free; then {{rate}} for each full minute, up to {{max}} min.",
+    "wait_rule_open": "Waiting at pickup: {{free}} min free; then {{rate}} for each full minute."
+  },
   "cancel_reason": {
     "changed_plans": "Change of plans",
     "driver_delay": "The driver was running late",

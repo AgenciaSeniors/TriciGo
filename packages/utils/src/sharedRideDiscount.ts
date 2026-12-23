@@ -1,6 +1,6 @@
 /**
  * "Compartir viaje" (triciclo only): the discount the server gives, before the
- * ride exists (TG-106).
+ * ride exists (TG-106). The app and the web use this one (TG-36).
  *
  * The server computes it in tg_rides_validate_promo_discount (00559, unchanged
  * by the later patches):

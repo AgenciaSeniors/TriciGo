@@ -35,6 +35,8 @@ export interface PricingRuleMatch {
   per_km_rate_cup: number;
   per_minute_rate_cup: number;
   min_fare_cup: number;
+  /** Waiting at the pickup. Null: the service's rate. */
+  per_wait_minute_rate_cup?: number | null;
 }
 
 export interface DiscountParams {
