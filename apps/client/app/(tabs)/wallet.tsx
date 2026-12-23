@@ -23,6 +23,8 @@ import {
   isUsableUsdCupRate,
   useWalletExchangeRate,
   getRelativeDay,
+  movementNote,
+  MOVEMENT_NOTE_LINES,
   triggerHaptic,
   triggerSelection,
   getErrorMessage,
@@ -545,7 +547,8 @@ function WebWalletScreen() {
                 const canDownload = !!receipt?.pdf_storage_path;
                 const ride = linkedRides?.get(walletRideId(movement) ?? '');
                 const paymentLabel = ridePaymentLabel(movement, ride, t);
-                const description = paymentLabel ?? movement.gift_note;
+                const title = movementTitle(movement, t);
+                const note = movementNote(movement, title);
                 const Row = ride ? Pressable : View;
                 return (
                   <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
@@ -564,11 +567,14 @@ function WebWalletScreen() {
                       />
                       <View className="flex-1">
                         <Text variant="bodySmall" numberOfLines={1}>
-                          {movementTitle(movement, t)}
+                          {title}
                         </Text>
-                        {description ? (
-                          <Text variant="caption" color="tertiary" >{description}</Text>
-                        ) : null}
+                        {note && (
+                          <Text variant="caption" color="tertiary" numberOfLines={MOVEMENT_NOTE_LINES}>{note}</Text>
+                        )}
+                        {paymentLabel && (
+                          <Text variant="caption" color="tertiary">{paymentLabel}</Text>
+                        )}
                         <Text variant="caption" color="tertiary">{getRelativeDay(movement.created_at, t('today'), t('yesterday'))}</Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
@@ -1333,6 +1339,8 @@ function NativeWalletScreen() {
     const txColor = isCredit ? creditColor(isDark) : (isDark ? '#F87171' : '#DC2626');
     const ride = linkedRides?.get(walletRideId(item) ?? '');
     const paymentLabel = ridePaymentLabel(item, ride, t);
+    const title = movementTitle(item, t);
+    const note = movementNote(item, title);
     const Row = ride ? Pressable : View;
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
@@ -1372,11 +1380,11 @@ function NativeWalletScreen() {
                 <Text
                   style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
                 >
-                  {paymentLabel ?? movementTitle(item, t)}
+                  {paymentLabel ?? title}
                 </Text>
-                {item.gift_note && (
-                  <Text numberOfLines={2} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                    {item.gift_note}
+                {note && (
+                  <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                    {note}
                   </Text>
                 )}
                 <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>

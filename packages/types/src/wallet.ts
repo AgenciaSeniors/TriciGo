@@ -190,6 +190,12 @@ export interface WalletMovement {
   payment_intent_id: string | null;
   /** Only for a participant of a peer gift. */
   gift_note: string | null;
+  /**
+   * The text stored with the movement (00820): the reference of a ride, the note the team wrote in an
+   * adjustment, the code of a bonus. A person wrote some of them: show it with `movementNote`
+   * (@tricigo/utils), as plain text. Null for a gift, and until 00820 is applied.
+   */
+  description: string | null;
   /** The original peer gift was later reversed. */
   gift_reversed: boolean | null;
 }

@@ -12,6 +12,8 @@ import {
   isUsableUsdCupRate,
   useWalletExchangeRate,
   getRelativeDay,
+  movementNote,
+  MOVEMENT_NOTE_LINES,
   formatTime,
   checkRechargeAmount,
   computeRechargeFeeUsd,
@@ -76,6 +78,12 @@ function movementLabel(movement: Pick<WalletMovement, 'kind' | 'net_amount'>, t:
 // them it left no room to read them.
 const ROW_STYLE: CSSProperties = { flexWrap: 'wrap', gap: '0.25rem 0.5rem' };
 const ROW_TEXT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 8rem', minWidth: 'min(8rem, 100%)' };
+// The note of a gift or the text stored with the movement: plain text that a person may have written,
+// so it is cut at a few lines and a long word breaks.
+const ROW_NOTE_STYLE: CSSProperties = {
+  fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0', overflowWrap: 'anywhere',
+  display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: MOVEMENT_NOTE_LINES, overflow: 'hidden',
+};
 const ROW_AMOUNT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto', textAlign: 'right' };
 
 // Label for a filter tab (i18n). Module-scope helper takes `t`.
@@ -865,11 +873,11 @@ function WalletView({ userId }: { userId: string }) {
                 const isCredit = amount > 0;
                 const ride = linkedRides?.get(walletRideId(movement) ?? '');
                 const fare = walletRideFare(movement, amount, ride);
-                const description = fare
-                  ? fare.partial
-                    ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
-                    : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) })
-                  : movement.gift_note;
+                const title = movementLabel(movement, t);
+                const note = movementNote(movement, title);
+                const payment = fare && (fare.partial
+                  ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
+                  : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) }));
                 // FX rows preserve USD value by design: never show a USD gain/loss. The rest
                 // take the rate of the migration if there is one, otherwise today's (parity
                 // with the mobile wallet), and say nothing of a value that rounds to $0.00.
@@ -888,11 +896,12 @@ function WalletView({ userId }: { userId: string }) {
                       }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
-                          {movementLabel(movement, t)}
+                          {title}
                         </p>
-                        {description && (
+                        {note && <p style={ROW_NOTE_STYLE}>{note}</p>}
+                        {payment && (
                           <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                            {description}
+                            {payment}
                           </p>
                         )}
                         <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>

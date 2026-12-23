@@ -20,7 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { formatCUP, walletTxnIcon } from '@tricigo/utils';
+import { formatCUP, movementNote, MOVEMENT_NOTE_LINES, walletTxnIcon } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { movementView, type DriverMovement } from '@/utils/driverMovements';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
@@ -155,6 +155,7 @@ export function RecentActivitySection({
               const details = ride ? walletRidePresentation(ride, date, t) : undefined;
               const label = driverTxLabel(view, t);
               const title = details ? `${label} · ${details.label}` : label;
+              const note = movementNote(tx, label);
               const signedAmount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(amount))}`;
               const Row = ride ? Pressable : View;
               return (
@@ -162,7 +163,7 @@ export function RecentActivitySection({
                   key={tx.id}
                   onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
                   accessibilityRole={ride ? 'button' : undefined}
-                  accessibilityLabel={details ? [title, details.cashLabel, signedAmount].filter(Boolean).join('. ') : undefined}
+                  accessibilityLabel={details ? [title, note, details.cashLabel, signedAmount].filter(Boolean).join('. ') : undefined}
                   className="flex-row items-center py-2"
                   style={{
                     borderBottomWidth: 1,
@@ -177,6 +178,11 @@ export function RecentActivitySection({
                     >
                       {title}
                     </Text>
+                    {note && (
+                      <Text variant="caption" numberOfLines={MOVEMENT_NOTE_LINES} style={{ color: midnightEmber.screen.text.secondary }}>
+                        {note}
+                      </Text>
+                    )}
                     {(!details || details.cashLabel) && (
                       <Text variant="badge" style={{ color: midnightEmber.screen.text.secondary }}>
                         {details?.cashLabel ?? date}

@@ -2,7 +2,7 @@
  * Ledger display helpers.
  */
 
-import type { WalletMovementKind, WalletMovementFilter } from '@tricigo/types';
+import type { WalletMovement, WalletMovementKind, WalletMovementFilter } from '@tricigo/types';
 
 export interface LedgerEntryAmount {
   account_id?: string | null;
@@ -228,6 +228,44 @@ export function walletMovementGroup(kind: WalletMovementKind): Exclude<WalletMov
 
 export function movementMatchesFilter(kind: WalletMovementKind, filter: WalletMovementFilter): boolean {
   return filter === 'all' || walletMovementGroup(kind) === filter;
+}
+
+/** A note of the history is cut at this many lines, on every screen. */
+export const MOVEMENT_NOTE_LINES = 3;
+
+/**
+ * What the server writes only to say the kind of the movement, in Spanish: the title already says it,
+ * in the language of the person.
+ */
+const SAYS_ONLY_THE_KIND: ReadonlySet<string> = new Set([
+  'ajuste por tipo de cambio ancla usd', // revalue_anchored_wallets (00458)
+  'reversion de regalo', // admin_reverse_gift (00468)
+  'penalizacion por cancelacion de viaje', // apply_cancellation_penalty (00177)
+  'transferencia p2p', // transfer_wallet_p2p (00211)
+]);
+
+/** Only the words: lower case, no accents, no punctuation. */
+const onlyWords = (value: string) => normalizePersonName(value).replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The second line of a movement in the history, under its title: the note of a gift, or the text the
+ * server stores with the movement (00820). Null when there is none, or when it only repeats `title`.
+ *
+ * People write some of these texts: show it as plain text (never as HTML, never as a link), cut at
+ * MOVEMENT_NOTE_LINES. It comes back in one line and without the characters that turn the direction
+ * of the text around, which could move the amount next to it.
+ */
+export function movementNote(
+  movement: Pick<WalletMovement, 'kind' | 'gift_note' | 'description'>,
+  title: string,
+): string | null {
+  const stored = movement.kind === 'gift' ? movement.gift_note : movement.description;
+  const note = (stored ?? '').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  if (!note) return null;
+  if (movement.kind === 'gift') return note;
+  const words = onlyWords(note);
+  if (words && (SAYS_ONLY_THE_KIND.has(words) || ` ${onlyWords(title)} `.includes(` ${words} `))) return null;
+  return note;
 }
 
 /** The sender name notifications fall back to (00468); it says nothing about who sent. */

@@ -212,12 +212,14 @@ describe('walletTxnIcon', () => {
 // ── TG-122: the server's movement kinds, shared with the 00778 rehearsal ─────────────────────
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { WalletMovementKind } from '@tricigo/types';
 import {
   classifyWalletMovement,
   walletMovementGroup,
   movementMatchesFilter,
   WALLET_MOVEMENT_FILTERS,
   giftReviewReasons,
+  movementNote,
 } from '../ledger';
 
 describe('classifyWalletMovement (mirror of 00778 _wallet_movement_kind)', () => {
@@ -268,5 +270,51 @@ describe('giftReviewReasons', () => {
     expect(giftReviewReasons({ amount: 50, senderName: '', recipientName: '' })).toEqual([]);
     expect(giftReviewReasons({ amount: 50, senderName: 'Alguien', recipientName: 'alguien' })).toEqual([]);
     expect(giftReviewReasons({ amount: 50, senderName: null, recipientName: 'Ana' })).toEqual([]);
+  });
+});
+
+// ── The second line of a movement (00820) ────────────────────────────────────────────────────
+describe('movementNote', () => {
+  const says = (title: string, description: string | null, kind: WalletMovementKind = 'adjustment', gift_note: string | null = null) =>
+    movementNote({ kind, description, gift_note }, title);
+
+  it('is the text stored with the movement, whatever the language of the title', () => {
+    expect(says('Pago de viaje', 'Pago de viaje #00694e2e', 'ride')).toBe('Pago de viaje #00694e2e');
+    expect(says('Ride payment', 'Pago de viaje #00694e2e', 'ride')).toBe('Pago de viaje #00694e2e');
+    expect(says('Ajuste', 'Devolución del viaje del 12/12')).toBe('Devolución del viaje del 12/12');
+    expect(says('Bono', 'Bono de referido - codigo ROSA12', 'bonus')).toBe('Bono de referido - codigo ROSA12');
+    expect(says('Ajuste', '🎁')).toBe('🎁');
+  });
+
+  it('is not shown when it only repeats the title', () => {
+    expect(says('Comisión', 'comision', 'commission')).toBeNull();
+    expect(says('Comisión · Hotel Nacional', 'Comisión.', 'commission')).toBeNull();
+    expect(says('Pago de viaje', 'Pago de viaje', 'ride')).toBeNull();
+    // A word inside another one is not a repetition.
+    expect(says('Ajuste', 'Aj')).toBe('Aj');
+  });
+
+  it('does not repeat, in Spanish, the kind that the title says in another language', () => {
+    for (const title of ['Ajuste por tipo de cambio', 'Exchange rate adjustment', 'Ajuste cambial']) {
+      expect(says(title, 'Ajuste por tipo de cambio (ancla USD)', 'fx')).toBeNull();
+    }
+    expect(says('Gift reversed', 'Reversión de regalo', 'gift_reversal')).toBeNull();
+    expect(says('Cancellation penalty', 'Penalización por cancelación de viaje', 'penalty')).toBeNull();
+    // Another text of the same kinds is shown.
+    expect(says('Exchange rate adjustment', 'Corrección de la tasa del 3/12', 'fx')).toBe('Corrección de la tasa del 3/12');
+  });
+
+  it('is the note of a gift, never its stored text', () => {
+    expect(says('Regalo recibido', 'otro texto', 'gift', 'Para el café')).toBe('Para el café');
+    expect(says('Regalo recibido', 'otro texto', 'gift')).toBeNull();
+    // What a person wrote for the other one stays, even if it is the title.
+    expect(says('Regalo recibido', null, 'gift', 'Regalo')).toBe('Regalo');
+  });
+
+  it('is one line of text, and cannot turn the row around', () => {
+    expect(says('Ajuste', '  Devolución\n\tdel \u00a0viaje  ')).toBe('Devolución del viaje');
+    expect(says('Ajuste', 'Pago \u202e000,1\u202c de \u2067más\u2069')).toBe('Pago 000,1 de más');
+    expect(says('Ajuste', '<b>https://evil.example</b>')).toBe('<b>https://evil.example</b>');
+    for (const empty of [null, '', '   ', '\u202e']) expect(says('Ajuste', empty)).toBeNull();
   });
 });

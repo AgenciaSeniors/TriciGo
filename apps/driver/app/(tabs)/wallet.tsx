@@ -40,7 +40,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, movementNote, MOVEMENT_NOTE_LINES, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
@@ -282,11 +282,14 @@ function WalletView({ userId }: { userId?: string }) {
         `${t('wallet.csv_balance')} (${TRICICOIN_NAME})`,
       ];
       // Keep the existing five columns. The movement reader does not disclose
-      // free text or per-leg balances. Never substitute the current balance.
-      const csv = [header, ...rows.map(row => [
-        new Date(row.created_at).toLocaleString(locale, { timeZone: cubaTimeZone(row.created_at) }),
-        driverTxLabel(movementView(row)), '', row.net_amount, '',
-      ])].map(line => line.map(csvCell).join(',')).join('\n');
+      // per-leg balances. Never substitute the current balance.
+      const csv = [header, ...rows.map(row => {
+        const label = driverTxLabel(movementView(row));
+        return [
+          new Date(row.created_at).toLocaleString(locale, { timeZone: cubaTimeZone(row.created_at) }),
+          label, movementNote(row, label) ?? '', row.net_amount, '',
+        ];
+      })].map(line => line.map(csvCell).join(',')).join('\n');
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
         Alert.alert(
@@ -357,6 +360,7 @@ function WalletView({ userId }: { userId?: string }) {
     const date = formatWalletMovementDate(item.created_at);
     const details = ride ? walletRidePresentation(ride, date, t) : undefined;
     const title = details ? `${txLabel} · ${details.label}` : txLabel;
+    const note = movementNote(item, txLabel);
     const amount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`;
     const Row = ride ? Pressable : View;
 
@@ -372,7 +376,7 @@ function WalletView({ userId }: { userId?: string }) {
           ...CARD_SHADOW,
         }}
         accessible
-        accessibilityLabel={details ? [title, details.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
+        accessibilityLabel={details || note ? [title, note, details?.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}>
           <View
@@ -392,6 +396,11 @@ function WalletView({ userId }: { userId?: string }) {
             <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
               {title}
             </Text>
+            {note && (
+              <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ color: palette.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                {note}
+              </Text>
+            )}
             {(!details || details.cashLabel) && (
               <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
                 {details?.cashLabel ?? date}
