@@ -869,6 +869,14 @@ function WebHomeScreen() {
     ? `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`
     : '';
   routeKeyRef.current = routeKey;
+  // B1: what the rider confirms with «Solicitar»: the route, the service and the vehicle of a delivery.
+  // The hour has its own key and its own text (scheduleKey, TG-90).
+  const tripKey = `${routeKey}#${serviceType}#${serviceType === 'mensajeria' ? deliveryVehicle : ''}`;
+  const tripKeyRef = useRef(tripKey);
+  tripKeyRef.current = tripKey;
+  // B2: the answer brought no price for the chosen service. It is no longer a choice: no card is marked
+  // and nothing can be requested until the rider picks one. The app never picks another price for them.
+  const choiceWithoutPrice = hasBothLocations && !estimateLoading && !selectedEstimate;
 
   // Another price for any other reason (the route, the delivery vehicle, a new
   // tariff) drops it too. No price while it is asked again is not another price.
@@ -1186,6 +1194,14 @@ function WebHomeScreen() {
     }
     setIsRequesting(true);
     setError(null);
+    // B1: the panel stays open while the price is asked again and the ride is sent. A trip changed or
+    // cleared meanwhile, or a form taken by another booking, is not the one that was confirmed.
+    const generation = estimateGeneration.current;
+    const sameTrip = () => {
+      if (tripKeyRef.current === tripKey && estimateGeneration.current === generation) return true;
+      setError(t('home.web_booking_changed', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' }));
+      return false;
+    };
     try {
       const activeSlug = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
       // Re-estimate to catch pricing changes
@@ -1202,7 +1218,7 @@ function WebHomeScreen() {
         });
         // TG-90: the hour (or "Programar viaje") changed while this price was asked: it is not the
         // price of what is on screen, and the booking waits for a new confirm.
-        if (scheduleKeyRef.current !== scheduleKey) return;
+        if (scheduleKeyRef.current !== scheduleKey || !sameTrip()) return;
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
@@ -1218,7 +1234,7 @@ function WebHomeScreen() {
           return;
         }
       } catch { /* proceed with original */ }
-      if (scheduleKeyRef.current !== scheduleKey) return;
+      if (scheduleKeyRef.current !== scheduleKey || !sameTrip()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -1283,7 +1299,7 @@ function WebHomeScreen() {
         // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: a schedule
         // changed meanwhile sends nothing and the rider confirms again (cross-review pr1434-tg90-v6, B1).
         stillConfirmed: () => {
-          if (scheduleKeyRef.current === scheduleKey) return true;
+          if (scheduleKeyRef.current === scheduleKey) return sameTrip();
           setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
           return false;
         },
@@ -1837,7 +1853,7 @@ function WebHomeScreen() {
                   const isMensajeria = svc.slug === 'mensajeria';
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
                   const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
-                  const isSelected = serviceType === svc.slug;
+                  const isSelected = serviceType === svc.slug && !choiceWithoutPrice;
                   // B1/B2: a price shows, and a card can be chosen, only with both points of the
                   // route on screen and an estimate for it. While it loads the card keeps its bar.
                   const isLoadingEst = hasBothLocations && estimateLoading && !est;
@@ -2069,7 +2085,9 @@ function WebHomeScreen() {
             }}>
               {!selectedEstimate && (
                 <p style={{ textAlign: 'center', fontSize: 13, color: c.textMuted, margin: 0, padding: '8px 0' }}>
-                  {t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
+                  {choiceWithoutPrice
+                    ? t('home.web_choose_service', { defaultValue: 'Elige tu servicio' })
+                    : t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
               )}
               {selectedEstimate && (

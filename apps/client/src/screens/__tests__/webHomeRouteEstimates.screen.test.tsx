@@ -10,10 +10,13 @@
 // B2: while the prices load a card has no estimate yet and could be chosen,
 // and it stayed chosen after the answer came back without its price.
 // Decision: a card without an estimate cannot be chosen; it keeps its loading
-// bar while loading. A choice made before (the default) is kept when its
-// price comes back missing: the card says «No disponible», the fare line
-// shows the hint and the request button stays off, as the screen already does
-// for an unavailable service. Nothing moves to another price on its own.
+// bar while loading. When the answer brings no price for the chosen service, no
+// card is marked, the fare line asks to choose one and the request button stays
+// off (round 2). Nothing moves to another price on its own.
+//
+// Round 2 (B1): the confirmation asks the price again before it sends the ride.
+// If the trip on screen changes meanwhile, that answer prices nothing and no
+// ride is sent: the rider confirms again.
 // ============================================================
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -174,6 +177,90 @@ describe('B1: a late quote never brings back a route that is gone', () => {
   }, 30000);
 });
 
+const requestButton = () => {
+  const button = Array.from(document.querySelectorAll('button')).find((b) => b.style.width === '100%' && b.style.padding === '14px');
+  if (!button) throw new Error('no request button');
+  return button;
+};
+
+describe('B1: a confirmation belongs to the trip it was tapped for', () => {
+  const again = () => tr('home.web_booking_changed', { ns: 'rider' });
+  type SendOptions = { stillConfirmed: () => boolean };
+
+  /** Auto priced at 250 CUP from El Capitolio to the Hotel Nacional and «Solicitar» tapped: its price is being asked again. */
+  async function confirmAuto() {
+    const createRide = vi.spyOn(rideService, 'createRide').mockRejectedValue(new Error('not in this test'));
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Auto'), 10000);
+    await pick('pickup', CAPITOLIO);
+    await pick('dropoff', NACIONAL);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
+    await answerAll(() => 250);
+    await press(card('Auto'));
+    await press(requestButton());
+    await waitFor(() => expect(pending.map((p) => p.service)).toEqual(['auto_standard']), 5000);
+    const asked = pending; pending = [];
+    return { createRide, answer: async (cup: number) => { pending = asked; await answerAll(() => cup); } };
+  }
+
+  it('nothing changed: the ride is sent, and it is still the one confirmed', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await answer(250);
+    expect(createRide).toHaveBeenCalledTimes(1);
+    expect(createRide.mock.calls[0]?.[0]).toMatchObject({ dropoff_latitude: NACIONAL.latitude, estimated_fare_cup: 250 });
+    expect((createRide.mock.calls[0]?.[1] as SendOptions).stillConfirmed()).toBe(true);
+  }, 30000);
+
+  it.each([['the same price', 250], ['another price', 410]])('the drop-off was replaced: %s for the old one sends nothing and changes no price', async (_, cup) => {
+    const { createRide, answer } = await confirmAuto();
+    await pick('dropoff', COPPELIA);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(1), 5000);
+    await answerAll(() => 333);
+    await answer(cup);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(card('Auto').textContent).toContain('333');
+    expect(screenText()).not.toContain('410');
+    expect(screenText()).toContain(again());
+    await waitFor(() => expect(requestButton().disabled).toBe(false), 5000);
+    expect(requestButton().textContent).toContain('333');
+  }, 30000);
+
+  it('the drop-off was cleared: nothing is sent and no price comes back', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await press(testId('clear-dropoff'));
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(card('Auto').textContent).not.toContain('250');
+    expect(requestButton().disabled).toBe(true);
+  }, 30000);
+
+  it('another service was chosen: the first one is not sent', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await press(card('Moto'));
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(screenText()).toContain(again());
+  }, 30000);
+
+  it('the drop-off replaced once the ride is on its way to the server: it is no longer the one confirmed', async () => {
+    const { createRide, answer } = await confirmAuto();
+    let fail!: (error: unknown) => void;
+    createRide.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+    await answer(250);
+    await waitFor(() => expect(createRide).toHaveBeenCalledTimes(1), 5000);
+    const { stillConfirmed } = createRide.mock.calls[0]?.[1] as SendOptions;
+    expect(stillConfirmed()).toBe(true);
+    await pick('dropoff', COPPELIA);
+    let confirmed = true;
+    await React.act(async () => { confirmed = stillConfirmed(); });
+    expect(confirmed).toBe(false);
+    expect(screenText()).toContain(again());
+    // What createRide does then: it writes nothing and says so.
+    await React.act(async () => { fail(Object.assign(new Error('changed'), { code: 'BOOKING_CHANGED' })); });
+    expect(screenText()).toContain(again());
+  }, 30000);
+});
+
 describe('B2: a card without a price cannot be chosen', () => {
   it('while the prices load no card can be chosen, and a missing price after the answer keeps it off', async () => {
     await renderScreen(HomeScreen);
@@ -203,18 +290,41 @@ describe('B2: a card without a price cannot be chosen', () => {
     expect(screenText()).toMatch(/Solicitar Moto · [^\n]*480/);
   }, 30000);
 
-  it('the default service whose price comes back missing stays chosen, says «No disponible» and the request stays off', async () => {
+  it('the default service whose price comes back missing is no longer chosen, and the request stays off', async () => {
     await renderScreen(HomeScreen);
     await waitFor(() => textElement('Auto'), 10000);
     expect(chosen(card('Triciclo')), 'the default is chosen before any price').toBe(true);
     await pick('pickup', CAPITOLIO);
     await pick('dropoff', NACIONAL);
     await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
+    expect(chosen(card('Triciclo')), 'and while they load').toBe(true);
     await answerAll((s) => (s === 'triciclo_basico' ? null : 700));
 
-    expect(chosen(card('Triciclo'))).toBe(true);
+    for (const name of PRICED) expect(chosen(card(name)), name).toBe(false);
     expect(card('Triciclo').textContent).toContain(tr('home.web_not_available', { ns: 'rider' }));
-    const request = Array.from(document.querySelectorAll('button')).find((b) => b.style.width === '100%' && b.style.padding === '14px');
-    expect(request?.disabled, 'request button off').toBe(true);
+    expect(requestButton().disabled, 'request button off').toBe(true);
+    // The fare line asks to choose, not for the two points it already has.
+    expect(screenText()).not.toContain(tr('home.web_estimate_hint', { ns: 'rider' }));
+  }, 30000);
+
+  it('a service chosen on the previous route loses the mark when the new one has no price for it', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Auto'), 10000);
+    await pick('pickup', CAPITOLIO);
+    await pick('dropoff', NACIONAL);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
+    await answerAll(() => 250);
+    await press(card('Auto'));
+    expect(chosen(card('Auto'))).toBe(true);
+    await pick('dropoff', COPPELIA);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
+    await answerAll((s) => (s === 'auto_standard' ? null : 333));
+
+    for (const name of PRICED) expect(chosen(card(name)), name).toBe(false);
+    expect(requestButton().disabled).toBe(true);
+    await press(card('Triciclo'));
+    expect(chosen(card('Triciclo'))).toBe(true);
+    expect(requestButton().disabled).toBe(false);
+    expect(requestButton().textContent).toContain('333');
   }, 30000);
 });

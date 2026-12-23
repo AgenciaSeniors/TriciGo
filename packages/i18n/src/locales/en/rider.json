@@ -226,6 +226,7 @@
     "web_step_in_progress": "Ride in progress",
     "web_live_search": "Live search",
     "web_price_updated": "The price changed to {{amount}} CUP. Check it and confirm again.",
+    "web_booking_changed": "You changed the trip. Check it and confirm again.",
     "web_sign_in_required": "You need to sign in.",
     "web_outside_area": "Location outside the service area.",
     "web_cancel_failed": "The ride couldn't be canceled. Check your connection and try again.",

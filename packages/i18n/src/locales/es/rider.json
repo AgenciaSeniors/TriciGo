@@ -226,6 +226,7 @@
     "web_step_in_progress": "Viaje en curso",
     "web_live_search": "Búsqueda en tiempo real",
     "web_price_updated": "El precio se actualizó a {{amount}} CUP. Revisa y confirma de nuevo.",
+    "web_booking_changed": "Cambiaste el viaje. Revisa y confirma de nuevo.",
     "web_sign_in_required": "Debes iniciar sesión.",
     "web_outside_area": "Ubicación fuera del área de servicio.",
     "web_cancel_failed": "No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.",
