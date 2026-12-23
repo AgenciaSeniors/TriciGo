@@ -46,7 +46,7 @@ export function driverDocumentRejectedHtml(data: DriverDocumentRejectedData): st
 
   const noteBlock = note
     ? `
-      <div style="margin: 16px 0; padding: 12px 14px; background: #FFF7ED; border-left: 3px solid ${COLORS.primary}; border-radius: 4px; font-family: ${FONT_STACK}; font-size: 14px; color: ${COLORS.ink}; line-height: 1.6;">
+      <div style="margin: 16px 0; padding: 12px 14px; background: ${COLORS.primaryLight}; border-left: 3px solid ${COLORS.primary}; border-radius: 4px; font-family: ${FONT_STACK}; font-size: 14px; color: ${COLORS.ink}; line-height: 1.6;">
         <strong style="display: block; margin-bottom: 4px; font-size: 12px; color: ${COLORS.primary}; text-transform: uppercase; letter-spacing: 0.5px;">Nota del equipo</strong>
         ${escapeHtml(note)}
       </div>

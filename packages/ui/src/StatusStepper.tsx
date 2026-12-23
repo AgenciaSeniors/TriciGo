@@ -32,7 +32,7 @@ export function StatusStepper({
   const activeTextColor = isDark ? 'inverse' : 'accent';
 
   return (
-    <View className={`flex-row items-center ${className ?? ''}`}>
+    <View className={`flex-row items-start ${className ?? ''}`}>
       {steps.map((step, i) => {
         const isCompleted = i < currentIndex;
         const isCurrent = i === currentIndex;
@@ -76,9 +76,10 @@ export function StatusStepper({
             {/* Label */}
             <Text
               variant="caption"
+              accessibilityState={{ selected: isCurrent }}
+              aria-current={isCurrent ? 'step' : undefined}
               color={isCurrent ? activeTextColor : textColor}
-              className="mt-1 text-center"
-              numberOfLines={1}
+              className="mt-1 w-full text-center"
             >
               {step.label}
             </Text>

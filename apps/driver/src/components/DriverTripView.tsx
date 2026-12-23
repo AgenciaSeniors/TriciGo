@@ -22,8 +22,11 @@
  *
  * Microcopy unification + redundancy trim land in PR-C.
  */
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRideCloseState } from '@/hooks/useRideCloseState';
+import { TripActionFeedback } from './trip/TripActionFeedback';
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions } from 'react-native';
+import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -43,6 +46,7 @@ import {
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
   riderExpectedFareCup,
+  waitStartsAt,
   logger,
   usablePosition,
 } from '@tricigo/utils';
@@ -74,6 +78,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useDriverStore } from '@/stores/driver.store';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useDriverETA } from '@/hooks/useDriverETA';
+import { useDestinationArrival } from '@/hooks/useDestinationArrival';
 // Round 5: ETABadge integrated into the hero block at the top of the sheet
 // — the standalone import is no longer needed. The label/urgent logic was
 // status-coded inline so dropping the component cleanly removes one nesting
@@ -309,8 +314,13 @@ export function DriverTripView() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
   const finishRide = useFinishRide();
+  const reachable = useOnlineStatus();
+  const closeState = useRideCloseState();
+  const closeBlocked = closeState.busy || !!closeState.marker;
   const [finishFromCancel, setFinishFromCancel] = useState(false);
   const { advanceStatus, cancelTrip, isAdvancing, farPinPrompt, dismissFarPinPrompt } = useDriverRideActions();
+  // TG-160: the wait for the passenger's confirmation, and the audited destination arrival.
+  const destinationArrival = useDestinationArrival();
 
   // Fix 4 (display conductor): commission rate live from platform_config
   // (mirrors IncomingRideCard BUG-fare-audit B4). The "accepted" fare block
@@ -351,19 +361,37 @@ export function DriverTripView() {
 
   // ── Cargo / delivery state ──
   const isDeliveryRide = activeTrip?.ride_mode === 'cargo';
-  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
-  const [pickupPhotoUploaded, setPickupPhotoUploaded] = useState(false);
-  const [deliveryPhotoUploaded, setDeliveryPhotoUploaded] = useState(false);
+  // TG-172: the read of the saved proof is pending, failed or ready, and belongs
+  // to one ride. Until it is ready for the ride on screen, a missing photo or
+  // code is unknown, not absent: asking for it again re-uploaded a photo or spent
+  // one of the recipient code's tries. A result for another ride counts as pending.
+  const [detailsRead, setDetailsRead] = useState<{
+    rideId: string;
+    status: 'pending' | 'failed' | 'ready';
+    details: DeliveryDetails | null;
+  } | null>(null);
+  const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const currentRead = detailsRead && detailsRead.rideId === activeTrip?.id ? detailsRead : null;
+  const detailsStatus = currentRead?.status ?? 'pending';
+  const deliveryDetails = currentRead?.details ?? null;
+  // Uploads this screen made, kept per ride so they never count for the next one.
+  const [pickupUploadedFor, setPickupUploadedFor] = useState<string | null>(null);
+  const [deliveryUploadedFor, setDeliveryUploadedFor] = useState<string | null>(null);
   // What the server row already has counts too: after an app restart the local
   // flags start false, and the photos and the recipient's code were asked for again.
   const proof = deliveryProofProgress(deliveryDetails, {
-    pickupUploaded: pickupPhotoUploaded,
-    deliveryUploaded: deliveryPhotoUploaded,
+    pickupUploaded: !!activeTrip?.id && pickupUploadedFor === activeTrip.id,
+    deliveryUploaded: !!activeTrip?.id && deliveryUploadedFor === activeTrip.id,
   });
+  const proofKnown = detailsStatus === 'ready';
+  const pickupProofUnknown =
+    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone && !proofKnown;
+  const deliveryProofUnknown =
+    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone && !proofKnown;
   const needsPickupPhoto =
-    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone;
+    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone && proofKnown;
   const needsDeliveryPhoto =
-    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone;
+    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone && proofKnown;
 
   // ── Misc ──
   const lastAdvancePressRef = useRef(0);
@@ -400,13 +428,23 @@ export function DriverTripView() {
   // ── Fetch delivery details for cargo rides ──
   useEffect(() => {
     if (!isDeliveryRide || !activeTrip?.id) return;
-    deliveryService.getDeliveryDetails(activeTrip.id)
-      .then(setDeliveryDetails)
-      .catch((err) => console.error(
-        '[DriverTripView] Failed to load delivery details',
-        err instanceof Error ? err.message : 'unknown',
-      ));
-  }, [isDeliveryRide, activeTrip?.id]);
+    const rideId = activeTrip.id;
+    // A late answer (an earlier attempt, a previous ride, after unmount) is dropped.
+    let live = true;
+    setDetailsRead({ rideId, status: 'pending', details: null });
+    deliveryService.getDeliveryDetails(rideId)
+      // A null row keeps today's behaviour: the normal proof flow starts and the
+      // server still checks each proof.
+      .then((details) => { if (live) setDetailsRead({ rideId, status: 'ready', details }); })
+      .catch((err) => {
+        console.error(
+          '[DriverTripView] Failed to load delivery details',
+          err instanceof Error ? err.message : 'unknown',
+        );
+        if (live) setDetailsRead({ rideId, status: 'failed', details: null });
+      });
+    return () => { live = false; };
+  }, [isDeliveryRide, activeTrip?.id, detailsAttempt]);
 
   // ── Subscribe to waypoints first, then fetch (avoids race condition
   //    where a waypoint inserted between fetch and subscribe would be
@@ -764,7 +802,10 @@ export function DriverTripView() {
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetTopInset(insets.top);
   const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
-  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
+  // The footer holds the arrival wait above the step action (TG-160): its measured height sizes the
+  // lowest snap point, so nothing pinned is cut off with 3-button navigation or larger text.
+  const [sheetFooterH, setSheetFooterH] = useState(0);
+  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
@@ -906,7 +947,7 @@ export function DriverTripView() {
     finishRide.open();
   };
   const handleCancel = () => {
-    if (finishRide.busy || isAdvancing) return;
+    if (finishRide.busy || isAdvancing || closeBlocked) return;
     triggerHaptic('warning');
     if (offerFinish) {
       openFinish(true);
@@ -918,7 +959,7 @@ export function DriverTripView() {
   // The no-show opens the same sheet, on its own reason: the server only takes it as a no-show
   // after the wait, near the pickup, and the sheet says first what cancelling does (00726).
   const openNoShow = () => {
-    if (finishRide.busy || isAdvancing) return;
+    if (finishRide.busy || isAdvancing || closeBlocked) return;
     triggerHaptic('warning');
     setCancelInitialReason('no_show');
     setCancelReasonVisible(true);
@@ -952,17 +993,44 @@ export function DriverTripView() {
   // arrive / depart. A cargo photo step keeps its own sheet in the content.
   // The stop's two buttons have their own key: as one button that changes, a finger
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
-  const stepAction =
-    actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
+  // The saved proof is still unknown (TG-172): wait or retry, never ask again. It takes the
+  // pinned action slot (TG-359): in the content it sat below the half-open sheet, out of view.
+  const proofStatusUnknown = pickupProofUnknown || (deliveryProofUnknown && !nextWaypoint);
+  const stepAction = proofStatusUnknown ? (
+    <View testID="delivery-proof-status" style={{ gap: 8 }}>
+      {detailsStatus === 'failed' ? (
+        <>
+          <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>{t('trip.delivery_proof_failed')}</Text>
+          <Button
+            title={t('common.retry')}
+            variant="outline"
+            size="md"
+            fullWidth
+            forceDark
+            onPress={() => setDetailsAttempt((n) => n + 1)}
+          />
+        </>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
+          <ActivityIndicator size="small" color={midnightEmber.map.text.secondary} />
+          <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>{t('trip.delivery_proof_loading')}</Text>
+        </View>
+      )}
+    </View>
+  ) :
+    actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto && !pickupProofUnknown && !(deliveryProofUnknown && !nextWaypoint) ? (
       <Button
         testID={`trip-step-action-${emphasis}`}
-        title={actionLabel}
+        title={closeState.busy ? t('trip.charging') : actionLabel}
         size="lg"
         fullWidth
         {...stepButtonLook(emphasis, actionButtonColor)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
-        disabled={isAdvancing || finishRide.busy}
+        // The sheet is navy in both themes: with the light greys the reason was 2.46:1 (TG-113).
+        forceDark
+        disabledReason={closeState.busy ? '' : closeState.marker ? t('trip.close_pending') : activeTrip.status === 'arrived_at_destination' && !reachable ? t('common.connection_required') : closeState.storageError ? t('common.storage_unavailable') : ''}
+        disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
       />
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
@@ -989,6 +1057,60 @@ export function DriverTripView() {
       />
     ) : null;
 
+  // TG-160: «Llegué» 100 to 500 m from the point waits for the passenger. The wait and its distance
+  // are pinned in the sheet's footer, above the step action, so they stay in view at every snap point
+  // (the lowest one is sized to the measured footer). After 60 s of silence at the destination, and
+  // only when the server allows it, the driver can attest the arrival with a second confirmation.
+  const arrivalPanel = destinationArrival.state.kind !== 'none' && (() => {
+        const arrival = destinationArrival.state;
+        const legMatches = (arrival.target === 'destination' && etaLeg === 'dropoff')
+          || (arrival.target === 'pickup' && etaLeg === 'pickup');
+        const distanceM = legMatches && legProgress ? legProgress.distanceM : null;
+        return (
+          <View
+            testID="arrival-wait"
+            accessibilityLiveRegion="polite"
+            style={{
+              marginBottom: 8, padding: 12, borderRadius: midnightEmber.radius.sheet,
+              backgroundColor: midnightEmber.map.bg.elevated, borderWidth: 1, borderColor: midnightEmber.map.line.strong,
+            }}
+          >
+            <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
+              {arrival.kind === 'rejected'
+                // The destination question is answered «Todavía no»; the pickup one, «No te veo».
+                ? t(arrival.target === 'destination' ? 'trip.arrival_rejected_destination' : 'trip.arrival_rejected')
+                : distanceM !== null
+                  ? t('trip.arrival_waiting', { distance: formatDistance(distanceM) })
+                  : t('trip.arrival_waiting_no_distance')}
+            </Text>
+            {arrival.guidanceSeconds !== null && (
+              <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
+                {t('trip.arrival_manual_guidance', { seconds: arrival.guidanceSeconds })}
+              </Text>
+            )}
+            {arrival.manualAvailable && arrival.requestId && (
+              <Button
+                key={`manual-arrival-${arrival.requestId}`}
+                testID="manual-arrival-action"
+                title={t('trip.arrival_manual_action')}
+                variant="outline"
+                size="md"
+                fullWidth
+                loading={destinationArrival.submitting}
+                style={{ marginTop: 8 }}
+                onPress={() => {
+                  Alert.alert(t('trip.arrival_manual_confirm'), undefined, [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    { text: t('trip.arrival_manual_confirm_yes'), onPress: () => { void destinationArrival.confirmManual(); } },
+                  ]);
+                }}
+              />
+            )}
+          </View>
+        );
+      })();
+  const sheetFooter = arrivalPanel || stepAction ? <>{arrivalPanel || null}{stepAction}</> : null;
+
   return (
     <DraggableSheet
       // Round 5: smaller default sheet so the map dominates the view
@@ -1008,7 +1130,8 @@ export function DriverTripView() {
       // home indicator / gesture bar.
       bottomSafeArea
       topInset={mapSheetTopInset}
-      footer={stepAction}
+      footer={sheetFooter}
+      onFooterHeight={setSheetFooterH}
     >
       {Platform.OS !== 'web' && (
         <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
@@ -1161,16 +1284,23 @@ export function DriverTripView() {
                   it's the most prominent info while the rider is on the curb. It
                   comes with the step, before driver_arrived_at (which arrives with
                   the next read of the trip): appearing later, it pushed what is
-                  below it under the driver's finger (TG-96 point 13). */}
+                  below it under the driver's finger (TG-96 point 13). It counts from
+                  waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
                 </View>
               ) : null}
             </>
           );
         })()}
       </View>
+
+      <TripActionFeedback style={{ marginBottom: 12 }} controls={!finishRide.visible} onRetry={(marker) => {
+        const status = useDriverRideStore.getState().activeTrip?.status;
+        if (marker.path === 'regular' && status === 'arrived_at_destination') void advanceStatus();
+        else if (marker.path === 'gps') finishRide.open();
+      }} />
 
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
@@ -1225,7 +1355,7 @@ export function DriverTripView() {
           rideId={activeTrip.id}
           phase="pickup"
           onPhotoUploaded={() => {
-            setPickupPhotoUploaded(true);
+            setPickupUploadedFor(activeTrip.id);
           }}
           recipientName={deliveryDetails?.recipient_name}
           recipientPhone={deliveryDetails?.recipient_phone}
@@ -1240,7 +1370,7 @@ export function DriverTripView() {
           rideId={activeTrip.id}
           phase="delivery"
           onPhotoUploaded={() => {
-            setDeliveryPhotoUploaded(true);
+            setDeliveryUploadedFor(activeTrip.id);
             // Auto-advance to complete after photo upload
             debouncedAdvanceStatus();
           }}
@@ -1311,7 +1441,7 @@ export function DriverTripView() {
 
       {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
           would show it at once, and the server does not take it as a no-show before the wait). */}
-      {noShowButtonVisible(activeTrip.status, activeTrip.driver_arrived_at, serverNowMs()) && (
+      {noShowButtonVisible(activeTrip.status, waitStartsAt(activeTrip), serverNowMs()) && (
         <Pressable
           style={{
             backgroundColor: midnightEmber.state.warning,
@@ -1491,7 +1621,7 @@ export function DriverTripView() {
             </Text>
             <Pressable
               onPress={() => advanceStatus({ confirmFar: true })}
-              disabled={isAdvancing || finishRide.busy}
+              disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
               accessibilityRole="button"
               accessibilityLabel={t('trip.far_pin_confirm', { defaultValue: 'El pasajero ya llegó — Finalizar aquí' })}
               style={{

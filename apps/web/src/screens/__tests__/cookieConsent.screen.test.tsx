@@ -76,10 +76,53 @@ function Both() {
   );
 }
 
+function choiceStatus(button: HTMLElement) {
+  const description = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+  expect(description?.getAttribute('role')).toBe('status');
+  return description;
+}
+
 /** The events sent, without the page views. */
 const clicks = () => shared.trackEvent.mock.calls.filter(([name]) => name !== '$pageview');
 
 describe('cookie banner', () => {
+  it.each([
+    ['es', 'Política de cookies'],
+    ['en', 'Cookie policy'],
+    ['pt', 'Política de cookies'],
+  ])('names the policy link before a choice in %s', async (language, label) => {
+    await i18n.changeLanguage(language);
+    await renderScreen(CookieConsent);
+    expect(document.querySelector('a[href="/cookies"]')?.textContent).toBe(label);
+    expect(readConsent()).toBeNull();
+    expect(analytics.start).not.toHaveBeenCalled();
+  });
+
+  it('keeps the fixed notice scrollable inside a short viewport before and after a failed save', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    try {
+      await renderScreen(CookieConsent);
+      const checkBounds = () => {
+        // jsdom has no layout engine. Chromium measurements are in docs/qa/tg17/cookie-zoom.
+        const notice = document.querySelector<HTMLElement>('section[role="region"]')!;
+        expect(notice.style.maxHeight).toBe('calc(100dvh - 32px)');
+        expect(notice.style.overflowY).toBe('auto');
+        expect(notice.querySelector('a')?.getAttribute('href')).toBe('/cookies');
+      };
+      checkBounds();
+      await press(getButton('Solo esenciales'));
+      checkBounds();
+      expect(readConsent()).toBeNull();
+      expect(analytics.start).not.toHaveBeenCalled();
+      await press(getButton('Entendido'));
+      expect(document.querySelector('section[role="region"]')).toBeNull();
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
   it('asks without an answer, and starts nothing', async () => {
     await renderScreen(CookieConsent);
     expect(screenText()).toContain('Cookies en TriciGo');
@@ -347,16 +390,27 @@ describe('when the browser does not let us store the answer', () => {
     stored('all');
     await renderScreen(Both);
     expect(analytics.stop).not.toHaveBeenCalled();
+    const change = getButton('Cambiar mi elección');
+    change.focus();
+    const status = choiceStatus(change);
+    expect(status?.textContent).toBe('Aceptaste las cookies de analítica.');
     const fix = breakStorage('setItem', 'removeItem');
     try {
-      await press(getButton('Cambiar mi elección'));
+      await press(change);
       expect(analytics.stop).toHaveBeenCalledTimes(1);
       expect(analytics.start).toHaveBeenCalledTimes(1);
       expect(screenText()).toContain('Tu navegador no nos dejó guardar tu elección.');
+      expect(status?.textContent).toContain('Tu navegador no nos dejó guardar tu elección.');
+      expect(document.activeElement).toBe(change);
       expect(analyticsGrant()).toBeNull();
     } finally {
       fix();
     }
+    await press(change);
+    expect(choiceStatus(change)).toBe(status);
+    expect(status?.textContent).toContain('Todavía no elegiste');
+    expect(document.activeElement).toBe(change);
+    expect(readConsent()).toBeNull();
   });
 
   it.each([
@@ -385,11 +439,27 @@ describe('the /cookies button', () => {
     await i18n.changeLanguage(language);
     stored('all');
     await renderScreen(Both);
+    const button = getButton(change);
+    const status = choiceStatus(button);
     expect(screenText()).toContain(accepted);
-    await press(getButton(change));
+    expect(status?.textContent).toBe(accepted);
+    await press(button);
     expect(screenText()).toContain(none);
+    expect(status?.textContent).toBe(none);
     await press(getButton(essentialOnly));
     expect(screenText()).toContain(essential);
+    expect(status?.textContent).toBe(essential);
+  });
+
+  it('links to the choice only after mounting and updates it when another tab changes it', async () => {
+    stored('all');
+    expect(renderToString(<CookieChoiceButton />)).not.toContain('aria-describedby');
+    await renderScreen(CookieChoiceButton);
+    const button = getButton('Cambiar mi elección');
+    const status = choiceStatus(button);
+    expect(status?.textContent).toBe('Aceptaste las cookies de analítica.');
+    await inAnotherTab(() => stored('essential'));
+    expect(status?.textContent).toBe('Elegiste solo las cookies esenciales.');
   });
 
   it('shows the current choice and takes it back', async () => {

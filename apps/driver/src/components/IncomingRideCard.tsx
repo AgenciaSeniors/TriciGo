@@ -44,6 +44,10 @@
  *   - 10 ocurrencias de `<RNText>` con Inter inline → consumen
  *     `midnightEmber.text.*` styles explícitamente.
  */
+import { offerAttemptKey, useDriverRideStore } from '@/stores/ride.store';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { TripNotice } from '@/components/trip/TripNotice';
+import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
 import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -105,6 +109,8 @@ function IncomingRideCardInner({
   riderRating,
 }: IncomingRideCardProps) {
   const { t } = useTranslation('driver');
+  const reachable = useOnlineStatus();
+  const notices = useDriverRideStore((s) => s.offerNotices);
 
   // ── Distance + ETA from driver to pickup ──────────────
   const driverLat = useLocationStore((s) => s.latitude);
@@ -113,6 +119,9 @@ function IncomingRideCardInner({
   // ── Presence broadcast ────────────────────────────────
   const driverProfile = useDriverStore((s) => s.profile);
   const user = useAuthStore((s) => s.user);
+  const noticeKey = offerAttemptKey(driverProfile?.id ?? '', ride.id, ride.offer_expires_at);
+  const notice = notices[noticeKey];
+  const renewed = !notice && Object.keys(notices).some((key) => key.startsWith(`${driverProfile?.id}|${ride.id}|`));
 
   useEffect(() => {
     if (!driverLat || !driverLng || !driverProfile || !user) return;
@@ -258,14 +267,7 @@ function IncomingRideCardInner({
     [ride.id, ride.offer_expires_at],
   );
 
-  // An accept is in flight. Two jobs: drive the button's spinner/disabled
-  // state, and STOP the countdown from throwing the card away underneath a
-  // request that is still travelling. Before this, tapping "Aceptar" gave a
-  // haptic buzz and nothing else — no spinner, no disabled state — while the
-  // timer kept running; on a stalled connection the offer expired in the
-  // driver's hand and he was left certain he had accepted a ride the server
-  // never heard about. A ref mirrors it because the interval callback closes
-  // over its first render.
+  // The synchronous ref coalesces taps; the server offer clock keeps running during the request.
   const [accepting, setAccepting] = useState(false);
   const acceptingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -296,9 +298,8 @@ function IncomingRideCardInner({
   }, [deadlineMs, progressAnim]);
 
   const tick = useCallback((fromResume: boolean) => {
-    // Hold the clock while an accept is travelling. Whatever the server
-    // replies, useDriverRide removes the request on both paths.
-    if (acceptingRef.current || AppState.currentState !== 'active') return;
+    // A stalled accept cannot add time to the server offer window.
+    if (AppState.currentState !== 'active') return;
     const left = offerSecondsLeft(deadlineMs, serverNowMs());
     setSecondsLeft(left);
     if (left === 0 && !expireDoneRef.current) {
@@ -317,16 +318,42 @@ function IncomingRideCardInner({
     syncProgress(windowStartRef.current);
     tick(false);
     const interval = setInterval(() => tick(false), 1000);
+    // TG-185: the interval only updates once a second, so a deadline that falls
+    // between two updates kept showing "1s" past it. One more timer wakes at the
+    // deadline itself. If a clock correction makes it fire early, it re-arms for
+    // what is left; tick() and the expiry effect still decide, once.
+    let wake: ReturnType<typeof setTimeout> | null = null;
+    const disarm = () => {
+      if (wake !== null) clearTimeout(wake);
+      wake = null;
+    };
+    const arm = () => {
+      disarm();
+      const leftMs = deadlineMs - serverNowMs();
+      if (leftMs <= 0) return;
+      wake = setTimeout(() => {
+        wake = null;
+        tick(false);
+        if (AppState.currentState === 'active') arm();
+      }, leftMs);
+    };
+    if (AppState.currentState === 'active') arm();
     let previousState = AppState.currentState;
     const sub = AppState.addEventListener('change', (state) => {
       const resumed = previousState !== 'active' && state === 'active';
       previousState = state;
+      if (state !== 'active') {
+        disarm();
+        return;
+      }
       if (!resumed) return;
       syncProgress(serverNowMs());
       tick(true);
+      arm();
     });
     return () => {
       clearInterval(interval);
+      disarm();
       sub.remove();
       progressAnim.stopAnimation();
     };
@@ -387,7 +414,7 @@ function IncomingRideCardInner({
   }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, straightLinePickupKm, netEarnings]);
 
   const handleAccept = useCallback(async () => {
-    if (acceptingRef.current) return;   // double-tap
+    if (acceptingRef.current || !getDriverOnlineStatus() || serverNowMs() >= deadlineMs || (notice && !notice.verified)) return;
     acceptingRef.current = true;
     setAccepting(true);
     triggerHaptic('medium');
@@ -404,7 +431,7 @@ function IncomingRideCardInner({
       acceptingRef.current = false;
       if (mountedRef.current) setAccepting(false);
     }
-  }, [onAccept, ride.id]);
+  }, [onAccept, ride.id, deadlineMs, notice]);
 
   // ── Derived display values ────────────────────────────
   const tripDistanceKm = ride.estimated_distance_m
@@ -801,9 +828,9 @@ function IncomingRideCardInner({
               opacity: accepting ? 0.75 : 1,
             }}
             onPress={handleAccept}
-            disabled={accepting}
+            disabled={accepting || !reachable || !!notice && !notice.verified}
             accessibilityRole="button"
-            accessibilityState={{ disabled: accepting, busy: accepting }}
+            accessibilityState={{ disabled: accepting || !reachable || !!notice && !notice.verified, busy: accepting }}
             accessibilityLabel={
               accepting
                 ? t('home.accepting', { defaultValue: 'Aceptando viaje' })
@@ -824,6 +851,8 @@ function IncomingRideCardInner({
           </Pressable>
         </View>
 
+        {!reachable && <TripNotice icon="cloud-offline-outline" alert text={t('common.connection_required')} style={{ marginTop: 12 }} />}
+        {(notice || renewed) && <TripNotice alert text={notice?.message ?? t('home.offer_renewed')} style={{ marginTop: 12 }} />}
         {/* ── Offer expiry caption ── */}
         <View style={{
           flexDirection: 'row',

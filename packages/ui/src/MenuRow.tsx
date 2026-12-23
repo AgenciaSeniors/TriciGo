@@ -66,6 +66,8 @@ export function MenuRow({
       })}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={subtitle || undefined}
+      accessibilityValue={!right && value ? { text: value } : undefined}
     >
       {/* Icon: the brand box (TG-104) when the row asks for one */}
       {iconBg ? (

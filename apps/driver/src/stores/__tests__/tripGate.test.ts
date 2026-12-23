@@ -221,3 +221,11 @@ describe('an empty answer is news only if nothing reached the screen while it tr
     expect(store().isFreshEmptyAnswer(ticket)).toBe(true);
   });
 });
+
+describe('the arrival wait leaves with the trip (TG-160)', () => {
+  it('reset clears the wait for the passenger', () => {
+    useDriverRideStore.getState().setArrivalWait({ rideId: 'r1', target: 'destination', requestId: 'q', answer: 'pending', rejectionId: null });
+    useDriverRideStore.getState().reset();
+    expect(useDriverRideStore.getState().arrivalWait).toBeNull();
+  });
+});

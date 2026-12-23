@@ -1,0 +1,24 @@
+---
+{
+  "title": "Measure first rides among people who signed up with each source code",
+  "date": "2026-12-18",
+  "audience": "panel/marketing",
+  "features": [
+    "panel-marketing"
+  ],
+  "screens": [
+    "apps/admin/src/app/funnel/page.tsx",
+    "apps/admin/src/app/code-performance/page.tsx"
+  ]
+}
+---
+
+This guide uses the Spanish panel labels.
+
+1. In **Crecimiento**, open **Rendimiento de códigos** and choose **Códigos de origen**. Find the code you used to attract signups. The other tabs show discounts by promotion or invitations by referrer.
+2. In the same row, compare **Registros** with **Con primer viaje**. If 20 people signed up and 5 took a first ride, one in four has taken a ride. To separate passenger and driver results, use **Exportar CSV** and check both first ride columns. Store the file where only authorized team members can access it.
+3. To study requests over a period, open **Embudo de conversión** and choose the period. Under **Resumen numérico**, the percentages for **Con estimado de tarifa** and **Enviadas a conductor** both use **Solicitudes creadas** as their base.
+
+The funnel covers requests from different sources. Avoid using its total to calculate the share of people who took a ride after signing up with a particular code. Code figures are cumulative.
+
+Historical activity for a code does not guarantee that its discount is still available. For now, leave codes out of campaigns.

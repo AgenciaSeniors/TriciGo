@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { View, FlatList, RefreshControl, useColorScheme, Pressable, Alert } from 'react-native';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { View, FlatList, RefreshControl, Pressable, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +20,13 @@ import { ReviewTagsBreakdown } from '@/components/profile/ReviewTagsBreakdown';
 import { reviewTagLabel } from '@/utils/reviewTagLabel';
 
 const PAGE_SIZE = 20;
+
+interface Summary {
+  average_rating: number;
+  total_reviews: number;
+  rating_distribution: Record<number, number>;
+  top_tags?: ReviewTagSummaryItem[];
+}
 
 function StarRow({ rating, palette }: { rating: number; palette: typeof cubanLight | typeof cubanDark }) {
   return (
@@ -42,7 +50,7 @@ export default function DriverReviewsScreen() {
   const userId = useAuthStore((s) => s.user?.id);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const CARD_SHADOW = {
@@ -57,65 +65,133 @@ export default function DriverReviewsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // TG-217 (R3): a manual retry from the error screen is pending. The error
+  // stays on screen, so the retry button shows the progress and ignores a
+  // second tap until this read answers.
+  const [retrying, setRetrying] = useState(false);
+  const retryingRef = useRef(false);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
-  const [summary, setSummary] = useState<{
-    average_rating: number;
-    total_reviews: number;
-    rating_distribution: Record<number, number>;
-    top_tags?: ReviewTagSummaryItem[];
-  } | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
 
-  const fetchReviews = useCallback(async (pageNum: number, reset = false) => {
+  // TG-217/TG-218: every replacement read (mount, focus, foreground, pull and
+  // retry) takes a new generation. Only the newest generation writes the list,
+  // the summary, the error and the loading flags, so a late answer from an
+  // older read (rows, a 503 or a summary) never replaces a newer one, and a
+  // current success clears an older error. A page append is tied to the
+  // generation that was current when it started.
+  const generationRef = useRef(0);
+  useEffect(() => () => { generationRef.current += 1; }, []);
+
+  // TG-217 (R2): true while a replacement read of the first page is pending.
+  // A page append started in that window would use the cursor of the list
+  // being replaced, so it waits for the reload. appendingRef keeps two
+  // onEndReached calls from reading the same page.
+  const reloadingRef = useRef(false);
+  const appendingRef = useRef(false);
+
+  const refresh = useCallback(async () => {
     if (!userId) return;
-    try {
-      const data = await reviewService.getReviewsForUser(userId, pageNum, PAGE_SIZE);
-      if (reset) {
-        setReviews(data);
-      } else {
-        setReviews((prev) => {
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...data.filter((r) => !seen.has(r.id))];
-        });
-      }
-      setHasMore(data.length === PAGE_SIZE);
-      setPage(pageNum);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+    const generation = ++generationRef.current;
+    reloadingRef.current = true;
+    // An append from an older list is dropped by the generation check.
+    appendingRef.current = false;
+    // The list and the summary are shown together or list first (R1, R4): a
+    // slow summary never holds back comments already received, and a summary
+    // that answers first waits for its list, so its totals never sit next to
+    // the comments of an older read.
+    let listShown = false;
+    let heldSummary: Summary | null | undefined;
+    const endRetry = () => {
+      retryingRef.current = false;
+      setRetrying(false);
+    };
+    const listRead = reviewService.getReviewsForUser(userId, 0, PAGE_SIZE).then(
+      (rows) => {
+        if (generation !== generationRef.current) return;
+        reloadingRef.current = false;
+        listShown = true;
+        setReviews(rows);
+        setHasMore(rows.length === PAGE_SIZE);
+        setPage(0);
+        setError(null);
+        // Totals that belong to an older read are hidden until this read's
+        // summary answers.
+        setSummary(heldSummary ?? null);
+        setLoading(false);
+        setRefreshing(false);
+        endRetry();
+      },
+      (err) => {
+        if (generation !== generationRef.current) return;
+        reloadingRef.current = false;
+        setError(getErrorMessage(err));
+        setLoading(false);
+        setRefreshing(false);
+        endRetry();
+      },
+    );
+    const summaryRead = reviewService.getReviewSummary(userId).then(
+      (totals) => {
+        if (generation !== generationRef.current) return;
+        if (listShown) setSummary(totals);
+        else heldSummary = totals;
+      },
+      () => {
+        if (generation !== generationRef.current) return;
+        // A failed current summary hides the header instead of showing an
+        // older total next to newer comments.
+        if (listShown) setSummary(null);
+        else heldSummary = null;
+      },
+    );
+    await Promise.all([listRead, summaryRead]);
   }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
-    // Load summary + first page
-    reviewService.getReviewSummary(userId).then(setSummary).catch(() => {});
-    fetchReviews(0, true);
-  }, [userId, fetchReviews]);
+    refresh();
+  }, [userId, refresh]);
 
   // Stale-on-mount: refetch the rating summary + first page on focus / foreground
   // (a new rider review should reflect without a restart; rating drives matching).
-  const refetchReviews = useCallback(() => {
-    if (!userId) return;
-    reviewService.getReviewSummary(userId).then(setSummary).catch(() => {});
-    fetchReviews(0, true);
-  }, [userId, fetchReviews]);
-  useRefreshOnFocus(refetchReviews);
+  useRefreshOnFocus(refresh);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    if (userId) {
-      reviewService.getReviewSummary(userId).then(setSummary).catch(() => {});
-    }
-    fetchReviews(0, true);
-  }, [fetchReviews, userId]);
+    refresh();
+  }, [refresh]);
 
-  const onEndReached = useCallback(() => {
-    if (!hasMore || loading) return;
-    fetchReviews(page + 1);
-  }, [hasMore, loading, page, fetchReviews]);
+  const onRetry = useCallback(() => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    setRetrying(true);
+    setLoading(true);
+    refresh();
+  }, [refresh]);
+
+  const onEndReached = useCallback(async () => {
+    if (!hasMore || loading || !userId) return;
+    if (reloadingRef.current || appendingRef.current) return;
+    appendingRef.current = true;
+    const generation = generationRef.current;
+    const nextPage = page + 1;
+    try {
+      const data = await reviewService.getReviewsForUser(userId, nextPage, PAGE_SIZE);
+      if (generation !== generationRef.current) return;
+      setReviews((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        return [...prev, ...data.filter((r) => !seen.has(r.id))];
+      });
+      setHasMore(data.length === PAGE_SIZE);
+      setPage(nextPage);
+    } catch (err) {
+      if (generation !== generationRef.current) return;
+      setError(getErrorMessage(err));
+    } finally {
+      if (generation === generationRef.current) appendingRef.current = false;
+    }
+  }, [hasMore, loading, page, userId]);
 
   const handleReportReview = (review: Review) => {
     Alert.alert(
@@ -181,7 +257,25 @@ export default function DriverReviewsScreen() {
     </View>
   );
 
-  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchReviews(0, true); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+          <ScreenHeader
+            title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState
+            title={t('common.error', { defaultValue: 'Error' })}
+            description={error}
+            onRetry={onRetry}
+            retrying={retrying}
+          />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>

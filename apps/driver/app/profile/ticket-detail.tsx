@@ -1,11 +1,13 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { View, Pressable, FlatList, TextInput, useColorScheme } from 'react-native';
+import { View, Pressable, FlatList, TextInput, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
@@ -26,7 +28,7 @@ const STATUS_LABELS: Record<string, string> = {
 export default function DriverTicketDetailScreen() {
   const { t } = useTranslation('common');
   const { t: td } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const { ticketId } = useLocalSearchParams<{ ticketId: string }>();
@@ -35,49 +37,122 @@ export default function DriverTicketDetailScreen() {
 
   const [ticket, setTicket] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [loading, setLoading] = useState(true);
+  // 'ready' only once both reads answered and the ticket came back: until then the screen must not
+  // say the ticket is open nor invite to write (TG-245).
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const readSeq = useRef(0);
   const [messageText, setMessageText] = useState('');
   const [sending, setSending] = useState(false);
 
+  // TG-328: every operation belongs to one scope (account + ticket) and one generation of it. The
+  // generation moves on every scope change, also back to a ticket seen before (A -> B -> A), and on
+  // unmount, so a late answer of an old send or read never touches what the screen shows now.
+  const scopeKey = `${userId ?? ''}:${ticketId ?? ''}`;
+  const generationRef = useRef(0);
+  const scopeKeyRef = useRef(scopeKey);
+  const sendingRef = useRef(false);
+  if (scopeKeyRef.current !== scopeKey) {
+    scopeKeyRef.current = scopeKey;
+    generationRef.current += 1;
+    sendingRef.current = false;
+  }
+  const [stateScope, setStateScope] = useState(scopeKey);
+  const [sendFailed, setSendFailed] = useState(false);
+  if (stateScope !== scopeKey) {
+    // The send state is of the scope it started in: a new ticket starts free to send.
+    setStateScope(scopeKey);
+    setSending(false);
+    setSendFailed(false);
+    // The read state too: the new scope shows nothing of the old one and loads on its own.
+    setTicket(null);
+    setMessages([]);
+    setLoadState('loading');
+  }
+  React.useEffect(() => () => { generationRef.current += 1; }, []);
+
   const fetchData = useCallback(async () => {
     if (!ticketId) return;
+    // Only the newest read of the current generation may change the screen: a late answer of an
+    // older one is dropped.
+    const generation = generationRef.current;
+    const seq = ++readSeq.current;
+    const stale = () => seq !== readSeq.current || generation !== generationRef.current;
     try {
       const [ticketData, messagesData] = await Promise.all([
         supportService.getTicket(ticketId),
         supportService.getMessages(ticketId),
       ]);
+      if (stale()) return;
+      if (!ticketData) {
+        setTicket(null);
+        setMessages([]);
+        setLoadState('unavailable');
+        return;
+      }
       setTicket(ticketData);
       setMessages(messagesData);
+      setLoadState('ready');
     } catch (err) {
+      if (stale()) return;
       console.warn('[TicketDetail] Failed to load:', err);
-    } finally {
-      setLoading(false);
+      // Any read that fails confirms nothing, also a refresh after a good read: the ticket may have
+      // been resolved meanwhile, so the screen stops showing its status and the reply box (TG-245).
+      setLoadState('unavailable');
     }
   }, [ticketId]);
+
+  const retry = useCallback(() => {
+    setLoadState('loading');
+    void fetchData();
+  }, [fetchData]);
 
   // Again on every return to the screen and to the app: support answers and changes the status
   // from the panel (TG-94).
   useRefreshOnFocus(fetchData);
+  // A scope change is not a focus event: the new scope starts its own read here, while the old
+  // read's answer is dropped by its generation (TG-328 review, round 2).
+  const readScopeRef = useRef(scopeKey);
+  React.useEffect(() => {
+    if (readScopeRef.current === scopeKey) return;
+    readScopeRef.current = scopeKey;
+    void fetchData();
+  }, [scopeKey, fetchData]);
+
+  // TG-328: the send is locked until it settles, a failed send says so beside the composer and keeps
+  // the field as it is, and a success only clears the field if it still holds what was sent.
+  const draftRef = useRef(messageText);
+  draftRef.current = messageText;
 
   const handleSend = async () => {
-    if (!userId || !ticketId || !messageText.trim()) return;
+    const draft = messageText;
+    const body = draft.trim();
+    if (!userId || !ticketId || !body || sendingRef.current) return;
+    const generation = generationRef.current;
+    const current = () => generation === generationRef.current;
+    sendingRef.current = true;
     setSending(true);
+    setSendFailed(false);
+    let sent = false;
     try {
-      await supportService.sendMessage({
-        ticket_id: ticketId,
-        sender_id: userId,
-        message: messageText.trim(),
-      });
-      setMessageText('');
-      await fetchData();
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    } catch (err) {
-      console.warn('[TicketDetail] Failed to send message:', err);
+      await supportService.sendMessage({ ticket_id: ticketId, sender_id: userId, message: body });
+      sent = true;
+    } catch {
+      console.warn('[TicketDetail] Failed to send message');
+      if (current()) setSendFailed(true);
     } finally {
-      setSending(false);
+      // An old send releases nothing: the lock and the button now belong to the new scope.
+      if (current()) {
+        sendingRef.current = false;
+        setSending(false);
+      }
     }
+    if (!sent || !current()) return;
+    if (draftRef.current === draft) setMessageText('');
+    // A failed reload after a saved reply is not a failed send: fetchData handles its own errors (TG-245).
+    await fetchData();
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
   };
 
   const renderMessage = ({ item }: { item: TicketMessage }) => {
@@ -111,6 +186,7 @@ export default function DriverTicketDetailScreen() {
     );
   };
 
+  const ready = loadState === 'ready' && ticket !== null;
   const isClosed = ticket?.status === 'closed' || ticket?.status === 'resolved';
 
   return (
@@ -124,13 +200,29 @@ export default function DriverTicketDetailScreen() {
           <View className="border-b border-[#E2E8F0]" style={{ paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER }}>
             <ScreenHeader
               title={ticket?.subject ?? 'Ticket'}
-              subtitle={STATUS_LABELS[ticket?.status ?? 'open'] ?? ticket?.status}
+              // TG-245: no status until both reads confirmed it.
+              subtitle={ready ? STATUS_LABELS[ticket.status] ?? ticket.status : undefined}
               onBack={() => router.back()}
               marginBottom={12}
             />
           </View>
 
-          {/* Messages */}
+          {loadState === 'loading' ? (
+            <View className="flex-1 items-center justify-center">
+              <ActivityIndicator
+                size="large"
+                color={palette.accent.orange}
+                accessibilityLabel={td('profile.ticket_loading', { defaultValue: 'Cargando el ticket' })}
+              />
+            </View>
+          ) : loadState === 'unavailable' ? (
+            <ErrorState
+              title={td('profile.ticket_unavailable_title', { defaultValue: 'No pudimos cargar este ticket' })}
+              description={td('profile.ticket_unavailable_body', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
+              onRetry={retry}
+            />
+          ) : (
+          /* Messages */
           <FlatList
             ref={flatListRef}
             data={messages}
@@ -143,7 +235,7 @@ export default function DriverTicketDetailScreen() {
               }
             }}
             ListEmptyComponent={
-              !loading ? (
+              ready ? (
                 <View className="flex-1 items-center justify-center">
                   <Text variant="bodySmall" color="primary" className="opacity-50">
                     {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
@@ -152,9 +244,22 @@ export default function DriverTicketDetailScreen() {
               ) : null
             }
           />
+          )}
 
           {/* Input bar */}
-          {!isClosed ? (
+          {ready && !isClosed && sendFailed ? (
+            <View
+              className="pt-3"
+              style={{ paddingHorizontal: SCREEN_GUTTER, backgroundColor: midnightEmber.screen.bg.surface }}
+              accessibilityLiveRegion="polite"
+              accessibilityRole="alert"
+            >
+              <Text variant="caption" color="error">
+                {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
+              </Text>
+            </View>
+          ) : null}
+          {!ready ? null : !isClosed ? (
             <View className="flex-row items-end py-3 border-t" style={{ paddingHorizontal: SCREEN_GUTTER, borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <TextInput
                 className="flex-1 border rounded-2xl px-4 py-2.5 mr-2 max-h-24"

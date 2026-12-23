@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Megaphone, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { announcementService, notificationService, PushBatchError } from '@tricigo/api';
@@ -73,6 +73,8 @@ export default function AnnouncementsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>({ ...emptyForm });
@@ -120,6 +122,7 @@ export default function AnnouncementsAdminPage() {
   };
 
   const handleSave = async () => {
+    if (savingRef.current) return;
     if (!form.title_es.trim()) {
       showToast('error', t('announcements.error_title_required', { defaultValue: 'El título es obligatorio' }));
       return;
@@ -132,7 +135,13 @@ export default function AnnouncementsAdminPage() {
       }));
       return;
     }
+    // Block a second activation even before React renders the disabled controls.
+    savingRef.current = true;
+    setSaving(true);
     try {
+      // The editor has no city field, so an edit never sends city_id: sending null made a
+      // city announcement global, and copying the old city would undo a change made
+      // meanwhile (TG-174). Only a new announcement is created for all cities.
       const base = {
         title_es: form.title_es.trim(),
         body_es: form.body_es.trim() || null,
@@ -142,7 +151,6 @@ export default function AnnouncementsAdminPage() {
         is_active: form.is_active,
         starts_at: inputToIso(form.starts_at),
         ends_at: inputToIso(form.ends_at),
-        city_id: null,
         priority: Number.isFinite(form.priority) ? form.priority : 0,
         notify_on_publish: form.notify_on_publish,
       };
@@ -157,7 +165,7 @@ export default function AnnouncementsAdminPage() {
           notified_at: prev?.notified_at ?? null,
         });
       } else {
-        const created = await announcementService.create({ ...base, notified_at: null });
+        const created = await announcementService.create({ ...base, city_id: null, notified_at: null });
         showToast('success', t('announcements.toast_created', { defaultValue: 'Anuncio creado' }));
         offerNotifyOnPublish(created);
       }
@@ -165,6 +173,9 @@ export default function AnnouncementsAdminPage() {
       await loadItems();
     } catch (err) {
       showToast('error', getErrorMessage(err));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -346,7 +357,7 @@ export default function AnnouncementsAdminPage() {
             {t('announcements.page_description', { defaultValue: 'Cards destacadas que aparecen en el home del cliente entre Promos y Novedades.' })}
           </p>
         </div>
-        {!showForm && (
+        {!showForm && !saving && (
           <button
             onClick={() => {
               resetForm();
@@ -361,7 +372,7 @@ export default function AnnouncementsAdminPage() {
       </div>
 
       {showForm && (
-        <div className="admin-card p-5 animate-fade-in">
+        <div aria-busy={saving} className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
               {editingId
@@ -369,6 +380,7 @@ export default function AnnouncementsAdminPage() {
                 : t('announcements.new', { defaultValue: 'Nuevo anuncio' })}
             </p>
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-md p-1.5 text-ink-muted hover:bg-surface-sunken hover:text-ink"
               aria-label={t('announcements.close', { defaultValue: 'Cerrar' })}
@@ -377,7 +389,7 @@ export default function AnnouncementsAdminPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <fieldset disabled={saving} className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
             <Field label={t('announcements.field_title', { defaultValue: 'Título' })}>
               <input
                 value={form.title_es}
@@ -481,16 +493,18 @@ export default function AnnouncementsAdminPage() {
                 {t('announcements.notify_on_publish_help', { defaultValue: 'Al activarlo te dice a cuántas personas llega y te pide confirmar' })}
               </label>
             </Field>
-          </div>
+          </fieldset>
 
           <div className="mt-4 flex justify-end gap-2">
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
             >
               {t('announcements.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
+              disabled={saving}
               onClick={() => void handleSave()}
               className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
             >
@@ -511,7 +525,7 @@ export default function AnnouncementsAdminPage() {
           icon: Megaphone,
           title: t('announcements.empty_title', { defaultValue: 'Sin anuncios' }),
           body: t('announcements.empty_body', { defaultValue: 'Crea el primero para destacarlo en el home del cliente.' }),
-          action: {
+          action: saving ? undefined : {
             label: t('announcements.new', { defaultValue: 'Nuevo anuncio' }),
             onClick: () => {
               resetForm();
@@ -523,7 +537,7 @@ export default function AnnouncementsAdminPage() {
         onSortChange={setSort}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore: items.length === PAGE_SIZE }}
         onPaginationChange={(next) => setPage(next.page)}
-        rowActions={[
+        rowActions={saving ? [] : [
           { label: t('announcements.action_edit', { defaultValue: 'Editar' }), onClick: (a) => handleEdit(a) },
           {
             label: t('announcements.action_activate', { defaultValue: 'Activar' }),

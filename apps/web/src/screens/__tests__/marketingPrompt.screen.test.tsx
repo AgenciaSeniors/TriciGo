@@ -194,10 +194,10 @@ describe('web: the question about news', { timeout: 30_000 }, () => {
     expect(requests).toHaveLength(1);
     const query = new URL(requests[0]!.path, 'https://screen.test').searchParams;
     expect(requests[0]!.method).toBe('GET');
-    expect(query.get('select')).toBe('id,customer_id,status,is_scheduled,scheduled_at');
+    expect(query.get('select')).toBe('id,customer_id,status,is_scheduled,scheduled_notified,scheduled_at');
     expect(query.get('customer_id')).toBe(`eq.${USER}`);
     expect(query.get('status')).toBe('in.(searching,accepted,driver_en_route,arrived_at_pickup,in_progress,arrived_at_destination)');
-    expect(query.get('or')).toBe(`(status.neq.searching,is_scheduled.is.null,is_scheduled.eq.false,scheduled_at.is.null,scheduled_at.lte.${checkedAt})`);
+    expect(query.get('or')).toBe(`(status.neq.searching,is_scheduled.is.null,is_scheduled.eq.false,scheduled_notified.is.true,and(scheduled_notified.is.null,or(scheduled_at.is.null,scheduled_at.lte.${checkedAt})))`);
     expect(query.get('limit')).toBe('1');
   });
 
@@ -252,6 +252,44 @@ describe('web: the question about news', { timeout: 30_000 }, () => {
       const limit = query.get('limit');
       if (limit) rows = rows.slice(0, Number(limit));
       return restRowsResponse(req, rows);
+    });
+    await openAndWait();
+    expect(screenText()).not.toContain(TITLE);
+  });
+
+  // TG-90: 00740 opens the search of a scheduled ride 20 minutes before its hour. Until the hour,
+  // scheduled_at is still ahead, so a filter by the hour alone left that live search out and the
+  // question came up over it. The fake applies the or= filter as PostgREST reads it.
+  it('does not ask while the search of a scheduled ride is open before its hour', async () => {
+    const opened: Record<string, unknown> = { ...rideRow('searching', 15 * 60 * 1000), scheduled_notified: true };
+    const value = (row: Record<string, unknown>, column: string) => row[column] ?? null;
+    const test = (row: Record<string, unknown>, cond: string): boolean => {
+      const nested = /^(and|or)\((.*)\)$/.exec(cond);
+      if (nested) {
+        const parts: string[] = [];
+        let depth = 0;
+        let part = '';
+        for (const ch of nested[2]!) {
+          if (ch === ',' && depth === 0) { parts.push(part); part = ''; continue; }
+          if (ch === '(') depth++;
+          if (ch === ')') depth--;
+          part += ch;
+        }
+        parts.push(part);
+        return nested[1] === 'and' ? parts.every((p) => test(row, p)) : parts.some((p) => test(row, p));
+      }
+      const [column, op, ...rest] = cond.split('.');
+      const operand = rest.join('.');
+      const v = value(row, column!);
+      if (op === 'is') return operand === 'null' ? v === null : String(v) === operand;
+      if (op === 'eq') return String(v) === operand;
+      if (op === 'neq') return String(v) !== operand;
+      if (op === 'lte') return v !== null && Date.parse(String(v)) <= Date.parse(operand);
+      throw new Error(`the fake does not read ${cond}`);
+    };
+    backend.onPath('/rest/v1/rides', (req) => {
+      const or = new URL(req.path, 'https://screen.test').searchParams.get('or');
+      return restRowsResponse(req, [opened].filter((row) => !or || test(row, `or${or}`)));
     });
     await openAndWait();
     expect(screenText()).not.toContain(TITLE);

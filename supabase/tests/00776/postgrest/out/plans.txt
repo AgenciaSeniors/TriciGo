@@ -1,0 +1,958 @@
+## users search "masa" (1,100 matches): row fetch (GET)
+GET /users?select=*&or=(full_name.ilike."%masa%",phone.ilike."%masa%",and(email.ilike."%masa%",email.not.imatch."^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$"))&order=created_at.desc.nullslast,id.asc&offset=0&limit=21
+HTTP 200, round trip 50.2 ms
+Aggregate  (cost=646.55..646.57 rows=1 width=144) (actual time=13.282..13.284 rows=1 loops=1)
+  Buffers: shared hit=3584
+  ->  Limit  (cost=646.39..646.44 rows=21 width=82) (actual time=13.216..13.222 rows=21 loops=1)
+        Buffers: shared hit=3584
+        InitPlan 1 (returns $0)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=1)
+        InitPlan 2 (returns $1)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.013..0.014 rows=1 loops=1)
+        InitPlan 3 (returns $2)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        InitPlan 4 (returns $3)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        ->  Sort  (cost=645.80..645.86 rows=24 width=82) (actual time=13.215..13.216 rows=21 loops=1)
+              Sort Key: users.created_at DESC NULLS LAST, users.id
+              Sort Method: top-N heapsort  Memory: 27kB
+              Buffers: shared hit=3584
+              ->  Seq Scan on users  (cost=0.00..645.25 rows=24 width=82) (actual time=1.200..13.015 rows=1100 loops=1)
+                    Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $0)) AND ((id = $1) OR is_admin() OR $2 OR $3 OR is_admin()) AND ((full_name ~~* '%masa%'::text) OR (phone ~~* '%masa%'::text) OR ((email ~~* '%masa%'::text) AND (email !~* '^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$'::text))))
+                    Rows Removed by Filter: 91
+                    Buffers: shared hit=3584
+Planning Time: 0.232 ms
+Execution Time: 13.330 ms
+
+
+## users search "masa" (1,100 matches): count (HEAD URL, Prefer: count=exact)
+HEAD /users?select=id&or=(full_name.ilike."%masa%",phone.ilike."%masa%",and(email.ilike."%masa%",email.not.imatch."^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$"))
+HTTP 200, round trip 31.1 ms
+Aggregate  (cost=1291.87..1291.89 rows=1 width=144) (actual time=25.308..25.312 rows=1 loops=1)
+  Buffers: shared hit=6867
+  InitPlan 5 (returns $4)
+    ->  Aggregate  (cost=645.90..645.91 rows=1 width=8) (actual time=12.781..12.784 rows=1 loops=1)
+          Buffers: shared hit=3584
+          InitPlan 1 (returns $0)
+            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+          InitPlan 2 (returns $1)
+            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.004..0.004 rows=1 loops=1)
+          InitPlan 3 (returns $2)
+            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+          InitPlan 4 (returns $3)
+            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+          ->  Seq Scan on users users_1  (cost=0.00..645.25 rows=24 width=0) (actual time=0.987..12.629 rows=1100 loops=1)
+                Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $0)) AND ((id = $1) OR is_admin() OR $2 OR $3 OR is_admin()) AND ((full_name ~~* '%masa%'::text) OR (phone ~~* '%masa%'::text) OR ((email ~~* '%masa%'::text) AND (email !~* '^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$'::text))))
+                Rows Removed by Filter: 91
+                Buffers: shared hit=3584
+  ->  Limit  (cost=0.58..645.84 rows=24 width=16) (actual time=1.157..11.831 rows=1000 loops=1)
+        Buffers: shared hit=3283
+        InitPlan 6 (returns $5)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+        InitPlan 7 (returns $6)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.012..0.012 rows=1 loops=1)
+        InitPlan 8 (returns $7)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        InitPlan 9 (returns $8)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        ->  Seq Scan on users  (cost=0.00..645.25 rows=24 width=16) (actual time=1.156..11.679 rows=1000 loops=1)
+              Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $5)) AND ((id = $6) OR is_admin() OR $7 OR $8 OR is_admin()) AND ((full_name ~~* '%masa%'::text) OR (phone ~~* '%masa%'::text) OR ((email ~~* '%masa%'::text) AND (email !~* '^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$'::text))))
+              Rows Removed by Filter: 91
+              Buffers: shared hit=3283
+Planning Time: 0.340 ms
+Execution Time: 25.369 ms
+
+
+## users search "Ronda" page 1: row fetch (GET)
+GET /users?select=*&or=(full_name.ilike."%Ronda%",phone.ilike."%Ronda%",and(email.ilike."%Ronda%",email.not.imatch."^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$"))&order=created_at.desc.nullslast,id.asc&offset=0&limit=21
+HTTP 200, round trip 18.2 ms
+Aggregate  (cost=645.94..645.96 rows=1 width=144) (actual time=13.896..13.898 rows=1 loops=1)
+  Buffers: shared hit=3584
+  ->  Limit  (cost=645.90..645.91 rows=5 width=82) (actual time=13.837..13.842 rows=21 loops=1)
+        Buffers: shared hit=3584
+        InitPlan 1 (returns $0)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=1)
+        InitPlan 2 (returns $1)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+        InitPlan 3 (returns $2)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        InitPlan 4 (returns $3)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        ->  Sort  (cost=645.31..645.32 rows=5 width=82) (actual time=13.836..13.837 rows=21 loops=1)
+              Sort Key: users.created_at DESC NULLS LAST, users.id
+              Sort Method: quicksort  Memory: 27kB
+              Buffers: shared hit=3584
+              ->  Seq Scan on users  (cost=0.00..645.25 rows=5 width=82) (actual time=1.021..13.825 rows=21 loops=1)
+                    Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $0)) AND ((id = $1) OR is_admin() OR $2 OR $3 OR is_admin()) AND ((full_name ~~* '%Ronda%'::text) OR (phone ~~* '%Ronda%'::text) OR ((email ~~* '%Ronda%'::text) AND (email !~* '^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$'::text))))
+                    Rows Removed by Filter: 1170
+                    Buffers: shared hit=3584
+Planning Time: 0.238 ms
+Execution Time: 13.940 ms
+
+
+## users search "Ronda" page 1: count (HEAD URL, Prefer: count=exact)
+HEAD /users?select=id&or=(full_name.ilike."%Ronda%",phone.ilike."%Ronda%",and(email.ilike."%Ronda%",email.not.imatch."^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$"))
+HTTP 200, round trip 31.7 ms
+Aggregate  (cost=1291.72..1291.74 rows=1 width=144) (actual time=27.688..27.693 rows=1 loops=1)
+  Buffers: shared hit=7168
+  InitPlan 5 (returns $4)
+    ->  Aggregate  (cost=645.85..645.86 rows=1 width=8) (actual time=13.868..13.871 rows=1 loops=1)
+          Buffers: shared hit=3584
+          InitPlan 1 (returns $0)
+            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+          InitPlan 2 (returns $1)
+            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+          InitPlan 3 (returns $2)
+            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+          InitPlan 4 (returns $3)
+            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+          ->  Seq Scan on users users_1  (cost=0.00..645.25 rows=5 width=0) (actual time=0.848..13.862 rows=21 loops=1)
+                Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $0)) AND ((id = $1) OR is_admin() OR $2 OR $3 OR is_admin()) AND ((full_name ~~* '%Ronda%'::text) OR (phone ~~* '%Ronda%'::text) OR ((email ~~* '%Ronda%'::text) AND (email !~* '^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$'::text))))
+                Rows Removed by Filter: 1170
+                Buffers: shared hit=3584
+  ->  Limit  (cost=0.58..645.84 rows=5 width=16) (actual time=0.884..13.796 rows=21 loops=1)
+        Buffers: shared hit=3584
+        InitPlan 6 (returns $5)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=1)
+        InitPlan 7 (returns $6)
+          ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.010..0.011 rows=1 loops=1)
+        InitPlan 8 (returns $7)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        InitPlan 9 (returns $8)
+          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+        ->  Seq Scan on users  (cost=0.00..645.25 rows=5 width=16) (actual time=0.883..13.789 rows=21 loops=1)
+              Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $5)) AND ((id = $6) OR is_admin() OR $7 OR $8 OR is_admin()) AND ((full_name ~~* '%Ronda%'::text) OR (phone ~~* '%Ronda%'::text) OR ((email ~~* '%Ronda%'::text) AND (email !~* '^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$'::text))))
+              Rows Removed by Filter: 1170
+              Buffers: shared hit=3584
+Planning Time: 0.337 ms
+Execution Time: 27.752 ms
+
+
+## rides search "Masa Persona" (both parties, 1,100 matches): row fetch (GET)
+GET /panel_ride_search?select=id,created_at,status,customer_id,driver_id,service_type,city_id,estimated_fare_cup,final_fare_cup,final_fare_trc,payment_method,pickup_address,dropoff_address,promo_code_id,discount_amount_cup,shared_ride_discount_cup,dispatch_round,ride_mode,is_scheduled,scheduled_at,accepted_at,driver_arrived_at,pickup_at,arrived_at_destination_at,completed_at,canceled_at,canceled_by,canceled_by_role,cancellation_reason,cancellation_reason_code,estimated_distance_m,actual_distance_m,estimated_duration_s,actual_duration_s,wait_time_minutes,wait_time_charge_cup,passenger_count,shared_ride,is_split,corporate_account_id,partner_place_id,partner_discount_cup,tip_amount,surge_multiplier,driver_gps_status,searching_seen_at,last_dispatched_at,payment_status&or=(pickup_address.ilike."%Masa+Persona%",dropoff_address.ilike."%Masa+Persona%",passenger_name.ilike."%Masa+Persona%",driver_name.ilike."%Masa+Persona%",passenger_phone.ilike."%Masa+Persona%",driver_phone.ilike."%Masa+Persona%")&order=created_at.desc.nullslast,id.asc&offset=0&limit=21
+HTTP 200, round trip 30.2 ms
+Aggregate  (cost=749.80..749.82 rows=1 width=144) (actual time=17.928..17.940 rows=1 loops=1)
+  Buffers: shared hit=3627
+  ->  Limit  (cost=749.79..749.79 rows=1 width=516) (actual time=17.753..17.769 rows=21 loops=1)
+        Buffers: shared hit=3627
+        ->  Sort  (cost=749.79..749.79 rows=1 width=516) (actual time=17.752..17.765 rows=21 loops=1)
+              Sort Key: panel_ride_search.created_at DESC NULLS LAST, panel_ride_search.id
+              Sort Method: top-N heapsort  Memory: 30kB
+              Buffers: shared hit=3627
+              ->  Subquery Scan on panel_ride_search  (cost=669.28..749.78 rows=1 width=516) (actual time=14.377..17.232 rows=1100 loops=1)
+                    Filter: ((panel_ride_search.pickup_address ~~* '%Masa Persona%'::text) OR (panel_ride_search.dropoff_address ~~* '%Masa Persona%'::text) OR (panel_ride_search.passenger_name ~~* '%Masa Persona%'::text) OR (panel_ride_search.driver_name ~~* '%Masa Persona%'::text) OR (panel_ride_search.passenger_phone ~~* '%Masa Persona%'::text) OR (panel_ride_search.driver_phone ~~* '%Masa Persona%'::text))
+                    Rows Removed by Filter: 94
+                    Buffers: shared hit=3627
+                    ->  Result  (cost=669.28..719.93 rows=1194 width=574) (actual time=14.246..15.538 rows=1194 loops=1)
+                          One-Time Filter: ($0 OR $1 OR $2)
+                          Buffers: shared hit=3627
+                          InitPlan 1 (returns $0)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.165..0.166 rows=1 loops=1)
+                                  Buffers: shared hit=3
+                          InitPlan 2 (returns $1)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 3 (returns $2)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 4 (returns $3)
+                            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.004..0.004 rows=1 loops=1)
+                          InitPlan 5 (returns $4)
+                            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                          InitPlan 6 (returns $5)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 7 (returns $6)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          ->  Hash Left Join  (cost=669.28..719.93 rows=1194 width=574) (actual time=14.076..15.157 rows=1194 loops=1)
+                                Hash Cond: (r.driver_id = d.id)
+                                Buffers: shared hit=3624
+                                ->  Hash Left Join  (cost=647.35..693.40 rows=1194 width=545) (actual time=13.957..14.803 rows=1194 loops=1)
+                                      Hash Cond: (r.customer_id = c.id)
+                                      Buffers: shared hit=3612
+                                      ->  Result  (cost=0.78..43.69 rows=1194 width=516) (actual time=0.025..0.557 rows=1194 loops=1)
+                                            One-Time Filter: ($7 OR $8 OR $9)
+                                            Buffers: shared hit=28
+                                            InitPlan 8 (returns $7)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.016..0.017 rows=1 loops=1)
+                                                    Buffers: shared hit=3
+                                            InitPlan 9 (returns $8)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            InitPlan 10 (returns $9)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            ->  Seq Scan on rides r  (cost=0.00..36.94 rows=1194 width=484) (actual time=0.004..0.170 rows=1194 loops=1)
+                                                  Buffers: shared hit=25
+                                      ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=13.923..13.924 rows=1190 loops=1)
+                                            Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                            Buffers: shared hit=3584
+                                            ->  Seq Scan on users c  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.007..13.562 rows=1190 loops=1)
+                                                  Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $3)) AND ((id = $4) OR is_admin() OR $5 OR $6 OR is_admin()))
+                                                  Rows Removed by Filter: 1
+                                                  Buffers: shared hit=3584
+                                ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.087..0.092 rows=2 loops=1)
+                                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                      Buffers: shared hit=12
+                                      ->  Subquery Scan on d  (cost=2.09..20.54 rows=2 width=45) (actual time=0.077..0.087 rows=2 loops=1)
+                                            Buffers: shared hit=12
+                                            ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.076..0.085 rows=2 loops=1)
+                                                  One-Time Filter: ($10 OR $11 OR $12)
+                                                  Buffers: shared hit=12
+                                                  InitPlan 11 (returns $10)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.039..0.039 rows=1 loops=1)
+                                                          Buffers: shared hit=3
+                                                  InitPlan 12 (returns $11)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                                  InitPlan 13 (returns $12)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                                  ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.033..0.041 rows=2 loops=1)
+                                                        Buffers: shared hit=9
+                                                        ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.013..0.017 rows=2 loops=1)
+                                                              Buffers: shared hit=7
+                                                              ->  Seq Scan on driver_profiles dp  (cost=0.00..1.02 rows=2 width=32) (actual time=0.004..0.005 rows=2 loops=1)
+                                                                    Buffers: shared hit=1
+                                                              ->  Index Scan using users_pkey on users u  (cost=0.28..8.29 rows=1 width=45) (actual time=0.004..0.004 rows=1 loops=2)
+                                                                    Index Cond: (id = dp.user_id)
+                                                                    Buffers: shared hit=6
+                                                        ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.009..0.010 rows=0 loops=2)
+                                                              Buffers: shared hit=2
+                                                              ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.008..0.009 rows=0 loops=2)
+                                                                    Sort Key: vh.created_at DESC, vh.id DESC
+                                                                    Sort Method: quicksort  Memory: 25kB
+                                                                    Buffers: shared hit=2
+                                                                    ->  Seq Scan on vehicles vh  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.003 rows=1 loops=2)
+                                                                          Filter: (is_active AND (driver_id = dp.id))
+                                                                          Rows Removed by Filter: 1
+                                                                          Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=6
+Planning Time: 0.945 ms
+Execution Time: 18.095 ms
+
+
+## rides search "Masa Persona" (both parties, 1,100 matches): count (HEAD URL, Prefer: count=exact)
+HEAD /panel_ride_search?select=id&or=(pickup_address.ilike."%Masa+Persona%",dropoff_address.ilike."%Masa+Persona%",passenger_name.ilike."%Masa+Persona%",driver_name.ilike."%Masa+Persona%",passenger_phone.ilike."%Masa+Persona%",driver_phone.ilike."%Masa+Persona%")
+HTTP 200, round trip 45.7 ms
+Aggregate  (cost=1511.52..1511.54 rows=1 width=144) (actual time=38.937..38.963 rows=1 loops=1)
+  Buffers: shared hit=7252
+  InitPlan 14 (returns $15)
+    ->  Aggregate  (cost=755.75..755.76 rows=1 width=8) (actual time=17.222..17.233 rows=1 loops=1)
+          Buffers: shared hit=3627
+          ->  Subquery Scan on panel_ride_search_1  (cost=669.28..755.75 rows=1 width=0) (actual time=14.161..17.107 rows=1100 loops=1)
+                Filter: ((panel_ride_search_1.pickup_address ~~* '%Masa Persona%'::text) OR (panel_ride_search_1.dropoff_address ~~* '%Masa Persona%'::text) OR (panel_ride_search_1.passenger_name ~~* '%Masa Persona%'::text) OR (panel_ride_search_1.driver_name ~~* '%Masa Persona%'::text) OR (panel_ride_search_1.passenger_phone ~~* '%Masa Persona%'::text) OR (panel_ride_search_1.driver_phone ~~* '%Masa Persona%'::text))
+                Rows Removed by Filter: 94
+                Buffers: shared hit=3627
+                ->  Result  (cost=669.28..725.90 rows=1194 width=664) (actual time=14.041..15.324 rows=1194 loops=1)
+                      One-Time Filter: ($0 OR $1 OR $2)
+                      Buffers: shared hit=3627
+                      InitPlan 1 (returns $0)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.044..0.044 rows=1 loops=1)
+                              Buffers: shared hit=3
+                      InitPlan 2 (returns $1)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 3 (returns $2)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 4 (returns $3)
+                        ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                      InitPlan 5 (returns $4)
+                        ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.004 rows=1 loops=1)
+                      InitPlan 6 (returns $5)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 7 (returns $6)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      ->  Hash Left Join  (cost=667.91..724.53 rows=1194 width=73) (actual time=13.993..15.025 rows=1194 loops=1)
+                            Hash Cond: (r_1.driver_id = d_1.id)
+                            Buffers: shared hit=3624
+                            ->  Hash Left Join  (cost=647.35..699.37 rows=1194 width=60) (actual time=13.924..14.793 rows=1194 loops=1)
+                                  Hash Cond: (r_1.customer_id = c_1.id)
+                                  Buffers: shared hit=3612
+                                  ->  Result  (cost=0.78..37.72 rows=1194 width=606) (actual time=0.019..0.587 rows=1194 loops=1)
+                                        One-Time Filter: ($7 OR $8 OR $9)
+                                        Buffers: shared hit=28
+                                        InitPlan 8 (returns $7)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.012..0.012 rows=1 loops=1)
+                                                Buffers: shared hit=3
+                                        InitPlan 9 (returns $8)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                        InitPlan 10 (returns $9)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                        ->  Seq Scan on rides r_1  (cost=0.00..36.94 rows=1194 width=47) (actual time=0.002..0.140 rows=1194 loops=1)
+                                              Buffers: shared hit=25
+                                  ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=13.896..13.897 rows=1190 loops=1)
+                                        Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                        Buffers: shared hit=3584
+                                        ->  Seq Scan on users c_1  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.009..13.499 rows=1190 loops=1)
+                                              Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $3)) AND ((id = $4) OR is_admin() OR $5 OR $6 OR is_admin()))
+                                              Rows Removed by Filter: 1
+                                              Buffers: shared hit=3584
+                            ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.061..0.066 rows=2 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                  Buffers: shared hit=12
+                                  ->  Subquery Scan on d_1  (cost=2.09..20.54 rows=2 width=45) (actual time=0.052..0.062 rows=2 loops=1)
+                                        Buffers: shared hit=12
+                                        ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.050..0.060 rows=2 loops=1)
+                                              One-Time Filter: ($10 OR $11 OR $12)
+                                              Buffers: shared hit=12
+                                              InitPlan 11 (returns $10)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.021..0.021 rows=1 loops=1)
+                                                      Buffers: shared hit=3
+                                              InitPlan 12 (returns $11)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                              InitPlan 13 (returns $12)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                              ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.026..0.034 rows=2 loops=1)
+                                                    Buffers: shared hit=9
+                                                    ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.011..0.014 rows=2 loops=1)
+                                                          Buffers: shared hit=7
+                                                          ->  Seq Scan on driver_profiles dp_1  (cost=0.00..1.02 rows=2 width=32) (actual time=0.003..0.004 rows=2 loops=1)
+                                                                Buffers: shared hit=1
+                                                          ->  Index Scan using users_pkey on users u_1  (cost=0.28..8.29 rows=1 width=45) (actual time=0.003..0.003 rows=1 loops=2)
+                                                                Index Cond: (id = dp_1.user_id)
+                                                                Buffers: shared hit=6
+                                                    ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.007..0.008 rows=0 loops=2)
+                                                          Buffers: shared hit=2
+                                                          ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.007..0.007 rows=0 loops=2)
+                                                                Sort Key: vh_1.created_at DESC, vh_1.id DESC
+                                                                Sort Method: quicksort  Memory: 25kB
+                                                                Buffers: shared hit=2
+                                                                ->  Seq Scan on vehicles vh_1  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.002 rows=1 loops=2)
+                                                                      Filter: (is_active AND (driver_id = dp_1.id))
+                                                                      Rows Removed by Filter: 1
+                                                                      Buffers: shared hit=2
+  ->  Limit  (cost=669.28..755.75 rows=1 width=16) (actual time=18.714..21.113 rows=1000 loops=1)
+        Buffers: shared hit=3625
+        ->  Subquery Scan on panel_ride_search  (cost=669.28..755.75 rows=1 width=16) (actual time=18.713..21.026 rows=1000 loops=1)
+              Filter: ((panel_ride_search.pickup_address ~~* '%Masa Persona%'::text) OR (panel_ride_search.dropoff_address ~~* '%Masa Persona%'::text) OR (panel_ride_search.passenger_name ~~* '%Masa Persona%'::text) OR (panel_ride_search.driver_name ~~* '%Masa Persona%'::text) OR (panel_ride_search.passenger_phone ~~* '%Masa Persona%'::text) OR (panel_ride_search.driver_phone ~~* '%Masa Persona%'::text))
+              Rows Removed by Filter: 94
+              Buffers: shared hit=3625
+              ->  Result  (cost=669.28..725.90 rows=1194 width=664) (actual time=18.558..19.591 rows=1094 loops=1)
+                    One-Time Filter: ($16 OR $17 OR $18)
+                    Buffers: shared hit=3625
+                    InitPlan 15 (returns $16)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=4.148..4.149 rows=1 loops=1)
+                            Buffers: shared hit=3
+                    InitPlan 16 (returns $17)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 17 (returns $18)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 18 (returns $19)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                    InitPlan 19 (returns $20)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.004 rows=1 loops=1)
+                    InitPlan 20 (returns $21)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 21 (returns $22)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    ->  Hash Left Join  (cost=667.91..724.53 rows=1194 width=89) (actual time=14.403..15.216 rows=1094 loops=1)
+                          Hash Cond: (r.driver_id = d.id)
+                          Buffers: shared hit=3622
+                          ->  Hash Left Join  (cost=647.35..699.37 rows=1194 width=76) (actual time=14.329..14.973 rows=1094 loops=1)
+                                Hash Cond: (r.customer_id = c.id)
+                                Buffers: shared hit=3610
+                                ->  Result  (cost=0.78..37.72 rows=1194 width=606) (actual time=0.035..0.443 rows=1094 loops=1)
+                                      One-Time Filter: ($23 OR $24 OR $25)
+                                      Buffers: shared hit=26
+                                      InitPlan 22 (returns $23)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.024..0.024 rows=1 loops=1)
+                                              Buffers: shared hit=3
+                                      InitPlan 23 (returns $24)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                      InitPlan 24 (returns $25)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                      ->  Seq Scan on rides r  (cost=0.00..36.94 rows=1194 width=63) (actual time=0.005..0.125 rows=1094 loops=1)
+                                            Buffers: shared hit=23
+                                ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=14.283..14.283 rows=1190 loops=1)
+                                      Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                      Buffers: shared hit=3584
+                                      ->  Seq Scan on users c  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.009..13.887 rows=1190 loops=1)
+                                            Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $19)) AND ((id = $20) OR is_admin() OR $21 OR $22 OR is_admin()))
+                                            Rows Removed by Filter: 1
+                                            Buffers: shared hit=3584
+                          ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.065..0.071 rows=2 loops=1)
+                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                Buffers: shared hit=12
+                                ->  Subquery Scan on d  (cost=2.09..20.54 rows=2 width=45) (actual time=0.055..0.067 rows=2 loops=1)
+                                      Buffers: shared hit=12
+                                      ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.054..0.065 rows=2 loops=1)
+                                            One-Time Filter: ($26 OR $27 OR $28)
+                                            Buffers: shared hit=12
+                                            InitPlan 25 (returns $26)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.022..0.022 rows=1 loops=1)
+                                                    Buffers: shared hit=3
+                                            InitPlan 26 (returns $27)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            InitPlan 27 (returns $28)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.029..0.038 rows=2 loops=1)
+                                                  Buffers: shared hit=9
+                                                  ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.013..0.017 rows=2 loops=1)
+                                                        Buffers: shared hit=7
+                                                        ->  Seq Scan on driver_profiles dp  (cost=0.00..1.02 rows=2 width=32) (actual time=0.004..0.004 rows=2 loops=1)
+                                                              Buffers: shared hit=1
+                                                        ->  Index Scan using users_pkey on users u  (cost=0.28..8.29 rows=1 width=45) (actual time=0.004..0.004 rows=1 loops=2)
+                                                              Index Cond: (id = dp.user_id)
+                                                              Buffers: shared hit=6
+                                                  ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.008..0.008 rows=0 loops=2)
+                                                        Buffers: shared hit=2
+                                                        ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.007..0.007 rows=0 loops=2)
+                                                              Sort Key: vh.created_at DESC, vh.id DESC
+                                                              Sort Method: quicksort  Memory: 25kB
+                                                              Buffers: shared hit=2
+                                                              ->  Seq Scan on vehicles vh  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.002 rows=1 loops=2)
+                                                                    Filter: (is_active AND (driver_id = dp.id))
+                                                                    Rows Removed by Filter: 1
+                                                                    Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=12
+Planning Time: 1.236 ms
+Execution Time: 39.133 ms
+
+
+## rides search "Luz" (both parties): row fetch (GET)
+GET /panel_ride_search?select=id,created_at,status,customer_id,driver_id,service_type,city_id,estimated_fare_cup,final_fare_cup,final_fare_trc,payment_method,pickup_address,dropoff_address,promo_code_id,discount_amount_cup,shared_ride_discount_cup,dispatch_round,ride_mode,is_scheduled,scheduled_at,accepted_at,driver_arrived_at,pickup_at,arrived_at_destination_at,completed_at,canceled_at,canceled_by,canceled_by_role,cancellation_reason,cancellation_reason_code,estimated_distance_m,actual_distance_m,estimated_duration_s,actual_duration_s,wait_time_minutes,wait_time_charge_cup,passenger_count,shared_ride,is_split,corporate_account_id,partner_place_id,partner_discount_cup,tip_amount,surge_multiplier,driver_gps_status,searching_seen_at,last_dispatched_at,payment_status&or=(pickup_address.ilike."%Luz%",dropoff_address.ilike."%Luz%",passenger_name.ilike."%Luz%",driver_name.ilike."%Luz%",passenger_phone.ilike."%Luz%",driver_phone.ilike."%Luz%")&order=created_at.desc.nullslast,id.asc&offset=0&limit=21
+HTTP 200, round trip 32.2 ms
+Aggregate  (cost=756.92..756.94 rows=1 width=144) (actual time=18.293..18.305 rows=1 loops=1)
+  Buffers: shared hit=3627
+  ->  Limit  (cost=756.76..756.81 rows=21 width=516) (actual time=18.247..18.259 rows=2 loops=1)
+        Buffers: shared hit=3627
+        ->  Sort  (cost=756.76..757.41 rows=259 width=516) (actual time=18.245..18.257 rows=2 loops=1)
+              Sort Key: panel_ride_search.created_at DESC NULLS LAST, panel_ride_search.id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=3627
+              ->  Subquery Scan on panel_ride_search  (cost=669.28..749.78 rows=259 width=516) (actual time=14.023..18.248 rows=2 loops=1)
+                    Filter: ((panel_ride_search.pickup_address ~~* '%Luz%'::text) OR (panel_ride_search.dropoff_address ~~* '%Luz%'::text) OR (panel_ride_search.passenger_name ~~* '%Luz%'::text) OR (panel_ride_search.driver_name ~~* '%Luz%'::text) OR (panel_ride_search.passenger_phone ~~* '%Luz%'::text) OR (panel_ride_search.driver_phone ~~* '%Luz%'::text))
+                    Rows Removed by Filter: 1192
+                    Buffers: shared hit=3627
+                    ->  Result  (cost=669.28..719.93 rows=1194 width=574) (actual time=14.011..15.930 rows=1194 loops=1)
+                          One-Time Filter: ($0 OR $1 OR $2)
+                          Buffers: shared hit=3627
+                          InitPlan 1 (returns $0)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.224..0.224 rows=1 loops=1)
+                                  Buffers: shared hit=3
+                          InitPlan 2 (returns $1)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 3 (returns $2)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 4 (returns $3)
+                            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                          InitPlan 5 (returns $4)
+                            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.004..0.004 rows=1 loops=1)
+                          InitPlan 6 (returns $5)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 7 (returns $6)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          ->  Hash Left Join  (cost=669.28..719.93 rows=1194 width=574) (actual time=13.783..15.454 rows=1194 loops=1)
+                                Hash Cond: (r.driver_id = d.id)
+                                Buffers: shared hit=3624
+                                ->  Hash Left Join  (cost=647.35..693.40 rows=1194 width=545) (actual time=13.711..15.102 rows=1194 loops=1)
+                                      Hash Cond: (r.customer_id = c.id)
+                                      Buffers: shared hit=3612
+                                      ->  Result  (cost=0.78..43.69 rows=1194 width=516) (actual time=0.033..0.703 rows=1194 loops=1)
+                                            One-Time Filter: ($7 OR $8 OR $9)
+                                            Buffers: shared hit=28
+                                            InitPlan 8 (returns $7)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.022..0.022 rows=1 loops=1)
+                                                    Buffers: shared hit=3
+                                            InitPlan 9 (returns $8)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            InitPlan 10 (returns $9)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            ->  Seq Scan on rides r  (cost=0.00..36.94 rows=1194 width=484) (actual time=0.005..0.198 rows=1194 loops=1)
+                                                  Buffers: shared hit=25
+                                      ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=13.670..13.671 rows=1190 loops=1)
+                                            Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                            Buffers: shared hit=3584
+                                            ->  Seq Scan on users c  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.010..13.248 rows=1190 loops=1)
+                                                  Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $3)) AND ((id = $4) OR is_admin() OR $5 OR $6 OR is_admin()))
+                                                  Rows Removed by Filter: 1
+                                                  Buffers: shared hit=3584
+                                ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.065..0.069 rows=2 loops=1)
+                                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                      Buffers: shared hit=12
+                                      ->  Subquery Scan on d  (cost=2.09..20.54 rows=2 width=45) (actual time=0.055..0.067 rows=2 loops=1)
+                                            Buffers: shared hit=12
+                                            ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.054..0.065 rows=2 loops=1)
+                                                  One-Time Filter: ($10 OR $11 OR $12)
+                                                  Buffers: shared hit=12
+                                                  InitPlan 11 (returns $10)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.024..0.024 rows=1 loops=1)
+                                                          Buffers: shared hit=3
+                                                  InitPlan 12 (returns $11)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                                  InitPlan 13 (returns $12)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                                  ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.026..0.035 rows=2 loops=1)
+                                                        Buffers: shared hit=9
+                                                        ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.010..0.014 rows=2 loops=1)
+                                                              Buffers: shared hit=7
+                                                              ->  Seq Scan on driver_profiles dp  (cost=0.00..1.02 rows=2 width=32) (actual time=0.004..0.005 rows=2 loops=1)
+                                                                    Buffers: shared hit=1
+                                                              ->  Index Scan using users_pkey on users u  (cost=0.28..8.29 rows=1 width=45) (actual time=0.003..0.003 rows=1 loops=2)
+                                                                    Index Cond: (id = dp.user_id)
+                                                                    Buffers: shared hit=6
+                                                        ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.008..0.009 rows=0 loops=2)
+                                                              Buffers: shared hit=2
+                                                              ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.007..0.008 rows=0 loops=2)
+                                                                    Sort Key: vh.created_at DESC, vh.id DESC
+                                                                    Sort Method: quicksort  Memory: 25kB
+                                                                    Buffers: shared hit=2
+                                                                    ->  Seq Scan on vehicles vh  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.003 rows=1 loops=2)
+                                                                          Filter: (is_active AND (driver_id = dp.id))
+                                                                          Rows Removed by Filter: 1
+                                                                          Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=6
+Planning Time: 1.193 ms
+Execution Time: 18.470 ms
+
+
+## rides search "Luz" (both parties): count (HEAD URL, Prefer: count=exact)
+HEAD /panel_ride_search?select=id&or=(pickup_address.ilike."%Luz%",dropoff_address.ilike."%Luz%",passenger_name.ilike."%Luz%",driver_name.ilike."%Luz%",passenger_phone.ilike."%Luz%",driver_phone.ilike."%Luz%")
+HTTP 200, round trip 35.8 ms
+Aggregate  (cost=1513.45..1513.47 rows=1 width=144) (actual time=30.331..30.353 rows=1 loops=1)
+  Buffers: shared hit=7254
+  InitPlan 14 (returns $15)
+    ->  Aggregate  (cost=756.40..756.41 rows=1 width=8) (actual time=15.236..15.245 rows=1 loops=1)
+          Buffers: shared hit=3627
+          ->  Subquery Scan on panel_ride_search_1  (cost=669.28..755.75 rows=259 width=0) (actual time=12.664..15.237 rows=2 loops=1)
+                Filter: ((panel_ride_search_1.pickup_address ~~* '%Luz%'::text) OR (panel_ride_search_1.dropoff_address ~~* '%Luz%'::text) OR (panel_ride_search_1.passenger_name ~~* '%Luz%'::text) OR (panel_ride_search_1.driver_name ~~* '%Luz%'::text) OR (panel_ride_search_1.passenger_phone ~~* '%Luz%'::text) OR (panel_ride_search_1.driver_phone ~~* '%Luz%'::text))
+                Rows Removed by Filter: 1192
+                Buffers: shared hit=3627
+                ->  Result  (cost=669.28..725.90 rows=1194 width=664) (actual time=12.656..13.645 rows=1194 loops=1)
+                      One-Time Filter: ($0 OR $1 OR $2)
+                      Buffers: shared hit=3627
+                      InitPlan 1 (returns $0)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.031..0.031 rows=1 loops=1)
+                              Buffers: shared hit=3
+                      InitPlan 2 (returns $1)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 3 (returns $2)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 4 (returns $3)
+                        ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.005..0.005 rows=1 loops=1)
+                      InitPlan 5 (returns $4)
+                        ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                      InitPlan 6 (returns $5)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 7 (returns $6)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      ->  Hash Left Join  (cost=667.91..724.53 rows=1194 width=73) (actual time=12.621..13.399 rows=1194 loops=1)
+                            Hash Cond: (r_1.driver_id = d_1.id)
+                            Buffers: shared hit=3624
+                            ->  Hash Left Join  (cost=647.35..699.37 rows=1194 width=60) (actual time=12.568..13.204 rows=1194 loops=1)
+                                  Hash Cond: (r_1.customer_id = c_1.id)
+                                  Buffers: shared hit=3612
+                                  ->  Result  (cost=0.78..37.72 rows=1194 width=606) (actual time=0.018..0.408 rows=1194 loops=1)
+                                        One-Time Filter: ($7 OR $8 OR $9)
+                                        Buffers: shared hit=28
+                                        InitPlan 8 (returns $7)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.012..0.012 rows=1 loops=1)
+                                                Buffers: shared hit=3
+                                        InitPlan 9 (returns $8)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                        InitPlan 10 (returns $9)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                        ->  Seq Scan on rides r_1  (cost=0.00..36.94 rows=1194 width=47) (actual time=0.002..0.119 rows=1194 loops=1)
+                                              Buffers: shared hit=25
+                                  ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=12.537..12.538 rows=1190 loops=1)
+                                        Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                        Buffers: shared hit=3584
+                                        ->  Seq Scan on users c_1  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.008..12.196 rows=1190 loops=1)
+                                              Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $3)) AND ((id = $4) OR is_admin() OR $5 OR $6 OR is_admin()))
+                                              Rows Removed by Filter: 1
+                                              Buffers: shared hit=3584
+                            ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.048..0.051 rows=2 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                  Buffers: shared hit=12
+                                  ->  Subquery Scan on d_1  (cost=2.09..20.54 rows=2 width=45) (actual time=0.040..0.049 rows=2 loops=1)
+                                        Buffers: shared hit=12
+                                        ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.039..0.048 rows=2 loops=1)
+                                              One-Time Filter: ($10 OR $11 OR $12)
+                                              Buffers: shared hit=12
+                                              InitPlan 11 (returns $10)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.017..0.017 rows=1 loops=1)
+                                                      Buffers: shared hit=3
+                                              InitPlan 12 (returns $11)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                              InitPlan 13 (returns $12)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                              ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.019..0.026 rows=2 loops=1)
+                                                    Buffers: shared hit=9
+                                                    ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.008..0.011 rows=2 loops=1)
+                                                          Buffers: shared hit=7
+                                                          ->  Seq Scan on driver_profiles dp_1  (cost=0.00..1.02 rows=2 width=32) (actual time=0.003..0.004 rows=2 loops=1)
+                                                                Buffers: shared hit=1
+                                                          ->  Index Scan using users_pkey on users u_1  (cost=0.28..8.29 rows=1 width=45) (actual time=0.001..0.002 rows=1 loops=2)
+                                                                Index Cond: (id = dp_1.user_id)
+                                                                Buffers: shared hit=6
+                                                    ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.006..0.006 rows=0 loops=2)
+                                                          Buffers: shared hit=2
+                                                          ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.005..0.005 rows=0 loops=2)
+                                                                Sort Key: vh_1.created_at DESC, vh_1.id DESC
+                                                                Sort Method: quicksort  Memory: 25kB
+                                                                Buffers: shared hit=2
+                                                                ->  Seq Scan on vehicles vh_1  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.002 rows=1 loops=2)
+                                                                      Filter: (is_active AND (driver_id = dp_1.id))
+                                                                      Rows Removed by Filter: 1
+                                                                      Buffers: shared hit=2
+  ->  Limit  (cost=669.28..755.75 rows=259 width=16) (actual time=12.473..15.093 rows=2 loops=1)
+        Buffers: shared hit=3627
+        ->  Subquery Scan on panel_ride_search  (cost=669.28..755.75 rows=259 width=16) (actual time=12.472..15.092 rows=2 loops=1)
+              Filter: ((panel_ride_search.pickup_address ~~* '%Luz%'::text) OR (panel_ride_search.dropoff_address ~~* '%Luz%'::text) OR (panel_ride_search.passenger_name ~~* '%Luz%'::text) OR (panel_ride_search.driver_name ~~* '%Luz%'::text) OR (panel_ride_search.passenger_phone ~~* '%Luz%'::text) OR (panel_ride_search.driver_phone ~~* '%Luz%'::text))
+              Rows Removed by Filter: 1192
+              Buffers: shared hit=3627
+              ->  Result  (cost=669.28..725.90 rows=1194 width=664) (actual time=12.463..13.476 rows=1194 loops=1)
+                    One-Time Filter: ($16 OR $17 OR $18)
+                    Buffers: shared hit=3627
+                    InitPlan 15 (returns $16)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.142..0.143 rows=1 loops=1)
+                            Buffers: shared hit=3
+                    InitPlan 16 (returns $17)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 17 (returns $18)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 18 (returns $19)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                    InitPlan 19 (returns $20)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                    InitPlan 20 (returns $21)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 21 (returns $22)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    ->  Hash Left Join  (cost=667.91..724.53 rows=1194 width=89) (actual time=12.316..13.105 rows=1194 loops=1)
+                          Hash Cond: (r.driver_id = d.id)
+                          Buffers: shared hit=3624
+                          ->  Hash Left Join  (cost=647.35..699.37 rows=1194 width=76) (actual time=12.265..12.904 rows=1194 loops=1)
+                                Hash Cond: (r.customer_id = c.id)
+                                Buffers: shared hit=3612
+                                ->  Result  (cost=0.78..37.72 rows=1194 width=606) (actual time=0.021..0.437 rows=1194 loops=1)
+                                      One-Time Filter: ($23 OR $24 OR $25)
+                                      Buffers: shared hit=28
+                                      InitPlan 22 (returns $23)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.014..0.015 rows=1 loops=1)
+                                              Buffers: shared hit=3
+                                      InitPlan 23 (returns $24)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                      InitPlan 24 (returns $25)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                      ->  Seq Scan on rides r  (cost=0.00..36.94 rows=1194 width=63) (actual time=0.003..0.120 rows=1194 loops=1)
+                                            Buffers: shared hit=25
+                                ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=12.239..12.239 rows=1190 loops=1)
+                                      Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                      Buffers: shared hit=3584
+                                      ->  Seq Scan on users c  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.007..11.908 rows=1190 loops=1)
+                                            Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $19)) AND ((id = $20) OR is_admin() OR $21 OR $22 OR is_admin()))
+                                            Rows Removed by Filter: 1
+                                            Buffers: shared hit=3584
+                          ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.047..0.052 rows=2 loops=1)
+                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                Buffers: shared hit=12
+                                ->  Subquery Scan on d  (cost=2.09..20.54 rows=2 width=45) (actual time=0.038..0.050 rows=2 loops=1)
+                                      Buffers: shared hit=12
+                                      ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.037..0.047 rows=2 loops=1)
+                                            One-Time Filter: ($26 OR $27 OR $28)
+                                            Buffers: shared hit=12
+                                            InitPlan 25 (returns $26)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.015..0.015 rows=1 loops=1)
+                                                    Buffers: shared hit=3
+                                            InitPlan 26 (returns $27)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            InitPlan 27 (returns $28)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.019..0.027 rows=2 loops=1)
+                                                  Buffers: shared hit=9
+                                                  ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.008..0.011 rows=2 loops=1)
+                                                        Buffers: shared hit=7
+                                                        ->  Seq Scan on driver_profiles dp  (cost=0.00..1.02 rows=2 width=32) (actual time=0.003..0.004 rows=2 loops=1)
+                                                              Buffers: shared hit=1
+                                                        ->  Index Scan using users_pkey on users u  (cost=0.28..8.29 rows=1 width=45) (actual time=0.002..0.002 rows=1 loops=2)
+                                                              Index Cond: (id = dp.user_id)
+                                                              Buffers: shared hit=6
+                                                  ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.006..0.006 rows=0 loops=2)
+                                                        Buffers: shared hit=2
+                                                        ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.005..0.005 rows=0 loops=2)
+                                                              Sort Key: vh.created_at DESC, vh.id DESC
+                                                              Sort Method: quicksort  Memory: 25kB
+                                                              Buffers: shared hit=2
+                                                              ->  Seq Scan on vehicles vh  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.002 rows=1 loops=2)
+                                                                    Filter: (is_active AND (driver_id = dp.id))
+                                                                    Rows Removed by Filter: 1
+                                                                    Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=12
+Planning Time: 1.195 ms
+Execution Time: 30.533 ms
+
+
+## rides search "55550100" (phone + code arm): row fetch (GET)
+GET /panel_ride_search?select=id,created_at,status,customer_id,driver_id,service_type,city_id,estimated_fare_cup,final_fare_cup,final_fare_trc,payment_method,pickup_address,dropoff_address,promo_code_id,discount_amount_cup,shared_ride_discount_cup,dispatch_round,ride_mode,is_scheduled,scheduled_at,accepted_at,driver_arrived_at,pickup_at,arrived_at_destination_at,completed_at,canceled_at,canceled_by,canceled_by_role,cancellation_reason,cancellation_reason_code,estimated_distance_m,actual_distance_m,estimated_duration_s,actual_duration_s,wait_time_minutes,wait_time_charge_cup,passenger_count,shared_ride,is_split,corporate_account_id,partner_place_id,partner_discount_cup,tip_amount,surge_multiplier,driver_gps_status,searching_seen_at,last_dispatched_at,payment_status&or=(pickup_address.ilike."%55550100%",dropoff_address.ilike."%55550100%",passenger_name.ilike."%55550100%",driver_name.ilike."%55550100%",passenger_phone.ilike."%55550100%",driver_phone.ilike."%55550100%",and(id.gte.55550100-0000-0000-0000-000000000000,id.lte.55550100-ffff-ffff-ffff-ffffffffffff))&order=created_at.desc.nullslast,id.asc&offset=0&limit=21
+HTTP 200, round trip 31.7 ms
+Aggregate  (cost=755.90..755.92 rows=1 width=144) (actual time=16.084..16.093 rows=1 loops=1)
+  Buffers: shared hit=3627
+  ->  Limit  (cost=755.85..755.86 rows=7 width=516) (actual time=16.042..16.051 rows=2 loops=1)
+        Buffers: shared hit=3627
+        ->  Sort  (cost=755.85..755.86 rows=7 width=516) (actual time=16.041..16.049 rows=2 loops=1)
+              Sort Key: panel_ride_search.created_at DESC NULLS LAST, panel_ride_search.id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=3627
+              ->  Subquery Scan on panel_ride_search  (cost=669.28..755.75 rows=7 width=516) (actual time=13.014..16.041 rows=2 loops=1)
+                    Filter: ((panel_ride_search.pickup_address ~~* '%55550100%'::text) OR (panel_ride_search.dropoff_address ~~* '%55550100%'::text) OR (panel_ride_search.passenger_name ~~* '%55550100%'::text) OR (panel_ride_search.driver_name ~~* '%55550100%'::text) OR (panel_ride_search.passenger_phone ~~* '%55550100%'::text) OR (panel_ride_search.driver_phone ~~* '%55550100%'::text) OR ((panel_ride_search.id >= '55550100-0000-0000-0000-000000000000'::uuid) AND (panel_ride_search.id <= '55550100-ffff-ffff-ffff-ffffffffffff'::uuid)))
+                    Rows Removed by Filter: 1192
+                    Buffers: shared hit=3627
+                    ->  Result  (cost=669.28..719.93 rows=1194 width=574) (actual time=13.002..14.215 rows=1194 loops=1)
+                          One-Time Filter: ($0 OR $1 OR $2)
+                          Buffers: shared hit=3627
+                          InitPlan 1 (returns $0)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.141..0.141 rows=1 loops=1)
+                                  Buffers: shared hit=3
+                          InitPlan 2 (returns $1)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 3 (returns $2)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 4 (returns $3)
+                            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                          InitPlan 5 (returns $4)
+                            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                          InitPlan 6 (returns $5)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          InitPlan 7 (returns $6)
+                            ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                          ->  Hash Left Join  (cost=669.28..719.93 rows=1194 width=574) (actual time=12.857..13.871 rows=1194 loops=1)
+                                Hash Cond: (r.driver_id = d.id)
+                                Buffers: shared hit=3624
+                                ->  Hash Left Join  (cost=647.35..693.40 rows=1194 width=545) (actual time=12.802..13.593 rows=1194 loops=1)
+                                      Hash Cond: (r.customer_id = c.id)
+                                      Buffers: shared hit=3612
+                                      ->  Result  (cost=0.78..43.69 rows=1194 width=516) (actual time=0.026..0.523 rows=1194 loops=1)
+                                            One-Time Filter: ($7 OR $8 OR $9)
+                                            Buffers: shared hit=28
+                                            InitPlan 8 (returns $7)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.018..0.018 rows=1 loops=1)
+                                                    Buffers: shared hit=3
+                                            InitPlan 9 (returns $8)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            InitPlan 10 (returns $9)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            ->  Seq Scan on rides r  (cost=0.00..36.94 rows=1194 width=484) (actual time=0.004..0.141 rows=1194 loops=1)
+                                                  Buffers: shared hit=25
+                                      ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=12.770..12.770 rows=1190 loops=1)
+                                            Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                            Buffers: shared hit=3584
+                                            ->  Seq Scan on users c  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.008..12.424 rows=1190 loops=1)
+                                                  Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $3)) AND ((id = $4) OR is_admin() OR $5 OR $6 OR is_admin()))
+                                                  Rows Removed by Filter: 1
+                                                  Buffers: shared hit=3584
+                                ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.048..0.051 rows=2 loops=1)
+                                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                      Buffers: shared hit=12
+                                      ->  Subquery Scan on d  (cost=2.09..20.54 rows=2 width=45) (actual time=0.039..0.048 rows=2 loops=1)
+                                            Buffers: shared hit=12
+                                            ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.037..0.046 rows=2 loops=1)
+                                                  One-Time Filter: ($10 OR $11 OR $12)
+                                                  Buffers: shared hit=12
+                                                  InitPlan 11 (returns $10)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.013..0.014 rows=1 loops=1)
+                                                          Buffers: shared hit=3
+                                                  InitPlan 12 (returns $11)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                                  InitPlan 13 (returns $12)
+                                                    ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                                  ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.020..0.028 rows=2 loops=1)
+                                                        Buffers: shared hit=9
+                                                        ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.008..0.012 rows=2 loops=1)
+                                                              Buffers: shared hit=7
+                                                              ->  Seq Scan on driver_profiles dp  (cost=0.00..1.02 rows=2 width=32) (actual time=0.003..0.004 rows=2 loops=1)
+                                                                    Buffers: shared hit=1
+                                                              ->  Index Scan using users_pkey on users u  (cost=0.28..8.29 rows=1 width=45) (actual time=0.002..0.002 rows=1 loops=2)
+                                                                    Index Cond: (id = dp.user_id)
+                                                                    Buffers: shared hit=6
+                                                        ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.006..0.007 rows=0 loops=2)
+                                                              Buffers: shared hit=2
+                                                              ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.006..0.006 rows=0 loops=2)
+                                                                    Sort Key: vh.created_at DESC, vh.id DESC
+                                                                    Sort Method: quicksort  Memory: 25kB
+                                                                    Buffers: shared hit=2
+                                                                    ->  Seq Scan on vehicles vh  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.002 rows=1 loops=2)
+                                                                          Filter: (is_active AND (driver_id = dp.id))
+                                                                          Rows Removed by Filter: 1
+                                                                          Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=6
+Planning Time: 0.853 ms
+Execution Time: 16.209 ms
+
+
+## rides search "55550100" (phone + code arm): count (HEAD URL, Prefer: count=exact)
+HEAD /panel_ride_search?select=id&or=(pickup_address.ilike."%55550100%",dropoff_address.ilike."%55550100%",passenger_name.ilike."%55550100%",driver_name.ilike."%55550100%",passenger_phone.ilike."%55550100%",driver_phone.ilike."%55550100%",and(id.gte.55550100-0000-0000-0000-000000000000,id.lte.55550100-ffff-ffff-ffff-ffffffffffff))
+HTTP 200, round trip 36.6 ms
+Aggregate  (cost=1523.50..1523.52 rows=1 width=144) (actual time=30.351..30.371 rows=1 loops=1)
+  Buffers: shared hit=7254
+  InitPlan 14 (returns $15)
+    ->  Aggregate  (cost=761.74..761.75 rows=1 width=8) (actual time=14.887..14.895 rows=1 loops=1)
+          Buffers: shared hit=3627
+          ->  Subquery Scan on panel_ride_search_1  (cost=669.28..761.72 rows=7 width=0) (actual time=12.078..14.889 rows=2 loops=1)
+                Filter: ((panel_ride_search_1.pickup_address ~~* '%55550100%'::text) OR (panel_ride_search_1.dropoff_address ~~* '%55550100%'::text) OR (panel_ride_search_1.passenger_name ~~* '%55550100%'::text) OR (panel_ride_search_1.driver_name ~~* '%55550100%'::text) OR (panel_ride_search_1.passenger_phone ~~* '%55550100%'::text) OR (panel_ride_search_1.driver_phone ~~* '%55550100%'::text) OR ((panel_ride_search_1.id >= '55550100-0000-0000-0000-000000000000'::uuid) AND (panel_ride_search_1.id <= '55550100-ffff-ffff-ffff-ffffffffffff'::uuid)))
+                Rows Removed by Filter: 1192
+                Buffers: shared hit=3627
+                ->  Result  (cost=669.28..725.90 rows=1194 width=664) (actual time=12.071..13.055 rows=1194 loops=1)
+                      One-Time Filter: ($0 OR $1 OR $2)
+                      Buffers: shared hit=3627
+                      InitPlan 1 (returns $0)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.023..0.023 rows=1 loops=1)
+                              Buffers: shared hit=3
+                      InitPlan 2 (returns $1)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 3 (returns $2)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 4 (returns $3)
+                        ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=1)
+                      InitPlan 5 (returns $4)
+                        ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=1)
+                      InitPlan 6 (returns $5)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      InitPlan 7 (returns $6)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                      ->  Hash Left Join  (cost=667.91..724.53 rows=1194 width=89) (actual time=12.044..12.813 rows=1194 loops=1)
+                            Hash Cond: (r_1.driver_id = d_1.id)
+                            Buffers: shared hit=3624
+                            ->  Hash Left Join  (cost=647.35..699.37 rows=1194 width=76) (actual time=11.994..12.620 rows=1194 loops=1)
+                                  Hash Cond: (r_1.customer_id = c_1.id)
+                                  Buffers: shared hit=3612
+                                  ->  Result  (cost=0.78..37.72 rows=1194 width=606) (actual time=0.016..0.411 rows=1194 loops=1)
+                                        One-Time Filter: ($7 OR $8 OR $9)
+                                        Buffers: shared hit=28
+                                        InitPlan 8 (returns $7)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.011..0.011 rows=1 loops=1)
+                                                Buffers: shared hit=3
+                                        InitPlan 9 (returns $8)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                        InitPlan 10 (returns $9)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                        ->  Seq Scan on rides r_1  (cost=0.00..36.94 rows=1194 width=63) (actual time=0.001..0.108 rows=1194 loops=1)
+                                              Buffers: shared hit=25
+                                  ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=11.973..11.974 rows=1190 loops=1)
+                                        Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                        Buffers: shared hit=3584
+                                        ->  Seq Scan on users c_1  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.008..11.632 rows=1190 loops=1)
+                                              Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $3)) AND ((id = $4) OR is_admin() OR $5 OR $6 OR is_admin()))
+                                              Rows Removed by Filter: 1
+                                              Buffers: shared hit=3584
+                            ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.046..0.048 rows=2 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                  Buffers: shared hit=12
+                                  ->  Subquery Scan on d_1  (cost=2.09..20.54 rows=2 width=45) (actual time=0.033..0.041 rows=2 loops=1)
+                                        Buffers: shared hit=12
+                                        ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.032..0.040 rows=2 loops=1)
+                                              One-Time Filter: ($10 OR $11 OR $12)
+                                              Buffers: shared hit=12
+                                              InitPlan 11 (returns $10)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.015..0.016 rows=1 loops=1)
+                                                      Buffers: shared hit=3
+                                              InitPlan 12 (returns $11)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                              InitPlan 13 (returns $12)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                              ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.014..0.021 rows=2 loops=1)
+                                                    Buffers: shared hit=9
+                                                    ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.006..0.009 rows=2 loops=1)
+                                                          Buffers: shared hit=7
+                                                          ->  Seq Scan on driver_profiles dp_1  (cost=0.00..1.02 rows=2 width=32) (actual time=0.003..0.003 rows=2 loops=1)
+                                                                Buffers: shared hit=1
+                                                          ->  Index Scan using users_pkey on users u_1  (cost=0.28..8.29 rows=1 width=45) (actual time=0.001..0.001 rows=1 loops=2)
+                                                                Index Cond: (id = dp_1.user_id)
+                                                                Buffers: shared hit=6
+                                                    ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.004..0.004 rows=0 loops=2)
+                                                          Buffers: shared hit=2
+                                                          ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.004..0.004 rows=0 loops=2)
+                                                                Sort Key: vh_1.created_at DESC, vh_1.id DESC
+                                                                Sort Method: quicksort  Memory: 25kB
+                                                                Buffers: shared hit=2
+                                                                ->  Seq Scan on vehicles vh_1  (cost=0.00..1.02 rows=2 width=56) (actual time=0.001..0.001 rows=1 loops=2)
+                                                                      Filter: (is_active AND (driver_id = dp_1.id))
+                                                                      Rows Removed by Filter: 1
+                                                                      Buffers: shared hit=2
+  ->  Limit  (cost=669.28..761.72 rows=7 width=16) (actual time=12.730..15.461 rows=2 loops=1)
+        Buffers: shared hit=3627
+        ->  Subquery Scan on panel_ride_search  (cost=669.28..761.72 rows=7 width=16) (actual time=12.729..15.460 rows=2 loops=1)
+              Filter: ((panel_ride_search.pickup_address ~~* '%55550100%'::text) OR (panel_ride_search.dropoff_address ~~* '%55550100%'::text) OR (panel_ride_search.passenger_name ~~* '%55550100%'::text) OR (panel_ride_search.driver_name ~~* '%55550100%'::text) OR (panel_ride_search.passenger_phone ~~* '%55550100%'::text) OR (panel_ride_search.driver_phone ~~* '%55550100%'::text) OR ((panel_ride_search.id >= '55550100-0000-0000-0000-000000000000'::uuid) AND (panel_ride_search.id <= '55550100-ffff-ffff-ffff-ffffffffffff'::uuid)))
+              Rows Removed by Filter: 1192
+              Buffers: shared hit=3627
+              ->  Result  (cost=669.28..725.90 rows=1194 width=664) (actual time=12.719..13.703 rows=1194 loops=1)
+                    One-Time Filter: ($16 OR $17 OR $18)
+                    Buffers: shared hit=3627
+                    InitPlan 15 (returns $16)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.178..0.179 rows=1 loops=1)
+                            Buffers: shared hit=3
+                    InitPlan 16 (returns $17)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 17 (returns $18)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 18 (returns $19)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                    InitPlan 19 (returns $20)
+                      ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.004..0.004 rows=1 loops=1)
+                    InitPlan 20 (returns $21)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    InitPlan 21 (returns $22)
+                      ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                    ->  Hash Left Join  (cost=667.91..724.53 rows=1194 width=89) (actual time=12.535..13.307 rows=1194 loops=1)
+                          Hash Cond: (r.driver_id = d.id)
+                          Buffers: shared hit=3624
+                          ->  Hash Left Join  (cost=647.35..699.37 rows=1194 width=76) (actual time=12.490..13.101 rows=1194 loops=1)
+                                Hash Cond: (r.customer_id = c.id)
+                                Buffers: shared hit=3612
+                                ->  Result  (cost=0.78..37.72 rows=1194 width=606) (actual time=0.022..0.415 rows=1194 loops=1)
+                                      One-Time Filter: ($23 OR $24 OR $25)
+                                      Buffers: shared hit=28
+                                      InitPlan 22 (returns $23)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.015..0.015 rows=1 loops=1)
+                                              Buffers: shared hit=3
+                                      InitPlan 23 (returns $24)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                      InitPlan 24 (returns $25)
+                                        ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                      ->  Seq Scan on rides r  (cost=0.00..36.94 rows=1194 width=63) (actual time=0.003..0.113 rows=1194 loops=1)
+                                            Buffers: shared hit=25
+                                ->  Hash  (cost=633.34..633.34 rows=1058 width=45) (actual time=12.461..12.462 rows=1190 loops=1)
+                                      Buckets: 2048  Batches: 1  Memory Usage: 107kB
+                                      Buffers: shared hit=3584
+                                      ->  Seq Scan on users c  (cost=0.00..633.34 rows=1058 width=45) (actual time=0.008..12.120 rows=1190 loops=1)
+                                            Filter: (((id <> 'c0000000-0000-4000-8000-0000000000c2'::uuid) OR (id = $19)) AND ((id = $20) OR is_admin() OR $21 OR $22 OR is_admin()))
+                                            Rows Removed by Filter: 1
+                                            Buffers: shared hit=3584
+                          ->  Hash  (cost=20.54..20.54 rows=2 width=45) (actual time=0.042..0.047 rows=2 loops=1)
+                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                Buffers: shared hit=12
+                                ->  Subquery Scan on d  (cost=2.09..20.54 rows=2 width=45) (actual time=0.035..0.045 rows=2 loops=1)
+                                      Buffers: shared hit=12
+                                      ->  Result  (cost=2.09..20.52 rows=2 width=157) (actual time=0.034..0.044 rows=2 loops=1)
+                                            One-Time Filter: ($26 OR $27 OR $28)
+                                            Buffers: shared hit=12
+                                            InitPlan 25 (returns $26)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (actual time=0.013..0.014 rows=1 loops=1)
+                                                    Buffers: shared hit=3
+                                            InitPlan 26 (returns $27)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            InitPlan 27 (returns $28)
+                                              ->  Result  (cost=0.00..0.26 rows=1 width=1) (never executed)
+                                            ->  Nested Loop Left Join  (cost=1.31..19.74 rows=2 width=45) (actual time=0.018..0.026 rows=2 loops=1)
+                                                  Buffers: shared hit=9
+                                                  ->  Nested Loop  (cost=0.28..17.62 rows=2 width=45) (actual time=0.009..0.012 rows=2 loops=1)
+                                                        Buffers: shared hit=7
+                                                        ->  Seq Scan on driver_profiles dp  (cost=0.00..1.02 rows=2 width=32) (actual time=0.002..0.003 rows=2 loops=1)
+                                                              Buffers: shared hit=1
+                                                        ->  Index Scan using users_pkey on users u  (cost=0.28..8.29 rows=1 width=45) (actual time=0.002..0.002 rows=1 loops=2)
+                                                              Index Cond: (id = dp.user_id)
+                                                              Buffers: shared hit=6
+                                                  ->  Limit  (cost=1.03..1.04 rows=1 width=56) (actual time=0.005..0.006 rows=0 loops=2)
+                                                        Buffers: shared hit=2
+                                                        ->  Sort  (cost=1.03..1.04 rows=2 width=56) (actual time=0.004..0.005 rows=0 loops=2)
+                                                              Sort Key: vh.created_at DESC, vh.id DESC
+                                                              Sort Method: quicksort  Memory: 25kB
+                                                              Buffers: shared hit=2
+                                                              ->  Seq Scan on vehicles vh  (cost=0.00..1.02 rows=2 width=56) (actual time=0.002..0.002 rows=1 loops=2)
+                                                                    Filter: (is_active AND (driver_id = dp.id))
+                                                                    Rows Removed by Filter: 1
+                                                                    Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=12
+Planning Time: 1.193 ms
+Execution Time: 30.604 ms
+
+

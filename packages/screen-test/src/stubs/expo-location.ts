@@ -93,6 +93,13 @@ export const requestForegroundPermissionsAsync = vi.fn(async () => permissionRes
 export const getBackgroundPermissionsAsync = vi.fn(async () => permissionResponse());
 export const requestBackgroundPermissionsAsync = vi.fn(async () => permissionResponse());
 export const hasServicesEnabledAsync = vi.fn(async () => true);
+export const getProviderStatusAsync = vi.fn(async () => ({
+  locationServicesEnabled: true,
+  backgroundModeEnabled: true,
+  gpsAvailable: true,
+  networkAvailable: true,
+  passiveAvailable: true,
+}));
 export const getCurrentPositionAsync = vi.fn(async () => {
   requirePermission();
   return locationObject();

@@ -110,7 +110,7 @@ function NativeDriverProfileScreen() {
   // BUG-vehicle-type-mismatch: load the driver's real vehicle type so the
   // "Vehículo" menu row reflects it (moto/triciclo/auto) instead of a
   // hardcoded car. Stays `undefined` when no vehicle is registered/verified.
-  const [ownVehicleType, setOwnVehicleType] = useState<'auto' | 'moto' | 'triciclo' | 'confort' | undefined>(undefined);
+  const [ownVehicleType, setOwnVehicleType] = useState<'auto' | 'moto' | 'triciclo' | 'confort' | 'bicicleta' | undefined>(undefined);
   useEffect(() => {
     if (!driverProfile?.id) return;
     driverService.getVehicle(driverProfile.id).then((v) => {
@@ -120,6 +120,7 @@ function NativeDriverProfileScreen() {
       else if (vt.startsWith('auto')) setOwnVehicleType('auto');
       else if (vt.startsWith('moto')) setOwnVehicleType('moto');
       else if (vt.startsWith('triciclo')) setOwnVehicleType('triciclo');
+      else if (vt === 'bicicleta') setOwnVehicleType('bicicleta');
     }).catch(() => { /* unknown type → neutral glyph, never a car */ });
   }, [driverProfile?.id]);
 
@@ -267,6 +268,7 @@ function NativeDriverProfileScreen() {
     ownVehicleType === 'moto' ? { mci: 'motorbike', ionicon: 'car-outline' }
     : ownVehicleType === 'triciclo' ? { mci: 'rickshaw', ionicon: 'car-outline' }
     : ownVehicleType === 'confort' ? { mci: 'car-estate', ionicon: 'car-outline' }
+    : ownVehicleType === 'bicicleta' ? { mci: 'bicycle', ionicon: 'bicycle' }
     : ownVehicleType === 'auto' ? { mci: 'car', ionicon: 'car-outline' }
     : { ionicon: 'help-circle-outline' };
 

@@ -11,12 +11,12 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
-import { realEmail, formatPhoneForDisplay } from '@tricigo/utils';
+import { realEmail, formatPhoneForDisplay, vehicleNeedsPlate } from '@tricigo/utils';
 import { platePayload } from '@/lib/vehiclePlate';
 import { vehiclePlateLabel } from '@/lib/vehicleLabel';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
-import { useOnboardingStore } from '@/stores/onboarding.store';
+import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import type { VehicleType } from '@tricigo/types';
@@ -37,6 +37,7 @@ const VEHICLE_TYPE_LABELS: Record<string, { labelKey: string; defaultLabel: stri
   moto: { labelKey: 'onboarding.moto', defaultLabel: 'Moto' },
   auto: { labelKey: 'onboarding.auto', defaultLabel: 'Auto' },
   confort: { labelKey: 'onboarding.vehicle_confort', defaultLabel: 'Confort' },
+    bicicleta: { labelKey: 'onboarding.bicicleta', defaultLabel: 'Bicicleta' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -47,6 +48,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
   // almendrón marker stays on the live map only.
   auto_standard: require('../../assets/vehicles/selection/auto.png'),
   auto_confort: require('../../assets/vehicles/selection/confort.png'),
+  bicicleta_envio: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 export default function ReviewScreen() {
@@ -54,7 +56,8 @@ export default function ReviewScreen() {
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
   const setProfile = useDriverStore((s) => s.setProfile);
-  const { personalInfo, vehicle, documents, driverProfileId, reset } = useOnboardingStore();
+  const { personalInfo, vehicle, documents: allDocuments, driverProfileId, reset } = useOnboardingStore();
+  const documents = documentsForVehicle(allDocuments, vehicle.type);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -79,14 +82,16 @@ export default function ReviewScreen() {
     !personalInfo.municipality.trim() && t('onboarding.municipality'),
     !personalInfo.address.trim() && t('onboarding.address'),
   ].filter(Boolean);
+  // TG-4: a bicycle has no make, model, year, plate or seats: the vehicle form's rule.
+  const isBicycle = !!vehicle.type && !vehicleNeedsPlate(vehicle.type as VehicleType);
   const missingVehicle = [
     !vehicle.type && t('onboarding.vehicle_type'),
-    !vehicle.make.trim() && t('onboarding.vehicle_make'),
-    !vehicle.model.trim() && t('onboarding.vehicle_model'),
-    !vehicle.year.trim() && t('onboarding.vehicle_year'),
+    !isBicycle && !vehicle.make.trim() && t('onboarding.vehicle_make'),
+    !isBicycle && !vehicle.model.trim() && t('onboarding.vehicle_model'),
+    !isBicycle && !vehicle.year.trim() && t('onboarding.vehicle_year'),
     !vehicle.color.trim() && t('onboarding.vehicle_color'),
-    !vehicle.plate_number.trim() && t('onboarding.plate_number'),
-    !vehicle.capacity.trim() && t('onboarding.max_passengers'),
+    !isBicycle && !vehicle.plate_number.trim() && t('onboarding.plate_number'),
+    !isBicycle && !vehicle.capacity.trim() && t('onboarding.max_passengers'),
   ].filter(Boolean);
   const personalComplete = missingPersonal.length === 0;
   const vehicleComplete = missingVehicle.length === 0;
@@ -153,11 +158,14 @@ export default function ReviewScreen() {
         type: vehicle.type as VehicleType,
         make: vehicle.make,
         model: vehicle.model,
-        year: parseInt(vehicle.year, 10),
+        // A bicycle has no year or seats: the columns are NOT NULL, so 0.
+        year: parseInt(vehicle.year, 10) || 0,
         color: vehicle.color,
         // 00745: "Sin chapa" for a moto or triciclo without a plate.
-        ...platePayload(vehicle.plate_number, vehicle.has_plate !== false, vehicle.type),
-        capacity: parseInt(vehicle.capacity, 10),
+        // A bicycle is always "Sin chapa" (TG-4, 00782).
+        ...platePayload(vehicle.plate_number, !isBicycle && vehicle.has_plate !== false, vehicle.type),
+        // A bicycle has no seats: the column is NOT NULL, so 0.
+        capacity: parseInt(vehicle.capacity, 10) || 0,
         accepts_cargo: vehicle.accepts_cargo,
         max_cargo_weight_kg: vehicle.accepts_cargo && vehicle.max_cargo_weight_kg ? parseFloat(vehicle.max_cargo_weight_kg) : null,
         max_cargo_length_cm: vehicle.accepts_cargo && vehicle.max_cargo_length_cm ? parseInt(vehicle.max_cargo_length_cm, 10) : null,
@@ -276,7 +284,7 @@ export default function ReviewScreen() {
                     })()}
                   </Text>
                   <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
-                    {vehicle.make} {vehicle.model} ({vehicle.year})
+                    {[vehicle.make, vehicle.model, vehicle.year && `(${vehicle.year})`].filter(Boolean).join(' ')}
                   </Text>
                 </View>
               </View>
@@ -295,13 +303,15 @@ export default function ReviewScreen() {
                     {vehiclePlateLabel({ plate_number: vehicle.plate_number, has_plate: vehicle.has_plate }, t)}
                   </Text>
                 </View>
-                <View
-                  className="px-3 py-1.5 rounded-full flex-row items-center gap-1"
-                  style={{ backgroundColor: midnightEmber.map.bg.elevated }}
-                >
-                  <Ionicons name="people" size={12} color={midnightEmber.map.text.tertiary} />
-                  <Text variant="caption" color="inverse">{t('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
-                </View>
+                {!isBicycle && (
+                  <View
+                    className="px-3 py-1.5 rounded-full flex-row items-center gap-1"
+                    style={{ backgroundColor: midnightEmber.map.bg.elevated }}
+                  >
+                    <Ionicons name="people" size={12} color={midnightEmber.map.text.tertiary} />
+                    <Text variant="caption" color="inverse">{t('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
+                  </View>
+                )}
               </View>
               {vehicle.accepts_cargo && (
                 <View

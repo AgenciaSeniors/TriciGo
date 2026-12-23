@@ -19,7 +19,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, requiredDocumentTypes, verifiedRequiredDocuments } from '@tricigo/utils';
 import type {
   DriverProfile,
   DriverContract,
@@ -43,6 +43,7 @@ import {
   DOC_TYPE_LABEL, REVIEW_TAG_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, SELFIE_STATUS_LABEL, VEHICLE_TYPE_LABEL,
   labelFor, municipalityLabel, provinceLabel,
 } from '@/lib/labels';
+import { CargoOnlyBadge } from '@/components/ui/CargoOnlyBadge';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
@@ -102,6 +103,16 @@ type DriverVehicles =
   | { status: 'unavailable' }
   | { status: 'error' };
 
+/**
+ * The contract section (TG-271): "none" only after a read that succeeded with no row, so a failed
+ * read is never shown as a driver without a contract and never offers generation.
+ */
+type ContractView =
+  | { status: 'loading' }
+  | { status: 'unavailable' }
+  | { status: 'none' }
+  | { status: 'present'; contract: DriverContract };
+
 /** Never throws: the rest of the driver page does not depend on it. */
 async function loadDriverVehicles(driverId: string): Promise<DriverVehicles> {
   try {
@@ -137,7 +148,7 @@ function getInitials(name?: string | null): string {
 function vehicleIcon(type?: string) {
   switch (type) {
     case 'auto': return Car;
-    case 'moto': case 'triciclo': return Bike;
+    case 'moto': case 'triciclo': case 'bicicleta': return Bike;
     default: return Package;
   }
 }
@@ -180,7 +191,8 @@ function AdminDriverDetailPage() {
   const [walletAdjusting, setWalletAdjusting] = useState(false);
   const [deleteAccountModalOpen, setDeleteAccountModalOpen] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
-  const [contract, setContract] = useState<DriverContract | null>(null);
+  const [contractView, setContractView] = useState<ContractView>({ status: 'loading' });
+  const contractReadRef = useRef(0);
   const [generatingContract, setGeneratingContract] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadDocTypeRef = useRef<string | null>(null);
@@ -205,11 +217,9 @@ function AdminDriverDetailPage() {
 
     (async () => {
       try {
-        const [data, checks, contractRow, vehicleList] = await Promise.all([
+        const [data, checks, vehicleList] = await Promise.all([
           adminService.getDriverDetail(id),
           adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
-          // Tolerates the 00405 migration not being applied yet (returns null).
-          adminService.getDriverContract(id).catch(() => null),
           // Tolerates 00745 not being applied yet (the old single vehicle card).
           loadDriverVehicles(id),
         ]);
@@ -218,7 +228,6 @@ function AdminDriverDetailPage() {
             setDriver(data);
             setSelfieChecks(checks);
           }
-          setContract(contractRow);
           setVehicles(vehicleList);
           adminService.getDriverChurnRisk(id).then((risk) => {
             if (!cancelled && isLatest()) { setChurnRisk(risk); setChurnUnavailable(false); setChurnLoaded(true); }
@@ -233,6 +242,27 @@ function AdminDriverDetailPage() {
 
     return () => { cancelled = true; };
   }, [id, beginRead]);
+
+  // The contract is read on its own, so a failed read leaves the rest of the record usable.
+  // Only the newest read writes: a retry answering after a later one cannot bring back an
+  // old result. The page remounts per profile (key={id}), so another profile never sees it.
+  const loadContract = useCallback(() => {
+    if (!id) return;
+    const token = ++contractReadRef.current;
+    setContractView({ status: 'loading' });
+    adminService.getDriverContract(id).then(
+      (row) => {
+        if (token === contractReadRef.current) setContractView(row ? { status: 'present', contract: row } : { status: 'none' });
+      },
+      () => {
+        if (token === contractReadRef.current) setContractView({ status: 'unavailable' });
+      },
+    );
+  }, [id]);
+  useEffect(() => {
+    loadContract();
+    return () => { contractReadRef.current += 1; };
+  }, [loadContract]);
 
   // Signed URLs for every document, in one request.
   useEffect(() => {
@@ -402,7 +432,8 @@ function AdminDriverDetailPage() {
     setGeneratingContract(true);
     try {
       const row = await adminService.generateDriverContract(id);
-      setContract(row);
+      contractReadRef.current += 1;
+      setContractView(row ? { status: 'present', contract: row } : { status: 'unavailable' });
       showToast('success', t('drivers.contract_generated', { defaultValue: 'Contrato generado y enviado por email' }));
     } catch (err) {
       showToast('error', getErrorMessage(err));
@@ -519,14 +550,13 @@ function AdminDriverDetailPage() {
   const { profile, vehicle, wallet, documents, scoreEvents } = driver;
   const status = profile.status as DriverStatus;
   const statusStyle = STATUS_STYLES[status];
-  // Approval gates on REQUIRED doc types only. Kept in sync with the driver
-  // onboarding `optional` flag (onboarding.store.ts) and the auto-admin EF
-  // REQUIRED_DOCS. Required set (2026-07-03): national_id, drivers_license,
-  // vehicle_registration, vehicle_photo, selfie. `operating_license` (licencia
+  // Approval gates on REQUIRED doc types only, which depend on the vehicle (a
+  // bicycle needs no license or registration, TG-4): requiredDocumentTypes in
+  // @tricigo/utils, shared with the driver onboarding. `operating_license` (licencia
   // operativa) is OPTIONAL — it renders and can be verified, but never blocks
   // approval. selfie is a manual-review photo (admin compares it to the ID);
   // no biometric gate — the removed face_match_score check is NOT restored.
-  const REQUIRED_DOC_TYPES = ['national_id', 'drivers_license', 'vehicle_registration', 'vehicle_photo', 'selfie'] as const;
+  const REQUIRED_DOC_TYPES = requiredDocumentTypes(vehicle?.type);
   // Build an ordered list of all doc types to render:
   // required types first (even if no doc yet), then any extras (e.g. operating_license).
   const docsByType = Object.fromEntries(documents.map((d) => [d.document_type, d]));
@@ -534,9 +564,7 @@ function AdminDriverDetailPage() {
     .map((d) => d.document_type)
     .filter((t) => !(REQUIRED_DOC_TYPES as readonly string[]).includes(t));
   const orderedDocTypes = [...REQUIRED_DOC_TYPES, ...extraDocTypes];
-  const requiredVerifiedCount = REQUIRED_DOC_TYPES.filter((type) =>
-    documents.some((d) => d.document_type === type && d.is_verified),
-  ).length;
+  const requiredVerifiedCount = verifiedRequiredDocuments(vehicle, documents).length;
   const allDocsVerified = requiredVerifiedCount === REQUIRED_DOC_TYPES.length;
   // Coming back from a suspension does not go through the document review again: a driver approved
   // before the five were required could never be reinstated. The server never asked for them.
@@ -683,7 +711,7 @@ function AdminDriverDetailPage() {
               <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider">
                 {t('drivers.documents_section', { defaultValue: 'Documentos' })}
               </h2>
-              <RecordDocumentSummary documents={documents} unavailable={driver.documentsUnavailable || driver.documentsIncomplete} retry={() => void refreshDriver()} />
+              <RecordDocumentSummary documents={documents} vehicleType={vehicle?.type} unavailable={driver.documentsUnavailable || driver.documentsIncomplete} retry={() => void refreshDriver()} />
             </div>
 
             {/* Hidden file input shared by all doc upload buttons */}
@@ -990,30 +1018,46 @@ function AdminDriverDetailPage() {
             <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
               {t('drivers.contract_section', { defaultValue: 'Contrato de términos y condiciones' })}
             </h2>
-            {contract ? (
+            {contractView.status === 'loading' ? (
+              <p className="text-xs text-ink-muted">
+                {t('drivers.contract_loading', { defaultValue: 'Cargando el contrato…' })}
+              </p>
+            ) : contractView.status === 'unavailable' ? (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <p className="text-xs text-ink-muted">
+                  {t('drivers.contract_unavailable', { defaultValue: 'No pudimos leer el contrato. El resto del perfil sigue disponible.' })}
+                </p>
+                <button
+                  onClick={loadContract}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-line text-ink hover:bg-surface-sunken transition-colors"
+                >
+                  {t('drivers.contract_retry', { defaultValue: 'Reintentar' })}
+                </button>
+              </div>
+            ) : contractView.status === 'present' ? (
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-ink inline-flex items-center gap-2">
                     <FileText size={14} className="text-ink-subtle" />
-                    {contract.contract_no}
+                    {contractView.contract.contract_no}
                   </p>
                   <p className="text-xs text-ink-muted mt-1">
-                    {t('drivers.contract_accepted_at', { defaultValue: 'Aceptado' })}: {formatAdminDate(contract.accepted_at)}
+                    {t('drivers.contract_accepted_at', { defaultValue: 'Aceptado' })}: {formatAdminDate(contractView.contract.accepted_at)}
                   </p>
                 </div>
                 <div className="flex gap-2">
-                  {contract.pdf_es_path && (
+                  {contractView.contract.pdf_es_path && (
                     <button
-                      onClick={() => handleDownloadContract(contract.pdf_es_path!)}
+                      onClick={() => handleDownloadContract(contractView.contract.pdf_es_path!)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-600 text-white hover:bg-primary-700 transition-colors"
                     >
                       <Download size={12} />
                       {t('drivers.contract_download_es', { defaultValue: 'Descargar (ES)' })}
                     </button>
                   )}
-                  {contract.pdf_ro_path && (
+                  {contractView.contract.pdf_ro_path && (
                     <button
-                      onClick={() => handleDownloadContract(contract.pdf_ro_path!)}
+                      onClick={() => handleDownloadContract(contractView.contract.pdf_ro_path!)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-line text-ink hover:bg-surface-sunken transition-colors"
                     >
                       <Download size={12} />
@@ -1209,11 +1253,16 @@ function AdminDriverDetailPage() {
                 </div>
               </div>
               <dl className="space-y-2.5">
-                <Field label={t('drivers.label_year', { defaultValue: 'Año' })} value={String(vehicle.year)} />
+                {vehicle.type !== 'bicicleta' && <Field label={t('drivers.label_year', { defaultValue: 'Año' })} value={String(vehicle.year)} />}
                 <Field label={t('drivers.label_color', { defaultValue: 'Color' })} value={vehicle.color} />
-                <Field label={t('drivers.label_plate', { defaultValue: 'Placa' })} value={vehicle.plate_number} mono />
-                <Field label={t('drivers.label_capacity', { defaultValue: 'Capacidad' })} value={`${vehicle.capacity} ${t('drivers.passengers', { defaultValue: 'pasajeros' })}`} />
+                {vehicle.type !== 'bicicleta' && (
+                  <>
+                    <Field label={t('drivers.label_plate', { defaultValue: 'Placa' })} value={vehicle.plate_number} mono />
+                    <Field label={t('drivers.label_capacity', { defaultValue: 'Capacidad' })} value={`${vehicle.capacity} ${t('drivers.passengers', { defaultValue: 'pasajeros' })}`} />
+                  </>
+                )}
               </dl>
+              {driver.profile.cargo_only && <div className="mt-3"><CargoOnlyBadge /></div>}
               {vehicle.accepts_cargo && (
                 <div className="mt-3 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-green-50 text-green-700 border border-green-200">
                   <Package size={10} />

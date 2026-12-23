@@ -1,0 +1,20 @@
+---
+{
+  "title": "Check the discount for a partner place",
+  "date": "2026-12-18",
+  "audience": "panel/admin",
+  "features": [
+    "panel-partners"
+  ],
+  "screens": [
+    "apps/admin/src/app/partners/page.tsx"
+  ]
+}
+---
+
+1. Open **Partner places** and select the business in the list. For a new agreement, choose **Nuevo lugar**.
+2. Find the business or tap the map. Check the address and adjust **Radio (m)** until the circle covers the right entrance. The discount applies to passenger trips that end inside the circle. If two circles overlap, the closest eligible place to the destination wins.
+3. Check the name (**Nombre**), category (**Categoría**) and discount (**Descuento (%)**). TriciGo covers the discount up to its commission for that trip. The driver receives the same amount.
+4. Check both **Activo** and the optional end date (**Fin del acuerdo (opcional)**). The list can still show an active place after the agreement expires. An expired agreement gives no discount.
+
+Choose **Cancelar** to leave without saving. To keep your changes, wait for any photo upload to finish, select **Guardar** and look for **Lugar guardado.**

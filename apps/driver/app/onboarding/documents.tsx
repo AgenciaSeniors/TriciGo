@@ -14,9 +14,9 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
-import { documentUploadErrorMessage } from '@/lib/documentUploadError';
+import { documentUploadErrorMessage, uploadFailedText } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
-import { useOnboardingStore } from '@/stores/onboarding.store';
+import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
@@ -42,7 +42,8 @@ export default function DocumentsScreen() {
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
   const {
-    documents,
+    documents: allDocuments,
+    vehicle,
     driverProfileId,
     setDocumentUri,
     setDocumentUploaded,
@@ -50,6 +51,7 @@ export default function DocumentsScreen() {
     setDocumentError,
     hydrateUploadedDocuments,
   } = useOnboardingStore();
+  const documents = documentsForVehicle(allDocuments, vehicle.type);
 
   // Why the last pick of a tile failed, before any upload. Kept out of the draft on purpose:
   // hydration skips a draft that holds an error, so a failed pick while the documents on the
@@ -158,7 +160,9 @@ export default function DocumentsScreen() {
       console.error('[Documents] Upload failed:', docType, msg);
       // The tile takes taps during an upload: a pick that failed meanwhile must not hide this.
       setPickErrors((prev) => ({ ...prev, [docType]: undefined }));
-      setDocumentError(docType, `${t('onboarding.error_upload_failed')} (${msg})`);
+      // TG-357: an upload the server refused already says what to do; the generic "try again"
+      // in front of "the file is too large" would contradict it.
+      setDocumentError(docType, uploadFailedText(err, tc) ?? `${t('onboarding.error_upload_failed')} (${msg})`);
       setDocumentUploading(docType, false);
     }
   };

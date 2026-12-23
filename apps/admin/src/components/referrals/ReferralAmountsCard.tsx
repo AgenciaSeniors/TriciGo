@@ -7,7 +7,7 @@
 // read the amounts when they pay, so a change applies to the next payments.
 // ============================================================
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
 import {
   referralService,
@@ -66,15 +66,22 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const fieldId = useId();
+  const pending = useRef(false);
+  const [awaitingRead, setAwaitingRead] = useState(false);
 
   const load = useCallback(async () => {
+    if (pending.current) return;
+    pending.current = true;
     setLoadError(null);
     try {
       const amounts = await referralService.getReferralAmounts();
       setSaved(amounts);
       setDraft(toDraft(amounts));
+      setAwaitingRead(false);
     } catch (err) {
       setLoadError(getErrorMessage(err));
+    } finally {
+      pending.current = false;
     }
   }, []);
 
@@ -97,7 +104,7 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
   );
 
   const handleSave = async () => {
-    if (!draft || changedKeys.length === 0) return;
+    if (readOnly || pending.current || !draft || changedKeys.length === 0) return;
     const changes: Partial<ReferralAmounts> = {};
     for (const k of changedKeys) {
       const n = parseAmount(draft[k]);
@@ -110,6 +117,7 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
       }
       changes[k] = n;
     }
+    pending.current = true;
     setSaving(true);
     try {
       const next = await referralService.setReferralAmounts(changes);
@@ -122,8 +130,16 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
         }),
       );
     } catch (err) {
-      showToast('error', getErrorMessage(err));
+      if ((err as { code?: string } | null)?.code === 'REFERRAL_SAVED_UNREADABLE') {
+        setSaved(null);
+        setDraft(null);
+        setAwaitingRead(true);
+        setLoadError(getErrorMessage(err));
+      } else {
+        showToast('error', getErrorMessage(err));
+      }
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   };
@@ -139,9 +155,9 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
       {loadError ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-[12.5px]">
           <span className="text-red-700 dark:text-red-400">
-            {t('referrals.amounts_load_error', { defaultValue: 'No pudimos cargar los montos.' })}
+            {awaitingRead ? t('referrals.amounts_saved_unavailable') : t('referrals.amounts_load_error', { defaultValue: 'No pudimos cargar los montos.' })}
           </span>
-          <span className="break-words font-mono text-[11px] text-ink-subtle">{loadError}</span>
+          {!awaitingRead && <span className="break-words font-mono text-[11px] text-ink-subtle">{loadError}</span>}
           <button
             type="button"
             onClick={() => void load()}
