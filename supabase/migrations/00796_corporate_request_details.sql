@@ -1,6 +1,19 @@
 -- TG-251. Keep application details out of employee-visible accounts, receipts
 -- and moderation reasons. No backfill. 00793 still owns replay and calls the
 -- inner 00791 signature only for a new claim, in the same transaction.
+-- The function below is replaced whole. Stop if the live body is neither the one
+-- of 00791 (read in production on 2026-12-23) nor this file's own, on a second run.
+DO $guard$
+DECLARE v_md5 text;
+BEGIN
+  SELECT pg_catalog.md5(p.prosrc) INTO v_md5 FROM pg_catalog.pg_proc p
+   WHERE p.oid = pg_catalog.to_regprocedure('public.submit_corporate_client_request(uuid,text,text,text,text,time,time,jsonb)');
+  IF v_md5 IS NULL OR v_md5 NOT IN ('e2f04908a6b85ebb0543ba65e3abf8e8', '19ee56e33878da1507a5fbc819f10fc4') THEN
+    RAISE EXCEPTION '00796: unexpected body of submit_corporate_client_request (%). Start from the live one.', v_md5;
+  END IF;
+END
+$guard$;
+
 CREATE TABLE IF NOT EXISTS public.corporate_request_details (
   account_id uuid PRIMARY KEY REFERENCES public.corporate_accounts(id) ON DELETE CASCADE,
   contact_name text CHECK (pg_catalog.length(contact_name) <= 200),
