@@ -26,6 +26,7 @@ const SERVICE_SLUGS = [
   'auto_standard',
   'auto_confort',
   'mensajeria',
+  'bicicleta_envio',
 ] as const;
 
 // Payment methods in display order — labels resolved via `t`

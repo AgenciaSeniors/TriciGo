@@ -17,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
-import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -30,6 +30,9 @@ import { helpTicketPreset } from '@/lib/helpTicketPreset';
 // Same e-mail support.tsx links to. The WhatsApp numbers: the operator on shift
 // (useSupportPhone, 00683) first, then platform_config's list (useSupportPhones, 00682).
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
+
+// Each contact row is a 44 dp touch area, with 4 dp between neighbours (TG-336).
+const CONTACT_TOUCH = { minHeight: 44, justifyContent: 'center', marginBottom: 4 } as const;
 
 const FAQ_KEYS = [
   'faq_q1', 'faq_q2', 'faq_q3', 'faq_q4', 'faq_q5',
@@ -72,7 +75,9 @@ export default function HelpScreen() {
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
   const primaryPhoneLabel = formatPhoneForDisplay(primarySupportPhone(supportPhones));
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  // The open question, by its FAQ key: an index into the filtered list points at another question
+  // once a pending search narrows it (R1 of #1789).
+  const [expandedKey, setExpandedKey] = useState<(typeof FAQ_KEYS)[number] | null>(null);
   const [faqSearch, setFaqSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   // Bugfix: `NodeJS.Timeout` isn't available in React-Native's global
@@ -85,7 +90,7 @@ export default function HelpScreen() {
 
   const handleSearchChange = (text: string) => {
     setFaqSearch(text);
-    setExpandedIdx(null);
+    setExpandedKey(null);
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     searchTimeoutRef.current = setTimeout(() => setDebouncedSearch(text), 300);
   };
@@ -216,7 +221,8 @@ export default function HelpScreen() {
               <Text variant="body" className="font-semibold" numberOfLines={1} style={{ color: tokens.ink.primary }}>
                 {item.subject}
               </Text>
-              <Text variant="caption" style={{ color: tokens.ink.subtle, marginTop: 2 }}>
+              {/* TG-399: ink.subtle is 4.29:1 on the dark card; secondary passes. Light keeps subtle (5.5:1). */}
+              <Text variant="caption" style={{ color: isDark ? tokens.ink.secondary : tokens.ink.subtle, marginTop: 2 }}>
                 {formatTimestamp(item.created_at, 'short')}
               </Text>
             </View>
@@ -230,7 +236,17 @@ export default function HelpScreen() {
     );
   };
 
-  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
+          <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
@@ -241,6 +257,8 @@ export default function HelpScreen() {
           data={tickets}
           contentContainerStyle={{ paddingBottom: insets.bottom }}
           keyExtractor={(item) => item.id}
+          // TG-326: a first tap on a FAQ opens it with the keyboard open.
+          keyboardShouldPersistTaps="handled"
           renderItem={renderTicket}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={tokens.accent.orange} />
@@ -259,12 +277,14 @@ export default function HelpScreen() {
               />
 
               {(() => {
-                const query = debouncedSearch.trim().toLowerCase();
+                // Fold accents and case on each side separately (TG-266), like the web Help page.
+                const fold = (value: string) => stripAccents(value).toLowerCase();
+                const query = fold(debouncedSearch.trim());
                 const filtered = FAQ_KEYS.filter((key) => {
                   if (!query) return true;
-                  const question = t(`profile.${key}`).toLowerCase();
+                  const question = fold(t(`profile.${key}`));
                   const answerKey = key.replace('_q', '_a');
-                  const answer = t(`profile.${answerKey}`, { phone: primaryPhoneLabel }).toLowerCase();
+                  const answer = fold(t(`profile.${answerKey}`, { phone: primaryPhoneLabel }));
                   return question.includes(query) || answer.includes(query);
                 });
 
@@ -276,17 +296,20 @@ export default function HelpScreen() {
                   );
                 }
 
-                return filtered.map((key, idx) => {
+                return filtered.map((key) => {
                   const answerKey = key.replace('_q', '_a');
-                  const isExpanded = expandedIdx === idx;
+                  const isExpanded = expandedKey === key;
+                  // TG-336: the whole card toggles, not only its 21 dp question row.
+                  // A plain style object: a style function can lose the box on the phone.
                   return (
-                    <View key={key} style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 12, ...CARD_SHADOW }}>
-                      <Pressable
-                        onPress={() => setExpandedIdx(isExpanded ? null : idx)}
-                        className="flex-row items-center justify-between"
-                        accessibilityRole="button"
-                        accessibilityState={{ expanded: isExpanded }}
-                      >
+                    <Pressable
+                      key={key}
+                      onPress={() => setExpandedKey(isExpanded ? null : key)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isExpanded }}
+                      style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 12, minHeight: 44, justifyContent: 'center', ...CARD_SHADOW }}
+                    >
+                      <View className="flex-row items-center justify-between">
                         <Text variant="body" className="flex-1 mr-2" style={{ color: tokens.ink.primary }}>
                           {t(`profile.${key}`)}
                         </Text>
@@ -295,13 +318,13 @@ export default function HelpScreen() {
                           size={20}
                           color={tokens.ink.subtle}
                         />
-                      </Pressable>
+                      </View>
                       {isExpanded && (
                         <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginTop: 8 }}>
                           {t(`profile.${answerKey}`, { phone: primaryPhoneLabel })}
                         </Text>
                       )}
-                    </View>
+                    </Pressable>
                   );
                 });
               })()}
@@ -312,27 +335,36 @@ export default function HelpScreen() {
                 {/* Both rows were plain <Text>: the contact details were
                     shown but could not be tapped, so reaching support meant
                     copying them by hand. Same targets support.tsx uses. */}
+                {/* TG-336: minHeight inside a style function was lost on the phone
+                    (18.5 dp rows, the two phones touching). The 44 dp box is a
+                    plain style; the pressed opacity goes on the inner row. */}
                 <Pressable
-                  className="flex-row items-center mb-1"
                   onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=Soporte%20TriciGo`)}
                   accessibilityRole="link"
                   accessibilityLabel={SUPPORT_EMAIL}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
+                  style={CONTACT_TOUCH}
                 >
-                  <Ionicons name="mail-outline" size={18} color={tokens.ink.secondary} />
-                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{SUPPORT_EMAIL}</Text>
+                  {({ pressed }) => (
+                    <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                      <Ionicons name="mail-outline" size={18} color={tokens.ink.secondary} />
+                      <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{SUPPORT_EMAIL}</Text>
+                    </View>
+                  )}
                 </Pressable>
                 {supportPhones.map((phone) => (
                   <Pressable
                     key={phone}
-                    className="flex-row items-center"
                     onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
                     accessibilityRole="link"
                     accessibilityLabel={formatPhoneForDisplay(phone)}
-                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
+                    style={CONTACT_TOUCH}
                   >
-                    <Ionicons name="logo-whatsapp" size={18} color={tokens.ink.secondary} />
-                    <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{formatPhoneForDisplay(phone)}</Text>
+                    {({ pressed }) => (
+                      <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                        <Ionicons name="logo-whatsapp" size={18} color={tokens.ink.secondary} />
+                        <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{formatPhoneForDisplay(phone)}</Text>
+                      </View>
+                    )}
                   </Pressable>
                 ))}
               </View>

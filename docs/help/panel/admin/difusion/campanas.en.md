@@ -1,0 +1,24 @@
+---
+{
+  "title": "Check who will receive a campaign and when you can cancel it",
+  "date": "2026-12-18",
+  "audience": "panel/admin",
+  "features": [
+    "panel-campaigns"
+  ],
+  "screens": [
+    "apps/admin/src/app/campaigns/page.tsx",
+    "apps/admin/src/app/segments/page.tsx"
+  ]
+}
+---
+
+This guide uses the Spanish panel labels.
+
+1. In **Crecimiento**, open **Segmentos** to check the passenger group. Choose the group and select **Ver usuarios**. Check **Correo confirmado** and **Acepta novedades** separately. A confirmed address alone does not establish consent to receive updates.
+2. In **Campañas**, find the name and review **Segmento**, **Canal**, **Estado** and **Programada para**. The list you checked is a snapshot. The system recalculates the group at send time. For a driver campaign, the passenger list cannot tell you how many drivers it will reach.
+3. To stop a campaign marked **Programada**, verify its name and message title on the same row before selecting **Cancelar**. As an administrator, you can also cancel someone else's campaign. Choose **Sí, cancelar campaña** only if appropriate and check that the status changes to **Cancelada**.
+
+Once sending starts, you cannot stop it here. Check the status and **Enviados**. This figure does not tell you how many people read the message.
+
+Leave **Código promocional (opcional)** empty. The offer may become unavailable before delivery. **Por provincia** in Segmentos and **Por ciudad** in Campañas both use a city. Do not rely on this selection to reach a whole province.

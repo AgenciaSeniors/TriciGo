@@ -16,7 +16,7 @@
 // fake backend over HTTP. Only the Mapbox map is left out.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
 import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -30,6 +30,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import HomeScreen from '../../../app/(tabs)/index';
 import { themeStore } from '@/stores/theme.store';
@@ -822,5 +823,34 @@ describe('a delivery', () => {
     expect(prefix()).toContain('+53');
     await typeInto(phone, '+15551234567');
     await waitFor(() => expect(prefix()).not.toContain('+53'));
+  }, 30000);
+});
+
+// TG-357: a trip over 50 km said «Ride distance exceeds maximum allowed (50km)» above «Reintentar»,
+// and trying again could not change the distance.
+describe('a trip longer than the longest ride priced', () => {
+  afterEach(async () => { await i18n.changeLanguage('es'); });
+
+  const VARADERO = { latitude: 23.1557, longitude: -81.2442 }; // ~120 km from Havana
+
+  it('says what to change, in Spanish, and offers no retry', async () => {
+    await chooseHotelNacional();
+    await act(async () => { useRideStore.getState().setDropoff('Varadero', VARADERO); });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')?.textContent)
+      .toBe('El viaje mide más de 50 km, el máximo que hacemos. Cambia la recogida o el destino.'));
+    expect(isDisabled(getButton('El viaje es demasiado largo'))).toBe(true);
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
+    expect(screenText()).not.toContain('exceeds maximum');
+  }, 30000);
+
+  it('says it in English with the app in English', async () => {
+    await chooseHotelNacional();
+    await act(async () => { await i18n.changeLanguage('en'); });
+    await act(async () => { useRideStore.getState().setDropoff('Varadero', VARADERO); });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')?.textContent)
+      .toBe('This trip is over 50 km, the longest we do. Change the pickup or the destination.'));
+    expect(isDisabled(getButton('The trip is too long'))).toBe(true);
+    expect(queryAllButtons('Retry')).toHaveLength(0);
+    expect(screenText()).not.toContain('exceeds maximum');
   }, 30000);
 });

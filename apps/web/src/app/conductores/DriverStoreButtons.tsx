@@ -9,10 +9,12 @@ import { useTranslation } from '@tricigo/i18n/web';
 
 const buttonStyle: React.CSSProperties = {
   display: 'inline-block',
-  padding: '0.8rem 1.5rem',
+  paddingBlock: '0.8rem',
+  paddingInline: 'min(5vw, 1.5rem)',
   borderRadius: '0.75rem',
   background: '#fff',
   color: 'var(--primary-on-white)',
+  outlineColor: 'var(--on-primary)',
   fontWeight: 800,
   fontSize: '0.95rem',
   textDecoration: 'none',

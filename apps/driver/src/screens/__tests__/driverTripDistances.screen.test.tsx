@@ -14,7 +14,7 @@
 // ============================================================
 
 import { act, createElement, type ReactNode } from 'react';
-import { Dimensions, Linking, Text } from 'react-native';
+import { Alert, Dimensions, Linking, Text } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
@@ -24,6 +24,7 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type Fa
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import * as serverClock from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
+import { driverService } from '@tricigo/api';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
@@ -1362,5 +1363,279 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     }); });
     expect(screenText()).not.toContain('Mara P.');
     expect(screenText()).not.toContain(label('call_requester'));
+  });
+
+  it('keeps the second guest and both call actions when the previous ride answers late', async () => {
+    enableGuestPickup(true);
+    const nextId = '00000000-0000-4000-8000-00000000a079';
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
+    const details = '/rest/v1/rpc/get_ride_guest_details';
+    const contact = '/rest/v1/rpc/get_ride_contact_info';
+    backend.onPath(details, async req => {
+      if ((req.body as { p_ride_id: string }).p_ride_id === RIDE_ID) {
+        await held;
+        return restRowsResponse(req, [{ passenger_display_name: 'First guest', requester_phone: '+12025550101' }]);
+      }
+      return restRowsResponse(req, [{ passenger_display_name: 'Second guest', requester_phone: '+12025550103' }]);
+    });
+    backend.onPath(contact, req => restRowsResponse(req, [{
+      rider_phone: (req.body as { p_ride_id: string }).p_ride_id === nextId ? '+12025550104' : '+12025550102',
+    }]));
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(backend.requests.some(r => r.path === details)).toBe(true));
+    await act(async () => {
+      useDriverRideStore.setState({ activeTrip: ride('accepted', { id: nextId, requester_rides_along: false }) });
+    });
+    await waitFor(() => expect(screenText()).toContain('Second guest'));
+    await act(async () => { finish(); });
+    await waitFor(() => expect(backend.requests.some(r =>
+      r.path === contact && (r.body as { p_ride_id: string }).p_ride_id === RIDE_ID,
+    )).toBe(true));
+    await flush();
+    expect(screenText()).not.toContain('First guest');
+    expect(screenText()).toContain('Second guest');
+    await press(getButton(label('call_passenger')));
+    await press(getButton(label('call_requester')));
+    expect(open.mock.calls.map(([url]) => url)).toEqual(['tel:+12025550104', 'tel:+12025550103']);
+    await act(async () => {
+      useDriverRideStore.setState({ activeTrip: ride('accepted', { id: nextId, requester_rides_along: true }) });
+    });
+    expect(screenText()).not.toContain('Second guest');
+    expect(screenText()).not.toContain(label('call_requester'));
+  });
+});
+
+// TG-160: «Llegué» 260 m from the destination waits for the passenger (00783).
+describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, () => {
+  const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  const asked = { gps_override_requested_at: '2026-12-18T05:43:00Z', gps_override_confirmed_at: null,
+    gps_override_request_id: Q, gps_override_target: 'destination', gps_override_rejection_id: null, version: 10 } as Partial<Ride>;
+  const eligibility = (extra: Record<string, unknown>) => ({ manual_enabled: true, eligible: false, reason: 'too_soon',
+    request_id: Q, target: 'destination', answer: 'pending', rejection_id: null, ride_version: 10, ride_status: 'in_progress', ...extra });
+  const manualCalls = () => backend.requests.filter((r) => r.path === '/rest/v1/rpc/driver_manual_destination_arrival');
+  const waitPanel = () => document.querySelector('[data-testid="arrival-wait"]')?.textContent ?? null;
+  const manualButton = () => document.querySelector('[data-testid="manual-arrival-action"]');
+
+  beforeEach(() => {
+    useDriverRideStore.setState({ arrivalWait: null });
+    vi.mocked(Alert.alert).mockClear();
+  });
+
+  it('shows the wait with the live distance, and no manual action while the server says too soon', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ remaining_s: 35 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_waiting_no_distance', D)), WAIT_MS);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_manual_guidance', { ...D, seconds: 35 })), WAIT_MS);
+    expect(manualButton()).toBeNull();
+    // Waiting more on the phone never unlocks it: only the server does.
+    expect(manualCalls()).toHaveLength(0);
+  });
+
+  it('with the switch off the wait stays, without guidance or manual action', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () =>
+      json(eligibility({ manual_enabled: false, reason: 'manual_arrival_disabled', remaining_s: 0 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.endsWith('get_destination_arrival_eligibility'))).toBe(true), WAIT_MS);
+    await flush();
+    expect(waitPanel()).toContain(tr('trip.arrival_waiting_no_distance', D));
+    expect(waitPanel()).not.toContain(tr('trip.arrival_manual_guidance', { ...D, seconds: 0 }).slice(0, 20));
+    expect(manualButton()).toBeNull();
+  });
+
+  it('without 00783 (eligibility RPC missing) the manual action never shows', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () =>
+      json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).not.toBeNull(), WAIT_MS);
+    await flush();
+    expect(manualButton()).toBeNull();
+  });
+
+  it('eligible after 60 s: a second explicit confirmation sends one manual arrival with the position, never a charge', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    backend.onPath('/rest/v1/rpc/driver_manual_destination_arrival', () => json({ success: true, ride_status: 'arrived_at_destination', ride_version: 11 }));
+    const near = westOf(DROPOFF, 260);
+    useLocationStore.setState({ ...near, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    await press(getButton(tr('trip.arrival_manual_action', D)));
+    // Dismissing the confirmation sends nothing.
+    expect(manualCalls()).toHaveLength(0);
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2] as { text: string; onPress?: () => void }[];
+    expect(vi.mocked(Alert.alert).mock.calls[0]?.[0]).toBe(tr('trip.arrival_manual_confirm', D));
+    await act(async () => { buttons.find((b) => b.text === tr('trip.arrival_manual_confirm_yes', D))?.onPress?.(); });
+    await waitFor(() => expect(useDriverRideStore.getState().activeTrip?.status).toBe('arrived_at_destination'), WAIT_MS);
+    expect(manualCalls().map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_request_id: Q, p_driver_lat: near.latitude, p_driver_lng: near.longitude }]);
+    expect(backend.requests.some((r) => /complete_ride_and_pay|driver_finish_ride/.test(r.path))).toBe(false);
+  });
+
+  it('the wait, its distance and the manual action are pinned in the sheet footer, and the lowest snap holds them (B1)', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    const footer = document.querySelector('[data-testid="sheet-footer"]');
+    expect(footer?.querySelector('[data-testid="arrival-wait"]')).not.toBeNull();
+    expect(footer?.querySelector('[data-testid="manual-arrival-action"]')).not.toBeNull();
+    expect(footer?.textContent).toContain(tr('trip.arrival_waiting_no_distance', D).slice(0, 12));
+    // 360 x 720 with a 48 px bottom inset and a footer grown by larger text: every snap holds it all.
+    const footerH = 72 + 48 + 150;
+    const points = tripSheetSnapPoints({ windowH: 720, topInset: 84, bottomInset: 48, footerH });
+    const below = 720 - (84 + 96);
+    const px = points.map((p) => (typeof p === 'number' ? p : below * parseFloat(p) / 100));
+    for (const h of px) expect(h).toBeGreaterThanOrEqual(24 + footerH);
+  });
+
+  it('an older eligible answer that arrives after a newer refusal never reopens the action (B2)', async () => {
+    let n = 0;
+    let releaseOld: (() => void) | null = null;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      if (n === 1) {
+        return new Promise((resolve) => {
+          releaseOld = () => resolve(json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0, ride_version: 10 })));
+        });
+      }
+      return json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1', ride_version: 11 }));
+    });
+    // The trip poll has not brought the refusal yet: the row still says pending.
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
+    expect(manualButton()).toBeNull();
+    await act(async () => { releaseOld?.(); });
+    await flush();
+    expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D));
+    expect(manualButton()).toBeNull();
+    expect(manualCalls()).toHaveLength(0);
+  });
+
+  // B2: a read that fails after an eligible one hides the action; the RPC still decides on write.
+  it.each([
+    ['a transport error', () => json({ message: 'Service Unavailable' }, { status: 503 })],
+    ['a missing RPC', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 })],
+    ['an answer that does not parse', () => json('not an object')],
+  ] as const)('hides the manual action when the next read is %s (B2)', async (_name, failure) => {
+    let n = 0;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      return n === 1 ? json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })) : failure();
+    });
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
+    await waitFor(() => expect(manualButton()).toBeNull(), WAIT_MS);
+    // The wait itself stays on the sheet.
+    expect(waitPanel()).toContain(tr('trip.arrival_waiting_no_distance', D));
+    expect(manualCalls()).toHaveLength(0);
+  });
+
+  it('an older failed read that arrives after a newer eligible one leaves the action (B2)', async () => {
+    let n = 0;
+    let releaseOld: (() => void) | null = null;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      if (n === 1) return new Promise((resolve) => { releaseOld = () => resolve(json({ message: 'Service Unavailable' }, { status: 503 })); });
+      return json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 }));
+    });
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), 8_000);
+    await act(async () => { releaseOld?.(); });
+    await flush();
+    expect(manualButton()).not.toBeNull();
+  });
+
+  it('a refusal stays on the sheet when a later read fails (B2)', async () => {
+    let n = 0;
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => {
+      n += 1;
+      return n === 1 ? json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' }))
+        : json({ message: 'Service Unavailable' }, { status: 503 });
+    });
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
+    await waitFor(() => expect(n).toBeGreaterThanOrEqual(2), 8_000);
+    await flush();
+    expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D));
+    expect(manualButton()).toBeNull();
+  });
+
+  // Review R1: the manual arrival keeps the step limits of rideActionOutcome (20 s write, 8 s read-back).
+  it('a manual arrival with no answer reads the ride back after 20 s, waits 8 s for it, and drops a late answer', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    backend.onPath('/rest/v1/rpc/driver_manual_destination_arrival', () => new Promise<Response>(() => {}));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    await press(getButton(tr('trip.arrival_manual_action', D)));
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2] as { text: string; onPress?: () => void }[];
+    let answerReadBack: ((row: Ride) => void) | null = null;
+    const readBack = vi.spyOn(driverService, 'getTripById').mockImplementation(() => new Promise<Ride | null>((resolve) => { answerReadBack = resolve; }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      await act(async () => { buttons.find((b) => b.text === tr('trip.arrival_manual_confirm_yes', D))?.onPress?.(); });
+      await flush();
+      expect(manualCalls()).toHaveLength(1);
+      await advance(19_990);
+      expect(readBack).not.toHaveBeenCalled();
+      await advance(20);
+      // Past 20 s without an answer, the read-back starts.
+      expect(readBack).toHaveBeenCalledTimes(1);
+      expect(isDisabled(manualButton() as HTMLElement)).toBe(true);
+      // The read-back hangs: 8 s later the action is free again, never sent twice.
+      await advance(8_010);
+      expect(isDisabled(manualButton() as HTMLElement)).toBe(false);
+      expect(manualCalls()).toHaveLength(1);
+      // Another trip on screen: the late read-back of the old one changes nothing.
+      await act(async () => { useDriverRideStore.setState({ activeTrip: ride('in_progress', { id: 'other-ride' }) }); });
+      await act(async () => { answerReadBack?.({ ...ride('arrived_at_destination', asked), version: 99 }); });
+      await flush();
+      expect(useDriverRideStore.getState().activeTrip?.id).toBe('other-ride');
+      expect(useDriverRideStore.getState().activeTrip?.status).toBe('in_progress');
+    } finally {
+      vi.useRealTimers();
+      readBack.mockRestore();
+    }
+    expect(backend.requests.some((r) => /complete_ride_and_pay|driver_finish_ride/.test(r.path))).toBe(false);
+  });
+
+  // Review R2: the destination question is answered «Todavía no»; the pickup one says the passenger
+  // cannot see the driver. Each refusal reads its own text.
+  it('a refusal at the destination says not there yet; at the pickup it still says the passenger cannot see you', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' })));
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { ...asked, gps_override_rejection_id: 'r-1' } as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
+    expect(waitPanel()).not.toContain(tr('trip.arrival_rejected', D));
+    await setRide('driver_en_route', { ...asked, gps_override_target: 'pickup', gps_override_rejection_id: 'r-2', version: 11 } as Partial<Ride>);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected', D)), WAIT_MS);
+    expect(waitPanel()).not.toContain(tr('trip.arrival_rejected_destination', D));
+  });
+
+  it('a saved refusal is shown and blocks the manual action', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: false, reason: 'rider_rejected', answer: 'rejected', rejection_id: 'r-1' })));
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { ...asked, gps_override_rejection_id: 'r-1' } as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
+    await flush();
+    expect(manualButton()).toBeNull();
   });
 });

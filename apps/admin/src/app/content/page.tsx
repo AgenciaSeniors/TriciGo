@@ -9,13 +9,17 @@ import { getErrorMessage } from '@tricigo/utils';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { formatAdminDate } from '@/lib/formatDate';
 
+// The pages the apps and the web read from cms_content (cmsService.getContent / useLegalCmsContent).
+// 'faq' was listed too, but nothing shows it: the web FAQ lives in apps/web/src/lib/support-faq.ts.
+// 00790 deletes that row (TG-138 part B); the filter keeps it out until then.
+const CONTENT_SLUGS = ['terms', 'privacy'];
+
 export default function ContentPage() {
   const { t } = useTranslation('admin');
   const slugMeta = (slug: string): { title: string; subtitle: string } => {
     const fallbacks: Record<string, { title: string; subtitle: string }> = {
       terms: { title: 'Términos y Condiciones', subtitle: 'Base legal del servicio' },
       privacy: { title: 'Política de Privacidad', subtitle: 'Cómo manejamos los datos' },
-      faq: { title: 'Preguntas Frecuentes', subtitle: 'Dudas comunes de usuarios' },
     };
     return {
       title: t(`content.slug_${slug}_title`, { defaultValue: fallbacks[slug]?.title ?? slug }),
@@ -39,7 +43,7 @@ export default function ContentPage() {
     setError(null);
     try {
       const data = await cmsService.getAllContent();
-      setContents(data);
+      setContents(data.filter((item) => CONTENT_SLUGS.includes(item.slug)));
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -80,6 +84,7 @@ export default function ContentPage() {
 
   if (editing) {
     const meta = slugMeta(editing.slug);
+    const reminderId = editing.slug === 'terms' ? 'terms-contract-reminder' : undefined;
     return (
       <div className="flex flex-col gap-5">
         <div>
@@ -157,6 +162,12 @@ export default function ContentPage() {
           </section>
         </div>
 
+        {reminderId && (
+          <p id={reminderId} role="note" className="rounded-xl border border-line bg-surface-sunken p-3 text-[13px] text-ink">
+            {t('content.terms_contract_reminder')}
+          </p>
+        )}
+
         <div className="flex justify-end gap-2">
           <button
             onClick={() => setEditing(null)}
@@ -166,6 +177,7 @@ export default function ContentPage() {
           </button>
           <button
             onClick={() => void handleSave()}
+            aria-describedby={reminderId}
             disabled={saving}
             className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
           >

@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api';
 import { act } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
@@ -279,4 +280,54 @@ describe('onboarding documents: what a failed pick writes to the console', () =>
     log.mockRestore();
     expect(calls).toEqual([[label, 'national_id', 'unknown']]);
   });
+});
+
+// TG-357, review R1: a file storage-upload refuses for its size or its format cannot go through
+// by sending it again, so the tile says how to fix the file, in the app's language. Only a
+// failure of the connection (a 502 without a body) asks to check it.
+describe('onboarding documents: storage-upload refuses the file', () => {
+  const TEXTS = {
+    es: {
+      too_large: 'El archivo pesa más de 15 MB. Elige uno más liviano o toma una foto nueva.',
+      unsupported: 'No podemos subir ese tipo de archivo. Elige una foto (JPG, PNG, WEBP o HEIC) o un PDF.',
+      connection: 'No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.',
+    },
+    en: {
+      too_large: 'The file is larger than 15 MB. Choose a smaller one or take a new photo.',
+      unsupported: "We can't upload that type of file. Choose a photo (JPG, PNG, WEBP or HEIC) or a PDF.",
+      connection: "We couldn't upload the file. Check your connection and try again.",
+    },
+    pt: {
+      too_large: 'O arquivo tem mais de 15 MB. Escolha um menor ou tire uma foto nova.',
+      unsupported: 'Não conseguimos enviar esse tipo de arquivo. Escolha uma foto (JPG, PNG, WEBP ou HEIC) ou um PDF.',
+      connection: 'Não conseguimos enviar o arquivo. Verifique sua conexão e tente de novo.',
+    },
+  } as const;
+  const ANSWERS = {
+    too_large: () => new Response(JSON.stringify({ error: 'file_too_large' }), { status: 413, headers: { 'Content-Type': 'application/json' } }),
+    unsupported: () => new Response(JSON.stringify({ error: 'unsupported_media_type' }), { status: 415, headers: { 'Content-Type': 'application/json' } }),
+    connection: () => new Response('Bad Gateway', { status: 502 }),
+  } as const;
+
+  for (const lng of ['es', 'en', 'pt'] as const) {
+    for (const kind of ['too_large', 'unsupported', 'connection'] as const) {
+      it(`${lng}: ${kind}`, async () => {
+        // The labels are found in Spanish; the answer waits until the app is in `lng`.
+        let answer!: () => void;
+        const gate = new Promise<void>((resolve) => { answer = resolve; });
+        backend.onFunction('storage-upload', async () => { await gate; return ANSWERS[kind](); });
+        vi.mocked(DocumentPicker.getDocumentAsync).mockImplementationOnce(async () => ({
+          canceled: false,
+          assets: [{ uri: 'file:///carnet.pdf', name: 'carnet.pdf', mimeType: 'application/pdf', size: 16 * 1024 * 1024 }],
+        }) as never);
+        await renderScreen(DocumentsScreen);
+        await pickNationalId('pdf');
+        await act(async () => { await i18n.changeLanguage(lng); });
+        await act(async () => answer());
+        await waitFor(() => expect(screenText()).toContain(TEXTS[lng][kind]), 8000);
+        expect(screenText()).not.toContain('non-2xx');
+        await act(async () => { await i18n.changeLanguage('es'); });
+      }, 20000);
+    }
+  }
 });

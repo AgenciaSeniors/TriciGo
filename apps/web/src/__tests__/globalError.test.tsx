@@ -83,3 +83,16 @@ it('renders a Spanish document on the server even with a different browser prefe
   expect(doc.documentElement.lang).toBe('es');
   expect(doc.querySelector('main h1')?.textContent).toBe('Algo salió mal');
 });
+
+// See docs/qa/tg17/global-error-reflow for measurements without the layout.
+it('leaves room for the enlarged title and retry label without global CSS', () => {
+  const html = renderToStaticMarkup(<GlobalError error={new Error('test')} reset={vi.fn()} />);
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const main = doc.querySelector('main')!;
+  expect(main.style.overflowWrap).toBe('anywhere');
+  expect(main.style.paddingInline).toBe('min(5vw, 2rem)');
+  expect(main.querySelector('h1')!.getAttribute('style')).toContain('font-size:clamp(');
+  const button = main.querySelector('button')!;
+  expect(button.getAttribute('style')).toContain('padding-inline:min(5vw, 2rem)');
+  expect(button.getAttribute('style')).toContain('min-height:48px');
+});
