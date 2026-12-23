@@ -56,6 +56,9 @@ function RideChat({ rideId, userId, authLoading }: {
   // users.id, and the ride's rider, who is the only one who may use it.
   const [driverUserId, setDriverUserId] = useState<string | null>(null);
   const [rideCustomerId, setRideCustomerId] = useState<string | null>(null);
+  // The driver (profile id) those names are of: a ride can change driver with the chat open.
+  const driverReadRef = useRef<string | null | undefined>(undefined);
+  const [driverReads, setDriverReads] = useState(0);
 
   // Connectivity banner (parity con el banner offline del chat móvil).
   useEffect(() => {
@@ -91,6 +94,7 @@ function RideChat({ rideId, userId, authLoading }: {
       try {
         const ride = await rideService.getRideWithDriver(rideId);
         if (cancelled || !ride) return;
+        driverReadRef.current = ride.driver_id;
         setRideStatus(ride.status);
         setDriverUserId(ride.driver_user_id);
         setRideCustomerId(ride.customer_id);
@@ -106,23 +110,31 @@ function RideChat({ rideId, userId, authLoading }: {
       }
     })();
     return () => { cancelled = true; };
-  }, [rideId]);
+  }, [rideId, driverReads]);
 
   // The ride moves on while the chat is open (the driver picks the rider up):
   // read its status again every 20 s until it closes. While the status is
-  // still unknown (the first read failed) it keeps trying. Only the status
-  // column: the full getRideWithDriver also fetches the driver's phone.
+  // still unknown (the first read failed) it keeps trying. Only these two
+  // columns: the full getRideWithDriver also fetches the driver's phone, and it
+  // is read again only for another driver. "Bloquear conductor" was left
+  // pointing at the first one.
   useEffect(() => {
     if (!rideId || !(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus))) return;
     let cancelled = false;
     const timer = setInterval(() => {
       getSupabaseClient()
         .from('rides')
-        .select('status')
+        .select('status, driver_id')
         .eq('id', rideId)
         .maybeSingle()
         .then(({ data }) => {
-          if (!cancelled && data?.status) setRideStatus(data.status as string);
+          if (cancelled || !data?.status) return;
+          setRideStatus(data.status as string);
+          if (data.driver_id === driverReadRef.current) return;
+          setDriverUserId(null);
+          setDriverName(null);
+          setDriverSubtitle(null);
+          setDriverReads((n) => n + 1);
         }, () => { /* keep the last known status */ });
     }, 20_000);
     return () => {

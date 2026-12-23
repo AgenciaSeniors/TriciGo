@@ -1,6 +1,6 @@
 // Sending a gift on the web (/wallet/gift): whose it is, how much, and one gift per tap (TG-18).
 import type { ReactNode } from 'react';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -17,7 +17,8 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/wallet/gift',
 }));
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }) }));
+const account = { user: RIDER };
+vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: account.user, isAuthenticated: true, isLoading: false, signOut: async () => undefined }) }));
 
 import GiftPage from '@/app/wallet/gift/page';
 
@@ -28,6 +29,7 @@ let myCode: () => Response;
 const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
 beforeEach(async () => {
+  account.user = RIDER;
   send = () => json('99999999-9999-4999-8999-999999999999');
   backend = installFakeSupabase();
   myCode = () => json(MY_CODE);
@@ -101,6 +103,22 @@ describe('web gift', () => {
     const said = input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent);
     expect(said).toContain(message());
     expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
+  });
+
+  it('starts again for another account: the first one’s gift is neither shown nor sent by the second', async () => {
+    send = () => { throw new TypeError('Failed to fetch'); };
+    let draw!: (n: number) => void;
+    await renderScreen(function Host() { draw = useState(0)[1]; return <GiftPage />; });
+    await find('LUIS1234');
+    await waitFor(() => expect(field('gift-amount')).not.toBeNull());
+    await typeInto(field('gift-amount'), '500');
+    await press(getButton(web('gift.send_to', { amount: '500 TriciCoin', name: 'Luis A.' })));
+    await waitFor(() => expect(alertText()).toBeTruthy());
+    account.user = { id: '22222222-2222-4222-8222-222222222222', phone: '+5350000002' };
+    await act(async () => { draw(1); });
+    await waitFor(() => getField(CODE_FIELD()));
+    expect(screenText()).not.toContain('Luis A.');
+    expect(field('gift-amount')?.value ?? '').toBe('');
   });
 
   it('never puts the answer of an earlier search as the recipient', async () => {

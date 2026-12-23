@@ -20,15 +20,17 @@ export interface SosOutcome {
 }
 
 interface SosButtonProps {
+  /** There is a driver on this ride. An open question stays after that, and answers for the ride it was asked in. */
+  available: boolean;
   ride: RideWithDriver;
   userId: string;
   driverLocation: { lat: number; lng: number } | null;
   onOutcome: (outcome: SosOutcome) => void;
 }
 
-export function SosButton({ ride, userId, driverLocation, onOutcome }: SosButtonProps) {
+export function SosButton({ available, ride, userId, driverLocation, onOutcome }: SosButtonProps) {
   const { t } = useTranslation('web');
-  const { confirm, dialog } = useConfirmDialog();
+  const { confirm, dialog, isOpen } = useConfirmDialog();
   const guest = ride.requester_rides_along === false;
 
   const handleClick = async () => {
@@ -59,10 +61,25 @@ export function SosButton({ ride, userId, driverLocation, onOutcome }: SosButton
     if (guest) {
       report.then(
         () => onOutcome({ ok: true, text: t('guest_ride.sos_started') }),
-        () => onOutcome({ ok: false, text: t('guest_ride.sos_failed') }),
+        (err) => {
+          console.error('[track] SOS report failed:', err);
+          onOutcome({ ok: false, text: t('guest_ride.sos_failed') });
+        },
       );
     } else {
-      report.catch(() => { /* the contacts below are what the person reads about */ });
+      // Two notices go out, to the team and to the contacts. Either can fail alone, in any order,
+      // and a failed one is never hidden behind the other.
+      let contacts: SosOutcome | null = null;
+      let reportFailed = false;
+      const say = () => onOutcome({
+        ok: !!contacts?.ok && !reportFailed,
+        text: [contacts?.text, reportFailed && t('track.sos_report_failed')].filter(Boolean).join(' '),
+      });
+      report.catch((err) => {
+        console.error('[track] SOS report failed:', err);
+        reportFailed = true;
+        say();
+      });
       trustedContactService.broadcastEmergency({
         rideId: ride.id,
         latitude: at?.latitude ?? null,
@@ -71,15 +88,17 @@ export function SosButton({ ride, userId, driverLocation, onOutcome }: SosButton
         vehiclePlate: ride.vehicle_plate ?? null,
         riderName: null,
       }).then((res) => res.contacts_notified, () => 0).then((count) => {
-        onOutcome(count > 0
+        contacts = count > 0
           ? { ok: true, text: t('track.sos_contacts_notified', { count }) }
-          : { ok: false, text: t('track.sos_contacts_not_reached', { defaultValue: 'No pudimos avisar a tus contactos. Llama al 106.' }) });
+          : { ok: false, text: t('track.sos_contacts_not_reached', { defaultValue: 'No pudimos avisar a tus contactos. Llama al 106.' }) };
+        say();
       });
     }
     // Last, and without waiting for any of the above.
     window.location.href = 'tel:106';
   };
 
+  if (!available && !isOpen) return null;
   return (
     <>
       <button

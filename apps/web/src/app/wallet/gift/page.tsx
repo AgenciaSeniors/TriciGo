@@ -27,7 +27,16 @@ type Recipient = { id: string; full_name: string };
 // A failed balance request is not a balance of 0 (TG-111).
 type BalanceState = 'loading' | 'ready' | 'error';
 
+/**
+ * Another account starts from an empty page. The recipient, the amount and the key of the gift used to
+ * stay: a gift of the first account whose answer was lost would count as sent by the second.
+ */
 export default function GiftPage() {
+  const { user } = useAuth();
+  return <GiftForm key={user?.id ?? 'signed-out'} />;
+}
+
+function GiftForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t } = useTranslation('common');
@@ -77,7 +86,6 @@ export default function GiftPage() {
   }, [user?.id]);
 
   useEffect(() => {
-    // Another account: nothing of the one before stays on screen.
     balanceStateRef.current = 'loading';
     setBalanceState('loading');
     setBalance(0);

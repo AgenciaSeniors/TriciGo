@@ -269,6 +269,8 @@ export default function BookPage() {
   // bumps it, so a response that lands afterwards (computed for another code
   // or another fare) is dropped instead of shown.
   const promoReqRef = useRef(0);
+  // The fare the discount on screen was computed from.
+  const promoBaseRef = useRef<number | null>(null);
 
   // PASS #3 PROMO-STALE (extendido en PASS 2): clear a validated promo when
   // ANYTHING the discount was computed against changes — service type, the
@@ -448,6 +450,14 @@ export default function BookPage() {
   const [deliveryError, setDeliveryError] = useState<{ field: DeliveryErrorField; message: string } | null>(null);
   // Fixing anything in the form clears it.
   useEffect(() => { setDeliveryError(null); }, [deliveryDetails, deliveryVehicle, serviceType]);
+
+  /** What the rider asks for, besides the route, the hour and who travels. */
+  const choice = JSON.stringify([
+    serviceType, deliveryVehicle, paymentMethod, walletRatio, selectedCorporateId, shareRide, passengerCount,
+    pickupNotes, dropoffNotes, deliveryDetails,
+  ]);
+  const choiceRef = useRef(choice);
+  choiceRef.current = choice;
   useEffect(() => {
     if (deliveryError) revealField(DELIVERY_FIELD_IDS[deliveryError.field]);
   }, [deliveryError]);
@@ -1076,13 +1086,11 @@ export default function BookPage() {
     }
     setPromoValidating(true);
     setPromoResult(null);
+    // The fare the server applies the promo to: without the stops (00633).
+    const fareAmount = discountBaseCup(selectedEstimate);
+    promoBaseRef.current = fareAmount;
     try {
-      const result = await rideService.validatePromoCode({
-        code,
-        userId: user?.id || '',
-        // The fare the server applies the promo to: without the stops (00633).
-        fareAmount: discountBaseCup(selectedEstimate),
-      });
+      const result = await rideService.validatePromoCode({ code, userId: user?.id || '', fareAmount });
       // The code or the fare changed while validating: drop this response. The
       // auto-validate effect re-validates the signup code; a typed code needs
       // another tap.
@@ -1134,6 +1142,16 @@ export default function BookPage() {
     // handleApplyPromo is recreated every render; the inputs it reads are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
+
+  // The same route can get another price: another band, the weather, or the price asked again on
+  // "Solicitar". The button kept the discount of the one before, and the server charges its own.
+  // As in the app (useRide.ts, refreshEstimate).
+  const promoBaseCup = selectedEstimate && !estimateLoading ? discountBaseCup(selectedEstimate) : null;
+  useEffect(() => {
+    if (promoResult?.valid && promoBaseCup != null && promoBaseCup !== promoBaseRef.current) void handleApplyPromo({ auto: true });
+    // handleApplyPromo is recreated every render; the inputs it reads are listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promoResult, promoBaseCup]);
 
   const guestRidesEnabled = useGuestRidesEnabled();
   const [guestDraft, setGuestDraft] = useState<{
@@ -1261,6 +1279,7 @@ export default function BookPage() {
     isSubmittingRef.current = true;
     setIsRequesting(true);
     setError(null);
+    let booked = false;
 
     try {
       // B10: the street lines of both ends and of the stops, waited for at most
@@ -1278,12 +1297,21 @@ export default function BookPage() {
       // TG-90: also the hour (and whether it is for later) the rider confirmed. A change while
       // the final price is asked cancels the request until the new one is confirmed.
       const requestedSchedule = scheduleGenRef.current;
-      const stillCurrent = () =>
+      // And everything else the rider chose: changed while the price is asked, the bar by the button
+      // said one vehicle or payment and another one was booked.
+      const requestedChoice = choiceRef.current;
+      const sameRoute = () =>
         pickupGen === pickupGeoIdRef.current
         && dropoffGen === dropoffGeoIdRef.current
         && requestedRoute === routeKeyRef.current
         && requestedStops === waypointsRef.current
         && requestedSchedule === scheduleGenRef.current;
+      const stillCurrent = () => {
+        if (!sameRoute()) return false;
+        if (requestedChoice === choiceRef.current) return true;
+        setError(t('book.choice_changed'));
+        return false;
+      };
       const [pickupLineNow, dropoffLineNow, stopLines] = await Promise.all([
         pickupCompletionRef.current,
         dropoffCompletionRef.current,
@@ -1482,6 +1510,9 @@ export default function BookPage() {
         hasPromo: !!promoResult?.valid,
       });
 
+      // The button stays busy until the next page opens: on a slow network another tap booked the
+      // same scheduled ride twice.
+      booked = true;
       // Scheduled rides have no live tracking yet — send the rider to the list
       // of scheduled rides; on-demand rides go straight to live tracking.
       router.push(isScheduled ? '/rides' : `/track/${ride.id}`);
@@ -1525,9 +1556,11 @@ export default function BookPage() {
         setError(getErrorMessage(err));
       }
     } finally {
-      isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
-      setIsRequesting(false);
+      if (!booked) {
+        isSubmittingRef.current = false;
+        setIsRequesting(false);
+      }
     }
   }
 
@@ -1567,7 +1600,10 @@ export default function BookPage() {
         </div>
       )}
       {walletShort && (
-        <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
+        <>
+          <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
+          {currentGuest && <p className="book-hint" style={{ margin: '0.5rem 0 0' }}>{t('guest_ride.short_cash')}</p>}
+        </>
       )}
     </>
   );

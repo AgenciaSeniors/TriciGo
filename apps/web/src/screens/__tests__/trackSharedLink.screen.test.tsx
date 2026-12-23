@@ -178,3 +178,73 @@ describe('"Copiar enlace"', () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(url);
   });
 });
+
+describe('another driver takes the ride with the page open', () => {
+  const CARLOS = { status: 'accepted', accepted_at: '2026-12-23T14:00:00+00:00', driver_first_name: 'Carlos', vehicle_plate: 'P111111' };
+  const NOBODY = { status: 'searching', accepted_at: null, driver_first_name: null, vehicle_plate: null };
+  const BEATRIZ = { status: 'accepted', accepted_at: '2026-12-23T14:05:00+00:00', driver_first_name: 'Beatriz', vehicle_plate: 'P222222' };
+  let now: Record<string, unknown>;
+  const fullReads = () => backend.requests.filter((r) => r.path.startsWith(FULL)).length;
+  beforeEach(() => {
+    share('accepted');
+    backend.onPath(FULL, () => json([{
+      id: '44444444-4444-4444-8444-444444444444', service_type: 'moto_standard', pickup_address: 'Capitolio', dropoff_address: 'Hotel Nacional',
+      pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816, ...now,
+    }]));
+    // After a release the trail still answers with the last point of the driver who left.
+    backend.onPath(STATE, () => json([{ status: now.status, accepted_at: now.accepted_at, driver_lat: 23.14, driver_lng: -82.37 }]));
+  });
+
+  it('takes the first plate off while it searches, and shows the one that is coming', async () => {
+    now = CARLOS;
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('P111111'));
+    now = NOBODY;
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).not.toContain('P111111'));
+    expect(screenText()).not.toContain('Carlos');
+    now = BEATRIZ;
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).toContain('P222222'));
+    expect(screenText()).toContain('Beatriz');
+    // The names are read once per driver, not on every poll.
+    const reads = fullReads();
+    await advance(9_000);
+    expect(fullReads()).toBe(reads);
+  });
+
+  it('never leaves the plate of the one before when the change happens between two polls', async () => {
+    now = CARLOS;
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('P111111'));
+    now = BEATRIZ;
+    backend.onPath(FULL, () => { throw new TypeError('Failed to fetch'); });
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).not.toContain('P111111'));
+    backend.onPath(FULL, () => json([{ id: '44444444-4444-4444-8444-444444444444', service_type: 'moto_standard', pickup_address: 'Capitolio', ...now }]));
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).toContain('P222222'));
+  });
+
+  it('opened while it searches, says who takes it', async () => {
+    now = NOBODY;
+    await renderScreen(SharedTrackingPage);
+    await loaded();
+    now = BEATRIZ;
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).toContain('P222222'));
+  });
+});
+
+it('stops asking once the link is dead', async () => {
+  share('accepted');
+  await renderScreen(SharedTrackingPage);
+  await loaded();
+  backend.onPath(FULL, () => json([]));
+  backend.onPath(STATE, () => json([]));
+  await advance(3_000);
+  await waitFor(() => expect(screenText()).toContain(web('track.invalid_link')));
+  const asked = backend.requests.length;
+  await advance(30_000);
+  expect(backend.requests).toHaveLength(asked);
+});

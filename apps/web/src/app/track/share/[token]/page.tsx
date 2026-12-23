@@ -33,6 +33,15 @@ const ENDED_STATUSES: readonly string[] = ['completed', 'canceled', 'disputed'];
 /** Reads that fail in a row before the page says that what it shows is old. */
 const STALE_AFTER_FAILURES = 2;
 
+/** What the page says of a driver, for a ride that has none or has one it did not read yet. */
+const NO_DRIVER = {
+  driver_first_name: null, driver_avatar_url: null, driver_rating: null,
+  vehicle_make: null, vehicle_model: null, vehicle_color: null,
+  vehicle_plate: null, vehicle_photo_url: null, vehicle_type: null,
+} satisfies Partial<SharedRideView>;
+
+const millis = (iso: string | null | undefined): number | null => (iso ? Date.parse(iso) : null);
+
 /**
  * The ride to show after an answer arrives. Answers can arrive out of order (a poll
  * started before the end can answer after it), so once this page showed the ride
@@ -65,6 +74,8 @@ export default function SharedTrackingPage() {
   // Set as soon as an answer says the ride ended: answers of polls already on their
   // way are dropped from then on, so neither the ride nor the driver on the map move.
   const endedRef = useRef(false);
+  // When the driver whose name and plate are on screen took the ride, in ms (null: nobody yet).
+  const driverSinceRef = useRef<number | null>(null);
 
   const fetchRide = useCallback(async () => {
     try {
@@ -79,6 +90,7 @@ export default function SharedTrackingPage() {
         // A late answer (this runs again when the language changes) does not reopen a ride
         // the poll already saw end.
         if (ENDED_STATUSES.includes(rideData.status)) endedRef.current = true;
+        driverSinceRef.current = millis(rideData.accepted_at);
         setRide((prev) => keepEnded(prev, rideData));
         setDelivery(deliveryData);
         setError(null);
@@ -92,8 +104,9 @@ export default function SharedTrackingPage() {
     }
   }, [token, t]);
 
-  // One-time fetch of the STATIC info (driver, vehicle, addresses, route
-  // endpoints). Live status + driver position come from the poll below.
+  // The STATIC info (driver, vehicle, addresses, route endpoints). Live status
+  // + driver position come from the poll below, which asks for this again when
+  // another driver takes the ride.
   useEffect(() => {
     fetchRide();
   }, [fetchRide]);
@@ -134,11 +147,13 @@ export default function SharedTrackingPage() {
   // which runs again on a language change. The effect depends on `rideEnded`, so the
   // end clears the interval in the cleanup in both cases.
   const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
+  const linkDead = error === 'invalid_link';
   useEffect(() => {
-    if (!ride || rideEnded) return;
+    if (!ride || rideEnded || linkDead) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
 
     let cancelled = false;
+    let readingDriver = false;
 
     // `interval` is declared below; poll reads it only after its first await, when it is set.
     const poll = async () => {
@@ -153,8 +168,15 @@ export default function SharedTrackingPage() {
           return;
         }
         if (isTerminalStatus(state.status)) endedRef.current = true;
+        // The ride went back to searching, or another driver has it. The name and the plate on
+        // screen are of the one before, and whoever waits gets into the car with that plate.
+        const searching = state.status === 'searching';
+        const driverSince = searching ? null : millis(state.accepted_at);
+        const otherDriver = !endedRef.current && driverSince !== driverSinceRef.current;
+        if (searching) setDriverLocation(null);
         setRide((prev) => (prev ? keepEnded(prev, {
           ...prev,
+          ...(otherDriver || searching ? NO_DRIVER : null),
           status: state.status,
           accepted_at: state.accepted_at,
           pickup_at: state.pickup_at,
@@ -162,7 +184,7 @@ export default function SharedTrackingPage() {
           completed_at: state.completed_at,
           canceled_at: state.canceled_at,
         }) : prev));
-        if (state.driver_location && !endedRef.current) {
+        if (state.driver_location && !searching && !endedRef.current) {
           setDriverLocation({
             lat: state.driver_location.latitude,
             lng: state.driver_location.longitude,
@@ -171,6 +193,15 @@ export default function SharedTrackingPage() {
         }
         if (isTerminalStatus(state.status)) {
           clearInterval(interval);
+        } else if (otherDriver) {
+          if (searching) {
+            driverSinceRef.current = null;
+          } else if (!readingDriver) {
+            // It leaves driverSinceRef on the driver it read: a read that fails is tried again.
+            readingDriver = true;
+            await fetchRide();
+            readingDriver = false;
+          }
         }
       } catch {
         // Keep the last known state and try again on the next tick.
@@ -181,7 +212,7 @@ export default function SharedTrackingPage() {
     poll(); // immediate first sample
     const interval = setInterval(poll, 3000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [ride?.id, rideEnded, token]);
+  }, [ride?.id, rideEnded, linkDead, token]);
 
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be

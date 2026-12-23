@@ -927,9 +927,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {/* The SOS floats over the map (track.css), and joins this line when the sheet covers it. */}
           <div className="track-top">
             <Link href="/" className="track-back-link"><BackIcon size={16} /> {t('rides.back_home', { defaultValue: 'Volver al inicio' })}</Link>
-            {driverActive && (
-              <SosButton ride={ride} userId={userId} driverLocation={driverLocation} onOutcome={setSosOutcome} />
-            )}
+            {/* Always here: the ride can move on, or lose its driver, with the question open. */}
+            <SosButton available={driverOnMap} ride={ride} userId={userId} driverLocation={driverLocation} onOutcome={setSosOutcome} />
           </div>
           <div>
             <h1 className="track-panel-title">
@@ -994,7 +993,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 {t('track.finish_body', {
                   driverName: ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'Tu chofer' }),
                   amount: formatCUP(riderChargedTotal(ride)),
-                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
+                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}, más la espera si la hubo.',
                 })}
               </p>
               {finishFailed && <p role="alert" className="track-error">{t('track.finish_error', { defaultValue: 'No se pudo enviar tu respuesta. Prueba de nuevo.' })}</p>}
@@ -1011,7 +1010,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           />
 
           {/* The driver has no GPS: go on without the map, or cancel for free. */}
-          {ride.driver_gps_status === 'unavailable' && (
+          {ride.driver_gps_status === 'unavailable' && driverActive && (
             <TrackNotice
               tone="warning"
               role="alert"
