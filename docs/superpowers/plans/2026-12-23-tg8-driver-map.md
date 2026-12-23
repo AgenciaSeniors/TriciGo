@@ -40,7 +40,8 @@ and the home and the trip stay dark, so there is no half state on screen.
 | Vehicle type not known | a car, or a dot | a dot: a car would be a guess |
 | Demand zones | heat map, one colour per level, or orange circles | orange circles that grow and fill with demand. Green and yellow are for states |
 | Demand pulses | keep, or still | still: they compete with the driver's own halo |
-| Buildings | taller than the street, off, or low | capped at 12 m, under the names and the route |
+| Buildings | taller than the street, off, or low | 8 m at most and at 0.35, under the names and the route. At 12 m and 0.7 their shaded walls were the darkest thing of the light map |
+| Street names and the route | the line over the names, or the names over the line | the names over it: the driver reads the street they are on, and no name is cut in half |
 | No signal | a spinner, a grid, or the truth | the route the phone already has, the live position on it, why, and what to do |
 | Tile that does not come | start the map again, or keep it | keep it. iOS reports every single tile |
 
@@ -64,6 +65,10 @@ and the home and the trip stay dark, so there is no half state on screen.
   camera gets no order at all.
 - **Android never fires `onMapLoadingError` with this SDK, and iOS fires it for each tile.**
   Time and the phone's own connection decide what to show.
+
+- **`belowLayerID` waits for that layer, and draws nothing until it exists.** The route goes
+  under `road-label-simple`, which `light-v11` and `dark-v11` both have
+  (`mapbox-v11-layers.json`). Another style needs that checked first.
 
 ## Traps for whoever touches this next
 

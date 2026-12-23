@@ -311,6 +311,21 @@ describe('the route', () => {
   });
 });
 
+describe('the names of the streets', () => {
+  it.each(['accepted', 'in_progress'])('are written over the route: the driver reads the one they are on (%s)', async (status) => {
+    await renderMap(tripAt(status, at(300, 400)));
+    const lines = fakeMap.layersOf('LineLayer');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line.belowLayerID, line.id).toBe('road-label-simple');
+  });
+
+  it('are written over the zones with demand too', async () => {
+    await renderMap({ driverLocation: at(0, 0), demandHotspots: [{ id: 'z', lat: 23.14, lng: -82.36, intensity: 1, live_rides_count: 0, historical_rides_count: 4 }] });
+    const zones = fakeMap.layersOf('CircleLayer').filter(({ id }) => id.includes('demand'));
+    expect(zones.map(({ belowLayerID }) => belowLayerID)).toEqual(['road-label-simple']);
+  });
+});
+
 describe('the vehicles', () => {
   const TYPES = ['moto', 'triciclo', 'auto', 'confort', 'bicicleta', 'mensajeria'];
 
@@ -441,14 +456,16 @@ describe('the marks of a trip', () => {
 });
 
 describe('the buildings', () => {
-  it('are low, only close up, and under the names and the route', async () => {
+  it('are low and faint, only close up, and under the names and the route', async () => {
     await renderMap(tripAt('in_progress', at(300, 400)));
     const [buildings, ...others] = fakeMap.layersOf('FillExtrusionLayer');
     expect(others).toEqual([]);
-    expect(buildings).toMatchObject({ minZoomLevel: 15, belowLayerID: 'road-label-simple' });
+    expect(buildings).toMatchObject({ minZoomLevel: 16, belowLayerID: 'road-label-simple' });
     expect(buildings!.style.fillExtrusionHeight).toEqual(['min', expect.any(Number), ['get', 'height']]);
-    expect(num((buildings!.style.fillExtrusionHeight as unknown[])[1])).toBeLessThanOrEqual(12);
+    expect(num((buildings!.style.fillExtrusionHeight as unknown[])[1])).toBeLessThanOrEqual(8);
     expect(buildings!.style.fillExtrusionColor).toBe(MAP_THEME.light.base.building);
+    // Mapbox shades the walls: at 0.7 they were the darkest thing of the light map.
+    expect(num((buildings!.style.fillExtrusionOpacity as unknown[]).at(-1))).toBeLessThanOrEqual(0.4);
   });
 });
 

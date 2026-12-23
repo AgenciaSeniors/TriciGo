@@ -33,6 +33,8 @@ export interface MapLayer {
   paint: Record<string, unknown>;
   filter?: unknown[];
   minzoom?: number;
+  /** Right under the first layer of names (FIRST_NAMES_LAYER), over what was put there before. */
+  underNames?: true;
 }
 
 const AT_ONCE = { duration: 0, delay: 0 };
@@ -50,7 +52,8 @@ const STROKE: Record<RouteKind, RouteStroke> = {
 export type RouteSlot = 'a' | 'b';
 
 /**
- * A line, from the bottom up. The way to the pickup is dashed over a solid casing. Solid and
+ * A line, from the bottom up, with the names of the streets over it: the driver reads the one
+ * they are on. The way to the pickup is dashed over a solid casing. Solid and
  * dashed are two layers because a dash cannot be taken back from a layer on the phone, and what
  * is not shown keeps its place in the stack: a layer mounted later goes on top of the vehicle.
  */
@@ -61,6 +64,7 @@ export function routeLayers(theme: MapThemeName, kind: RouteKind | null, slot: R
   const line = (name: string, color: string, width: number, shown: boolean, extra?: Partial<MapLayer>): MapLayer => ({
     id: `driver-route-${slot}-${name}`,
     type: 'line',
+    underNames: true,
     layout: { 'line-join': 'round', 'line-cap': 'round', ...extra?.layout },
     paint: {
       'line-color': color,
@@ -211,6 +215,7 @@ export function demandLayers(theme: MapThemeName): MapLayer[] {
     {
       id: 'driver-demand',
       type: 'circle',
+      underNames: true,
       paint: {
         'circle-radius': byIntensity(24, 44),
         'circle-color': color,
@@ -227,20 +232,22 @@ export function demandLayers(theme: MapThemeName): MapLayer[] {
 // ── Buildings ────────────────────────────────────────────────
 
 /**
- * Low relief under the route and the names, only close up. The heights are capped: at 45° a
- * tower of 30 metres hid the 30 metres of street behind it.
+ * A hint of relief under the route and the names, only close up. Low and faint: at 45° a tower of
+ * 30 metres hid the 30 metres of street behind it, and the walls, which Mapbox shades, were the
+ * darkest thing of the light map.
  */
 export function buildingsLayer(theme: MapThemeName): MapLayer {
   return {
     id: 'driver-buildings',
     type: 'fill-extrusion',
-    minzoom: 15,
+    underNames: true,
+    minzoom: 16,
     filter: ['==', ['get', 'extrude'], 'true'],
     paint: {
       'fill-extrusion-color': MAP_THEME[theme].base.building,
-      'fill-extrusion-height': ['min', 12, ['get', 'height']],
-      'fill-extrusion-base': ['min', 12, ['get', 'min_height']],
-      'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.7],
+      'fill-extrusion-height': ['min', 8, ['get', 'height']],
+      'fill-extrusion-base': ['min', 8, ['get', 'min_height']],
+      'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 17, 0.35],
     },
   };
 }
