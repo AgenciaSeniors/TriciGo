@@ -1594,6 +1594,7 @@ export const rideService = {
       // A ride without a price, or a sixth pending scheduled ride (00655): same.
       // A ride scheduled too soon or too far ahead (00739): same.
       // A fare under the zone minimum (00725, only with the floor switch on): same.
+      // A ride the booking functions could not read back (00805; nothing was created): same.
       if (
         (error.details === 'fare_above_ceiling'
           || error.details === 'fare_required'
@@ -1601,7 +1602,8 @@ export const rideService = {
           || error.details === 'schedule_too_soon'
           || error.details === 'schedule_too_far'
           || error.details === 'moto_deportiva_unavailable'
-          || error.details === 'zone_fare_minimum')
+          || error.details === 'zone_fare_minimum'
+          || error.details === 'ride_not_readable')
         && error.message
       ) {
         throw new AppError(error.message, error.details.toUpperCase(), 400);

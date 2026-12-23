@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Under **Sistema**, open **Reportes**. Use **Elige el período** to select 7, 30 or 90 days. The range includes today and groups requests by the date they were placed in Cuba.
 2. **Tendencia de ingresos** adds up final fares in CUP for completed rides. **Viajes por tipo de servicio** and **Viajes por método de pago** break down those completed rides. TriciGo calculates its commission separately.

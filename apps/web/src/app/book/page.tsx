@@ -6,7 +6,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { bookSignedOutTarget } from '@/lib/bookSignedOutRedirect';
 import { DEMO_MODE, getMapFallbackLatLng } from '@/config/demo';
 import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsBlock, usableAutoPosition } from '@/lib/pickedLocation';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
@@ -1525,7 +1525,7 @@ export default function BookPage() {
   /* ─── Auth gate (after all hooks) ─── */
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
-      router.replace(BOOK_SIGNED_OUT_TARGET);
+      router.replace(bookSignedOutTarget(window.location.search));
     }
   }, [authLoading, isAuthenticated, router]);
 
@@ -2497,7 +2497,7 @@ export default function BookPage() {
             <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
               {t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
             </label>
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.25rem' }}>
               <input
                 type="text"
                 value={promoCode}
@@ -2506,7 +2506,8 @@ export default function BookPage() {
                 aria-label={t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
                 disabled={promoResult?.valid === true && !showsSignupPromo}
                 style={{
-                  flex: 1,
+                  // Beside the button; above it when the text is enlarged.
+                  flex: '1 1 8rem', minWidth: 0,
                   padding: '0.5rem',
                   borderRadius: '0.5rem',
                   border: promoResult?.valid ? '2px solid #22c55e' : promoResult?.valid === false ? '2px solid #ef4444' : '1px solid var(--border)',

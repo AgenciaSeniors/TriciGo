@@ -21,9 +21,9 @@ for the token and contact rules. Sharing a link does not request help.
 
 `incidentService.getMyIncidents` filters by reporter and orders by
 creation time, newest first. Each center displays at most five entries.
-Support tickets have their own history. A failed incident read can leave
-the list empty. The passenger app shows a load error. The driver app
-ignores the failure and web falls back to an empty list. A missing row
+Support tickets have their own history. In both apps
+`useIncidentHistory` shows a failed read with a retry button. The web
+still falls back to an empty list, so there a missing row
 alone cannot establish whether an incident was recorded.
 
 Use synthetic data to check a missing session, zero and multiple trips,

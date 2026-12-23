@@ -24,42 +24,46 @@ export interface LocationPreset {
 }
 
 /**
- * Havana location presets for ride selection (no geocoding API).
+ * Popular places of Havana, to choose without searching.
+ *
+ * Each point is on a street that a car reaches next to the place, and the address names
+ * that street. They were checked one by one (TG-460): the sources and the distances are in
+ * `__tests__/presetPlaces.test.ts`, which fails if a place moves more than 60 m.
  */
 export const HAVANA_PRESETS: readonly LocationPreset[] = [
-  { label: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.1375, longitude: -82.3964 },
-  { label: 'Capitolio', address: 'Paseo del Prado, Centro Habana', latitude: 23.1352, longitude: -82.3599 },
-  { label: 'Plaza de la Catedral', address: 'Empedrado, Habana Vieja', latitude: 23.1407, longitude: -82.3505 },
-  { label: 'Miramar Trade Center', address: '5ta Ave y 76, Miramar', latitude: 23.1170, longitude: -82.4268 },
-  { label: 'Universidad de La Habana', address: 'Calle L, Vedado', latitude: 23.1367, longitude: -82.3838 },
-  { label: 'Malecón', address: 'Malecón y Crespo', latitude: 23.1445, longitude: -82.3667 },
-  { label: 'Parque Central', address: 'Paseo del Prado, Habana', latitude: 23.1370, longitude: -82.3590 },
-  { label: 'Plaza de la Revolución', address: 'Plaza de la Revolución', latitude: 23.1210, longitude: -82.3826 },
+  { label: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.14338, longitude: -82.38085 },
+  { label: 'Capitolio', address: 'Paseo del Prado esq. Teniente Rey, La Habana Vieja', latitude: 23.13525, longitude: -82.35878 },
+  { label: 'Plaza de la Catedral', address: 'Empedrado esq. San Ignacio, La Habana Vieja', latitude: 23.1409, longitude: -82.3523 },
+  { label: 'Miramar Trade Center', address: '3ra Avenida esq. 78, Miramar', latitude: 23.10874, longitude: -82.44152 },
+  { label: 'Universidad de La Habana', address: 'San Lázaro esq. L, Vedado', latitude: 23.13734, longitude: -82.38105 },
+  { label: 'Malecón', address: 'Malecón y Crespo, Centro Habana', latitude: 23.14359, longitude: -82.36145 },
+  { label: 'Parque Central', address: 'Paseo del Prado esq. San Rafael, La Habana Vieja', latitude: 23.13745, longitude: -82.35905 },
+  { label: 'Plaza de la Revolución', address: 'Avenida Paseo, frente al Memorial José Martí', latitude: 23.12378, longitude: -82.38631 },
 ] as const;
 
 /**
- * Location presets for major Cuban cities outside Havana.
+ * Popular places of other cities. Same rule as HAVANA_PRESETS.
  */
 export const CUBA_CITY_PRESETS: readonly LocationPreset[] = [
   // Santiago de Cuba
-  { label: 'Parque Céspedes', address: 'Parque Céspedes, Santiago de Cuba', latitude: 20.0217, longitude: -75.8295 },
-  { label: 'Hotel Casa Granda', address: 'Heredia 201, Santiago de Cuba', latitude: 20.0215, longitude: -75.8289 },
+  { label: 'Parque Céspedes', address: 'Heredia e/ San Pedro y Santo Tomás, Santiago de Cuba', latitude: 20.02121, longitude: -75.82944 },
+  { label: 'Hotel Casa Granda', address: 'Heredia 201 esq. San Pedro, Santiago de Cuba', latitude: 20.02128, longitude: -75.8292 },
   // Camagüey
-  { label: 'Plaza del Carmen', address: 'Plaza del Carmen, Camagüey', latitude: 21.3808, longitude: -77.9170 },
+  { label: 'Plaza del Carmen', address: 'Carmen esq. Hermanos Agüero, Camagüey', latitude: 21.3799, longitude: -77.92356 },
   // Holguín
-  { label: 'Plaza de la Marqueta', address: 'Calle Frexes, Holguín', latitude: 20.8872, longitude: -76.2630 },
-  // Trinidad
-  { label: 'Plaza Mayor', address: 'Plaza Mayor, Trinidad', latitude: 21.8024, longitude: -79.9841 },
-  // Varadero
-  { label: 'Hotel Internacional', address: 'Avenida 1ra, Varadero', latitude: 23.1547, longitude: -81.2480 },
+  { label: 'Plaza de la Marqueta', address: 'Mártires e/ Martí y Luz Caballero, Holguín', latitude: 20.88548, longitude: -76.25965 },
+  // Trinidad: the streets around the square are for people on foot
+  { label: 'Plaza Mayor', address: 'Boca esq. Peña, Trinidad', latitude: 21.80552, longitude: -79.9858 },
+  // Varadero: the Hotel Internacional was built again with this name
+  { label: 'Hotel Meliá Internacional', address: 'Avenida Las Américas, Varadero', latitude: 23.15843, longitude: -81.23996 },
   // Cienfuegos
-  { label: 'Parque Martí', address: 'Parque José Martí, Cienfuegos', latitude: 22.1461, longitude: -80.4530 },
+  { label: 'Parque Martí', address: 'Avenida 54 esq. Calle 27, Cienfuegos', latitude: 22.14561, longitude: -80.45311 },
   // Santa Clara
-  { label: 'Monumento Che Guevara', address: 'Plaza de la Revolución, Santa Clara', latitude: 22.4025, longitude: -79.9720 },
+  { label: 'Monumento Che Guevara', address: 'Avenida de los Desfiles, Santa Clara', latitude: 22.40226, longitude: -79.97945 },
   // Pinar del Río
-  { label: 'Centro Histórico', address: 'Calle Martí, Pinar del Río', latitude: 22.4175, longitude: -83.6978 },
+  { label: 'Centro Histórico', address: 'Calle Martí esq. Rafael Morales, Pinar del Río', latitude: 22.41635, longitude: -83.69825 },
   // Matanzas
-  { label: 'Parque de la Libertad', address: 'Parque de la Libertad, Matanzas', latitude: 23.0411, longitude: -81.5775 },
+  { label: 'Parque de la Libertad', address: 'Milanés e/ Ayuntamiento y Santa Teresa, Matanzas', latitude: 23.04666, longitude: -81.57834 },
 ] as const;
 
 /** All presets: Havana + rest of Cuba */
