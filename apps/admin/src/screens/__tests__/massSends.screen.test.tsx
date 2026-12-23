@@ -493,7 +493,7 @@ describe('campaigns', () => {
     expect(backend.calls('send-campaign')).toHaveLength(0);
     expect(dialog()!.textContent).toContain('hoy son 57 personas');
     const count = backend.requests.find((r) => r.path.includes('admin_campaign_audience_count'))!;
-    expect(count.body).toEqual({ p_segment: 'new_users', p_audience: 'driver', p_city_id: null });
+    expect(count.body).toEqual({ p_segment: 'new_users', p_audience: 'driver' });
 
     await press(getButton('Enviar a 57 personas'));
     expect(created).toHaveLength(1);

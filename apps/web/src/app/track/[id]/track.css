@@ -336,7 +336,7 @@
 .track-fare-amount {
   font-size: var(--text-2xl);
   font-weight: 800;
-  color: var(--primary-text);
+  color: var(--text-primary);
   letter-spacing: -0.02em;
 }
 

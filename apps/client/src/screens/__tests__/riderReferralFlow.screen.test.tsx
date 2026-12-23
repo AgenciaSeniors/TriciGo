@@ -50,6 +50,7 @@ const accepted = tr('profile.referral_already_applied');
 const failed = () => json({ message: 'Servicio temporalmente no disponible' }, { status: 503 });
 let backend: FakeSupabase;
 let applied: boolean;
+let statusFails: boolean;
 let invitations: typeof history;
 
 function serveAmounts(bonus: number, welcome: number) {
@@ -63,6 +64,7 @@ function serveAmounts(bonus: number, welcome: number) {
 
 beforeEach(() => {
   applied = false;
+  statusFails = false;
   invitations = [];
   useAuthStore.getState().setUser(rider);
   backend = installFakeSupabase();
@@ -71,7 +73,9 @@ beforeEach(() => {
   backend.onPath(rowsPath, req => {
     const query = new URLSearchParams(req.path.split('?')[1]);
     if (query.get('referrer_id') === `eq.${rider.id}`) return restRowsResponse(req, invitations);
-    if (query.get('referee_id') === `eq.${rider.id}`) return restRowsResponse(req, applied ? [{ id: incoming.id }] : []);
+    if (query.get('referee_id') === `eq.${rider.id}`) {
+      return statusFails ? failed() : restRowsResponse(req, applied ? [{ id: incoming.id }] : []);
+    }
     if (query.get('id') === `eq.${incoming.id}` && applied) return restRowsResponse(req, [incoming]);
     return json({ message: 'Unknown referral query' }, { status: 400 });
   });
@@ -90,6 +94,36 @@ async function refresh() {
 function applications() {
   return backend.requests.filter(req => req.method === 'POST' && req.path === applyPath).map(req => req.body);
 }
+
+it('only offers Apply after a successful negative status read (TG-193)', async () => {
+  statusFails = true;
+  await open();
+  expect(queryAllButtons(send)).toHaveLength(0);
+  expect(screenText()).not.toContain(accepted);
+  statusFails = false;
+  await refresh();
+  expect(getButton(send)).toBeDefined();
+  statusFails = true;
+  await refresh();
+  expect(queryAllButtons(send)).toHaveLength(0);
+});
+
+it('keeps a successful application across a failed status read and later focus reads (TG-193)', async () => {
+  await open();
+  backend.onPath(applyPath, () => { applied = true; statusFails = true; return json(incoming.id); });
+  await typeInto(getField(placeholder), friendCode);
+  await press(getButton(send));
+  expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  expect(screenText()).toContain(accepted);
+  expect(queryAllButtons(send)).toHaveLength(0);
+  statusFails = false;
+  await refresh();
+  expect(screenText()).toContain(accepted);
+  applied = false;
+  await refresh();
+  expect(screenText()).toContain(accepted);
+  expect(queryAllButtons(send)).toHaveLength(0);
+});
 
 it('loads the personal code, configured bonuses and invitation history independently of the incoming code', async () => {
   await open();

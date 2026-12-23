@@ -476,6 +476,14 @@ describe('walletUsdBreakdown', () => {
       .toBeNull();
   });
 
+  it('an anchor that rounds to $0.00 protects nothing (TG-122)', () => {
+    for (const anchorUsdCents of [0, 0.3, 0.49]) {
+      const b = walletUsdBreakdown({ balanceCup: 4249, usdCupRate: 500, anchorUsdCents, unbackedCup: 0 });
+      expect(b).toEqual({ equivalentUsd: 4249 / 500, protectedUsd: null, allProtected: false });
+    }
+    expect(walletUsdBreakdown({ balanceCup: 4249, usdCupRate: 500, anchorUsdCents: 1, unbackedCup: 0 }).protectedUsd).toBe(0.01);
+  });
+
   it('everything anchored: says so without a second amount', () => {
     const b = walletUsdBreakdown({ balanceCup: 1446, usdCupRate: 977, anchorUsdCents: 148, unbackedCup: 0 });
     expect(b.allProtected).toBe(true);
