@@ -238,13 +238,15 @@ screen test that failed first:
 5. D26: one icon box (`IconTile`) in `MenuRow` and in the rider's `ProfileRow`; green, amber
    and red stay because they say something, any other tone is the brand orange. The rider's
    Perfil has the shared title, the 20 pt gutter and 14 pt on top.
+6. Driver Ganancias and Viajes tabs, added after that list: one gutter, 14 pt on top and no
+   white strip in every state, and the shared title on Viajes (Ganancias draws none). The
+   first width of the Ganancias chart follows the gutter. The guard has no exceptions left.
 
 This closes, from the list above: driver `(tabs)/profile` margins and title, driver
+`(tabs)/earnings` and `(tabs)/trips` margins and the title of `(tabs)/trips`, driver
 `notifications`, `profile/penalties` margins and `profile/performance` margins.
 
 Still left, besides the list above:
-- Driver `(tabs)/earnings` and `(tabs)/trips`: 16 pt of their own inside a padded Screen (36 pt,
-  with the white strip). They are the two entries of the new guard's list.
 - Driver Perfil tab, `SettingsRow` and both Safety screens: icon boxes of their own.
 - Rider Settings: its hex tints keep green on the payment method and amber on notifications,
   which say nothing. Move its rows to `iconBg` once #2025 lands.
