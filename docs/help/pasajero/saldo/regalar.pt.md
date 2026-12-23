@@ -1,7 +1,7 @@
 ---
 {
   "title": "Enviar TriciCoin da sua carteira de passageiro",
-  "date": "2026-12-21",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "gifts"
@@ -18,13 +18,15 @@
 }
 ---
 
-1. Abra a carteira e toque em **Presentear**. Se você também dirige, confira se está no app de passageiro. Na web, o presente também sai do saldo de passageiro.
-2. Escolha **Código** ou **Telefone**, informe o dado da outra pessoa e toque em **Buscar**. Se tiver o QR da pessoa, use **Escanear QR**.
-3. Confira o nome, mesmo se tiver aberto um link. Se aparecer outra pessoa, toque em **Trocar**. Se ninguém aparecer, confirme o telefone ou código que a pessoa usa no TriciGo.
-4. Digite o valor e, se quiser, uma mensagem. Confira tudo antes de tocar em **Enviar presente**. Esse toque faz o envio.
+1. Abra **TriciCoin** e toque em **Presentear**. Se você também dirige, confira se está no app de passageiro. No site você também usa o saldo de passageiro.
+2. Escolha **Código** ou **Telefone**, digite o dado da outra pessoa e toque em **Buscar**. Se tiver o QR dela, pode usar **Escanear QR**.
+3. Confira o nome, mesmo que tenha chegado por um link. Se aparecer outra pessoa, toque em **Trocar**. Se não aparecer ninguém, confirme qual telefone ou código ela usa no TriciGo.
+4. Digite o valor e, se quiser, uma mensagem. Confira os dois antes de tocar em **Enviar presente**, porque esse botão faz o envio.
 
-Se não conseguir enviar, verifique o saldo disponível e veja se houve erro ao carregá-lo.
+Se a outra pessoa dirige com o TriciGo, o presente vai para o saldo de motorista dela.
 
-Se a conexão cair depois do envio, não envie o presente de novo. No app de passageiro, abra **TriciCoin**, selecione **Todos** e puxe a lista para baixo para atualizá-la. Confira a data e o valor do presente. Se a lista continuar vazia ou se tiver dúvidas, fale com o suporte em **Perfil** → **Ajuda**.
+Se a conexão cair depois de enviar, não repita. Abra **TriciCoin**, escolha **Todos**, puxe para baixo para atualizar a lista e procure o presente pela data e pelo valor. Se tiver dúvidas, [escreva para o suporte](../ayuda/contacto.pt.md).
 
-Para receber um presente, use **Compartilhar meu código** nessa tela. Guarde para você os códigos de verificação que receber por SMS.
+## Receber um presente
+
+Toque em **Compartilhar meu código** nessa mesma tela. Se o seu saldo for 0, o app não deixa abri-la: compartilhe o código que aparece em **Perfil** → **Indicações**, que é o mesmo. Não compartilhe nenhum código que receber por SMS.

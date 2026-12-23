@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Request a company account for business rides",
-  "date": "2026-12-20",
+  "title": "Request a company account and travel on it",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "corporate"
@@ -15,19 +15,23 @@
 }
 ---
 
-1. Open **Profile** → **Corporate** in the rider app. If your company is already listed, check that account before submitting another request.
-2. To register on the web, visit [Empresas](https://tricigo.com/empresas) and select **Solicitar mi cuenta corporativa** (request a company account). Sign in with the account you will use for the company. You can also use the form in the app when available.
-3. Enter the company name and a Cuban mobile number for the contact person. Select the industry and company size. Check the details and select **Send request**.
-4. On the web, select **View my request**. You can also return to **Corporate** in the app. If you see **Request under review**, wait for a response. For **Request rejected**, read the reason if available and correct the details under **Corporate accounts** on the web.
+1. In the rider app, open **Profile** → **Corporate**. If your company already appears, check that account before sending another request. On the website, go to [Empresas](https://tricigo.com/empresas) and select **Solicitar mi cuenta corporativa**.
+2. Sign in with the account the company will use. Enter the company name and a Cuban mobile number for contact, and choose the industry and the size. Check the details and tap **Send request**.
+3. If **Request under review** appears, open **Corporate** again later to see the answer, because the app does not notify you when it changes. On the website, select **View my request**.
+4. If **Request rejected** appears, read the reason if there is one. Below it you will see the empty form. Enter the details again, now corrected, and tap **Send request**.
 
-## If submission is interrupted
+## If sending is interrupted
 
-If the form is still open, retry with the same details once you reconnect. If we already received your request, you will see the original. If you closed the form, reopen it with the same account in the same app or browser. Avoid starting a new application on another device to check.
+If the form is still open, try again with the same details once you are connected. If we already received the request, you will see the one you sent. If you closed the form, open it again with the same account in the same app or browser. Do not start another request on another device to check.
 
-- If your profile confirms receipt but cannot show the current status, select **Refresh status**. You do not need to submit again.
-- If a message says we already received different details, check the original request. Your later changes were not applied.
-- If the saved request cannot be read or you are still unsure whether it went through, contact support before starting another one.
+- If your profile confirms we received the request but cannot show the status, tap **Refresh status**. You do not need to send it again.
+- If a notice says we already received other details, check the original request. Later changes were not applied.
+- If the saved request cannot be read or it is not clear whether it was sent, [write to support](../ayuda/contacto.en.md) before starting another one.
 
 ## Once the account is approved
 
-Once you have access to the approved account, look for its name in the app. Account administrators can open **Employees**, **Edit policies** and **Billing**. To manage a group of drivers, open **Driver fleet**.
+The company pays from a balance that is topped up in advance. If you manage the account, open **Corporate** in the app, find **Billing**, enter the amount and tap **Top up**. Payment is by card and does not work from Cuba. Without enough balance, a ride cannot be charged to the company.
+
+For someone else to travel on the company's account, use **Employees** → **Add employee**. That person must already have a TriciGo account with a confirmed phone.
+
+To request a ride on the company's account, use [the website](https://tricigo.com/book). When the price appears, look for **Charge to** and tap the name of the company. The app does not have this option yet.

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Regalar TriciCoin desde tu billetera de pasajero",
-  "date": "2026-12-21",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "gifts"
@@ -18,13 +18,15 @@
 }
 ---
 
-1. Abre la billetera y toca **Regalar**. Si también conduces, comprueba que estás en la app de pasajero. En la web también usas el saldo de pasajero.
+1. Abre **TriciCoin** y toca **Regalar**. Si también conduces, comprueba que estás en la app de pasajero. En la web también usas el saldo de pasajero.
 2. Elige **Código** o **Teléfono**, escribe el dato de la otra persona y toca **Buscar**. Si tienes su QR, puedes usar **Escanear QR**.
 3. Comprueba el nombre, incluso si llegaste por un enlace. Si aparece otra persona, toca **Cambiar**. Si no aparece nadie, confirma qué teléfono o código usa en TriciGo.
-4. Escribe el importe y, si quieres, un mensaje. Revisa ambos antes de tocar **Enviar regalo**. Ese botón hace el envío.
+4. Escribe el importe y, si quieres, un mensaje. Revisa los dos antes de tocar **Enviar regalo**, porque ese botón hace el envío.
 
-Si no puedes regalar, revisa si tienes saldo disponible o si hubo un error al cargarlo.
+Si la otra persona conduce con TriciGo, el regalo llega a su saldo de conductor.
 
-Si se corta la conexión después de enviar, no repitas el envío. En la app de pasajero, abre **TriciCoin**, elige **Todos** y desliza hacia abajo para actualizar la lista. Comprueba la fecha y el importe del regalo. Si la lista sigue vacía o tienes dudas, consulta a soporte en **Perfil** → **Ayuda**.
+Si se corta la conexión después de enviar, no lo repitas. Abre **TriciCoin**, elige **Todos**, desliza hacia abajo para actualizar la lista y busca el regalo por fecha e importe. Si tienes dudas, [escribe a soporte](../ayuda/contacto.es.md).
 
-Para recibir un regalo, usa **Compartir mi código** en esa pantalla. Guarda para ti cualquier código de verificación que recibas por SMS.
+## Recibir un regalo
+
+Toca **Compartir mi código** en esa misma pantalla. Si tu saldo es 0, la app no te deja abrirla: comparte el código que aparece en **Perfil** → **Referidos**, que es el mismo. No compartas ningún código que recibas por SMS.

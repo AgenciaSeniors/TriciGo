@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar o saldo do motorista e exportar as movimentações",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "wallet"
@@ -13,8 +13,8 @@
 }
 ---
 
-1. Abra **TriciCoin** no app de motorista para conferir o saldo da sua atividade como motorista. Qualquer valor em **Retido** está reservado.
-2. Em **Transações**, procure a viagem pela data e pelo valor. Toque na movimentação se houver um link para a viagem. Mesmo quando você recebe em dinheiro, pode aparecer uma cobrança da comissão da viagem.
-3. Para guardar uma cópia das movimentações, toque no ícone de exportação ao lado do título. A opção **Exportar CSV** prepara um arquivo. Escolha onde salvá-lo se o celular oferecer essa opção. Mantenha o arquivo em local privado porque ele contém informações sobre seus ganhos.
+1. Abra **TriciCoin** no app de motorista. Aqui você vê o saldo da sua atividade como motorista. Se aparecer um valor em **Retido**, ele está reservado.
+2. Em **Transações**, procure a viagem pela data e pelo valor. Toque na movimentação que diz **Comissão** para abrir a viagem. Mesmo que tenha recebido em dinheiro, você verá uma cobrança pela comissão.
+3. Para guardar uma cópia das suas movimentações, toque na seta para baixo no canto superior direito, na linha do título. O app prepara um arquivo CSV, que abre como planilha. Ele contém informações sobre seus ganhos, então guarde-o em particular.
 
-Para abrir o recibo de uma recarga, toque em **Comprovante** se aparecer ao lado da movimentação. Você também pode entrar com a mesma conta em [seus recibos na web](https://tricigo.com/wallet/receipts) e selecionar **Baixar PDF** quando o documento estiver pronto.
+Para abrir o recibo de uma recarga, toque em **Comprovante** se aparecer ao lado da movimentação. Você também pode entrar com a mesma conta nos [seus recibos no site](https://tricigo.com/wallet/receipts) e escolher **Baixar PDF** quando o documento estiver pronto.
