@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
+import { AppError, corporateService, paymentService, invoiceService, walletService, type CorporateRequestOutcome } from '@tricigo/api';
 import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -32,6 +32,23 @@ type AccountWithMeta = CorporateAccount & {
 };
 const NO_ACCOUNTS: AccountWithMeta[] = [];
 type RequestBranch = 'loading' | 'list' | 'confirmed' | 'approved' | 'pending' | 'rejected' | 'form' | 'hidden';
+
+/** `lastKnown`: a newer read failed after this one, and the page says so. */
+type CompanyBalance = { amount: number | null; lastKnown: boolean };
+
+/**
+ * The company's balance, or null when it could not be read: never a balance of
+ * 0 (TG-454). corporateService.getCorporateBalance answers 0 on any error, so
+ * this reads it with walletService's, which throws. A 0 from here is real.
+ */
+async function readCompanyBalance(accountId: string): Promise<number | null> {
+  try {
+    return (await walletService.getCorporateBalance(accountId)).available;
+  } catch (err) {
+    console.warn('Failed to load company balance:', err);
+    return null;
+  }
+}
 
 export default function CorporatePage() {
   const router = useRouter();
@@ -90,7 +107,13 @@ export default function CorporatePage() {
   const [rechargeAccountId, setRechargeAccountId] = useState<string | null>(null);
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [recharging, setRecharging] = useState(false);
-  const [corporateBalances, setCorporateBalances] = useState<Record<string, number>>({});
+  // An amount of null: the read failed, and the page says so with a retry instead of 0.
+  // undefined: being read. The list can show a company before its balance
+  // arrives (an approval found while the page is open, TG-273).
+  const [corporateBalances, setCorporateBalances] = useState<Record<string, CompanyBalance | undefined>>({});
+  // Balance reads per company: how many started, the newest one that decided what is shown and
+  // the newest one that failed.
+  const balanceReadsRef = useRef<Record<string, { started: number; shown: number; failed: number }>>({});
 
   // Billing summary + recent rides (parity with the client "Facturación" card)
   const [billingAccountId, setBillingAccountId] = useState<string | null>(null);
@@ -160,6 +183,29 @@ export default function CorporatePage() {
   const [addingEmployee, setAddingEmployee] = useState(false);
 
 
+  // Every read of a company balance goes through here, because they overlap: the
+  // list is read again when an approval arrives, "Reintentar", a credited
+  // payment. An answer never replaces the one of a read that started later.
+  // `outdated`: the balance on screen is known to be old (a credit just came
+  // in), so a failure takes it away. Otherwise a failure keeps it as the last one known,
+  // and so does the answer of a read from before that failure.
+  const readBalance = useCallback(async (accountId: string, { outdated = false } = {}) => {
+    const reads = (balanceReadsRef.current[accountId] ??= { started: 0, shown: 0, failed: 0 });
+    const mine = ++reads.started;
+    const amount = await readCompanyBalance(accountId);
+    if (amount === null) reads.failed = Math.max(reads.failed, mine);
+    if (mine < reads.shown) return;
+    if (amount !== null || outdated) {
+      reads.shown = mine;
+      setCorporateBalances((prev) => ({ ...prev, [accountId]: { amount, lastKnown: amount !== null && mine < reads.failed } }));
+    } else if (mine === reads.started) {
+      setCorporateBalances((prev) => {
+        const kept = prev[accountId]?.amount ?? null;
+        return { ...prev, [accountId]: { amount: kept, lastKnown: kept !== null } };
+      });
+    }
+  }, []);
+
   const loadAccounts = useCallback(async (uid: string) => {
     try {
       const data = await corporateService.getMyAccounts(uid);
@@ -170,25 +216,25 @@ export default function CorporatePage() {
         }),
       );
       setAccountsRead({ ownerId: uid, list: withRoles });
-      // Load balances for admin accounts
-      const balances: Record<string, number> = {};
-      await Promise.all(
-        withRoles.filter((a) => a.role === 'admin').map(async (acc) => {
-          balances[acc.id] = await corporateService.getCorporateBalance(acc.id);
-        }),
-      );
-      setCorporateBalances(balances);
+      // The balances arrive on their own: a slow one does not hide the companies.
+      withRoles.filter((a) => a.role === 'admin').forEach((acc) => { void readBalance(acc.id); });
     } catch {
       setError(t('corporate_load_error', { defaultValue: 'No se pudieron cargar las cuentas corporativas' }));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, readBalance]);
 
   useEffect(() => {
     if (!userId) return;
     loadAccounts(userId);
   }, [userId, loadAccounts]);
+
+  // "Reintentar" under a company balance that could not be read.
+  const retryBalance = (accountId: string) => {
+    setCorporateBalances((prev) => ({ ...prev, [accountId]: undefined }));
+    void readBalance(accountId);
+  };
 
   // Most recent corporate request — drives the empty-state UI (form / "in
   // review" / "rejected — resubmit"), parity con el client.
@@ -407,9 +453,8 @@ export default function CorporatePage() {
       (async () => {
         const accountId = (await paymentService.getPaymentIntent(returnIntentId))?.corporate_account_id;
         if (!accountId) return;
-        const newBalance = await corporateService.getCorporateBalance(accountId);
+        await readBalance(accountId, { outdated: true });
         if (cancelled) return;
-        setCorporateBalances((prev) => ({ ...prev, [accountId]: newBalance }));
         setRechargeSuccess(accountId);
         setRechargeAmount('');
       })().catch(() => { /* the balance shows on the next load */ });
@@ -690,6 +735,7 @@ export default function CorporatePage() {
               ? Math.max(0, Math.min(100, (budgetRemaining / acc.monthly_budget_trc) * 100))
               : 0;
             const isAdmin = acc.role === 'admin';
+            const companyBalance = corporateBalances[acc.id];
             const isEditing = editingId === acc.id;
             const justSaved = saveSuccess === acc.id;
             const justRecharged = rechargeSuccess === acc.id;
@@ -746,10 +792,35 @@ export default function CorporatePage() {
                 {isAdmin && (
                   <div style={{ marginBottom: '0.75rem' }}>
                     <p style={labelStyle}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {formatTRC(corporateBalances[acc.id] ?? 0)}
-                      </p>
+                    {/* The focus moves here with "Reintentar": its button goes away. */}
+                    <div tabIndex={-1} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem 0.75rem', outline: 'none' }}>
+                      {companyBalance === undefined ? (
+                        <p role="status" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                          {t('wallet.loading_balance')}
+                        </p>
+                      ) : companyBalance.amount === null ? (
+                        <>
+                          {/* On a line of its own, so the two buttons below are level. */}
+                          <p role="alert" style={{ flexBasis: '100%', margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                            {t('corporate_balance_load_error')}
+                          </p>
+                          <button
+                            type="button"
+                            aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
+                            onClick={(e) => {
+                              e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                              retryBalance(acc.id);
+                            }}
+                            style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
+                          >
+                            {t('corporate_balance_retry')}
+                          </button>
+                        </>
+                      ) : (
+                        <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {formatTRC(companyBalance.amount)}
+                        </p>
+                      )}
                       <button
                         onClick={() => setRechargeAccountId(rechargeAccountId === acc.id ? null : acc.id)}
                         style={{
@@ -761,6 +832,11 @@ export default function CorporatePage() {
                         {t('corporate_recharge_btn', { defaultValue: 'Recargar' })}
                       </button>
                     </div>
+                    {companyBalance?.lastKnown && (
+                      <p role="status" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        {t('rider:home.balance_last_known')}
+                      </p>
+                    )}
                     {rechargeAccountId === acc.id && (
                       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.6rem', alignItems: 'center' }}>
                         <input
@@ -839,7 +915,13 @@ export default function CorporatePage() {
                                   </div>
                                   <div style={{ textAlign: 'right' }}>
                                     <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
-                                    <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{formatTRC(corporateBalances[acc.id] ?? 0)}</p>
+                                    <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                      {companyBalance === undefined
+                                        ? t('wallet.loading_balance')
+                                        : companyBalance.amount === null
+                                          ? t('corporate_balance_load_error')
+                                          : formatTRC(companyBalance.amount)}
+                                    </p>
                                   </div>
                                 </div>
                               </div>

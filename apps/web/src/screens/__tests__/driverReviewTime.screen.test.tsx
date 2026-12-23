@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 
 it('explains how to check a driver application without promising a turnaround', async () => {
   await renderScreen(ConductoresPage);
-  const steps = document.querySelector('main ol')?.textContent;
+  const steps = document.querySelector('main > ol')?.textContent;
   expect(steps).not.toMatch(/rápido|menos de un minuto|\d+\s*(?:minuto|hora|día)/i);
   expect(steps).toContain('estado de tu solicitud');
 });
