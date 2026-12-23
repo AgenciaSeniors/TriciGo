@@ -18,8 +18,8 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 
 const sheet = vi.hoisted(() => ({
-  /** When a mounted sheet opens: at once, when asked, only from this mount on, or never. */
-  opens: 'at once' as 'at once' | 'when asked' | 'never' | number,
+  /** When a mounted sheet opens: at once, slowly (it starts at 2.5 s and ends at 6.8 s), when asked, only from this mount on, or never. */
+  opens: 'at once' as 'at once' | 'slowly' | 'when asked' | 'never' | number,
   mounts: 0,
   asked: [] as number[],
 }));
@@ -28,11 +28,20 @@ vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   const { createElement: h, forwardRef, useEffect, useImperativeHandle } = await import('react');
   const { View } = await import('react-native');
-  type Props = { children?: React.ReactNode; index?: number; onChange?: (index: number) => void };
-  const Sheet = forwardRef<unknown, Props>(function Sheet({ children, index = 0, onChange }, ref) {
+  type Props = {
+    children?: React.ReactNode;
+    index?: number;
+    onChange?: (index: number) => void;
+    onAnimate?: (from: number, to: number) => void;
+  };
+  const Sheet = forwardRef<unknown, Props>(function Sheet({ children, index = 0, onChange, onAnimate }, ref) {
     useEffect(() => {
       sheet.mounts += 1;
       if (sheet.opens === 'at once' || (typeof sheet.opens === 'number' && sheet.mounts >= sheet.opens)) onChange?.(index);
+      if (sheet.opens === 'slowly') {
+        setTimeout(() => onAnimate?.(-1, index), 2_500);
+        setTimeout(() => onChange?.(index), 6_800);
+      }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     useImperativeHandle(ref, () => ({
@@ -77,9 +86,33 @@ describe('DraggableSheet always opens', () => {
   it('asks a sheet that did not open to go to its first height, and stops once it does', async () => {
     sheet.opens = 'when asked';
     await show();
-    await advance(900);
+    await advance(1_900);
     expect(sheet.asked).toEqual([]);
     await advance(20_000);
+    expect(sheet.asked).toEqual([1]);
+    expect(sheet.mounts).toBe(1);
+  });
+
+  it('lets a slow opening end: it is neither asked again nor mounted again, and nothing flashes', async () => {
+    sheet.opens = 'slowly';
+    await show();
+    await advance(1_900);
+    // Two quiet seconds ask once, before the sheet said it was opening.
+    await advance(700);
+    const asked = sheet.asked.length;
+    await advance(4_100);
+    expect(sheet.asked).toHaveLength(asked);
+    await advance(20_000);
+    expect(sheet.asked).toHaveLength(asked);
+    expect(sheet.mounts).toBe(1);
+  });
+
+  it('does not count a second in which the JS thread was stuck', async () => {
+    sheet.opens = 'never';
+    await show();
+    vi.setSystemTime(Date.now() + 5_000);
+    await advance(3_100);
+    // Three seconds were looked at and the first came 5 s late: two quiet ones, one request.
     expect(sheet.asked).toEqual([1]);
     expect(sheet.mounts).toBe(1);
   });
@@ -102,12 +135,19 @@ describe('DraggableSheet always opens', () => {
 
   it('keeps a button under the sheet that brings it back, also when it was lost after opening', async () => {
     await show();
-    expect(screenText()).not.toContain(SHOW_AGAIN());
-    await advance(1_000);
     await press(getButton(SHOW_AGAIN()));
     expect(sheet.mounts).toBe(2);
     await advance(20_000);
     expect(sheet.mounts).toBe(2);
+  });
+
+  it('offers that button only once the sheet is late, never while it comes up', async () => {
+    sheet.opens = 'never';
+    await show();
+    await advance(1_900);
+    expect(screenText()).not.toContain(SHOW_AGAIN());
+    await advance(200);
+    expect(screenText()).toContain(SHOW_AGAIN());
   });
 
   it('does not touch a sheet mounted closed on purpose, nor offers to show one that can be closed', async () => {

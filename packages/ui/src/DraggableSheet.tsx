@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet, Platform, Pressable, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheetLib, {
@@ -20,11 +20,15 @@ import { Text } from './Text';
 const BUTTON_UNDER_FIELD = 92;
 
 /**
- * TG-463: how long a sheet has to say it opened, how many times it is asked to open, and how
- * many times it is mounted again after that.
+ * TG-463: a sheet that has not opened is looked at once a second. After ASK_AT quiet seconds it is
+ * asked to open, each second; at REMOUNT_AT it is mounted again, REMOUNTS times at most. An
+ * opening under way gets OPENING_MAX seconds: on a slow phone a good one ended 4 to 5 s after the
+ * first drawing.
  */
 const OPEN_CHECK_MS = 1000;
-const OPEN_TRIES = 2;
+const ASK_AT = 2;
+const REMOUNT_AT = 4;
+const OPENING_MAX = 5;
 const REMOUNTS = 2;
 
 export interface DraggableSheetProps {
@@ -141,57 +145,94 @@ function SheetFooter(props: BottomSheetFooterProps) {
  * same frame: when it runs after, nothing opens the sheet any more. The snap points of the trip
  * change right after the mount (its footer is measured), which sorts those reactions again.
  *
- * onChange is the proof that it opened: it is called when the opening ends. Without it the sheet
- * is asked to open, and later mounted again. animateOnMount={false} is no way out: the same
- * reaction places the sheet, and with it a lost turn is never repeated.
+ * onChange is the proof that it opened: it is called when the opening ends. onAnimate says it
+ * started, so the reaction did run. Without either, the sheet is asked to open, and later mounted
+ * again. animateOnMount={false} is no way out: the same reaction places the sheet, and with it a
+ * lost turn is never repeated.
  */
 function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialIndex: number) {
   const [mount, setMount] = useState(0);
   const opened = useRef(false);
+  const opening = useRef(false);
+  const offer = useRef<(() => void) | null>(null);
   const indexRef = useRef(initialIndex);
   indexRef.current = initialIndex;
 
   const again = useCallback(() => {
     opened.current = false;
+    opening.current = false;
     setMount((n) => n + 1);
   }, []);
 
   useEffect(() => {
     if (Platform.OS === 'web' || indexRef.current < 0) return undefined;
-    let tries = 0;
-    const timer = setInterval(() => {
-      if (opened.current) {
-        clearInterval(timer);
-      } else if (tries < OPEN_TRIES) {
-        tries += 1;
-        ref.current?.snapToIndex(indexRef.current);
-      } else {
-        clearInterval(timer);
-        if (mount < REMOUNTS) again();
-      }
-    }, OPEN_CHECK_MS);
-    return () => clearInterval(timer);
+    let quiet = 0;
+    let openingFor = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      const due = Date.now() + OPEN_CHECK_MS;
+      timer = setTimeout(() => {
+        if (opened.current) return;
+        if (Date.now() - due > OPEN_CHECK_MS / 2) {
+          // The JS thread was stuck, or the app in the background: that second says nothing, and
+          // what the sheet had to say may be waiting right behind.
+          wait();
+          return;
+        }
+        if (opening.current && openingFor < OPENING_MAX) {
+          openingFor += 1;
+          wait();
+          return;
+        }
+        quiet += 1;
+        if (quiet >= REMOUNT_AT) {
+          if (mount < REMOUNTS) again();
+          return;
+        }
+        if (quiet >= ASK_AT) {
+          offer.current?.();
+          ref.current?.snapToIndex(indexRef.current);
+        }
+        wait();
+      }, OPEN_CHECK_MS);
+    };
+    wait();
+    return () => clearTimeout(timer);
   }, [mount, ref, again]);
 
   const onIndex = useCallback((index: number) => {
-    if (index >= 0) opened.current = true;
+    if (index < 0) return;
+    opened.current = true;
+    offer.current?.();
+  }, []);
+  const onAnimate = useCallback((_from: number, to: number) => {
+    if (to >= 0) opening.current = true;
   }, []);
 
-  return { mount, again, onIndex };
+  return { mount, again, onIndex, onAnimate, offer };
 }
 
 /**
- * TG-463: the way back to the panel when it is not on the screen. It waits as long as the sheet
- * has to open, so it never flashes while the sheet comes up, and it keeps that wait to itself: a
- * state of the sheet would draw the whole trip again.
+ * TG-463: the way back to the panel when it is not on the screen. It is offered once the sheet
+ * opened (it covers the button) or once it is late, so it never flashes while the sheet comes up.
+ * It keeps that to itself: a state of the sheet would draw the whole trip again.
  */
-function ShowAgain({ background, ink, bottomPad, onPress }: { background: string; ink: string; bottomPad: number; onPress: () => void }) {
+function ShowAgain({ offer, background, ink, bottomPad, onPress }: {
+  offer: React.RefObject<(() => void) | null>;
+  background: string;
+  ink: string;
+  bottomPad: number;
+  onPress: () => void;
+}) {
   const { t } = useTranslation('common');
   const [due, setDue] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setDue(true), OPEN_CHECK_MS);
-    return () => clearTimeout(timer);
-  }, []);
+  // Before the effects of the sheet, its next sibling: it can say it opened in its first one.
+  useLayoutEffect(() => {
+    offer.current = () => setDue(true);
+    return () => {
+      offer.current = null;
+    };
+  }, [offer]);
   if (!due) return null;
   return (
     <Pressable
@@ -231,7 +272,7 @@ export function DraggableSheet({
   const ref = sheetRef ?? internalRef;
   const insets = useSafeAreaInsets();
   const bottomPad = bottomSafeArea ? insets.bottom : 0;
-  const { mount, again, onIndex } = useOpensForSure(ref, initialIndex);
+  const { mount, again, onIndex, onAnimate, offer } = useOpensForSure(ref, initialIndex);
 
   const isDark = theme === 'dark';
   // Dark: the brand's navy page color (cubanDark, TG-101), also under the footer.
@@ -372,6 +413,7 @@ export function DraggableSheet({
           4.3.0 can send it back below the screen on a render, and says nothing). */}
       {!enablePanDownToClose && (
         <ShowAgain
+          offer={offer}
           background={sheetColor}
           ink={isDark ? cubanDark.ink.primary : cubanLight.ink.primary}
           bottomPad={bottomPad}
@@ -396,6 +438,7 @@ export function DraggableSheet({
         footerComponent={withFooter ? SheetFooter : undefined}
         enablePanDownToClose={enablePanDownToClose}
         onChange={handleSheetChange}
+        onAnimate={onAnimate}
         style={style}
         topInset={topInset}
         animateOnMount
