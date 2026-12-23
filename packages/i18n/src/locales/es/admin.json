@@ -299,6 +299,7 @@
     "amounts_load_error": "No pudimos cargar los montos.",
     "amounts_retry": "Reintentar",
     "amounts_invalid": "Los montos tienen que ser números enteros, 0 o más.",
+    "amounts_saved_unavailable": "Los montos se guardaron. Vuelve a cargar los datos para verlos.",
     "amounts_saved": "Montos guardados. Se aplican a los próximos referidos que se paguen.",
     "amounts_discard": "Descartar cambios",
     "amounts_saving": "Guardando…",

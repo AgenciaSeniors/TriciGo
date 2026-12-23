@@ -299,6 +299,7 @@
     "amounts_load_error": "Não foi possível carregar os valores.",
     "amounts_retry": "Tentar de novo",
     "amounts_invalid": "Os valores precisam ser números inteiros, 0 ou mais.",
+    "amounts_saved_unavailable": "Os valores foram salvos. Recarregue os dados para vê-los.",
     "amounts_saved": "Valores salvos. Valem para as próximas indicações pagas.",
     "amounts_discard": "Descartar alterações",
     "amounts_saving": "Salvando…",

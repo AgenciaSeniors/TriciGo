@@ -299,6 +299,7 @@
     "amounts_load_error": "We couldn't load the amounts.",
     "amounts_retry": "Retry",
     "amounts_invalid": "Amounts must be whole numbers, 0 or more.",
+    "amounts_saved_unavailable": "The amounts were saved. Reload the data to see them.",
     "amounts_saved": "Amounts saved. They apply to the next referrals that get paid.",
     "amounts_discard": "Discard changes",
     "amounts_saving": "Saving…",
