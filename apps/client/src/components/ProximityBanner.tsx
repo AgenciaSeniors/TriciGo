@@ -21,6 +21,8 @@ interface ProximityBannerProps {
   onDismiss: () => void;
   /** TG8-04: the height it really takes of the map's bottom edge, margins included, each time it changes. */
   onHeight?: (height: number) => void;
+  /** TG8-04: 'flow' draws it under the map, in the screen's flow, instead of over the map's bottom. */
+  placement?: 'overlay' | 'flow';
 }
 
 const COLORS = {
@@ -43,7 +45,7 @@ export const PROXIMITY_BANNER_HEIGHT = 90;
  * Over the top of the screen it covered SOS for the ~15 s it is up, and a tap
  * there closed the banner (TG-150). The driver is at the centre of the map.
  */
-export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, onHeight, isDelivery = false, serviceType = null }: ProximityBannerProps) {
+export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, onHeight, isDelivery = false, serviceType = null, placement = 'overlay' }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
   const slideAnim = useRef(new Animated.Value(60)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -98,7 +100,7 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, onHei
     <Pressable
       onPress={handleDismiss}
       onLayout={onHeight ? (e) => onHeight(e.nativeEvent.layout.height) : undefined}
-      style={styles.wrapper}
+      style={placement === 'flow' ? styles.flowWrapper : styles.wrapper}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
@@ -138,6 +140,9 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, onHei
 }
 
 const styles = StyleSheet.create({
+  flowWrapper: {
+    padding: 10,
+  },
   wrapper: {
     position: 'absolute',
     bottom: 0,

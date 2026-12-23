@@ -177,6 +177,16 @@ export function aboveMapOrnaments(cover: number): number {
   return mapOrnamentsStrip(cover).top + MAP_ORNAMENT_MARGIN;
 }
 
+/**
+ * Whether something drawn over a map's bottom edge (a banner `overlay` tall) still
+ * leaves `need` of the map clear over it: the ornaments' strip, or a control's room if
+ * it needs more. A screen that gets `false` draws it out of the map instead (TG8-04).
+ */
+export function overlayFitsOverMap(mapHeight: number | null | undefined, overlay: number | null | undefined, need: number = MAP_ORNAMENT_STRIP): boolean {
+  if (!finite(mapHeight) || mapHeight <= 0 || !finite(overlay)) return true;
+  return mapHeight - Math.max(0, overlay) >= Math.max(MAP_ORNAMENT_STRIP, need);
+}
+
 /** Where the driver home's sheet is: its top in the tab screen, as the sheet reports it, or a panel's height. */
 export type HomeSheetPlace = { top: number } | { px: number };
 

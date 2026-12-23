@@ -19,11 +19,11 @@ import { asScreenText, flush, getButton, press, renderScreen, screenText, waitFo
 import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { incidentService, rideService, trustedContactService } from '@tricigo/api';
-import { Alert, Linking } from 'react-native';
+import { Alert, Dimensions, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { tr } from '@tricigo/screen-test/i18n';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { MAP_ORNAMENT_STRIP, formatArrivalTime, haversineDistance, polylineLengthM, vehicleTripMinutes, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { MAP_ORNAMENT_STRIP, mapOrnamentsStrip, formatArrivalTime, haversineDistance, polylineLengthM, vehicleTripMinutes, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -61,6 +61,7 @@ vi.mock('@/components/RideMapView', () => ({
       'data-testid': 'ride-map',
       // What the map keeps the Mapbox logo and "Recentrar" above (TG8-04).
       'data-bottom-overlay': String(props.bottomOverlay ?? 0),
+      'data-height': String(props.height ?? 0),
       'data-driver-eta': String(props.driverEtaMinutes ?? 'none'),
       // How much of the drawn route the map paints as travelled.
       'data-route-progress': String(props.routeProgress ?? 'none'),
@@ -337,6 +338,45 @@ describe('driver arriving and arrived at the pickup', () => {
     await act(async () => { await layoutView(banner, { y: 230, height: 90 }); });
     expect(map()).toBe('90');
   }, 15_000);
+
+  // TG8-04 (round 2): on a 360 x 640 phone the map is 256 pt. A banner that does not leave
+  // the logo's strip and "Recentrar" (14 + 44 pt) over the map goes in the flow under it.
+  it.each([
+    ['pickup', 'passenger'], ['dropoff', 'passenger'], ['dropoff', 'cargo'],
+  ] as const)('the %s banner (%s) never pushes the logo or "Recentrar" off a 256 pt map', async (kind, mode) => {
+    const realGet = Dimensions.get.bind(Dimensions);
+    const dims = vi.spyOn(Dimensions, 'get').mockImplementation(((what: 'window' | 'screen') =>
+      what === 'window' ? { width: 360, height: 640, scale: 2, fontScale: 2 } : realGet(what)) as never);
+    if (kind === 'dropoff') mapbox.toDropoffMin = 1;
+    const status = kind === 'pickup' ? 'driver_en_route' : 'in_progress';
+    driver.current = kind === 'pickup' ? point(0.1) : point(9.8);
+    useRideStore.getState().setActiveRide(ride(status, { ride_mode: mode }) as never);
+    useRideStore.getState().setRideWithDriver(withDriver(status) as never);
+    useRideStore.getState().setFlowStep('active');
+    await renderScreen(RideActiveView);
+    const mapEl = () => document.querySelector('[data-testid="ride-map"]')!;
+    await waitFor(() => { if (!document.querySelector('[role="alert"]')) throw new Error('no banner'); }, 3000);
+    const mapH = Number(mapEl().getAttribute('data-height'));
+    expect(mapH).toBe(256);
+    for (const h of [90, 135, 193, 241, 289]) {
+      const banner = document.querySelector('[role="alert"]') as HTMLElement;
+      await act(async () => { await layoutView(banner, { y: 0, height: h }); });
+      const cover = Number(mapEl().getAttribute('data-bottom-overlay'));
+      const over = mapEl().parentElement!.contains(document.querySelector('[role="alert"]'));
+      // What covers the map's bottom leaves the strip and the recenter button on the map.
+      const strip = mapOrnamentsStrip(cover);
+      expect(strip.bottom).toBeGreaterThanOrEqual(0);
+      expect(strip.top).toBeLessThanOrEqual(mapH);
+      expect(14 + cover + 44).toBeLessThanOrEqual(mapH);
+      // Over the map it is the cover; under it, the map has no cover.
+      expect(cover).toBe(over ? h : 0);
+      expect(over).toBe(h + 58 <= mapH);
+    }
+    // Closed: nothing covers the map.
+    await press(document.querySelector('[role="alert"]') as HTMLElement);
+    await waitFor(() => expect(mapEl().getAttribute('data-bottom-overlay')).toBe('0'), 3000);
+    dims.mockRestore();
+  }, 20_000);
 
   it('drops the banner and every minute figure once the driver is at the pickup', async () => {
     await startAt('driver_en_route', point(0.1));

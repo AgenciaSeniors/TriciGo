@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay, MAP_ORNAMENT_STRIP } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay, MAP_ORNAMENT_STRIP, overlayFitsOverMap } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -50,6 +50,9 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
+
+/** The recenter button's room over the map's bottom cover: 14 pt margin and 44 pt tall (RideMapView). */
+const RECENTER_FAB_SPACE = 14 + 44;
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { arrivedFarFromPin, destinationArrivalBodyKey, destinationArrivalTitleKey } from '@/lib/arrivalCopy';
@@ -370,10 +373,15 @@ export function RideActiveView() {
   const [proximityBannerH, setProximityBannerH] = useState<number | null>(null);
   const proximityShown = proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner;
   useEffect(() => { if (!proximityShown) setProximityBannerH(null); }, [proximityShown]);
-  const proximityCover = proximityShown ? proximityBannerH ?? PROXIMITY_BANNER_HEIGHT : 0;
 
   // X3.2: Dynamic map height — 40% of screen
   const mapHeight = Math.round(Dimensions.get('window').height * 0.4);
+  // TG8-04: over the map the banner must leave the logo's strip and "Recentrar" (14 + 44 pt).
+  // Taller (large text on a short phone), it goes in the flow under the map, text whole.
+  // Its height is the same in both places (same width), so the choice does not loop.
+  const proximityOverMap = overlayFitsOverMap(mapHeight, proximityBannerH ?? PROXIMITY_BANNER_HEIGHT, RECENTER_FAB_SPACE);
+  const proximityPlacement = proximityOverMap ? 'overlay' : 'flow';
+  const proximityCover = proximityShown && proximityOverMap ? proximityBannerH ?? PROXIMITY_BANNER_HEIGHT : 0;
 
   // X3.3: ETA pulse animation when < 3 minutes
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -1266,7 +1274,7 @@ export function RideActiveView() {
           </View>
         )}
         {/* Proximity banners: on the map's bottom edge, clear of SOS and of the driver (TG-150). */}
-        {proximityAlert.showPickupBanner && (
+        {proximityOverMap && proximityAlert.showPickupBanner && (
           <ProximityBanner
             type="pickup"
             driverName={rideWithDriver?.driver_name}
@@ -1274,18 +1282,42 @@ export function RideActiveView() {
             etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissPickupBanner}
             onHeight={setProximityBannerH}
+            placement={proximityPlacement}
           />
         )}
-        {proximityAlert.showDropoffBanner && (
+        {proximityOverMap && proximityAlert.showDropoffBanner && (
           <ProximityBanner
             type="dropoff"
             isDelivery={isDelivery}
             etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissDropoffBanner}
             onHeight={setProximityBannerH}
+            placement={proximityPlacement}
           />
         )}
       </View>
+      {/* TG8-04: too tall to leave the map's controls over it, the banner goes right under the map. */}
+      {!proximityOverMap && proximityAlert.showPickupBanner && (
+        <ProximityBanner
+          type="pickup"
+          driverName={rideWithDriver?.driver_name}
+          serviceType={activeRide.service_type}
+          etaMinutes={shownEtaMinutes}
+          onDismiss={proximityAlert.dismissPickupBanner}
+          onHeight={setProximityBannerH}
+          placement={proximityPlacement}
+        />
+      )}
+      {!proximityOverMap && proximityAlert.showDropoffBanner && (
+        <ProximityBanner
+          type="dropoff"
+          isDelivery={isDelivery}
+          etaMinutes={shownEtaMinutes}
+          onDismiss={proximityAlert.dismissDropoffBanner}
+          onHeight={setProximityBannerH}
+          placement={proximityPlacement}
+        />
+      )}
       {/* Bug B — fixed action bar: Mensaje · Llamar · Seguridad.
            Sits between the map and the scrolling panel so it's always
            visible. Gated only on the active ride (NOT rideWithDriver),
