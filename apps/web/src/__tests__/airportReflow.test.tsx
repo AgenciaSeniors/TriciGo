@@ -6,6 +6,8 @@ import AirportRoutePage, { generateMetadata } from '../app/transporte/aeropuerto
 import { AIRPORT, AIRPORT_ROUTES } from '../lib/airport-routes';
 
 vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => [] }));
+// The pages read prices on the server (TG-129); no test contacts a backend. The prices are in airportFares.test.tsx.
+vi.mock('@/lib/public-fares-server', () => ({ getPublicFaresServer: async () => ({ ok: false, reason: 'empty' }) }));
 
 function renderPage(element: ReactElement) {
   const container = document.createElement('div');

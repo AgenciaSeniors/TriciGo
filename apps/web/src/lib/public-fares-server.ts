@@ -40,6 +40,12 @@ export interface PublicFaresData {
    * nothing: the page then states no zone minimum.
    */
   zoneMinimums: ZoneMinimumRow[];
+  /**
+   * The function answered, and every row was usable: an empty list then means
+   * that no minimum applies. With false, a price that crosses the zone is not
+   * known (the airport pages show none, because it could be under the real one).
+   */
+  zoneMinimumsRead: boolean;
 }
 
 export type PublicFaresResult =
@@ -62,9 +68,15 @@ function cap(value: unknown): number | null {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
 }
 
-function zoneRows(data: unknown): ZoneMinimumRow[] {
-  if (!Array.isArray(data)) return [];
-  return data.filter(
+interface ZoneRead {
+  rows: ZoneMinimumRow[];
+  read: boolean;
+}
+const NOT_READ: ZoneRead = { rows: [], read: false };
+
+function zoneRows(data: unknown): ZoneRead {
+  if (!Array.isArray(data)) return NOT_READ;
+  const rows = data.filter(
     (z): z is ZoneMinimumRow =>
       typeof z?.service_type === 'string' &&
       typeof z?.zone_name === 'string' &&
@@ -73,13 +85,14 @@ function zoneRows(data: unknown): ZoneMinimumRow[] {
       Number.isFinite(z.min_fare_cup) &&
       z.min_fare_cup > 0,
   );
+  return { rows, read: rows.length === data.length };
 }
 
-/** Never rejects and never waits past `timeoutMs`: any problem is "no zone minimum". */
-function readZoneMinimums(supabase: Client, signal: AbortSignal, timeoutMs: number): Promise<ZoneMinimumRow[]> {
+/** Never rejects and never waits past `timeoutMs`: any problem is "not read". */
+function readZoneMinimums(supabase: Client, signal: AbortSignal, timeoutMs: number): Promise<ZoneRead> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const giveUp = new Promise<ZoneMinimumRow[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), timeoutMs);
+  const giveUp = new Promise<ZoneRead>((resolve) => {
+    timer = setTimeout(() => resolve(NOT_READ), timeoutMs);
   });
   const read = (async () => {
     try {
@@ -91,16 +104,16 @@ function readZoneMinimums(supabase: Client, signal: AbortSignal, timeoutMs: numb
           p_dropoff_lng: ZONE_PROBE.dropoff.lng,
         } as never)
         .abortSignal(signal);
-      return res.error ? [] : zoneRows(res.data);
+      return res.error ? NOT_READ : zoneRows(res.data);
     } catch {
-      return [];
+      return NOT_READ;
     }
   })();
   return Promise.race([read, giveUp]).finally(() => clearTimeout(timer));
 }
 
 async function readOnce(supabase: Client, signal: AbortSignal, zoneTimeoutMs: number): Promise<PublicFaresResult> {
-  const [configs, rules, waitCap, zoneMinimums] = await Promise.all([
+  const [configs, rules, waitCap, zone] = await Promise.all([
     supabase
       .from('service_type_configs')
       .select('slug, min_fare_cup, free_wait_minutes, per_wait_minute_rate_cup')
@@ -129,7 +142,10 @@ async function readOnce(supabase: Client, signal: AbortSignal, zoneTimeoutMs: nu
   const r = (rules.data ?? []) as FareRuleRow[];
   if (c.length === 0 || r.length === 0) return { ok: false, reason: 'empty' };
   const capValue = waitCap.error ? null : cap((waitCap.data as { value?: unknown } | null)?.value);
-  return { ok: true, data: { configs: c, rules: r, maxBillableWaitMinutes: capValue, zoneMinimums } };
+  return {
+    ok: true,
+    data: { configs: c, rules: r, maxBillableWaitMinutes: capValue, zoneMinimums: zone.rows, zoneMinimumsRead: zone.read },
+  };
 }
 
 /** A reader that keeps a success for `ttlMs` and shares one read among requests that arrive together. */

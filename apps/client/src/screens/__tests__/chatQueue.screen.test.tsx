@@ -17,11 +17,15 @@ vi.mock('@react-native-community/netinfo', () => ({
   },
 }));
 
+// One entry per message, as createChatQueue stores them.
 async function saveQueue(queue: QueueItem[]) {
-  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+  await AsyncStorage.multiSet(queue.map((m) => [`${QUEUE_KEY}:${m.senderId}:${m.rideId}:${m.localId}`, JSON.stringify(m)]));
 }
 async function loadQueue(): Promise<QueueItem[]> {
-  return JSON.parse(await AsyncStorage.getItem(QUEUE_KEY) ?? '[]');
+  const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(`${QUEUE_KEY}:`));
+  return (await AsyncStorage.multiGet(keys))
+    .map(([, raw]) => JSON.parse(raw!) as QueueItem)
+    .sort((x, y) => x.queuedAt - y.queuedAt || x.localId.localeCompare(y.localId));
 }
 async function reconnect(count = 1) {
   const pending: (void | Promise<void>)[] = [];
@@ -40,12 +44,11 @@ interface QueueItem {
   rideId: string;
   senderId: string;
   body: string;
-  attemptCount: number;
   queuedAt: number;
 }
 
 function item(localId = 'local-first', rideId = RIDE_ID): QueueItem {
-  return { localId, rideId, senderId: USER_ID, body: localId, attemptCount: 1, queuedAt: 1 };
+  return { localId, rideId, senderId: USER_ID, body: localId, queuedAt: 1 };
 }
 
 function deferred() {
@@ -157,7 +160,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await draining;
       await flush();
     }
-    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item(), attemptCount: 3 }]));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([item()]));
     expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -184,7 +187,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await draining;
       await flush();
     }
-    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item('local-second'), attemptCount: 2 }]));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([item('local-second')]));
     expect(sent).toEqual(['local-first', 'local-second', 'local-first']);
     expect(sendSpy).toHaveBeenCalledTimes(3);
   });
@@ -205,7 +208,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await draining;
       await flush();
     }
-    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item(), attemptCount: 2 }]));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([item()]));
     expect(sendSpy).toHaveBeenCalledTimes(1);
 
     answer = success;
@@ -296,4 +299,98 @@ it('preserves an enqueue whose storage write overlaps removal of a delivered mes
   await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
   expect(sent).toEqual(['local-first', 'local-second', 'local-second']);
   expect(sendSpy).toHaveBeenCalledTimes(3);
+});
+
+// A server that saves a message once per sender and key (00811). `loseAnswer`
+// saves the next message and drops the answer on the way back.
+describe('a message is saved once and a failed read keeps the queue (TG-461)', () => {
+  type Row = { id: string; ride_id: string; sender_id: string; body: string; client_key?: string | null; created_at: string; read_at: null };
+  let rows: Row[];
+  let loseAnswer: boolean;
+  let hasColumn: boolean;
+
+  beforeEach(async () => {
+    rows = [];
+    loseAnswer = false;
+    hasColumn = true;
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', emptyRestResponse);
+    backend.onPath('/rest/v1/ride_messages', (req) => {
+      if (req.method !== 'POST') return restRowsResponse(req, rows as never);
+      const body = req.body as { ride_id: string; sender_id: string; body: string; client_key?: string };
+      if (body.client_key && !hasColumn) {
+        return json({ code: 'PGRST204', message: "Could not find the 'client_key' column of 'ride_messages' in the schema cache" }, { status: 400 });
+      }
+      if (body.client_key && rows.some((r) => r.sender_id === body.sender_id && r.client_key === body.client_key)) {
+        return json({ code: '23505', message: 'duplicate key value violates unique constraint "ride_messages_sender_client_key"' }, { status: 409 });
+      }
+      const row: Row = { ...body, id: `77777777-7777-4777-8777-${String(rows.length).padStart(12, '0')}`, created_at: new Date().toISOString(), read_at: null };
+      rows.push(row);
+      if (loseAnswer) {
+        loseAnswer = false;
+        throw new TypeError('Network request failed');
+      }
+      return json(row, { status: 201 });
+    });
+    await backend.signIn({ id: USER_ID, phone: '+5350000402' });
+  });
+
+  it('a message whose answer was lost is saved once and shown once', async () => {
+    await renderScreen(Probe);
+    loseAnswer = true;
+    await actions.sendMessage('hola');
+    expect(rows).toHaveLength(1);
+    expect((await loadQueue()).map((m) => m.body)).toEqual(['hola']);
+    expect(useChatStore.getState().messages.map((m) => m.body)).toEqual(['hola']);
+
+    // Realtime, or the poll, brings the saved row before the reconnection.
+    useChatStore.getState().addMessage(rows[0]!);
+    expect(useChatStore.getState().messages.map((m) => m.id)).toEqual([rows[0]!.id]);
+
+    await reconnect();
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(rows).toHaveLength(1);
+    expect(useChatStore.getState().messages.map((m) => m.id)).toEqual([rows[0]!.id]);
+  });
+
+  it('a failed read or write while queueing keeps the waiting messages and the bubble', async () => {
+    await renderScreen(Probe);
+    await saveQueue([item('waiting')]);
+    sendSpy.mockRejectedValueOnce(new TypeError('Network request failed'));
+    const readSpy = vi.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('read failed'));
+    const writeSpy = vi.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('write failed'));
+    await actions.sendMessage('hola');
+    readSpy.mockRestore();
+    writeSpy.mockRestore();
+    expect((await loadQueue()).map((m) => m.body)).toEqual(['waiting', 'hola']);
+    expect(useChatStore.getState().messages).toMatchObject([{ body: 'hola', _pending: true }]);
+  });
+
+  it('sends without the key while the server has no column for it', async () => {
+    await renderScreen(Probe);
+    hasColumn = false;
+    await actions.sendMessage('hola');
+    expect(rows.map((r) => [r.body, r.client_key])).toEqual([['hola', undefined]]);
+    expect(await loadQueue()).toEqual([]);
+    expect(useChatStore.getState().messages.map((m) => m.id)).toEqual([rows[0]!.id]);
+  });
+
+  it('does not send what another account left waiting on this phone', async () => {
+    await renderScreen(Probe);
+    const theirs = { ...item('theirs'), senderId: '22222222-2222-4222-8222-222222222402' };
+    await saveQueue([theirs, item('mine')]);
+    await reconnect();
+    await vi.waitFor(() => expect(rows.map((r) => r.body)).toEqual(['mine']));
+    await flush();
+    expect(await loadQueue()).toEqual([theirs]);
+  });
+
+  it('sends the list an older version stored, and removes it', async () => {
+    await renderScreen(Probe);
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify([{ ...item('old-1'), attemptCount: 3 }, { ...item('old-2'), attemptCount: 1 }]));
+    await reconnect();
+    await vi.waitFor(() => expect(rows.map((r) => r.body)).toEqual(['old-1', 'old-2']));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(await AsyncStorage.getItem(QUEUE_KEY)).toBeNull();
+  });
 });

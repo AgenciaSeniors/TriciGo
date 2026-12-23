@@ -10,7 +10,7 @@
 // Where the texts come from:
 // - common profile.faq_* are the approved texts of the rider app's help.
 // - web support.faq_* are those same texts, word for word (the app's q1, q2,
-//   q3 and q8), plus two of the home FAQ (HOME_FAQS). supportPage.test.tsx
+//   q3 and q8; q2 with the web's names for the car services), plus two of the home FAQ (HOME_FAQS). supportPage.test.tsx
 //   compares them with their sources, so a change there fails the test until
 //   web.json follows it.
 // - web help.* are written for the web, where the app's text does not hold.
@@ -80,7 +80,8 @@ export function useProfileHelpTopics(): HelpTopic[] {
       answer: t('common:profile.faq_a1'),
       next: { href: '/book', label: t('nav.book_ride') },
     },
-    { id: 'precio', question: t('common:profile.faq_q2'), answer: t('common:profile.faq_a2') },
+    // With the names that /book gives the car services, which in en and pt are not the app's (TG-36).
+    { id: 'precio', question: t('support.faq_q2'), answer: t('support.faq_a2') },
     shared.pago,
     shared.tricicoin,
     shared.codigo,

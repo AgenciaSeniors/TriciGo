@@ -36,7 +36,8 @@ for (const [language, price, promo, estimate, signup] of [
   it('finds the shared fare explanation in ' + language, async () => {
     const search = await openHelp(language);
     await typeInto(search, price);
-    expect(await openAnswer('common:profile.faq_q2')).toBe(i18n.t('common:profile.faq_a2'));
+    // The same answer as /support: it names the cars as /book does.
+    expect(await openAnswer('common:profile.faq_q2')).toBe(i18n.t('web:support.faq_a2'));
   });
 
   it('distinguishes a typed code from an eligible sign-up code in ' + language, async () => {

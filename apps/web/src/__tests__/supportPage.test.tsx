@@ -205,9 +205,9 @@ describe('/support in the browser', () => {
 
 // The title, the contact labels and the questions follow the language the
 // visitor chose (web i18n); only Spanish is the default of the server HTML.
-// The app questions are the rider app's own en/pt help texts, the last five are
-// the web's Help; the two that come from the home FAQ (Spanish only there) are
-// written here.
+// The app questions are the rider app's own en/pt help texts, with the web's names for the car
+// services; the last six are the web's Help, and the two that come from the home FAQ (Spanish
+// only there) are written here.
 const TRANSLATED = {
   en: {
     title: 'Support',
@@ -248,8 +248,14 @@ const TRANSLATED = {
 function expectedFaqs(lang: 'en' | 'pt'): { q: string; a: string }[] {
   const t = i18n.getFixedT(lang, 'common');
   const app = (n: number) => ({ q: t(`profile.faq_q${n}`), a: t(`profile.faq_a${n}`) });
+  // The price answer names the two car services as /book does, which is not always the app's name.
+  const ride = i18n.getFixedT(lang, 'rider');
+  const web = i18n.getFixedT(lang, 'web');
+  const price = { q: app(2).q, a: app(2).a
+    .replace(ride('service_type.auto_standard'), web('book.service_auto'))
+    .replace(ride('service_type.auto_confort'), web('book.service_confort')) };
   const [pay, card] = TRANSLATED[lang].home;
-  return [app(1), app(2), app(3), pay, card, app(8), ...helpFaqs(lang)];
+  return [app(1), price, app(3), pay, card, app(8), ...helpFaqs(lang)];
 }
 
 describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
