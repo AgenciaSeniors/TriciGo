@@ -2263,6 +2263,7 @@ export default function BookPage() {
                   discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
                     : signupPromo && showsSignupPromo ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
                   waitTerms={selectedEstimate.wait_terms}
+                  scheduled={isScheduled}
                 />
               </div>
               <div

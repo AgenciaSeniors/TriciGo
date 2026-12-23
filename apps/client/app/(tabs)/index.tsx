@@ -1899,6 +1899,7 @@ function WebHomeScreen() {
                   fare={quoteFareBreakdown(selectedEstimate, { promoCup: webDiscount })}
                   tricicoin={paymentMethod === 'tricicoin'}
                   waitTerms={selectedEstimate.wait_terms}
+                  scheduled={isScheduled}
                 />
               </div>
             )}
@@ -5320,6 +5321,7 @@ function SelectingView({ openPicker }: {
                     discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
                       : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
                     waitTerms={selectedEstimate.wait_terms}
+                    scheduled={!!draft.scheduledAt}
                   />
                 </View>
               </View>

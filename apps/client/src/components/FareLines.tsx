@@ -18,13 +18,15 @@ interface FareLinesProps {
   discountFrom?: string | null;
   /** What waiting would cost, before booking. */
   waitTerms?: FareWaitTerms;
+  /** The ride being booked is for later: waiting counts from that time (00740). */
+  scheduled?: boolean;
 }
 
 /**
  * TG-36: what a price is made of and why, in the words every other place uses (the web, the PDF
  * and the e-mail say the same `common:fare_detail`). It shows amounts and never works one out.
  */
-export function FareLines({ fare, tricicoin = false, always = false, discountFrom, waitTerms }: FareLinesProps) {
+export function FareLines({ fare, tricicoin = false, always = false, discountFrom, waitTerms, scheduled = false }: FareLinesProps) {
   const { t } = useTranslation('common');
   const unit = tricicoin ? TRICICOIN_NAME : undefined;
   const say = (phrase: FarePhrase) => t(`fare_detail.${phrase.word}`, phrase.vars);
@@ -34,6 +36,7 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
     reasons.push(waitTerms.max_minutes == null
       ? t('fare_detail.wait_rule_open', { free: waitTerms.free_minutes, rate })
       : t('fare_detail.wait_rule', { free: waitTerms.free_minutes, rate, max: waitTerms.max_minutes }));
+    if (scheduled) reasons.push(t('fare_detail.wait_scheduled'));
   }
   const lines = always || fare.lines.length > 1 ? fare.lines : [];
 

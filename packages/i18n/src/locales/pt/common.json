@@ -57,7 +57,8 @@
     "zone": "Tarifa mínima da zona: {{zone}}",
     "minimum": "Tarifa mínima aplicada",
     "wait_rule": "Espera no embarque: {{free}} min grátis; depois, {{rate}} por minuto completo, até {{max}} min.",
-    "wait_rule_open": "Espera no embarque: {{free}} min grátis; depois, {{rate}} por minuto completo."
+    "wait_rule_open": "Espera no embarque: {{free}} min grátis; depois, {{rate}} por minuto completo.",
+    "wait_scheduled": "A espera de uma viagem agendada conta a partir da hora combinada."
   },
   "cancel_reason": {
     "changed_plans": "Mudança de planos",

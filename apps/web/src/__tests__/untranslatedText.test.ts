@@ -24,7 +24,6 @@ const ALLOWED: Allowed[] = [
   { text: 'min', reason: 'unit, the same in every language' },
   { text: 'Trici', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'WhatsApp', reason: 'brand name' },
-  { text: 'x', reason: 'the multiplication sign of the bad-weather fare multiplier (1.2x)' },
   { text: 'App Store', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'Google Play', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'soporte@tricigo.com', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'an e-mail address' },

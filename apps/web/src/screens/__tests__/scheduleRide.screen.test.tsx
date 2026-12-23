@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { fareReasonsOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
 
@@ -54,7 +55,7 @@ const CONFIG = {
   id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5c', slug: 'triciclo_basico', service_type: 'triciclo_basico', name_es: 'Triciclo', is_active: true,
   base_fare_cup: 300, per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4,
 };
-const DAWN = { ...CONFIG, id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5d', min_fare_cup: 2000, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
+const DAWN = { ...CONFIG, id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5d', min_fare_cup: 2000, per_wait_minute_rate_cup: 60, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
 
 // Three days from now in Cuba, at 3:30 in the morning.
 const DAY = scheduleToField(new Date(Date.now() + 3 * 86_400_000)).slice(0, 10);
@@ -74,6 +75,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/service_type_configs', (req) =>
     restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [CONFIG] : []));
   backend.onPath('/rest/v1/pricing_rules', (req) => restRowsResponse(req, [DAWN]));
+  backend.onPath('/rest/v1/platform_config', (req) =>
+    restRowsResponse(req, req.path.includes('eq.max_billable_wait_minutes') ? [{ value: 20 }] : []));
   backend.onPath('/rest/v1/rides', (req) =>
     req.method === 'POST'
       ? json({ ...(req.body as object), id: RIDE_ID, created_at: new Date().toISOString() }, { status: 201 })
@@ -112,6 +115,13 @@ describe('web /book, a ride for later', () => {
 
     await typeInto(field()!, `${DAY}T03:30`);
     await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
+    // TG-36: why it costs that, and what waiting would add, before booking.
+    expect(fareReasonsOnScreen()).toEqual([
+      'Se aplicó la tarifa mínima',
+      'Precio de la franja de 03:00 a 04:00 (hora de Cuba)',
+      'Espera en la recogida: 5 min gratis; después, 60 CUP por cada minuto completo, hasta 20 min.',
+      'La espera de un viaje programado cuenta desde la hora acordada.',
+    ]);
     await press(await bookButton());
     await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/rides'), WAIT_MS);
 
