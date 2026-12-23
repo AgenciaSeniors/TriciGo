@@ -119,7 +119,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const [failedReads, setFailedReads] = useState(0);
   const { busy: sharing, outcome: shareOutcome, share, clear: forgetShare } = useShareAction(rideId);
   // What to tell the rider when sharing could not finish by itself.
-  const [shareProblem, setShareProblem] = useState<{ url: string | null } | null>(null);
+  const [shareProblem, setShareProblem] = useState<{ token: string | null } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelExpectation, setCancelExpectation] = useState<RideCancelExpectation | null>(null);
   // Moto Deportiva has a single pilot: after 2 minutes searching, offer a regular moto.
@@ -363,8 +363,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
     // A link the browser refused stays on screen to copy by hand, so it counts as shared: without
     // the mark there was no "Dejar de compartir".
     if (token && (wasShared(outcome) || outcome === 'failed')) tripShare.markShared(token);
-    if (outcome === 'failed') setShareProblem({ url: token ? buildShareUrl(token) : null });
+    if (outcome === 'failed') setShareProblem({ token });
   };
+
+  // The address to copy by hand leaves the screen with its link, also when another device revokes it.
+  const shareByHand = shareProblem && !(shareProblem.token && tripShare.isOutdated(shareProblem.token)) ? shareProblem : null;
 
   const handleFinishResponse = async (confirm: boolean) => {
     if (!ride || ride.id !== rideId || !isFinishAwaitingRider(ride) || finishSubmittingRef.current) return;
@@ -1397,12 +1400,12 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   : <><LinkIcon size={18} /> {sharing ? t('track.share_generating') : isDelivery ? t('rider:delivery_trip.share_trip') : t('track.share_ride')}</>}
               </button>
               <p role="status" className="sr-only">{shareOutcome === 'copied' ? t('track.share_link_copied') : ''}</p>
-              {shareProblem && (
+              {shareByHand && (
                 <div role="alert" className="track-text">
-                  {shareProblem.url ? (
+                  {shareByHand.token ? (
                     <>
                       {t('track.share_link_manual')}
-                      <p style={{ marginTop: '0.375rem', userSelect: 'all', overflowWrap: 'anywhere', fontWeight: 600, color: 'var(--text-primary)' }}>{shareProblem.url}</p>
+                      <p style={{ marginTop: '0.375rem', userSelect: 'all', overflowWrap: 'anywhere', fontWeight: 600, color: 'var(--text-primary)' }}>{buildShareUrl(shareByHand.token)}</p>
                     </>
                   ) : t('track.share_link_failed')}
                 </div>

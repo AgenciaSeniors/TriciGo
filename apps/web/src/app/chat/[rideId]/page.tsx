@@ -53,7 +53,8 @@ function RideChat({ rideId, userId, authLoading }: {
   const [isOnline, setIsOnline] = useState(true);
   const [rideStatus, setRideStatus] = useState<string | null>(null);
   // Who writes is not who gets in the car: "Voy en camino" would be about the wrong person (TG-10).
-  const [forSomeoneElse, setForSomeoneElse] = useState(false);
+  // Not known until the ride is read.
+  const [forSomeoneElse, setForSomeoneElse] = useState<boolean | null>(null);
   // Block/report the driver (TG-18, as the app's chat menu): the driver's
   // users.id, and the ride's rider, who is the only one who may use it.
   const [driverUserId, setDriverUserId] = useState<string | null>(null);
@@ -73,7 +74,9 @@ function RideChat({ rideId, userId, authLoading }: {
   }, []);
 
   // After the pickup "Ya salgo" and "Espera un momento" make no sense (QA R8-08).
-  const quickReplies = getQuickRepliesForRole('rider', rideStatus);
+  // And nobody is spoken for until the page knows who travels.
+  const quickReplies = getQuickRepliesForRole('rider', rideStatus)
+    .filter(({ key }) => forSomeoneElse !== null || (key !== 'on_my_way' && key !== 'wait_please'));
 
   // The server refuses a message outside these statuses (chat_closed, 00653):
   // no field to write in then. An unknown status keeps it, as before.

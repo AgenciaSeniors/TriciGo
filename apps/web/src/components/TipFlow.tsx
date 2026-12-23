@@ -84,6 +84,8 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
   const check = () => oneAtATime(async () => {
     setSending(true);
     if (await wentOut()) thank();
+    // Another tab sent it, and the server refused it there.
+    else if (!isTipUnanswered(rideId)) setUnanswered(false);
     else setNotYet(true);
     setSending(false);
   });
@@ -107,9 +109,20 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     }
     setSending(true);
     setError(null);
+    // First of all, so another tab does not send one meanwhile.
     rememberTipSent(rideId);
     try {
-      await rideService.addTip(rideId, userId, amount);
+      // This page can be older than a tip given from another tab or from the app.
+      let already: number;
+      try {
+        already = await tipOnRide(rideId);
+      } catch (err) {
+        console.error('[TipFlow] the ride could not be read before the tip:', err);
+        forgetTipSent(rideId);
+        setError('failed');
+        return;
+      }
+      if (already <= 0) await rideService.addTip(rideId, userId, amount);
       thank();
     } catch (err) {
       // What the server says is for the log, in English and about its tables.
@@ -137,7 +150,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         <h2>{t('ride.tip_unknown_title')}</h2>
         <p role="status">{notYet ? t('ride.tip_not_yet') : t('ride.tip_unknown')}</p>
         <div className="tip-flow-check">
-          <FormButton variant="secondary" disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</FormButton>
+          <FormButton variant="secondary" style={{ padding: '0.8rem 0.5rem' }} disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</FormButton>
           <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
         </div>
       </section>

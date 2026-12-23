@@ -89,3 +89,12 @@ describe.each([
     await waitFor(() => expect(sent.bodies).toEqual(['Ya va en camino', 'Espera un momento, por favor']), 5000);
   });
 });
+
+it('speaks for nobody until it knows who travels', async () => {
+  await i18n.changeLanguage('es');
+  backend.onPath('/rest/v1/rides', () => json({ message: 'no' }, { status: 503 }));
+  await renderScreen(ChatPage);
+  await waitFor(() => expect(screenText()).toContain('¡Gracias!'), 8000);
+  expect(screenText()).not.toContain('Voy en camino');
+  expect(screenText()).not.toContain('Espérame');
+});

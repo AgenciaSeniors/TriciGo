@@ -1,6 +1,6 @@
 // What /book sends is what the rider confirmed: its discount, its vehicle and payment, and one ride
 // for each time they asked (review of TG-10 and TG-18).
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -274,6 +274,83 @@ it('a scheduled ride is booked once, however long the next page takes', async ()
   expect(isDisabled(getRequestButton())).toBe(true);
   getRequestButton().click();
   expect(posted()).toHaveLength(1);
+});
+
+it('a scheduled ride that was saved with its answer lost is followed, not booked again, whatever is touched meanwhile', async () => {
+  flags = ['scheduled_rides_enabled'];
+  balance = 50_000;
+  const saved: Record<string, unknown>[] = [];
+  let lose = true;
+  let letGo: (() => void) | null = null;
+  backend.onPath('/rest/v1/rides', async (req) => {
+    if (req.method === 'POST') {
+      const row = { ...(req.body as object), status: 'searching', created_at: new Date().toISOString() } as Record<string, unknown>;
+      saved.push(row);
+      if (lose) throw new TypeError('Failed to fetch');
+      return json(row, { status: 201 });
+    }
+    const found = saved.filter((r) => req.path.includes(`id=eq.${r.id}`));
+    if (found.length === 0) return emptyRestResponse(req);
+    if (lose) throw new TypeError('Failed to fetch');
+    await new Promise<void>((resolve) => { letGo = resolve; });
+    return restRowsResponse(req, found);
+  });
+  await open();
+  await press([...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Programar viaje'))!.querySelector('input')!);
+  await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
+  await press(getRequestButton());
+  await waitFor(() => expect(saved).toHaveLength(1), WAIT_MS);
+  await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
+  lose = false;
+  await press(getRequestButton());
+  await waitFor(() => expect(letGo).not.toBeNull(), WAIT_MS);
+  await press(getButton(book('pay_tricicoin_aria')));
+  await press(getButton(book('wallet_short_pay_cash')));
+  letGo!();
+  await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/rides'), WAIT_MS);
+  expect(saved).toHaveLength(1);
+});
+
+describe('what the page does on its own is not a choice', () => {
+  it('its preferences turn out to be on, with none saved: the ride is booked', async () => {
+    let on!: () => void;
+    const held = new Promise<void>((resolve) => { on = resolve; });
+    backend.onPath('/rest/v1/feature_flags', async (req) => {
+      if (!req.path.includes('key=eq.ride_preferences_enabled')) return restRowsResponse(req, []);
+      await held;
+      return restRowsResponse(req, [{ value: true }]);
+    });
+    await open();
+    const price = holdThePrice();
+    await press(getRequestButton());
+    await price.asked();
+    await act(async () => { on(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+    price.release();
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(screenText()).not.toContain(book('choice_changed'));
+  });
+});
+
+it('the way changes while it is being asked for: it says so', async () => {
+  await open();
+  const price = holdThePrice();
+  await press(getRequestButton());
+  await price.asked();
+  await press(getButton(book('swap_aria')));
+  price.release();
+  await waitFor(() => expect(screenText()).toContain(book('choice_changed')), WAIT_MS);
+  expect(posted()).toHaveLength(0);
+});
+
+it('the ride is of whoever asked for it: with another session in the browser, nothing is booked', async () => {
+  await open();
+  const price = holdThePrice();
+  await press(getRequestButton());
+  await price.asked();
+  await backend.signIn({ id: '7a7d1c43-2b0e-4f0b-9d5e-3f6f6f1a2b99', phone: '+5355550188' });
+  price.release();
+  await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
+  expect(posted()).toHaveLength(0);
 });
 
 it('says who pays the cash when the balance does not cover a ride for someone else', async () => {

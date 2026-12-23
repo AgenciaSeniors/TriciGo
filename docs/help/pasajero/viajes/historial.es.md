@@ -22,7 +22,7 @@
 
 ## En la web
 
-Inicia sesión y toca **Viajes** en el menú. En **+ Más filtros**, abre **Servicio**. También puedes indicar las fechas. Si necesitas viajes anteriores, toca **Cargar más viajes** antes de exportar.
+Inicia sesión y toca **Viajes** en el menú. En **Más filtros**, abre **Servicio**. También puedes indicar las fechas. Si necesitas viajes anteriores, toca **Cargar más viajes** antes de exportar.
 
 Además de los filtros de la app, verás **Triciclo Premium** y **Triciclo Cargo**. Los dos buscan viajes de pasajeros. Que un vehículo aparezca en el historial no significa que puedas pedirlo hoy.
 

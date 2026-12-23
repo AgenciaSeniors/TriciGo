@@ -681,6 +681,37 @@ describe('a share that the browser answers after "Dejar de compartir"', () => {
     expect(screenText()).not.toContain(COPY_BY_HAND);
   });
 
+  /** Another device stops sharing, and a poll of this page brings the ride without its link. */
+  async function revokedElsewhere() {
+    rideRow = { ...rideRow, share_token: null };
+    const reads = rideRequests('GET').length;
+    await waitFor(() => expect(rideRequests('GET').length).toBeGreaterThan(reads), 6_000);
+    await settle(() => undefined);
+  }
+
+  it('revoked from another device meanwhile: the old address does not show', async () => {
+    clipboardSpy.mockImplementation(() => Promise.reject(new Error('denied')));
+    await openTrack();
+    await press(await waitFor(() => getButton(/Compartir viaje/)));
+    await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+    await revokedElsewhere();
+    await settle(refuse);
+    expect(screenText()).not.toContain(TOKEN);
+    expect(screenText()).not.toContain(COPY_BY_HAND);
+  });
+
+  it('revoked from another device later: the address on screen leaves', async () => {
+    clipboardSpy.mockImplementation(() => Promise.reject(new Error('denied')));
+    await openTrack();
+    await press(await waitFor(() => getButton(/Compartir viaje/)));
+    await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+    await settle(refuse);
+    await waitFor(() => expect(screenText()).toContain(TRACK_URL));
+    await revokedElsewhere();
+    expect(screenText()).not.toContain(TOKEN);
+    expect(screenText()).not.toContain(COPY_BY_HAND);
+  });
+
   it('refused with the link still alive: it stays on screen to copy by hand', async () => {
     localStorage.clear();
     clipboardSpy.mockImplementation(() => Promise.reject(new Error('denied')));

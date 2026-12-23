@@ -11,7 +11,7 @@ import { contactsRetryDelayMs, forgetRideShared, rememberRideShared, wasRideShar
  *   revoked after a manual share or when trusted contacts get them automatically.
  * - `markShared` records a share of one link (the "Compartir viaje" copy, the
  *   delivery "link + code"). The browser can answer long after the tap: by then
- *   the link may be revoked, here or in another tab, and nothing is recorded.
+ *   the link may be revoked, here or on another device, and nothing is recorded.
  *   `isOutdated` says so, for what the page would write on screen.
  * - `revoke` clears the link with `rideService.revokeShareToken`, the same call
  *   the app makes. The page reads the ride every few seconds, and a read that
@@ -50,6 +50,10 @@ export function useTripShare(input: {
   const revokedRef = useRef(new Set<string>());
   const currentRef = useRef(shareToken);
   currentRef.current = shareToken;
+  // The links the ride has had on this page. One that is gone was revoked, wherever it was. A link just
+  // created is not here until a read brings it.
+  const seenRef = useRef(new Set<string>());
+  if (shareToken) seenRef.current.add(shareToken);
   const [revoking, setRevoking] = useState(false);
 
   useEffect(() => {
@@ -113,9 +117,10 @@ export function useTripShare(input: {
     };
   }, [userId, guestRide]);
 
-  // Revoked in this tab, or replaced: a ride has one link at a time.
+  // Revoked here or on another device, or replaced: a ride has one link at a time.
   const isOutdated = useCallback((token: string) =>
-    revokedRef.current.has(token) || (!!currentRef.current && currentRef.current !== token), []);
+    revokedRef.current.has(token)
+    || (currentRef.current ? currentRef.current !== token : seenRef.current.has(token)), []);
 
   const markShared = useCallback((token: string) => {
     if (!rideId || isOutdated(token)) return;

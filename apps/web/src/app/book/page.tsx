@@ -1176,10 +1176,13 @@ export default function BookPage() {
    * version goes up with every change, whoever makes it: the rider, or the page when a choice clears
    * another (a mixed payment clears the guest). So a choice put back is not the one confirmed.
    */
+  const sentPreferences = ridePreferencesEnabled && Object.keys(ridePrefs).length > 0 ? ridePrefs : undefined;
   const choice = JSON.stringify([
     currentGuest?.contact ?? null, serviceType, deliveryVehicle, paymentMethod, walletRatio, selectedCorporateId,
-    shareRide, passengerCount, promoCode.trim(), appliedPromo?.promoId ?? null, promoDiscountCup,
-    pickupNotes, dropoffNotes, deliveryDetails, ridePreferencesEnabled ? ridePrefs : null,
+    shareRide, passengerCount, promoCode.trim(),
+    // The result and not what it takes off now: while the prices are read again there is no price.
+    promoResult?.valid ? [promoResult.promoId, promoResult.discount, promoResult.base] : null,
+    pickupNotes, dropoffNotes, deliveryDetails, sentPreferences,
   ]);
   const choiceRef = useRef({ choice, version: 0 });
   if (choiceRef.current.choice !== choice) choiceRef.current = { choice, version: choiceRef.current.version + 1 };
@@ -1319,9 +1322,10 @@ export default function BookPage() {
         && requestedStops === waypointsRef.current
         && requestedSchedule === scheduleGenRef.current;
       const stillCurrent = () => {
-        if (!sameRoute()) return false;
-        if (requestedVersion === choiceRef.current.version) return true;
-        setError(t('book.choice_changed'));
+        if (sameRoute() && requestedVersion === choiceRef.current.version) return true;
+        setError(requestedSchedule !== scheduleGenRef.current
+          ? t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })
+          : t('book.choice_changed'));
         return false;
       };
       const [pickupLineNow, dropoffLineNow, stopLines] = await Promise.all([
@@ -1413,7 +1417,7 @@ export default function BookPage() {
         const newFare = freshEstimate.estimated_fare_cup;
         // With something taken off, the button says an exact total and the server counts the discount on
         // its own price: any new price is confirmed again, once its discount is counted.
-        if (displayFareCup !== oldFare && discountBaseCup(freshEstimate) !== discountBase) {
+        if (displayFareCup !== oldFare && (newFare !== oldFare || discountBaseCup(freshEstimate) !== discountBase)) {
           setError(t('book.price_updated_discount'));
           return;
         }
@@ -1471,7 +1475,7 @@ export default function BookPage() {
         // Rider preferences saved in /profile/ride-preferences — same shape and
         // emptiness check as the mobile client (useRide.ts), gated by the
         // ride_preferences_enabled flag.
-        rider_preferences: ridePreferencesEnabled && Object.keys(ridePrefs).length > 0 ? ridePrefs : undefined,
+        rider_preferences: sentPreferences,
         // "Compartir viaje" — only the tricycle. Server trigger (00347) computes
         // the discount; declared_passengers = seats the rider occupies.
         share_ride: serviceType === 'triciclo_basico' ? shareRide : false,
@@ -1506,17 +1510,10 @@ export default function BookPage() {
         }),
       }, {
         recoverResponse: guestRidesEnabled,
-        expectedCustomerId: guestRidesEnabled ? user?.id : undefined,
+        expectedCustomerId: user?.id,
         // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: an edit made
-        // meanwhile sends nothing, and a changed schedule asks to confirm again
-        // (cross-review pr1434-tg90-v6, B1).
-        stillConfirmed: () => {
-          if (stillCurrent()) return true;
-          if (requestedSchedule !== scheduleGenRef.current) {
-            setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
-          }
-          return false;
-        },
+        // meanwhile sends nothing and asks to confirm again (cross-review pr1434-tg90-v6, B1).
+        stillConfirmed: stillCurrent,
       });
 
       // Like the app (useRide.ts): counted once the ride is booked, its delivery

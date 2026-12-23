@@ -63,6 +63,44 @@ describe('one tap, one action', () => {
       expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
     });
 
+    it('a page older than the tip does not send another: it was given from another tab, or from the app', async () => {
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => json('tip-id'));
+      await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
+      server.ride = { ...server.ride, tip_amount: 100 };
+      await press(queryAllButtons(/%/)[0]!);
+      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(0);
+    });
+
+    it('a ride that cannot be read first is not charged, and the tip can be sent again', async () => {
+      let down = true;
+      server.backend.onPath('/rest/v1/rides', (req) => (down ? lost() : restRowsResponse(req, [server.ride])));
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => json('tip-id'));
+      await sendIt();
+      await waitFor(() => expect(screenText()).toContain(tr('ride.tip_failed', { ns: 'web' })));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(0);
+      down = false;
+      await press(queryAllButtons(/%/)[0]!);
+      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
+    });
+
+    it('refused in the tab that sent it: «Comprobar» offers it again here', async () => {
+      localStorage.setItem(`tricigo_tip_sent:${RIDE_ID}`, '1');
+      await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
+      await unknown();
+      localStorage.clear();
+      await press(getButton(tr('ride.tip_check', { ns: 'web' })));
+      await waitFor(() => expect(queryAllButtons(/%/)).toHaveLength(3));
+    });
+
+    it.each(['PGRST000', 'PGRST002', 'PGRST003'])('%s: the server never reached its database, so it is a refusal', async (code) => {
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => json({ code, message: 'no connection' }, { status: 503 }));
+      await sendIt();
+      await waitFor(() => expect(screenText()).toContain(tr('ride.tip_failed', { ns: 'web' })));
+      expect(queryAllButtons(/%/)).toHaveLength(3);
+    });
+
     it.each([
       ['a gateway that got tired', () => new Response('<html>504</html>', { status: 504 })],
       ['the connection of the server with its database', () => json({ code: '08006', message: 'connection failure' }, { status: 503 })],
@@ -110,8 +148,8 @@ describe('one tap, one action', () => {
     });
 
     it('is only checked while nobody knows', async () => {
-      server.backend.onPath('/rest/v1/rpc/add_tip', () => { server.ride = { ...server.ride, tip_amount: 100 }; return lost(); });
-      let online = false;
+      let online = true;
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => { online = false; server.ride = { ...server.ride, tip_amount: 100 }; return lost(); });
       server.backend.onPath('/rest/v1/rides', (req) => (online ? restRowsResponse(req, [server.ride]) : lost()));
       await sendIt();
       await unknown();

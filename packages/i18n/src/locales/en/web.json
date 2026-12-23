@@ -451,7 +451,7 @@
     "summary_change": "Change",
     "download_cta": "For the full experience, download the TriciGo app.",
     "error_estimate": "We could not calculate the price. Check your connection and try again.",
-    "choice_changed": "You changed something in your ride. Check it and confirm again.",
+    "choice_changed": "Something about your ride changed. Check it and confirm again.",
     "fares_loading": "Calculating the price...",
     "no_price": "No price",
     "error_auth": "You must sign in to request a ride.",

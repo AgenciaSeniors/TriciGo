@@ -1456,7 +1456,9 @@ export const rideService = {
         throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
       }
     };
-    confirmBeforeWrite();
+    // A ride that is already saved is followed, whatever changed meanwhile: forgetting it here booked
+    // it a second time on the next tap.
+    if (!recovered) confirmBeforeWrite();
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;

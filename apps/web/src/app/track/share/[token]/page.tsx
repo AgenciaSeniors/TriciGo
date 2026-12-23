@@ -103,6 +103,9 @@ function SharedTrip({ token }: { token: string }) {
   const newestRef = useRef<UsedRead>({ order: 0, driverSince: null });
   const shownRef = useRef<UsedRead>({ order: 0, driverSince: null });
 
+  // The map glides from one point to the next. From one driver to another it starts again.
+  const drawnRef = useRef<{ driverSince: number | null; map: number }>({ driverSince: null, map: 0 });
+
   const killLink = useCallback(() => {
     linkDeadRef.current = true;
     setLinkDead(true);
@@ -317,12 +320,18 @@ function SharedTrip({ token }: { token: string }) {
   const stale = failedReads >= STALE_AFTER_FAILURES;
   const driverLocation = driverSample && ride.status !== 'searching' && driverSample.driverSince === millis(ride.accepted_at)
     ? driverSample : null;
+  const drawnSince = driverLocation ? driverLocation.driverSince : null;
+  if (drawnSince !== drawnRef.current.driverSince) {
+    const another = drawnSince !== null && drawnRef.current.driverSince !== null;
+    drawnRef.current = { driverSince: drawnSince, map: drawnRef.current.map + (another ? 1 : 0) };
+  }
 
   return (
     <main className="track-page">
       <div className="track-layout">
         <div className="track-map-hero">
           <TrackingMap
+            key={drawnRef.current.map}
             pickupLat={ride.pickup_location?.latitude ?? 0}
             pickupLng={ride.pickup_location?.longitude ?? 0}
             dropoffLat={ride.dropoff_location?.latitude ?? 0}

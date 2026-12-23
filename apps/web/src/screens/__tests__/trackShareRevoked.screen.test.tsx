@@ -8,7 +8,7 @@
 // that left, or a step the ride already passed.
 // ============================================================
 
-import { act, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { advance, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -23,9 +23,13 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));
-// The map says where the driver's marker is.
+// The map says where the driver's marker is, and which map it is: a new one does not glide from the last point.
+const maps = vi.hoisted(() => ({ born: 0 }));
 vi.mock('next/dynamic', () => ({
-  default: () => ({ driverLat }: { driverLat?: number }) => <div data-testid="map" data-driver={driverLat ?? 'none'} />,
+  default: () => ({ driverLat }: { driverLat?: number }) => {
+    const [born] = useState(() => ++maps.born);
+    return <div data-testid="map" data-driver={driverLat ?? 'none'} data-born={born} />;
+  },
 }));
 
 import SharedTrackingPage from '@/app/track/share/[token]/page';
@@ -271,6 +275,23 @@ describe('the marker of the driver', () => {
     await readAgain();
     await waitFor(() => expect(screenText()).toContain('P222222'));
     expect(marker()).toBe('none');
+  });
+
+  it('of another driver starts on a new map, not from the point of the one before', async () => {
+    const born = () => document.querySelector('[data-testid="map"]')?.getAttribute('data-born');
+    const at = (lat: number, driver: Record<string, unknown>) => json([{ status: 'accepted', accepted_at: driver.accepted_at, driver_lat: lat, driver_lng: -82.37 }]);
+    await open('accepted');
+    await waitFor(() => expect(marker()).toBe('23.14'));
+    const first = born();
+    backend.onPath(STATE, () => at(23.15, CARLOS));
+    await advance(3_000);
+    await waitFor(() => expect(marker()).toBe('23.15'));
+    expect(born()).toBe(first);
+    backend.onPath(FULL, () => ride('accepted', BEATRIZ));
+    backend.onPath(STATE, () => at(23.2, BEATRIZ));
+    await advance(3_000);
+    await waitFor(() => expect(marker()).toBe('23.2'));
+    expect(born()).not.toBe(first);
   });
 
   it('stays through a poll without a position of the same driver', async () => {
