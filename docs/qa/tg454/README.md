@@ -11,6 +11,7 @@ Left to right in each picture: before in light, after in light, before in dark, 
 | The settings of the payment provider fail, with 50 typed (TG-464) | ![360](purchase-360.png) | ![1366](purchase-1366.png) |
 | Text at 200 % | ![360](large-text-360.png) | ![1366](large-text-1366.png) |
 | The company balance fails | ![360](company-360.png) | ![1366](company-1366.png) |
+| The company balance was read and a later read fails: the last balance known | ![360](company-last-known-360.png) | ![1366](company-last-known-1366.png) |
 
 ## What was measured
 
