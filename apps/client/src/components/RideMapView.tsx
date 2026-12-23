@@ -1007,6 +1007,8 @@ function RideMapViewInner({
           routeCoords={routeCoordinates?.map(c => [c.longitude, c.latitude] as [number, number])}
           driverRoute={driverToPickupRoute?.map(c => [c.longitude, c.latitude] as [number, number])}
           style={{ height, borderRadius: 12, overflow: 'hidden' } as any}
+          // TG-8 sweep: the corner is top-left on the web; what covers the map's top, measured.
+          topCover={typeof ornamentCover === 'object' && ornamentCover ? ornamentCover.top ?? 0 : 0}
         />
       );
     }

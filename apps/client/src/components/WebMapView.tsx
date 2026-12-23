@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { Platform, View } from 'react-native';
-import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, createMapboxWebMap } from '@tricigo/utils';
+import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, createMapboxWebMap, setWebMapOrnamentsInset } from '@tricigo/utils';
 import { darkColors } from '@tricigo/theme';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { useThemeStore } from '@/stores/theme.store';
@@ -54,6 +54,11 @@ interface WebMapViewProps {
   onMapClick?: (lngLat: { lng: number; lat: number }) => void;
   onCenterChanged?: (center: { lng: number; lat: number }) => void;
   showCenterPin?: boolean;
+  /**
+   * TG-8 sweep: how much of the map's top is covered on screen (the booking screen's address
+   * card), measured. The logo and the "i" (top-left) sit under it.
+   */
+  topCover?: number | null;
 }
 
 // BUG-070: Run CSS injection once at module load instead of on every component mount
@@ -80,6 +85,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   onMapClick,
   onCenterChanged,
   showCenterPin = false,
+  topCover = 0,
 }: WebMapViewProps, ref) {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -87,6 +93,13 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const animFrameRef = useRef<number | null>(null);
+
+  // TG-8 sweep: the logo's corner stays under what covers the map's top.
+  const topCoverRef = useRef(topCover);
+  topCoverRef.current = topCover;
+  useEffect(() => {
+    if (mapRef.current) setWebMapOrnamentsInset(mapRef.current, 'top-left', topCover ?? 0);
+  }, [topCover]);
 
   // Initialize map
   useEffect(() => {
@@ -110,6 +123,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
       zoom,
       interactive,
     }, 'top-left');
+    setWebMapOrnamentsInset(map, 'top-left', topCoverRef.current ?? 0);
 
     // Force resize after map loads to fix container dimension issues
     map.on('load', () => {
