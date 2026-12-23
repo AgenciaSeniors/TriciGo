@@ -445,7 +445,7 @@
     "faq_q1": "How do I request a ride?",
     "faq_a1": "Open the app, enter your destination, choose the service and confirm. A nearby driver will pick you up.",
     "faq_q2": "How does pricing work?",
-    "faq_a2": "The price is calculated based on distance, time and service type. You'll see an estimated fare before confirming.",
+    "faq_a2": "The estimated price in CUP is shown before you confirm. It depends on the vehicle, the distance, the expected duration and the time of day in Cuba: each time band has its own price. Stops can raise it, depending on how far they take you out of the way, and so can bad weather. Car and Comfort rides to or from José Martí airport have a minimum fare. Searching farther away for drivers does not raise the price. Waiting at the pickup has a few free minutes; after that, each full minute is charged, up to a limit. The receipt shows each of these parts.",
     "faq_q3": "How do I cancel a ride?",
     "faq_a3": "You can cancel from the ride screen. While we look for a driver, and during the first minutes after one accepts, cancelling doesn't lower your rating. After that, the first cancellation in any 24 hours doesn't either; later ones do. Before you confirm, the app tells you whether this one counts.",
     "faq_q4": "How do payments and TriciCoin work?",
