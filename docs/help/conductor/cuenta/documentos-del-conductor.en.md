@@ -17,13 +17,13 @@
 }
 ---
 
-Once your driver account is approved, go to **Profile** and tap **Documents**. You will see one file per type and the date it was uploaded.
+Once your driver account is approved, go to **Profile** and tap **Documents**. You will see the latest file of each type and the date it was uploaded. The registration, the vehicle photo and the operating license appear separately for each vehicle, with its name above.
 
 1. If it says **Rejected**, read the reason and tap **Re-upload document**. If it says **Pending** or **Verified**, that button does not appear.
 2. For your ID, driver's license, vehicle registration or operating license, choose **Photo / Gallery** or **Document (PDF)**. For the selfie or the vehicle photo, choose **Take photo** or **Pick from gallery**.
 3. Wait for the upload to finish and check the status. If an iCloud photo does not open, open it in Photos first so it downloads, and choose it again.
 
-If you have several vehicles, correct the registration or photo of each one in [My vehicles](vehiculos.en.md).
+If you see **Could not confirm the vehicle. Check My vehicles.** instead of the name, correct the document in [My vehicles](vehiculos.en.md).
 
 If the link in the email opens a web page, tap **Open in TriciGo Driver** on your phone. Documents are uploaded in the app.
 

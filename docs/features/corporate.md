@@ -22,8 +22,10 @@ applicant and request ID to the normalized input and the resulting
 account. The first submission uses the registration transaction from
 00791. A retry with the same input returns that account. Changed input
 under the same ID triggers a conflict. The client never retries through
-the unkeyed function if 00793 is unavailable. Persistence of optional
-form details remains a separate question in TG-251.
+the unkeyed function if 00793 is unavailable. The contact, sector,
+size, monthly rides, payment, invoice and comments are saved with the
+request (00796, TG-251). An admin sees them on the company page while the
+request is pending.
 
 On reopening, `get_corporate_client_request_receipt` can recover the
 original result. An unreadable local pointer stops submission. A failed

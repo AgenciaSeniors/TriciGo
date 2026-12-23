@@ -17,13 +17,13 @@
 }
 ---
 
-Cuando tu cuenta de conductor ya está aprobada, entra en **Perfil** y toca **Documentos**. Verás un archivo por tipo y su fecha de subida.
+Cuando tu cuenta de conductor ya está aprobada, entra en **Perfil** y toca **Documentos**. Verás el último archivo de cada tipo y su fecha de subida. La matrícula, la foto del vehículo y la licencia operativa salen por separado para cada vehículo, con su nombre arriba.
 
 1. Si dice **Rechazado**, lee el motivo y toca **Re-subir documento**. Si dice **Pendiente** o **Verificado**, ese botón no aparece.
 2. Para el carné de identidad, la licencia de conducción, la matrícula o la licencia operativa, elige **Foto / Galería** o **Documento (PDF)**. Para la selfie o la foto del vehículo, elige **Tomar foto** o **Seleccionar de galería**.
 3. Espera a que termine la subida y revisa el estado. Si una foto de iCloud no se abre, ábrela primero en Fotos para que se descargue y vuelve a elegirla.
 
-Si tienes varios vehículos, corrige la matrícula o la foto de cada uno en [Mis vehículos](vehiculos.es.md).
+Si en lugar del nombre ves **No se pudo confirmar el vehículo. Revisa Mis vehículos.**, corrige el documento en [Mis vehículos](vehiculos.es.md).
 
 Si el enlace del correo abre una página web, toca **Abrir en TriciGo Conductor** en tu teléfono. Los documentos se suben desde la app.
 

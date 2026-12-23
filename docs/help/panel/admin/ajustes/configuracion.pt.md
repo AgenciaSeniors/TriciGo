@@ -9,7 +9,6 @@
   "screens": [
     "apps/admin/src/app/settings/page.tsx",
     "apps/admin/src/app/settings/automation/page.tsx",
-    "apps/admin/src/app/settings/experiments/page.tsx",
     "apps/admin/src/app/settings/feature-flags/page.tsx",
     "apps/admin/src/app/settings/platform-config/page.tsx"
   ]

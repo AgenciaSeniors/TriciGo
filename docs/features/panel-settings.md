@@ -1,7 +1,8 @@
 # Settings hub and administrative controls
 
 Admins and super admins can open the settings hub and its automation,
-experiment, feature flag and platform configuration pages. Operators and
+feature flag and platform configuration pages. The experiments page still
+exists at its address, but the hub no longer links to it (TG-138). Operators and
 marketing cannot open these five routes. The operator's weather page
 is a separate exception. No feature flag gates this group of screens.
 
