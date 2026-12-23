@@ -13,6 +13,10 @@ phone received a push, and marking it read does not change device permissions.
   unread item attempts to mark it read. On mobile a failed read update does
   not prevent routing. A support reply goes to the ticket. A chat message
   with a ride ID goes to the conversation before the generic ride route.
+- Both apps draw the icon of a row with `@tricigo/ui/NotificationIcon`: one table
+  over `NotificationType`, all in the brand orange on a soft orange box. The
+  drawing and the title say what the notice is about. An unread row has a
+  heavier title and a dot, so color is never the only sign.
 - `markAllAsRead` updates unread rows for the account, including rows outside
   the current page. It neither deletes the records nor changes push settings.
 

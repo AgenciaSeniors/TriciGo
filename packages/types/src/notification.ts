@@ -16,19 +16,40 @@ export interface NotificationLog {
   created_at: string;
 }
 
-export type NotificationType =
-  | 'ride_update'
-  | 'ride_completed'
-  | 'ride_canceled'
-  | 'driver_assigned'
-  | 'driver_arriving'
-  | 'dispute_update'
-  | 'wallet_credit'
-  | 'wallet_debit'
-  | 'promo'
-  | 'referral_reward'
-  | 'quest_completed'
-  | 'system';
+/**
+ * What `notifications.type` can hold: the category send-push was called with, and the CHECK of the
+ * table (00532). The icons of both inboxes are a Record over this (@tricigo/ui/NotificationIcon), so
+ * a new category does not compile until it has its drawing.
+ */
+export const NOTIFICATION_TYPES = [
+  'ride',
+  'ride_offer',
+  'ride_matching',
+  'proximity',
+  'chat',
+  'scheduled_ride',
+  'delivery',
+  'payment',
+  'wallet_recharge',
+  'wallet_recharge_refund',
+  'wallet_credit',
+  'wallet_debit',
+  'lost_item',
+  'dispute_update',
+  'sos',
+  'promo',
+  'announcement',
+  'campaign',
+  'blog',
+  'news',
+  'system',
+  // Nothing writes these any more, but rows that have them stay.
+  'ride_updates',
+  'wallet_v2_migration',
+  'partner_coupon',
+] as const;
+
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface AppNotification {
   id: string;

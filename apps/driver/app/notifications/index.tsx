@@ -7,10 +7,10 @@ import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { Skeleton } from '@tricigo/ui/Skeleton';
+import { NotificationIcon } from '@tricigo/ui/NotificationIcon';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
-import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
 import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
 import { inboxRequestCurrent, startInboxRequest, startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
@@ -20,41 +20,6 @@ import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
-
-// Keyed by the real notification categories send-push writes to
-// notifications.type (ride, ride_offer, announcement, blog, promo…), NOT
-// the legacy NotificationType enum — otherwise every real notification fell
-// back to the generic 'system' icon. Unknown types still fall back below.
-const ICON_MAP: Record<string, { name: keyof typeof Ionicons.glyphMap; color: string }> = {
-  ride: { name: 'car', color: colors.brand.orange },
-  ride_offer: { name: 'car', color: colors.brand.orange },
-  ride_matching: { name: 'search', color: colors.brand.orange },
-  proximity: { name: 'navigate', color: '#2563eb' },
-  chat: { name: 'chatbubble', color: '#2563eb' },
-  payment: { name: 'card', color: '#16a34a' },
-  wallet_recharge: { name: 'arrow-down-circle', color: '#16a34a' },
-  wallet_recharge_refund: { name: 'arrow-undo', color: colors.brand.orange },
-  wallet_credit: { name: 'arrow-down-circle', color: '#16a34a' },
-  wallet_debit: { name: 'arrow-up-circle', color: '#dc2626' },
-  lost_item: { name: 'search', color: colors.brand.orange },
-  dispute_update: { name: 'alert-circle', color: '#ea580c' },
-  scheduled_ride: { name: 'calendar', color: '#2563eb' },
-  sos: { name: 'warning', color: '#dc2626' },
-  delivery: { name: 'cube', color: colors.brand.orange },
-  announcement: { name: 'megaphone', color: '#7c3aed' },
-  blog: { name: 'newspaper', color: '#2563eb' },
-  news: { name: 'newspaper', color: '#2563eb' },
-  promo: { name: 'gift', color: '#7c3aed' },
-  campaign: { name: 'megaphone', color: '#7c3aed' },
-  system: { name: 'information-circle', color: '#6b7280' },
-};
-
-// Defensive fallback for any category not in the map above. The driver
-// tsconfig has noUncheckedIndexedAccess, so the lookup is T | undefined.
-const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
-  name: 'information-circle',
-  color: '#6b7280',
-};
 
 // The day headers follow the calendar day in Cuba, not the phone's (TG-102).
 function getDateGroup(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
@@ -249,7 +214,6 @@ export default function NotificationsScreen() {
     }
 
     const notif = item.data;
-    const icon = ICON_MAP[notif.type] ?? FALLBACK_ICON;
 
     return (
       <Pressable
@@ -262,12 +226,11 @@ export default function NotificationsScreen() {
         }}
         accessibilityRole="button"
         accessibilityLabel={`${notif.title}: ${notif.body}`}
+        aria-valuetext={notif.read ? undefined : t('notifications.unread_mark')}
       >
-        <View
-          className="w-10 h-10 rounded-xl items-center justify-center mr-3"
-          style={{ backgroundColor: icon.color + '18' }}
-        >
-          <Ionicons name={icon.name} size={20} color={icon.color} />
+        <View className="mr-3">
+          {/* This page is light whatever the phone's theme is. */}
+          <NotificationIcon notification={notif} scheme="light" />
         </View>
         <View className="flex-1 mr-2">
           <Text
@@ -291,6 +254,7 @@ export default function NotificationsScreen() {
           </Text>
           {!notif.read && (
             <View
+              testID="unread-dot"
               className="w-2 h-2 rounded-full mt-2"
               style={{ backgroundColor: colors.brand.orange }}
             />
