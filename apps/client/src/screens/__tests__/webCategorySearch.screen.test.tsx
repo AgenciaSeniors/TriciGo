@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getByText, getField, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { clearPoiCaches } from '@tricigo/utils';
+import { act } from 'react';
+import { Platform } from 'react-native';
+import { themeStore } from '@/stores/theme.store';
 import { WebAddressInput } from '@/components/WebAddressInput';
+import { painted, textElement } from './renderedContrast';
 
 let backend: FakeSupabase;
 const blood = { place_name: 'Banco de Sangre Provincial', address: 'Calle 19 #707', latitude: 23.132, longitude: -82.39, matchedCategory: 'hospital', source: 'google' };
@@ -201,3 +205,21 @@ it('R2 keeps Nominatim pharmacies and excludes incompatible and unknown categori
     fetchSpy.mockRestore();
   }
 }, 20000);
+
+// TG-100 (cross-review pr1578-tg100-sync-c2, B3): the letters that match are a text of 13 px.
+// Only the browser build highlights them.
+describe.each(['light', 'dark'] as const)('the matched letters of a result, %s theme', (mode) => {
+  const os = Platform.OS;
+  beforeEach(() => { (Platform as { OS: string }).OS = 'web'; });
+  afterEach(() => { (Platform as { OS: string }).OS = os; });
+
+  it('reach 4.5:1', async () => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    await render();
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    await typeInto(getField('Buscar'), 'banco');
+    await waitFor(() => getByText('Banco Metropolitano'), 8000);
+    const p = painted(textElement('Banco'), mode === 'light' ? '#ffffff' : '#11172A');
+    expect(p.ratio, `${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+  }, 20000);
+});

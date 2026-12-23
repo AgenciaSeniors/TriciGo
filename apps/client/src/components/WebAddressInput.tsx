@@ -53,6 +53,9 @@ interface WebAddressInputProps {
   value?: string;
   onSelect: (result: SelectResult) => void;
   onClear?: () => void;
+  /** The rider typed in the field: a chosen address is no longer the one written here. The text stays
+   *  when the form answers by emptying `value`. */
+  onEdit?: () => void;
   onFocus?: () => void;
   proximity?: { latitude: number; longitude: number } | null;
   icon?: React.ReactNode;
@@ -162,6 +165,7 @@ export function WebAddressInput({
   value,
   onSelect,
   onClear,
+  onEdit,
   onFocus,
   proximity,
   icon,
@@ -201,7 +205,7 @@ export function WebAddressInput({
   const ref = externalRef ?? internalRef;
 
   // Theme-aware palette — mirrors the app's cubanDark tokens. Brand orange
-  // (focus border, highlight, spinner) stays fixed.
+  // (focus border, spinner) stays fixed; the highlighted letters are a text (TG-100: 4.5:1).
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const c = isDark
     ? {
@@ -213,6 +217,7 @@ export function WebAddressInput({
         textMuted: '#B7C4CF',
         textSubtle: subtleText.dark,
         textFaint: subtleText.dark,
+        accentText: colors.primary[400],
         border: 'rgba(244,240,234,0.10)',
         divider: 'rgba(244,240,234,0.06)',
       }
@@ -225,12 +230,18 @@ export function WebAddressInput({
         textMuted: colors.text.secondary,
         textSubtle: subtleText.light,
         textFaint: subtleText.light,
+        accentText: colors.link.onLight,
         border: '#e5e5e5',
         divider: '#f0f0f0',
       };
 
   // Sync external value
+  const typedRef = useRef(false);
   useEffect(() => {
+    const typed = typedRef.current;
+    typedRef.current = false;
+    // The form dropped the address because the rider is typing: the text is theirs.
+    if (typed && !value) return;
     if (value !== undefined && value !== query) {
       setQuery(value);
       setSelected(!!value);
@@ -456,6 +467,10 @@ export function WebAddressInput({
     setShowSaved(false);
     setCrossStreets([]);
     setCubanContext(null);
+    if (onEdit) {
+      typedRef.current = true;
+      onEdit();
+    }
     if (text.length === 0 && hasSavedOrRecent) {
       setShowDropdown(false);
       setShowSaved(true);
@@ -584,7 +599,7 @@ export function WebAddressInput({
     return (
       <span>
         {text.slice(0, idx)}
-        <span style={{ color: colors.brand.orange, fontWeight: 700 }}>
+        <span style={{ color: c.accentText, fontWeight: 700 }}>
           {text.slice(idx, idx + query.length)}
         </span>
         {text.slice(idx + query.length)}

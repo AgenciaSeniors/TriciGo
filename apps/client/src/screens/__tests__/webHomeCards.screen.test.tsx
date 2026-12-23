@@ -18,7 +18,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
-import { act } from 'react';
+import { act, createElement } from 'react';
 import { press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -26,8 +26,20 @@ import { painted, textElement } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null }));
-vi.mock('@/components/WebAddressInput', () => ({ WebAddressInput: () => null }));
+// Each address field is a button that picks its point.
+vi.mock('@/components/WebAddressInput', () => ({
+  WebAddressInput: ({ placeholder, onSelect }: { placeholder: string; onSelect: (r: unknown) => void }) => {
+    const origin = placeholder.startsWith('Origen');
+    return createElement('button', {
+      type: 'button', 'data-testid': origin ? 'pick-pickup' : 'pick-dropoff',
+      onClick: () => onSelect(origin
+        ? { address: 'El Capitolio', latitude: 23.1352, longitude: -82.3597 }
+        : { address: 'Hotel Nacional', latitude: 23.1431, longitude: -82.381 }),
+    });
+  },
+}));
 
+import { rideService } from '@tricigo/api/services/ride';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
@@ -158,3 +170,44 @@ it('"Avísame" is a separate, focusable button that a pointer reaches before a r
   expect(chosen(card('Triciclo')), 'the service did not change').toBe(true);
   expect(chosen(card('Moto Deportiva'))).toBe(false);
 }, 30000);
+
+// Cross-review pr1578-tg100-sync-c2 (B3): the brand orange is 3.3:1 on white, so a small text
+// uses the readable orange of the apps (colors.link.onLight) in the light theme.
+describe.each(['light', 'dark'] as const)('orange texts of the Expo Web home, %s theme', (mode) => {
+  const readable = (el: HTMLElement, what: string) => {
+    const p = painted(el, PAGE[mode]);
+    expect(p.ratio, `${mode} ${what}: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+  };
+
+  it.each([[false, 'moto_deportiva.notify_me'], [true, 'moto_deportiva.notify_joined']] as const)('the waitlist button, waiting %s', async (waiting, key) => {
+    backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'offline', waiting }));
+    themeStore.setState({ resolvedScheme: mode } as never);
+    await renderScreen(HomeScreen);
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    readable(await waitFor(() => textElement(tr(key, { ns: 'rider' })), 10000), key);
+  }, 30000);
+
+  it('the price of the chosen card, the payment method and «Usar mi ubicación»', async () => {
+    const spy = vi.spyOn(rideService, 'getLocalFareEstimate').mockResolvedValue({
+      estimated_fare_cup: 250, estimated_fare_trc: 250, estimated_duration_s: 600, estimated_distance_m: 3000,
+    } as never);
+    try {
+      themeStore.setState({ resolvedScheme: mode } as never);
+      await renderScreen(HomeScreen);
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      await waitFor(() => textElement('Auto'), 10000);
+      for (const id of ['pick-pickup', 'pick-dropoff']) await press(document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!);
+      const amount = await waitFor(() => {
+        const el = Array.from(card('Triciclo').querySelectorAll<HTMLElement>('div')).find((n) => !n.children.length && /250/.test(n.textContent ?? ''));
+        expect(el, 'the price on the chosen card').toBeDefined();
+        return el!;
+      }, 5000);
+      expect(chosen(card('Triciclo'))).toBe(true);
+      readable(amount, 'price of the chosen card');
+      readable(textElement(tr('payment.cash', { ns: 'rider' })), 'chosen payment method');
+      readable(textElement(tr('ride.use_my_location', { ns: 'rider' })), 'use my location');
+    } finally {
+      spy.mockRestore();
+    }
+  }, 30000);
+});

@@ -702,13 +702,19 @@ function WebHomeScreen() {
         bg: '#0A0E1A', panel: '#11172A', surface: '#18203A', surfaceAlt: '#18203A',
         inputBg: '#11172A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: subtleText.dark,
         border: 'rgba(244,240,234,0.12)', borderFaint: 'rgba(244,240,234,0.08)',
-        cardSel: 'rgba(255,77,0,0.16)', disabled: '#2A3350',
+        // Brand orange at 16 % over the panel, already mixed: a chosen button inside a chosen card would
+        // lay the tint twice, and its orange text fell to 3.7:1 (TG-100).
+        cardSel: '#372023', disabled: '#2A3350',
+        // Orange as a text (TG-100): 5.4:1 or more on these surfaces. The brand orange stays on borders and icons.
+        accentText: colors.primary[400],
       }
     : {
         bg: '#f5f5f5', panel: '#fff', surface: '#f9fafb', surfaceAlt: '#f3f4f6',
         inputBg: '#fff', text: '#1a1a1a', textMuted: colors.text.secondary, textFaint: subtleText.light,
         border: '#e5e5e5', borderFaint: '#f0f0f0',
         cardSel: '#FFF5F0', disabled: '#d1d5db',
+        // The brand orange is 3.3:1 on white: a small text takes the readable one (5.2:1 or more here).
+        accentText: colors.link.onLight,
       };
 
   // Recent addresses
@@ -869,11 +875,20 @@ function WebHomeScreen() {
     ? `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`
     : '';
   routeKeyRef.current = routeKey;
-  // B1: what the rider confirms with «Solicitar»: the route, the service and the vehicle of a delivery.
-  // The hour has its own key and its own text (scheduleKey, TG-90).
-  const tripKey = `${routeKey}#${serviceType}#${serviceType === 'mensajeria' ? deliveryVehicle : ''}`;
-  const tripKeyRef = useRef(tripKey);
-  tripKeyRef.current = tripKey;
+  // B1: what the rider confirms with «Solicitar»: the route, the service, the vehicle of a delivery, how
+  // it is paid and the hour (scheduleKey, TG-90, which has its own text).
+  const confirmKey = [
+    routeKey, serviceType, serviceType === 'mensajeria' ? deliveryVehicle : '',
+    paymentMethod, paymentMethod === 'mixed' ? walletRatio : '', scheduleKey,
+  ].join('#');
+  // B1 (cycle 2): a trip that changed and came back is not the one confirmed either: its price was asked
+  // again meanwhile. So the confirmation keeps a number that only grows, not the values.
+  const confirmKeyRef = useRef(confirmKey);
+  const confirmRevisionRef = useRef(0);
+  if (confirmKeyRef.current !== confirmKey) {
+    confirmKeyRef.current = confirmKey;
+    confirmRevisionRef.current += 1;
+  }
   // B2: the answer brought no price for the chosen service. It is no longer a choice: no card is marked
   // and nothing can be requested until the rider picks one. The app never picks another price for them.
   const choiceWithoutPrice = hasBothLocations && !estimateLoading && !selectedEstimate;
@@ -1015,16 +1030,18 @@ function WebHomeScreen() {
     if (!pickup || !dropoff) return;
     const generation = estimateGeneration.current;
     const routeAtStart = `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`;
-    // The same route, hour and form already asking: wait for that answer. Anything else asks now.
-    const requestKey = `${routeAtStart}#${generation}#${scheduleKey}`;
+    // Moto Deportiva is priced only while it can be requested.
+    const withMoto = isMotoDeportivaRequestable();
+    // The same route, hour, form and services already asking: wait for that answer. Anything else asks
+    // now, a Moto Deportiva that became available meanwhile included (R3).
+    const requestKey = `${routeAtStart}#${generation}#${scheduleKey}#${withMoto}`;
     if (estimateInFlightKeyRef.current === requestKey) return;
     const request = ++estimateRequestRef.current;
     estimateInFlightKeyRef.current = requestKey;
     setEstimateLoading(true);
     setAllEstimates({});
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
-    // Moto Deportiva is priced only while it can be requested.
-    if (isMotoDeportivaRequestable()) serviceTypes.splice(2, 0, 'moto_deportiva');
+    if (withMoto) serviceTypes.splice(2, 0, 'moto_deportiva');
     try {
       const results = await Promise.allSettled(
         serviceTypes.map((st) =>
@@ -1194,12 +1211,16 @@ function WebHomeScreen() {
     }
     setIsRequesting(true);
     setError(null);
-    // B1: the panel stays open while the price is asked again and the ride is sent. A trip changed or
-    // cleared meanwhile, or a form taken by another booking, is not the one that was confirmed.
+    // B1: the panel stays open while the price is asked again and the ride is sent. A trip or an hour
+    // changed or cleared meanwhile (also one that came back), or a form taken by another booking, is not
+    // the one that was confirmed: nothing is sent and the rider confirms again.
     const generation = estimateGeneration.current;
-    const sameTrip = () => {
-      if (tripKeyRef.current === tripKey && estimateGeneration.current === generation) return true;
-      setError(t('home.web_booking_changed', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' }));
+    const revision = confirmRevisionRef.current;
+    const stillConfirmed = () => {
+      if (confirmRevisionRef.current === revision && estimateGeneration.current === generation) return true;
+      setError(scheduleKeyRef.current !== scheduleKey
+        ? t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })
+        : t('home.web_booking_changed', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' }));
       return false;
     };
     try {
@@ -1218,7 +1239,7 @@ function WebHomeScreen() {
         });
         // TG-90: the hour (or "Programar viaje") changed while this price was asked: it is not the
         // price of what is on screen, and the booking waits for a new confirm.
-        if (scheduleKeyRef.current !== scheduleKey || !sameTrip()) return;
+        if (!stillConfirmed()) return;
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
@@ -1234,7 +1255,7 @@ function WebHomeScreen() {
           return;
         }
       } catch { /* proceed with original */ }
-      if (scheduleKeyRef.current !== scheduleKey || !sameTrip()) return;
+      if (!stillConfirmed()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -1298,11 +1319,7 @@ function WebHomeScreen() {
         expectedCustomerId: guestRidesEnabled ? user?.id : undefined,
         // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: a schedule
         // changed meanwhile sends nothing and the rider confirms again (cross-review pr1434-tg90-v6, B1).
-        stillConfirmed: () => {
-          if (scheduleKeyRef.current === scheduleKey) return sameTrip();
-          setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
-          return false;
-        },
+        stillConfirmed,
       });
       // Store the ride and subscribe to realtime updates so status changes propagate
       if (useAuthStore.getState().user?.id !== user?.id) return;
@@ -1385,6 +1402,10 @@ function WebHomeScreen() {
   };
 
   // Pickup/dropoff handlers
+  // B2 (TG-100): a point goes with its ✕ and with the first edit of its text, and its prices with it.
+  const dropPickup = () => { setPickup(null); setPickupAddress(''); setAllEstimates({}); setSelectionStep('pickup'); };
+  const dropDropoff = () => { setDropoff(null); setDropoffAddress(''); setAllEstimates({}); setSelectionStep('dropoff'); };
+
   const handleSetPickup = (result: { address: string; latitude: number; longitude: number }) => {
     setPickup({ latitude: result.latitude, longitude: result.longitude, address: result.address });
     setPickupAddress(result.address);
@@ -1741,7 +1762,8 @@ function WebHomeScreen() {
                   placeholder={t('home.web_pickup_placeholder', { defaultValue: 'Origen — ¿Dónde te recogemos?' })}
                   value={shownAddress(pickupAddress)}
                   onSelect={handleSetPickup}
-                  onClear={() => { setPickup(null); setPickupAddress(''); setAllEstimates({}); setSelectionStep('pickup'); }}
+                  onClear={dropPickup}
+                  onEdit={() => { if (pickup || pickupAddress) dropPickup(); }}
                   onFocus={() => setSelectionStep('pickup')}
                   icon={<View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#22c55e' }} />}
                   proximity={pickup}
@@ -1770,7 +1792,8 @@ function WebHomeScreen() {
                   placeholder={t('home.web_dropoff_placeholder', { defaultValue: 'Destino — ¿A dónde vas?' })}
                   value={shownAddress(dropoffAddress)}
                   onSelect={handleSetDropoff}
-                  onClear={() => { setDropoff(null); setDropoffAddress(''); setAllEstimates({}); setSelectionStep('dropoff'); }}
+                  onClear={dropDropoff}
+                  onEdit={() => { if (dropoff || dropoffAddress) dropDropoff(); }}
                   onFocus={() => setSelectionStep('dropoff')}
                   icon={<View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#ef4444' }} />}
                   proximity={pickup}
@@ -1801,7 +1824,7 @@ function WebHomeScreen() {
             {/* Use my location button */}
             <Pressable onPress={handleUseMyLocation} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, marginBottom: 12 }}>
               <Ionicons name="locate" size={18} color={colors.brand.orange} />
-              <Text style={{ fontSize: 13, color: colors.brand.orange, fontWeight: '600', marginLeft: 8, ...font }}>
+              <Text style={{ fontSize: 13, color: c.accentText, fontWeight: '600', marginLeft: 8, ...font }}>
                 {t('ride.use_my_location', { defaultValue: 'Usar mi ubicación' })}
               </Text>
             </Pressable>
@@ -1925,7 +1948,7 @@ function WebHomeScreen() {
                                 onClick={(e) => { e.stopPropagation(); void (motoCard.waitlist === 'join' ? onNotifyMotoDeportiva() : setMotoWaitlist(false)); }}
                                 style={{ display: 'inline-flex', alignItems: 'center', minHeight: 36, padding: 0, margin: '-4px 0 -8px', background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}
                               >
-                                <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, border: `1px solid ${colors.brand.orange}`, color: colors.brand.orange, fontSize: 11, fontWeight: 600 }}>
+                                <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, border: `1px solid ${colors.brand.orange}`, color: c.accentText, fontSize: 11, fontWeight: 600 }}>
                                   {motoCard.waitlist === 'join'
                                     ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
                                     : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
@@ -1937,7 +1960,7 @@ function WebHomeScreen() {
                           <div style={{ width: 60, height: 14, borderRadius: 4, background: c.surfaceAlt, animation: 'pulse 1.5s ease-in-out infinite' }} />
                         ) : est && hasBothLocations ? (
                           <>
-                            <div style={{ fontWeight: 700, fontSize: 15, color: isSelected ? colors.brand.orange : c.text }}>
+                            <div style={{ fontWeight: 700, fontSize: 15, color: isSelected ? c.accentText : c.text }}>
                               {fmtPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
                             </div>
                             <div style={{ fontSize: 11, color: c.textFaint }}>
@@ -1986,7 +2009,7 @@ function WebHomeScreen() {
                         <button key={v.slug} type="button" onClick={() => { setDeliveryVehicle(v.slug); setAllEstimates({}); }}
                           style={{ flex: 1, padding: '8px 6px', borderRadius: 10, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', textAlign: 'center' }}>
                           <Image source={v.img} style={{ width: 28, height: 28, marginBottom: 2 }} resizeMode="contain" />
-                          <div style={{ fontSize: 11, fontWeight: sel ? 700 : 500, color: sel ? colors.brand.orange : c.textMuted }}>
+                          <div style={{ fontSize: 11, fontWeight: sel ? 700 : 500, color: sel ? c.accentText : c.textMuted }}>
                             {t(v.labelKey, { defaultValue: v.defaultLabel })}
                           </div>
                         </button>
@@ -2148,7 +2171,7 @@ function WebHomeScreen() {
                         const sel = paymentMethod === pm;
                         return (
                           <button key={pm} type="button" onClick={() => setPaymentMethod(pm)}
-                            style={{ flex: 1, padding: '8px', borderRadius: 8, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', fontSize: 13, fontWeight: sel ? 700 : 400, color: sel ? colors.brand.orange : c.text }}>
+                            style={{ flex: 1, padding: '8px', borderRadius: 8, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', fontSize: 13, fontWeight: sel ? 700 : 400, color: sel ? c.accentText : c.text }}>
                             {pm === 'cash'
                               ? t('payment.cash', { defaultValue: 'Efectivo' })
                               : pm === 'tricicoin'

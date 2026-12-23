@@ -17,6 +17,10 @@
 // Round 2 (B1): the confirmation asks the price again before it sends the ride.
 // If the trip on screen changes meanwhile, that answer prices nothing and no
 // ride is sent: the rider confirms again.
+//
+// Cycle 2: also when the trip changed and came back to the one confirmed (its price
+// was asked again meanwhile, and may be gone), and a Moto Deportiva that becomes
+// available while the prices load is priced too.
 // ============================================================
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -45,6 +49,7 @@ vi.mock('@/components/WebAddressInput', () => ({
 }));
 
 import { rideService } from '@tricigo/api/services/ride';
+import { useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
@@ -242,6 +247,52 @@ describe('B1: a confirmation belongs to the trip it was tapped for', () => {
     expect(screenText()).toContain(again());
   }, 30000);
 
+  it('the drop-off changed and came back, with no price for Auto now: the old confirmation sends nothing and brings no price back', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await pick('dropoff', COPPELIA);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(1), 5000);
+    await answerAll(() => 333);
+    await pick('dropoff', NACIONAL);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(1), 5000);
+    await answerAll((service) => (service === 'auto_standard' ? null : 260));
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(card('Auto').textContent).toContain(tr('home.web_not_available', { ns: 'rider' }));
+    expect(card('Auto').textContent).not.toContain('250');
+    expect(screenText()).toContain(again());
+    expect(requestButton().disabled).toBe(true);
+  }, 30000);
+
+  it('another service chosen and the first one again: the rider confirms again', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await press(card('Moto'));
+    await press(card('Auto'));
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(screenText()).toContain(again());
+  }, 30000);
+
+  it('another payment method while the price is asked again: the ride is not sent with the old one', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await press(textElement(tr('payment.mixed', { ns: 'rider' })));
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(screenText()).toContain(again());
+  }, 30000);
+
+  it('the drop-off changed and came back once the ride is on its way: it is no longer the one confirmed', async () => {
+    const { createRide, answer } = await confirmAuto();
+    createRide.mockImplementation(() => new Promise(() => {}));
+    await answer(250);
+    await waitFor(() => expect(createRide).toHaveBeenCalledTimes(1), 5000);
+    const { stillConfirmed } = createRide.mock.calls[0]?.[1] as SendOptions;
+    await pick('dropoff', COPPELIA);
+    await pick('dropoff', NACIONAL);
+    let confirmed = true;
+    await React.act(async () => { confirmed = stillConfirmed(); });
+    expect(confirmed).toBe(false);
+  }, 30000);
+
   it('the drop-off replaced once the ride is on its way to the server: it is no longer the one confirmed', async () => {
     const { createRide, answer } = await confirmAuto();
     let fail!: (error: unknown) => void;
@@ -326,5 +377,24 @@ describe('B2: a card without a price cannot be chosen', () => {
     expect(chosen(card('Triciclo'))).toBe(true);
     expect(requestButton().disabled).toBe(false);
     expect(requestButton().textContent).toContain('333');
+  }, 30000);
+});
+
+describe('R3: a Moto Deportiva that becomes available while the prices load', () => {
+  it('is priced too, and can be chosen', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Ocupada · en un viaje'), 10000);
+    await pick('pickup', CAPITOLIO);
+    await pick('dropoff', NACIONAL);
+    await waitFor(() => expect(pending).toHaveLength(4), 5000);
+    const first = pending; pending = [];
+    await React.act(async () => { useMotoDeportivaStore.getState().setStatus({ status: 'available', waiting: false }); });
+    await waitFor(() => expect(pending.map((p) => p.service)).toContain('moto_deportiva'), 5000);
+    const second = pending;
+    pending = first; await answerAll(() => 250);
+    pending = second; await answerAll(() => 333);
+    expect(card('Moto Deportiva').getAttribute('aria-disabled')).toBe('false');
+    expect(card('Moto Deportiva').textContent).toContain('333');
+    expect(screenText()).not.toContain('250');
   }, 30000);
 });
