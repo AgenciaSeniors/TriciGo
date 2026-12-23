@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, riderArrivalPrompt, rideWithArrivalAnswer } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import { finishCashFallbackApplies, riderExpectedFareText } from '@tricigo/utils';
@@ -885,6 +885,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // Once closed it says how the requester paid only when that is known: with invitees, their own
   // part only, never an invitee's cash (TG-111), so it replaces the mixed-payment row.
   const showPaymentLine = isRideRider && (!ride.is_split || splitRows !== undefined);
+  const paymentLine = showPaymentLine && !isTerminal ? <RidePaymentLine ride={ride} splits={splitRows ?? []} /> : null;
+  // The driver asked "Ya terminé" and the rider has not answered yet.
+  const finishAsked = !isTerminal && isFinishAwaitingRider(ride) && !dismissedFinishRequests.has(`${ride.id}:${ride.finish_requested_at}`);
+  // That question, or the arrival one: their buttons stay in view, so the payment line goes below.
+  const questionOpen = finishAsked || riderArrivalPrompt(ride).kind !== 'none';
   const showClosedPaymentLine = isRideRider && requesterOwnPayment(ride, splitRows ?? null) != null;
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
@@ -1037,8 +1042,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
             </div>
           )}
 
-          {/* What the rider pays and how, while the ride is on (TG-109). */}
-          {showPaymentLine && !isTerminal && <RidePaymentLine ride={ride} splits={splitRows ?? []} />}
+          {/* What the rider pays and how, while the ride is on (TG-109). With a question of the
+              driver open it goes under that card (below), so the two answers stay in view. */}
+          {!questionOpen && paymentLine}
           {ride.status === 'searching' && !ride.driver_id && ride.driver_redispatch_at && (
             <div className="track-card" role="status">{t('rider:ride.driver_redispatch_notice')}</div>
           )}
@@ -1156,7 +1162,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           )}
 
           {/* Passenger confirmation of the driver's finish request. */}
-          {!isTerminal && isFinishAwaitingRider(ride) && !dismissedFinishRequests.has(`${ride.id}:${ride.finish_requested_at}`) && (
+          {finishAsked && (
             <div className="track-card" style={{ background: 'rgba(255,77,0,0.08)', border: '1px solid var(--primary, #FF4D00)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                 <span style={{ color: 'var(--primary-text)', flexShrink: 0 }} aria-hidden="true"><IconNavigate /></span>
@@ -1203,6 +1209,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             onAnswer={(result) => setRide((held) => (held ? rideWithArrivalAnswer(held, result) : held))}
             refresh={fetchRide}
           />
+          {questionOpen && paymentLine}
 
           {/* Tracking health banner — single banner, priority stuck > stale >
               waiting (parity con la versión colapsada de RideActiveView).

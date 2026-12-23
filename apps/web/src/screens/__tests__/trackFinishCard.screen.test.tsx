@@ -11,7 +11,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -110,5 +110,46 @@ describe('web "¿Llegaste a tu destino?"', () => {
     await showFinishCard({ payment_method: 'corporate', corporate_account_id: '77777777-7777-4777-8777-777777777777' });
     expect(screenText()).toContain(wt('track.finish_body', { driverName: 'Tu chofer', amount: formatCUP(1544) }));
     expect(screenText()).not.toContain(wt('track.finish_cash_fallback'));
+  });
+
+  // The payment line sits above the card, and on a phone it pushed the two answers below the fold.
+  const lines = () => [...document.querySelectorAll<HTMLElement>('[data-testid="ride-payment-line"]')];
+  const isBelow = (el: Element, ref: Element) => !!(ref.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const pickup = () => queryAllByText('Capitolio, Centro Habana')[0]!;
+
+  it('the payment line goes below the two answers while the question is open, and back when it is not', async () => {
+    // One request, the same in every read: the answer is remembered by its time.
+    await showFinishCard({ finish_requested_at: new Date(Date.now() - 5_000).toISOString() });
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    const no = getButton(wt('track.finish_no'));
+    expect(isBelow(lines()[0]!, getButton(wt('track.finish_yes')))).toBe(true);
+    expect(isBelow(lines()[0]!, no)).toBe(true);
+    // Right after the card, not at the end of the page.
+    expect(isBelow(pickup(), lines()[0]!)).toBe(true);
+
+    backend.onPath('/rest/v1/rpc/rider_respond_ride_finish', () => json({ status: 'rejected' }));
+    await press(no);
+    await waitFor(() => expect(screenText()).not.toContain(wt('track.finish_title')));
+    expect(lines()).toHaveLength(1);
+    // Its usual place, right under the steps.
+    expect(lines()[0]!.previousElementSibling?.textContent).toContain(wt('track.step_completed'));
+  });
+
+  it('the same below "¿Ya llegaste a tu destino?", the question for an arrival the GPS places far away', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [finishingRide({
+      finish_requested_at: null,
+      gps_override_requested_at: new Date().toISOString(),
+      gps_override_confirmed_at: null,
+      gps_override_request_id: '88888888-8888-4888-8888-888888888888',
+      gps_override_target: 'destination',
+      gps_override_rejection_id: null,
+      gps_override_rejected_at: null,
+    })]));
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain(wt('track.arrival_destination_title')));
+    expect(lines()).toHaveLength(1);
+    expect(isBelow(lines()[0]!, getButton(wt('track.arrival_destination_yes')))).toBe(true);
+    expect(isBelow(lines()[0]!, getButton(wt('track.arrival_destination_no')))).toBe(true);
+    expect(isBelow(pickup(), lines()[0]!)).toBe(true);
   });
 });
