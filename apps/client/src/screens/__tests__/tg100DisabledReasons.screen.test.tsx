@@ -4,11 +4,13 @@ import { FareBreakdownCard } from '@tricigo/ui/FareBreakdownCard';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { StatCard } from '@tricigo/ui/StatCard';
 import { AddFleetDriverForm } from '@tricigo/ui/fleet/AddFleetDriverForm';
-import { colors, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { contrast, toHex } from '../../__tests__/contrast';
 import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
+import { contrast as contrastOf, over } from './colour';
 import EditProfileScreen from '../../../app/profile/edit';
 import ReferralScreen from '../../../app/profile/referral';
 import SavedLocationsScreen from '../../../app/profile/saved-locations';
@@ -112,6 +114,26 @@ it.each([
   expect(days[0]!.getAttribute('aria-checked')).toBe('false');
   await press(days[0]!);
   expect(days[0]!.getAttribute('aria-checked')).toBe('true');
+});
+
+// In the dark theme the chosen vehicle and payment were white on white.
+it.each(['light', 'dark'] as const)('the vehicle and the payment of a recurring ride are readable in the %s theme', async (mode) => {
+  const theme = themeStore.getState().mode;
+  setThemeMode(mode);
+  try {
+    await renderScreen(CreateRecurringRideSheet, { visible: true, onClose: noop, onCreated: noop });
+    const page = (mode === 'dark' ? cubanDark : cubanLight).bg.paper;
+    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="radio"]'));
+    expect(options.map((option) => option.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'true', 'false']);
+    for (const option of options) {
+      const label = Array.from(option.children).at(-1)!;
+      const under = over(getComputedStyle(option).backgroundColor, page);
+      expect(contrastOf(getComputedStyle(label).color, under), option.textContent!).toBeGreaterThanOrEqual(4.5);
+      expect(parseFloat(getComputedStyle(option).minHeight)).toBeGreaterThanOrEqual(44);
+    }
+  } finally {
+    setThemeMode(theme);
+  }
 });
 
 it('asks for a day when editing a recurring ride after its last day is removed', async () => {
