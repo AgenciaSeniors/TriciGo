@@ -5,7 +5,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { MAP_STYLE_FIRST_LABEL_LAYER_ID, rideDriverMarkerType } from '@tricigo/utils';
+import { MAP_STYLE_FIRST_LABEL_LAYER_ID, rideDriverMarkerType, VEHICLE_MARKER_LENGTH } from '@tricigo/utils';
+import { vehicleImageUrl, vehicleOf } from '../lib/map/vehicleArt';
 import {
   DRIVER_GLOW_IMAGE_ID,
   DRIVER_GLOW_IMAGE_URL,
@@ -14,8 +15,6 @@ import {
   addDriverGlow,
   driverGlowFeature,
   driverGlowLayer,
-  driverMarkerImageUrl,
-  glowingVehiclePx,
   removeDriverGlow,
   setDriverGlowPosition,
   type GlowMap,
@@ -30,14 +29,14 @@ describe('web driver marker images', () => {
       for (const service of ['moto_standard', 'moto_deportiva', 'auto_standard', 'triciclo_basico']) {
         const type = rideDriverMarkerType(service, vehicle);
         if (!type) continue;
-        const url = driverMarkerImageUrl(type);
+        const url = vehicleImageUrl(vehicleOf(type));
         expect(existsSync(publicFile(url)), `${service} + ${vehicle} → ${url}`).toBe(true);
       }
     }
   });
 
   it('draws the Moto Deportiva with the moto image and ships its glow', () => {
-    expect(driverMarkerImageUrl(rideDriverMarkerType('moto_deportiva', 'moto')!)).toBe(driverMarkerImageUrl('moto'));
+    expect(vehicleOf(rideDriverMarkerType('moto_deportiva', 'moto'))).toBe('moto');
     expect(existsSync(publicFile(DRIVER_GLOW_IMAGE_URL))).toBe(true);
   });
 });
@@ -49,6 +48,8 @@ describe('Moto Deportiva glow layer', () => {
     expect(layer.source).toBe(DRIVER_GLOW_SOURCE_ID);
     expect(layer.layout?.['icon-ignore-placement']).toBe(true);
     expect(layer.layout?.['icon-rotate']).toEqual(['get', 'heading']);
+    // Upright with the moto on a tilted map.
+    expect(layer.layout?.['icon-pitch-alignment']).toBe('viewport');
   });
 
   it('is still added when the style has no such layer (mapbox-gl skips a layer with an unknown beforeId)', () => {
@@ -56,9 +57,9 @@ describe('Moto Deportiva glow layer', () => {
   });
 
   it('is sized against the moto it sits under', () => {
-    // The glow PNG is measured against a 48 px moto canvas.
-    expect(driverGlowLayer('moto_deportiva', true).layer.layout?.['icon-size']).toBeCloseTo(glowingVehiclePx('moto_deportiva') / 48);
-    expect(glowingVehiclePx('moto_deportiva')).toBe(44);
+    // The PNG was drawn around a moto of 42 px, nose to tail. The one of the ride
+    // is 44 points long, and the Moto Deportiva 10 % more (TG-66).
+    expect(driverGlowLayer('moto_deportiva', true).layer.layout?.['icon-size']).toBeCloseTo((VEHICLE_MARKER_LENGTH.trip * 1.1) / 42);
   });
 
   it('follows the marker position and rotation', () => {
