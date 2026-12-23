@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { POSITION_RECENT_MS } from './positionReading';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -50,10 +51,11 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
 }
 
 /**
- * Resolve a fresh position, cheapest source first: the OS last-known fix
- * (instant when any app touched GPS recently), then an actual fix. The
- * result is written to the cache. Each source has a time limit: one that never
- * answered left "Centrar en mi ubicación" off for good (TG-8).
+ * Resolve a fresh position, cheapest source first: the OS last-known fix when it is
+ * recent (instant when any app touched GPS a moment ago), then an actual fix. An old one
+ * is not where the rider is, and "Centrar en mi ubicación" would take the pin to it
+ * (TG-355). Each source has a time limit: one that never answered left that button off
+ * for good (TG-8). The result is written to the cache.
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
@@ -62,7 +64,7 @@ export async function getFreshPosition(
   accuracy: Location.Accuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
   try {
-    let pos = await withTimeLimit(Location.getLastKnownPositionAsync());
+    let pos = await withTimeLimit(Location.getLastKnownPositionAsync({ maxAge: POSITION_RECENT_MS }));
     if (!pos) pos = await withTimeLimit(Location.getCurrentPositionAsync({ accuracy }));
     if (!pos) return null;
     const { latitude, longitude } = pos.coords;

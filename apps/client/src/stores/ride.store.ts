@@ -20,6 +20,7 @@ import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { newerReading, type PositionReading } from '@/lib/positionReading';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
@@ -37,6 +38,9 @@ interface LocationDraft {
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
+  /** TG-355: the app wrote this point from a GPS reading. Absent when the rider chose it (search,
+   *  pin, drag, saved or recent place, or this same point confirmed on the map). */
+  automatic?: true;
 }
 
 interface WaypointDraft {
@@ -313,6 +317,9 @@ interface RideState {
 
   // Pre-fetched pickup from GPS on app launch
   prefetchedPickup: LocationDraft | null;
+  /** TG-355: the newest position the phone measured. It never becomes the pickup: it only tells
+   *  whether the rider is still where the app wrote it (pickupNeedsConfirmation). */
+  latestPosition: PositionReading | null;
 
   /** `customer_profiles.default_payment_method`, the Settings choice. Every
    *  new draft starts with it. Account-level, so draft resets keep it. */
@@ -349,7 +356,10 @@ interface RideState {
   ratingReminderId: string | null;
 
   setFlowStep: (step: RideFlowStep) => void;
+  /** A pickup the rider chose. One the app writes from a GPS reading goes through setAutomaticPickup. */
   setPickup: (address: string, location: GeoPoint, notes?: string | null) => void;
+  setAutomaticPickup: (address: string, location: GeoPoint) => void;
+  noteLatestPosition: (reading: PositionReading | null) => void;
   setDropoff: (address: string, location: GeoPoint, notes?: string | null) => void;
   /** Edit ONLY the note of an endpoint. Keeps the fare estimate. */
   setPickupNotes: (notes: string | null) => void;
@@ -440,6 +450,7 @@ export const useRideStore = create<RideState>((set, get) => {
   farePricedAt: {},
   error: null,
   prefetchedPickup: null,
+  latestPosition: null,
   defaultPaymentMethod: 'cash',
   promoCode: '',
   promoResult: null,
@@ -604,6 +615,12 @@ export const useRideStore = create<RideState>((set, get) => {
       // location was persisted by confirmRide. See withTrip.
       return withTrip(s, { ...s.draft, pickup: { address, location, ...(notes ? { notes } : {}) } });
     }),
+
+  setAutomaticPickup: (address, location) =>
+    set((s) => (s.activeRide ? s : withTrip(s, { ...s.draft, pickup: { address, location, automatic: true } }))),
+
+  noteLatestPosition: (reading) =>
+    set((s) => ({ latestPosition: newerReading(s.latestPosition, reading, Date.now()) })),
 
   setDropoff: (address, location, notes) =>
     set((s) => {
@@ -1063,6 +1080,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
       splits: [],
       prefetchedPickup: null,
+      latestPosition: null,
       searchingDrivers: [],
       acceptedDriverBroadcast: null,
       isAcceptAnimating: false,

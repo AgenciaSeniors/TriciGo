@@ -53,6 +53,7 @@ import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
 import { usePickupFromGps } from '@/hooks/usePickupFromGps';
+import { noteCachedFix, noteNewFix, useLatestPosition } from '@/lib/latestPosition';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
@@ -2408,6 +2409,8 @@ function NativeHomeScreen() {
   useRiderLocationSharing();
 
   const flowStep = useRideStore((s) => s.flowStep);
+  // TG-355: where the phone is now, to know at "Solicitar" if the rider is still at the pickup.
+  useLatestPosition(flowStep);
   const selectedRideId = useRideStore((s) => s.selectedRideId);
   // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
   const assignmentKey = useRideStore((s) => `${s.activeRide?.id ?? ''}:${s.activeRide?.driver_id ?? ''}`);
@@ -2506,7 +2509,7 @@ function NativeHomeScreen() {
             initialAddress={pickerInitialAddress(picker, draftEndpoint?.address)}
             seeded={!!picker.seed || picker.keepAddress}
             confirmPrompt={picker.confirm}
-            confirmHint={picker.zoneHint ? 'zone' : null}
+            confirmHint={picker.oldPickup ? 'old_pickup' : picker.zoneHint ? 'zone' : null}
             counterpart={counterpart}
             onConfirm={(address, location) => {
               if (!isValidCoordinate(location.latitude, location.longitude)) { setPicker(null); return; }
@@ -2598,7 +2601,7 @@ function IdleView({ online }: { online: boolean }) {
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const setDropoff = useRideStore((s) => s.setDropoff);
-  const setPickup = useRideStore((s) => s.setPickup);
+  const setAutomaticPickup = useRideStore((s) => s.setAutomaticPickup);
   const prefetchedPickup = useRideStore((s) => s.prefetchedPickup);
   const setPrefetchedPickup = useRideStore((s) => s.setPrefetchedPickup);
   // Sticky-serviceType fix: setServiceType fixes the slug the user tapped in
@@ -2680,10 +2683,14 @@ function IdleView({ online }: { online: boolean }) {
           setLocationDenied(true);
           return;
         }
-        // Try cached position first, fall back to fresh GPS
+        // Try cached position first, fall back to fresh GPS. The cached one can be hours old: the
+        // pickup it writes is marked automatic, and "Solicitar" asks about it (TG-355).
         let pos = await Location.getLastKnownPositionAsync();
-        if (!pos) {
+        if (pos) noteCachedFix(pos);
+        else {
+          const askedAt = Date.now();
           pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          if (pos) noteNewFix(pos, askedAt);
         }
         if (!pos || cancelled) return;
 
@@ -2692,7 +2699,9 @@ function IdleView({ online }: { online: boolean }) {
         if (accuracy > 100) {
           // Try fresh GPS with higher accuracy
           try {
+            const askedAt = Date.now();
             const freshPos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+            if (freshPos) noteNewFix(freshPos, askedAt);
             if (freshPos && (freshPos.coords.accuracy ?? 999) < 100) pos = freshPos;
           } catch { /* use what we have */ }
         }
@@ -2710,7 +2719,7 @@ function IdleView({ online }: { online: boolean }) {
           if (cancelled) return;
           setPrefetchedPickup({ address, location: loc });
           // The home screen can remount while a restored booking waits to be resumed.
-          if (!useRideStore.getState().bookingStep) setPickup(address, loc);
+          if (!useRideStore.getState().bookingStep) setAutomaticPickup(address, loc);
         };
 
         // Show placeholder while geocoding resolves
@@ -2734,7 +2743,7 @@ function IdleView({ online }: { online: boolean }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [setPrefetchedPickup, setPickup]);
+  }, [setPrefetchedPickup, setAutomaticPickup]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -2881,7 +2890,7 @@ function IdleView({ online }: { online: boolean }) {
     try {
       // Use prefetched pickup if available (instant, no GPS wait)
       if (prefetchedPickup) {
-        setPickup(prefetchedPickup.address, prefetchedPickup.location);
+        setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
         setDropoff(pred.address, { latitude: pred.latitude, longitude: pred.longitude });
         resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
         setFlowStep('selecting');
@@ -2894,9 +2903,11 @@ function IdleView({ online }: { online: boolean }) {
         handleRecentTap({ address: pred.address, latitude: pred.latitude, longitude: pred.longitude });
         return;
       }
+      const askedAt = Date.now();
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      noteNewFix(pos, askedAt);
       const pickupAddress = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
-      setPickup(
+      setAutomaticPickup(
         pickupAddress ?? `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
         { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
       );
@@ -2907,7 +2918,7 @@ function IdleView({ online }: { online: boolean }) {
       // Fallback: just go to selecting view with dropoff only
       handleRecentTap({ address: pred.address, latitude: pred.latitude, longitude: pred.longitude });
     }
-  }, [handleRecentTap, setPickup, setDropoff, resetServiceSelection, setFlowStep, prefetchedPickup]);
+  }, [handleRecentTap, setAutomaticPickup, setDropoff, resetServiceSelection, setFlowStep, prefetchedPickup]);
 
   const insets = useSafeAreaInsets();
 
@@ -2949,7 +2960,7 @@ function IdleView({ online }: { online: boolean }) {
     // Auto-fill pickup if we have the prefetched current location —
     // one-tap-book behavior, same as handleOneTapPrediction.
     if (prefetchedPickup) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+      setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
     setDropoff(usableStoredAddress(raw.address, raw), { latitude: raw.latitude, longitude: raw.longitude });
     resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
@@ -3729,6 +3740,8 @@ interface PickerState {
   keepAddress: boolean;
   /** The point is a ZONE result: ask to move the pin to the exact spot. */
   zoneHint?: boolean;
+  /** Opened by "Solicitar" on a pickup the app wrote from an old GPS reading (TG-355). */
+  oldPickup?: boolean;
 }
 
 function isValidCoordinate(lat: number, lng: number): boolean {
@@ -3820,6 +3833,7 @@ function SelectingView({ openPicker }: {
     prefetchedPickup,
     allFareEstimates,
     setPickup,
+    setAutomaticPickup,
     setDropoff,
     swapPickupDropoff,
     setServiceType,
@@ -4000,7 +4014,13 @@ function SelectingView({ openPicker }: {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide();
+    void confirmRide((pickup) => openPicker({
+      target: 'pickup',
+      confirm: true,
+      oldPickup: true,
+      seed: pickup.location,
+      keepAddress: !isPlaceholderAddress(pickup.address),
+    }));
   });
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4452,10 +4472,11 @@ function SelectingView({ openPicker }: {
   useEffect(() => {
     if (!prefetchedPickup) return;
     const currentPickup = useRideStore.getState().draft.pickup;
-    if (!currentPickup || (currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+    // TG-355: a point the rider chose stays, also when its address is only a coordinate.
+    if (!currentPickup || (currentPickup.automatic && currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
+      setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
-  }, [prefetchedPickup, setPickup]);
+  }, [prefetchedPickup, setAutomaticPickup]);
 
   // When the home screen did not finish locating the rider (a quick tap, or
   // no GPS fix yet), keep looking from here. Runs after the effect above, so
@@ -4474,9 +4495,15 @@ function SelectingView({ openPicker }: {
   // Do NOT gate on !isFareEstimating: if route changes mid-flight, we'd skip and never retry
   // (isFareEstimating is not in deps, so returning to false doesn't re-run the effect).
   const waypointLocationKey = draft.waypoints.map((w) => w.location ? `${w.location.latitude},${w.location.longitude}` : 'null').join('|');
+  const justMountedRef = useRef(true);
   useEffect(() => {
+    const justMounted = justMountedRef.current;
+    justMountedRef.current = false;
     if (draft.pickup?.location && draft.dropoff?.location) {
-      requestEstimate();
+      // TG-355: this form is mounted again when the confirmation map closes. A code already applied
+      // stays, and refreshEstimate validates it again if the fare changed.
+      if (justMounted && useRideStore.getState().promoResult?.valid) void refreshEstimate();
+      else requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
