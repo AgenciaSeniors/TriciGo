@@ -194,7 +194,8 @@ export function DataTable<T>({
   return (
     <div className={`admin-card flex min-w-0 flex-col overflow-hidden ${className}`}>
       {error && (
-        <div className="flex items-start gap-3 border-b border-line bg-red-500/5 px-5 py-3">
+        // #1566: a failed read is announced, not only shown, so it is not taken for an empty list.
+        <div role="alert" className="flex items-start gap-3 border-b border-line bg-red-500/5 px-5 py-3">
           <AlertCircle className="mt-0.5 h-4 w-4 text-red-500" />
           <div className="flex-1">
             <p className="text-[13px] font-medium text-red-600 dark:text-red-400">

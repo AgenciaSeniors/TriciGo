@@ -234,7 +234,13 @@ export default function PoisSubmissionsPage() {
         loading={loading}
         error={error}
         onRetry={load}
-        empty={{ icon: MapPin, title: t(`poi_suggestions_page.empty_${status}`), body: t('poi_suggestions_page.empty_body') }}
+        empty={{
+          icon: MapPin,
+          title: t(`poi_suggestions_page.empty_${status}`),
+          body: t('poi_suggestions_page.empty_body'),
+          // #1566: an empty tab offers the whole list.
+          action: status === 'all' ? undefined : { label: t('poi_submissions.view_all'), onClick: () => setStatus('all') },
+        }}
       />
 
       <AdminConfirmModal

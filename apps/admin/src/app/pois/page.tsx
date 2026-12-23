@@ -65,34 +65,49 @@ export default function PoisAdminPage() {
   const [deactivateTarget, setDeactivateTarget] = useState<Poi | null>(null);
   const [unlockTarget, setUnlockTarget] = useState<Poi | null>(null);
 
-  const load = useCallback(async () => {
+  // Even a callback retained by a table column must refresh the current filters.
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
+  useEffect(() => {
+    let current = true;
     setLoading(true);
     setError(null);
-    try {
-      const result = await poiService.list(page, {
-        search,
-        category,
-        source,
-        onlyAdmin,
-        onlyActive,
-      });
-      setPois(result.rows);
-      setTotal(result.total);
-    } catch (err) {
-      setPois([]);
-      setTotal(0);
-      setError(getErrorMessage(err));
-    } finally {
+    // Retire the old read immediately, including during the search debounce.
+    const timer = setTimeout(async () => {
+      try {
+        const result = await poiService.list(page, { search, category, source, onlyAdmin, onlyActive });
+        if (!current) return;
+        // The RPC returns the count on each row. An empty later page has no
+        // count, so check page one before claiming the whole list is empty.
+        if (page > 0 && result.rows.length === 0) {
+          setPage(0);
+          return;
+        }
+        setPois(result.rows);
+        setTotal(result.total);
+      } catch (err) {
+        if (!current) return;
+        setPois([]);
+        setTotal(0);
+        setError(getErrorMessage(err));
+      }
       setLoading(false);
-    }
-  }, [page, search, category, source, onlyAdmin, onlyActive]);
+    }, search ? 300 : 0);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [page, search, category, source, onlyAdmin, onlyActive, revision]);
 
-  // Reload on filter change with a short debounce on the search box so we
-  // don't hammer the RPC with each keystroke
-  useEffect(() => {
-    const timer = setTimeout(() => { void load(); }, search ? 300 : 0);
-    return () => clearTimeout(timer);
-  }, [load, search]);
+  const filtered = !!search || category !== 'all' || source !== 'all' || onlyAdmin || !onlyActive;
+  const clearFilters = () => {
+    setPage(0);
+    setSearch('');
+    setCategory('all');
+    setSource('all');
+    setOnlyAdmin(false);
+    setOnlyActive(true);
+  };
 
   const resetForm = () => {
     setForm({ ...emptyForm });
@@ -148,7 +163,7 @@ export default function PoisAdminPage() {
         showToast('success', 'POI creado');
       }
       resetForm();
-      await load();
+      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -161,28 +176,28 @@ export default function PoisAdminPage() {
       await poiService.deactivate(poi.id);
       showToast('success', 'POI desactivado');
       setDeactivateTarget(null);
-      await load();
+      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     }
   };
 
-  const handleActivate = async (poi: Poi) => {
+  const handleActivate = useCallback(async (poi: Poi) => {
     try {
       await poiService.activate(poi.id);
       showToast('success', 'POI activado');
-      await load();
+      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     }
-  };
+  }, [refresh, showToast]);
 
   const handleUnlock = async (poi: Poi) => {
     try {
       await poiService.unlock(poi.id);
       showToast('success', 'Lugar desbloqueado. La próxima actualización automática lo refrescará.');
       setUnlockTarget(null);
-      await load();
+      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     }
@@ -303,7 +318,7 @@ export default function PoisAdminPage() {
         </div>
       ),
     },
-  ], [canAct, t]);
+  ], [canAct, handleActivate, t]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -313,7 +328,8 @@ export default function PoisAdminPage() {
         <div>
           <PageTitle eyebrow={t('panel_texts.eyebrow_pois')}>{t('sidebar.pois')}</PageTitle>
           <p className="text-sm text-ink-muted mt-1">
-            {total.toLocaleString()} resultados. Los lugares que edita el equipo no cambian con la actualización automática.
+            {!loading && !error && <>{t('pois.result', { count: total, formatted: total.toLocaleString() })} </>}
+            {t('pois.edit_hint')}
           </p>
         </div>
         {role && canOpenPanelPath(role, '/pois/submissions') && <Link href="/pois/submissions" className="text-sm text-primary-700 hover:underline">{t('records.submissions')}</Link>}
@@ -379,24 +395,22 @@ export default function PoisAdminPage() {
       </div>
 
       {/* Table */}
-      {error ? (
-        <div className="text-red-700 dark:text-red-600 p-4 bg-red-50 dark:bg-red-900/10 rounded">{error}</div>
-      ) : (
-        <DataTable
-          rows={pois}
-          columns={columns}
-          loading={loading}
-          keyField="id"
-          empty={{
-            icon: MapPin,
-            title: 'Sin POIs',
-            body: 'No hay POIs que coincidan con los filtros',
-          }}
-        />
-      )}
+      <DataTable
+        rows={pois}
+        columns={columns}
+        loading={loading}
+        error={error}
+        onRetry={refresh}
+        keyField="id"
+        empty={{
+          icon: MapPin,
+          title: filtered ? t('pois.empty_filtered') : t('pois.empty'),
+          action: filtered ? { label: t('pois.reset'), onClick: clearFilters } : undefined,
+        }}
+      />
 
       {/* Pagination */}
-      {total > PAGE_SIZE && (
+      {!loading && !error && total > PAGE_SIZE && (
         <div className="flex items-center justify-between mt-4 text-sm">
           <button
             onClick={() => setPage(Math.max(0, page - 1))}
