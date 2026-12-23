@@ -1,7 +1,7 @@
 ---
 {
   "title": "Top up by card in the rider app",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "top-up"
@@ -13,12 +13,15 @@
 }
 ---
 
-Card payments are unavailable from Cuba. If you are in Cuba, open **TriciCoin**, tap **Top up**, select **Open the page for relatives** and share the link with the person paying from abroad.
+Card payment does not work from Cuba. If you are in Cuba, open **TriciCoin**, tap **Top up**, choose **Open the page for relatives** and share that link with the person who will [top up from abroad](recargar-desde-fuera.en.md).
 
-1. Connect to the internet, open **TriciCoin** and tap **Top up**.
-2. Pick an amount or enter 20 to 500 USD in **Other amount**. Check the total before paying. For example, a 20 USD top-up costs 20.60 USD by card. The 0.60 USD fee is added to your payment. The app converts the full 20 USD into TriciCoin.
-3. Tap **Pay by card** and complete the payment. If a result page opens, return to the rider app to check your balance.
+1. With an internet connection, open **TriciCoin** and tap **Top up**.
+2. Choose an amount, or clear the one in the field and enter another from 20 to 500 USD. Check the total before paying. For example, if you top up 20 USD, your card is charged 20.60 USD: the 0.60 USD fee is added to the payment. The conversion to TriciCoin is worked out on the 20 USD.
+3. Tap **Pay by card** and complete the payment. If a result page opens, go back to the rider app to check your balance.
+4. When the receipt is ready, tap **Receipt** next to the top-up.
 
-If you see **Checking your payment…**, wait and review your transactions before paying again. If your bank shows a charge and the top-up is still missing, contact support. Keep your card details private.
+## If you do not see the top-up
 
-Once the receipt is ready, tap **Receipt** next to the top-up in your transactions.
+If you see **Checking your payment…** or **The payment didn't go through**, wait a few minutes and check your transactions before paying again. Sometimes a decline arrives first and the payment is confirmed later.
+
+If your bank shows a charge and the top-up still does not appear, [write to support](../ayuda/contacto.en.md) without sending your card details.

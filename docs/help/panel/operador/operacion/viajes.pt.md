@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Abra **Viajes** e pesquise o código com # na frente. Você também pode pesquisar por endereço, nome ou telefone. Se aparecer um aviso de pesquisa limitada, use o código ou um endereço. Volte a **Todos** se o estado puder ter mudado.
 2. Abra a linha. Compare **Ruta** e **Personas** com o caso. Em **Conversación**, confira quem escreveu cada mensagem e o horário. Nas entregas, você pode conferir se o código foi validado. O campo **Código de entrega** oculta o código para o operador.

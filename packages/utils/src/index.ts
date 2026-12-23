@@ -14,6 +14,7 @@ export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';
 export * from './signupPromo';
+export * from './campaignCode';
 export { initAnalytics, trackEvent, identifyUser, resetAnalytics } from './analytics';
 export type { AnalyticsEvent } from './analytics';
 export {
@@ -132,7 +133,7 @@ export {
   nearText,
   withoutNearText,
 } from './addressText';
-export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
+export { addChatMessage, isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';

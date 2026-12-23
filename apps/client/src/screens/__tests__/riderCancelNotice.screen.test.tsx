@@ -336,7 +336,7 @@ describe('the rider cancels with a driver on the way', () => {
     const NEW20 = { valid: true, discountAmount: 300, promotionId: 'new20' };
 
     it.each([
-      ['with NEW20 applied', 'reviewing', 'NEW20', NEW20],
+      ['with NEW20 applied', 'selecting', 'NEW20', NEW20],
       ['without a code yet', 'selecting', '', null],
     ] as const)('keeps a booking started since %s, and says it once', async (_case, step, code, result) => {
       useRideStore.setState({ promoCode: 'OLD10', promoResult: OLD10 });

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Encontrar ajuda e consultar seus relatos de segurança",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "safety"
@@ -17,10 +17,19 @@
 }
 ---
 
-Se precisar de ajuda imediata em Cuba, ligue para 106 para a polícia, 104 para uma ambulância ou 105 para os bombeiros. Não espere uma resposta do suporte.
+Se você precisa de ajuda imediata em Cuba, ligue para 106 para a polícia, 104 para uma ambulância ou 105 para os bombeiros. Não espere uma resposta do suporte. Durante uma viagem, o app não mostra **Perfil**: disque o número diretamente ou toque em **Segurança** na barra da viagem.
 
-1. No perfil de passageiro, abra **Centro de Segurança**. Em **Serviços de Emergência**, toque no serviço desejado para abrir o discador. Esses botões servem apenas para ligar.
-2. Antes da próxima viagem, confira **Contatos de confiança** e abra **Dicas de Segurança**. Se for compartilhar um link, confira primeiro qual viagem selecionou.
-3. Para um assunto sem urgência, toque em **Reportar Problema de Segurança** no app e preencha o pedido de ajuda. Na central de segurança da web, escolha **Relatar um problema** e confira a viagem antes de enviar.
+## No app
 
-Em **Meus Relatórios de Segurança** no app ou **Minhas denúncias** na web, você pode ver até cinco incidentes recentes. Para um pedido de suporte, procure a resposta na área de ajuda.
+1. Abra **Perfil** e entre em **Centro de Segurança**. Em **Serviços de Emergência**, toque no serviço de que precisa para abrir o telefone. Esses botões servem só para ligar.
+2. Para preparar suas próximas viagens, confira **Contatos de confiança** e abra **Dicas de Segurança**.
+3. Para um assunto sem urgência, toque em **Reportar Problema de Segurança** e preencha o pedido de ajuda. A resposta chega em **Perfil** → **Ajuda** → **Meus tickets**.
+
+Em **Meus Relatórios de Segurança**, mais abaixo na mesma tela, você vê até cinco incidentes recentes. Se a lista não carregar, toque em **Tentar novamente**.
+
+## No site
+
+1. Entre em **Perfil** e abra **Central de segurança**. Os três telefones estão em **Botão SOS**.
+2. Para um assunto sem urgência, escolha **Relatar um problema**. Se você tem uma viagem em andamento, ela é anexada sozinha e aparece **Este ticket inclui a sua viagem.** A resposta chega em **Perfil** → **Suporte**.
+
+Em **Minhas denúncias**, mais abaixo na mesma página, você vê até cinco incidentes recentes.

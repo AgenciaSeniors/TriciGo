@@ -122,6 +122,24 @@ function toAmounts(rows: { key: string; value: unknown }[]): ReferralAmounts {
   return out;
 }
 
+/** One row of admin_referral_review (00799). */
+export interface ReferralReview {
+  referral_id: string;
+  /** The referral in the other direction, when the two people invited each other. */
+  crossed_referral_id: string | null;
+  crossed_status: ReferralStatus | null;
+  /** Pending: complete periods of 24 hours since the code was applied. */
+  pending_days: number | null;
+  /** Pending: what rewarding it pays now to whoever invited. Rewarded: what the ledger says they got. */
+  referrer_cup: number | null;
+  /** Pending: the welcome that goes to the invited person. */
+  invitee_cup: number | null;
+  /** Their confirmed phone already earned a referral reward (00658): the server would refuse. */
+  phone_rewarded: boolean;
+  /** Completed rides of the invited person that count for the reward. */
+  invitee_rides: number;
+}
+
 export const referralService = {
   /**
    * Get or generate a referral code for the user.
@@ -402,6 +420,18 @@ export const referralService = {
     }
 
     return stats;
+  },
+
+  /**
+   * What the panel needs to review these referrals (00799), by referral id: up to 100. The amounts
+   * are the server's: referrals.bonus_amount is the value stored when the code was applied, and an
+   * approved driver pays another one.
+   */
+  async getReferralReview(referralIds: string[]): Promise<Record<string, ReferralReview>> {
+    if (referralIds.length === 0) return {};
+    const { data, error } = await getSupabaseClient().rpc('admin_referral_review', { p_referral_ids: referralIds });
+    if (error) throw error;
+    return Object.fromEntries(((data ?? []) as ReferralReview[]).map((r) => [r.referral_id, r]));
   },
 
   /**

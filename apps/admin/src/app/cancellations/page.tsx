@@ -230,6 +230,12 @@ export default function CancellationReviewsPage() {
           title: t('cancellations.empty_title', { defaultValue: 'Sin casos para revisar' }),
           body: t('cancellations.empty_body', { defaultValue: 'No se detectaron pares sospechosos. Buena señal.' }),
         }}
+        // Nothing sanctioned or dismissed does not mean that no pair was detected.
+        filtered={statusFilter === 'sanctioned' || statusFilter === 'dismissed'}
+        onClearFilters={() => {
+          setStatusFilter('all');
+          setPage(0);
+        }}
         rowActions={[
           {
             label: t('cancellations.action_review', { defaultValue: 'Revisar' }),

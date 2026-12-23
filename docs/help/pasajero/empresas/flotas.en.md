@@ -1,7 +1,7 @@
 ---
 {
   "title": "Register a fleet in the rider app",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "fleet"
@@ -14,9 +14,11 @@
 }
 ---
 
-1. Open **Profile** → **Corporate** → **Driver fleet**. You can open this screen without a business ride account. If you already belong to another fleet, select **Set up my own fleet** when available.
-2. Enter the fleet name and main city or municipality. Select at least one vehicle type. If the app asks for a contact number, enter a Cuban mobile number.
-3. Add at least one driver. For each row you start, enter the driver's name and the Cuban mobile number they will use to sign up. Check the numbers before selecting **Send fleet request**.
-4. Look for **Under review**. If the information fails to load, select **Retry** before repeating the request. If you see **Request rejected**, read the reason if available and correct the form before submitting again.
+1. In the rider app, open **Profile** → **Corporate** → **Driver fleet**. You can go in even without a company account for rides. If you are already in another fleet, choose **Set up my own fleet** when it appears.
+2. Enter the name of the fleet and the main city or municipality. Choose at least one vehicle type. If the app asks for a contact phone, enter a Cuban mobile number.
+3. Add at least one driver. In each row, fill in the name and the Cuban mobile that person will use to sign up. Check the numbers before you tap **Send fleet request**.
+4. Look for the status **Under review**. If the information does not load, tap **Retry** before repeating the request.
 
-While your fleet is **Under review** or **Approved**, you can use **Add driver** and **Edit fleet details**. Keep a name, city and at least one vehicle type on the form. Select **Save changes**.
+If **Request rejected** appears, read the reason if there is one. The form comes back empty: enter the corrected details and the drivers again, and send it once more.
+
+While your fleet is **Under review** or **Approved**, you can use **Add driver** and **Edit fleet details**. When you change the details, keep the name, the city and at least one vehicle type, and tap **Save changes**.
