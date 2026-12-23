@@ -7,7 +7,7 @@ pickup -> stops -> destination, in a straight line between points, passes it.
 
 Only pickup to destination was measured. With far stops a ride could pass 200 km, and
 `tg_rides_validate_actuals` refuses an actual distance over that from anyone who is not staff. The
-driver could not finish the trip (reproduced in #1904).
+driver could not finish the trip (diagnosis in #1904).
 
 ## Facts read in production (read only, 2026-12-23)
 
