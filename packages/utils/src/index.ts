@@ -178,6 +178,11 @@ export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
 export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
+export {
+  MAP_THEME, MAP_ROUTE, MAP_PICKUP_SIZE, VEHICLE_MARKER_LENGTH,
+  mapBasePaint, camelPaint, routeDashArray, vehicleIconSize,
+} from './mapBrand';
+export type { MapThemeName, MapThemeTokens, MapLayerPaint, RouteStroke } from './mapBrand';
 export { estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance } from './mapCallout';
 export { stepVehicles } from './animateVehicles';
 export type { VehicleTarget, AnimatedVehicle, VehicleAnimState, StepOptions } from './animateVehicles';
