@@ -88,6 +88,7 @@ const IN_THE_CODE: Record<string, string> = {
   'Marcar revisada': 'apps/admin/src/app/driver-cancellations/page.tsx',
   'Quitar pausa': 'apps/admin/src/app/driver-cancellations/page.tsx',
   'Nueva promoción': 'apps/admin/src/app/promotions/page.tsx',
+  'Destino del botón': 'apps/admin/src/app/announcements/page.tsx',
   'Notificar ahora': 'apps/admin/src/app/announcements/page.tsx',
   'Notificar al publicar': 'apps/admin/src/app/announcements/page.tsx',
   CERRADO: 'apps/admin/src/app/pois/page.tsx',

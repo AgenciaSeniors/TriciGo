@@ -16,8 +16,12 @@ action. Check the slug and both languages before publishing.
 ## Home announcements
 
 Migration 00237 introduced `home_announcements`. The editor starts with
-an inactive card. It requires a nonblank Spanish title and validates
-the optional action destination. Its date fields use Havana time.
+an inactive card. It requires a nonblank Spanish title. The button
+destination is a list: "Sin botón" or one of `ANNOUNCEMENT_CTA_TARGETS`
+(TG-142, D14). A destination saved before that is not on the list (an
+outside link, another route) appears as the current one, and an edit sends
+`cta_url` and `cta_label_es` only if it changed them. Its date fields use
+Havana time.
 The notification action requires an active card in its open time
 window. The panel checks again at confirmation. A future start does
 not schedule a push.

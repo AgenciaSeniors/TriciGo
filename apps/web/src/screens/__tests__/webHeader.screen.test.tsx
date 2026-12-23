@@ -519,3 +519,28 @@ describe('phone menu: Escape and route changes (TG-309)', () => {
     expect(document.querySelector('a[href="/login"]')).toBeNull();
   });
 });
+
+describe('phone menu: leaving it with the keyboard (TG-14)', () => {
+  it('closes when the focus goes to the page, and stays while it moves inside the header', async () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      await renderSignedOutAt('/moto');
+      const rows = Array.from((await openMenu()).querySelectorAll('a'));
+      await act(async () => rows[0]!.focus());
+      await act(async () => rows.at(-1)!.focus());
+      await act(async () => menuButton().focus());
+      expect(menu()).not.toBeNull();
+      // A tap on something that takes no focus, or another window: there is no new target.
+      await act(async () => menuButton().blur());
+      expect(menu()).not.toBeNull();
+
+      await act(async () => rows.at(-1)!.focus());
+      await act(async () => outside.focus());
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+});

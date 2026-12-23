@@ -23,7 +23,7 @@ Para un artículo completo, usa **Blog**. Para una tarjeta que se muestra durant
 
 ### Anuncios
 
-Revisa el título, el destino del botón y las fechas en la hora de La Habana. Deja el anuncio inactivo mientras lo preparas.
+Revisa el título y las fechas en la hora de La Habana. En **Destino del botón**, elige una de las ocho pantallas de la app o **Sin botón**. Si el anuncio ya tenía otro destino, aparece como **Destino actual** y se conserva mientras no lo cambies. Deja el anuncio inactivo mientras lo preparas.
 
 El anuncio sale en el inicio de la app de pasajeros. En la web sale debajo del formulario para pedir un viaje, solo a quien inició sesión. La app de conductores no lo muestra.
 

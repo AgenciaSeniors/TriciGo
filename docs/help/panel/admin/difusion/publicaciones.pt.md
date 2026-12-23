@@ -25,7 +25,7 @@ Para um artigo completo, use **Blog**. Para um cartão que aparece durante um pe
 
 ### Anúncios
 
-Revise o título, o destino do botão e as datas no horário de Havana. Deixe o anúncio inativo enquanto o prepara.
+Revise o título e as datas no horário de Havana. Em **Destino del botón**, escolha uma das oito telas do app ou **Sin botón**. Se o anúncio já tinha outro destino, ele aparece como **Destino actual** e é mantido enquanto você não o mudar. Deixe o anúncio inativo enquanto o prepara.
 
 O anúncio aparece no início do app de passageiros. No site, aparece abaixo do formulário para pedir uma viagem, só para quem entrou na conta. O app de motoristas não o mostra.
 

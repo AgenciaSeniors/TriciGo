@@ -25,7 +25,7 @@ For a full article, use **Blog**. For a card that shows during a set period, cho
 
 ### Announcements
 
-Check the title, where the button goes and the dates in Havana time. Leave the announcement inactive while you prepare it.
+Check the title and the dates in Havana time. In **Destino del botón**, choose one of the eight app screens or **Sin botón**. If the announcement already had another destination, it appears as **Destino actual** and stays until you change it. Leave the announcement inactive while you prepare it.
 
 The announcement shows on the home screen of the rider app. On the website it shows below the form to request a ride, only to people who signed in. The driver app does not show it.
 
