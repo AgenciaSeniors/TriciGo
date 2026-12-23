@@ -1096,7 +1096,7 @@ compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
 
 | Jira | App | Reproduction | Severity | Status |
 | --- | --- | --- | --- | --- |
-| [TG-431](https://edua56621636.atlassian.net/browse/TG-431) | Web | Search Help for `can` in Spanish and open cancellation. Restoring saved English opens payment methods instead. [Retest](../superpowers/plans/2026-12-20-tg18-web-help-language.md) | Medium | Fix proposed |
+| [TG-431](https://edua56621636.atlassian.net/browse/TG-431) | Web | Search Help for `can` in Spanish and open cancellation. Restoring saved English opens payment methods instead. With the fix, the same question stays open, and none opens when it leaves the results (`helpFaq.screen.test.tsx`). | Medium | en arreglo (`claude/web-account-and-help`) |
 
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
@@ -1223,7 +1223,7 @@ example. VoiceOver is pending; iOS ignores the link.
 
 | Jira | App | Reproduction | Severity | Status |
 | --- | --- | --- | --- | --- |
-| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. [Search and retest](../superpowers/plans/2026-12-20-tg434-ride-help.md) | High | Fix proposed |
+| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. With the fix, no answer of Help or Support says how fast something happens (`helpPromises.test.ts`). | High | en arreglo (`claude/web-account-and-help`) |
 
 ## Before round A · Rider FAQ search · TG-18 item 10 (2026-12-18)
 
@@ -1241,8 +1241,11 @@ accent variants now run in every test run. Phone keyboard checks are pending.
 [**TG-439**](https://edua56621636.atlassian.net/browse/TG-439) · Medium.
 Open Profile → Help after signing in and expand the lost item question.
 The answer assumes a ride always has a report button. Riders without it
-need the ticket path. [Reproduction in three languages and route check](../superpowers/plans/2026-12-20-tg439-lost-help.md).
-**Status** · Fix proposed. Browser and phone verification pending.
+need the ticket path. With the fix, the answer names both: the report button
+when the ride shows it, and Profile → Support → New ticket when it does not
+(`helpLostItem.screen.test.tsx`).
+**Status** · en arreglo (`claude/web-account-and-help`). Checked in Chromium;
+phone verification pending.
 
 ## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
 
