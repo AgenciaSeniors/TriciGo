@@ -15,8 +15,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, pickDefaultService, SERVICE_SEATS } from '../defaultService';
 import { tabBarHidden } from '../tabBar';
-import { MAP_PICKUP_SIZE } from '@tricigo/utils';
-import { maxSharedOccupied, shareRideDiscount } from '../shareRide';
+import { MAP_PICKUP_SIZE, maxSharedOccupied, shareRideDiscount } from '@tricigo/utils';
 import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight, MAP_BAND_MIN, OVER_SHEET, tripPinReach } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
 

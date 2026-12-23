@@ -17,12 +17,13 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { Ionicons } from '@expo/vector-icons';
-import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
+import type { RideWithDriver, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
@@ -31,6 +32,7 @@ import { stopPoints, useRideStops } from '@/hooks/useRideStops';
 import { useConnectivity } from '@/hooks/useConnectivity';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
+import { FareLines } from '@/components/FareLines';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -73,7 +75,7 @@ export default function RideDetailScreen() {
   const guestEnabled = useGuestRidesEnabled();
   const guest = useRideGuestLabel(ride, userId, guestEnabled);
   const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
-  const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
+  const fareRecord = useRideFareRecord(ride);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   // TG-214: a read that failed is not "no report". Only a successful read that
   // found nothing offers to report a lost item.
@@ -143,13 +145,9 @@ export default function RideDetailScreen() {
 
     async function load() {
       try {
-        const [rideData, pricingData] = await Promise.all([
-          rideService.getRideWithDriver(id),
-          rideService.getPricingSnapshot(id),
-        ]);
+        const rideData = await rideService.getRideWithDriver(id);
         if (!cancelled) {
           setRide(rideData);
-          setPricing(pricingData);
 
           // Fetch dispute status if exists
           if (rideData && (rideData.status === 'completed' || rideData.status === 'disputed')) {
@@ -283,17 +281,18 @@ export default function RideDetailScreen() {
     );
   }
 
-  // BUG-fare-display-parity: "Total cobrado" debe incluir el tip post-add_tip.
-  // El wallet del rider fue debitado por `final_fare_cup + tip_amount` pero
-  // antes la UI mostraba solo `final_fare_cup` → discrepancia visible.
-  const fareTrc = riderChargedTotalTrc(ride);
-  const fareCup = riderChargedTotal(ride);
+  // TG-36: the total is rideCharge's: charged (with the tip), estimated, a fee or nothing.
+  const fare = rideFareBreakdown(ride, fareRecord);
+  const fareCup = fare.totalCup;
   const splitFare = settledSplitFare(ride, splitRows ?? []);
+  // What the requester paid from the wallet and in cash; with invitees, their own part only.
+  const ownPayment = fare.kind === 'charged' && ride.payment_method === 'mixed' ? requesterOwnPayment(ride, splitRows ?? null) : null;
   // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
   // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
   // the currency — that's why cash rides were shown as "TRC". Mirror
   // rides.tsx and RideCompleteView.
   const showTrc = ride.payment_method === 'tricicoin';
+  const paymentLabel = ride.payment_method === 'corporate' ? t('payment.corporate_account') : t(`payment.${ride.payment_method}`, { defaultValue: 'TropiPay' });
   const isCompleted = ride.status === 'completed';
   const canReportLostItem = lostRead.state === 'loaded' && !lostRead.item;
   const duration = rideDetailDuration(ride);
@@ -501,51 +500,26 @@ export default function RideDetailScreen() {
         <Card variant="elevated" padding="lg" className="mb-4">
           <Text variant="h4" className="mb-3">{t('ride.fare_breakdown')}</Text>
 
-          {/* A2 (2026-06-04): desglose reconciliable. Antes mostraba
-              base + per_km×distancia + per_min×tiempo, que NO suma el total
-              (la tarifa usa una duración neutra oculta — BUG-221 — y los
-              completados usan paridad estricta, no recálculo por distancia
-              real). Ahora: "Tarifa del viaje" (subtotal pre-descuento) →
-              descuento/espera/propina → total, que SÍ cuadra. Distancia y
-              duración se muestran en "Estadísticas" abajo. */}
-          <View className="flex-row justify-between mb-2">
-            <Text variant="bodySmall" color="secondary">{t('ride.trip_fare', { defaultValue: 'Tarifa del viaje' })}</Text>
-            <Text variant="bodySmall">{formatCUP(pricing?.subtotal ?? ride.estimated_fare_cup)}</Text>
-          </View>
-
-          {ride.discount_amount_cup > 0 && (
-            <View className="flex-row justify-between mb-2">
-              <Text variant="bodySmall" className="text-green-600">{t('ride.discount')}</Text>
-              <Text variant="bodySmall" className="text-green-600">-{formatCUP(ride.discount_amount_cup)}</Text>
-            </View>
+          {/* TG-36: the lines and reasons of every other place that shows this price. A ride
+              nobody paid has none (TG-123). */}
+          {fare.lines.length > 0 && (
+            <>
+              <FareLines fare={fare} tricicoin={showTrc && !ride.is_split} always />
+              <View className="h-px bg-neutral-200 dark:bg-cuban-dark-border my-3" />
+            </>
           )}
-
-          {/* A2: espera y propina como líneas explícitas para que el desglose
-              reconcilie con el Total (subtotal − descuento + espera + propina). */}
-          {(ride.wait_time_charge_cup ?? 0) > 0 && (
-            <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="secondary">{t('ride.wait_charge', { defaultValue: 'Cargo por espera' })}</Text>
-              <Text variant="caption">+{formatCUP(ride.wait_time_charge_cup)}</Text>
-            </View>
-          )}
-          {(ride.tip_amount ?? 0) > 0 && (
-            <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="secondary">{t('ride.tip', { defaultValue: 'Propina' })}</Text>
-              <Text variant="caption">+{formatCUP(ride.tip_amount)}</Text>
-            </View>
-          )}
-
-          <View className="h-px bg-neutral-200 my-2" />
           <View className="flex-row justify-between items-end">
             <Text variant="h4">
-              {splitFare ? t('ride.split_your_share')
-                : ride.final_fare_cup == null ? t('ride.estimated_fare')
-                : ride.is_split ? t('ride.split_ride_total') : t('ride.final_fare')}
+              {fare.kind === 'not_charged' ? tc('ride_charge.not_charged')
+                : fare.kind === 'cancellation_fee' ? tc('ride_charge.cancellation_fee')
+                : splitFare ? t('ride.split_your_share')
+                : fare.kind === 'estimated' ? tc('fare_detail.total_estimated')
+                : ride.is_split ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
             </Text>
-            <View className="items-end">
+            {fare.kind !== 'not_charged' && <View className="items-end">
               <Text variant="h3" color="accent">
                 {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
-                  : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}
+                  : showTrc ? formatTRC(fareCup) : formatCUP(fareCup)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
@@ -554,8 +528,13 @@ export default function RideDetailScreen() {
                 {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
                   : isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup))}</>}
               </Text>}
-            </View>
+            </View>}
           </View>
+          {ownPayment && (
+            <Text variant="caption" color="secondary" className="mt-2">
+              {t('ride.paid_mixed', { wallet: formatCUP(ownPayment.walletCup), cash: formatCUP(ownPayment.cashCup) })}
+            </Text>
+          )}
           {splitRows?.map((split) => split.payment_status === 'paid' && split.amount_trc != null && (
             <View key={split.id} className="flex-row justify-between pt-2">
               <Text variant="caption">{split.user_name || formatPhoneForDisplay(split.user_phone) || '…'}</Text>
@@ -584,10 +563,10 @@ export default function RideDetailScreen() {
                   </Text>
                 </View>
               )}
-              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: ride.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin') })}>
+              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: paymentLabel })}>
                 <Text variant="caption" color="secondary">{t('ride.payment_method')}</Text>
                 <Text variant="body" className="font-semibold">
-                  {ride.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin')}
+                  {paymentLabel}
                 </Text>
               </View>
             </View>
