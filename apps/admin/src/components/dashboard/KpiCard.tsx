@@ -74,6 +74,17 @@ const TONE_ACCENTS: Record<Tone, { text: string; ring: string; spark: string; fi
   },
 };
 
+const BADGE = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[0.625rem]';
+
+/**
+ * The size of the figure: the design's, or the largest that still fits the card on one line. A
+ * column of a phone, or enlarged text, cut «2,501,934» at the card's edge (TG-15). The italic
+ * figures are about half as wide as they are high; words («No disponible») are not wider.
+ */
+function figureSize(value: string, designRem: number): string {
+  return `min(${designRem}rem, ${(100 / Math.max(value.length * 0.5, 1)).toFixed(1)}cqi)`;
+}
+
 function DeltaBadge({
   delta,
   unit = 'percent',
@@ -85,8 +96,8 @@ function DeltaBadge({
 }) {
   if (delta === null) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[10px] text-ink-subtle">
-        <Minus className="h-3 w-3" />
+      <span className={`${BADGE} bg-surface-sunken text-ink-subtle`}>
+        <Minus className="h-3 w-3" aria-hidden="true" />
         <span>—</span>
       </span>
     );
@@ -104,8 +115,8 @@ function DeltaBadge({
       : 'bg-surface-sunken text-ink-subtle';
   const suffix = unit === 'points' ? ' pp' : '%';
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ${classes}`}>
-      <Icon className="h-3 w-3" />
+    <span className={`${BADGE} ${classes}`}>
+      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span data-tabular>
         {flat ? `0${suffix}` : `${up ? '+' : ''}${delta.toFixed(1)}${suffix}`}
       </span>
@@ -136,7 +147,7 @@ export function KpiCard({
     <div
       className={`
         admin-card relative flex flex-col gap-4 overflow-hidden
-        ${isHero ? 'p-6 md:p-7' : 'p-5'}
+        ${isHero ? 'p-6 md:p-7' : 'p-4 sm:p-5'}
         ${href ? 'h-full transition-colors hover:border-line-strong' : className}
       `}
     >
@@ -149,36 +160,33 @@ export function KpiCard({
         />
       )}
 
-      <div className="relative flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="relative flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {Icon && (
-            <span className={`flex h-8 w-8 items-center justify-center rounded-xl bg-surface-sunken ${t.text}`}>
-              <Icon className="h-4 w-4" strokeWidth={2} />
+            <span className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-xl bg-surface-sunken ${t.text}`}>
+              <Icon className="h-[16px] w-[16px]" strokeWidth={2} aria-hidden="true" />
             </span>
           )}
-          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">{label}</p>
+          <p className="min-w-0 text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-muted [overflow-wrap:anywhere]">{label}</p>
         </div>
         {delta !== undefined && <DeltaBadge delta={delta} unit={deltaUnit} inverse={deltaInverse} />}
       </div>
 
-      <div className="relative flex items-end justify-between gap-4">
-        <div className="flex items-baseline gap-1.5">
+      <div className="relative flex flex-wrap items-end justify-between gap-x-4 gap-y-2 [container-type:inline-size]">
+        <div className="flex max-w-full flex-wrap items-baseline gap-x-1.5">
           {loading ? (
             <span className={`inline-block ${isHero ? 'h-16 w-36' : 'h-10 w-20'} animate-pulse rounded-lg bg-surface-sunken`} />
           ) : (
             <>
               <span
-                className={`
-                  font-editorial italic tabular leading-none
-                  ${isHero ? 'text-[68px] md:text-[84px]' : 'text-[44px]'}
-                  ${t.text}
-                `}
+                className={`font-editorial italic tabular leading-none ${t.text}`}
+                style={{ fontSize: figureSize(value, isHero ? 4.75 : 2.75) }}
                 data-tabular
               >
                 {value}
               </span>
               {unit && (
-                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ink-subtle">
+                <span className="font-mono text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-subtle">
                   {unit}
                 </span>
               )}
@@ -199,7 +207,7 @@ export function KpiCard({
       </div>
 
       {hint && !loading && (
-        <p className="relative text-[11px] text-ink-muted">{hint}</p>
+        <p className="relative text-[0.6875rem] text-ink-muted [overflow-wrap:anywhere]">{hint}</p>
       )}
     </div>
   );

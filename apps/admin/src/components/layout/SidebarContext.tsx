@@ -11,7 +11,7 @@ import {
 import { readPanelPreference, savePanelPreference } from './panelPreferences';
 
 type SidebarContextType = {
-  /** Mobile drawer open (only relevant <md) */
+  /** The menu over the page, on phones and tablets (only relevant under lg) */
   isOpen: boolean;
   toggle: () => void;
   close: () => void;
