@@ -56,6 +56,7 @@ const COMPANY = {
 const LOAD_ERROR = () => tr('corporate_balance_load_error', { ns: 'web' });
 const RETRY = () => tr('corporate_balance_retry', { ns: 'web' });
 const LOADING = () => tr('wallet.loading_balance', { ns: 'web' });
+const LAST_KNOWN = () => tr('home.balance_last_known', { ns: 'rider' });
 /** A balance of 0, not the end of 10 or 1,230. */
 const ZERO = /(?<![\d.,])0 TriciCoin/;
 
@@ -266,6 +267,21 @@ describe('/profile/corporate: balance reads that overlap', { timeout: 30_000 }, 
     await waitFor(() => expect(ownReads).toBe(2));
     await settle();
     expect(balanceLines()[0]).toMatch(NUMBER('12[.,]?345'));
+    // It is the last one known: the page says so (cross-review R1-02).
+    expect(balanceLines()[0]).toContain(LAST_KNOWN());
+    expect(balanceLines()[1]).not.toContain(LAST_KNOWN());
+  });
+
+  it('an old answer that comes after a newer read failed is the last balance known, not the one of now', async () => {
+    approveWhileOpen();
+    const first = gate();
+    own = async (n) => { if (n === 1) { await first.wait; return json({ available: 5000, held: 0 }); } return serverError(); };
+    await renderScreen(CorporatePage);
+    await waitFor(() => expect(balanceLines()[0] ?? '').toContain(LOAD_ERROR()), 5_000);
+
+    await first.open();
+    await waitFor(() => expect(balanceLines()[0]).toMatch(NUMBER('5[.,]?000')));
+    expect(balanceLines()[0]).toContain(LAST_KNOWN());
   });
 
   it('a second read of the list that fails while nothing was read says so', async () => {

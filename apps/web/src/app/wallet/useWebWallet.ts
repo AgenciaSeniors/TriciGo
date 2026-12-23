@@ -13,7 +13,8 @@
 //   lives for up to 30 s, and the person is back before. Each gesture (the tab
 //   coming back, "Reintentar") starts its own read; an answer never replaces the
 //   one of a read that started later. After a credited payment, the reads from
-//   before it say nothing any more.
+//   before it say nothing any more. An old answer that comes after a newer read
+//   failed is shown as the last balance known, not as the one of now.
 // - The balance and the history are read together, and neither waits for the
 //   other to be read again.
 // - Everything belongs to one account. The page mounts one of these per account,
@@ -35,6 +36,8 @@ const PAGE_SIZE = 20;
 const SAME_GESTURE_MS = 1000;
 /** The most rows one read returns (WALLET_MOVEMENTS_MAX_PAGE, 00778). */
 const MAX_ROWS = 1000;
+/** The most pages one read of the history asks for (see readMovements). */
+const MAX_PAGES = 6;
 
 export type WebWalletBalance = Awaited<ReturnType<typeof walletService.getBalance>>;
 
@@ -54,7 +57,7 @@ export interface WebWalletHistory {
 interface WalletState {
   balance: WebWalletBalance | null;
   accountId: string | null;
-  /** The last read of the balance failed. With a balance, it is the last one known. */
+  /** The newest read of the balance that ended failed. With a balance, it is the last one known. */
   failed: boolean;
   provider: PaymentProviderConfig | null;
   /** The payment provider could not be read, and none is known: nothing can be bought (TG-464). */
@@ -88,6 +91,32 @@ function errorCode(err: unknown): string | undefined {
   return (err as { code?: string } | null)?.code;
 }
 
+/** `items` and the ones of `more` that it does not have. */
+function withNew(items: WalletMovement[], more: WalletMovement[]): WalletMovement[] {
+  const known = new Set(items.map((m) => m.transaction_id));
+  return [...items, ...more.filter((m) => !known.has(m.transaction_id))];
+}
+
+/**
+ * Movements from `cursor` on, at least `wanted` of them if there are. Without 00778 a page can hold
+ * only movements of 0, which are not listed, and say that more follow: it goes on to the next page,
+ * MAX_PAGES at most. What it returns can still be empty with a `next`: that is not an empty history.
+ */
+async function readMovements(
+  query: { accountId: string; filter: WalletMovementFilter; limit: number },
+  cursor: WalletMovementCursor | null,
+  wanted: number,
+  current: () => boolean,
+) {
+  let page = await walletService.getMovements({ ...query, cursor });
+  let items = page.items;
+  for (let read = 1; read < MAX_PAGES && items.length < wanted && page.next && current(); read++) {
+    page = await walletService.getMovements({ ...query, cursor: page.next });
+    items = withNew(items, page.items);
+  }
+  return { ...page, items };
+}
+
 interface Reader extends Pick<WebWallet, 'reload' | 'retryHistory' | 'retryProvider' | 'setFilter' | 'loadMore'> {
   stop: () => void;
 }
@@ -105,6 +134,8 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
   let askedAgain = false;
   /** The newest read whose answer is on screen, of the balance and of what goes with it. */
   const shown = { balance: 0, provider: 0, month: 0 };
+  /** The newest read of the balance that failed. */
+  let failedRead = 0;
   let providerReads = 0;
   let historySeq = 0;
   /** The history is being read from the top. */
@@ -138,8 +169,9 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
     moreWanted = false;
     if (items.length === 0) setHistory({ status: 'loading' });
     try {
-      const page = await walletService.getMovements({ accountId, filter, limit });
-      if (stopped || seq !== historySeq) return;
+      const current = () => !stopped && seq === historySeq;
+      const page = await readMovements({ accountId, filter, limit }, null, Math.max(1, items.length), current);
+      if (!current()) return;
       historyReading = false;
       setHistory({
         items: page.items, next: page.next, status: 'ready', loadingMore: false, moreFailed: false, filtersOff: page.degraded,
@@ -168,15 +200,12 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
     }
     if (!state.accountId || !next || loadingMore) return;
     const seq = historySeq;
+    const current = () => !stopped && seq === historySeq;
     setHistory({ loadingMore: true, moreFailed: false });
-    walletService.getMovements({ accountId: state.accountId, filter, limit: PAGE_SIZE, cursor: next })
+    readMovements({ accountId: state.accountId, filter, limit: PAGE_SIZE }, next, 1, current)
       .then((page) => {
-        if (stopped || seq !== historySeq) return;
-        const known = new Set(state.history.items.map((m) => m.transaction_id));
-        setHistory({
-          items: [...state.history.items, ...page.items.filter((m) => !known.has(m.transaction_id))],
-          next: page.next, loadingMore: false,
-        });
+        if (!current()) return;
+        setHistory({ items: withNew(state.history.items, page.items), next: page.next, loadingMore: false });
       })
       .catch((err) => {
         if (stopped || seq !== historySeq) return;
@@ -228,9 +257,10 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
       // account): without the account, that 0 is not a balance.
       if (!account) throw new Error('The wallet account could not be read');
       if (n === started) running = false;
-      if (answer('balance', n, { balance, accountId: account.id, failed: false }) && !known) void readHistory();
+      if (answer('balance', n, { balance, accountId: account.id, failed: n < failedRead }) && !known) void readHistory();
     } catch (err) {
       console.error('Failed to load wallet:', err);
+      failedRead = Math.max(failedRead, n);
       // A read that started later decides, whether it answered or is on its way.
       if (stopped || n !== started) return;
       running = false;

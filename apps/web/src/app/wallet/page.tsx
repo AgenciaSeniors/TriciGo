@@ -841,7 +841,8 @@ function WalletView({ userId }: { userId: string }) {
             </p>
           ))}
 
-          {history.status === 'ready' && history.items.length === 0 && (
+          {/* Nothing to show yet is not an empty history while there is more to read: below, "Cargar más". */}
+          {history.status === 'ready' && history.items.length === 0 && !history.next && (
             <WebEmptyState
               icon="💰"
               title={history.filter !== 'all'
@@ -856,7 +857,7 @@ function WalletView({ userId }: { userId: string }) {
             />
           )}
 
-          {history.items.length > 0 && (
+          {(history.items.length > 0 || (history.status === 'ready' && history.next)) && (
             <div className="wallet-tx-list">
               {history.items.map((movement) => {
                 // The net of the transaction on this wallet, never 0 (00778).
