@@ -28,11 +28,12 @@ const FALLBACK = 'auto';
 export function vehicleMarker(type: string | null | undefined, where: keyof typeof VEHICLE_MARKER_LENGTH): VehicleMarker {
   const look = driverMarkerLook(type);
   // A layer that names an image nobody registered draws nothing, with no error.
-  const known = MAP_MARKER_IMAGES[markerVehicleImage(type)] !== undefined;
-  const vehicle = known ? look.vehicle : FALLBACK;
+  const named = markerVehicleImage(type);
+  const image = named in MAP_MARKER_IMAGES ? named : `marker-${FALLBACK}`;
+  const vehicle = image.slice('marker-'.length);
   const length = VEHICLE_MARKER_LENGTH[where] * look.scale;
   return {
-    image: `marker-${vehicle}`,
+    image,
     iconSize: vehicleIconSize(length, VEHICLE_ARTWORK_LENGTH[ARTWORK[vehicle] ?? vehicle] ?? 0),
     radius: length / 2,
     turnBy: vehicle === 'mensajeria' ? null : vehicleMarkerRotationOffset(vehicle),
