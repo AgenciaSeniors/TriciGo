@@ -54,6 +54,9 @@
   .pixels { display: grid; grid-template-columns: 72px repeat(6, 1fr); align-items: center; justify-items: center; padding: 12px 12px 12px 14px; row-gap: 12px; }
   .pixels canvas { image-rendering: pixelated; }
   .pixels b { justify-self: start; font-size: 12px; font-weight: 500; line-height: 1.3; }
+  /* One point of a phone is one CSS px: these never grow with the page. */
+  .hand { display: grid; place-items: center; border-radius: 12px; }
+  .hand svg { width: 272px; height: 108px; border-radius: 0; }
   .light { background: #f4f4f2; color: #525252; } .dark { background: #14141f; color: #a3a3a3; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 20px; background: var(--card); border-radius: 12px; overflow: hidden; }
   th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -84,6 +87,11 @@
     /* At @3x and 44 pt the pixels are wider than a phone: half the size, same drawing. */
     .pixels canvas { zoom: .56; }
   }
+  /* These two do not shrink, so they take fewer columns before they would not fit. */
+  @media (max-width: 1200px) {
+    .grid[data-draw="hand"] { grid-template-columns: repeat(auto-fit, minmax(272px, 1fr)); }
+    .grid[data-draw="pixels"] { grid-template-columns: minmax(0, 1fr); }
+  }
   /* Two maps side by side on a phone: cut the map, do not shrink the vehicles. */
   @media (max-width: 536px) { .card .grid svg { height: 156px; } }
 </style>
@@ -94,6 +102,12 @@
     <h1>Los vehículos del mapa</h1>
     <p>Seis vehículos vistos desde arriba y hechos de la misma mano: cuerpo negro, contorno blanco y naranja donde viaja la persona o el paquete. Aquí está cada uno como se ve hoy y como queda, sobre calles reales de Centro Habana. En un teléfono, los cuadros de «Antes y después» los muestran a tamaño real.</p>
   </header>
+
+  <section id="mano">
+    <h2>En la mano</h2>
+    <p>Los seis a tamaño real de teléfono, sin agrandar: arriba 44 puntos, como en el viaje, y abajo 28, como los cercanos. Míralos en el teléfono, porque en la compu se ven más grandes. «Hoy» usa los tamaños de la app del pasajero.</p>
+    <div class="grid three" data-draw="hand"></div>
+  </section>
 
   <section id="fichas">
     <h2>Antes y después, uno por uno</h2>
@@ -430,6 +444,15 @@ const draw = {
   hero() {
     return `<svg viewBox="0 0 380 340" role="img" aria-label="La familia negra"><rect x="-2" y="-2" width="384" height="344" fill="${THEME.light.land}"/>
       ${VEHICLES.map(([v], i) => vehicle('black', v, 70 + (i % 3) * 120, 88 + Math.floor(i / 3) * 164, 0, 128)).join('')}</svg>`;
+  },
+
+  hand() {
+    return THEMES.flatMap(([theme, themeName]) => compared().map((t) => {
+      const [trip, near] = LENGTH[t];
+      const row = (length, y) => VEHICLES.map(([v], i) => vehicle(t, v, 272 * ((i + 0.5) / 6), y, 0, length)).join('');
+      return figure(`<div class="hand ${theme}"><svg viewBox="0 0 272 108" role="img" aria-label="${NAME[t]}: los seis vehículos">${row(trip, 36)}${row(near, 82)}</svg></div>`,
+        `<strong>${NAME[t]}</strong>, en ${themeName}`);
+    })).join('');
   },
 
   cards() {
