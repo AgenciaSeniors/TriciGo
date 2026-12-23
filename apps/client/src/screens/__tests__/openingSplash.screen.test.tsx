@@ -4,11 +4,11 @@
 // ============================================================
 
 import React, { act } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Animated } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advance, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { Text } from '@tricigo/ui/Text';
-import { bootMotion, configureMotion, getMotionLevel, OpeningSplash, resetMotionForTests, startMotion, useOpeningVisible } from '@tricigo/ui/motion';
+import { bootMotion, configureMotion, getMotionLevel, OpeningSplash, resetMotionForTests, startMotion, OPENING_DRAW_CAP_MS, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
 import { openingTracks, OPENING_MS, OPENING_SETTLE_MS, track } from '@tricigo/ui/motion/openingTimeline';
 
 const GB = 1024 ** 3;
@@ -188,5 +188,64 @@ describe('a phone that stutters', () => {
     const storage = memory();
     storage.data.set('@tricigo/motion_slow_openings', '{not json');
     expect(await open(storage, true)).toBe('full');
+  });
+});
+
+describe('from the native splash to the opening', () => {
+  const hideNative = vi.fn();
+  function Root({ mounted = true }: { mounted?: boolean }) {
+    const [drawn, onPinLoad] = useOpeningDrawn(mounted, hideNative);
+    const visible = useOpeningVisible(drawn, true);
+    return mounted ? (
+      <OpeningSplash visible={visible} playing={drawn} onPinLoad={onPinLoad} tagline="Cuba" pinSource={image} wordmarkSource={image} vehicleSource={image} />
+    ) : null;
+  }
+  beforeEach(() => { hideNative.mockClear(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('the native splash stays until the pin is drawn, and nothing moves under it', async () => {
+    await boot();
+    const timing = vi.spyOn(Animated, 'timing');
+    await renderScreen(Root);
+    await advance(OPENING_DRAW_CAP_MS - 20);
+    expect(hideNative).not.toHaveBeenCalled();
+    expect(timing).not.toHaveBeenCalled();
+  });
+
+  it('a pin that never loads does not keep the native splash', async () => {
+    await boot();
+    await renderScreen(Root);
+    await advance(OPENING_DRAW_CAP_MS + 10);
+    expect(hideNative).toHaveBeenCalledTimes(1);
+    await advance(OPENING_MS.full - 20);
+    expect(blocks()).toBe(true);
+    await advance(40);
+    expect(blocks()).toBe(false);
+  });
+
+  it('it waits for the fonts, not from the first render', async () => {
+    await boot();
+    await renderScreen(Root, { mounted: false });
+    await advance(5000);
+    expect(hideNative).not.toHaveBeenCalled();
+  });
+
+  it('hides it as soon as the pin is drawn, once, and the movement counts from there', async () => {
+    vi.stubGlobal('Image', class {
+      onload: ((event: unknown) => void) | null = null;
+      set src(_uri: string) { setTimeout(() => this.onload?.({}), 100); }
+    });
+    await boot();
+    await renderScreen(Root);
+    await advance(80);
+    expect(hideNative).not.toHaveBeenCalled();
+    await advance(40);
+    expect(hideNative).toHaveBeenCalledTimes(1);
+    await advance(OPENING_MS.full - 60);
+    expect(blocks()).toBe(true);
+    await advance(100);
+    expect(blocks()).toBe(false);
+    await advance(OPENING_DRAW_CAP_MS);
+    expect(hideNative).toHaveBeenCalledTimes(1);
   });
 });

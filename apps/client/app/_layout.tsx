@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
 import { View, ActivityIndicator, Platform, Alert, LogBox, AppState } from 'react-native';
 import { useFonts } from 'expo-font';
@@ -27,7 +27,7 @@ import { useThemeStore } from '@/stores/theme.store';
 import { useThemeSync } from '@/stores/themeSync';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
-import { OpeningSplash, useOpeningVisible } from '@tricigo/ui/motion';
+import { OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
 import { reportOpening } from '@/lib/motion';
 import { colors } from '@tricigo/theme';
 import { getSupabaseClient } from '@tricigo/api';
@@ -256,6 +256,7 @@ function RootNavigator() {
 
 // Keep splash screen visible while loading fonts
 SplashScreen.preventAutoHideAsync().catch(() => {});
+const hideNativeSplash = () => { SplashScreen.hideAsync().catch(() => {}); };
 
 function RootLayoutInner() {
   const [fontsLoaded] = useFonts({
@@ -274,20 +275,14 @@ function RootLayoutInner() {
     JetBrainsMono_600SemiBold,
   });
 
-  const onLayoutReady = useCallback(async () => {
-    if (fontsLoaded) {
-      await SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded]);
-
-  useEffect(() => {
-    onLayoutReady();
-  }, [onLayoutReady]);
+  // The native splash hides when the pin of the opening is drawn under it, so
+  // the pin never blinks out. After 400 ms it hides anyway.
+  const [openingDrawn, onPinLoad] = useOpeningDrawn(fontsLoaded, hideNativeSplash);
 
   // The opening gives way as soon as the app knows which screen comes first,
   // and never later than 1.2 s (TG-457). It used to hold every start for 2.5 s.
   const sessionResolved = useAuthStore((s) => !s.isLoading);
-  const openingVisible = useOpeningVisible(fontsLoaded, sessionResolved);
+  const openingVisible = useOpeningVisible(openingDrawn, sessionResolved);
 
   if (!fontsLoaded) {
     return null;
@@ -315,6 +310,8 @@ function RootLayoutInner() {
       {/* Above everything: continues the native splash and opens onto the app. */}
       <OpeningSplash
         visible={openingVisible}
+        playing={openingDrawn}
+        onPinLoad={onPinLoad}
         tagline="Cuba"
         pinSource={require('../assets/adaptive-icon.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}

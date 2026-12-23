@@ -9,6 +9,10 @@ import { OPENING_EXIT, OPENING_LAYOUT, OPENING_MS, openingTracks } from './openi
 export interface OpeningSplashProps {
   /** When false the opening gives way to the app and unmounts. */
   visible: boolean;
+  /** The native splash is gone: the movement starts. Until then this layer is still. */
+  playing?: boolean;
+  /** The white pin is on screen: the native splash can hide (useOpeningDrawn). */
+  onPinLoad?: () => void;
   /** Small line at the bottom: what tells the driver app from the rider one. */
   tagline: string;
   /** The white pin the native splash shows (assets/adaptive-icon.png). */
@@ -32,6 +36,8 @@ const FULL_HEIGHT = 560;
 
 export function OpeningSplash({
   visible,
+  playing = true,
+  onPinLoad,
   tagline,
   pinSource,
   wordmarkSource,
@@ -51,6 +57,7 @@ export function OpeningSplash({
   measuredRef.current = onMeasured;
 
   useEffect(() => {
+    if (!playing) return;
     const total = OPENING_MS[level];
     const gaps: number[] = [];
     let last = 0;
@@ -71,7 +78,7 @@ export function OpeningSplash({
       if (listener !== null) clock.removeListener(listener);
       animation.stop();
     };
-  }, [clock, level, moves]);
+  }, [playing, clock, level, moves]);
 
   useEffect(() => {
     if (visible) return;
@@ -111,7 +118,9 @@ export function OpeningSplash({
 
   if (!mounted) return null;
 
-  const orangePin = <Image source={pinSource} resizeMode="contain" style={[styles.pin, { tintColor: colors.brand.orange }]} />;
+  // Android fades every image in for 300 ms unless told not to.
+  const whitePin = <Image source={pinSource} resizeMode="contain" fadeDuration={0} onLoadEnd={onPinLoad} style={styles.pin} />;
+  const orangePin = <Image source={pinSource} fadeDuration={0} resizeMode="contain" style={[styles.pin, { tintColor: colors.brand.orange }]} />;
   const fit = Math.min(1, height / FULL_HEIGHT);
   // From where the pin stopped to the farthest corner.
   const waveY = OPENING_LAYOUT.pinY * fit;
@@ -128,26 +137,26 @@ export function OpeningSplash({
         {'fade' in parts ? (
           <>
             <View style={styles.pinBox}>
-              <Image source={pinSource} resizeMode="contain" style={styles.pin} />
+              {whitePin}
               <Animated.View style={[StyleSheet.absoluteFill, { opacity: parts.fade }]}>{orangePin}</Animated.View>
             </View>
             <Animated.View style={[styles.part, styles.stillWordmark, { opacity: parts.fade }]}>
-              <Image source={wordmarkSource} resizeMode="contain" style={styles.wordmark} />
+              <Image source={wordmarkSource} fadeDuration={0} resizeMode="contain" style={styles.wordmark} />
             </Animated.View>
           </>
         ) : (
           <>
             <Animated.View style={[styles.pinBox, { transform: [{ translateY: parts.pinY }, { scale: parts.pinScale }] }]}>
-              <Image source={pinSource} resizeMode="contain" style={styles.pin} />
+              {whitePin}
               <Animated.View style={[styles.mask, { transform: [{ translateX: parts.maskX }] }]}>
                 <Animated.View style={{ transform: [{ translateX: parts.pinInMaskX }] }}>{orangePin}</Animated.View>
               </Animated.View>
             </Animated.View>
             <Animated.View style={[styles.part, styles.movingWordmark, { opacity: parts.wordmark, transform: [{ translateY: parts.wordmarkShift }] }]}>
-              <Image source={wordmarkSource} resizeMode="contain" style={styles.wordmark} />
+              <Image source={wordmarkSource} fadeDuration={0} resizeMode="contain" style={styles.wordmark} />
             </Animated.View>
             <Animated.View testID="opening-vehicle" style={[styles.part, styles.vehicleBox, { opacity: parts.vehicleOpacity, transform: [{ translateX: parts.vehicleX }] }]}>
-              <Image source={vehicleSource} resizeMode="contain" style={styles.vehicle} />
+              <Image source={vehicleSource} fadeDuration={0} resizeMode="contain" style={styles.vehicle} />
             </Animated.View>
             <Animated.View style={[styles.part, styles.road, { transform: [{ scaleX: parts.road }] }]} />
           </>

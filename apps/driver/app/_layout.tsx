@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
 import { View, ActivityIndicator, AppState } from 'react-native';
@@ -22,7 +22,7 @@ import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useAuthDeepLink } from '@/hooks/useAuthDeepLink';
 // The background tasks (location, offer launch, keepalive) are defined by the JS entry point,
 // index.ts, not here: with no screen, expo-router never loads this file.
-import { OpeningSplash, useOpeningVisible } from '@tricigo/ui/motion';
+import { OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
 import { reportOpening } from '@/lib/motion';
 import { useReportAppOpen } from '@/hooks/useReportAppOpen';
 import { takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
@@ -322,21 +322,16 @@ function RootNavigator() {
 
 // Keep splash screen visible while loading fonts
 SplashScreen.preventAutoHideAsync().catch(() => {});
+const hideNativeSplash = () => { SplashScreen.hideAsync().catch(() => {}); };
 
 function RootLayoutInner() {
   // True once the fonts loaded, or one failed, or they took too long: a font
   // never keeps the driver on the splash screen.
   const fontsLoaded = useAppFonts();
 
-  const onLayoutReady = useCallback(async () => {
-    if (fontsLoaded) {
-      await SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded]);
-
-  useEffect(() => {
-    onLayoutReady();
-  }, [onLayoutReady]);
+  // The native splash hides when the pin of the opening is drawn under it, so
+  // the pin never blinks out. After 400 ms it hides anyway.
+  const [openingDrawn, onPinLoad] = useOpeningDrawn(fontsLoaded, hideNativeSplash);
 
   // The opening gives way as soon as the app knows which screen comes first
   // (the same check RootNavigator makes before its spinner), and never later
@@ -344,7 +339,7 @@ function RootLayoutInner() {
   const sessionResolved = useAuthStore((s) => !s.isLoading);
   const signedIn = useAuthStore((s) => s.isAuthenticated);
   const profileLoaded = useDriverStore((s) => s.isProfileLoaded);
-  const openingVisible = useOpeningVisible(fontsLoaded, sessionResolved && (!signedIn || profileLoaded));
+  const openingVisible = useOpeningVisible(openingDrawn, sessionResolved && (!signedIn || profileLoaded));
 
   if (!fontsLoaded) {
     return null;
@@ -361,6 +356,8 @@ function RootLayoutInner() {
       {/* Above everything: continues the native splash and opens onto the app. */}
       <OpeningSplash
         visible={openingVisible}
+        playing={openingDrawn}
+        onPinLoad={onPinLoad}
         tagline="Modo conductor · Cuba"
         pinSource={require('../assets/adaptive-icon.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
