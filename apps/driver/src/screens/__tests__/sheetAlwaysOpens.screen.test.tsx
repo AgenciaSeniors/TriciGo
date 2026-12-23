@@ -10,7 +10,7 @@
 // says so and keeps count of what it was asked.
 // ============================================================
 
-import { createElement, useState } from 'react';
+import { act, createElement, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Text } from 'react-native';
 import { advance, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
@@ -22,6 +22,8 @@ const sheet = vi.hoisted(() => ({
   opens: 'at once' as 'at once' | 'when asked' | 'never' | number | { starts: number; ends: number },
   mounts: 0,
   asked: [] as number[],
+  /** Starts an opening of the sheet that is mounted now, that never says it ended. */
+  start: () => {},
 }));
 
 vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
@@ -37,6 +39,7 @@ vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
   const Sheet = forwardRef<unknown, Props>(function Sheet({ children, index = 0, onChange, onAnimate }, ref) {
     useEffect(() => {
       sheet.mounts += 1;
+      sheet.start = () => onAnimate?.(-1, index);
       if (sheet.opens === 'at once' || (typeof sheet.opens === 'number' && sheet.mounts >= sheet.opens)) onChange?.(index);
       if (typeof sheet.opens === 'object') {
         setTimeout(() => onAnimate?.(-1, index), sheet.opens.starts);
@@ -71,7 +74,7 @@ const SHOW_AGAIN = () => tr('sheet.show_again', { ns: 'common' });
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(sheet, { opens: 'at once', mounts: 0, asked: [] });
+  Object.assign(sheet, { opens: 'at once', mounts: 0, asked: [], start: () => {} });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -171,6 +174,29 @@ describe('DraggableSheet always opens', () => {
     expect(sheet.mounts).toBe(2);
     await advance(20_000);
     expect(sheet.mounts).toBe(2);
+  });
+
+  // Second review of #2093: the checks had ended, so nothing brought the button back.
+  it.each([
+    ['after the last mount gave up', 'never' as const, 3],
+    ['after another one that did not end in time', { starts: 100, ends: Infinity }, 1],
+  ])('an opening that starts %s and does not end gives the button back', async (_name, opens, mounts) => {
+    sheet.opens = opens;
+    await show();
+    for (let i = 0; i < 4; i += 1) await advance(10_000);
+    expect(sheet.mounts).toBe(mounts);
+    expect(screenText()).toContain(SHOW_AGAIN());
+    await act(async () => { sheet.start(); });
+    expect(screenText()).not.toContain(SHOW_AGAIN());
+    const asked = sheet.asked.length;
+    await advance(14_500);
+    expect(screenText()).not.toContain(SHOW_AGAIN());
+    await advance(1_000);
+    expect(screenText()).toContain(SHOW_AGAIN());
+    // It only gives the button back: nothing is asked nor mounted.
+    await advance(30_000);
+    expect(sheet.asked).toHaveLength(asked);
+    expect(sheet.mounts).toBe(mounts);
   });
 
   it('a screen reader finds that button also under an open sheet: one lost later says nothing', async () => {

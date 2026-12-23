@@ -158,6 +158,10 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
   const [mount, setMount] = useState(0);
   const opened = useRef(false);
   const opening = useRef(false);
+  /** Seconds with an opening under way. One that starts before the last ended does not begin them again. */
+  const openingFor = useRef(0);
+  /** Starts the checks again when they had ended: an opening can start after them. */
+  const watch = useRef(() => {});
   const offer = useRef<Offer | null>(null);
   const indexRef = useRef(initialIndex);
   indexRef.current = initialIndex;
@@ -165,24 +169,25 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
   const again = useCallback(() => {
     opened.current = false;
     opening.current = false;
+    openingFor.current = 0;
     setMount((n) => n + 1);
   }, []);
 
   useEffect(() => {
     if (Platform.OS === 'web' || indexRef.current < 0) return undefined;
     let quiet = 0;
-    let openingFor = 0;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       const due = Date.now() + OPEN_CHECK_MS;
       timer = setTimeout(() => {
+        timer = undefined;
         if (opened.current) return;
         // A second that came late says nothing: the JS thread was stuck, or the app in the
         // background, and what the sheet had to say may be waiting right behind.
         const late = Date.now() - due > OPEN_CHECK_MS / 2;
         if (opening.current) {
-          if (!late) openingFor += 1;
-          if (openingFor >= OPENING_MAX) offer.current?.(true);
+          if (!late) openingFor.current += 1;
+          if (openingFor.current >= OPENING_MAX) offer.current?.(true);
           else wait();
           return;
         }
@@ -197,8 +202,16 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
         wait();
       }, OPEN_CHECK_MS);
     };
+    watch.current = () => {
+      if (timer !== undefined) return;
+      openingFor.current = 0;
+      wait();
+    };
     wait();
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      watch.current = () => {};
+    };
   }, [mount, ref, again]);
 
   const onIndex = useCallback((index: number) => {
@@ -208,9 +221,12 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
   }, []);
   const onAnimate = useCallback((_from: number, to: number) => {
     if (to < 0) return;
-    // It comes up after all: a button that was offered goes away until it is covered.
-    if (!opened.current) offer.current?.(false);
     opening.current = true;
+    if (opened.current) return;
+    // It comes up after all: a button that was offered goes away until it is covered. If this opening
+    // does not end either the button comes back, also when nothing was being checked any more.
+    offer.current?.(false);
+    watch.current();
   }, []);
 
   return { mount, again, onIndex, onAnimate, offer };
