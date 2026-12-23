@@ -11,6 +11,7 @@ theme, with the same made-up account. `-360` is a phone, `-1366` a laptop at
 | `ayuda-sin-resultados` | Help after a search that finds nothing |
 | `ayuda-sin-sesion` | Help without a session (it asked for the login) |
 | `soporte-sin-sesion` | /support without a session |
+| `contacto` | /contact |
 | `acerca-de` | Profile → Acerca de |
 | `empresas` | /empresas |
 | `cuenta-cargando` | Any account page while the session is read |

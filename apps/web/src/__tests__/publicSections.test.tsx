@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import ContactPage from '../app/contact/page';
 import EmpresasPage from '../app/empresas/page';
 import styles from '../components/ui/ui.module.css';
-import { CONTACT_PHONE, SUPPORT_EMAIL } from '../lib/contact';
+import { SUPPORT_WHATSAPP_PHONES, supportWhatsAppUrl } from '@tricigo/utils';
+import { SUPPORT_EMAIL } from '../lib/contact';
 
 const css = readFileSync(join(__dirname, '../app/globals.css'), 'utf8');
 
@@ -16,8 +17,8 @@ describe.each([
     Page: ContactPage,
     size: '1.25rem',
     gap: '2rem',
-    count: CONTACT_PHONE ? 3 : 2,
-    links: [`mailto:${SUPPORT_EMAIL}`, ...(CONTACT_PHONE ? [`tel:${CONTACT_PHONE}`] : [])],
+    count: 3,
+    links: [`mailto:${SUPPORT_EMAIL}`, supportWhatsAppUrl(SUPPORT_WHATSAPP_PHONES[0])],
   },
   {
     name: 'business',
@@ -67,6 +68,15 @@ describe('business page with enlarged text', () => {
     root.innerHTML = renderToStaticMarkup(<EmpresasPage />);
     return root.querySelector('main')!;
   }
+
+  // /refunds: TriciCoin is not refunded, with two exceptions. This page used to say "en cualquier momento".
+  it('promises no refund of the balance and links the policy', () => {
+    const answer = Array.from(page().querySelectorAll('h3')).find(h => h.textContent === '¿Qué pasa con el saldo no consumido?')!.nextElementSibling!;
+    const text = answer.textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('TriciCoin no se reembolsa');
+    expect(text).not.toMatch(/cualquier momento|puedes pedir|devoluci/);
+    expect(answer.querySelector('a')?.getAttribute('href')).toBe('/refunds');
+  });
 
   it('keeps all six business benefits readable without announcing decorative icons', () => {
     const features = page().querySelector('section')!;

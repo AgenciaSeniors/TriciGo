@@ -169,8 +169,8 @@ export default function EmpresasPage() {
           mensualidad ni mínimos.
         </Question>
         <Question title="¿Qué pasa con el saldo no consumido?">
-          Tu saldo no expira y se acumula entre meses. Las condiciones de
-          devolución están en la{' '}
+          Tu saldo no expira y se acumula entre meses. TriciCoin no se
+          reembolsa; las dos excepciones están en la{' '}
           <Link href="/refunds" style={{ color: 'var(--primary-text)' }}>
             política de reembolsos
           </Link>
