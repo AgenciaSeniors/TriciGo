@@ -223,9 +223,10 @@ function isWhole(completed: number | undefined, required: number | undefined): b
  * text to the console, and what is there can end in a crash report. Give it `Logger`.
  */
 export function keepOfflineLogsPrivate(
-  logger: { setLogCallback(taken: (log: { message: string }) => boolean): void } | undefined,
+  logger: { setLogCallback?(taken: (log: { message: string }) => boolean): void } | undefined,
 ): void {
-  logger?.setLogCallback(({ message }) => !__DEV__ && /cell_|RNMBXOfflineModule/.test(message));
+  // Asked, and not taken for granted: this runs while the maps' own files load, and an error here would leave the app without them.
+  logger?.setLogCallback?.(({ message }) => !__DEV__ && /cell_|RNMBXOfflineModule/.test(message));
 }
 
 const megabytes = (bytes: number): number => Math.round(bytes / 100_000) / 10;

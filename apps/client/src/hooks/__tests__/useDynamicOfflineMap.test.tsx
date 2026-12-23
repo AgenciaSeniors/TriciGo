@@ -8,9 +8,9 @@
  * retried and deleted is tested in packages/utils (offlineMapSync, offlineMapRaces).
  */
 import { act, useEffect } from 'react';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { json } from '@tricigo/screen-test/fakeSupabase';
@@ -439,11 +439,18 @@ it('takes what the library would write on its own about the packs: on iPhone, th
  * The maps belong to another branch of TG-8. From the moment one takes its style from mapStyleFor it has
  * to ask here which theme can be drawn, or it goes blank without signal when only the other one is on the phone.
  */
-describe.each(['RideMapView', 'ConfirmLocationScreen'])('%s', (map) => {
-  const source = readFileSync(join(__dirname, `../../components/${map}.tsx`), 'utf8');
-
-  it('if it follows the theme, draws the one useDrawableMapTheme gives and tells it when it is drawn', () => {
-    const missing = ['useDrawableMapTheme(', 'onStyleLoaded()'].filter((call) => !source.includes(call));
-    expect(source.includes('mapStyleFor(') ? missing : []).toEqual([]);
+it('whatever draws a native map in a theme draws the one useDrawableMapTheme gives, and tells it when it is drawn', () => {
+  const app = join(__dirname, '../../..');
+  const files = ['src', 'app'].flatMap((dir) => readdirSync(join(app, dir), { recursive: true, encoding: 'utf8' }).map((file) => join(dir, file)));
+  // By what it calls and not by its name: the style of a map can be chosen in one file for all of them.
+  const draws = files.filter((file) => {
+    if (!/\.tsx?$/.test(file) || file.includes('__tests__') || file.endsWith('hooks/useDynamicOfflineMap.ts')) return false;
+    // The maps of the web (WebMapView, SavedLocationsMapWeb) have no packs.
+    return !/Web/.test(basename(file)) && readFileSync(join(app, file), 'utf8').includes('mapStyleFor(');
   });
+  const forgets = draws.filter((file) => {
+    const source = readFileSync(join(app, file), 'utf8');
+    return !source.includes('useDrawableMapTheme(') || !source.includes('onStyleLoaded()');
+  });
+  expect(forgets).toEqual([]);
 });

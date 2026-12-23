@@ -1198,6 +1198,8 @@ describe('the logs', () => {
     vi.stubGlobal('__DEV__', true);
     expect(taken({ message: `Unable to fetch region for ${LIGHT_PACK}` })).toBe(false);
     expect(() => keepOfflineLogsPrivate(undefined)).not.toThrow();
+    // It runs while the files of the maps load: a library without it must not take them down.
+    expect(() => keepOfflineLogsPrivate({})).not.toThrow();
   });
 
   it('of a development build do', async () => {
