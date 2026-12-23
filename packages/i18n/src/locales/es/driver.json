@@ -1259,7 +1259,7 @@
     "csv_type": "Tipo",
     "csv_description": "Descripción",
     "csv_amount": "Monto",
-    "csv_balance": "Balance",
+    "csv_balance": "Saldo",
     "history_retry": "No se pudo cargar el historial. Reintentar",
     "export_empty_title": "Nada para exportar",
     "export_empty": "Aún no tienes transacciones.",
