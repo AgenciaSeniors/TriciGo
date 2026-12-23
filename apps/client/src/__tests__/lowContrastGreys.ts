@@ -16,6 +16,9 @@
 // condition is read with its polarity: `!isDark ? A : B` and
 // `mode !== 'dark' ? A : B` put A in the LIGHT branch. A condition that is not
 // about the theme leaves both branches as they were (light, so checked).
+// Round 2: `isDark === false` has its polarity too, and only a known name or
+// scheme says something about the theme: `highlighted`, `weight === 'light'`
+// or `isDark === wanted` leave both branches checked.
 
 import ts from 'typescript';
 
@@ -39,29 +42,42 @@ const unwrap = (e: ts.Expression): ts.Expression => {
   return e;
 };
 
-const themeWord = (text: string): Theme => (/dark/i.test(text) ? 'dark' : /light/i.test(text) ? 'light' : null);
+/** A flag that is true in one theme (`isDark`, `forceLight`, `dark`), and the palette of one theme. */
+const FLAG = /^(?:is|force|use|prefers)?(dark|light)(?:Mode|Theme|Scheme)?$/i;
+const PALETTE = /^cuban(Dark|Light)$/;
+/** What holds the name of the theme: `mode`, `theme`, `resolvedScheme`, `usePageScheme()`, `variant`. */
+const SCHEME = /(?:mode|scheme|theme|variant)$/i;
 
-/** What a condition being true means for the theme: dark, light, or nothing about it. */
+const themeWord = (text: string, names: RegExp): Theme => (names.exec(text)?.[1]?.toLowerCase() as Theme) ?? null;
+const nameOf = (e: ts.Expression): string =>
+  ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : '';
+
+/** Whether an expression holds the name of the theme, read from a variable, a property, a hook or a store. */
+function holdsScheme(e: ts.Expression): boolean {
+  if (!ts.isCallExpression(e)) return SCHEME.test(nameOf(e));
+  const arg = e.arguments[0];
+  return SCHEME.test(nameOf(e.expression))
+    || (!!arg && ts.isArrowFunction(arg) && !ts.isBlock(arg.body) && holdsScheme(unwrap(arg.body)));
+}
+
+/** What a condition being true means for the theme: dark, light, or nothing sure about it. */
 function themeOf(cond: ts.Expression): Theme {
   const e = unwrap(cond);
   if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.ExclamationToken) return invert(themeOf(e.operand));
-  if (ts.isIdentifier(e)) return themeWord(e.text);
-  if (ts.isPropertyAccessExpression(e)) return themeWord(e.name.text);
-  if (ts.isBinaryExpression(e)) {
-    const op = e.operatorToken.kind;
-    const eq = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken;
-    const ne = op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
-    if (eq || ne) {
-      const sides = [unwrap(e.left), unwrap(e.right)];
-      const lit = sides.find((x) => ts.isStringLiteralLike(x)) as ts.StringLiteralLike | undefined;
-      // `mode === 'dark'`, or a palette compared with the dark one (`tokens === cubanDark`).
-      const t = lit ? themeWord(lit.text)
-        : sides.map((x) => (ts.isIdentifier(x) ? themeWord(x.text) : ts.isPropertyAccessExpression(x) ? themeWord(x.name.text) : null))
-          .find((x) => x !== null) ?? null;
-      return eq ? t : invert(t);
-    }
-  }
-  return null;
+  if (!ts.isBinaryExpression(e)) return themeWord(nameOf(e), FLAG);
+  const op = e.operatorToken.kind;
+  const eq = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken;
+  const ne = op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
+  if (!eq && !ne) return null;
+  const equal = (a: ts.Expression, b: ts.Expression): Theme => {
+    if (b.kind === ts.SyntaxKind.TrueKeyword) return themeOf(a);
+    if (b.kind === ts.SyntaxKind.FalseKeyword) return invert(themeOf(a));
+    if (ts.isStringLiteralLike(b)) return holdsScheme(a) ? themeWord(b.text, /^(dark|light)$/) : null;
+    return themeWord(nameOf(b), PALETTE);
+  };
+  const [left, right] = [unwrap(e.left), unwrap(e.right)];
+  const t = equal(left, right) ?? equal(right, left);
+  return eq ? t : invert(t);
 }
 
 /** Whether the branch a node sits in is only drawn in the dark theme (the nearest theme condition decides). */

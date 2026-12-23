@@ -29,6 +29,18 @@ const CAUGHT: Array<[string, string]> = [
   ['a conditional over several lines', '<Text style={{\n  color: active\n    ? colors.neutral[900]\n    : colors.neutral[400],\n}} />'],
   ['a style only for the light sheet', '<Text style={!isDark ? { color: colors.neutral[400] } : undefined} />'],
   ['a class in the light branch', "const hint = !isDark ? 'text-neutral-400' : 'text-neutral-200';"],
+  // Round 2 (B5): a comparison with true or false has its own polarity, on either side.
+  ['the light branch of isDark === false', '<Text style={{ color: isDark === false ? colors.neutral[400] : colors.neutral[100] }} />'],
+  ['the light branch of false === isDark', '<Text style={{ color: false === isDark ? colors.neutral[400] : colors.neutral[100] }} />'],
+  ['the light branch of isDark !== true', '<Text style={{ color: isDark !== true ? colors.neutral[400] : colors.neutral[100] }} />'],
+  ['the false branch of isDark !== false', '<Text style={{ color: isDark !== false ? colors.neutral[100] : colors.neutral[400] }} />'],
+  ['the light branch of isLight === true', '<Text style={{ color: isLight === true ? colors.neutral[400] : colors.neutral[100] }} />'],
+  // A name or a value that only contains the word says nothing about the theme: both branches count.
+  ["a condition that contains 'light'", "<Text style={{ color: highlighted ? '#333' : '#999' }} />"],
+  ["a condition that contains 'dark'", "<Text style={{ color: darkened ? '#999' : '#333' }} />"],
+  ["a 'light' that is not a theme", "<Text style={{ color: weight === 'light' ? '#333' : '#999' }} />"],
+  ["a 'dark' that is not a theme", "<Text style={{ color: roast === 'dark' ? '#999' : '#333' }} />"],
+  ['a theme compared with another variable', "<Text style={{ color: isDark === wanted ? '#999' : '#333' }} />"],
 ];
 
 const PASSED: Array<[string, string]> = [
@@ -51,6 +63,13 @@ const PASSED: Array<[string, string]> = [
   ['the dark palette compared by name', '<Text style={{ color: tokens === cubanDark ? colors.neutral[400] : colors.neutral[600] }} />'],
   ['a class named in a comment', '// the strip sets colours inline, not text-neutral-300\nconst x = 1;'],
   ['a style only for the dark sheet with &&', '<Text style={isDark && { color: colors.neutral[400] }} />'],
+  // Round 2 (B5)
+  ['the dark branch of isDark !== false', '<Text style={{ color: isDark !== false ? colors.neutral[400] : colors.neutral[600] }} />'],
+  ['the dark branch of true === isDark', '<Text style={{ color: true === isDark ? colors.neutral[400] : colors.neutral[600] }} />'],
+  ['the dark branch of isDark === false', '<Text style={{ color: isDark === false ? colors.neutral[600] : colors.neutral[400] }} />'],
+  ['the scheme read from a store or a hook', "<Text style={{ color: useThemeStore((s) => s.resolvedScheme) === 'dark' ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ['the scheme of a call', "<Text style={{ color: usePageScheme() === 'dark' ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ['a surface that is always dark', '<Text style={{ color: forceDark ? colors.neutral[400] : colors.neutral[600] }} />'],
 ];
 
 describe('low-contrast greys detector', () => {
