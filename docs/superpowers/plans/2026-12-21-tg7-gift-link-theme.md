@@ -71,8 +71,17 @@ grep -nE 'paper:|orange:' packages/theme/src/colors.ts
 (cd apps/client && ../../node_modules/.bin/vitest run --maxWorkers=1 --no-cache gift.screen.test.tsx giftBalance.screen.test.tsx walletGiftAction)
 ```
 
+## What was built
+
+The two returns of a card payment, `app/app/client/wallet.tsx` and
+`app/app/client/profile/corporate.tsx`, drew the same near black page, so the
+three routes share `src/components/LinkLanding.tsx`: the page of the theme and
+a spinner. Their redirects did not change. The test is
+`linkLanding.screen.test.tsx`, for the three routes.
+
 ## Plan review
 
-Pending. The opposite-model runner was unavailable. Review the money
-boundary and confirm the absence of changes to the destination's access
-checks before implementation. Code review is a separate step.
+Not done: the opposite-model runner is not available in the cloud session that
+built it. The `reviewer-money` agent compared the redirects of the three routes
+with master in 51 cases, with identical traces. The cross-review of the code
+stays pending in the pull request.

@@ -42,6 +42,8 @@ export default function TicketDetailScreen() {
   const [ticket, setTicket] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  /** The server answered that this account has no such ticket: not the same as no answer. */
+  const [missing, setMissing] = useState(false);
   const [messageText, setMessageText] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -67,14 +69,17 @@ export default function TicketDetailScreen() {
     // The read state too: the new scope shows nothing of the old one and loads on its own.
     setTicket(null);
     setMessages([]);
+    setMissing(false);
     setLoading(true);
+    // And the words of one account, or for one ticket, do not go to the next.
+    setMessageText('');
   }
   React.useEffect(() => () => { generationRef.current += 1; }, []);
   // Only the newest read of the current generation may change the screen.
   const readSeq = useRef(0);
 
   const fetchData = useCallback(async () => {
-    if (!ticketId) { setLoading(false); return; }
+    if (!ticketId) { setMissing(true); setLoading(false); return; }
     const generation = generationRef.current;
     const seq = ++readSeq.current;
     const current = () => generation === generationRef.current && seq === readSeq.current;
@@ -85,6 +90,7 @@ export default function TicketDetailScreen() {
       ]);
       if (!current()) return;
       setTicket(ticketData);
+      setMissing(!ticketData);
       setMessages(messagesData);
     } catch (err) {
       if (!current()) return;
@@ -191,18 +197,19 @@ export default function TicketDetailScreen() {
     );
   }
 
-  // The first read failed, or there is no such ticket. It was drawn as an open ticket with no
-  // messages and a box to write in, which nobody had confirmed (TG-245 in the driver app). A later
-  // read that fails keeps the conversation already on screen.
+  // The first read failed, or this account has no such ticket (a link of another account, for
+  // example). It was drawn as an open ticket with no messages and a box to write in, which nobody
+  // had confirmed (TG-245 in the driver app). A later read that fails keeps the conversation
+  // already on screen.
   if (!ticket) {
     return (
       <Screen bg="cuban" padded={false}>
         {header('Ticket')}
-        <ErrorState
-          title={t('profile.ticket_unavailable_title')}
-          description={t('profile.ticket_unavailable_body')}
-          onRetry={retry}
-        />
+        {missing ? (
+          <ErrorState icon="search-outline" title={t('profile.ticket_missing_title')} description={t('profile.ticket_missing_body')} />
+        ) : (
+          <ErrorState title={t('profile.ticket_unavailable_title')} description={t('profile.ticket_unavailable_body')} onRetry={retry} />
+        )}
       </Screen>
     );
   }

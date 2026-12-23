@@ -4,7 +4,7 @@
 // page of the theme in use, and what they do with the link does not change.
 // ============================================================
 
-import { act, type ComponentType } from 'react';
+import { act, useState, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { installFakeSupabase, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -83,6 +83,18 @@ describe.each(LANDINGS)('the landing of a $name', ({ Route, param, after, to, pl
     await renderScreen(Route);
     await wait(after);
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(plain);
+  });
+
+  it('goes with the last link when another one opens on the same screen', async () => {
+    let render!: (n: number) => void;
+    const Host = () => { render = useState(0)[1]; return <Route />; };
+    setSearchParams({ [param]: 'first' });
+    await renderScreen(Host);
+    await wait(after - 20);
+    setSearchParams({ [param]: 'second' });
+    await act(async () => render(1));
+    await wait(5_000);
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(`${to}second`);
   });
 
   it('does nothing when it closes before its time', async () => {

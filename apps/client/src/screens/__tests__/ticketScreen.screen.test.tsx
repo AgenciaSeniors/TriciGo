@@ -13,7 +13,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { cubanDark, cubanLight } from '@tricigo/theme';
-import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
@@ -78,7 +78,6 @@ describe.each(['es', 'en', 'pt'])('a ticket that could not be read, in %s', (lng
   it.each([
     ['the ticket fails', down, null],
     ['its messages fail', null, down],
-    ['there is no such ticket', ((req) => restRowsResponse(req, [])) as Reply, null],
   ] as const)('says so and offers to read it again when %s', async (_label, forTicket, forMessages) => {
     await i18n.changeLanguage(lng);
     if (forTicket) ticketReply = forTicket;
@@ -89,6 +88,30 @@ describe.each(['es', 'en', 'pt'])('a ticket that could not be read, in %s', (lng
     expectNothingClaimed();
     getButton(t('retry'));
   });
+});
+
+describe.each(['es', 'en', 'pt'])('a ticket that is not there for this account, in %s', (lng) => {
+  it.each([TICKET_ID, undefined])('says so, without blaming the connection (%s)', async (ticketId) => {
+    await i18n.changeLanguage(lng);
+    setSearchParams({ ticketId });
+    ticketReply = (req) => restRowsResponse(req, []);
+    await renderScreen(TicketDetailScreen);
+    await waitFor(() => getByText(t('profile.ticket_missing_title')));
+    expect(screenText()).toContain(t('profile.ticket_missing_body'));
+    expect(screenText()).not.toContain(t('profile.ticket_unavailable_body'));
+    expectNothingClaimed();
+    // Asking again gives the same answer.
+    expect(queryAllButtons(t('retry'))).toHaveLength(0);
+  });
+});
+
+it('does not hand what one account was writing to the next one', async () => {
+  await renderScreen(TicketDetailScreen);
+  await waitFor(() => getByText(ANSWER.message));
+  await typeInto(reply(), 'Borrador de la primera cuenta');
+  await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: '22222222-2222-4222-8222-222222222222' } as never));
+  await waitFor(() => reply());
+  expect(reply().value).toBe('');
 });
 
 describe('reading a ticket again', () => {

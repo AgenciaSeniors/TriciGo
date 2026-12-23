@@ -97,6 +97,9 @@ function timeAgo(dateStr: string): string {
   return formatTimestamp(dateStr, 'relative');
 }
 
+/** The list and its number on Home are shared by the whole app: an answer for an account that left must not reach them. */
+const isSignedIn = (userId: string) => useAuthStore.getState().user?.id === userId;
+
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('rider');
@@ -136,16 +139,17 @@ export default function NotificationsScreen() {
   const resetOwner = useRef<number | null>(null);
 
   const fetchNotifications = useCallback(async (reset = false) => {
-    if (!user?.id) return;
+    const userId = user?.id;
+    if (!userId) return;
     const requestId = ++requestSeq.current;
-    const isCurrent = () => requestSeq.current === requestId;
+    const isCurrent = () => requestSeq.current === requestId && isSignedIn(userId);
     if (reset) resetOwner.current = requestId;
     else pageInFlight.current = requestId;
     setLoading(true);
     if (reset) setLoadError(false);
     try {
       const offset = reset ? 0 : notifications.length;
-      const data = await notificationService.getInboxNotifications(user.id, {
+      const data = await notificationService.getInboxNotifications(userId, {
         unreadOnly: filter === 'unread',
         limit: 20,
         offset,
@@ -193,26 +197,37 @@ export default function NotificationsScreen() {
   }, [fetchNotifications]);
   useRefreshOnFocus(refetchInbox);
 
+  /** The number on Home, as the server has it now. Without an answer it stays as it was. */
+  const refreshBadge = async (userId: string) => {
+    try {
+      const count = await getHomeBadgeCount(userId);
+      if (isSignedIn(userId)) setUnreadCount(count);
+    } catch (err) {
+      logger.warn('[Inbox] Could not read the unread count', { error: String(err) });
+    }
+  };
+
   const handleRefresh = async () => {
     setRefreshing(true);
+    // On its own: the gesture ends with the list.
+    if (user?.id) void refreshBadge(user.id);
     await fetchNotifications(true);
-    if (user?.id) {
-      const count = await getHomeBadgeCount(user.id);
-      setUnreadCount(count);
-    }
     setRefreshing(false);
   };
 
-  const markingAll = useRef(false);
+  // The account whose notices are being marked: the ref stops a second tap at
+  // once, the state shows it.
+  const markingFor = useRef<string | null>(null);
+  const [markingShown, setMarkingShown] = useState<string | null>(null);
+  const marking = !!user?.id && markingShown === user.id;
   const handleMarkAllRead = async () => {
     const userId = user?.id;
-    if (!userId || markingAll.current) return;
-    markingAll.current = true;
-    // The list and its badge may be another account's by the time this is answered.
-    const sameAccount = () => useAuthStore.getState().user?.id === userId;
+    if (!userId || markingFor.current === userId) return;
+    markingFor.current = userId;
+    setMarkingShown(userId);
     try {
       await notificationService.markAllAsRead(userId);
-      if (!sameAccount()) return;
+      if (!isSignedIn(userId)) return;
       markAllRead();
       // UX: silent "everything marked read" left the user wondering
       // if it actually did anything. A light haptic + toast closes
@@ -225,11 +240,12 @@ export default function NotificationsScreen() {
       });
     } catch (err) {
       logger.error('Error marking all as read', { error: String(err) });
-      if (sameAccount()) {
+      if (isSignedIn(userId)) {
         Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }) });
       }
     } finally {
-      markingAll.current = false;
+      if (markingFor.current === userId) markingFor.current = null;
+      setMarkingShown((shown) => (shown === userId ? null : shown));
     }
   };
 
@@ -239,8 +255,13 @@ export default function NotificationsScreen() {
     triggerHaptic('light');
     if (!notif.read) {
       // Best effort and on its own: the notice waited for this answer to open,
-      // up to 30 s on a slow network with nothing on screen.
-      notificationService.markAsRead(notif.id).then(() => markRead(notif.id)).catch(() => {});
+      // up to 30 s on a slow network with nothing on screen. Home may have
+      // counted before or after it, so its number is asked again.
+      const userId = user?.id;
+      notificationService.markAsRead(notif.id).then(() => {
+        markRead(notif.id);
+        if (userId && isSignedIn(userId)) void refreshBadge(userId);
+      }).catch(() => {});
     }
 
     // Deep link based on notification data / category.
@@ -397,8 +418,10 @@ export default function NotificationsScreen() {
         {notifications.some((n) => !n.read) && (
           <Pressable
             onPress={handleMarkAllRead}
+            disabled={marking}
+            aria-busy={marking}
             accessibilityRole="button"
-            style={{ minHeight: MIN_TOUCH, justifyContent: 'center' }}
+            style={{ minHeight: MIN_TOUCH, justifyContent: 'center', opacity: marking ? 0.5 : 1 }}
           >
             <Text variant="caption" color="primary" className="font-semibold">
               {t('notifications.mark_all_read')}

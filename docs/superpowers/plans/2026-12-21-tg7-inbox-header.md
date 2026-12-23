@@ -94,12 +94,16 @@ grep -nE '<Screen |<ScreenHeader|trusted_contacts.desc' apps/client/app/profile/
 (cd apps/driver && ../../node_modules/.bin/vitest run --no-cache --maxWorkers=1 notificationFailures notificationInboxOwner notificationsDates)
 ```
 
+## What was built
+
+Only the rider app: the driver inbox is being changed in another branch (#2034).
+«Marcar todo leído» left the header for the line of the filters, because beside
+the title neither fitted at 360 dp. The same change makes the inbox belong to
+one account: a list, a count or a mark answered after the account changed is
+dropped.
+
 ## Plan review
 
-Pending. Both routes import notificationService and map to access.
-Review general and access for both modules, including the session owner
-checks and notification reads. The API barrel also re-exports unrelated
-money and dispatch services. Neither these exports nor the realtime
-helper is modified. The cross-review runner was unavailable in this
-environment. Obtain an independent plan verdict before coding, then
-review the full implementation separately.
+Not done: the opposite-model runner is not available in the cloud session that
+built it. The `reviewer-access` agent read the code, and what it found is fixed
+with a test. The cross-review of the code stays pending in the pull request.

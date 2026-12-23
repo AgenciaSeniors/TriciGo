@@ -7,17 +7,25 @@
 // jsdom applies no NativeWind class: what is measured here is inline.
 // ============================================================
 
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { i18n } from '@tricigo/i18n';
-import { getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { refocusScreens, router } from '@tricigo/screen-test/expo-router';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
+
+/** The pull to refresh of the list on screen. */
+const refreshing = vi.hoisted(() => ({ props: null as null | { refreshing: boolean; onRefresh: () => void | Promise<void> } }));
+vi.mock('react-native', async (original) => ({
+  ...(await original<typeof import('react-native')>()),
+  RefreshControl: (props: NonNullable<typeof refreshing.props> & { children?: ReactNode }) => { refreshing.props = props; return props.children ?? null; },
+}));
+
 import NotificationsScreen from '../../../app/notifications/index';
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba', role: 'customer', is_active: true } as const;
@@ -35,6 +43,8 @@ let backend: FakeSupabase;
 let answer: (req: FakeRequest) => Response | Promise<Response>;
 /** Answers the PATCH that marks notices as read. */
 let mark: (req: FakeRequest) => Response | Promise<Response>;
+/** Answers the count behind the number on Home. */
+let head: (req: FakeRequest) => Response | Promise<Response>;
 const marks = () => backend.requests.filter((r) => r.method === 'PATCH' && r.path.startsWith('/rest/v1/notifications'));
 
 const t = (key: string) => String(i18n.t(`notifications.${key}`, { ns: 'rider' }));
@@ -69,8 +79,9 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   answer = (req) => restRowsResponse(req, []);
   mark = () => new Response(null, { status: 204 });
+  head = () => new Response(null, { status: 200, headers: { 'Content-Range': '*/0' } });
   backend.onPath('/rest/v1/notifications', (req) => {
-    if (req.method === 'HEAD') return new Response(null, { status: 200, headers: { 'Content-Range': '*/0' } });
+    if (req.method === 'HEAD') return head(req);
     return req.method === 'PATCH' ? mark(req) : answer(req);
   });
   useNotificationStore.getState().reset();
@@ -188,6 +199,94 @@ describe('«Marcar todo leído»', () => {
     expect(getButton('Aviso de la otra cuenta: Detalle').getAttribute('aria-valuetext')).toBe(t('unread_one'));
     expect(getButton(t('mark_all_read'))).toBeTruthy();
     expect(Toast.show).not.toHaveBeenCalled();
+  });
+});
+
+describe('an answer for the account that left', () => {
+  const signOut = () => act(async () => {
+    useNotificationStore.getState().reset();
+    useAuthStore.getState().setUser(null);
+  });
+
+  it('does not leave its notices for the next one', async () => {
+    const slow = deferred();
+    let asked!: FakeRequest;
+    answer = (req) => { asked = req; return slow.promise; };
+    const { unmount } = await renderScreen(NotificationsScreen);
+    await waitFor(() => expect(asked).toBeDefined());
+    await unmount();
+    await signOut();
+    await act(async () => slow.release(restRowsResponse(asked, [UNREAD])));
+    expect(useNotificationStore.getState().notifications).toHaveLength(0);
+  });
+
+  it('lets the next one mark its own as read, and says it is on its way', async () => {
+    const slow = deferred();
+    mark = (req) => (req.path.includes(RIDER.id) ? slow.promise : new Response(null, { status: 204 }));
+    answer = (req) => restRowsResponse(req, [UNREAD]);
+    await renderScreen(NotificationsScreen);
+    await press(await waitFor(() => getButton(t('mark_all_read'))));
+    expect(getButton(t('mark_all_read')).getAttribute('aria-busy')).toBe('true');
+    expect(isDisabled(getButton(t('mark_all_read')))).toBe(true);
+
+    answer = (req) => restRowsResponse(req, [{ ...notice('3', 'Aviso de la otra cuenta', false), user_id: OTHER.id }]);
+    await act(async () => {
+      useNotificationStore.getState().reset();
+      useAuthStore.getState().setUser(OTHER as never);
+    });
+    await waitFor(() => getButton('Aviso de la otra cuenta: Detalle'));
+    expect(isDisabled(getButton(t('mark_all_read')))).toBe(false);
+    await press(getButton(t('mark_all_read')));
+    expect(marks().map((r) => r.path.includes(OTHER.id))).toEqual([false, true]);
+    await waitFor(() => expect(queryAllButtons(t('mark_all_read'))).toHaveLength(0));
+  });
+});
+
+describe('the number on Home', () => {
+  const count = (n: number) => new Response(null, { status: 200, headers: { 'Content-Range': `*/${n}` } });
+  /** What the pull gesture calls: jsdom has no pull. */
+  const pull = () => act(async () => { Promise.resolve(refreshing.props!.onRefresh()).catch(() => {}); });
+
+  it('stops the pull and keeps its number when the count fails', async () => {
+    answer = (req) => restRowsResponse(req, [READ]);
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => getButton('Aviso leído: Detalle'));
+    useNotificationStore.getState().setUnreadCount(3);
+    head = () => json({ message: 'upstream unavailable' }, { status: 503 });
+    await pull();
+    await waitFor(() => expect(refreshing.props!.refreshing).toBe(false));
+    expect(useNotificationStore.getState().unreadCount).toBe(3);
+  });
+
+  it('is never the one of the account that left', async () => {
+    const slow = deferred();
+    answer = (req) => restRowsResponse(req, [READ]);
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => getButton('Aviso leído: Detalle'));
+    head = () => slow.promise;
+    await pull();
+    await act(async () => {
+      useNotificationStore.getState().reset();
+      useNotificationStore.getState().setUnreadCount(4);
+      useAuthStore.getState().setUser(OTHER as never);
+    });
+    await act(async () => slow.release(count(9)));
+    expect(useNotificationStore.getState().unreadCount).toBe(4);
+  });
+
+  it.each([
+    ['was read again first', 5],
+    ['already left it out', 1],
+  ])('is the one of the server when a notice is marked after Home %s', async (_label, before) => {
+    const slow = deferred();
+    mark = () => slow.promise;
+    answer = (req) => restRowsResponse(req, [UNREAD, READ]);
+    await renderScreen(NotificationsScreen);
+    await press(await waitFor(() => getButton('Aviso nuevo: Detalle')));
+    useNotificationStore.getState().setUnreadCount(before);
+    head = () => count(1);
+    await act(async () => slow.release(new Response(null, { status: 204 })));
+    await waitFor(() => expect(useNotificationStore.getState().unreadCount).toBe(1));
   });
 });
 
