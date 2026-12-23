@@ -99,6 +99,14 @@ export interface ServiceTypeConfig {
 export type SurgeType = 'none' | 'weather';
 
 /** Fare estimate returned to the client before ride request */
+/** TG-89: the vehicle may not use a stretch of the car's route (the bay tunnel). */
+export interface VehicleRouteNotice {
+  /** 'avoided': the route goes round it. 'unavoidable': no other route came, this is the car's. */
+  status: 'avoided' | 'unavoidable';
+  /** Proper name of the first stretch, shown as it is in every language ("Túnel de la bahía"). */
+  place: string;
+}
+
 export interface FareEstimate {
   service_type: ServiceTypeSlug;
   /** Fare in CUP/TRC whole units (1 TRC = 1 CUP) */
@@ -159,6 +167,8 @@ export interface FareEstimate {
   zone_min_fare_cup?: number;
   /** Name of that zone, for the note under the price ("Aeropuerto José Martí"). */
   pricing_zone_name?: string;
+  /** TG-89: present only when the vehicle may not use a stretch of the car's route. */
+  vehicle_route?: VehicleRouteNotice;
   /** The same quote for a delivery, which keeps its vehicle's price (00725). Present only
    *  when a zone minimum lifted this passenger quote; read it with estimateForRideMode. */
   delivery_estimate?: FareEstimate;

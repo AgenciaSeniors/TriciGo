@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { vehicleTripMinutes } from '@tricigo/utils';
+import { routeFixture, routePlace } from '../../../../../packages/utils/src/__tests__/fixtures/vehicleRoutes';
 import { getRouteETA } from '../mapbox.service';
+
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock('@tricigo/api', () => ({ isVehicleRoutesOn: async () => flag.on }));
 
 // TG-71: the minutes to the dropoff go through the stops still pending.
 
@@ -85,6 +89,38 @@ describe('getRouteETA', () => {
     })));
     expect(await getRouteETA({ lat: 23.16, lng: -82.36 }, DROPOFF, [STOP], 'auto_standard')).toEqual({
       durationMinutes: vehicleTripMinutes(5500, 'auto_standard'), distanceKm: 5.5, nextStopMinutes: null,
+    });
+  });
+
+  // TG-89: the car's minutes through the tunnel are not a tricycle's; useETA has the way round.
+  describe('across the bay', () => {
+    const car = routeFixture('habana-vieja', 'morro', 'today');
+    const urls: string[] = [];
+    const eta = (service: 'triciclo_basico' | 'auto_standard') => getRouteETA(routePlace('habana-vieja'), routePlace('morro'), [], service);
+    beforeEach(() => {
+      vi.resetModules();
+      urls.length = 0;
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        urls.push(url);
+        return { ok: true, json: async () => ({ routes: [{ duration: car.duration_s, distance: car.distance_m, geometry: { coordinates: car.coordinates.map(([lat, lng]) => [lng, lat]) } }] }) };
+      }));
+    });
+
+    it('leaves the answer to the way round only while the switch is on', async () => {
+      flag.on = true;
+      expect(await eta('triciclo_basico')).toBeNull();
+      flag.on = false;
+      expect((await eta('triciclo_basico'))?.distanceKm).toBe(3.7);
+    });
+
+    it('asks for the line only when it needs it', async () => {
+      flag.on = true;
+      expect((await eta('auto_standard'))?.distanceKm).toBe(3.7);
+      expect(urls[0]).toContain('overview=false');
+      await eta('triciclo_basico');
+      expect(urls[1]).toContain('overview=full');
+      await getRouteETA(DRIVER, DROPOFF, [], 'moto_standard');
+      expect(urls[2]).toContain('overview=false');
     });
   });
 });

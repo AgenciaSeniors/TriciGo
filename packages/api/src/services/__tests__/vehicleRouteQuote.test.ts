@@ -1,0 +1,99 @@
+// TG-89: what a rider is quoted for five real trips of Havana, with the switch off and on. The quote
+// runs for real; the double answers like PostgREST and like the router (with real routes).
+// Prices: the morning band of production on 2026-12-23.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
+import { routeFixture, routePlace } from '../../../../utils/src/__tests__/fixtures/vehicleRoutes';
+
+const MORNING: Record<string, [base: number, km: number, min: number, minimum: number]> = {
+  triciclo_basico: [251, 572, 29, 1684],
+  moto_standard: [0, 340, 19, 781],
+  auto_standard: [232, 1038, 38, 1953],
+};
+let switchOn = false;
+let roundIsDown = false;
+const at = (id: string) => { const p = routePlace(id); return `${p.lng},${p.lat}`; };
+const PLACES = ['habana-vieja', 'casablanca', 'regla', 'morro', 'guanabo', 'vedado', 'habana-del-este'];
+
+const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
+  const url = new URL(String(input));
+  const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  if (url.hostname === 'api.mapbox.com') {
+    const points = url.pathname.split('/driving/')[1]!.split(';');
+    const [from, to] = [points[0], points.at(-1)].map((p) => PLACES.find((id) => at(id) === p)!);
+    if (points.length > 2 && roundIsDown) throw new TypeError('Network request failed');
+    const route = routeFixture(from!, to!, points.length > 2 ? 'allowed' : 'today');
+    return reply({ routes: [{ distance: route.distance_m, duration: route.duration_s, geometry: { coordinates: route.coordinates.map(([lat, lng]) => [lng, lat]) } }] });
+  }
+  if (url.hostname !== 'fake.invalid') throw new TypeError('Network request failed');
+  const table = url.pathname.split('/').pop()!;
+  if (table === 'get_weather_surge') return reply(1);
+  if (table === 'feature_flags') return reply([{ value: switchOn }]);
+  if (table !== 'service_type_configs' && table !== 'pricing_rules') return reply([]);
+  const slug = (url.searchParams.get('slug') ?? url.searchParams.get('service_type'))!.slice(3);
+  const [base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup] = MORNING[slug]!;
+  const row = { id: slug, slug, service_type: slug, is_active: true, base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup };
+  return reply(table === 'pricing_rules' ? [] : row);
+};
+
+const client = createClient('https://fake.invalid', 'key', { global: { fetch: fakeFetch as typeof fetch }, auth: { persistSession: false } });
+vi.mock('../../client', () => ({ getSupabaseClient: () => client }));
+vi.mock('../exchange-rate.service', () => ({ exchangeRateService: { getConfirmedUsdCupRate: vi.fn().mockResolvedValue(980) } }));
+
+import { clearRouteCache } from '@tricigo/utils';
+import { resetVehicleRoutes } from '../../vehicleRoutes';
+import { rideService } from '../ride.service';
+
+const quote = (from: string, to: string, service_type: 'triciclo_basico' | 'moto_standard' | 'auto_standard') => {
+  const [a, b] = [routePlace(from), routePlace(to)];
+  return rideService.getLocalFareEstimate({ service_type, pickup_lat: a.lat, pickup_lng: a.lng, dropoff_lat: b.lat, dropoff_lng: b.lng });
+};
+const read = async (...trip: Parameters<typeof quote>) => {
+  const e = await quote(...trip);
+  return [e.estimated_distance_m, e.estimated_fare_cup];
+};
+
+beforeEach(() => {
+  switchOn = false;
+  roundIsDown = false;
+  vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'token');
+  vi.stubGlobal('fetch', fakeFetch);
+  clearRouteCache();
+  resetVehicleRoutes();
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+const TRIPS: [string, string, triciclo: [number[], number[]], moto: [number[], number[]]][] = [
+  ['vedado', 'habana-del-este', [[7914, 5088], [18432, 11484]], [[7914, 2894], [18432, 6719]]],
+  ['habana-vieja', 'casablanca', [[5267, 3499], [16231, 10172]], [[5267, 1945], [16231, 5936]]],
+  ['habana-vieja', 'regla', [[8953, 5718], [8953, 5718]], [[8953, 3271], [8953, 3271]]],
+  ['habana-vieja', 'morro', [[3653, 2524], [19412, 12081]], [[3653, 1362], [19412, 7076]]],
+  ['habana-vieja', 'guanabo', [[26561, 16235], [29792, 18240]], [[26561, 9549], [29792, 10750]]],
+];
+
+describe('five trips', () => {
+  it.each(TRIPS)('%s to %s: nothing changes with the switch off', async (from, to, triciclo, moto) => {
+    expect(await read(from, to, 'triciclo_basico')).toEqual(triciclo[0]);
+    expect(await read(from, to, 'moto_standard')).toEqual(moto[0]);
+    expect(await quote(from, to, 'triciclo_basico')).not.toHaveProperty('vehicle_route');
+  });
+
+  it.each(TRIPS)('%s to %s: with it on, the way the vehicle can go; a car is the same', async (from, to, triciclo, moto) => {
+    const car = await read(from, to, 'auto_standard');
+    switchOn = true;
+    expect(await read(from, to, 'triciclo_basico')).toEqual(triciclo[1]);
+    expect(await read(from, to, 'moto_standard')).toEqual(moto[1]);
+    expect(await read(from, to, 'auto_standard')).toEqual(car);
+    expect((await quote(from, to, 'triciclo_basico')).vehicle_route)
+      .toEqual(to === 'regla' ? undefined : { status: 'avoided', place: 'Túnel de la bahía' });
+    expect(await quote(from, to, 'auto_standard')).not.toHaveProperty('vehicle_route');
+  });
+});
+
+it("a way round that does not come leaves today's price, and says so", async () => {
+  switchOn = true;
+  roundIsDown = true;
+  const estimate = await quote('habana-vieja', 'morro', 'triciclo_basico');
+  expect([estimate.estimated_distance_m, estimate.estimated_fare_cup]).toEqual([3653, 2524]);
+  expect(estimate.vehicle_route).toEqual({ status: 'unavoidable', place: 'Túnel de la bahía' });
+});

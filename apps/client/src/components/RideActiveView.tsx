@@ -161,6 +161,7 @@ export function RideActiveView() {
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
     waypointPoints,
+    activeRide?.service_type,
   );
 
   /**
@@ -195,6 +196,7 @@ export function RideActiveView() {
     activeRide?.dropoff_location ?? null,
     isInProgress,
     pendingWaypointPoints,
+    activeRide?.service_type,
   );
 
   // The polyline we hand to the map: live during the trip, static otherwise.
@@ -215,6 +217,7 @@ export function RideActiveView() {
     driverPosition,
     activeRide?.pickup_location ?? null,
     activeRide?.status ?? null,
+    activeRide?.service_type,
   );
   const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
     driverLocation: driverPosition,
@@ -1222,6 +1225,7 @@ export function RideActiveView() {
           // the live line starts at the driver (#1390 review).
           routeProgress={tripProgress.isActive ? tripProgress.routeTravelledFraction : null}
           routeCoordinates={routeCoordinates}
+          routeGoesAround={routeData.goesAround}
           driverToPickupRoute={driverToPickupRoute}
           waypointLocations={visibleWaypointPoints}
           waypointNumbers={waypointNumbers}

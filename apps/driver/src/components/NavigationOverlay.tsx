@@ -6,6 +6,7 @@ import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { formatDistance, legMinutes } from '@tricigo/utils';
 import type { LegProgress, NavigationStep, TripLeg } from '@tricigo/utils';
+import type { VehicleRouteNotice } from '@tricigo/types';
 import { getManeuverIcon, getManeuverLabel } from '@/hooks/useInAppNavigation';
 
 interface NavigationOverlayProps {
@@ -20,6 +21,8 @@ interface NavigationOverlayProps {
   nextManeuverDistance_m: number | null;
   /** The leg this navigation guides: names its final arrival. */
   leg: TripLeg | null;
+  /** The ride's vehicle may not use all of the car's route (TG-89). */
+  vehicleRoute?: VehicleRouteNotice | null;
   isRerouting: boolean;
   onStop: () => void;
   /** TTS voice-guidance toggle state (N1 from ride-flow review). */
@@ -47,6 +50,7 @@ function NavigationOverlayInner({
   progress,
   nextManeuverDistance_m,
   leg,
+  vehicleRoute,
   isRerouting,
   onStop,
   voiceEnabled,
@@ -133,6 +137,25 @@ function NavigationOverlayInner({
             </View>
           )}
         </View>
+
+        {/* TG-89: the route leaves out what this vehicle may not use, or could not. */}
+        {vehicleRoute && (
+          <View className="flex-row items-center px-3 pb-2 gap-2" testID="nav-vehicle-route">
+            <Ionicons
+              name={vehicleRoute.status === 'avoided' ? 'checkmark-circle' : 'warning'}
+              size={14}
+              color={vehicleRoute.status === 'avoided' ? TEXT.stepDistance : TEXT.rerouting}
+            />
+            <Text
+              className="text-xs flex-1"
+              style={{ color: vehicleRoute.status === 'avoided' ? TEXT.stepDistance : TEXT.rerouting }}
+            >
+              {vehicleRoute.status === 'avoided'
+                ? t('nav.avoids', { place: vehicleRoute.place })
+                : t('nav.not_for_vehicle', { place: vehicleRoute.place })}
+            </Text>
+          </View>
+        )}
 
         {/* Line 2: next step + voice + exit (only when next step exists) */}
         {(nextStepLabel || isRerouting || onToggleVoice) && (

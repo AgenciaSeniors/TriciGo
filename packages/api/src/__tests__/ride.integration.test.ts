@@ -70,6 +70,8 @@ vi.mock('@tricigo/utils', () => ({
   estimateRoadDistance: vi.fn().mockReturnValue(3900),
   estimateDuration: vi.fn().mockReturnValue(600),
   // TG-106: a plausible route comes back unchanged.
+  // TG-89: a car's route is good for its vehicle.
+  checkRoute: vi.fn(() => ({ status: 'allowed', stretches: [] })),
   plausibleRoute: vi.fn((route: object) => ({ ...route, lifted: false })),
   cupToTrcCentavos: vi.fn().mockImplementation((cup: number, rate: number) =>
     Math.round(cup / rate),

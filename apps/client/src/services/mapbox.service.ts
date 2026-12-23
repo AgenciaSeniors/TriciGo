@@ -1,4 +1,5 @@
-import { vehicleTripMinutes } from '@tricigo/utils';
+import { isVehicleRoutesOn } from '@tricigo/api';
+import { checkRoute, crossesBay, routeVehicle, vehicleTripMinutes } from '@tricigo/utils';
 import type { ServiceTypeSlug } from '@tricigo/types';
 
 const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN || '';
@@ -19,6 +20,9 @@ const CACHE_TTL = 30_000; // 30 seconds
  * With `serviceType`, the minutes are that vehicle's over Mapbox's distance
  * (`vehicleTripMinutes`, the booking card's model), not Mapbox's driving time, which is a
  * car's (TG-107: the same trip said 37 min at booking and 14 in progress).
+ *
+ * Null when the vehicle may not use that route (TG-89): `useETA`, which measures the way the
+ * vehicle can go, answers instead.
  */
 export async function getRouteETA(
   origin: { lat: number; lng: number },
@@ -33,8 +37,12 @@ export async function getRouteETA(
     return etaCache.result;
   }
 
+  const vehicle = routeVehicle(serviceType);
+  const mayBeForbidden = vehicle !== null && vehicle !== 'auto'
+    && points.some((p, i) => i > 0 && crossesBay(points[i - 1]!, p));
+
   try {
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${points.map((p) => `${p.lng},${p.lat}`).join(';')}?access_token=${MAPBOX_TOKEN}&overview=false`;
+    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${points.map((p) => `${p.lng},${p.lat}`).join(';')}?access_token=${MAPBOX_TOKEN}&${mayBeForbidden ? 'overview=full&geometries=geojson' : 'overview=false'}`;
     const response = await fetch(url);
     if (!response.ok) return null;
 
@@ -42,6 +50,10 @@ export async function getRouteETA(
     if (!data.routes?.[0]) return null;
 
     const route = data.routes[0];
+    if (mayBeForbidden) {
+      const line = route.geometry?.coordinates?.map(([lng, lat]: [number, number]): [number, number] => [lat, lng]);
+      if (checkRoute(line, serviceType).status === 'forbidden' && (await isVehicleRoutesOn())) return null;
+    }
     const result: RouteETA = serviceType
       ? {
         // A route with no distance (never seen) keeps Mapbox's own time rather than none.

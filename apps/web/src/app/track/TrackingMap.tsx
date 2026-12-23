@@ -4,8 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import {
-  fetchRoute,
-  fetchMultiStopRoute,
   distanceToPolyline,
   haversineDistance,
   MAP_COLORS,
@@ -13,6 +11,7 @@ import {
   ROUTE,
   driverMarkerLook,
 } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import {
   addDriverGlow,
@@ -39,6 +38,8 @@ export interface TrackingMapProps {
   /** Driver marker type: a vehicle type, or `moto_deportiva` for the moto
    *  over the orange glow (TG-66; `rideDriverMarkerType` in @tricigo/utils). */
   vehicleType?: string;
+  /** The ride's service: some vehicles may not use all of the car's route (TG-89). */
+  service?: string | null;
   nearbyVehicles?: Array<{ latitude: number; longitude: number; heading?: number | null; vehicle_type?: string }>;
   /** Intermediate stops in visit order (pickup → waypoints → dropoff).
    *  `departed_at` is used during the live phase to thread the route only
@@ -155,6 +156,7 @@ export default function TrackingMap({
   driverLng,
   driverHeading,
   vehicleType,
+  service,
   nearbyVehicles,
   waypoints,
   rideStatus,
@@ -470,21 +472,12 @@ export default function TrackingMap({
         .slice()
         .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
-      let result: { coordinates: [number, number][]; distance_m: number; duration_s: number } | null = null;
-      if (sortedStops.length > 0) {
-        // Multi-stop: pickup → waypoint[0] → ... → dropoff
-        const points = [
-          { lat: pickupLat, lng: pickupLng },
-          ...sortedStops.map((w) => ({ lat: w.latitude, lng: w.longitude })),
-          { lat: dropoffLat, lng: dropoffLng },
-        ];
-        result = await fetchMultiStopRoute(points);
-      } else {
-        result = await fetchRoute(
-          { lat: pickupLat, lng: pickupLng },
-          { lat: dropoffLat, lng: dropoffLng },
-        );
-      }
+      // Pickup → stops in order → dropoff
+      const result = await fetchVehicleRoute([
+        { lat: pickupLat, lng: pickupLng },
+        ...sortedStops.map((w) => ({ lat: w.latitude, lng: w.longitude })),
+        { lat: dropoffLat, lng: dropoffLng },
+      ], service);
 
       if (cancelled) return;
       const appearance = appearanceRef.current;
@@ -517,7 +510,7 @@ export default function TrackingMap({
 
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase, trailKey]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase, trailKey, service]);
 
   /* ── BUG-279-web: LIVE route during in_progress/arrived_at_destination ──
      Refetches OSRM whenever the driver deviates >50 m from the cached
@@ -577,16 +570,11 @@ export default function TrackingMap({
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
     (async () => {
-      const result = pendingStops.length > 0
-        ? await fetchMultiStopRoute([
-            { lat: driverLat, lng: driverLng },
-            ...pendingStops.map((w) => ({ lat: w.latitude, lng: w.longitude })),
-            { lat: dropoffLat, lng: dropoffLng },
-          ])
-        : await fetchRoute(
-            { lat: driverLat, lng: driverLng },
-            { lat: dropoffLat, lng: dropoffLng },
-          );
+      const result = await fetchVehicleRoute([
+        { lat: driverLat, lng: driverLng },
+        ...pendingStops.map((w) => ({ lat: w.latitude, lng: w.longitude })),
+        { lat: dropoffLat, lng: dropoffLng },
+      ], service);
 
       if (cancelled) {
         liveFetchInFlightRef.current = false;
@@ -610,7 +598,7 @@ export default function TrackingMap({
     })();
 
     return () => { cancelled = true; };
-  }, [driverLat, driverLng, dropoffLat, dropoffLng, mapReady, isLivePhase, waypointsKey]);
+  }, [driverLat, driverLng, dropoffLat, dropoffLng, mapReady, isLivePhase, waypointsKey, service]);
 
   /* ── Driver→pickup APPROACH polyline (accepted / driver_en_route) ──
      Mirrors the mobile client showing the driver's path to the rider
@@ -663,10 +651,10 @@ export default function TrackingMap({
     approachFetchInFlightRef.current = true;
 
     (async () => {
-      const result = await fetchRoute(
+      const result = await fetchVehicleRoute([
         { lat: driverLat, lng: driverLng },
         { lat: pickupLat, lng: pickupLng },
-      );
+      ], service);
       if (cancelled) { approachFetchInFlightRef.current = false; return; }
       lastApproachFetchAtRef.current = Date.now();
       approachFetchInFlightRef.current = false;
@@ -682,7 +670,7 @@ export default function TrackingMap({
 
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driverLat, driverLng, pickupLat, pickupLng, mapReady, isApproachPhase]);
+  }, [driverLat, driverLng, pickupLat, pickupLng, mapReady, isApproachPhase, service]);
 
   /* ── Waypoint markers (orange rings with number) ── */
   useEffect(() => {

@@ -7,7 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
+import { AppError, fetchVehicleRoute, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
@@ -20,7 +20,6 @@ import { useSearchingRide } from '../../../hooks/useSearchingRide';
 import { useSearchingDrivers } from '../../../hooks/useSearchingDrivers';
 import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
 import { useTripProgress } from '../../../hooks/useTripProgress';
-import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
 import { RateDriverCard } from '../../../components/RateDriverCard';
 import { useReadAgain } from '../../../hooks/useReadAgain';
@@ -705,6 +704,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // attempt still consumed the 30s throttle window.
   const etaReqIdRef = useRef(0);
   const rideStatus = ride?.status;
+  const routeService = ride?.service_type;
   const pickupLatDep = typeof ride?.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLngDep = typeof ride?.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
   const dropoffLatDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.latitude : 0;
@@ -720,10 +720,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
     const target = inProgress ? { lat: dropoffLatDep, lng: dropoffLngDep } : { lat: pickupLatDep, lng: pickupLngDep };
     if (!target.lat || !target.lng) return;
     const reqId = ++etaReqIdRef.current;
-    fetchRoute({ lat: driverLocation.lat, lng: driverLocation.lng }, target)
+    fetchVehicleRoute([{ lat: driverLocation.lat, lng: driverLocation.lng }, target], routeService)
       .then((r) => { if (etaReqIdRef.current === reqId && r) setDynamicEta({ min: Math.max(1, Math.ceil(r.duration_s / 60)), toDropoff: inProgress }); })
       .catch(() => { /* keep last ETA */ });
-  }, [rideStatus, driverLocation, driverActive, pickupLatDep, pickupLngDep, dropoffLatDep, dropoffLngDep]);
+  }, [rideStatus, routeService, driverLocation, driverActive, pickupLatDep, pickupLngDep, dropoffLatDep, dropoffLngDep]);
 
   // Capture the pickup→dropoff polyline once the trip starts so the progress
   // bar can project the driver onto a fixed path (monotonic %). Fetched a
@@ -736,7 +736,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     const dLng = typeof ride.dropoff_location === 'object' ? ride.dropoff_location.longitude : 0;
     if (!pLat || !pLng || !dLat || !dLng) return;
     let cancelled = false;
-    fetchRoute({ lat: pLat, lng: pLng }, { lat: dLat, lng: dLng })
+    fetchVehicleRoute([{ lat: pLat, lng: pLng }, { lat: dLat, lng: dLng }], ride.service_type)
       .then((r) => {
         if (cancelled || !r) return;
         setTripRoute({
@@ -916,6 +916,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
             vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+            service={ride.service_type}
             nearbyVehicles={nearbyVehicles}
             waypoints={waypoints.map((w) => ({
               latitude: w.location.latitude,

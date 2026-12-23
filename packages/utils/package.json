@@ -47,7 +47,8 @@
     "./sounds": "./src/sounds.ts",
     "./useDebouncePress": "./src/useDebouncePress.ts",
     "./walletRideLinks": "./src/walletRideLinks.ts",
-    "./validation": "./src/validation.ts"
+    "./validation": "./src/validation.ts",
+    "./vehicleRoutes": "./src/vehicleRoutes.ts"
   },
   "dependencies": {
     "@tricigo/types": "workspace:*"

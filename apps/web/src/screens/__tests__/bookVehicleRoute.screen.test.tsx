@@ -1,0 +1,92 @@
+// ============================================================
+// Web /book, a trip across the bay in a vehicle that may not use the tunnel (TG-89): the price, the
+// kilometres and the map are the way round and the page says why. An Auto keeps the car's route, and
+// changing between vehicles never takes the line off the map.
+//
+// The real page, services and estimate against a fake backend; the router answers with real routes.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { routeFixture } from '../../../../../packages/utils/src/__tests__/fixtures/vehicleRoutes';
+
+const h = vi.hoisted(() => ({ lines: [] as ([number, number][] | null)[], router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() } }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => h.router,
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/book',
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+// BookingMap is the page's only next/dynamic with a route.
+vi.mock('next/dynamic', () => ({
+  default: () => (props: { routeCoords?: [number, number][] | null }) => {
+    if ('routeCoords' in props) h.lines.push(props.routeCoords ?? null);
+    return null;
+  },
+}));
+vi.mock('@tricigo/utils', async (original) => ({
+  ...(await original<typeof import('@tricigo/utils')>()),
+  fetchRoute: async () => routeFixture('habana-del-este', 'vedado', 'today'),
+  fetchMultiStopRoute: async () => routeFixture('habana-del-este', 'vedado', 'allowed'),
+}));
+
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
+vi.mock('@/app/providers', () => ({
+  useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
+}));
+
+import BookPage from '@/app/book/page';
+
+const WAIT = 15_000;
+const NOTE = tr('book.route_goes_around', { ns: 'web', place: 'Túnel de la bahía', distance: '17.8 km' });
+const card = () => document.querySelector('.booking-estimate-card')!.textContent!;
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/feature_flags', (req) =>
+    restRowsResponse(req, req.path.includes('vehicle_routes_enabled') ? [{ value: true }] : []));
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? [{
+      id: '22222222-2222-4222-8222-222222222222', slug, is_active: true, base_fare_cup: 300, per_km_rate_cup: 120,
+      per_minute_rate_cup: 10, min_fare_cup: 100, max_passengers: 4,
+    }] : []);
+  });
+  await backend.signIn(RIDER);
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    pickup: { label: 'Camilo Cienfuegos', address: 'Habana del Este', latitude: 23.15941, longitude: -82.32786 },
+    dropoff: { label: 'Coppelia', address: 'Calle 23 y L', latitude: 23.13933, longitude: -82.38238 },
+  }));
+  localStorage.setItem('tricigo_payment_method', 'cash');
+});
+
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+it('prices, draws and explains the way each vehicle can go', async () => {
+  const goesRound = () => (h.lines.at(-1) ?? []).some(([lat]) => lat < 23.121);
+  await renderScreen(BookPage);
+  await press(await waitFor(() => getButton(/^Triciclo.*2,677/), WAIT));
+  expect(card()).toContain('2,677 CUP');
+  expect(card()).toContain(NOTE);
+  await waitFor(() => expect(goesRound()).toBe(true));
+
+  h.lines.length = 0;
+  await press(getButton(/^Auto.*1,299/));
+  expect(card()).toContain('1,299 CUP');
+  expect(card()).not.toContain('Túnel de la bahía');
+  await waitFor(() => expect(goesRound()).toBe(false));
+  expect(h.lines.length).toBeGreaterThan(0);
+  expect(h.lines).not.toContain(null);
+}, 40_000);

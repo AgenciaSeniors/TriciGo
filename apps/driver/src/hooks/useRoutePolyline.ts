@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { fetchRoute, fetchMultiStopRoute } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
 import type { GeoPoint } from '@tricigo/utils';
 
 /**
@@ -13,11 +13,14 @@ import type { GeoPoint } from '@tricigo/utils';
  * stop, the driver's map redraws the detour automatically — previously the
  * polyline kept going straight to the original dropoff and the driver
  * navigated blind respect to the new stop.
+ *
+ * `service` is the ride's: some vehicles may not use all of the car's route (TG-89).
  */
 export function useRoutePolyline(
   pickup: GeoPoint | null | undefined,
   dropoff: GeoPoint | null | undefined,
   waypoints?: GeoPoint[],
+  service?: string | null,
 ): GeoPoint[] | null {
   const [coordinates, setCoordinates] = useState<GeoPoint[] | null>(null);
   const cacheKeyRef = useRef<string>('');
@@ -30,26 +33,16 @@ export function useRoutePolyline(
     }
 
     const wpKey = waypoints?.map(w => `${w.latitude},${w.longitude}`).join('|') ?? '';
-    const key = `${pickup.latitude},${pickup.longitude}-${wpKey}-${dropoff.latitude},${dropoff.longitude}`;
+    const key = `${pickup.latitude},${pickup.longitude}-${wpKey}-${dropoff.latitude},${dropoff.longitude}-${service ?? ''}`;
     if (key === cacheKeyRef.current) return;
 
     let cancelled = false;
 
     (async () => {
-      let result: { coordinates: [number, number][]; distance_m: number; duration_s: number } | null = null;
-      if (waypoints && waypoints.length > 0) {
-        const points = [
-          { lat: pickup.latitude, lng: pickup.longitude },
-          ...waypoints.map(w => ({ lat: w.latitude, lng: w.longitude })),
-          { lat: dropoff.latitude, lng: dropoff.longitude },
-        ];
-        result = await fetchMultiStopRoute(points);
-      } else {
-        result = await fetchRoute(
-          { lat: pickup.latitude, lng: pickup.longitude },
-          { lat: dropoff.latitude, lng: dropoff.longitude },
-        );
-      }
+      const result = await fetchVehicleRoute(
+        [pickup, ...(waypoints ?? []), dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+        service,
+      );
 
       if (cancelled) return;
 
@@ -69,7 +62,7 @@ export function useRoutePolyline(
   // BUG-071 pattern: memoize waypoints by JSON.stringify so reference
   // changes don't re-fire when value is identical.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, JSON.stringify(waypoints)]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, JSON.stringify(waypoints), service]);
 
   return coordinates;
 }

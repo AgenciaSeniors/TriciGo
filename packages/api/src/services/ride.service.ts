@@ -77,6 +77,7 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
+import { routeForVehicle } from '../vehicleRoutes';
 import { isMissingRpc } from './_ops-rpc';
 
 /** The parts of a PostgREST error createRide reads. */
@@ -943,10 +944,16 @@ export const rideService = {
     // keeps the larger duration (plausibleRoute, @tricigo/utils). The fare only
     // grows from such an answer, never shrinks. A plausible route is unchanged.
     const toGeo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });
-    const route = routeResult ? plausibleRoute(routeResult, allRoutePoints.map(toGeo)) : null;
-    const directRoute = directRouteResult
-      ? plausibleRoute(directRouteResult, [toGeo(allRoutePoints[0]!), toGeo(allRoutePoints[allRoutePoints.length - 1]!)])
-      : null;
+    // TG-89: the router answers for a car. A vehicle that may not use the bay tunnel is quoted the
+    // way round it, when vehicle_routes_enabled is on; otherwise this is the same route.
+    const ends = [allRoutePoints[0]!, allRoutePoints[allRoutePoints.length - 1]!];
+    const [vehicleRoute, vehicleDirectRoute] = await Promise.all([
+      routeForVehicle(routeResult, allRoutePoints, params.service_type),
+      routeForVehicle(directRouteResult, ends, params.service_type),
+    ]);
+    const route = vehicleRoute ? plausibleRoute(vehicleRoute, allRoutePoints.map(toGeo)) : null;
+    const directRoute = vehicleDirectRoute ? plausibleRoute(vehicleDirectRoute, ends.map(toGeo)) : null;
+    const vehicleRouteNotice = route?.vehicle_route ?? directRoute?.vehicle_route;
 
     let roadDistance: number;
     let displayDuration: number;
@@ -1145,6 +1152,7 @@ export const rideService = {
         ...(zone && zoneSetFare
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
+        ...(vehicleRouteNotice ? { vehicle_route: vehicleRouteNotice } : {}),
       };
     };
 

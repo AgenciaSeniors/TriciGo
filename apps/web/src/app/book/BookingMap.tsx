@@ -38,6 +38,8 @@ export interface BookingMapProps {
   centerAddressLoading: boolean;
   flyToTarget: { latitude: number; longitude: number } | null;
   routeCoords: [number, number][] | null;
+  /** The route goes far from both ends (TG-89: round the bay): frame all of it. */
+  routeGoesAround?: boolean;
   routeLoading: boolean;
   nearbyVehicles?: NearbyVehicle[];
   selectedServiceType?: ServiceTypeSlug;
@@ -269,6 +271,7 @@ export default function BookingMap({
   centerAddressLoading,
   flyToTarget,
   routeCoords,
+  routeGoesAround = false,
   routeLoading,
   nearbyVehicles = [],
   selectedServiceType,
@@ -578,8 +581,11 @@ export default function BookingMap({
     bounds.extend([pickup.longitude, pickup.latitude]);
     for (const stop of waypoints) bounds.extend([stop.longitude, stop.latitude]);
     bounds.extend([dropoff.longitude, dropoff.latitude]);
+    if (routeGoesAround) for (const [lat, lng] of routeCoords ?? []) bounds.extend([lng, lat]);
     map.fitBounds(bounds, { padding: 70, maxZoom: 15, duration: 800 });
-  }, [pickup, dropoff, waypoints, mapReady]);
+    // Any other route stays where the ends framed it, as it is drawn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickup, dropoff, waypoints, mapReady, routeGoesAround]);
 
   /* ── Nearby vehicle markers (GeoJSON source + symbol layer for rock-solid positioning) ── */
   useEffect(() => {

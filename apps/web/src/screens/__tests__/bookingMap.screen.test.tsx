@@ -56,6 +56,16 @@ describe('BookingMap', () => {
     expect(gl.line).toEqual([[-82.35, 23.13], [-82.38, 23.12], [-82.4, 23.11], [-82.38, 23.14]]);
   });
 
+  it('frames the whole route only when it goes far from both ends (TG-89)', async () => {
+    const routeCoords: [number, number][] = [[23.13, -82.35], [23.05, -82.3], [23.14, -82.38]];
+    const first = await renderScreen(BookingMap, { ...PROPS, routeCoords });
+    await waitFor(() => expect(gl.bounds).toContainEqual([-82.4, 23.11]));
+    expect(gl.bounds).not.toContainEqual([-82.3, 23.05]);
+    await first.unmount();
+    await renderScreen(BookingMap, { ...PROPS, routeCoords, routeGoesAround: true });
+    await waitFor(() => expect(gl.bounds).toContainEqual([-82.3, 23.05]));
+  });
+
   it('the denied location is said only while there is an end to choose', async () => {
     const denied = tr('book.map_location_denied', { ns: 'web' });
     const first = await renderScreen(BookingMap, { ...PROPS, dropoff: null, selectionStep: 'dropoff' });

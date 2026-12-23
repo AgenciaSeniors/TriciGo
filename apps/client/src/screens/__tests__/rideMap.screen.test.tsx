@@ -153,6 +153,17 @@ describe('what the camera frames', () => {
     expect(camera().bounds).toEqual(before);
   });
 
+  it('a route that goes round what its vehicle may not use is framed whole when it arrives (TG-89)', async () => {
+    const around = { latitude: 23.05, longitude: -82.3 };
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, routeCoordinates: route() });
+    const direct = camera().bounds!;
+    await setProps({ routeCoordinates: route(around) });
+    expect(camera().bounds).toEqual(direct);
+    await setProps({ routeCoordinates: route(around), routeGoesAround: true });
+    expect(camera().bounds!.sw[1]).toBeLessThanOrEqual(around.latitude);
+    expect(camera().bounds!.ne[0]).toBeGreaterThanOrEqual(around.longitude);
+  });
+
   it('another destination is framed', async () => {
     await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
     await setProps({ dropoffLocation: COPPELIA });

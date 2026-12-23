@@ -417,6 +417,8 @@
     "estimating": "Calculando...",
     "get_estimate": "Obtener estimación",
     "estimated_fare": "Tarifa estimada",
+    "route_goes_around": "{{place}}: este vehículo no puede pasar por ahí. El viaje da la vuelta y mide {{distance}}.",
+    "route_may_be_longer": "{{place}}: este vehículo no puede pasar por ahí y no pudimos calcular la vuelta. El viaje puede ser más largo.",
     "zone_min_fare_note": "Tarifa mínima de zona: {{zone}}",
     "payment_method": "Método de pago",
     "payment_cash": "Efectivo",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
+import { haversineDistance, rideEtaPhase, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
 import type { ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
@@ -167,10 +168,10 @@ export function useETA({
     };
 
     try {
-      const [from, ...rest] = [driverLocation, ...stops, destination].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-      const route = stops.length > 0
-        ? await fetchMultiStopRoute([from!, ...rest])
-        : await fetchRoute(from!, rest[0]!);
+      const route = await fetchVehicleRoute(
+        [driverLocation, ...stops, destination].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+        serviceType,
+      );
 
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
 

@@ -412,6 +412,7 @@ export default function RideDetailPage() {
                       dropoffLat={dLat}
                       dropoffLng={dLng}
                       vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+                      service={ride.service_type}
                       rideStatus={ride.status}
                       trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}

@@ -573,6 +573,8 @@
     "continue": "Continue em frente",
     "onto": "pela",
     "then": "Depois:",
+    "avoids": "Rota sem passar por: {{place}}",
+    "not_for_vehicle": "{{place}}: seu veículo não pode passar por ali. Siga outro caminho.",
     "rerouting": "Recalculando...",
     "stop": "Parar navegação",
     "stop_short": "Sair",

@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { fetchRoute, fetchMultiStopRoute, haversineDistance, distanceToPolyline } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
+import { haversineDistance, distanceToPolyline } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 
 /**
@@ -37,10 +38,11 @@ export function useLiveDriverRoute(
   target: GeoPoint | null,
   enabled: boolean,
   // Optional intermediate stops (passenger-added waypoints, in visit order).
-  // When present the live route threads driver → wp₁ → … → target via
-  // fetchMultiStopRoute so the added stop is actually drawn on the driver's
-  // map. A change in the list forces an immediate refetch.
+  // When present the live route threads driver → wp₁ → … → target,
+  // so the added stop is actually drawn on the driver's map. A change in the list forces an immediate refetch.
   waypoints?: GeoPoint[],
+  // The ride's: some vehicles may not use all of the car's route (TG-89).
+  service?: string | null,
 ): GeoPoint[] | null {
   const [coordinates, setCoordinates] = useState<GeoPoint[] | null>(null);
   const lastFetchTimeRef = useRef(0);
@@ -121,16 +123,10 @@ export function useLiveDriverRoute(
     inFlightRef.current = true;
 
     (async () => {
-      const result = (waypoints && waypoints.length > 0)
-        ? await fetchMultiStopRoute([
-            { lat: driverPosition.latitude, lng: driverPosition.longitude },
-            ...waypoints.map(w => ({ lat: w.latitude, lng: w.longitude })),
-            { lat: target.latitude, lng: target.longitude },
-          ])
-        : await fetchRoute(
-            { lat: driverPosition.latitude, lng: driverPosition.longitude },
-            { lat: target.latitude, lng: target.longitude },
-          );
+      const result = await fetchVehicleRoute(
+        [driverPosition, ...(waypoints ?? []), target].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+        service,
+      );
 
       if (cancelled || !mountedRef.current) {
         inFlightRef.current = false;

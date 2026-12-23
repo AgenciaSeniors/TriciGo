@@ -68,6 +68,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const routeData = useRoutePolyline(
     pickupLocation,
     dropoffLocation,
+    undefined,
+    activeRide?.service_type,
   );
   const routeGeoPoints = routeData.coordinates;
 
@@ -80,6 +82,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
     driverPosition,
     pickupLocation,
     activeRide?.status ?? null,
+    activeRide?.service_type,
   );
 
   // Convert GeoPoint[] to [lat, lng][] tuples for WebMapView driverRoute prop

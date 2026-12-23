@@ -12,15 +12,15 @@ import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsB
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, formatDistance, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { rideService, fetchVehicleRoute, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
 import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
-import { fetchRoute, reverseGeocode } from '../../services/geoService';
+import { reverseGeocode } from '../../services/geoService';
 import { useAuth } from '../providers';
 import { AddressAutocomplete, type PickedAddressResult } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
@@ -180,6 +180,7 @@ export default function BookPage() {
   const [allEstimates, setAllEstimates] = useState<Record<string, FareEstimate | null>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
+  const routeService = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
   const selectedEstimate = serviceType === 'mensajeria'
     // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
     ? estimateForRideMode(allEstimates[deliveryVehicle], true) || null
@@ -218,6 +219,7 @@ export default function BookPage() {
   const locationGenRef = useRef(0);
   const { shownAddress, shownName } = useShownAddress();
   const [routeCoords, setRouteCoords] = useState<[number, number][] | null>(null);
+  const [routeGoesAround, setRouteGoesAround] = useState(false);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeInfo, setRouteInfo] = useState<{ distance_m: number; duration_s: number } | null>(null);
 
@@ -700,21 +702,30 @@ export default function BookPage() {
   }
 
   /* ─── Route: through the stops, in order (F31) ─── */
+  const routeTripRef = useRef('');
   useEffect(() => {
-    setRouteCoords(null);
-    setRouteInfo(null);
+    // Another vehicle on the same trip (TG-89) keeps the line drawn until its own answers.
+    const trip = JSON.stringify([pickup, ...waypoints, dropoff].map((p) => p && [p.latitude, p.longitude]));
+    const sameTrip = trip === routeTripRef.current;
+    routeTripRef.current = trip;
+    if (!sameTrip) {
+      setRouteCoords(null);
+      setRouteGoesAround(false);
+      setRouteInfo(null);
+    }
     if (!pickup || !dropoff) {
       setRouteLoading(false);
       return;
     }
     // A newer pickup, destination or stop drops this answer.
     let current = true;
-    setRouteLoading(true);
+    if (!sameTrip) setRouteLoading(true);
     const points = [pickup, ...waypoints, dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-    (points.length > 2 ? fetchMultiStopRoute(points) : fetchRoute(points[0]!, points[1]!))
+    fetchVehicleRoute(points, routeService)
       .then((result) => {
         if (!current || !result) return;
         setRouteCoords(result.coordinates);
+        setRouteGoesAround(result.vehicle_route?.status === 'avoided');
         // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
         const shown = plausibleRoute(result, [pickup, ...waypoints, dropoff]);
         setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
@@ -723,7 +734,7 @@ export default function BookPage() {
       .finally(() => { if (current) setRouteLoading(false); });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, routeService]);
 
   /* ─── Map handlers ─── */
   /**
@@ -1660,6 +1671,7 @@ export default function BookPage() {
           pickupAddress={shownAddress(pickupAddress) || null}
           dropoffAddress={shownAddress(dropoffAddress) || null}
           routeCoords={routeCoords}
+          routeGoesAround={routeGoesAround}
           routeLoading={routeLoading}
           nearbyVehicles={nearbyVehicles}
           selectedServiceType={serviceType}
@@ -2254,6 +2266,17 @@ export default function BookPage() {
               {selectedEstimate.pricing_zone_name && (
                 <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                   {t('book.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+                </p>
+              )}
+              {/* TG-89: this vehicle may not use all of the car's route. */}
+              {selectedEstimate.vehicle_route && (
+                <p data-testid="vehicle-route-note" style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {selectedEstimate.vehicle_route.status === 'avoided'
+                    ? t('book.route_goes_around', {
+                      place: selectedEstimate.vehicle_route.place,
+                      distance: formatDistance(selectedEstimate.estimated_distance_m),
+                    })
+                    : t('book.route_may_be_longer', { place: selectedEstimate.vehicle_route.place })}
                 </p>
               )}
               {/* With a discount, the rows that lead to that price (D14). */}

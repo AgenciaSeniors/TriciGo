@@ -7,7 +7,7 @@ import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
 import { cleanPlaceName, houseBehindStreet, isCoordinateText, isNearText, isSameText, nearText, withoutNearText } from './addressText';
 import { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
-import type { ServiceTypeSlug } from '@tricigo/types';
+import type { ServiceTypeSlug, VehicleRouteNotice } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
 
@@ -825,6 +825,8 @@ export interface RouteResult {
   distance_m: number;
   /** Route duration in seconds */
   duration_s: number;
+  /** TG-89: set when this route's vehicle may not use a stretch of the car's (see @tricigo/api vehicleRoutes). */
+  vehicle_route?: VehicleRouteNotice;
 }
 
 /** A single navigation step from OSRM */

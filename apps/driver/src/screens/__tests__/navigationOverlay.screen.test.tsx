@@ -15,6 +15,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { NavigationStep } from '@tricigo/utils';
+import type { VehicleRouteNotice } from '@tricigo/types';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import {
@@ -51,7 +52,7 @@ const step = (over: Partial<NavigationStep>): NavigationStep => ({
 // over white and over black.
 const BASES: Rgba[] = [parseColor('#FFFFFF')!, parseColor('#000000')!];
 
-async function renderBanner(props: { isRerouting?: boolean } = {}) {
+async function renderBanner(props: { isRerouting?: boolean; vehicleRoute?: VehicleRouteNotice } = {}) {
   const { container } = await renderScreen(NavigationOverlay, {
     currentStep: step({}),
     nextStep: step({ name: 'Calle L', maneuver_modifier: 'left', distance_m: 120 }),
@@ -59,6 +60,7 @@ async function renderBanner(props: { isRerouting?: boolean } = {}) {
     progress: { distanceM: 4200, durationS: 900, source: 'route' },
     nextManeuverDistance_m: 350,
     leg: 'dropoff',
+    vehicleRoute: props.vehicleRoute,
     isRerouting: props.isRerouting ?? false,
     onStop: () => undefined,
     voiceEnabled: true,
@@ -96,6 +98,22 @@ describe('navigation banner text', () => {
     const { nw } = await renderBanner({ isRerouting: true });
     const m = measure(getByText(/^Recalculando/), nw);
     expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // TG-89: what the driver has to know about the route, next to the maneuver.
+  it.each<[VehicleRouteNotice['status'], RegExp]>([
+    ['avoided', /^Ruta sin pasar por: Túnel de la bahía$/],
+    ['unavoidable', /^Túnel de la bahía: tu vehículo no puede pasar por ahí\. Toma otro camino\.$/],
+  ])('says it when the vehicle may not use a stretch (%s), at 4.5:1 or more', async (status, text) => {
+    const { nw } = await renderBanner({ vehicleRoute: { status, place: 'Túnel de la bahía' } });
+    const m = measure(getByText(text), nw);
+    expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('says nothing about it on any other route', async () => {
+    const { nw } = await renderBanner();
+    expect(nw).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/sin pasar por|no puede pasar/);
   });
 
   // The cause, so the fix is not undone: a color class on the banner's Text

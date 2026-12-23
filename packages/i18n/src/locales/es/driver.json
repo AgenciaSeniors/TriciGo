@@ -573,6 +573,8 @@
     "continue": "Continúa recto",
     "onto": "por",
     "then": "Luego:",
+    "avoids": "Ruta sin pasar por: {{place}}",
+    "not_for_vehicle": "{{place}}: tu vehículo no puede pasar por ahí. Toma otro camino.",
     "rerouting": "Recalculando...",
     "stop": "Detener navegación",
     "stop_short": "Salir",

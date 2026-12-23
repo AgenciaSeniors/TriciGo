@@ -577,6 +577,8 @@
     "eta_calculating": "Calculando...",
     "subtotal": "Subtotal",
     "min_fare_note": "Tarifa mínima aplicada",
+    "route_goes_around": "{{place}}: este veículo não pode passar por ali. A viagem dá a volta e tem {{distance}}.",
+    "route_may_be_longer": "{{place}}: este veículo não pode passar por ali e não conseguimos calcular a volta. A viagem pode ser mais longa.",
     "zone_min_fare_note": "Tarifa mínima da zona: {{zone}}",
     "fare_range": "Faixa estimada",
     "cancel_policy_title": "Política de cancelamento",

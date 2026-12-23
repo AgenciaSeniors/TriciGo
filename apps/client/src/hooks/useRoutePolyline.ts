@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { fetchRoute, fetchMultiStopRoute, plausibleRoute } from '@tricigo/utils';
-import type { GeoPoint } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
+import { plausibleRoute, routeVehicle } from '@tricigo/utils';
+import type { GeoPoint, RouteResult } from '@tricigo/utils';
 
 export interface RoutePolylineResult {
   coordinates: GeoPoint[] | null;
@@ -11,6 +12,8 @@ export interface RoutePolylineResult {
    * being routed the previous route is still here, with its own stops.
    */
   stops: GeoPoint[];
+  /** The route leaves out a stretch its vehicle may not use (TG-89): it can go far from both ends. */
+  goesAround: boolean;
 }
 
 const NO_STOPS: GeoPoint[] = [];
@@ -19,16 +22,20 @@ const NO_STOPS: GeoPoint[] = [];
  * Hook that fetches an OSRM route polyline between pickup and dropoff,
  * optionally passing through intermediate waypoints.
  * Returns coordinates + distance + duration from the route result.
+ * `service` is the ride's: some vehicles may not use all of the car's route (TG-89).
  */
 export function useRoutePolyline(
   pickup: GeoPoint | null | undefined,
   dropoff: GeoPoint | null | undefined,
   waypoints?: GeoPoint[],
+  service?: string | null,
 ): RoutePolylineResult {
+  const vehicle = routeVehicle(service);
   const [coordinates, setCoordinates] = useState<GeoPoint[] | null>(null);
   const [distanceM, setDistanceM] = useState<number | null>(null);
   const [durationS, setDurationS] = useState<number | null>(null);
   const [stops, setStops] = useState<GeoPoint[]>(NO_STOPS);
+  const [goesAround, setGoesAround] = useState(false);
   const cacheKeyRef = useRef<string>('');
 
   useEffect(() => {
@@ -37,32 +44,22 @@ export function useRoutePolyline(
       setDistanceM(null);
       setDurationS(null);
       setStops(NO_STOPS);
+      setGoesAround(false);
       cacheKeyRef.current = '';
       return;
     }
 
     const wpKey = waypoints?.map(w => `${w.latitude},${w.longitude}`).join('|') ?? '';
-    const key = `${pickup.latitude},${pickup.longitude}-${wpKey}-${dropoff.latitude},${dropoff.longitude}`;
+    const key = `${pickup.latitude},${pickup.longitude}-${wpKey}-${dropoff.latitude},${dropoff.longitude}-${vehicle}`;
     if (key === cacheKeyRef.current) return;
 
     let cancelled = false;
 
     (async () => {
-      let result: { coordinates: [number, number][]; distance_m: number; duration_s: number } | null = null;
-
-      if (waypoints && waypoints.length > 0) {
-        const points = [
-          { lat: pickup.latitude, lng: pickup.longitude },
-          ...waypoints.map(w => ({ lat: w.latitude, lng: w.longitude })),
-          { lat: dropoff.latitude, lng: dropoff.longitude },
-        ];
-        result = await fetchMultiStopRoute(points);
-      } else {
-        result = await fetchRoute(
-          { lat: pickup.latitude, lng: pickup.longitude },
-          { lat: dropoff.latitude, lng: dropoff.longitude },
-        );
-      }
+      const result: RouteResult | null = await fetchVehicleRoute(
+        [pickup, ...(waypoints ?? []), dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+        service,
+      );
 
       if (cancelled) return;
 
@@ -78,11 +75,13 @@ export function useRoutePolyline(
         setDistanceM(shown.distance_m);
         setDurationS(shown.duration_s);
         setStops(waypoints ?? NO_STOPS);
+        setGoesAround(result.vehicle_route?.status === 'avoided');
       } else {
         setCoordinates(null);
         setDistanceM(null);
         setDurationS(null);
         setStops(NO_STOPS);
+        setGoesAround(false);
       }
     })();
 
@@ -91,7 +90,7 @@ export function useRoutePolyline(
     };
   // BUG-071: Memoize waypoints by value (JSON.stringify) to prevent recalculation on reference changes
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, JSON.stringify(waypoints)]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, JSON.stringify(waypoints), vehicle]);
 
-  return useMemo(() => ({ coordinates, distanceM, durationS, stops }), [coordinates, distanceM, durationS, stops]);
+  return useMemo(() => ({ coordinates, distanceM, durationS, stops, goesAround }), [coordinates, distanceM, durationS, stops, goesAround]);
 }

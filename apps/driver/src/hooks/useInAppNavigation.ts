@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import * as Speech from 'expo-speech';
+import { fetchVehicleNavigationRoute } from '@tricigo/api';
 import {
-  fetchNavigationRoute,
   haversineDistance,
   projectPointOnPolylineWithin,
   computeManeuverAlongDistances,
@@ -16,6 +16,7 @@ import {
   type RouteWindow,
   type TripLeg,
 } from '@tricigo/utils';
+import type { VehicleRouteNotice } from '@tricigo/types';
 
 /**
  * BUG-278: voice-timing constants for two-tier turn-by-turn announcements.
@@ -102,6 +103,8 @@ export interface InAppNavState {
   nextManeuverDistance_m: number | null;
   /** Full route coordinates for map rendering */
   routeCoordinates: [number, number][];
+  /** Set when the ride's vehicle may not use all of the car's route (TG-89). */
+  vehicleRoute: VehicleRouteNotice | null;
   /** Whether route is loading */
   isLoading: boolean;
   /**
@@ -136,10 +139,12 @@ export interface UseInAppNavigationReturn extends InAppNavState {
  *
  * @param driverLocation Current driver GPS location.
  * @param voiceEnabled Whether to speak each step transition (defaults to true).
+ * @param service The ride's service: its vehicle may not use all of the car's route (TG-89).
  */
 export function useInAppNavigation(
   driverLocation: GeoPoint | null,
   voiceEnabled: boolean = true,
+  service?: string | null,
 ): UseInAppNavigationReturn {
   const [isNavigating, setIsNavigating] = useState(false);
   const [route, setRoute] = useState<NavigationRouteResult | null>(null);
@@ -307,14 +312,13 @@ export function useInAppNavigation(
 
   // Fetch route from current driver position to destination
   const fetchRoute = useCallback(async (from: GeoPoint, to: GeoPoint): Promise<NavigationRouteResult | null> => {
-    return fetchNavigationRoute(
-      { lat: from.latitude, lng: from.longitude },
-      { lat: to.latitude, lng: to.longitude },
+    return fetchVehicleNavigationRoute(
       // Thread the current pending stops so both the initial fetch AND the
       // deviation re-route keep driver → stops → destination.
-      waypointsRef.current.map((w) => ({ lat: w.latitude, lng: w.longitude })),
+      [from, ...waypointsRef.current, to].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+      service,
     );
-  }, []);
+  }, [service]);
 
   const startNavigation = useCallback(async (
     target: GeoPoint,
@@ -628,6 +632,7 @@ export function useInAppNavigation(
     remainingDuration_s,
     nextManeuverDistance_m,
     routeCoordinates,
+    vehicleRoute: route?.vehicle_route ?? null,
     isLoading,
     requested,
     isRerouting,

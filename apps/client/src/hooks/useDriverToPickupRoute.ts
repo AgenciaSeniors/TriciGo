@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { fetchRoute, fetchMultiStopRoute, haversineDistance, distanceToPolyline } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
+import { haversineDistance, distanceToPolyline } from '@tricigo/utils';
 import type { GeoPoint, TripRoute } from '@tricigo/utils';
 
 /**
@@ -47,19 +48,22 @@ const NEAR_TARGET_M = 50;
  *
  * Optional `waypoints` are intermediate stops the rider added mid-ride
  * (in visit order). When present the live route threads driver → wp₁ → …
- * → target via fetchMultiStopRoute, instead of pointing straight at the
+ * → target, instead of pointing straight at the
  * target — so a newly added stop is actually drawn on the rider's map.
  * A change in the waypoint list forces an immediate refetch.
  *
  * The route comes with the stops it was asked to go through: until the new one
  * answers, the one returned is still the previous route, which skips a stop
  * just added.
+ *
+ * `service` is the ride's: some vehicles may not use all of the car's route (TG-89).
  */
 export function useLiveDriverRoute(
   driverPosition: GeoPoint | null,
   target: GeoPoint | null,
   enabled: boolean,
   waypoints?: GeoPoint[],
+  service?: string | null,
 ): TripRoute | null {
   const [route, setRoute] = useState<TripRoute | null>(null);
   const lastFetchTimeRef = useRef(0);
@@ -155,16 +159,10 @@ export function useLiveDriverRoute(
     inFlightRef.current = true;
 
     (async () => {
-      const result = (waypoints && waypoints.length > 0)
-        ? await fetchMultiStopRoute([
-            { lat: driverPosition.latitude, lng: driverPosition.longitude },
-            ...waypoints.map(w => ({ lat: w.latitude, lng: w.longitude })),
-            { lat: target.latitude, lng: target.longitude },
-          ])
-        : await fetchRoute(
-            { lat: driverPosition.latitude, lng: driverPosition.longitude },
-            { lat: target.latitude, lng: target.longitude },
-          );
+      const result = await fetchVehicleRoute(
+        [driverPosition, ...(waypoints ?? []), target].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+        service,
+      );
 
       if (cancelled || !mountedRef.current) {
         inFlightRef.current = false;
@@ -216,11 +214,14 @@ export function useDriverToPickupRoute(
   driverPosition: GeoPoint | null,
   pickupLocation: GeoPoint | null,
   rideStatus: string | null,
+  service?: string | null,
 ): GeoPoint[] | null {
   const route = useLiveDriverRoute(
     driverPosition,
     pickupLocation,
     rideStatus === 'accepted' || rideStatus === 'driver_en_route',
+    undefined,
+    service,
   );
   return route?.coordinates ?? null;
 }

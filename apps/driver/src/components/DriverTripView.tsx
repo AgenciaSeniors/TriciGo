@@ -260,6 +260,7 @@ export function useActiveTripMapData() {
     legTo,
     !!legTo,
     isOnTripPhase ? pendingMapWaypoints : undefined,
+    activeTrip?.service_type,
   );
   // 00341: pass waypoints so the full pickup→dropoff polyline includes the
   // detour. The legRoute (driver→nextTarget) is still the primary display,
@@ -270,6 +271,7 @@ export function useActiveTripMapData() {
     activeTrip?.pickup_location ?? null,
     activeTrip?.dropoff_location ?? null,
     mapWaypoints.length > 0 ? mapWaypoints : undefined,
+    activeTrip?.service_type,
   );
   // Prefer the live driver→leg polyline once it has at least one road
   // segment (≥ 4 points). Until OSRM responds the first time, fall back
@@ -470,7 +472,7 @@ export function DriverTripView() {
 
   // ── In-app navigation (with TTS voice guidance toggle) ──
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useVoiceGuidancePref();
-  const inAppNav = useInAppNavigation(driverLocation, voiceGuidanceEnabled);
+  const inAppNav = useInAppNavigation(driverLocation, voiceGuidanceEnabled, activeTrip?.service_type);
 
   // ── Driver proximity haptic alert ──
   useDriverProximityAlert(
@@ -1217,6 +1219,7 @@ export function DriverTripView() {
           progress={inAppNav.progress}
           nextManeuverDistance_m={inAppNav.nextManeuverDistance_m}
           leg={inAppNav.leg}
+          vehicleRoute={inAppNav.vehicleRoute}
           isRerouting={inAppNav.isRerouting}
           onStop={inAppNav.stopNavigation}
           voiceEnabled={voiceGuidanceEnabled}
