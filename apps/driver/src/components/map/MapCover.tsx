@@ -92,7 +92,8 @@ export function MapCover({ theme, state, place, step, insets, picture, onRetry }
           top: page ? 0 : insets.paddingTop,
           bottom: page ? 0 : insets.paddingBottom,
           left: page ? 0 : 20,
-          right: page ? 0 : 20,
+          // On the home, clear of the column of round buttons.
+          right: { home: 76, trip: 20, page: 0 }[place],
           overflow: 'hidden',
           alignItems: 'center',
           justifyContent: 'center',

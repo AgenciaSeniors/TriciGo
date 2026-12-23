@@ -311,7 +311,8 @@ function RideMapViewInner(
   const mapKey = `${theme}-${load.attempt}`;
   return (
     <View
-      style={{ height, borderRadius: 0, overflow: 'hidden', position: 'relative' }}
+      // In a page, the corners of the cards around it.
+      style={{ height, borderRadius: place === 'page' ? 16 : 0, overflow: 'hidden', position: 'relative' }}
       accessibilityLabel={t('a11y.ride_map', { ns: 'common' })}
       accessibilityRole="image"
     >
@@ -332,6 +333,8 @@ function RideMapViewInner(
         // Another theme is another map: what Mapbox stacks and paints does not survive a style.
         key={mapKey}
         style={{ flex: 1 }}
+        // Android cuts the corners of a TextureView only.
+        surfaceView={place !== 'page'}
         accessible={false}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
