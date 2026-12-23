@@ -15,10 +15,10 @@
 import { act, createElement, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen } from '@tricigo/screen-test/dom';
 import { POI_LAYER_ID } from '@tricigo/utils';
 import {
-  annotations, camera, finishStyle, hasSource, layOut, mapStandIn, markerView, project, reduceMotion, resetMapStandIn, shapeOf, styleOf, touchMap,
+  annotations, camera, finishStyle, hasSource, layOut, mapStandIn, markerView, project, reduceMotion, resetMapStandIn, shapeOf, shownCamera, styleOf, touchMap,
 } from './mapStandIn';
 
 vi.mock('@/lib/mapbox', async (original) =>
@@ -210,7 +210,7 @@ describe('what the camera frames', () => {
   });
 });
 
-// TG-8: 60 pt on every side left 30 of the 150 of the search map, and the trip was a dot in the middle.
+// TG-8: 60 pt on every side left 30 of the 150 of a small map, and the trip was a dot in the middle.
 describe('the room around the trip', () => {
   it.each([[328, 150], [328, 180], [328, 220], [328, 300], [736, 220]])('in a map of %i x %i both pins are whole and use the room there is', async (width, height) => {
     const size = { width, height };
@@ -224,6 +224,86 @@ describe('the room around the trip', () => {
     expect(height - dropoff.y).toBeGreaterThanOrEqual(0);
     // At least one of the two directions is full: with 60 on each side the trip took 30 points of 150.
     expect(Math.max(Math.abs(pickup.x - dropoff.x) / (width - 60), Math.abs(pickup.y - dropoff.y) / (height - 90))).toBeCloseTo(1, 1);
+  });
+});
+
+// Eduardo, 2026-12-23: while a driver is looked for, the map shows the streets around the pickup and the
+// vehicles on them. With the whole trip in it, a ride to the airport had room for none of them.
+describe('while a driver is looked for', () => {
+  const SIZE = { width: 328, height: 150 };
+  const AIRPORT = { latitude: 22.9892, longitude: -82.4091 };
+  const metres = (east: number, north: number) => ({
+    latitude: CAPITOLIO.latitude + north / 111_320, longitude: CAPITOLIO.longitude + east / 102_400,
+  });
+  const vehicle = (id: string, east: number, north: number) => ({ driver_profile_id: id, vehicle_type: 'moto', heading: 0, ...metres(east, north) });
+  const search = { pickupLocation: CAPITOLIO, dropoffLocation: AIRPORT, rideStatus: 'searching', height: SIZE.height };
+  const at = (p: { latitude: number; longitude: number }) => project([p.longitude, p.latitude], SIZE);
+  const whole = (p: { latitude: number; longitude: number }, reach: number) => {
+    const { x, y } = at(p);
+    return x >= reach && x <= SIZE.width - reach && y >= reach && y <= SIZE.height - reach;
+  };
+  const open = async (props: Record<string, unknown>) => {
+    await renderMap({ ...search, ...props });
+    await layOut(document.querySelector('[aria-label="Mapa del viaje"]'), SIZE);
+    await finishStyle();
+  };
+
+  it('nobody around: the neighbourhood of the pickup, not the seventeen kilometres to the airport', async () => {
+    await open({ nearbyVehicles: [] });
+    const { x, y, zoom } = at(CAPITOLIO);
+    expect(zoom).toBeCloseTo(15, 1);
+    expect(x).toBeCloseTo(SIZE.width / 2, 0);
+    expect(y).toBeCloseTo(SIZE.height / 2, 0);
+  });
+
+  it('the nearest vehicles are in it, whole, with the pickup', async () => {
+    const [near, other] = [vehicle('a', 700, 150), vehicle('b', -500, -180)];
+    await open({ nearbyVehicles: [other, near] });
+    expect(whole(CAPITOLIO, 19.5)).toBe(true);
+    expect([whole(near, 14), whole(other, 14)]).toEqual([true, true]);
+    expect(at(CAPITOLIO).zoom).toBeGreaterThan(13.5);
+  });
+
+  it('one on the other side of the city does not take the map away from the pickup', async () => {
+    await open({ nearbyVehicles: [vehicle('far', 4_000, 1_000), vehicle('near', 600, 0)] });
+    expect(at(CAPITOLIO).zoom).toBeGreaterThan(13.5);
+    expect([whole(metres(600, 0), 14), whole(metres(4_000, 1_000), 14)]).toEqual([true, false]);
+  });
+
+  it('a driver who is looking at the ride is in it too', async () => {
+    const driver = { driverId: 'd', name: 'Yoel M.', avatarUrl: null, rating: 4.9, vehicleType: 'moto', location: metres(-650, 120), joinedAt: 0 };
+    await open({ nearbyVehicles: [], searchingDrivers: [driver] });
+    expect(whole(driver.location, 20)).toBe(true);
+  });
+
+  it('stays still while the vehicles go about, and follows one only when it is about to leave', async () => {
+    await open({ nearbyVehicles: [vehicle('a', 700, 150)] });
+    const before = shownCamera();
+    await setProps({ ...search, nearbyVehicles: [vehicle('a', 640, 130)] });
+    expect(shownCamera()).toEqual(before);
+    await setProps({ ...search, nearbyVehicles: [vehicle('a', 1_000, 150)] });
+    expect(shownCamera()).not.toEqual(before);
+    expect(whole(metres(1_000, 150), 14)).toBe(true);
+  });
+
+  it('a finger looks around without the map going back under it, and "Recentrar" brings the pickup', async () => {
+    await open({ nearbyVehicles: [vehicle('a', 700, 150)] });
+    await touchMap();
+    await setProps({ ...search, nearbyVehicles: [vehicle('a', -900, 150)] });
+    expect(camera().centerCoordinate).toBeUndefined();
+    await press(getButton('Recentrar mapa'));
+    expect(whole(metres(-900, 150), 14)).toBe(true);
+  });
+
+  it('the driver who accepted is what it shows next, on the way to the pickup', async () => {
+    await open({ nearbyVehicles: [vehicle('a', 700, 150)] });
+    const accepted = { ...search, nearbyVehicles: undefined, acceptedDriverId: 'd', acceptedDriverLocation: metres(1_500, 0) };
+    await setProps({ ...accepted, isAcceptAnimating: true });
+    expect([whole(CAPITOLIO, 19.5), whole(metres(1_500, 0), 22)]).toEqual([true, true]);
+    // The little party is over and the ride's own screen is about to come: the map does not go back.
+    const there = shownCamera();
+    await setProps({ ...accepted, isAcceptAnimating: false });
+    expect(shownCamera()).toEqual(there);
   });
 });
 

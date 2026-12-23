@@ -28,8 +28,8 @@ export interface NearbyVehicleMarker {
 
 const STYLE = {
   ...VEHICLE_ICON_LAYOUT,
-  // On the small map of the search, which shows the whole trip, five vehicles made one heap on the
-  // pickup. The ones with no room come back when the rider zooms in.
+  // Five drivers waiting on the same corner made one heap on the pickup. The ones with no room
+  // come back when the rider zooms in.
   iconAllowOverlap: false,
   iconPadding: 0,
   iconImage: ['get', 'icon'],

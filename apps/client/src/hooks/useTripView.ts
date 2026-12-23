@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GeoPoint } from '@tricigo/utils';
 import { isFinitePoint } from '@/lib/mapGeometry';
 import { labelRect, labelSide, spreadPins, type LabelSide, type PinBody } from '@/lib/markerSpacing';
-import { nextCamera, square, type FrameItem, type MapCover, type MapSize, type MarkerBox, type TripCamera } from '@/lib/tripCamera';
+import { nearestThatFit, nextCamera, square, type FrameItem, type MapCover, type MapSize, type MarkerBox, type TripCamera } from '@/lib/tripCamera';
 import { DOUBT_MS, pointAt, sameTrack, trackVehicle, type RoutePath, type VehicleTrack } from '@/lib/vehicleTrack';
 import { pinBox } from '@/components/map/mapPins';
 
@@ -32,6 +32,11 @@ export const ridePhase = (status: string | null | undefined): RidePhase | null =
 const MAX_ZOOM: Record<RidePhase, number> = { approach: 16.5, pickup: 17, trip: 16.5, arrival: 17 };
 /** While the driver's position is not known yet: the neighbourhood, so the vehicle that appears does not make the map jump. */
 const WAITING_ZOOM = 15;
+
+/** While a driver is looked for: the neighbourhood of the pickup, and no further out than this for the vehicles around. */
+const SEARCH_ZOOM = { closest: 15, farthest: 13.5 };
+/** Enough to see that there are drivers. */
+const VEHICLES_IN_FRAME = 4;
 
 /** The lines are part of the frame too, with their casing. */
 const LINE_BOX = square(6);
@@ -109,6 +114,8 @@ export interface TripViewInput {
   cover: MapCover;
   /** The driver who has just accepted, while the search still shows. */
   accepted: GeoPoint | null;
+  /** While a driver is looked for: the vehicles around the pickup. Null in any other moment. */
+  around: readonly FrameItem[] | null;
   /** The zoom on the screen, when a finger or a fixed frame chose it. */
   seenZoom: number | null;
   /** The rider is looking around. */
@@ -154,7 +161,7 @@ const sameOffsets = (a: TripView['offsets'], b: TripView['offsets']) => {
 };
 
 export function useTripView(input: TripViewInput): TripView {
-  const { phase, rideKey, driver, heading, cached, trip, approach, progress, pins, done, vehicleRadius, label, size, cover, accepted, seenZoom, paused, settled, reducedMotion } = input;
+  const { phase, rideKey, driver, heading, cached, trip, approach, progress, pins, done, vehicleRadius, label, size, cover, accepted, around, seenZoom, paused, settled, reducedMotion } = input;
   const memory = useRef<Memory>(fresh(rideKey));
 
   // At the pickup the vehicle waits off the lines: snapping it to the trip would turn it to where it goes later.
@@ -185,26 +192,40 @@ export function useTripView(input: TripViewInput): TripView {
 
   const stop = useMemo(() => {
     const m = recall(memory, rideKey);
-    const scene = accepted ? 'approach' : phase;
-    if (!scene) return null;
-    const middle = accepted ? { point: accepted, radius: vehicleRadius } : vehicle;
-    // The driver's position is gone: the map stays where it was.
-    if (!middle && m.camera) return m.stop;
 
-    const wanted = pins.filter((pin) => (scene === 'approach' || scene === 'pickup'
-      ? pin.id === 'pickup'
-      : pin.id !== 'pickup' && !done.has(pin.id) && (scene === 'trip' || pin.id === 'dropoff')));
-    const line = accepted ? [] : corners(scene === 'approach' ? ahead(approach, track) : scene === 'trip' ? ahead(trip, track) : []);
-    const items = (zoom: number): FrameItem[] => {
-      const offsets = spreadPins(middle, pins, zoom);
-      const side = middle && label ? labelSide(m.side, label, middle, pins, offsets, zoom) : m.side;
-      return [
-        ...(middle ? [{ point: middle.point, box: vehicleBox(vehicleRadius, label, side) }] : []),
-        ...wanted.map((pin) => ({ point: pin.point, box: pinBox(pin, offsets[pin.id]) })),
-        ...line,
-      ];
+    /** The camera of a ride with a driver. */
+    const following = (scene: RidePhase): TripCamera | null => {
+      const middle = accepted ? { point: accepted, radius: vehicleRadius } : vehicle;
+      // The driver's position is gone: the map stays where it was.
+      if (!middle && m.camera) return m.camera;
+      const wanted = pins.filter((pin) => (scene === 'approach' || scene === 'pickup'
+        ? pin.id === 'pickup'
+        : pin.id !== 'pickup' && !done.has(pin.id) && (scene === 'trip' || pin.id === 'dropoff')));
+      const line = accepted ? [] : corners(scene === 'approach' ? ahead(approach, track) : scene === 'trip' ? ahead(trip, track) : []);
+      const items = (zoom: number): FrameItem[] => {
+        const offsets = spreadPins(middle, pins, zoom);
+        const side = middle && label ? labelSide(m.side, label, middle, pins, offsets, zoom) : m.side;
+        return [
+          ...(middle ? [{ point: middle.point, box: vehicleBox(vehicleRadius, label, side) }] : []),
+          ...wanted.map((pin) => ({ point: pin.point, box: pinBox(pin, offsets[pin.id]) })),
+          ...line,
+        ];
+      };
+      return nextCamera(m.camera, items, size, cover, middle ? MAX_ZOOM[scene] : WAITING_ZOOM);
     };
-    const camera = nextCamera(m.camera, items, size, cover, middle ? MAX_ZOOM[scene] : WAITING_ZOOM);
+
+    /** The camera while a driver is looked for: the pickup's streets, not the whole trip. */
+    const searching = (vehicles: readonly FrameItem[]): TripCamera | null => {
+      const pin = pins.find(({ id }) => id === 'pickup');
+      if (!pin) return null;
+      const pickup = { point: pin.point, box: pinBox(pin) };
+      const near = nearestThatFit(pickup, vehicles, size, cover, SEARCH_ZOOM.farthest, VEHICLES_IN_FRAME);
+      return nextCamera(m.camera, [pickup, ...near], size, cover, SEARCH_ZOOM.closest);
+    };
+
+    const scene = accepted ? 'approach' : phase;
+    const camera = scene ? following(scene) : around ? searching(around) : null;
+    if (!scene && !around) return null;
     if (camera && camera !== m.camera) {
       const animate = settled && !reducedMotion;
       m.stop = {
@@ -222,7 +243,7 @@ export function useTripView(input: TripViewInput): TripView {
     return m.stop;
     // `settled` and `reducedMotion` say how to move, not when: they do not move the camera.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, rideKey, accepted, vehicle, track, pins, done, trip, approach, vehicleRadius, label, size, cover]);
+  }, [phase, rideKey, accepted, around, vehicle, track, pins, done, trip, approach, vehicleRadius, label, size, cover]);
 
   const zoom = (stop && !paused ? memory.current.camera?.zoom : null) ?? seenZoom ?? memory.current.camera?.zoom ?? FIXED_ZOOM;
   const { offsets, side } = useMemo(() => {

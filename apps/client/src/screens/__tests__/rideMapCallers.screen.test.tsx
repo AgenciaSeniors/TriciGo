@@ -84,7 +84,7 @@ describe('while a driver is looked for', () => {
     backend.onPath('/rest/v1/rpc/find_nearby_vehicles', () => { asked += 1; return json([VEHICLE]); });
     useRideStore.setState({
       activeRide: { ...RIDE, created_at: new Date().toISOString() } as never, flowStep: 'searching',
-      acceptedDriverBroadcast: { driver_id: 'd1', name: 'Yoel M.', avatar_url: null, rating: 4.9, vehicle_type: 'moto', location: PICKUP } as never,
+      acceptedDriverBroadcast: { driverId: 'd1', name: 'Yoel M.', avatarUrl: null, rating: 4.9, vehicleType: 'moto', location: PICKUP, joinedAt: 0 } as never,
     });
     await renderScreen(HomeScreen);
     await waitFor(() => expect(map.props?.rideStatus).toBe('searching'), 5000);

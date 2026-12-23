@@ -10,6 +10,7 @@
 //   on the way, and at the pickup   the vehicle and the pickup
 //   during the trip                 the vehicle, what is left, the destination
 //   at the destination              the vehicle and the destination
+//   while a driver is looked for    the pickup and the nearest vehicles
 //
 // Everything has to fit with its marker, clear of the edges, of the SOS button
 // and of the banner at the bottom. It is worked out here instead of with the
@@ -18,7 +19,7 @@
 // the last move differently.
 // ============================================================
 
-import type { GeoPoint } from '@tricigo/utils';
+import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 import { fromWorld, isFinitePoint, toWorld, type ScreenRect } from './mapGeometry';
 
 /** How far a marker reaches from its coordinate, in points. */
@@ -156,6 +157,32 @@ export function showsItems(camera: TripCamera, items: FrameItems, size: MapSize,
   return freeAreas(size, cover).some((area) =>
     e.minX - left >= area.x - 1 && e.maxX - left <= area.x + area.width + 1
     && e.minY - top >= area.y - 1 && e.maxY - top <= area.y + area.height + 1);
+}
+
+/**
+ * The nearest of `others`, `most` at the most, that can be seen with `anchor` without going
+ * further out than `minZoom`: the rest would show the city and hide the street.
+ */
+export function nearestThatFit(
+  anchor: FrameItem,
+  others: readonly FrameItem[],
+  size: MapSize,
+  cover: MapCover,
+  minZoom: number,
+  most: number,
+): FrameItem[] {
+  const chosen: FrameItem[] = [];
+  const byDistance = others
+    .filter((item) => isFinitePoint(item.point))
+    .map((item) => ({ item, metres: haversineDistance(anchor.point, item.point) }))
+    .sort((a, b) => a.metres - b.metres);
+  for (const { item } of byDistance) {
+    if (chosen.length >= most) break;
+    // The closest camera allowed is `minZoom` itself: it fits there or it does not.
+    const tight = frameItems([anchor, ...chosen, item], size, cover, minZoom);
+    if (tight && tight.zoom >= minZoom) chosen.push(item);
+  }
+  return chosen;
 }
 
 /** The camera moves closer only when it gains this much; every sample would be a tremble. */

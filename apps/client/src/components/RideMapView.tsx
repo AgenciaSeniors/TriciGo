@@ -7,9 +7,9 @@
 // sizes come from packages/utils/src/mapBrand.ts and from nowhere else (TG-8).
 //
 // Two cameras:
-//   - booking, search and detail: the trip, fitted once and left to the rider;
-//   - a ride with a driver: useTripView, which keeps the vehicle and where it is going in
-//     view and moves only when something is about to leave it.
+//   - booking and detail: the trip, fitted once and left to the rider;
+//   - the search and the ride: useTripView. The pickup with the nearest vehicles, and then the
+//     driver and where they are going. It moves only when something is about to leave the view.
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -29,6 +29,7 @@ import { ensureMapboxToken, getMapboxGL, toLngLat as toCoord } from '@/lib/mapbo
 import { DROP_SIZE } from '@/lib/dropShape';
 import { computeBounds } from '@/lib/mapBounds';
 import { isFinitePoint } from '@/lib/mapGeometry';
+import { square, type FrameItem } from '@/lib/tripCamera';
 import { routePath } from '@/lib/vehicleTrack';
 import { ridePhase, useTripView } from '@/hooks/useTripView';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, pinBodies, selfPuck, type MapStop } from './map/mapPins';
@@ -87,8 +88,8 @@ interface RideMapViewProps {
   initialUserCenter?: [number, number] | null;
   /**
    * The ride's status. From `accepted` to `arrived_at_destination` the camera
-   * follows the ride (useTripView); `searching` ripples the pickup. Without it
-   * the map frames the trip and stays there.
+   * follows the ride (useTripView). `searching` ripples the pickup and frames it
+   * with the nearest vehicles. Without it the map frames the trip and stays there.
    */
   rideStatus?: string | null;
   /** Long-press anywhere on the map. Receives [lng, lat]. */
@@ -133,6 +134,9 @@ const DEFAULT_FIT_PADDING = { top: DROP_SIZE.height + 9, bottom: 30 } as const;
 const SIDE_PADDING = 30;
 /** On the booking, with cards at both sides of the band. */
 const BOOKING_SIDE_PADDING = 60;
+/** What takes up, in the frame of the search, a vehicle around and the face of a driver who looks at the ride. */
+const NEARBY_BOX = square(16);
+const FACE_BOX = square(26);
 /** A padding change smaller than this keeps the current one. */
 const FIT_PADDING_STEP = 8;
 
@@ -316,7 +320,16 @@ function RideMapViewInner({
     resumeTimer.current = setTimeout(resume, FOLLOW_RESUME_DELAY_MS);
     setPaused(true);
   }, [resume]);
-  const following = phase !== null;
+  // Eduardo, 2026-12-23: while a driver is looked for, the streets of the pickup and who is on them.
+  // Until somebody accepts: from then on the map stays with that driver.
+  const lookingAround = rideStatus === 'searching' && !acceptedDriverId;
+  const vehiclesAround = [
+    ...(searchingDrivers ?? []).map((d) => ({ point: d.location, box: FACE_BOX })),
+    ...(nearbyVehicles ?? []).map((v) => ({ point: { latitude: v.latitude, longitude: v.longitude }, box: NEARBY_BOX })),
+  ].filter((item): item is FrameItem => isFinitePoint(item.point));
+  const aroundPickup = useSame(vehiclesAround, vehiclesAround.map((v) => pointKey(v.point)).join('|'));
+  const around = lookingAround ? aroundPickup : null;
+  const following = phase !== null || lookingAround;
   useEffect(() => {
     if (!following) resume();
   }, [following, resume]);
@@ -326,7 +339,7 @@ function RideMapViewInner({
   const rideKey = `${pointKey(pickup)}|${pointKey(dropoff)}`;
   const view = useTripView({
     phase, rideKey, driver: isFinitePoint(driverLocation) ? driverLocation : null, heading: driverHeading, cached: driverMarkerOpacity < 1, trip, approach, progress: routeProgress,
-    pins, done, vehicleRadius: marker.radius, label: labelSize, size, cover, accepted: acceptedAt, seenZoom, paused,
+    pins, done, vehicleRadius: marker.radius, label: labelSize, size, cover, accepted: acceptedAt, around, seenZoom, paused,
     settled: map.ready, reducedMotion,
   });
   const { stop } = view;
@@ -625,7 +638,7 @@ function RideMapViewInner({
 
       <MapVeil key={`${map.styleURL}#${map.attempt}`} map={map} />
 
-      {/* Only while the rider paused the follow (after touching the map during a ride). */}
+      {/* Only while the rider paused the follow (after touching the map during the search or a ride). */}
       {following && paused && (
         <TouchableOpacity
           onPress={resume}

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GeoPoint } from '@tricigo/utils';
 import { toWorld, type ScreenRect } from '../mapGeometry';
-import { frameItems, freeAreas, nextCamera, showsItems, square, type FrameItem, type MapCover, type MapSize, type TripCamera } from '../tripCamera';
+import { frameItems, freeAreas, nearestThatFit, nextCamera, showsItems, square, type FrameItem, type MapCover, type MapSize, type TripCamera } from '../tripCamera';
 
 const CAPITOLIO: GeoPoint = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL: GeoPoint = { latitude: 23.1428, longitude: -82.3829 };
@@ -122,5 +122,26 @@ describe('the camera while the vehicle moves', () => {
   it('ignores a coordinate that is not a number', () => {
     const items = [{ point: CAPITOLIO, box: square(30) }, { point: { latitude: Number.NaN, longitude: 0 }, box: square(30) }];
     expect(frameItems(items, size, cover, 16.5)).toMatchObject({ zoom: 16.5 });
+  });
+});
+
+describe('the vehicles that go with the pickup in the map of the search', () => {
+  const SIZE: MapSize = { width: 328, height: 150 };
+  const pickup: FrameItem = { point: CAPITOLIO, box: square(24) };
+  const away = (km: number): FrameItem => ({ point: { latitude: CAPITOLIO.latitude, longitude: CAPITOLIO.longitude + km / 102.4 }, box: square(16) });
+
+  it('the nearest first, up to the number asked for', () => {
+    const [a, b, c] = [away(0.2), away(0.4), away(0.6)];
+    expect(nearestThatFit(pickup, [c, a, b], SIZE, {}, 13.5, 2)).toEqual([a, b]);
+  });
+
+  it('never one that takes the map further out than the limit, nor the ones behind it', () => {
+    const chosen = nearestThatFit(pickup, [away(0.5), away(6), away(9)], SIZE, {}, 13.5, 4);
+    expect(chosen).toHaveLength(1);
+    expect(frameItems([pickup, ...chosen], SIZE, {}, 15)!.zoom).toBeGreaterThanOrEqual(13.5);
+  });
+
+  it('a position that is not one is left out', () => {
+    expect(nearestThatFit(pickup, [{ point: { latitude: Number.NaN, longitude: 0 }, box: square(16) }], SIZE, {}, 13.5, 4)).toEqual([]);
   });
 });
