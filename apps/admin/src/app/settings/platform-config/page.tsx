@@ -34,6 +34,9 @@ const isEditableValue = (value: unknown) => isScalar(value) || isScalarList(valu
 const inputValue = (value: unknown): string =>
   isScalarList(value) ? value.join(', ') : isScalar(value) ? String(value) : '';
 
+// D06. Keep legacy settings in storage for history, outside both editors.
+const retiredKeys = new Set(['auto_close_incidents_enabled', 'auto_close_incidents_hours']);
+
 /** Well-known config keys with input type + help text key */
 type KnownKey = {
   type: 'number' | 'text' | 'select';
@@ -264,7 +267,7 @@ export default function PlatformConfigPage() {
     let cancelled = false;
     async function fetch() {
       try {
-        const data = await adminService.getPlatformConfig();
+        const data = (await adminService.getPlatformConfig()).filter(row => !retiredKeys.has(row.key));
         if (!cancelled) {
           setConfigs(data);
           const vals: Record<string, string> = {};
@@ -284,6 +287,7 @@ export default function PlatformConfigPage() {
   }, []);
 
   async function handleSave(key: string) {
+    if (retiredKeys.has(key)) return;
     const raw = editValues[key];
     const config = configs.find((c) => c.key === key);
     if (raw === undefined || !config || !isEditableValue(config.value)) return;

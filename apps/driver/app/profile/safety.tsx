@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, Pressable, Linking, Alert } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,18 +6,18 @@ import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
+import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { incidentService, trustedContactService } from '@tricigo/api';
+import { incidentService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { triggerHaptic, logger, cubaTimeZone, usablePosition } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useLocationStore } from '@/stores/location.store';
-import type { IncidentReport } from '@tricigo/types';
 
 const DRIVER_TIPS = ['tip_driver_1', 'tip_driver_2', 'tip_driver_3', 'tip_driver_4', 'tip_driver_5'] as const;
 
@@ -31,14 +31,9 @@ export default function DriverSafetyCenterScreen() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverLat = useLocationStore((s) => s.latitude);
   const driverLng = useLocationStore((s) => s.longitude);
-  const [incidents, setIncidents] = useState<IncidentReport[]>([]);
+  const history = useIncidentHistory(user?.id);
   const [tipsExpanded, setTipsExpanded] = useState(false);
   const [sosInFlight, setSosInFlight] = useState(false);
-
-  useEffect(() => {
-    if (!user) return;
-    incidentService.getMyIncidents(user.id).then(setIncidents).catch(() => {});
-  }, [user]);
 
   /**
    * SOS — full broadcast cascade equivalent al client RideActiveView.handleSOS
@@ -259,12 +254,19 @@ export default function DriverSafetyCenterScreen() {
               {t('safety.my_reports')}
             </Text>
           </View>
-          {incidents.length === 0 ? (
+          {history.status === 'loading' && <SkeletonListItem />}
+          {history.status === 'failed' && (
+            <View className="gap-2 py-2">
+              <Text variant="bodySmall" accessibilityRole="alert" color="primary">{t('errors.safety_load_failed')}</Text>
+              <Button title={t('retry')} variant="outline" size="sm" onPress={history.retry} />
+            </View>
+          )}
+          {history.status === 'loaded' && (history.rows.length === 0 ? (
             <Text variant="caption" color="primary" className="text-center py-2 opacity-50">
               {t('safety.no_reports')}
             </Text>
           ) : (
-            incidents.slice(0, 5).map((incident) => (
+            history.rows.slice(0, 5).map((incident) => (
               <View key={incident.id} className="flex-row items-center justify-between py-2 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
                 <View className="flex-1">
                   <Text variant="bodySmall" color="primary">{getReportTypeLabel(incident.type)}</Text>
@@ -277,7 +279,7 @@ export default function DriverSafetyCenterScreen() {
                 </Text>
               </View>
             ))
-          )}
+          ))}
         </Card>
       </View>
       </View>
