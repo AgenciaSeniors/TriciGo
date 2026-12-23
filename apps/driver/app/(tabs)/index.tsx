@@ -265,6 +265,8 @@ function NativeDriverHomeScreen() {
   const [homeHeaderBottom, setHomeHeaderBottom] = useState<number | null>(null);
   const [homeDemandBottom, setHomeDemandBottom] = useState<number | null>(null);
   const [homeMapBoxH, setHomeMapBoxH] = useState<number | null>(null);
+  // TG8-08: the active trip's screen (the map fills it); on the web it caps the summary panel.
+  const [tripScreenH, setTripScreenH] = useState<number | null>(null);
   // The sheet reports while it moves: a report of where it already is renders nothing.
   const onHomeSheetCover = useCallback((next: HomeSheetCover) => {
     setHomeSheetCover((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -1274,7 +1276,7 @@ function NativeDriverHomeScreen() {
   // ── Active trip — full-bleed map + DraggableSheet ────────────────────────
   if (activeTrip) {
     return (
-      <Animated.View style={[styles.container, { opacity: tripFadeAnim }]}>
+      <Animated.View style={[styles.container, { opacity: tripFadeAnim }]} onLayout={(e) => setTripScreenH(e.nativeEvent.layout.height)}>
         {/* Layer 1: Full-screen map
             BUG-218: previously passed only `driverLocation` to RideMapView,
             so during an active trip the map showed neither pickup/dropoff
@@ -1303,7 +1305,7 @@ function NativeDriverHomeScreen() {
             support assigns can replace the completed one TripCompleteView is
             showing (00628), and the new trip must not inherit its state
             (cargo photo flags, waypoints, open sheets). */}
-        <DriverTripView key={activeTrip.id} />
+        <DriverTripView key={activeTrip.id} webMapHeight={tripScreenH} />
       </Animated.View>
     );
   }

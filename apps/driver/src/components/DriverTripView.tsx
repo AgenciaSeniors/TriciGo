@@ -370,7 +370,8 @@ function NoShowAction({ status, start, onPress }: {
 
 // ─── Main component ──────────────────────────────────────────────────
 
-export function DriverTripView() {
+/** `webMapHeight`: on the web, the trip map's measured height (the screen it fills). */
+export function DriverTripView({ webMapHeight }: { webMapHeight?: number | null } = {}) {
   const { t } = useTranslation('driver');
   // useResponsive carried `isTablet` in the original component but the
   // value was never read; keep the hook call to preserve its
@@ -886,6 +887,7 @@ export function DriverTripView() {
           : undefined}
         // TG8-08: on the web the summary panel reports its own height, as the trip panel did.
         onWebHeight={(height) => useTripSheetStore.getState().setHeight(activeTrip.id, height, 'complete')}
+        webMapHeight={webMapHeight}
       />
     );
   }

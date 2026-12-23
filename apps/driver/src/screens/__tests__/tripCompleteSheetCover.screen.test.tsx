@@ -31,6 +31,8 @@ vi.mock('@/components/ExcessDistanceSheet', () => ({ ExcessDistanceSheet: () => 
 import { DriverTripView } from '@/components/DriverTripView';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { measuredTripSheet, useTripSheetStore } from '@/stores/tripSheet.store';
+import { MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_MARGIN, placeMapOrnaments } from '@tricigo/utils';
+import { tripSheetTopInset } from '@/utils/tripSheet';
 
 const RIDE = '33333333-3333-4333-8333-333333333333';
 const os = Platform.OS;
@@ -72,5 +74,35 @@ describe('the summary panel on the web', () => {
     const s = useTripSheetStore.getState();
     expect(measuredTripSheet(s, RIDE, 'complete')).toBe(540);
     expect(measuredTripSheet(s, RIDE, 'trip')).toBeNull();
+  });
+
+  // TG8-08 round 2: 800 and 480 px windows with the tab bar back (64 px) once the trip is done.
+  // The summary panel stops under the header and the logo's strip; its content scrolls.
+  it.each([[800, 64], [480, 64], [800, 0], [480, 0]])('on a %d px window with a %d px tab bar the panel leaves the strip', async (windowH, tabBar) => {
+    (Platform as { OS: string }).OS = 'web';
+    const mapH = windowH - tabBar;
+    useDriverRideStore.setState({
+      activeTrip: {
+        id: RIDE, customer_id: '44444444-4444-4444-8444-444444444444', status: 'completed',
+        service_type: 'triciclo_basico', payment_method: 'cash', ride_mode: 'passenger',
+        estimated_fare_cup: 2600, final_fare_cup: 2600, actual_duration_s: 720, tip_amount: 1,
+      } as Ride,
+    } as never);
+    await renderScreen(() => <DriverTripView webMapHeight={mapH} />);
+    const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
+    expect(getComputedStyle(panel).maxHeight).toMatch(/px$/);
+    const max = Number.parseFloat(getComputedStyle(panel).maxHeight);
+    expect(Number.isFinite(max)).toBe(true);
+    expect(max).toBeLessThanOrEqual(mapH * 0.85);
+    // The content fills the panel up to its maximum: that is what the map reads.
+    await act(async () => { await layoutView(panel, { y: mapH - max, height: max }); });
+    const sheet = measuredTripSheet(useTripSheetStore.getState(), RIDE, 'complete')!;
+    expect(sheet).toBe(max);
+    // RideMapView's trip cover: the sheet plus the 12 px "Recentrar" keeps, less the margin.
+    const header = tripSheetTopInset(0);
+    const b = placeMapOrnaments({ mapHeight: mapH, top: header, bottom: sheet + 12 - MAP_ORNAMENT_MARGIN });
+    const logoTop = mapH - b - MAP_ORNAMENT_HEIGHT;
+    expect(logoTop).toBeGreaterThanOrEqual(header);
+    expect(mapH - b).toBeLessThanOrEqual(mapH - sheet);
   });
 });

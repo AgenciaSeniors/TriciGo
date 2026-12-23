@@ -28,7 +28,7 @@ import * as Sharing from 'expo-sharing';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { formatCUP, formatTRC, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, formatTRC, generateReceiptHTML, sheetMaxForFreeStrip, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
@@ -52,13 +52,23 @@ interface TripCompleteViewProps {
   sheetMeasure?: (sheetTopInset: number) => React.ReactNode;
   /** Web only: the summary panel's rendered height, each time it changes (TG8-08). */
   onWebHeight?: (height: number) => void;
+  /**
+   * Web only: the trip map's measured height (the screen under it, with the tab bar back once the
+   * trip is done). The summary panel stops under the header and the logo's strip (TG8-08).
+   */
+  webMapHeight?: number | null;
 }
 
-export function TripCompleteView({ sheetMeasure, onWebHeight }: TripCompleteViewProps = {}) {
+export function TripCompleteView({ sheetMeasure, onWebHeight, webMapHeight }: TripCompleteViewProps = {}) {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
+  // TG8-08: on the web the panel grows with its content up to 85 %; it stops where the logo's
+  // strip under the floating header begins, like the home sheet. Its content scrolls.
+  const webMaxHeight = Platform.OS === 'web' && typeof webMapHeight === 'number' && Number.isFinite(webMapHeight)
+    ? sheetMaxForFreeStrip({ containerHeight: webMapHeight, top: tripSheetTopInset(insets.top), wanted: webMapHeight * 0.85 })
+    : undefined;
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -280,6 +290,7 @@ export function TripCompleteView({ sheetMeasure, onWebHeight }: TripCompleteView
       // TG-108): fully up, the camera's center stays in view.
       topInset={sheetTopInset}
       onWebHeight={onWebHeight}
+      style={webMaxHeight !== undefined ? { maxHeight: webMaxHeight } : undefined}
     >
       {sheetMeasure?.(sheetTopInset)}
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
