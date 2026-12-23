@@ -102,6 +102,7 @@
     "apps/admin/src/lib/exportCsv.ts",
     "apps/admin/src/lib/formatDate.ts",
     "apps/admin/src/lib/labels.ts",
+    "apps/admin/src/lib/menuFlags.ts",
     "apps/admin/src/lib/rideType.ts",
     "apps/admin/src/lib/status-registry.ts",
     "apps/web/src/hooks/useDestinationPredictions.ts",
