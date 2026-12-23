@@ -19,6 +19,15 @@ is separate from reading a balance or a receipt.
   CSV has up to 1,000 of the latest movements.
   The export is a snapshot. The system share sheet determines save options.
 
+## The text of a movement
+
+Under its title, a movement shows the text stored with it (00820): the
+reference of a ride, the note the team wrote in an adjustment or the code of a
+bonus. A gift shows the note of who sent it. A text that only repeats the
+title is not shown. The person reads a note of the team exactly as it was
+written, so it must not have anything internal. The rule is `movementNote`
+(`packages/utils/src/ledger.ts`), for both apps, the web and the exported file.
+
 ## Receipts
 
 Receipt records (00235) belong to a user. The apps match recharge references
