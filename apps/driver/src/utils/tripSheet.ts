@@ -1,3 +1,5 @@
+import { sheetMaxForFreeStrip } from '@tricigo/utils';
+
 /**
  * The heights the driver's trip sheet stops at (TG-96 point 12).
  *
@@ -83,4 +85,21 @@ export function tripMapPadding(sizes: TripSheetSizes, sheetHeight: number) {
     paddingBottom: Math.min(Math.max(0, sheetHeight), maxSheetHeight) + 16,
     paddingLeft: 24,
   };
+}
+
+/** The web panel's handle: 12 px above the 4 px bar and 8 px under it (DraggableSheet). */
+export const WEB_SHEET_HANDLE_H = 24;
+/** One usable row of a sheet's content: a card or a button with its margins. */
+export const SHEET_USABLE_ROW = 56;
+
+/**
+ * TG8-C3-06/07: the tallest a trip panel may be on the web, in this order: its fixed content
+ * (`fixed`: the handle and a pinned footer, measured) plus one usable row first; then the
+ * logo's strip under what covers the map's top (`top`, the floating header, measured). When
+ * both do not fit, `undefined`: the panel keeps master's 85 %, and its content scrolls.
+ */
+export function webTripSheetMax(m: { mapHeight: number | null | undefined; top: number; fixed: number }): number | undefined {
+  if (typeof m.mapHeight !== 'number' || !Number.isFinite(m.mapHeight) || m.mapHeight <= 0) return undefined;
+  const cap = sheetMaxForFreeStrip({ containerHeight: m.mapHeight, top: m.top, wanted: m.mapHeight * 0.85 });
+  return cap >= m.fixed + SHEET_USABLE_ROW ? cap : undefined;
 }

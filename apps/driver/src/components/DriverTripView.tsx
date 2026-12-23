@@ -107,7 +107,7 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
+import { WEB_SHEET_HANDLE_H, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset, webTripSheetMax } from '@/utils/tripSheet';
 import { TripSheetViewport } from './trip/TripSheetViewport';
 import { useTripSheetStore } from '@/stores/tripSheet.store';
 import type { RideStatus } from '@tricigo/types';
@@ -370,8 +370,11 @@ function NoShowAction({ status, start, onPress }: {
 
 // ─── Main component ──────────────────────────────────────────────────
 
-/** `webMapHeight`: on the web, the trip map's measured height (the screen it fills). */
-export function DriverTripView({ webMapHeight }: { webMapHeight?: number | null } = {}) {
+/**
+ * `webMapHeight`: on the web, the trip map's measured height (the screen it fills).
+ * `webTopCover`: there, the floating header's measured bottom (TG8-C3-06).
+ */
+export function DriverTripView({ webMapHeight, webTopCover }: { webMapHeight?: number | null; webTopCover?: number | null } = {}) {
   const { t } = useTranslation('driver');
   // useResponsive carried `isTablet` in the original component but the
   // value was never read; keep the hook call to preserve its
@@ -872,6 +875,12 @@ export function DriverTripView({ webMapHeight }: { webMapHeight?: number | null 
   // lowest snap point, so nothing pinned is cut off with 3-button navigation or larger text.
   const [sheetFooterH, setSheetFooterH] = useState(0);
   const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
+  // TG8-C3-06: on the web the trip panel stops under the measured header and the logo's strip,
+  // like its summary, as long as the handle, the pinned action and one row still fit.
+  const webTop = Math.max(sheetTopInset, typeof webTopCover === 'number' && Number.isFinite(webTopCover) ? webTopCover : 0);
+  const webSheetMax = Platform.OS === 'web'
+    ? webTripSheetMax({ mapHeight: webMapHeight, top: webTop, fixed: WEB_SHEET_HANDLE_H + sheetFooterH })
+    : undefined;
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
@@ -888,6 +897,7 @@ export function DriverTripView({ webMapHeight }: { webMapHeight?: number | null 
         // TG8-08: on the web the summary panel reports its own height, as the trip panel did.
         onWebHeight={(height) => useTripSheetStore.getState().setHeight(activeTrip.id, height, 'complete')}
         webMapHeight={webMapHeight}
+        webTopCover={webTopCover}
       />
     );
   }
@@ -1204,6 +1214,7 @@ export function DriverTripView({ webMapHeight }: { webMapHeight?: number | null 
       onWebHeight={(height) => useTripSheetStore.getState().setHeight(activeTrip.id, height)}
       footer={sheetFooter}
       onFooterHeight={setSheetFooterH}
+      style={webSheetMax !== undefined ? { maxHeight: webSheetMax } : undefined}
     >
       {Platform.OS !== 'web' && (
         <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />

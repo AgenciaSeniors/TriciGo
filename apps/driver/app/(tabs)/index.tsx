@@ -267,6 +267,8 @@ function NativeDriverHomeScreen() {
   const [homeMapBoxH, setHomeMapBoxH] = useState<number | null>(null);
   // TG8-08: the active trip's screen (the map fills it); on the web it caps the summary panel.
   const [tripScreenH, setTripScreenH] = useState<number | null>(null);
+  // TG8-C3-06: the trip's floating header, measured (it grows with the text): what covers the map's top.
+  const [tripHeaderBottom, setTripHeaderBottom] = useState<number | null>(null);
   // The sheet reports while it moves: a report of where it already is renders nothing.
   const onHomeSheetCover = useCallback((next: HomeSheetCover) => {
     setHomeSheetCover((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -1297,7 +1299,11 @@ function NativeDriverHomeScreen() {
         </View>
 
         {/* Layer 2: Floating header */}
-        <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+        <View
+          style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]}
+          pointerEvents="box-none"
+          onLayout={(e) => setTripHeaderBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
+        >
           <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
         </View>
 
@@ -1305,7 +1311,7 @@ function NativeDriverHomeScreen() {
             support assigns can replace the completed one TripCompleteView is
             showing (00628), and the new trip must not inherit its state
             (cargo photo flags, waypoints, open sheets). */}
-        <DriverTripView key={activeTrip.id} webMapHeight={tripScreenH} />
+        <DriverTripView key={activeTrip.id} webMapHeight={tripScreenH} webTopCover={tripHeaderBottom} />
       </Animated.View>
     );
   }

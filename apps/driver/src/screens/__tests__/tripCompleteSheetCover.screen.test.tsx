@@ -106,3 +106,41 @@ describe('the summary panel on the web', () => {
     expect(mapH - b).toBeLessThanOrEqual(mapH - sheet);
   });
 });
+
+// TG8-C3-06 (cross-review tg8-map-attribution-c3): the active trip's web panel had no cap: at
+// 480 px with a 408 px panel the logo's corner sat under the header. It takes the summary's
+// rule now, with the measured header, and keeps master's 85 % when its pinned action and one
+// row would not fit under the cap.
+describe('the active trip panel on the web', () => {
+  const trip = (status: string) => ({
+    id: RIDE, customer_id: '44444444-4444-4444-8444-444444444444', status,
+    service_type: 'triciclo_basico', payment_method: 'cash', ride_mode: 'passenger',
+    estimated_fare_cup: 2600, pickup_address: 'Calle 23', dropoff_address: 'Calle 12',
+  } as unknown as Ride);
+
+  it.each([[390, 50], [480, 50], [568, 50], [480, 76]])('on a %d px map with the header to %d px the panel leaves the strip', async (mapH, header) => {
+    (Platform as { OS: string }).OS = 'web';
+    useDriverRideStore.setState({ activeTrip: trip('in_progress') } as never);
+    await renderScreen(() => <DriverTripView webMapHeight={mapH} webTopCover={header} />);
+    const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
+    const max = Number.parseFloat(getComputedStyle(panel).maxHeight);
+    expect(getComputedStyle(panel).maxHeight).toMatch(/px$/);
+    const top = Math.max(tripSheetTopInset(0), header);
+    // The panel full: the map's cover is the panel plus 12 for "Recentrar", less the margin.
+    const b = placeMapOrnaments({ mapHeight: mapH, top, bottom: max + 12 - MAP_ORNAMENT_MARGIN });
+    expect(mapH - b - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(top);
+    expect(mapH - b).toBeLessThanOrEqual(mapH - max);
+    // The content scrolls in its own region above the pinned action.
+    expect(document.querySelector('[data-testid="sheet-web-content"]')).not.toBeNull();
+  });
+
+  it('too short for the pinned action and a row under the cap: master’s 85 %', async () => {
+    (Platform as { OS: string }).OS = 'web';
+    useDriverRideStore.setState({ activeTrip: trip('in_progress') } as never);
+    await renderScreen(() => <DriverTripView webMapHeight={200} webTopCover={50} />);
+    // The pinned action as measured: 72 px.
+    await act(async () => { await layoutView(document.querySelector('[data-testid="sheet-footer"]')!, { y: 128, height: 72 }); });
+    const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
+    expect(getComputedStyle(panel).maxHeight).toBe('85%');
+  });
+});

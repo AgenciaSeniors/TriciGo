@@ -28,7 +28,7 @@ import * as Sharing from 'expo-sharing';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { formatCUP, formatTRC, generateReceiptHTML, sheetMaxForFreeStrip, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, formatTRC, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
@@ -41,7 +41,7 @@ import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { tripSheetMapTopInset, tripSheetTopInset } from '@/utils/tripSheet';
+import { WEB_SHEET_HANDLE_H, tripSheetMapTopInset, tripSheetTopInset, webTripSheetMax } from '@/utils/tripSheet';
 
 interface TripCompleteViewProps {
   /**
@@ -57,17 +57,21 @@ interface TripCompleteViewProps {
    * trip is done). The summary panel stops under the header and the logo's strip (TG8-08).
    */
   webMapHeight?: number | null;
+  /** Web only: the floating header's measured bottom (TG8-C3-06). */
+  webTopCover?: number | null;
 }
 
-export function TripCompleteView({ sheetMeasure, onWebHeight, webMapHeight }: TripCompleteViewProps = {}) {
+export function TripCompleteView({ sheetMeasure, onWebHeight, webMapHeight, webTopCover }: TripCompleteViewProps = {}) {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
   // TG8-08: on the web the panel grows with its content up to 85 %; it stops where the logo's
   // strip under the floating header begins, like the home sheet. Its content scrolls.
-  const webMaxHeight = Platform.OS === 'web' && typeof webMapHeight === 'number' && Number.isFinite(webMapHeight)
-    ? sheetMaxForFreeStrip({ containerHeight: webMapHeight, top: tripSheetTopInset(insets.top), wanted: webMapHeight * 0.85 })
+  // TG8-C3-06/07: the header as measured, and the cap only while the handle and a row fit.
+  const webTop = Math.max(tripSheetTopInset(insets.top), typeof webTopCover === 'number' && Number.isFinite(webTopCover) ? webTopCover : 0);
+  const webMaxHeight = Platform.OS === 'web'
+    ? webTripSheetMax({ mapHeight: webMapHeight, top: webTop, fixed: WEB_SHEET_HANDLE_H })
     : undefined;
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
