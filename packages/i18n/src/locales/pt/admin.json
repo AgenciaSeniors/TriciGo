@@ -4159,16 +4159,6 @@
     "deactivate": "Desativar"
   },
   "poi_submissions": {
-    "description": "Motoristas e passageiros sugerem locais pelo app. Os locais aprovados aparecem no mapa.",
-    "filter_label": "Status da sugestão",
-    "filter_pending": "Pendentes",
-    "filter_approved": "Aprovadas",
-    "filter_rejected": "Rejeitadas",
-    "filter_all": "Todas",
-    "empty_pending": "Não há sugestões pendentes",
-    "empty_approved": "Não há sugestões aprovadas",
-    "empty_rejected": "Não há sugestões rejeitadas",
-    "empty_all": "Ainda não há sugestões",
     "view_all": "Ver todas as sugestões",
     "approve": "Aprovar",
     "reject": "Rejeitar",
