@@ -39,6 +39,7 @@
     "delivery_mode_busy": "An offer is coming in. Try again.",
     "idle_status_deliveries": "Online · Looking for deliveries",
     "offer_raised_label": "+{{amount}} from the rider",
+    "offer_promo_paid_back": "+{{amount}} promo, paid by TriciGo",
     "go_online": "Go online",
     "system_drop_title": "We took you offline at {{time}}",
     "system_drop_subtitle": "Your location stopped reaching us. Tap Go online to keep getting rides.",

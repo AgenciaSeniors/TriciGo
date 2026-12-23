@@ -39,6 +39,7 @@
     "delivery_mode_busy": "Uma oferta está chegando. Tente de novo.",
     "idle_status_deliveries": "Online · Procurando entregas",
     "offer_raised_label": "+{{amount}} do passageiro",
+    "offer_promo_paid_back": "+{{amount}} de promoção, pagos pela TriciGo",
     "go_online": "Ficar online",
     "system_drop_title": "Deixamos você offline às {{time}}",
     "system_drop_subtitle": "Paramos de receber sua localização. Toque em Ficar online para continuar recebendo corridas.",

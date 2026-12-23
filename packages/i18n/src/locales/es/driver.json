@@ -39,6 +39,7 @@
     "delivery_mode_busy": "Está llegando una oferta. Inténtalo de nuevo.",
     "idle_status_deliveries": "En línea · Buscando envíos",
     "offer_raised_label": "+{{amount}} del pasajero",
+    "offer_promo_paid_back": "+{{amount}} de promoción, los paga TriciGo",
     "go_online": "Conectarme",
     "system_drop_title": "Te desconectamos a las {{time}}",
     "system_drop_subtitle": "Dejamos de recibir tu ubicación. Toca Conectarme para seguir recibiendo viajes.",

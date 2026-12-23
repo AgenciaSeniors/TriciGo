@@ -450,6 +450,15 @@ function IncomingRideCardInner({
 
   const fare = driverFare.cup || 0;
 
+  // TG-102: what TriciGo adds to the driver's pay for the passenger's discount when the trip
+  // ends (00481, 00560): a promo code's or a partner place's, never the shared-ride one. The
+  // offer push says the same (migration 00819, _offer_paid_back_discount_cup).
+  const promoDiscountCup = Math.max((ride.discount_amount_cup ?? 0) - (ride.shared_ride_discount_cup ?? 0), 0);
+  const partnerDiscountCup = (ride as { partner_discount_cup?: number | null }).partner_discount_cup ?? 0;
+  const paidBackText = promoDiscountCup > 0 && (ride.promo_code_id != null || partnerDiscountCup > 0)
+    ? t('home.offer_promo_paid_back', { amount: formatRideAmount(ride, promoDiscountCup) })
+    : null;
+
   // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
   const vehicle = offerVehicle(ride.service_type);
 
@@ -526,7 +535,7 @@ function IncomingRideCardInner({
           marginBottom: 10,
         }}
           accessible
-          accessibilityLabel={`${t('trip.total_fare')}: ${formatRideAmount(ride, fare)}`}
+          accessibilityLabel={`${t('trip.total_fare')}: ${formatRideAmount(ride, fare)}${paidBackText ? `. ${paidBackText}` : ''}`}
         >
           <RNText style={{
             ...midnightEmber.text.hero,
@@ -570,6 +579,19 @@ function IncomingRideCardInner({
                 {t('home.offer_raised_label', { amount: formatRideAmount(ride, ride.fare_raise_cup ?? 0) })}
               </RNText>
             </View>
+          )}
+          {paidBackText && (
+            // On its own line under the fare, inside the fare's group so it is read with it.
+            <RNText
+              numberOfLines={2}
+              style={{
+                ...midnightEmber.text.caption,
+                width: '100%',
+                color: midnightEmber.map.text.secondary,
+              }}
+            >
+              {paidBackText}
+            </RNText>
           )}
         </View>
 
