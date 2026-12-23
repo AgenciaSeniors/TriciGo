@@ -101,7 +101,13 @@ export function emptyRestResponse(req: FakeRequest): Response {
       { status: 406 },
     );
   }
-  return json([]);
+  return json([], { headers: counted(req, 0) });
+}
+
+/** How many there are, as PostgREST says it to who asks for `count: 'exact'`. */
+function counted(req: FakeRequest, total: number): Record<string, string> {
+  if (!(req.headers['prefer'] ?? '').includes('count=exact')) return {};
+  return { 'content-range': total === 0 ? '*/0' : `0-${total - 1}/${total}` };
 }
 
 /**
@@ -112,7 +118,7 @@ export function restRowsResponse(req: FakeRequest, rows: unknown[]): Response {
   if ((req.headers['accept'] ?? '').includes('vnd.pgrst.object')) {
     return rows.length ? json(rows[0]) : emptyRestResponse(req);
   }
-  return json(rows);
+  return json(rows, { headers: counted(req, rows.length) });
 }
 
 /** send-sms-otp after a send D7 accepted. */

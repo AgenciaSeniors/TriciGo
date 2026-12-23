@@ -4,8 +4,7 @@
 // PDF rendering is done client-side with jsPDF.
 // ============================================================
 
-import { getSupabaseClient } from '../client';
-import { corporateService, cubaMonthRange, NO_NAME, readEmployeeNames } from './corporate.service';
+import { corporateService, NO_NAME, readEmployeeNames, readMonthRides } from './corporate.service';
 
 export interface InvoiceLineItem {
   date: string;
@@ -36,27 +35,14 @@ export const invoiceService = {
     year: number,
     month: number,
   ): Promise<InvoiceData> {
-    const supabase = getSupabaseClient();
-
     // Get account info
     const account = await corporateService.getAccount(accountId);
     if (!account) throw new Error('ACCOUNT_NOT_FOUND');
 
-    // Get rides for the period
-    const { start, end } = cubaMonthRange(year, month);
-
-    const { data: rides, error } = await supabase
-      .from('corporate_rides')
-      .select('ride_id, employee_user_id, fare_trc, created_at')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', start)
-      .lte('created_at', end)
-      .order('created_at', { ascending: true });
-    if (error) throw error;
-
+    const rides = await readMonthRides(accountId, year, month);
     const empMap = await readEmployeeNames(accountId);
 
-    const items: InvoiceLineItem[] = (rides ?? []).map((r) => {
+    const items: InvoiceLineItem[] = rides.map((r) => {
       const info = empMap.get(r.employee_user_id) ?? { name: NO_NAME, phone: '' };
       return {
         date: r.created_at,

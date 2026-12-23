@@ -26,6 +26,7 @@ import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
+import { postgrestQuote } from './_search';
 import { AppError, ValidationError } from '../errors';
 import { isCorporateRequestId } from './corporate-request-key';
 
@@ -142,11 +143,56 @@ export async function readEmployeeNames(accountId: string): Promise<Map<string, 
 /** What the report and the invoice call someone whose name nobody has. */
 export const NO_NAME = 'Sin nombre';
 
-/** The first and the last instant of a month in Cuba: from another country the browser's month starts at another hour. */
-export function cubaMonthRange(year: number, month: number): { start: string; end: string } {
+/**
+ * A month in Cuba, from its first instant to the first one of the next month,
+ * which is not in it: from another country the browser's month starts at
+ * another hour. The server keeps microseconds, so "until the last millisecond"
+ * left out a ride of the last one, in this month and in the next.
+ */
+export function cubaMonthRange(year: number, month: number): { start: string; next: string } {
   const first = (y: number, m: number) => havanaLocalToUtcIso(`${y}-${String(m).padStart(2, '0')}-01T00:00`);
-  const next = month === 12 ? first(year + 1, 1) : first(year, month + 1);
-  return { start: first(year, month), end: new Date(Date.parse(next) - 1).toISOString() };
+  return { start: first(year, month), next: month === 12 ? first(year + 1, 1) : first(year, month + 1) };
+}
+
+/** One ride charged to a company. */
+type MonthRide = Pick<CorporateRide, 'id' | 'ride_id' | 'employee_user_id' | 'fare_trc' | 'created_at'>;
+/** Rides asked for at once: the server gives 1,000 rows at most and does not say when it cut the answer. */
+const RIDES_PAGE = 1000;
+
+/**
+ * Every ride of a company in a month of Cuba, oldest first: what its report and
+ * its invoice add up. Read in parts until they are as many as the server counts.
+ * If they cannot be, it throws: a total made from the part that arrived would
+ * look like a real, smaller one.
+ */
+export async function readMonthRides(accountId: string, year: number, month: number): Promise<MonthRide[]> {
+  const { start, next } = cubaMonthRange(year, month);
+  const rides = new Map<string, MonthRide>();
+  for (let last: MonthRide | undefined; ;) {
+    let query = getSupabaseClient()
+      .from('corporate_rides')
+      .select('id, ride_id, employee_user_id, fare_trc, created_at', { count: 'exact' })
+      .eq('corporate_account_id', accountId)
+      .gte('created_at', start)
+      .lt('created_at', next);
+    // After the last one, not from a position: a ride charged meanwhile moves the positions.
+    if (last) {
+      const at = postgrestQuote(last.created_at);
+      query = query.or(`created_at.gt.${at},and(created_at.eq.${at},id.gt.${postgrestQuote(last.id)})`);
+    }
+    const { data, count, error } = await query
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(RIDES_PAGE);
+    if (error) throw error;
+    const part = (data ?? []) as MonthRide[];
+    if (count === null) throw new Error('corporate rides: the server did not count them');
+    for (const ride of part) rides.set(ride.id, ride);
+    // count: those left from here, this part included.
+    if (part.length >= count) return [...rides.values()];
+    if (part.length === 0) throw new Error('corporate rides: the month is incomplete');
+    last = part.at(-1);
+  }
 }
 
 export const corporateService = {
@@ -630,28 +676,14 @@ export const corporateService = {
     year?: number,
     month?: number,
   ): Promise<EmployeeReport[]> {
-    const supabase = getSupabaseClient();
-
-    // Determine date range
     const now = new Date();
-    const y = year ?? now.getFullYear();
-    const m = month ?? now.getMonth() + 1;
-    const { start, end } = cubaMonthRange(y, m);
-
-    // Fetch corporate rides for the period with employee info
-    const { data: rides, error } = await supabase
-      .from('corporate_rides')
-      .select('employee_user_id, fare_trc, created_at')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', start)
-      .lte('created_at', end);
-    if (error) throw error;
+    const rides = await readMonthRides(accountId, year ?? now.getFullYear(), month ?? now.getMonth() + 1);
 
     const empMap = await readEmployeeNames(accountId);
 
     // Aggregate by employee
     const grouped = new Map<string, { total: number; count: number; lastAt: string | null }>();
-    for (const ride of rides ?? []) {
+    for (const ride of rides) {
       const uid = ride.employee_user_id;
       const existing = grouped.get(uid);
       if (existing) {

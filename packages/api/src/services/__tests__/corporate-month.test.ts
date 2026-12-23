@@ -6,18 +6,18 @@ import { cubaMonthRange } from '../corporate.service';
 describe('cubaMonthRange', () => {
   it.each([
     // UTC-5 in winter, UTC-4 since 2026-11-01, when Cuba kept the summer hour.
-    [2025, 12, '2025-12-01T05:00:00.000Z', '2026-01-01T04:59:59.999Z'],
-    [2026, 12, '2026-12-01T04:00:00.000Z', '2027-01-01T03:59:59.999Z'],
-    [2026, 7, '2026-07-01T04:00:00.000Z', '2026-08-01T03:59:59.999Z'],
+    [2025, 12, '2025-12-01T05:00:00.000Z', '2026-01-01T05:00:00.000Z'],
+    [2026, 12, '2026-12-01T04:00:00.000Z', '2027-01-01T04:00:00.000Z'],
+    [2026, 7, '2026-07-01T04:00:00.000Z', '2026-08-01T04:00:00.000Z'],
     // The hour changes inside the month.
-    [2026, 3, '2026-03-01T05:00:00.000Z', '2026-04-01T03:59:59.999Z'],
-  ])('%d-%d', (year, month, start, end) => {
-    expect(cubaMonthRange(year, month)).toEqual({ start, end });
+    [2026, 3, '2026-03-01T05:00:00.000Z', '2026-04-01T04:00:00.000Z'],
+  ])('%d-%d', (year, month, start, next) => {
+    expect(cubaMonthRange(year, month)).toEqual({ start, next });
   });
 
-  it('leaves no ride between two months, nor in both', () => {
+  it('ends where the next one starts: no ride between two months, nor in both', () => {
     for (let month = 1; month < 12; month++) {
-      expect(Date.parse(cubaMonthRange(2026, month + 1).start) - Date.parse(cubaMonthRange(2026, month).end)).toBe(1);
+      expect(cubaMonthRange(2026, month).next).toBe(cubaMonthRange(2026, month + 1).start);
     }
   });
 });
