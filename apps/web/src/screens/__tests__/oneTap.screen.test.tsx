@@ -169,6 +169,31 @@ describe('one tap, one action', () => {
       expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
     });
 
+    // Review of #2065: the turn takes more room than the mark. Both tabs failed to write their turn, both
+    // kept the mark and two tips went out.
+    it('two tabs with room for the mark and not for the turn send none, without the lock of the browser', async () => {
+      setLocks(undefined);
+      const keep = Storage.prototype.setItem;
+      const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, name: string, value: string) {
+        if (name.length + value.length > 60) throw new DOMException('full', 'QuotaExceededError');
+        keep.call(this, name, value);
+      });
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => json('tip-id'));
+      await renderScreen(() => (
+        <>
+          <TipFlow rideId={RIDE_ID} userId={RIDER_ID} fareCup={1000} />
+          <TipFlow rideId={RIDE_ID} userId={RIDER_ID} fareCup={1000} />
+        </>
+      ));
+      const [first, , , second] = queryAllButtons(/%/);
+      await act(async () => { first!.click(); second!.click(); });
+      const why = tr('ride.tip_no_storage', { ns: 'web' });
+      await waitFor(() => expect(screenText().split(why)).toHaveLength(3));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(0);
+      expect(localStorage.getItem(TIP_KEY)).toBeNull();
+      full.mockRestore();
+    });
+
     it('can be sent again when the server said that it did not take it', async () => {
       let balance = 0;
       server.backend.onPath('/rest/v1/rpc/add_tip', () => (balance ? json('id') : json({ code: 'P0001', message: 'Insufficient balance' }, { status: 400 })));

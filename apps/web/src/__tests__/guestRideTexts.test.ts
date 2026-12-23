@@ -12,7 +12,7 @@
 // own text for whoever booked.
 // ============================================================
 
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -129,11 +129,15 @@ describe('the walk itself', () => {
   /** The keys of `src/page.tsx`, with the files given. */
   function keysOf(files: Record<string, string>): string[] {
     const dir = mkdtempSync(join(tmpdir(), 'guest-reach-'));
-    for (const [file, source] of Object.entries(files)) {
-      mkdirSync(join(dir, file, '..'), { recursive: true });
-      writeFileSync(join(dir, file), source);
+    try {
+      for (const [file, source] of Object.entries(files)) {
+        mkdirSync(join(dir, file, '..'), { recursive: true });
+        writeFileSync(join(dir, file), source);
+      }
+      return guestRideKeys(['src/page.tsx'], { root: dir, packages: {} }).keys.map((k) => k.text);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    return guestRideKeys(['src/page.tsx'], { root: dir, packages: {} }).keys.map((k) => k.text);
   }
   const page = (body: string, before = '') => ({
     'src/page.tsx': `${before}\nexport default function Page({ ride, guest, name, reader }) { const { t } = useTranslation('web'); ${body} }`,

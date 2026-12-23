@@ -7,7 +7,7 @@
 //   'done'    the ride has it: a tab that read the ride before that does not send another
 //
 // A browser that cannot keep the mark (its storage is full, or off) sends no tip: another tab would not know
-// of the first one (rememberTipSent).
+// of the first one (rememberTipSent). Neither does one that cannot take the turn below.
 //
 // Two tabs can read the mark at the same instant, before either writes it. So a tab has the turn of the
 // ride from the moment it looks until it knows how its tip ended (sendInTurn).
@@ -62,24 +62,30 @@ export const isTipDone = (rideId: string): boolean => read(rideId) === 'done';
 /** Longer than what a browser takes to show one tab what another one wrote. */
 const TURN_MS = 300;
 
+/** Whose turn it is, asked right before the tip goes out. `unknown`: the browser cannot keep it. */
+export type Turn = 'mine' | 'other' | 'unknown';
+
 /** Without the browser's lock (before 2022): the last tab to write has the turn, and keeps it until another writes. */
-async function turnByWriting(rideId: string): Promise<() => boolean> {
+async function turnByWriting(rideId: string): Promise<() => Turn> {
   const name = `${key(rideId)}:turn`;
   const mine = `${Date.now()}-${Math.random()}`;
-  // A browser that keeps nothing has nothing to compare. No tip goes out from it (rememberTipSent).
-  try { window.localStorage.setItem(name, mine); } catch { return () => true; }
+  // Not a yes: this takes more room than the mark of the tip, so with the storage almost full two tabs
+  // failed here, kept the mark and sent one tip each.
+  try { window.localStorage.setItem(name, mine); } catch { return () => 'unknown'; }
   await new Promise((resolve) => { setTimeout(resolve, TURN_MS); });
-  return () => window.localStorage.getItem(name) === mine;
+  return () => {
+    try { return window.localStorage.getItem(name) === mine ? 'mine' : 'other'; } catch { return 'unknown'; }
+  };
 }
 
 /**
  * Runs `send` in the turn of this tab. With the browser's lock, another tab with the same ride waits for
- * the answer of this one and then reads the ride again. Without it, `isMyTurn` says, right before the tip
+ * the answer of this one and then reads the ride again. Without it, `turn` says, right before the tip
  * goes out, whether another tab took the turn meanwhile.
  */
-export async function sendInTurn(rideId: string, send: (isMyTurn: () => boolean) => Promise<void>): Promise<void> {
+export async function sendInTurn(rideId: string, send: (turn: () => Turn) => Promise<void>): Promise<void> {
   try {
-    return await webLocks().run(key(rideId), () => send(() => true));
+    return await webLocks().run(key(rideId), () => send(() => 'mine'));
   } catch (err) {
     // It fails with this before running anything.
     if ((err as { code?: unknown } | null)?.code !== CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE) throw err;

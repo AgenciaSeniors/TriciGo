@@ -24,7 +24,7 @@ import Link from 'next/link';
 import { getSupabaseClient, rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
-import { forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, sendInTurn, tipWasRefused } from '@/lib/tipAttempt';
+import { type Turn, forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, sendInTurn, tipWasRefused } from '@/lib/tipAttempt';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
 import './tip-flow.css';
@@ -105,13 +105,13 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     setSending(true);
     setError(null);
     try {
-      await sendInTurn(rideId, (isMyTurn) => send(amount, isMyTurn));
+      await sendInTurn(rideId, (turn) => send(amount, turn));
     } finally {
       setSending(false);
     }
   });
   /** In the turn of this tab: nobody else sends a tip of this ride until it ends. */
-  const send = async (amount: number, isMyTurn: () => boolean) => {
+  const send = async (amount: number, turn: () => Turn) => {
     try {
       // This page can be older than a tip given from another tab or from the app.
       let already: number;
@@ -132,11 +132,12 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         setUnanswered(true);
         return;
       }
-      if (!isMyTurn()) {
+      const whose = turn();
+      if (whose === 'other') {
         setError('failed');
         return;
       }
-      if (!rememberTipSent(rideId)) {
+      if (whose === 'unknown' || !rememberTipSent(rideId)) {
         setError('storage');
         return;
       }
