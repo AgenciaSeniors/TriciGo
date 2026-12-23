@@ -10,6 +10,7 @@ import { i18n, useTranslation } from '@tricigo/i18n';
 import { rideService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useTokens } from '@/hooks/useTokens';
+import { EMERGENCY_RED } from '@/lib/emergencyRed';
 import { logger, cubaTimeZone } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -109,7 +110,7 @@ export default function SafetyCenterScreen() {
         {/* Emergency Services */}
         <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, marginBottom: 12, ...CARD_SHADOW }}>
           <View className="flex-row items-center mb-3">
-            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: EMERGENCY_RED, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
               <Ionicons name="warning" size={20} color="#FFFFFF" />
             </View>
             <View className="flex-1">
@@ -118,9 +119,9 @@ export default function SafetyCenterScreen() {
             </View>
           </View>
           <View style={{ gap: 8 }}>
-            <Button title={t('safety.police_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:106')} />
-            <Button title={t('safety.ambulance_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:104')} />
-            <Button title={t('safety.fire_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:105')} />
+            <Button title={t('safety.police_number')} variant="danger" fullWidth style={{ backgroundColor: EMERGENCY_RED }} onPress={() => Linking.openURL('tel:106')} />
+            <Button title={t('safety.ambulance_number')} variant="danger" fullWidth style={{ backgroundColor: EMERGENCY_RED }} onPress={() => Linking.openURL('tel:104')} />
+            <Button title={t('safety.fire_number')} variant="danger" fullWidth style={{ backgroundColor: EMERGENCY_RED }} onPress={() => Linking.openURL('tel:105')} />
           </View>
         </View>
 
