@@ -162,6 +162,38 @@ describe('a connection that drops', () => {
     }
   });
 
+  // Review of 0649e6178: the ticket was saved, its answer got lost and the phone was full. The form
+  // stayed open, and the next touch opened a second ticket.
+  it('sending the same form again after nothing could be kept opens one ticket', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    storage.full = true;
+    answer = (request) => { save(request); return noNetwork(); };
+    await expect(app.sendTicketOrQueue(TICKET)).rejects.toThrow();
+    expect([tickets.length, app.getPendingCount()]).toEqual([1, 0]);
+    // Again with the same, and it is kept this time: it still is one ticket when it goes out.
+    storage.full = false;
+    answer = noNetwork;
+    expect(await app.sendTicketOrQueue(TICKET)).toBe('queued');
+    answer = save;
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect([tickets.length, app.getPendingCount()]).toEqual([1, 0]);
+    // Once it is out, writing the same again is another ticket.
+    expect(await app.sendTicketOrQueue(TICKET)).toBe('sent');
+    expect(tickets).toHaveLength(2);
+  });
+
+  it('a form edited after that failure is another ticket: its text is not lost', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    storage.full = true;
+    answer = (request) => { save(request); return noNetwork(); };
+    await expect(app.sendTicketOrQueue(TICKET)).rejects.toThrow();
+    answer = save;
+    expect(await app.sendTicketOrQueue({ ...TICKET, subject: 'Con más detalle' })).toBe('sent');
+    expect(tickets.map((ticket) => ticket.subject)).toEqual([TICKET.subject, 'Con más detalle']);
+  });
+
   // Seen in the emulator: a ticket sent again every 4 to 6 seconds. Each failure makes the apps ask
   // NetInfo again, and its answer ("still connected") came back here as news.
   it('waits for the tick when the phone only repeats that it is connected', async () => {

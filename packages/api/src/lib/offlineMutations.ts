@@ -75,12 +75,25 @@ export function sendReviewOrQueue(params: ReviewParams): Promise<Delivery> {
   return sendOrQueue('review.submit', params);
 }
 
+/** The last ticket that was neither sent nor kept, with the id it went out with. */
+let unsentTicket: { content: string; id: string } | null = null;
+
 /**
  * Open a support ticket now, or keep it on the phone and open it later (TG-334).
  * The id is chosen here, before the first request: if that one was saved and its
  * answer got lost, the repeated one finds the ticket instead of opening another.
  * Throws when the server rejected it or the phone could not keep it.
+ *
+ * After a throw the form stays open, and the first request may have been saved
+ * all the same: the same ticket goes out again with the same id. A ticket that
+ * was edited in between is another one. With the id of the first, the server
+ * would keep the old text and the new one would be lost without a word.
  */
-export function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promise<Delivery> {
-  return sendOrQueue('support.createTicket', { ...params, id: newUuid() });
+export async function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promise<Delivery> {
+  const content = JSON.stringify(params);
+  const id = unsentTicket?.content === content ? unsentTicket.id : newUuid();
+  unsentTicket = { content, id };
+  const delivery = await sendOrQueue('support.createTicket', { ...params, id });
+  if (unsentTicket?.id === id) unsentTicket = null;
+  return delivery;
 }
