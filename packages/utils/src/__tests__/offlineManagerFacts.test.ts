@@ -91,6 +91,11 @@ describe('@rnmapbox/maps on Android', () => {
     expect(startLoading).toContain(flat('offlinePackProgressDidChange( progress, metadata, TileRegionPackState.COMPLETE )'));
   });
 
+  it('does not say that the style arrived: the last event only repeats the counts of the last tile pack', () => {
+    expect(startLoading).toContain(flat('expected.value?.also { val progress = lastProgress if (progress != null) { offlinePackProgressDidChange( progress,'));
+    expect(body(kotlin, 'private fun _makeRegionStatusPayload(name:String', 'private fun offlinePackProgressDidChange(')).not.toMatch(/stylepack/i);
+  });
+
   it('answers deletePack the same when the store could not delete', () => {
     // `also` on a null value still runs, so the `?: run` with the error never does.
     expect(body(kotlin, 'fun deletePack(', 'fun getPacks(')).toContain(flat('expected.value.also {'));
@@ -125,6 +130,11 @@ describe('@rnmapbox/maps on iOS', () => {
     expect(startLoading).toContain(flat('threadedOfflineManager.loadStylePack(for: styleURI'));
     expect(startLoading).toContain(flat('downloadError = true self.offlinePackDidReceiveError(name: id, error: error)'));
     expect(startLoading).toContain(flat('self.tileStore.loadTileRegion(forId: id'));
+  });
+
+  it('does not say that the style arrived', () => {
+    expect(startLoading).toContain(flat('case let .success(stylePack): break'));
+    expect(body(swift, 'func _makeRegionStatusPayload(_ name:String', 'func makeProgressEvent(')).not.toMatch(/stylepack/i);
   });
 
   it('downloads on any network', () => {
