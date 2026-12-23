@@ -211,9 +211,7 @@ function IncomingRideCardInner({
   // TripCompleteView/Detail/Receipt que sí leen la rate real.
   // Eduardo, 23/12: the server's estimate is the gross fare; the card shows
   // what the rider will pay, the estimate minus the discount
-  // (riderExpectedFareCup), as the local fallback below already did. The
-  // net earnings, the profit tier, the telemetry and the TriciCoin
-  // equivalent all hang off this one number.
+  // (riderExpectedFareCup), as the local fallback below already did.
   const driverFare = useMemo(() => {
     if ((ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) || !serviceConfig) {
       return { cup: riderExpectedFareCup(ride), trc: riderExpectedFareTrc(ride) };
@@ -237,10 +235,13 @@ function IncomingRideCardInner({
     return { cup: fareCup, trc: fareTrc };
   }, [ride, driverCustomRateCup, serviceConfig]);
 
+  // What the driver earns, for the profit tier and the offer events. It hangs off
+  // the server's estimate before the discount: the platform pays a promo's discount
+  // back to the driver when the trip ends (00481), so a promo does not lower it.
   const netEarnings = useMemo(() => {
-    const fare = driverFare.cup || 0;
+    const fare = ride.estimated_fare_cup || driverFare.cup || 0;
     return Math.round(fare * (1 - commissionRate));
-  }, [driverFare.cup, commissionRate]);
+  }, [ride.estimated_fare_cup, driverFare.cup, commissionRate]);
 
   // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {

@@ -162,8 +162,8 @@ export default function TripDetailScreen() {
   const paid = charge.kind === 'charged' && isPaidTrip(ride);
   const fare = paid ? (ride.final_fare_cup ?? 0) : charge.cup;
   // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the trips list: TriciCoin
-  // for a trip paid in full with TriciCoin, CUP for the rest. The commission stays in CUP with its
-  // TriciCoin equivalent: it comes off the driver's balance whatever the method.
+  // for a trip paid in full with TriciCoin, CUP for the rest. The commission comes off the driver's
+  // balance whatever the method: outside a TriciCoin trip it adds its TriciCoin equivalent.
   const fmtAmount = rideAmountFormatter(ride);
   // A disputed ride was completed and paid, and is under review: its own pill,
   // not the red "Cancelado" one.
