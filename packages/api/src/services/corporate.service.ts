@@ -22,7 +22,7 @@ import {
   havanaLocalToUtcIso,
   logger,
 } from '@tricigo/utils';
-import { readPage, type PanelPageResult } from '../pagination';
+import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
@@ -111,8 +111,8 @@ function isMissingFunctionError(error: { code?: string; message?: string }): boo
  * callers then read what RLS lets them see.
  */
 async function listCompanyEmployees(accountId: string): Promise<CorporateEmployeeWithUser[] | null> {
-  const listed: Array<CorporateEmployee & { full_name: string | null; phone: string | null }> = [];
-  for (let last: (typeof listed)[number] | undefined; ;) {
+  const listed: EmployeeRow[] = [];
+  for (let last: EmployeeRow | undefined; ;) {
     let query = getSupabaseClient().rpc('get_corporate_employees', { p_account_id: accountId }, { count: 'exact' });
     if (last) {
       const at = postgrestQuote(last.created_at);
@@ -128,7 +128,7 @@ async function listCompanyEmployees(accountId: string): Promise<CorporateEmploye
       if (!last && (isMissingFunctionError(error) || error.code === '42501')) return null;
       throw error;
     }
-    const part = (data ?? []) as typeof listed;
+    const part = (data ?? []) as EmployeeRow[];
     listed.push(...part);
     // Those left from here, this part included.
     if (Number.isInteger(count) ? part.length >= count! : part.length < ROWS_PAGE) break;
@@ -136,11 +136,24 @@ async function listCompanyEmployees(accountId: string): Promise<CorporateEmploye
     if (part.length === 0) throw new AppError('No pudimos leer a todos los empleados. Inténtalo de nuevo.', 'CORPORATE_EMPLOYEES_INCOMPLETE', 400);
     last = part.at(-1);
   }
-  return listed.map(({ full_name, phone, ...employee }) => ({
-    ...employee,
-    users: { full_name: full_name ?? '', phone: phone ?? '' },
-  }));
+  return listed.map(withUser);
 }
+
+/** A row of get_corporate_employees. */
+type EmployeeRow = CorporateEmployee & { full_name: string | null; phone: string | null };
+
+const withUser = ({ full_name, phone, ...employee }: EmployeeRow): CorporateEmployeeWithUser => ({
+  ...employee,
+  users: { full_name: full_name ?? '', phone: phone ?? '' },
+});
+
+/**
+ * Who is in the company now, for a query that says which part it wants (TG-444).
+ * The server filters, orders and cuts: listCompanyEmployees brings everybody,
+ * former staff too.
+ */
+const currentEmployees = (accountId: string, count?: 'exact') =>
+  getSupabaseClient().rpc('get_corporate_employees', { p_account_id: accountId }, { count }).eq('is_active', true);
 
 /**
  * Who is behind each ride of a company, former employees included: they may
@@ -467,15 +480,17 @@ export const corporateService = {
     userPhone: string,
     role: 'admin' | 'employee',
     addedBy: string,
-  ): Promise<CorporateEmployee> {
+  ): Promise<CorporateEmployeeWithUser> {
     const supabase = getSupabaseClient();
 
     // The account that confirmed this number by SMS (00599). users is
     // own-or-admin, so reading users.phone from here never found anyone.
     const { data: found, error: findError } = await supabase.rpc('find_user_by_phone', { p_phone: userPhone });
     if (findError) throw findError;
-    const user = (Array.isArray(found) ? found[0] : found) as { id?: string } | null | undefined;
+    const user = (Array.isArray(found) ? found[0] : found) as { id?: string; full_name?: string | null; phone?: string | null } | null | undefined;
     if (!user?.id) throw new Error('USER_NOT_FOUND');
+    // The list shows them at once, without reading it again.
+    const users = { full_name: user.full_name ?? '', phone: user.phone || userPhone };
 
     const { data, error } = await supabase
       .from('corporate_employees')
@@ -487,7 +502,7 @@ export const corporateService = {
       })
       .select()
       .single();
-    if (!error) return data as CorporateEmployee;
+    if (!error) return { ...(data as CorporateEmployee), users };
     if (error.code !== '23505') throw error;
 
     // A removed employee keeps their row, so the key answers for them too:
@@ -502,7 +517,7 @@ export const corporateService = {
       .maybeSingle();
     if (formerError) throw corporateServerRejection(formerError) ?? formerError;
     if (!former) throw new Error('EMPLOYEE_ALREADY_EXISTS');
-    return former as CorporateEmployee;
+    return { ...(former as CorporateEmployee), users };
   },
 
   async removeEmployee(accountId: string, userId: string): Promise<void> {
@@ -546,6 +561,40 @@ export const corporateService = {
       .range(page * pageSize, (page + 1) * pageSize - 1);
     if (error) throw error;
     return (data ?? []) as CorporateEmployeeWithUser[];
+  },
+
+  /**
+   * The newest `limit` people of the company and how many it has, in one answer
+   * (TG-444). An employee gets what RLS lets them read: their own row.
+   */
+  async readEmployees(accountId: string, limit: number): Promise<{ rows: CorporateEmployeeWithUser[]; total: number }> {
+    const rows: CorporateEmployeeWithUser[] = [];
+    let own = false;
+    // More than one round only past max_rows.
+    for (;;) {
+      const query = own
+        ? getSupabaseClient().from('corporate_employees').select('*, users(full_name, phone)', { count: 'exact' })
+          .eq('corporate_account_id', accountId).eq('is_active', true)
+        : currentEmployees(accountId, 'exact');
+      const { data, count, error } = await query
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(rows.length, limit - 1);
+      if (error) {
+        if (own || !(isMissingFunctionError(error) || error.code === '42501')) throw error;
+        own = true;
+        continue;
+      }
+      const part = (data ?? []) as unknown[];
+      rows.push(...(own ? part as CorporateEmployeeWithUser[] : (part as EmployeeRow[]).map(withUser)));
+      const total = count ?? rows.length;
+      if (part.length === 0 || rows.length >= Math.min(limit, total)) return { rows, total };
+    }
+  },
+
+  /** The same people by pages, for the panel; getAccountEmployeeCount says how many there are. */
+  async getEmployeesPage(accountId: string, options: PanelPageOptions<unknown>): Promise<PanelPageResult<CorporateEmployeeWithUser>> {
+    return readPage(currentEmployees(accountId), options, ['created_at'], (row) => withUser(row as unknown as EmployeeRow));
   },
 
   async getEmployeeRole(
@@ -753,15 +802,13 @@ export const corporateService = {
     return readPage<DirectoryAccount>(query, { page, pageSize: 20 }, ['created_at']);
   },
 
-  async getAccountEmployeeCount(accountId: string): Promise<number> {
-    const supabase = getSupabaseClient();
-    const { count, error } = await supabase
+  /** How many people are in the company now. null: it could not be read, and is never shown as 0. */
+  async getAccountEmployeeCount(accountId: string, signal?: AbortSignal): Promise<number | null> {
+    return exactTotal(() => getSupabaseClient()
       .from('corporate_employees')
-      .select('id', { count: 'exact', head: true })
+      .select('id', exactHead)
       .eq('corporate_account_id', accountId)
-      .eq('is_active', true);
-    if (error) return 0;
-    return count ?? 0;
+      .eq('is_active', true), signal);
   },
 
   /**
