@@ -34,6 +34,11 @@ it('leaves room for the sticky header when the focus goes back to a link', async
   expect(page.classList.contains('transport-hub')).toBe(true);
 });
 
+it('the store buttons start where the paragraph above them starts', async () => {
+  const buttons = (await renderHub()).querySelector('a[aria-label="TriciGo · Google Play"]')!.parentElement!;
+  expect(buttons.style.justifyContent).toBe('flex-start');
+});
+
 it('lets cards grow with the reader’s font or use a single column without losing provinces', async () => {
   const page = await renderHub();
   const grid = page.querySelector('h2 + div')!;

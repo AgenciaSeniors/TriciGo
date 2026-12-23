@@ -1,7 +1,8 @@
 import { APP_STORE_CLIENT, PLAY_STORE_CLIENT } from '@/lib/storeLinks';
 
 // Passenger download CTA on server-rendered service, city and province pages.
-export function StoreButtons() {
+// Centered in their closing cards; `align="start"` under a paragraph.
+export function StoreButtons({ align = 'center' }: { align?: 'center' | 'start' }) {
   const common = {
     padding: '0.75rem 1.4rem',
     borderRadius: '0.75rem',
@@ -10,7 +11,7 @@ export function StoreButtons() {
     textDecoration: 'none',
   };
   return (
-    <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: '0.75rem', justifyContent: align === 'start' ? 'flex-start' : 'center', flexWrap: 'wrap' }}>
       <a
         href={PLAY_STORE_CLIENT}
         target="_blank"

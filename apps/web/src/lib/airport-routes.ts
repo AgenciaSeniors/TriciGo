@@ -56,7 +56,7 @@ const SANTA_MARIA: AirportTrip = { place: 'el Hotel Tropicoco, en Santa María d
 const GUANABO: AirportTrip = { place: 'Guanabo', stop: [23.16959, -82.12585], metres: 48_536, seconds: 2_724 };
 
 const distanceLine = ({ place, metres, seconds }: AirportTrip): string =>
-  `unos ${Math.round(metres / 1000)} km hasta ${place} (unos ${Math.round(seconds / 60)} minutos sin tránsito)`;
+  `Unos ${Math.round(metres / 1000)} km hasta ${place} (${Math.round(seconds / 60)} minutos sin tránsito)`;
 
 export const AIRPORT_ROUTES: AirportRoute[] = [
   {

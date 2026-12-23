@@ -1558,7 +1558,7 @@
   },
   "airport_fares": {
     "title": "Cuánto cuesta en auto",
-    "intro": "Precio aproximado sin tránsito, desde la Terminal 3 hasta {{place}}. El de tu viaje depende de la dirección exacta y de la hora, y lo ves antes de confirmar.",
+    "intro": "Precio aproximado desde la Terminal 3 hasta {{place}}, sin tránsito. El de tu viaje depende de la dirección exacta y de la hora.",
     "any_time": "A cualquier hora",
     "one_price": "{{vehicle}}: {{amount}}",
     "price_range": "{{vehicle}}: de {{low}} a {{high}}, según la hora",

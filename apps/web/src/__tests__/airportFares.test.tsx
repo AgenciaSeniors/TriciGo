@@ -5,6 +5,8 @@
 // The road is 18, 17 and 43 to 49 km. And they had no price at all.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,8 +90,25 @@ describe('the pages', () => {
     const section = page.querySelector('section[aria-labelledby="route-fares-title"]')!;
     expect(section.textContent).toContain('desde la Terminal 3 hasta el Hotel Habana Libre');
     expect(section.textContent).toContain('aproximado');
-    expect(section.textContent).toContain('Viajes desde o hacia Aeropuerto José Martí: Auto desde 24,250 CUP, Confort desde 29,100 CUP.');
+    expect(section.textContent).toContain('Con mal tiempo el precio puede subir.');
     expect(section.compareDocumentPosition(page.querySelector('a[href="/book"]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('with a large browser font each row stacks, and every amount says its car', async () => {
+    // Measured in Chromium at 320, 360 and 390 px with text at 200 %: the page does not move sideways.
+    const page = await route('vedado');
+    const cells = [...page.querySelectorAll('.route-fares td')];
+    expect(cells.map((td) => td.getAttribute('data-vehicle'))).toEqual(['Auto', 'Confort', 'Auto', 'Confort']);
+    const css = readFileSync(join(__dirname, '../app/globals.css'), 'utf8');
+    expect(css).toMatch(/\.route-fares \{[^}]*container: route-fares \/ inline-size;[^}]*overflow-x: auto;/);
+    const stacked = css.slice(css.indexOf('@container route-fares (max-width: 20rem)'));
+    expect(stacked).toMatch(/\.route-fares td \{\s*display: block;/);
+    expect(stacked).toContain("content: attr(data-vehicle) ': ';");
+    // display: block takes the table away from a screen reader; the roles give it back.
+    expect([...page.querySelectorAll('.route-fares [role]')].map((el) => el.getAttribute('role'))).toEqual([
+      'table', 'rowgroup', 'row', 'columnheader', 'columnheader', 'columnheader', 'rowgroup',
+      'row', 'rowheader', 'cell', 'cell', 'row', 'rowheader', 'cell', 'cell',
+    ]);
   });
 
   it('Miramar costs the same at any hour, in one row', async () => {

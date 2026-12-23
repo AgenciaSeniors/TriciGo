@@ -76,7 +76,7 @@ export default async function TransporteHubPage() {
           haya conductores cerca. Antes de pedir, abre la app: te muestra si hay conductores en tu zona.
         </p>
         <div style={{ marginTop: '1.25rem' }}>
-          <StoreButtons />
+          <StoreButtons align="start" />
         </div>
       </section>
 

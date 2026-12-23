@@ -101,9 +101,7 @@ export default async function AirportRoutePage({
       </h1>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginBottom: '1.25rem' }}>{r.distancia}</p>
 
-      <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
-        {r.intro}
-      </p>
+      {/* What it costs and the button go first; the advice for the destination, after. */}
       <AirportFares fares={fares} trip={r.trip} />
       <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1rem' }}>
         {AIRPORT.bookingNote}
@@ -126,6 +124,9 @@ export default async function AirportRoutePage({
         Pedir mi viaje
       </Link>
 
+      <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.25rem' }}>
+        {r.intro}
+      </p>
       {r.bodyParagraphs.map((para, i) => (
         <p
           key={i}
