@@ -4314,7 +4314,7 @@
     "lifetime_scope": "Diez conductores actualmente aprobados, ordenados por facturación bruta de todos los tiempos. Importes en CUP."
   },
   "driver_faqs": {
-    "intro": "Son las preguntas de la Ayuda del conductor y las respuestas que usa el asistente. Un cambio llega a la app al momento, sin publicar una versión nueva.",
+    "intro": "Son las preguntas de la Ayuda del conductor y las respuestas que usa el asistente. Un cambio les llega a todos los conductores al momento, sin publicar una versión nueva. Cada texto guarda el nombre de quien lo escribió, y se puede volver a uno anterior.",
     "new": "Nueva pregunta",
     "list_label": "Preguntas",
     "empty": "Todavía no hay preguntas",
@@ -4357,12 +4357,23 @@
     "leave_stay": "Seguir editando",
     "load_error": "No pudimos cargar las preguntas",
     "unavailable": "Las preguntas todavía no están disponibles en el servidor.",
-    "error_forbidden": "Solo un administrador puede cambiar las preguntas.",
+    "error_forbidden": "Tu cuenta no puede cambiar las preguntas.",
     "error_invalid_topic": "La clave solo puede tener letras minúsculas, números y guion bajo.",
     "error_invalid_faq": "Hay un texto demasiado largo o un dato que no vale.",
     "error_faq_incomplete": "Para publicarla faltan textos en algún idioma.",
     "error_faq_not_found": "Esa pregunta ya no existe.",
-    "error_faq_changed": "Otra persona la cambió. Vuelve a abrirla."
+    "error_faq_changed": "Otra persona la cambió. Vuelve a abrirla.",
+    "history_open": "Ver textos anteriores",
+    "history_close": "Ocultar textos anteriores",
+    "history_title": "Textos anteriores",
+    "history_empty": "Esta pregunta no tiene textos anteriores.",
+    "history_error": "No pudimos cargar los textos anteriores.",
+    "history_differs": "Distinto del actual en: {{languages}}.",
+    "history_alternates": "otras formas de preguntarlo",
+    "history_restore": "Volver a este texto",
+    "history_restored": "Abajo está el texto anterior ({{editor}}, {{date}}). Revísalo y pulsa Guardar para que lo vean los conductores.",
+    "history_replace_body": "Si vuelves a ese texto, se pierde lo que escribiste.",
+    "history_replace_confirm": "Volver a ese texto"
   },
   "assistant_page": {
     "intro": "Lo que los conductores le preguntan a La Piquera y lo que les contestó. Se guarda 90 días.",

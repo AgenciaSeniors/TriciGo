@@ -4314,7 +4314,7 @@
     "lifetime_scope": "Ten currently approved drivers, ranked by lifetime gross fares. Amounts in CUP."
   },
   "driver_faqs": {
-    "intro": "These are the questions of the driver’s Help and the answers the assistant uses. A change reaches the app right away, without a new version.",
+    "intro": "These are the questions of the driver’s Help and the answers the assistant uses. A change reaches every driver at once, without publishing a new version. Each text keeps the name of who wrote it, and you can go back to an earlier one.",
     "new": "New question",
     "list_label": "Questions",
     "empty": "There are no questions yet",
@@ -4357,12 +4357,23 @@
     "leave_stay": "Keep editing",
     "load_error": "We could not load the questions",
     "unavailable": "The questions are not available on the server yet.",
-    "error_forbidden": "Only an administrator can change the questions.",
+    "error_forbidden": "Your account cannot change the questions.",
     "error_invalid_topic": "The key can only have lowercase letters, numbers and underscores.",
     "error_invalid_faq": "A text is too long or a value is not valid.",
     "error_faq_incomplete": "To publish it, some language is missing texts.",
     "error_faq_not_found": "That question no longer exists.",
-    "error_faq_changed": "Somebody else changed it. Open it again."
+    "error_faq_changed": "Somebody else changed it. Open it again.",
+    "history_open": "See earlier texts",
+    "history_close": "Hide earlier texts",
+    "history_title": "Earlier texts",
+    "history_empty": "This question has no earlier texts.",
+    "history_error": "We could not load the earlier texts.",
+    "history_differs": "Different from the current one in: {{languages}}.",
+    "history_alternates": "other ways to ask it",
+    "history_restore": "Go back to this text",
+    "history_restored": "Below is the earlier text ({{editor}}, {{date}}). Check it and press Save so that drivers see it.",
+    "history_replace_body": "If you go back to that text, what you wrote is lost.",
+    "history_replace_confirm": "Go back to that text"
   },
   "assistant_page": {
     "intro": "What drivers ask La Piquera and what it answered. It is kept for 90 days.",

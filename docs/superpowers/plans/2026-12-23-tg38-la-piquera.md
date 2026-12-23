@@ -59,8 +59,11 @@ convention, and a save is one atomic UPDATE.
 - RLS on. Clients read active rows (`is_active`), admins read all. No client writes:
   `INSERT`, `UPDATE`, `DELETE` are not granted.
 - `admin_save_support_faq(p_audience, p_topic, p_expected_revision, p_faq jsonb)` is the only
-  writer: SECURITY DEFINER, `is_admin()`, refuses a stale revision (`faq_changed`) and leaves a
-  row in `admin_actions` with the old and the new texts.
+  writer: SECURITY DEFINER, for the whole team of the panel (admins, operators and marketing:
+  Eduardo chose it on 2026-12-23 over admins only), refuses a stale revision (`faq_changed`) and
+  leaves a row in `admin_actions` with the old and the new texts.
+- `admin_support_faq_history(p_audience, p_topic)`, for the same team: every text a question has
+  had and who wrote it, read from those rows. Bringing one back is one more save.
 - Seeds: the twelve topics of #2014, corrected against the app (see "Texts"), **published**.
   #1974 proposed to seed them unpublished. Applying the migration needs Eduardo's approval
   anyway, so that approval covers the texts, and Help is right from the first minute.
@@ -262,8 +265,9 @@ model.
 
 ## 5. Panel
 
-- `/content/driver-faqs` (admin, super admin): list, three languages side by side, publish or
-  withdraw, "somebody else changed it" with what they saved.
+- `/content/driver-faqs` (admin, operator, marketing; `help.write`): list, three languages side by
+  side, publish or withdraw, "somebody else changed it" with what they saved, and the earlier texts
+  with who wrote each one and "Volver a este texto", which fills the form.
 - `/assistant` "Asistente" (admin, operator, marketing): month spend against the cap, questions
   answered, handed to a person, not useful, not known; list with filters and search; the
   conversation as the driver saw it, with the facts, the source, the functions used and the

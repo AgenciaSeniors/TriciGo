@@ -3,13 +3,23 @@
 // The app reads the published ones; the panel edits them in the three languages.
 // ============================================================
 
-import type { AssistantLocale, PanelSupportFaq, SupportFaq, SupportFaqDraft } from '@tricigo/types';
+import type { AssistantLocale, PanelSupportFaq, SupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { AppError, isPostgrestTransportError, NetworkError } from '../errors';
 import { callOpsRpc, isMissingRpc } from './_ops-rpc';
 
 /** The database does not have the questions yet (00800). */
 export const SUPPORT_FAQS_UNAVAILABLE = 'SUPPORT_FAQS_UNAVAILABLE';
+
+/** What a function of the panel lists. */
+async function listFrom<Row>(fn: string, args?: Record<string, unknown>): Promise<Row[]> {
+  const { data, error } = await getSupabaseClient().rpc(fn, args);
+  if (error) {
+    if (isMissingRpc(error)) throw new AppError(`${fn} is not deployed yet`, SUPPORT_FAQS_UNAVAILABLE, 503);
+    throw error;
+  }
+  return (data ?? []) as Row[];
+}
 
 export const supportFaqService = {
   /** The published questions, in order. Throws when they cannot be read: an old list would lie. */
@@ -31,15 +41,11 @@ export const supportFaqService = {
     }));
   },
 
-  /** Every topic, published or not, with who changed it last (admins). */
-  async list(): Promise<PanelSupportFaq[]> {
-    const { data, error } = await getSupabaseClient().rpc('admin_support_faqs');
-    if (error) {
-      if (isMissingRpc(error)) throw new AppError('admin_support_faqs is not deployed yet', SUPPORT_FAQS_UNAVAILABLE, 503);
-      throw error;
-    }
-    return (data ?? []) as PanelSupportFaq[];
-  },
+  /** Every topic, published or not, with who changed it last (the team of the panel). */
+  list: () => listFrom<PanelSupportFaq>('admin_support_faqs'),
+
+  /** Every text the question has had, the newest first, with who wrote it. */
+  history: (topic: string) => listFrom<SupportFaqVersion>('admin_support_faq_history', { p_audience: 'driver', p_topic: topic }),
 
   /**
    * Saves a whole topic over the revision the editor was looking at; 0 creates it. If somebody saved

@@ -51,6 +51,7 @@ refuses() { # name, sed script: a copy of the migration without one lock must no
 }
 refuses "Q1 the table open to the API" '/^REVOKE ALL ON public.support_faqs/d'
 refuses "Q2 the writer open to anon" '/^REVOKE ALL ON FUNCTION public.admin_save_support_faq/d'
+refuses "Q2 the history open to anon" '/^REVOKE ALL ON FUNCTION public.admin_support_faq_history/d'
 refuses "Q3 no RLS" '/^ALTER TABLE public.support_faqs ENABLE ROW LEVEL SECURITY/d'
 [ "$fails" -eq 0 ] && echo PASS
 exit "$fails"

@@ -1,7 +1,8 @@
 'use client';
 
 // The questions of the driver's Help (support_faqs, 00800; TG-32, TG-38). The assistant answers with
-// them too, so a change reaches both at once, without a new version of the app. Admins only.
+// them too, so a change reaches both at once, without a new version of the app. The whole team of the
+// panel writes them (help.write): each text keeps who wrote it and can be brought back (EarlierTexts).
 //
 // The three languages are written side by side and published together. A save goes over the revision
 // the editor was looking at: if somebody saved in between, nothing is written and the page shows
@@ -11,14 +12,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircleQuestion, Plus } from 'lucide-react';
 import { AppError, SUPPORT_FAQS_UNAVAILABLE, supportFaqService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import type { PanelSupportFaq, SupportFaqDraft } from '@tricigo/types';
+import type { PanelSupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useToast } from '@/components/ui/AdminToast';
 import { formatAdminDate } from '@/lib/formatDate';
+import { usePanelCan } from '@/lib/usePanelCan';
+import { EarlierTexts, LANGUAGES, secondary, textsOf, useWriter } from './EarlierTexts';
 
-const LANGUAGES = ['es', 'en', 'pt'] as const;
 type TextField = `${'question' | 'answer'}_${(typeof LANGUAGES)[number]}`;
 const TEXTS: readonly TextField[] = LANGUAGES.flatMap((language) => [`question_${language}`, `answer_${language}`] as const);
 /** The same limits as the table. */
@@ -30,6 +32,8 @@ interface Editing {
   /** What was on the server when it was opened. null: a new question. */
   base: PanelSupportFaq | null;
   draft: Draft;
+  /** The earlier text that was brought back and is not saved yet. */
+  back?: SupportFaqVersion;
 }
 
 const toDraft = (faq: PanelSupportFaq): Draft => ({
@@ -44,12 +48,13 @@ const missingTexts = (faq: SupportFaqDraft) => TEXTS.filter((field) => !faq[fiel
 
 const label = 'text-[12.5px] font-medium text-ink';
 const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13.5px] leading-relaxed text-ink focus:border-primary-500 focus:outline-none';
-const secondary = 'rounded-lg border border-line px-3.5 py-2 text-[13px] font-medium text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:text-ink-subtle';
 const primary = 'rounded-lg bg-primary-700 px-3.5 py-2 text-[13px] font-medium text-white hover:bg-primary-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
 
 export default function DriverFaqsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
+  const canWrite = usePanelCan().can('help.write');
+  const writer = useWriter();
   const [faqs, setFaqs] = useState<PanelSupportFaq[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -58,6 +63,7 @@ export default function DriverFaqsPage() {
   /** What somebody else saved meanwhile. */
   const [theirs, setTheirs] = useState<PanelSupportFaq | null>(null);
   const [leaveTo, setLeaveTo] = useState<Editing | 'list' | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const conflict = useRef<HTMLDivElement>(null);
   // Who pressed Save is at the foot of a long form, and this is at its head.
   useEffect(() => { if (theirs) conflict.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [theirs]);
@@ -96,6 +102,7 @@ export default function DriverFaqsPage() {
     setTheirs(null);
     setProblem(null);
     setLeaveTo(null);
+    setHistoryOpen(false);
   };
   const go = (next: Editing | null) => (dirty ? setLeaveTo(next ?? 'list') : show(next));
   const change = (patch: Partial<Draft>) => {
@@ -132,6 +139,8 @@ export default function DriverFaqsPage() {
     }
   };
 
+  const bringsBack = leaveTo !== null && leaveTo !== 'list' && !!leaveTo.back;
+
   if (error && !faqs) {
     return (
       <div className="admin-card p-8">
@@ -144,9 +153,11 @@ export default function DriverFaqsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-3xl text-[13.5px] leading-relaxed text-ink-muted">{t('driver_faqs.intro')}</p>
-        <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={!faqs} onClick={() => go({ base: null, draft: blank(faqs ?? []) })}>
-          <Plus className="h-4 w-4" aria-hidden="true" />{t('driver_faqs.new')}
-        </button>
+        {canWrite ? (
+          <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={!faqs} onClick={() => go({ base: null, draft: blank(faqs ?? []) })}>
+            <Plus className="h-4 w-4" aria-hidden="true" />{t('driver_faqs.new')}
+          </button>
+        ) : null}
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
@@ -181,11 +192,24 @@ export default function DriverFaqsPage() {
         ) : (
           <form className="admin-card flex flex-col gap-5 p-5" aria-label={t('driver_faqs.editor_label')} onSubmit={(event) => { event.preventDefault(); void save(editing.base); }}>
             {editing.base ? (
-              <div>
-                <h2 className="font-display text-[19px] font-semibold text-ink">{editing.base.question_es || editing.base.topic}</h2>
-                <p className="mt-0.5 text-[12.5px] text-ink-muted">
-                  {t('driver_faqs.last_edit', { editor: editing.base.editor ?? t('driver_faqs.original_text'), date: formatAdminDate(editing.base.updated_at) })}
-                </p>
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-[19px] font-semibold text-ink">{editing.base.question_es || editing.base.topic}</h2>
+                    <p className="mt-0.5 text-[12.5px] text-ink-muted">
+                      {t('driver_faqs.last_edit', { editor: writer(editing.base), date: formatAdminDate(editing.base.updated_at) })}
+                    </p>
+                  </div>
+                  <button type="button" className={secondary} aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>
+                    {t(historyOpen ? 'driver_faqs.history_close' : 'driver_faqs.history_open')}
+                  </button>
+                </div>
+                {historyOpen ? <EarlierTexts key={editing.base.topic} base={editing.base} onBringBack={(back) => go({ base: editing.base, draft: { ...toDraft(editing.base!), ...textsOf(back) }, back })} /> : null}
+                {editing.back ? (
+                  <p role="status" className="rounded-xl bg-sky-500/10 px-4 py-3 text-[13px] leading-relaxed text-ink">
+                    {t('driver_faqs.history_restored', { editor: writer(editing.back), date: formatAdminDate(editing.back.saved_at) })}
+                  </p>
+                ) : null}
               </div>
             ) : (
               <label className="flex max-w-md flex-col gap-1.5">
@@ -218,7 +242,7 @@ export default function DriverFaqsPage() {
                           <span className={label}>{t(`driver_faqs.${part}`)}</span>
                           <span className="font-mono text-[11.5px] text-ink-muted">{value.length}/{MAX[part]}</span>
                         </span>
-                        <textarea className={input} lang={language} rows={part === 'question' ? 2 : 9} maxLength={MAX[part]} value={value} onChange={(event) => change({ [field]: event.target.value })} />
+                        <textarea className={input} lang={language} rows={part === 'question' ? 2 : 9} maxLength={MAX[part]} readOnly={!canWrite} value={value} onChange={(event) => change({ [field]: event.target.value })} />
                         {theirs && theirs[field] !== value ? <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] leading-relaxed text-ink"><b>{t('driver_faqs.theirs')}</b> {theirs[field]}</span> : null}
                       </label>
                     );
@@ -230,17 +254,17 @@ export default function DriverFaqsPage() {
             <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_140px]">
               <label className="flex flex-col gap-1.5">
                 <span className={label}>{t('driver_faqs.alternates')}</span>
-                <textarea className={input} lang="es" rows={3} value={editing.draft.alternates.join('\n')} onChange={(event) => change({ alternates: event.target.value.split('\n').slice(0, MAX.alternates) })} />
+                <textarea className={input} lang="es" rows={3} readOnly={!canWrite} value={editing.draft.alternates.join('\n')} onChange={(event) => change({ alternates: event.target.value.split('\n').slice(0, MAX.alternates) })} />
                 <span className="text-[12px] text-ink-muted">{t('driver_faqs.alternates_help', { max: MAX.alternates })}</span>
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={label}>{t('driver_faqs.order')}</span>
-                <input className={input} type="number" min={0} max={9999} step={1} value={editing.draft.sort_order} onChange={(event) => change({ sort_order: Math.min(Math.max(Math.trunc(Number(event.target.value)) || 0, 0), 9999) })} />
+                <input className={input} type="number" min={0} max={9999} step={1} readOnly={!canWrite} value={editing.draft.sort_order} onChange={(event) => change({ sort_order: Math.min(Math.max(Math.trunc(Number(event.target.value)) || 0, 0), 9999) })} />
               </label>
             </div>
 
             <label className="flex items-start gap-2.5">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-600" checked={editing.draft.is_active} onChange={(event) => change({ is_active: event.target.checked })} />
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-600" disabled={!canWrite} checked={editing.draft.is_active} onChange={(event) => change({ is_active: event.target.checked })} />
               <span className="flex flex-col">
                 <span className={label}>{t('driver_faqs.publish')}</span>
                 <span className="text-[12px] text-ink-muted">{t('driver_faqs.publish_help')}</span>
@@ -250,9 +274,11 @@ export default function DriverFaqsPage() {
             {problem ? <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-[13px] font-medium text-red-700 dark:text-red-400">{problem}</p> : null}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className={secondary} disabled={saving} onClick={() => go(null)}>{t('driver_faqs.close')}</button>
-              <button type="submit" className={primary} disabled={saving || !dirty || !!theirs || !TOPIC.test(editing.draft.topic) || (editing.draft.is_active && missingTexts(editing.draft).length > 0)}>
-                {t(saving ? 'driver_faqs.saving' : 'driver_faqs.save')}
-              </button>
+              {canWrite ? (
+                <button type="submit" className={primary} disabled={saving || !dirty || !!theirs || !TOPIC.test(editing.draft.topic) || (editing.draft.is_active && missingTexts(editing.draft).length > 0)}>
+                  {t(saving ? 'driver_faqs.saving' : 'driver_faqs.save')}
+                </button>
+              ) : null}
             </div>
             {editing.draft.is_active && missingTexts(editing.draft).length > 0 ? <p className="text-right text-[12.5px] text-ink-muted">{t('driver_faqs.error_faq_incomplete')}</p> : null}
           </form>
@@ -263,8 +289,8 @@ export default function DriverFaqsPage() {
         open={leaveTo !== null}
         variant="warning"
         title={t('driver_faqs.leave_title')}
-        message={t('driver_faqs.leave_body')}
-        confirmLabel={t('driver_faqs.leave_confirm')}
+        message={t(bringsBack ? 'driver_faqs.history_replace_body' : 'driver_faqs.leave_body')}
+        confirmLabel={t(bringsBack ? 'driver_faqs.history_replace_confirm' : 'driver_faqs.leave_confirm')}
         cancelLabel={t('driver_faqs.leave_stay')}
         onCancel={() => setLeaveTo(null)}
         onConfirm={() => show(leaveTo === 'list' ? null : leaveTo)}

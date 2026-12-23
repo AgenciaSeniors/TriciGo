@@ -138,6 +138,12 @@ export interface PanelSupportFaq extends SupportFaqDraft {
   updated_at: string;
   editor: string | null;
 }
+/** A text the question has had (admin_support_faq_history). `editor` is null in the first ones and when the account is gone. */
+export interface SupportFaqVersion extends Omit<SupportFaqDraft, 'sort_order'> {
+  revision: number;
+  saved_at: string;
+  editor: string | null;
+}
 
 export type AssistantConversationFilter = 'all' | 'not_helped' | 'fallback' | 'failed' | 'proposal';
 export interface PanelAssistantConversation {

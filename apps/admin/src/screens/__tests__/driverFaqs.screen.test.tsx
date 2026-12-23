@@ -1,15 +1,20 @@
 // ============================================================
 // Panel: the questions of the driver's Help (app/content/driver-faqs/page.tsx, 00800, TG-32).
-// The assistant answers with these texts, so two people editing the same one must not erase each
-// other's: a save goes over the revision that was opened, and a conflict shows both.
+// The assistant answers with these texts and the whole team writes them, so two people editing the
+// same one must not erase each other's: a save goes over the revision that was opened, and a
+// conflict shows both. Every text it had stays, with who wrote it, and can be brought back.
 // ============================================================
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { canOpenPanelPath, PANEL_ROLES } from '@tricigo/utils/adminPanelAccess';
-import { getButton, getByText, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { canOpenPanelPath, PANEL_ROLES, type PanelRole } from '@tricigo/utils/adminPanelAccess';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import DriverFaqsPage from '@/app/content/driver-faqs/page';
+import { formatAdminDate } from '@/lib/formatDate';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
+
+const panel = vi.hoisted(() => ({ role: 'marketing' as string | null }));
+vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
 
 const tr = (key: string, options: Record<string, unknown> = {}) => text(`driver_faqs.${key}`, { ns: 'admin', ...options });
 const faq = (changes: object = {}) => ({
@@ -19,9 +24,24 @@ const faq = (changes: object = {}) => ({
 });
 const draftOf = ({ audience: _a, topic: _t, revision: _r, updated_at: _u, editor: _e, ...draft }: ReturnType<typeof faq>) => draft;
 
+/** A text it had, as admin_support_faq_history gives it. */
+const version = (revision: number, editor: string | null, changes: object = {}) => {
+  const { audience: _a, topic: _t, sort_order: _s, updated_at: _u, ...text } = faq({ revision, editor, ...changes });
+  return { ...text, saved_at: `2026-12-${20 + revision}T15:00:00Z` };
+};
+
 let backend: FakeSupabase;
 let rows: ReturnType<typeof faq>[];
 let answer: object;
+let versions: () => Response;
+const openHistory = async () => {
+  await press(getButton(tr('history_open')));
+  return waitFor(() => {
+    const list = document.querySelector<HTMLElement>(`[aria-label="${tr('history_title')}"]`);
+    if (!list) throw new Error('no history yet');
+    return list;
+  });
+};
 const saves = () => backend.requests.filter((request) => request.path.startsWith('/rest/v1/rpc/admin_save_support_faq')).map((request) => request.body);
 const area = (value: string) => {
   const found = [...document.querySelectorAll<HTMLTextAreaElement>('textarea')].find((el) => el.value === value);
@@ -36,14 +56,27 @@ async function open(question = '¿Para qué es mi saldo?') {
 beforeEach(() => {
   rows = [faq(), faq({ topic: 'viajes', question_es: '¿Cómo me llegan los viajes?', is_active: false, answer_pt: '', sort_order: 20, editor: null })];
   answer = { success: true, revision: 4 };
+  versions = () => json([]);
+  panel.role = 'marketing';
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/rpc/admin_support_faqs', () => json(rows));
   backend.onPath('/rest/v1/rpc/admin_save_support_faq', () => json(answer));
+  backend.onPath('/rest/v1/rpc/admin_support_faq_history', () => versions());
 });
 
 describe('the questions of Help', () => {
-  it('only admins open it', () => {
-    expect(PANEL_ROLES.filter((role) => canOpenPanelPath(role, '/content/driver-faqs'))).toEqual(['admin', 'super_admin']);
+  it.each([...PANEL_ROLES])('the whole team opens it and writes (%s)', async (role: PanelRole) => {
+    expect(canOpenPanelPath(role, '/content/driver-faqs')).toBe(true);
+    panel.role = role;
+    await open();
+    await typeInto(area('Paga la comisión.'), 'Otra');
+    expect(isDisabled(getButton(tr('save')))).toBe(false);
+  });
+  it('without a role that may write there is nothing to press', async () => {
+    panel.role = null;
+    await open();
+    expect([...queryAllButtons(tr('new')), ...queryAllButtons(tr('save'))]).toEqual([]);
+    expect(area('Paga la comisión.').readOnly).toBe(true);
   });
   it('the list says which are published and which miss a language', async () => {
     await open();
@@ -121,6 +154,69 @@ describe('the questions of Help', () => {
     await press(getButton(tr('leave_confirm')));
     expect(() => area('La mía')).toThrow();
     expect(saves()).toEqual([]);
+  });
+  it('shows each text it had once, with who wrote it, and not the one it has', async () => {
+    versions = () => json([
+      version(5, 'Luis'), version(4, 'Luis', { answer_es: 'La de Marta', is_active: false }), version(3, 'Marta', { answer_es: 'La de Marta' }),
+      version(2, null, { answer_en: 'Other', answer_pt: 'Outra' }), version(1, null, { answer_es: 'La primera' }),
+    ]);
+    await open();
+    const items = [...(await openHistory()).querySelectorAll('li')].map((li) => li.textContent);
+    expect(items).toHaveLength(3);
+    // Withdrawing it repeated the text: it is Marta's, not of who withdrew it.
+    expect(items[0]).toContain(`Marta, ${formatAdminDate('2026-12-23T15:00:00Z')}`);
+    expect(items[0]).toContain('La de Marta');
+    expect(items[0]).toContain(tr('history_differs', { languages: tr('language_es').toLowerCase() }));
+    expect(items[1]).toContain(tr('somebody'));
+    expect(items[1]).toContain(tr('history_differs', { languages: `${tr('language_en').toLowerCase()}, ${tr('language_pt').toLowerCase()}` }));
+    expect(items[2]).toContain(tr('original_text'));
+    expect(items[2]).toContain('La primera');
+  });
+  it('bringing one back fills the three languages, and is saved like any other change', async () => {
+    versions = () => json([version(3, 'Ana'), version(1, null, { question_es: '¿Y el saldo?', answer_es: 'La primera', answer_en: 'The first', answer_pt: 'A primeira', alternates: ['Para qué sirve'], is_active: false })]);
+    await open();
+    await openHistory();
+    await press(getButton(new RegExp(`^${tr('history_restore')}`)));
+    expect(screenText()).toContain(tr('history_restored', { editor: tr('original_text'), date: formatAdminDate('2026-12-21T15:00:00Z') }));
+    for (const value of ['¿Y el saldo?', 'La primera', 'The first', 'A primeira', 'Para qué sirve']) expect(area(value)).toBeTruthy();
+    expect(saves()).toEqual([]);
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    // It stays published and in its place: what comes back is the text.
+    expect(saves()[0]).toEqual({ p_audience: 'driver', p_topic: 'saldo', p_expected_revision: 3, p_faq: {
+      ...draftOf(faq()), question_es: '¿Y el saldo?', answer_es: 'La primera', answer_en: 'The first', answer_pt: 'A primeira', alternates: ['Para qué sirve'],
+    } });
+  });
+  it('bringing one back over something written asks first', async () => {
+    versions = () => json([version(1, null, { answer_es: 'La primera' })]);
+    await open();
+    await typeInto(area('Paga la comisión.'), 'La mía');
+    await openHistory();
+    await press(getButton(new RegExp(`^${tr('history_restore')}`)));
+    expect(area('La mía')).toBeTruthy();
+    getByText(tr('history_replace_body'));
+    await press(getButton(tr('history_replace_confirm')));
+    expect(area('La primera')).toBeTruthy();
+  });
+  it('says when there is none, and when they could not be read', async () => {
+    await open();
+    await press(getButton(tr('history_open')));
+    await waitFor(() => expect(screenText()).toContain(tr('history_empty')));
+    await press(getButton(tr('history_close')));
+    expect(screenText()).not.toContain(tr('history_empty'));
+    versions = () => json({ message: 'boom' }, { status: 500 });
+    await press(getButton(tr('history_open')));
+    await waitFor(() => expect(screenText()).toContain(tr('history_error')));
+    versions = () => json([version(1, null, { answer_es: 'La primera' })]);
+    await press(getButton(text('common.retry', { ns: 'admin' })));
+    await waitFor(() => expect(screenText()).toContain('La primera'));
+  });
+  it('the earlier texts of one question do not show in another', async () => {
+    versions = () => json([version(1, null, { answer_es: 'La primera' })]);
+    await open();
+    await openHistory();
+    await press(getButton(/^¿Cómo me llegan los viajes\?/));
+    expect(screenText()).not.toContain('La primera');
   });
   it('before the migration it says so', async () => {
     backend.onPath('/rest/v1/rpc/admin_support_faqs', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));

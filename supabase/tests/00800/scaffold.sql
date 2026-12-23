@@ -67,6 +67,38 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.is_marketing()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- No JWT subject: anon, service role, cron. None of them is marketing, and anon may not
+  -- call current_user_role() (00517). Same early return as is_admin() (00592).
+  IF auth.uid() IS NULL THEN
+    RETURN false;
+  END IF;
+  RETURN public.current_user_role() = 'marketing';
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.is_ops_staff()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- Admins, super admins and operators (00668). No JWT subject: false, with the early return of
+  -- is_admin() (00592).
+  IF auth.uid() IS NULL THEN
+    RETURN false;
+  END IF;
+  RETURN public.current_user_role() IN ('admin', 'super_admin', 'operator');
+END;
+$function$;
+
 INSERT INTO public.users (id, role, full_name) VALUES
   ('00000000-0000-4000-8000-000000000001', 'admin', 'Ana Admin'),
   ('00000000-0000-4000-8000-000000000002', 'super_admin', 'Sofía Super'),
@@ -76,8 +108,10 @@ INSERT INTO public.users (id, role, full_name) VALUES
 
 DO $md5$
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.is_admin()'::regprocedure) <> '22cb75e91980d512498034cd33e1eda2'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.current_user_role()'::regprocedure) <> 'cb4a7c12d4e21fe2997135833f141e25' THEN
+  IF EXISTS (SELECT 1 FROM (VALUES
+      ('22cb75e91980d512498034cd33e1eda2', 'is_admin'), ('cb4a7c12d4e21fe2997135833f141e25', 'current_user_role'),
+      ('1903156b6a1218a543888ae2ebfb3656', 'is_marketing'), ('d6774e4677be1072e66b247492e9cb9a', 'is_ops_staff')) AS v(body, name)
+     WHERE (SELECT md5(prosrc) FROM pg_proc WHERE oid = format('public.%I()', v.name)::regprocedure) IS DISTINCT FROM v.body) THEN
     RAISE EXCEPTION 'the scaffold does not have the production bodies';
   END IF;
 END

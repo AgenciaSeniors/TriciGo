@@ -22,7 +22,7 @@ const CAPABILITY_SET = {
   'fleets.review': true, 'corporate.clients': true, 'users.block': true, 'accounts.delete_pending': true,
   'moderation.act': true, 'pois.act': true, 'money.act': true, 'push.one': true, 'push.broadcast': true,
   'reviews.feature': true, 'promotions.write': true, 'promotions.approve': true, 'referrals.amounts': true,
-  'referrals.rewards': true, 'riders.outreach': true, 'audit.read': true, 'weather.rain': true,
+  'referrals.rewards': true, 'riders.outreach': true, 'audit.read': true, 'weather.rain': true, 'help.write': true,
 } satisfies Record<PanelCapability, true>;
 const ALL_CAPABILITIES = Object.keys(CAPABILITY_SET) as PanelCapability[];
 
@@ -100,9 +100,9 @@ describe('canOpenPanelPath', () => {
       '/', '/reports', '/launch-pulse', '/live-map', '/rides', '/support', '/incidents', '/disputes',
       '/lost-found', '/drivers', '/incomplete-drivers', '/businesses', '/users', '/reviews', '/fraud',
       '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides', '/vehicle-review',
-      '/driver-cancellations', '/assistant', '/settings/weather',
+      '/driver-cancellations', '/assistant', '/content/driver-faqs', '/settings/weather',
     ]);
-    expect(OPERATOR_ROUTES).toHaveLength(25);
+    expect(OPERATOR_ROUTES).toHaveLength(26);
   });
 
   it('opens the vehicle review queue to admins and the operator, not to marketing (00745)', () => {
@@ -117,15 +117,16 @@ describe('canOpenPanelPath', () => {
     expect(panelCan('marketing', 'drivers.review')).toBe(false);
   });
 
-  it('opens what drivers ask the assistant to everybody, and its questions only to admins (TG-38, TG-32)', () => {
-    for (const role of ['admin', 'super_admin', 'operator', 'marketing'] as const) {
+  it('opens what drivers ask the assistant, and the questions of Help, to the whole team (TG-38, TG-32)', () => {
+    for (const role of PANEL_ROLES) {
       expect(canOpenPanelPath(role, '/assistant')).toBe(true);
-    }
-    for (const role of ['admin', 'super_admin'] as const) {
       expect(canOpenPanelPath(role, '/content/driver-faqs')).toBe(true);
+      expect(panelCan(role, 'help.write')).toBe(true);
     }
+    // The legal pages next to them stay with admins.
     for (const role of ['operator', 'marketing'] as const) {
-      expect(canOpenPanelPath(role, '/content/driver-faqs')).toBe(false);
+      expect(canOpenPanelPath(role, '/content')).toBe(false);
+      expect(canOpenPanelPath(role, '/content/driver')).toBe(false);
     }
   });
 
@@ -294,16 +295,16 @@ describe('panelCan', () => {
     }
   });
 
-  it('gives marketing tickets, promotions and the referral amounts, and nothing else', () => {
+  it('gives marketing tickets, promotions, the referral amounts and the questions of Help, and nothing else', () => {
     const granted = ALL_CAPABILITIES.filter((cap) => panelCan('marketing', cap));
-    expect(granted).toEqual(['tickets.act', 'promotions.write', 'referrals.amounts']);
+    expect(granted).toEqual(['tickets.act', 'promotions.write', 'referrals.amounts', 'help.write']);
   });
 
-  it('gives the operator the detail pages, live rides, onboarding, support, cases, blocks, moderation, one-person pushes, missed-ride outreach (deliveries 1 to 4, 00674) and the rain button (00775)', () => {
+  it('gives the operator the detail pages, live rides, onboarding, support, cases, blocks, moderation, one-person pushes, missed-ride outreach (deliveries 1 to 4, 00674), the rain button (00775) and the questions of Help (00800)', () => {
     const granted = ALL_CAPABILITIES.filter((cap) => panelCan('operator', cap));
     expect(granted).toEqual(['detail.full', 'rides.act', 'tickets.act', 'cases.act', 'drivers.review',
       'fleets.review', 'users.block', 'accounts.delete_pending', 'moderation.act', 'push.one', 'riders.outreach',
-      'weather.rain']);
+      'weather.rain', 'help.write']);
   });
 
   it('never gives the operator money, broadcasts, featured reviews, promotions, referral rewards or the audit log', () => {

@@ -8,7 +8,7 @@ plan with every decision: `docs/superpowers/plans/2026-12-23-tg38-la-piquera.md`
 | Screen, greeting, cards | `apps/driver/src/components/assistant/`, routes `/assistant` and `/onboarding/assistant` |
 | The answer | Edge Function `driver-assistant` (session of the driver, `verify_jwt = true`) |
 | The account, limits, storage | `00801_driver_assistant.sql` |
-| Questions of Help, also its official text | `support_faqs` (00800), edited in the panel: Contenido → Preguntas de Ayuda |
+| Questions of Help, also its official text | `support_faqs` (00800), edited in the panel by admins, operators and marketing: Contenido → Preguntas de Ayuda |
 | Guides it can read | `docs/help/conductor/`, copied to `guides.ts` by `scripts/assistant/guides.mjs` |
 | What was asked and answered | panel: Operación → Asistente (admin, operator, marketing) |
 
@@ -73,6 +73,7 @@ When the cap is reached the team gets one mail that month (`business_notificatio
 | Nobody sees it | `driver_assistant_mode`; the provider (below); month cap reached; the driver is not a driver or is blocked |
 | The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission) or `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list). Empty `problem` and an old `ready_at`: their server does not answer |
 | "No pude contestarte" to everybody | logs of `driver-assistant`; status of Scaleway |
+| A question of Help says something wrong | Preguntas de Ayuda → Ver textos anteriores: who wrote it and when, and "Volver a este texto" |
 | Many "No supo contestar" | panel, that filter: a question without official text. Write it in Preguntas de Ayuda |
 | It says something wrong about a rule | the official text is wrong: fix it in the panel, it works at once. If it is a guide, fix `docs/help/conductor/`, run `scripts/assistant/guides.mjs` and deploy the function |
 | It costs too much | lower the monthly cap or the daily limit |

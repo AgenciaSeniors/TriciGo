@@ -507,11 +507,22 @@
       "state": "on",
       "flags": [],
       "screens": [
-        "apps/admin/src/app/content/page.tsx",
-        "apps/admin/src/app/content/driver-faqs/page.tsx"
+        "apps/admin/src/app/content/page.tsx"
       ],
       "articles": {
         "panel/admin": "difusion/contenido"
+      }
+    },
+    "panel-driver-faqs": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/content/driver-faqs/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/preguntas-ayuda",
+        "panel/operador": "difusion/preguntas-ayuda",
+        "panel/marketing": "difusion/preguntas-ayuda"
       }
     },
     "panel-customers": {

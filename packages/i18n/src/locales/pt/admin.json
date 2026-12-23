@@ -4314,7 +4314,7 @@
     "lifetime_scope": "Dez motoristas atualmente aprovados, classificados pelo faturamento bruto histórico. Valores em CUP."
   },
   "driver_faqs": {
-    "intro": "São as perguntas da Ajuda do motorista e as respostas que o assistente usa. Uma mudança chega ao app na hora, sem publicar uma versão nova.",
+    "intro": "São as perguntas da Ajuda do motorista e as respostas que o assistente usa. Uma mudança chega a todos os motoristas na hora, sem publicar uma nova versão. Cada texto guarda o nome de quem o escreveu, e dá para voltar a um anterior.",
     "new": "Nova pergunta",
     "list_label": "Perguntas",
     "empty": "Ainda não há perguntas",
@@ -4357,12 +4357,23 @@
     "leave_stay": "Continuar editando",
     "load_error": "Não conseguimos carregar as perguntas",
     "unavailable": "As perguntas ainda não estão disponíveis no servidor.",
-    "error_forbidden": "Só um administrador pode mudar as perguntas.",
+    "error_forbidden": "Sua conta não pode mudar as perguntas.",
     "error_invalid_topic": "A chave só pode ter letras minúsculas, números e sublinhado.",
     "error_invalid_faq": "Há um texto longo demais ou um dado inválido.",
     "error_faq_incomplete": "Para publicar, faltam textos em algum idioma.",
     "error_faq_not_found": "Essa pergunta não existe mais.",
-    "error_faq_changed": "Outra pessoa mudou. Abra de novo."
+    "error_faq_changed": "Outra pessoa mudou. Abra de novo.",
+    "history_open": "Ver textos anteriores",
+    "history_close": "Ocultar textos anteriores",
+    "history_title": "Textos anteriores",
+    "history_empty": "Esta pergunta não tem textos anteriores.",
+    "history_error": "Não conseguimos carregar os textos anteriores.",
+    "history_differs": "Diferente do atual em: {{languages}}.",
+    "history_alternates": "outras formas de perguntar",
+    "history_restore": "Voltar a este texto",
+    "history_restored": "Abaixo está o texto anterior ({{editor}}, {{date}}). Confira e toque em Salvar para que os motoristas o vejam.",
+    "history_replace_body": "Se você voltar a esse texto, perde o que escreveu.",
+    "history_replace_confirm": "Voltar a esse texto"
   },
   "assistant_page": {
     "intro": "O que os motoristas perguntam para La Piquera e o que ela respondeu. Fica guardado por 90 dias.",

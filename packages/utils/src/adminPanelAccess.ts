@@ -46,6 +46,9 @@ export const MARKETING_ROUTES: readonly string[] = [
   '/driver-cancellations',
   // 00801 (TG-38): what drivers ask the assistant and what it answers. Read only, for everyone.
   '/assistant',
+  // 00800 (TG-32): the questions of the driver's Help, which the assistant answers with (help.write).
+  // Only this page: the legal ones of /content stay with admins.
+  '/content/driver-faqs',
 ];
 
 /** Sub-pages of an allowed page that marketing still may not open: the stuck-ride assist tools. */
@@ -86,6 +89,8 @@ export const OPERATOR_ROUTES: readonly string[] = [
   '/driver-cancellations',
   // 00801 (TG-38): what drivers ask the assistant and what it answers. Read only.
   '/assistant',
+  // 00800 (TG-32): the questions of the driver's Help, which the assistant answers with (help.write).
+  '/content/driver-faqs',
   // 00775 (TG-168): the weather surcharge, and the button that declares rain (weather.rain).
   // Only this settings page: the rest of /settings stays with admins.
   '/settings/weather',
@@ -205,17 +210,19 @@ export type PanelCapability =
   /** The audit log and the cards that read it. */
   | 'audit.read'
   /** Declare rain by hand for a few hours, or turn it off (00775, set_manual_rain_surge). */
-  | 'weather.rain';
+  | 'weather.rain'
+  /** Write the questions of the driver's Help, which the assistant answers with (00800). */
+  | 'help.write';
 
-const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'promotions.write', 'referrals.amounts'];
+const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'promotions.write', 'referrals.amounts', 'help.write'];
 
 /**
  * The operator role: it reads everything it opens (00668), assists, unsticks and cancels rides
  * (00671), runs driver onboarding and fleet review, including deleting an account that never
  * finished signing up (00672), and works support, cases, account blocks, moderation and a push to
  * one person (00673), writes to people whose ride found no driver (00674), and reviews each
- * driver's vehicles with drivers.review (00745), and declares rain when the automatic weather
- * surcharge misses it (00775).
+ * driver's vehicles with drivers.review (00745), declares rain when the automatic weather
+ * surcharge misses it (00775), and writes the questions of the driver's Help (00800).
  * Refunds stay with admins: the operator proposes one.
  */
 const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
@@ -231,6 +238,7 @@ const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
   'push.one',
   'riders.outreach',
   'weather.rain',
+  'help.write',
 ];
 
 /** Whether the panel offers this capability to the role. It only shapes the UI. */

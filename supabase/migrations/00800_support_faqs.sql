@@ -6,9 +6,14 @@
 --
 --   support_faqs                 RLS on. A signed-in person reads the published rows; an admin
 --                                reads all. Clients have no INSERT, UPDATE or DELETE.
---   admin_support_faqs()         every row with who edited it, for the panel (admins).
---   admin_save_support_faq(...)  the only writer: admins, atomic, refuses a stale revision and
---                                leaves the change in admin_actions.
+--   admin_support_faqs()         every row with who edited it, for the panel.
+--   admin_save_support_faq(...)  the only writer: atomic, refuses a stale revision and leaves the
+--                                change in admin_actions.
+--   admin_support_faq_history()  every text a question has had and who wrote it. Bringing one back
+--                                is one more save.
+--
+-- The three functions are for the whole team of the panel: admins, operators and marketing
+-- (Eduardo, 2026-12-23).
 --
 -- The twelve seeds are published: approving this migration approves their texts. ON CONFLICT DO
 -- NOTHING: running it again never overwrites an edit nor brings back a withdrawn topic.
@@ -71,7 +76,7 @@ SET search_path TO 'public', 'pg_catalog'
 AS $function$
 #variable_conflict use_column
 BEGIN
-  IF NOT public.is_admin() THEN
+  IF NOT (public.is_ops_staff() OR public.is_marketing()) THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
   END IF;
   RETURN QUERY
@@ -101,7 +106,7 @@ DECLARE
   v_key     text;
   v_missing text[] := '{}';
 BEGIN
-  IF NOT public.is_admin() THEN
+  IF NOT (public.is_ops_staff() OR public.is_marketing()) THEN
     RETURN jsonb_build_object('error', 'forbidden');
   END IF;
   IF p_audience IS DISTINCT FROM 'driver' OR p_topic IS NULL OR p_topic !~ '^[a-z][a-z0-9_]{1,39}$' THEN
@@ -176,10 +181,48 @@ BEGIN
 END
 $function$;
 
+-- Every text a question has had ----------------------------------------------------------------
+-- The newest first. It reads what each save left in admin_actions: the text it saved and, when that
+-- one has no save of its own, the text it replaced: the one of this migration, with no author.
+CREATE OR REPLACE FUNCTION public.admin_support_faq_history(p_audience text, p_topic text)
+RETURNS TABLE (revision integer, is_active boolean, question_es text, answer_es text, question_en text,
+               answer_en text, question_pt text, answer_pt text, alternates text[], saved_at timestamptz, editor text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $function$
+#variable_conflict use_column
+BEGIN
+  IF NOT (public.is_ops_staff() OR public.is_marketing()) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  WITH saves AS (
+    SELECT a.admin_id, a.old_values, a.new_values
+      FROM public.admin_actions a
+     WHERE a.action = 'save_support_faq' AND a.target_type = 'support_faq'
+       AND a.target_id = p_audience || '/' || p_topic
+  ), texts AS (
+    SELECT s.new_values AS faq, s.admin_id AS author FROM saves s
+    UNION ALL
+    SELECT s.old_values, NULL FROM saves s
+     WHERE s.old_values IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM saves own WHERE own.new_values -> 'revision' = s.old_values -> 'revision')
+  )
+  SELECT f.revision, f.is_active, f.question_es, f.answer_es, f.question_en, f.answer_en, f.question_pt,
+         f.answer_pt, f.alternates, f.updated_at, NULLIF(btrim(u.full_name), '')
+    FROM texts t
+   CROSS JOIN LATERAL jsonb_populate_record(NULL::public.support_faqs, t.faq) f
+    LEFT JOIN public.users u ON u.id = t.author
+   ORDER BY f.revision DESC;
+END
+$function$;
+
 REVOKE ALL ON FUNCTION public.admin_support_faqs() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_save_support_faq(text, text, integer, jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_support_faq_history(text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_support_faqs() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_save_support_faq(text, text, integer, jsonb) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_support_faq_history(text, text) TO authenticated, service_role;
 
 -- The first twelve ----------------------------------------------------------------------------
 INSERT INTO public.support_faqs
@@ -305,7 +348,8 @@ BEGIN
     RAISE EXCEPTION '00800: support_faqs shows more than it should';
   END IF;
   IF has_function_privilege('anon', 'public.admin_support_faqs()', 'EXECUTE')
-     OR has_function_privilege('anon', 'public.admin_save_support_faq(text, text, integer, jsonb)', 'EXECUTE') THEN
+     OR has_function_privilege('anon', 'public.admin_save_support_faq(text, text, integer, jsonb)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.admin_support_faq_history(text, text)', 'EXECUTE') THEN
     RAISE EXCEPTION '00800: anon can call the panel functions';
   END IF;
   IF (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.support_faqs'::regclass) <> 1 THEN

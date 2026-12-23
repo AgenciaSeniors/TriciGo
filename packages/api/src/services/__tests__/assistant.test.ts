@@ -125,4 +125,11 @@ describe('supportFaqService', () => {
     expect(rpc).toHaveBeenCalledWith('admin_save_support_faq', { p_audience: 'driver', p_topic: 'saldo', p_expected_revision: 3, p_faq: draft });
     expect(await refusal(supportFaqService.save('saldo', 3, draft))).toMatchObject({ code: 'faq_changed', details: { revision: 5 } });
   });
+  it('reads every text a question has had', async () => {
+    rpc.mockResolvedValueOnce(ok([{ revision: 2, editor: 'Ana' }])).mockResolvedValueOnce(ok(null)).mockResolvedValueOnce(MISSING);
+    expect(await supportFaqService.history('saldo')).toEqual([{ revision: 2, editor: 'Ana' }]);
+    expect(rpc).toHaveBeenCalledWith('admin_support_faq_history', { p_audience: 'driver', p_topic: 'saldo' });
+    expect(await supportFaqService.history('saldo')).toEqual([]);
+    expect((await refusal(supportFaqService.history('saldo')))?.code).toBe(SUPPORT_FAQS_UNAVAILABLE);
+  });
 });

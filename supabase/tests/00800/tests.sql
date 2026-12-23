@@ -22,6 +22,9 @@ END $t$;
 SELECT to_regclass('public.support_faqs') IS NOT NULL AS ready \gset
 \if :ready
 
+CREATE TABLE rehearsal.seed AS SELECT * FROM public.support_faqs;
+GRANT SELECT ON rehearsal.seed TO PUBLIC;
+
 -- Seeds
 DO $t$
 DECLARE v_n integer;
@@ -47,9 +50,10 @@ UPDATE public.support_faqs SET is_active = true WHERE topic = 'coverage';
 DO $t$
 DECLARE v_who text; v_uid uuid; v_state text;
 BEGIN
-  -- anon, a driver, marketing and the operator cannot write; not even an admin, directly
+  -- Nobody writes the table directly: not anon, not a driver, not the team
   FOR v_who, v_uid IN VALUES ('anon', NULL::uuid), ('authenticated', '00000000-0000-4000-8000-000000000003'),
-      ('authenticated', '00000000-0000-4000-8000-000000000004'), ('authenticated', '00000000-0000-4000-8000-000000000001') LOOP
+      ('authenticated', '00000000-0000-4000-8000-000000000004'), ('authenticated', '00000000-0000-4000-8000-000000000005'),
+      ('authenticated', '00000000-0000-4000-8000-000000000001') LOOP
     FOREACH v_state IN ARRAY ARRAY['INSERT INTO public.support_faqs (topic) VALUES (''hack'')',
         'UPDATE public.support_faqs SET answer_es = ''x''', 'DELETE FROM public.support_faqs', 'TRUNCATE public.support_faqs'] LOOP
       BEGIN
@@ -95,12 +99,6 @@ GRANT EXECUTE ON FUNCTION rehearsal.faq(jsonb) TO PUBLIC;
 BEGIN;
 SELECT rehearsal.act('authenticated', '00000000-0000-4000-8000-000000000003');
 SELECT rehearsal.fail('W2 a driver cannot save', r ->> 'error' = 'forbidden', r::text)
-  FROM public.admin_save_support_faq('driver', 'topup', 1, rehearsal.faq()) r;
-SELECT rehearsal.act('authenticated', '00000000-0000-4000-8000-000000000004');
-SELECT rehearsal.fail('W2 marketing cannot save', r ->> 'error' = 'forbidden', r::text)
-  FROM public.admin_save_support_faq('driver', 'topup', 1, rehearsal.faq()) r;
-SELECT rehearsal.act('authenticated', '00000000-0000-4000-8000-000000000005');
-SELECT rehearsal.fail('W2 the operator cannot save', r ->> 'error' = 'forbidden', r::text)
   FROM public.admin_save_support_faq('driver', 'topup', 1, rehearsal.faq()) r;
 SELECT rehearsal.act('authenticated', '00000000-0000-4000-8000-000000000001');
 SELECT rehearsal.fail('W3 an admin saves', r = '{"success": true, "revision": 2}', r::text)
@@ -152,4 +150,79 @@ BEGIN
   PERFORM rehearsal.fail('P2 a driver does not get the panel list', false);
 EXCEPTION WHEN insufficient_privilege THEN PERFORM set_config('role', 'none', true);
 END $t$;
+
+-- The whole team edits (Eduardo, 2026-12-23), so every text keeps who wrote it and can be brought back
+DO $t$
+BEGIN
+  PERFORM rehearsal.fail('H0 the history exists', to_regprocedure('public.admin_support_faq_history(text,text)') IS NOT NULL);
+END $t$;
+SELECT to_regprocedure('public.admin_support_faq_history(text,text)') IS NOT NULL AS history \gset
+BEGIN;
+SELECT rehearsal.act('authenticated', '00000000-0000-4000-8000-000000000004');
+SELECT rehearsal.fail('T1 marketing saves', r = '{"success": true, "revision": 2}', r::text)
+  FROM public.admin_save_support_faq('driver', 'offers', 1, rehearsal.faq('{"answer_es": "De Marta."}')) r;
+SELECT rehearsal.act('authenticated', '00000000-0000-4000-8000-000000000005');
+SELECT rehearsal.fail('T2 the operator saves over it', r = '{"success": true, "revision": 3}', r::text)
+  FROM public.admin_save_support_faq('driver', 'offers', 2, rehearsal.faq('{"answer_es": "De Oscar.", "is_active": false}')) r;
+COMMIT;
+DO $t$
+DECLARE v_uid uuid; v_n integer;
+BEGIN
+  FOREACH v_uid IN ARRAY ARRAY['00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005']::uuid[] LOOP
+    BEGIN
+      PERFORM rehearsal.act('authenticated', v_uid);
+      SELECT count(*) INTO v_n FROM public.admin_support_faqs();
+    EXCEPTION WHEN insufficient_privilege THEN v_n := -1;
+    END;
+    PERFORM set_config('role', 'none', true);
+    PERFORM rehearsal.fail('T3 marketing and the operator get the whole list, withdrawn ones too', v_n = 13, v_uid || ' ' || v_n);
+  END LOOP;
+END $t$;
+\if :history
+-- What another action leaves about the same question is not one of its texts.
+INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, new_values)
+VALUES ('00000000-0000-4000-8000-000000000001', 'other', 'support_faq', 'driver/offers', '{"revision": 9}'),
+       ('00000000-0000-4000-8000-000000000001', 'save_support_faq', 'other', 'driver/offers', '{"revision": 8}');
+BEGIN;
+SELECT rehearsal.act('authenticated', '00000000-0000-4000-8000-000000000004');
+SELECT rehearsal.fail('H1 every text it had, the newest first, and who wrote it',
+    string_agg(concat_ws(' ', h.revision, h.editor, h.is_active, left(h.answer_es, 9)), ' | ' ORDER BY h.n)
+      = '3 Oscar Operador f De Oscar. | 2 Marta Marketing t De Marta. | 1 t ' || (SELECT left(s.answer_es, 9) FROM rehearsal.seed s WHERE s.topic = 'offers'),
+    string_agg(concat_ws(' ', h.revision, h.editor, h.is_active, left(h.answer_es, 9)), ' | ' ORDER BY h.n))
+  FROM (SELECT *, row_number() OVER () AS n FROM public.admin_support_faq_history('driver', 'offers')) h;
+SELECT rehearsal.fail('H2 the first one is the text of the migration, in the three languages and with its date',
+    count(*) = 1 AND bool_and((h.question_es, h.answer_es, h.question_en, h.answer_en, h.question_pt, h.answer_pt, h.alternates, h.saved_at)
+      = (s.question_es, s.answer_es, s.question_en, s.answer_en, s.question_pt, s.answer_pt, s.alternates, s.updated_at)), count(*)::text)
+  FROM public.admin_support_faq_history('driver', 'offers') h JOIN rehearsal.seed s ON s.topic = 'offers' WHERE h.revision = 1;
+SELECT rehearsal.fail('H3 bringing it back is one more save, with the same rules', r = '{"success": true, "revision": 4}', r::text)
+  FROM public.admin_support_faq_history('driver', 'offers') h
+  CROSS JOIN LATERAL public.admin_save_support_faq('driver', 'offers', 3,
+    (to_jsonb(h) - ARRAY['revision', 'saved_at', 'editor']) || '{"sort_order": 40}') r
+ WHERE h.revision = 1;
+SELECT rehearsal.fail('H3 the drivers read that text again', f.answer_es = s.answer_es AND f.answer_pt = s.answer_pt AND f.is_active, f.answer_es)
+  FROM public.support_faqs f JOIN rehearsal.seed s USING (topic) WHERE f.topic = 'offers';
+SELECT rehearsal.fail('H4 and nothing of what there was is lost', string_agg(h.revision || ' ' || COALESCE(h.editor, '-'), ',' ORDER BY h.revision)
+      = '1 -,2 Marta Marketing,3 Oscar Operador,4 Marta Marketing', string_agg(h.revision || ' ' || COALESCE(h.editor, '-'), ',' ORDER BY h.revision))
+  FROM public.admin_support_faq_history('driver', 'offers') h;
+SELECT rehearsal.fail('H5 ' || c.what, (SELECT count(*) FROM public.admin_support_faq_history(c.audience, c.topic)) = c.n)
+  FROM (VALUES ('nobody has edited this one', 'driver', 'dispatch', 0), ('one written in the panel starts with its author', 'driver', 'lluvia', 1),
+               ('a question that is not there', 'driver', 'nada', 0), ('another audience', 'rider', 'offers', 0)) AS c(what, audience, topic, n);
+COMMIT;
+DO $t$
+DECLARE v_who text; v_uid uuid;
+BEGIN
+  FOR v_who, v_uid IN VALUES ('anon', NULL::uuid), ('authenticated', '00000000-0000-4000-8000-000000000003'), ('authenticated', NULL) LOOP
+    BEGIN
+      PERFORM rehearsal.act(v_who, v_uid);
+      PERFORM count(*) FROM public.admin_support_faq_history('driver', 'offers');
+      RAISE EXCEPTION 'allowed' USING ERRCODE = 'P0099';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+      WHEN OTHERS THEN
+        PERFORM set_config('role', 'none', true);
+        PERFORM rehearsal.fail('H6 the history is for the team', false, v_who || ' ' || SQLERRM);
+    END;
+    PERFORM set_config('role', 'none', true);
+  END LOOP;
+END $t$;
+\endif
 \endif

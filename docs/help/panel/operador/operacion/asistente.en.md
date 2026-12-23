@@ -12,10 +12,12 @@
 }
 ---
 
-1. In **Assistant**, choose the period. At the top you see how many questions there were, how many actions the drivers confirmed, how many answers did not help and how many times it did not answer. The bar shows this month's spending and its cap.
-2. Filter by **Did not help**, **Did not know** or **Did not answer**, or search by driver or by a word. Open a conversation: it looks the way the driver saw it, with the data of their account at that moment.
-3. If the driver confirmed a ticket, answer it in **Support**. If an answer is wrong, tell an admin: only they edit the Help questions.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-**Did not know** means that no published sentence answered the question: the assistant said so and offered a person. It does not make up text: it answers with sentences from the Help questions, the guides and the driver's account. If it happens again with the same question, that topic is missing from Help.
+1. In **Asistente**, choose the period. At the top you see how many questions there were, how many actions the drivers confirmed, how many answers did not help and how many times it did not answer. The bar shows this month's spending and its cap.
+2. Filter by **No sirvió**, **No supo contestar** or **No contestó**, or search by driver or by a word. Open a conversation: it looks the way the driver saw it, with the data of their account at that moment.
+3. If the driver confirmed a ticket, answer it in **Soporte**. If an answer is wrong, open **Preguntas de Ayuda**, correct it in the three languages and press **Guardar**. It applies from the next question.
+
+**No supo contestar** means that no published sentence answered the question: the assistant said so and offered a person. It does not make up text: it answers with sentences from the Help questions, the guides and the driver's account. If it happens again with the same question, that topic is missing from Help.
 
 Conversations are deleted after 90 days and contain data of each driver's account. Do not copy them outside the panel.
