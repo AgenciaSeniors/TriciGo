@@ -91,7 +91,7 @@ export function LegalPage({
       )}
 
       {withIds.map((s) => (
-        <section key={s.id} id={s.id} style={{ marginTop: '2rem', scrollMarginTop: '5rem' }}>
+        <section key={s.id} id={s.id} style={{ marginTop: '2rem' }}>
           <h2
             style={{
               fontSize: '1.25rem',

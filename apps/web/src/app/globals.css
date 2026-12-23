@@ -2280,6 +2280,14 @@ a.bento-tile:hover {
   container-name: site-footer;
 }
 
+/* The end of the page can come out from under the cookie notice: without this,
+   nobody could read the last lines of the footer before answering it. */
+.footer-enhanced::after {
+  content: '';
+  display: block;
+  height: var(--covered-bottom);
+}
+
 .footer-grid {
   max-width: var(--max-width);
   margin: 0 auto;
@@ -2380,11 +2388,6 @@ a.bento-tile:hover {
   font-size: var(--text-sm);
   padding: 0.3rem 0;
   transition: color var(--transition-fast);
-}
-
-/* Leave room for the focus outline and its offset when tabbing near an edge. */
-.footer-grid .footer-link {
-  scroll-margin-block: 6px;
 }
 
 .footer-link:hover {
@@ -2558,12 +2561,47 @@ a.bento-tile:hover {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
-/* ── Smooth scroll ── */
+/* ── What stays on screen over the page ──
+   The header (components/SiteTop.tsx) and the cookie notice cover whatever the
+   browser brings to the edge of the window: an anchor's target, or the control
+   that gets the focus with Tab or Shift+Tab. lib/coveredEdges.ts measures both
+   and writes their height here, so no page corrects it on its own. */
+:root {
+  /* The header in one row, until it is measured. */
+  --covered-top: calc(45px + 1.5rem);
+  --covered-bottom: 0px;
+  /* The focus outline and its offset (4px), and some air. */
+  --covered-gap: 8px;
+}
+
 html {
-  scroll-behavior: smooth;
-  /* Offset anchor jumps (e.g. /#conductores) so the sticky header
-     doesn't cover the target section's heading. */
-  scroll-padding-top: 80px;
+  scroll-padding-top: calc(var(--covered-top) + var(--covered-gap));
+  scroll-padding-bottom: calc(var(--covered-bottom) + var(--covered-gap));
+}
+
+/* No animated jumps for whoever asked for less motion (TG-421). */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+.site-top {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  /* The offline warning keeps its height, and the open phone menu scrolls in
+     what is left of the screen. */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+
+/* The header's own controls are always in view. To the browser they are under
+   the padding above, and focusing one of them scrolled the page half a screen. */
+.site-top :is(a, button) {
+  scroll-margin-top: calc(-1 * (var(--covered-top) + var(--covered-gap)));
 }
 
 /* ── Selection color ── */

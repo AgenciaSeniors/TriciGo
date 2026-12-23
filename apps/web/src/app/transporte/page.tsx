@@ -63,7 +63,7 @@ export default async function TransporteHubPage() {
       </p>
 
       {/* Where the service runs today, linked from the home FAQ (TG-124). */}
-      <section id={COVERAGE_ANCHOR} style={{ marginBottom: '2.5rem', scrollMarginTop: '5rem' }}>
+      <section id={COVERAGE_ANCHOR} style={{ marginBottom: '2.5rem' }}>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
           Dónde funcionamos
         </h2>
