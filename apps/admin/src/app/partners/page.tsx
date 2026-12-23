@@ -158,7 +158,8 @@ export default function PartnersPage() {
       showToast('success', 'Lugar guardado.');
       setShowForm(false);
       setForm({ ...emptyForm });
-      await load();
+      // Not waited for: the form of another place can be opened meanwhile.
+      void load();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -254,7 +255,7 @@ export default function PartnersPage() {
           </>
         }
       >
-        <div className="space-y-4">
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
           <AdminAddressSearch
             proximity={{ latitude: form.latitude, longitude: form.longitude }}
             inputClassName={INPUT_CLS}
@@ -359,7 +360,7 @@ export default function PartnersPage() {
               Activo
             </label>
           </div>
-        </div>
+        </fieldset>
       </AdminDialog>
     </div>
   );

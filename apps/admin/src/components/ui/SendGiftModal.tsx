@@ -10,7 +10,7 @@ type Mode = 'code' | 'phone';
 
 interface SendGiftModalProps {
   open: boolean;
-  loading?: boolean;
+  loading: boolean;
   /** Resolves to { toUserId, amount, note } once a recipient is found + form valid. */
   onConfirm: (args: { toUserId: string; amount: number; note: string }) => void | Promise<void>;
   onCancel: () => void;
@@ -22,7 +22,7 @@ interface SendGiftModalProps {
  * then sends a one-sided promotional gift credit (admin_send_gift).
  * Modeled on AdjustWalletModal.
  */
-export function SendGiftModal({ open, loading = false, onConfirm, onCancel }: SendGiftModalProps) {
+export function SendGiftModal({ open, loading, onConfirm, onCancel }: SendGiftModalProps) {
   const { t } = useTranslation('admin');
 
   const [mode, setMode] = useState<Mode>('code');

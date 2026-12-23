@@ -233,7 +233,8 @@ export default function CitiesPage() {
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+                          disabled={saving}
+                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200 disabled:opacity-50"
                         >
                           {t('common.cancel')}
                         </button>
@@ -241,7 +242,9 @@ export default function CitiesPage() {
                     ) : (
                       <button
                         onClick={() => startEdit(city)}
-                        className="text-sm text-primary-500 hover:underline"
+                        // The answer of the row being saved closes the editor: it must be that row's.
+                        disabled={saving}
+                        className="text-sm text-primary-500 hover:underline disabled:opacity-50"
                       >
                         {t('common.edit')}
                       </button>

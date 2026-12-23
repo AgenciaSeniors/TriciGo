@@ -17,6 +17,9 @@ import { chimeReady, unlockChime } from '@/lib/chime';
 import { rideTypeLabel } from '@/lib/rideType';
 import { waitLabel } from './supportFormat';
 
+/** How many rides are listed, unless more people than that asked for help: those are all listed. */
+const LISTED = 5;
+
 const CHIP = 'max-w-full rounded-xl px-2 py-0.5 text-[0.65625rem] [overflow-wrap:anywhere]';
 
 /**
@@ -98,7 +101,8 @@ export function SupportWaitingBanner() {
   // Who asked for help goes first, whoever attends the ride: on a phone only the first ones are in view.
   const asking = rides.filter((r) => r.help_requested_at);
   const help = asking.length > 0;
-  const shown = [...asking, ...rides.filter((r) => !r.help_requested_at)].slice(0, 5);
+  const waiting = rides.filter((r) => !r.help_requested_at);
+  const shown = [...asking, ...waiting.slice(0, Math.max(0, LISTED - asking.length))];
 
   return (
     <>

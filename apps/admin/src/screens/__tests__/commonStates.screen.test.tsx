@@ -160,10 +160,12 @@ describe('the notices', () => {
     await renderScreen(Screen);
     await press(getButton('Fallar'));
     await advance(3_000);
-    await act(async () => { layer().dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+    // The layer lets the pointer through: it is over the notice.
+    const notice = layer().querySelector('[role="alert"]')!;
+    await act(async () => { notice.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
     await advance(20_000);
     expect(times(FAILED)).toBe(1);
-    await act(async () => { layer().dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })); });
+    await act(async () => { notice.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })); });
     await advance(6_000);
     expect(times(FAILED)).toBe(0);
   });
@@ -186,7 +188,7 @@ describe('a manual gift', () => {
     const pending: ((response: Response) => void)[] = [];
     backend.onPath('/rest/v1/rpc/find_user_by_gift_code', () => new Promise<Response>((resolve) => { pending.push(resolve); }));
     const send = vi.fn();
-    await renderScreen(SendGiftModal, { open: true, onConfirm: send, onCancel: () => {} });
+    await renderScreen(SendGiftModal, { open: true, loading: false, onConfirm: send, onCancel: () => {} });
 
     await typeInto(getField('Código del usuario'), 'YANELIS1');
     await press(getButton('Buscar'));

@@ -152,8 +152,6 @@ describe.concurrent('a window', () => {
     ['Suspender conductor', 'Motivo de la suspensión'],
     ['Ajustar saldo', 'Monto (CUP)'],
     ['Enviar regalo', 'Código del usuario'],
-    // Drawn by hand by a page that has not moved to AdminDialog: the shell's guard gives it the keyboard.
-    ['Ventana dibujada a mano', 'Nombre del lugar'],
   ];
   it.for(WINDOWS)('%s: the focus goes in, stays in and comes back', async ([opener, field], { open }) => {
     const page = await open({ show: 'windows', width: 1366, height: 900 });
@@ -188,7 +186,7 @@ describe.concurrent('a window', () => {
     expect(await confirm.isEnabled()).toBe(true);
   });
 
-  it('with something typed, the first Escape does not lose it, in any window', async ({ open }) => {
+  it('with something typed, the first Escape does not lose it', async ({ open }) => {
     const page = await open({ show: 'windows', width: 1366, height: 900 });
     await page.getByRole('button', { name: 'Ajustar saldo' }).click();
     await page.getByRole('spinbutton').fill('1500');
@@ -197,12 +195,20 @@ describe.concurrent('a window', () => {
     expect(await page.getByRole('spinbutton').inputValue()).toBe('1500');
     await press(page, 'Escape');
     expect(await page.getByRole('dialog').count()).toBe(0);
-    // One drawn by hand has no place to say it: the first Escape goes to its way out.
-    await page.getByRole('button', { name: 'Ventana dibujada a mano' }).click();
-    await page.getByLabel('Nombre del lugar').fill('Sylvain');
-    await press(page, 'Escape');
-    await expectFocus(page, 'Cancelar');
-    expect(await page.getByLabel('Nombre del lugar').inputValue()).toBe('Sylvain');
+  });
+
+  it('neither Tab to «Cancelar» nor holding Escape down counts as the second time', async ({ open }) => {
+    const page = await open({ show: 'windows', width: 1366, height: 900 });
+    await page.getByRole('button', { name: 'Suspender conductor' }).click();
+    const typed = page.getByRole('dialog').getByRole('textbox', { name: 'Motivo de la suspensión' });
+    await typed.fill('cobro repetido');
+    await tabTo(page, 'Cancelar');
+    await page.keyboard.down('Escape');
+    // What the system sends while the key stays down.
+    for (let i = 0; i < 5; i++) await page.keyboard.down('Escape');
+    await page.waitForTimeout(100);
+    expect(await typed.inputValue()).toBe('cobro repetido');
+    await page.keyboard.up('Escape');
     await press(page, 'Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
   });
@@ -231,6 +237,26 @@ describe.concurrent('a window', () => {
     expect(await page.getByRole('dialog').count()).toBe(1);
     await press(page, 'Tab');
     expect(await insideWindow(page)).toBe(true);
+  });
+
+  // A real pointer and a real focus: jsdom only knows the events a test sends.
+  it('a notice stays while its × has the focus or the pointer is on it, whichever goes first', async ({ open }) => {
+    const page = await open({ show: 'windows', width: 1366, height: 900 });
+    await page.getByRole('button', { name: 'Mostrar avisos' }).click();
+    const saved = page.locator('[data-above-dialogs] [role="status"] p', { hasText: 'Guardado' });
+    const closeSaved = page.locator('[data-above-dialogs] [role="status"]').getByRole('button', { name: 'Cerrar aviso' });
+    await saved.hover();
+    await closeSaved.focus();
+    await page.mouse.move(5, 600);
+    // «Guardado» lasts 5 s; another notice closed with the mouse does not let it go either.
+    await page.locator('[data-above-dialogs] > [role="alert"]').first().getByRole('button', { name: 'Cerrar aviso' }).hover();
+    await page.evaluate(() => { document.querySelector<HTMLButtonElement>('[data-above-dialogs] > [role="alert"] button')!.click(); });
+    await page.mouse.move(5, 600);
+    await page.waitForTimeout(7_000);
+    expect(await focused(page)).toBe('Cerrar aviso');
+    expect(await saved.count()).toBe(1);
+    await page.getByRole('button', { name: 'Mostrar avisos' }).focus();
+    await saved.waitFor({ state: 'detached', timeout: 6_000 });
   });
 
   it.for(['reduce', 'no-preference'] as const)('opened from a menu, it gives the focus back to the menu\'s button (%s)', async (motion, { open }) => {

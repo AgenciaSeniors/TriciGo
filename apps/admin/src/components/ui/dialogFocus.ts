@@ -3,10 +3,11 @@
  *  - Tab and Shift+Tab stay inside the window on top, also when the focused control gets disabled
  *    (a send on its way) or nothing has the focus;
  *  - Escape closes it, unless it is busy;
+ *  - what was typed in it is not lost by accident (`tryToLeave`);
  *  - when it closes, the focus goes back to the control that opened it.
  *
- * AdminDialog registers its own window. ModalFocusGuard registers the ones a page still draws by
- * hand, so they follow the same rules.
+ * AdminDialog registers its own window, and so does the phone menu (Sidebar). There is no other kind:
+ * panelWindows.test.ts fails when a page draws one by hand.
  */
 
 const FOCUSABLE = [
@@ -17,10 +18,22 @@ const FOCUSABLE = [
 /** Drawn on <body> above a window: an ActionsMenu, the notices. The focus may be there. */
 const LAYER_ABOVE = '[role="menu"], [data-above-dialogs]';
 
-interface OpenWindow {
+export interface WindowExit {
+  /** Closes it, as its own «Cancelar» does. */
+  leave: () => void;
+  /** Says that what was typed would be lost (true), and takes it back (false). */
+  warn?: (on: boolean) => void;
+  /** Something is on its way: nothing closes the window until it ends. */
+  busy?: () => boolean;
+}
+
+interface OpenWindow extends WindowExit {
   node: HTMLElement;
   opener: HTMLElement | null;
-  onEscape: (event: KeyboardEvent) => void;
+  /** Something was typed or chosen in it since it opened. */
+  typed: boolean;
+  /** It already said so, and nothing was typed after that. */
+  warned: boolean;
 }
 
 const windows: OpenWindow[] = [];
@@ -90,11 +103,34 @@ function onTab(event: KeyboardEvent) {
   keepTabInside(event, top.node);
 }
 
+/**
+ * The one rule for leaving a window by accident: with something typed in it, the first try only
+ * says so, and a second press of Escape leaves. A click outside is never that second time. Where the
+ * focus is says nothing about it: Tab also reaches «Cancelar».
+ */
+function tryToLeave(w: OpenWindow, deliberate: boolean) {
+  if (w.busy?.()) return;
+  if (!w.typed || (deliberate && w.warned)) {
+    w.leave();
+    return;
+  }
+  w.warned = true;
+  w.warn?.(true);
+}
+
+/** A window that draws its own backdrop calls it when the backdrop is clicked. */
+export function clickedOutside(node: HTMLElement | null) {
+  const clicked = windows.find((w) => w.node === node);
+  if (clicked) tryToLeave(clicked, false);
+}
+
 function onEscape(event: KeyboardEvent) {
+  // Held down, the key keeps coming: that is still the first press.
+  if (event.repeat) return;
   const top = topWindow();
   // A menu or a list open inside the window takes its own Escape; so does an input method.
   if (!top || event.key !== 'Escape' || event.defaultPrevented || event.isComposing || inLayerAbove(event.target)) return;
-  top.onEscape(event);
+  tryToLeave(top, true);
 }
 
 /**
@@ -117,24 +153,32 @@ function pageContent(): HTMLElement | null {
   return document.getElementById('main-content');
 }
 
-export function isOpenWindow(node: HTMLElement): boolean {
-  return windows.some((w) => w.node === node);
-}
-
 /** Registers an open window. Call the returned function when it closes. */
-export function openWindow(node: HTMLElement, onEscapeKey: (event: KeyboardEvent) => void): () => void {
+export function openWindow(node: HTMLElement, exit: WindowExit): () => void {
   watchDialogs();
   const active = document.activeElement;
   const opener = active instanceof HTMLElement && active !== document.body && !node.contains(active)
     ? active
     : [...used].reverse().find((el) => el.isConnected && !node.contains(el)) ?? null;
-  const entry: OpenWindow = { node, opener, onEscape: onEscapeKey };
+  const entry: OpenWindow = { ...exit, node, opener, typed: false, warned: false };
   windows.push(entry);
+  const takeBack = () => {
+    if (!entry.warned) return;
+    entry.warned = false;
+    entry.warn?.(false);
+  };
+  const onInput = () => {
+    entry.typed = true;
+    takeBack();
+  };
+  node.addEventListener('input', onInput, true);
 
   return () => {
     const at = windows.indexOf(entry);
     if (at === -1) return;
     windows.splice(at, 1);
+    node.removeEventListener('input', onInput, true);
+    takeBack();
     const now = document.activeElement;
     // The focus is already somewhere useful: another window, a menu, a control the page chose.
     if (now instanceof HTMLElement && now !== document.body && !node.contains(now)) return;
