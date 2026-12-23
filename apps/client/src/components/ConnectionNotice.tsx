@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BRAND_TOAST_COLORS } from '@tricigo/ui/BrandToast';
 import { Text } from '@tricigo/ui/Text';
 import { colors } from '@tricigo/theme';
 
@@ -9,18 +10,21 @@ import { colors } from '@tricigo/theme';
  * notice surface, the one of the toasts and the arrival banner (TG-103). Trici
  * Black in the light and in the dark theme, with a Go Orange leading bar and
  * icon and white text. The contrasts are on that black: white 18.9:1, the
- * detail 15.3:1, orange 5.7:1.
+ * detail 7.5:1, orange 5.7:1.
  */
 export const NOTICE_COLORS = {
-  surface: colors.brand.black,
-  accent: colors.brand.orange,
-  title: colors.brand.white,
-  detail: colors.neutral[200],
+  surface: BRAND_TOAST_COLORS.surface,
+  accent: BRAND_TOAST_COLORS.accent.info,
+  title: BRAND_TOAST_COLORS.title,
+  detail: BRAND_TOAST_COLORS.message,
   track: colors.neutral[800],
 } as const;
 
 /** The leading bar. It takes its width from the left padding, so the text lines up with the screen. */
 export const NOTICE_EDGE = 4;
+
+/** The icon of a notice, and of each queued action. */
+export const NOTICE_ICON = 18;
 
 interface ConnectionNoticeProps {
   text: string;
@@ -49,7 +53,7 @@ export function ConnectionNotice({ text, action }: ConnectionNoticeProps) {
       }}
     >
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 180, flexDirection: 'row', alignItems: 'center', paddingVertical: action ? 10 : 0, paddingRight: 8 }}>
-        <Ionicons name="cloud-offline-outline" size={18} color={NOTICE_COLORS.accent} />
+        <Ionicons name="cloud-offline-outline" size={NOTICE_ICON} color={NOTICE_COLORS.accent} />
         <Text variant="bodySmall" style={{ color: NOTICE_COLORS.title, flex: 1, marginLeft: 8 }}>
           {text}
         </Text>

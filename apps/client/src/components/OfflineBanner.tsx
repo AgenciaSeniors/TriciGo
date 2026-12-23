@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, ScrollView, useWindowDimensions } from 'react-native';
 import { Text } from '@tricigo/ui';
 import {
   getPendingMutations,
@@ -9,16 +9,23 @@ import {
   type ProcessingStatus,
 } from '@tricigo/api';
 import { getOfflineActionIcon, getOfflineActionKey, timeAgoUnits } from '@tricigo/utils/offlineLabels';
-import { colors } from '@tricigo/theme';
 import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { NOTICE_COLORS, NOTICE_EDGE, NOTICE_ICON } from './ConnectionNotice';
+
+/** The times the queue sends an action that the server rejects (MAX_RETRIES of offlineQueue). */
+const MAX_ATTEMPTS = 3;
+/** The side margin of the screens below, so the icon lines up with them. */
+const GUTTER = 20;
+/** How often an open list refreshes "hace 5 min". */
+const AGE_TICK_MS = 30_000;
 
 /**
- * Enhanced offline banner with expandable pending actions queue.
- * Shows sync progress and individual mutation status.
+ * The notice at the top of the app: what is happening (no connection, sending,
+ * waiting to try again), how much is pending and, when it is tapped, what.
  */
 export function OfflineBanner() {
   const { t } = useTranslation('common');
@@ -37,8 +44,7 @@ export function OfflineBanner() {
       : t('offline_banner.queued_hours_ago', { defaultValue: 'hace {{count}} h', count: ago.count });
   };
   const tokens = useTokens();
-  const accent = colors.brand.orange;
-  const detail = colors.neutral[200];
+  const { height: windowHeight } = useWindowDimensions();
   const isOnline = useOnlineStatus();
   const [mutations, setMutations] = useState<QueuedMutation[]>(getPendingMutations);
   const [processing, setProcessing] = useState<ProcessingStatus>(getProcessingStatus);
@@ -53,6 +59,14 @@ export function OfflineBanner() {
       setProcessing(status);
     });
   }, []);
+
+  // The list can stay open for as long as the connection is down.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!expanded) return undefined;
+    const timer = setInterval(() => tick((n) => n + 1), AGE_TICK_MS);
+    return () => clearInterval(timer);
+  }, [expanded]);
 
   const pending = mutations.length;
 
@@ -71,51 +85,60 @@ export function OfflineBanner() {
     ? Math.round((processing.currentIndex / processing.total) * 100)
     : 0;
 
-  // Match the rider's ArrivalBanner. The leading edge takes 4 px of the
-  // existing 16 px gutter, keeping the status and queue icons aligned.
+  // Connected with nothing being sent: the server rejected an action and the
+  // queue waits before it tries again. "Sincronizando" is only for sending.
+  const message = !isOnline
+    ? pending > 0
+      ? t('offline_banner.reconnecting_pending', { count: pending })
+      : t('offline_banner.reconnecting')
+    : !processing.isProcessing
+    ? t('offline_banner.waiting', { count: pending })
+    : processing.currentAction
+    ? t('offline_banner.syncing_action', {
+        defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
+        current: processing.currentIndex,
+        total: processing.total,
+        action: actionLabel(processing.currentAction),
+      })
+    : t('offline_banner.syncing_changes', {
+        defaultValue: 'Sincronizando {{count}} cambios...',
+        count: pending,
+      });
+  const icon = !isOnline ? 'cloud-offline-outline' : processing.isProcessing ? 'sync-outline' : 'time-outline';
+
   const notice = (
-    <View style={{ backgroundColor: colors.brand.black, borderLeftWidth: 4, borderLeftColor: accent }}>
+    <View style={{ backgroundColor: NOTICE_COLORS.surface, borderLeftWidth: NOTICE_EDGE, borderLeftColor: NOTICE_COLORS.accent }}>
       {/* Header */}
-      <Header className="pl-3 pr-4 py-2 flex-row items-center justify-between" {...disclosure}>
-        <View className="flex-row items-center gap-2 flex-1">
-          <Ionicons
-            name={!isOnline ? 'cloud-offline-outline' : 'sync-outline'}
-            size={14}
-            color={accent}
-          />
-          <Text variant="caption" className="font-semibold flex-1" style={{ color: colors.brand.white }} numberOfLines={1}>
-            {!isOnline
-              ? pending > 0
-                ? t('offline_banner.reconnecting_pending', { count: pending })
-                : t('offline_banner.reconnecting')
-              : processing.isProcessing && processing.currentAction
-              ? t('offline_banner.syncing_action', {
-                  defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
-                  current: processing.currentIndex,
-                  total: processing.total,
-                  action: actionLabel(processing.currentAction),
-                })
-              : t('offline_banner.syncing_changes', {
-                    defaultValue: 'Sincronizando {{count}} cambios...',
-                    count: pending,
-                  })}
-          </Text>
-        </View>
+      <Header
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: pending > 0 ? 44 : undefined,
+          paddingLeft: GUTTER - NOTICE_EDGE,
+          paddingRight: GUTTER,
+          paddingVertical: 8,
+        }}
+        {...disclosure}
+      >
+        <Ionicons name={icon} size={NOTICE_ICON} color={NOTICE_COLORS.accent} />
+        <Text variant="bodySmall" style={{ color: NOTICE_COLORS.title, flex: 1, marginLeft: 8, fontWeight: '600' }}>
+          {message}
+        </Text>
         {pending > 0 && (
           <Ionicons
             name={expanded ? 'chevron-up' : 'chevron-down'}
-            size={14}
-            color={accent}
+            size={NOTICE_ICON}
+            color={NOTICE_COLORS.accent}
+            style={{ marginLeft: 8 }}
           />
         )}
       </Header>
 
       {/* Progress bar */}
       {processing.isProcessing && (
-        <View className="h-0.5" style={{ backgroundColor: colors.neutral[800] }}>
+        <View style={{ height: 2, backgroundColor: NOTICE_COLORS.track }}>
           <View
-            className="h-full"
-            style={{ width: `${progressPct}%`, backgroundColor: accent }}
+            style={{ height: '100%', width: `${progressPct}%`, backgroundColor: NOTICE_COLORS.accent }}
             accessibilityRole="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -124,30 +147,33 @@ export function OfflineBanner() {
         </View>
       )}
 
-      {/* Expanded queue */}
-      {expanded && mutations.length > 0 && (
-        <View className="pl-3 pr-4 pb-2">
+      {/* What is pending. A long list scrolls inside the notice: the screen stays in reach. */}
+      {expanded && pending > 0 && (
+        <ScrollView
+          testID="offline-queue"
+          style={{ maxHeight: Math.round(windowHeight * 0.4), flexGrow: 0 }}
+          contentContainerStyle={{ paddingLeft: GUTTER - NOTICE_EDGE, paddingRight: GUTTER, paddingBottom: 8 }}
+        >
           {mutations.map((m) => (
-            <View key={m.id} className="flex-row items-center py-1.5 gap-2">
+            <View key={m.id} style={{ flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 6 }}>
               <Ionicons
-                name={getOfflineActionIcon(m.action) as any}
-                size={14}
-                color={detail}
+                name={getOfflineActionIcon(m.action) as keyof typeof Ionicons.glyphMap}
+                size={NOTICE_ICON}
+                color={NOTICE_COLORS.detail}
               />
-              <Text variant="caption" className="flex-1" style={{ color: detail }}>
-                {actionLabel(m.action)}
-              </Text>
-              <Text variant="caption" style={{ color: detail }}>
-                {queuedAgo(m.timestamp)}
-              </Text>
-              {m.retries > 0 && (
-                <Text variant="caption" className="font-medium" style={{ color: accent }}>
-                  {m.retries}/3
+              <View style={{ flex: 1, marginLeft: 8 }}>
+                <Text variant="bodySmall" style={{ color: NOTICE_COLORS.title }}>
+                  {actionLabel(m.action)}
                 </Text>
-              )}
+                <Text variant="caption" style={{ color: NOTICE_COLORS.detail }}>
+                  {m.retries > 0
+                    ? `${queuedAgo(m.timestamp)} · ${t('offline_banner.attempts', { current: m.retries, total: MAX_ATTEMPTS })}`
+                    : queuedAgo(m.timestamp)}
+                </Text>
+              </View>
             </View>
           ))}
-        </View>
+        </ScrollView>
       )}
     </View>
   );

@@ -66,7 +66,7 @@ describe.each(['light', 'dark'] as const)('rider connection colors in %s', (mode
     expect(sameColour(fill, colors.brand.orange)).toBe(true);
     expect(contrast(over(fill, track), track)).toBeGreaterThanOrEqual(3);
     const bg = noticeStyles().banner.backgroundColor;
-    for (const label of [/Sincronizando 1\/2/, 'Enviar reseña', 'hace 5 min', '1/3']) {
+    for (const label of [/Sincronizando 1\/2/, 'Enviar reseña', 'hace 5 min · 1 de 3 intentos']) {
       checkCaption(label, bg);
     }
   });
