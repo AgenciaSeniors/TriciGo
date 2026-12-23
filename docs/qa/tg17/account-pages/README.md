@@ -6,6 +6,9 @@ laptop at 45 % scale. `estados-claro` and `estados-oscuro` put together what a
 phone shows when the server does not answer, while it loads, and for a
 suspended company.
 
+The sheets were compared again after merging `master` on 2026-12-23: only the
+header (from `master`) and `soporte` changed, so only `soporte` was repeated.
+
 | Sheet | Page |
 | --- | --- |
 | `perfil` `configuracion` `editar` `dispositivos` `bloqueados` | /profile, settings, edit, devices, blocked-users |
@@ -16,6 +19,7 @@ suspended company.
 | `empresa` `empresa-solicitud` | /profile/corporate and /empresas/registro |
 | `soporte` `ticket` | /support with a session, and one ticket |
 | `notificaciones` | /notifications |
+| `avisos` | What four pages say when something changes on the way: another account signs in, the profile is edited while it is saved, a company opens its payment, the referral cannot be checked |
 
 ## Measured in Chromium
 
@@ -31,3 +35,7 @@ Portuguese, at 320, 360, 768 and 1440 px, with the root text at 16, 20.8 and
 | Text under 4.5:1 (3:1 when large) on what is behind it | 0 |
 | Something to press under 44 × 44 px | Only the "Mapbox" logo, 88 × 23, which Mapbox draws |
 | Tab order, with a visible focus not covered by the header | Follows the page. The hour and the minutes inside a time field show the browser's own mark |
+
+The four states of `avisos`, a balance that could not be read again and a "Ver
+más" that failed were measured the same way: 336 more views, only the referral
+link.
