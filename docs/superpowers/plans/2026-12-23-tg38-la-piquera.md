@@ -228,8 +228,8 @@ model.
   without connection it says so and keeps the contacts and the tickets.
 - An answer shows the sentence, the facts, the official text it used (closed, one tap to read it)
   and at most one card with an action.
-- Entry points, only when the assistant is available: Help, home (a button that disappears with an
-  offer or a trip), wallet, application under review, a rejected document, and **the header of the
+- Entry points, only when the assistant is available and never during a trip: Help, home (a button
+  that disappears with an offer too), wallet, application under review, a rejected document, and **the header of the
   registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
   the 708 approved: they are the ones who need to know what is missing.
 - `onboarding/pending` reads the reason of a rejection with `assistant_my_approval()`. It read

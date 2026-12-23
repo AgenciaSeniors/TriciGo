@@ -22,8 +22,13 @@ account contradicts, a way to charge outside the app, "soy una persona" or anoth
 correction; after that a fixed sentence goes out with the facts and a ticket. The panel counts those
 as "Respuesta fija".
 
+It is given the published questions in the order of the panel, up to 18,000 characters: some fifty
+like the first twelve. Any after that are only in Help, so the ones that matter go first.
+
 Nothing it offers is done by itself: a ticket, a review request or a report is written by the app
-with the driver's session, after they tap Confirm.
+with the driver's session, after they tap Confirm. Trying again after a lost connection does not write
+it twice. Whoever asks for a review is not approved yet and cannot open that ticket in the app: decide
+in their page, or write to them on WhatsApp.
 
 ## Before turning it on
 
