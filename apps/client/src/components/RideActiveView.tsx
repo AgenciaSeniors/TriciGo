@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay, MAP_ORNAMENT_STRIP, overlayFitsOverMap } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay, MAP_ORNAMENT_STRIP } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -59,13 +59,7 @@ import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
 import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
-
-/** The recenter button's room over the map's bottom cover: 14 pt margin and 44 pt tall (RideMapView). */
-const RECENTER_FAB_SPACE = 14 + 44;
-/** The floating SOS button: its top under the status bar, its size, and the gap kept under it. */
-const SOS_TOP = 12;
-const SOS_SIZE = 56;
-const SOS_GAP = 8;
+import { SOS_SIZE, SOS_TOP, proximityBannerPlace } from '@/lib/rideActiveMap';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
 const STATUS_TITLE_CHILD_INDEX = 1;
@@ -388,10 +382,10 @@ export function RideActiveView() {
   // room between the SOS button's bottom and the map's top, so the two never touch.
   // The map's top is measured; until then it is the screen's top padding (16).
   const [mapTop, setMapTop] = useState<number | null>(null);
-  const sosRoom = Math.max(0, insets.top + SOS_TOP + SOS_SIZE + SOS_GAP - (mapTop ?? 16));
-  const proximityOverMap = overlayFitsOverMap(mapHeight, proximityBannerH ?? PROXIMITY_BANNER_HEIGHT, RECENTER_FAB_SPACE + sosRoom);
+  const proximityPlace = proximityBannerPlace({ mapHeight, banner: proximityBannerH ?? PROXIMITY_BANNER_HEIGHT, insetTop: insets.top, mapTop });
+  const proximityOverMap = proximityPlace.overMap;
   const proximityPlacement = proximityOverMap ? 'overlay' : 'flow';
-  const proximityCover = proximityShown && proximityOverMap ? proximityBannerH ?? PROXIMITY_BANNER_HEIGHT : 0;
+  const proximityCover = proximityShown ? proximityPlace.cover : 0;
 
   // X3.3: ETA pulse animation when < 3 minutes
   const pulseAnim = useRef(new Animated.Value(1)).current;
