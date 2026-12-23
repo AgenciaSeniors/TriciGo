@@ -33,9 +33,13 @@ ride. Read the payment method from its own column. A missing TriciCoin
 amount can appear as zero, so do not add the fare columns or infer the
 payment method from them.
 
-Wait for the filtered list to finish loading before exporting. The driver
-can still export previously loaded rows during a pending or failed filter
-change (TG-312). The guide advises waiting or retrying until the list updates.
+The driver screen ties the accepted rows to the driver and filters.
+Changing either hides the export action until the current list has
+matching rows. An error or empty result also hides it. A refresh of
+the same selection can retain the previous rows. Wait for the refresh
+or the next page before exporting to include newly loaded trips.
+See `driverFilteredExport.screen.test.tsx` for filter changes, late
+responses, account changes and retries.
 
 With synthetic records, compare a first-page export with the same export after
 loading a second page. Check a disputed paid ride, a cancellation, a tip and an

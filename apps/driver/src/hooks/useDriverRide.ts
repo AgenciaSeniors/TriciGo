@@ -22,6 +22,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { useDriverStore } from '@/stores/driver.store';
 import { offerAttemptKey, DRIVER_ACTIVE_STATUSES, useDriverRideStore } from '@/stores/ride.store';
 import { isAccountSignedIn, ownsTrip, tripOwner, type TripOwner } from '@/stores/tripOwner';
+import { holdsDestinationArrival } from '@/utils/destinationConfirmation';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
 import type {
@@ -1309,6 +1310,18 @@ export function useDriverRideActions() {
       return;
     }
 
+    // TG-160: a destination request still waits for the passenger. Another ordinary «Llegué» from
+    // outside the radius would only be gated again: nothing is sent, and the sheet keeps the wait.
+    // "El pasajero ya llegó" (confirmFar) and the audited manual arrival are their own paths.
+    if (nextStatus === 'arrived_at_destination' && !confirmFar) {
+      const loc = useLocationStore.getState();
+      if (holdsDestinationArrival(activeTrip, useDriverRideStore.getState().arrivalWait, loc)) {
+        if (resend) clearPendingTripStep(profile.id);
+        else Toast.show({ type: 'info', text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }), visibilityTime: 4000 });
+        return;
+      }
+    }
+
     // Immediate visual feedback: the spinner on the button. The button is shared by every mounted
     // copy of these actions: only this attempt frees it (TG-96).
     const token = useDriverRideStore.getState().beginAdvance();
@@ -1581,6 +1594,19 @@ export function useDriverRideActions() {
         // If gated by proximity, the backend stored gps_override_requested_at
         // and is awaiting rider confirmation. Show driver a waiting state.
         if (result?.gated && result.reason === 'pending_rider_confirmation') {
+          // TG-160: keep the wait on the sheet, not only in a 4 s toast. The request UUID (00783)
+          // lets the sheet ask the server whether the audited destination arrival is available.
+          useDriverRideStore.getState().setArrivalWait({
+            rideId: activeTrip.id,
+            target: result.target === 'pickup' || result.target === 'destination' ? result.target : null,
+            requestId: typeof result.request_id === 'string' ? result.request_id : null,
+            answer: result.answer === 'rejected' ? 'rejected' : 'pending',
+            rejectionId: typeof result.rejection_id === 'string' ? result.rejection_id : null,
+            // What the wait is for, so a later row that cleared the request retires it (review B1).
+            rideVersion: typeof result.ride_version === 'number' ? result.ride_version : null,
+            dropoff: activeTrip.dropoff_location ?? null,
+          });
+          logger.info('[DriverRide] arrival waits for the passenger', { ride_id: activeTrip.id, target: result.target ?? null });
           Toast.show({
             type: 'info',
             text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }),

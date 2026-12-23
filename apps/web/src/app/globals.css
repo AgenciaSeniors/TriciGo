@@ -369,6 +369,12 @@ body {
   outline-offset: 2px;
 }
 
+/* The default orange ring blends into these home page backgrounds. */
+.bento-tile--primary a:focus-visible,
+.section--orange a:focus-visible {
+  outline-color: var(--on-primary);
+}
+
 /* ── Utility Classes ─────────────────────────── */
 .input-base {
   width: 100%;
@@ -1074,6 +1080,7 @@ body {
    Bento grid — modern home sections
    ══════════════════════════════════════════════════ */
 .bento {
+  container: home-cards / inline-size;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-auto-rows: minmax(150px, auto);
@@ -1094,6 +1101,7 @@ body {
   border: 1px solid var(--border-light);
   background: var(--bg-card);
   padding: 1.75rem;
+  overflow-wrap: anywhere;
   overflow: hidden;
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
@@ -1174,7 +1182,11 @@ a.bento-tile:hover {
   background: #07070e;
   border: 1px solid var(--border);
 }
-.bento-tile--dark h3 { color: #fff; }
+.bento-tile--dark h3 {
+  color: #fff;
+  font-size: 1.4rem;
+  font-size: clamp(1.15rem, 12.8cqi, 1.4rem);
+}
 .bento-tile--dark p { color: rgba(255, 255, 255, 0.7); }
 .bento-tile--dark .bento-icon {
   background: rgba(255, 255, 255, 0.1);
@@ -1282,6 +1294,25 @@ a.bento-tile:hover {
   .bento { grid-template-columns: 1fr; }
   .bento-2, .bento-3, .bento-4 { grid-column: span 1; }
   .bento-tile--row { flex-direction: column; align-items: flex-start; text-align: left; }
+}
+
+/* At larger text sizes, a desktop viewport may only fit two cards.
+   Widen the spans without creating implicit columns in the mobile grid. */
+@media (width > 768px) {
+  @container home-cards (width < 45rem) {
+    .bento-tile { grid-column: span 2; }
+    .bento-2, .bento-3, .bento-4 { grid-column: 1 / -1; }
+    .bento-tall { grid-row: span 1; }
+  }
+}
+@container home-cards (width <= 27rem) {
+  .bento-tile { grid-column: 1 / -1; }
+  .bento-tile--row { flex-direction: column; align-items: flex-start; text-align: left; }
+}
+
+@container home-cards (width < 14rem) {
+  .bento-tile { padding-inline: 5cqi; }
+  .bento-btn { padding-inline: 6cqi; }
 }
 
 /* ── FAQ accordion (native <details>, no JS) ── */
@@ -2349,6 +2380,11 @@ a.bento-tile:hover {
   font-size: var(--text-sm);
   padding: 0.3rem 0;
   transition: color var(--transition-fast);
+}
+
+/* Leave room for the focus outline and its offset when tabbing near an edge. */
+.footer-grid .footer-link {
+  scroll-margin-block: 6px;
 }
 
 .footer-link:hover {

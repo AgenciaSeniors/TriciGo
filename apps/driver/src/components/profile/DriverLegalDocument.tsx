@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Pressable, ActivityIndicator, ScrollView, Platform, useColorScheme } from 'react-native';
+import { View, Pressable, ActivityIndicator, ScrollView, Platform } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { WebView } from 'react-native-webview';
@@ -25,7 +26,7 @@ type ReadState = 'loading' | 'error' | { fallback: number } | { content: CmsCont
 export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentProps) {
   const insets = useSafeAreaInsets();
   const { t, i18n } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const fallbackUrl = `https://tricigo.com/${slug}`;
@@ -89,7 +90,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
               <Text
                 key={idx}
                 variant="body"
-                style={{ color: midnightEmber.screen.text.secondary, lineHeight: 22, marginBottom: 16 }}
+                style={{ color: isDark ? palette.ink.secondary : midnightEmber.screen.text.secondary, lineHeight: 22, marginBottom: 16 }}
               >
                 {paragraph.trim()}
               </Text>

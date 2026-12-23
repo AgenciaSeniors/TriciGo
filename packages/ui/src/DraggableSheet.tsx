@@ -64,6 +64,12 @@ export interface DraggableSheetProps {
    * sheet: camera padding and recenter button, TG-110 B3). Unset keeps gorhom's default.
    */
   enableDynamicSizing?: boolean;
+  /**
+   * The measured height of the pinned footer, safe area included, each time it
+   * changes: for a screen whose lowest snap point has to hold all of it (the
+   * driver's trip sheet with the arrival wait above the step action, TG-160).
+   */
+  onFooterHeight?: (height: number) => void;
 }
 
 interface FooterState {
@@ -117,6 +123,7 @@ export function DraggableSheet({
   footer,
   topInset = 0,
   enableDynamicSizing,
+  onFooterHeight,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
   const ref = sheetRef ?? internalRef;
@@ -127,13 +134,19 @@ export function DraggableSheet({
   // Dark: the brand's navy page color (cubanDark, TG-101), also under the footer.
   const sheetColor = isDark ? cubanDark.bg.paper : '#FFFFFF';
   const withFooter = hasContent(footer);
-  const [footerHeight, setFooterHeight] = useState(0);
+  const [footerHeight, setFooterHeightState] = useState(0);
+  const onFooterHeightRef = useRef(onFooterHeight);
+  onFooterHeightRef.current = onFooterHeight;
+  const setFooterHeight = useCallback((height: number) => {
+    setFooterHeightState(height);
+    onFooterHeightRef.current?.(height);
+  }, []);
   // The footer covers the bottom of the sheet (safe area included): the content
   // needs room to scroll its last row above it.
   const contentBottomPad = withFooter ? footerHeight + 16 : 24 + bottomPad;
   const footerState = useMemo<FooterState>(
     () => ({ node: footer, background: sheetColor, bottomPad, onHeight: setFooterHeight }),
-    [footer, sheetColor, bottomPad],
+    [footer, sheetColor, bottomPad, setFooterHeight],
   );
 
   // Dark: the brand's navy page color and its opaque border (cubanDark, TG-101).

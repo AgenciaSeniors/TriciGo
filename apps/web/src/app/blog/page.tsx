@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
+import BlogReadError from './BlogReadError';
+import { blogPageHref, parseBlogPage } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
@@ -24,8 +24,14 @@ const sidePadding = 'min(1.5rem, 5vw)';
 const panelPadding = { paddingBlock: '1.5rem', paddingInline: sidePadding };
 
 interface BlogSearchParams {
-  q?: string;
+  q?: string | string[];
   page?: string | string[];
+}
+
+// Next passes repeated parameters as an array. Match the middleware's
+// searchParams.get('q') on later pages, including a blank first value.
+function searchQuery(q: BlogSearchParams['q']): string {
+  return ((Array.isArray(q) ? q[0] : q) ?? '').trim();
 }
 
 // Page 1 keeps what blog/layout.tsx says (canonical /blog). Page 2 onwards has
@@ -37,7 +43,7 @@ export async function generateMetadata({
   searchParams: Promise<BlogSearchParams>;
 }): Promise<Metadata> {
   const { q, page } = await searchParams;
-  if ((q ?? '').trim()) return { robots: { index: false, follow: true } };
+  if (searchQuery(q)) return { robots: { index: false, follow: true } };
   const n = parseBlogPage(page);
   if (n === null || n === 1) return {};
   return {
@@ -46,9 +52,12 @@ export async function generateMetadata({
   };
 }
 
-async function firstPage(query: string): Promise<BlogIndexView> {
-  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => []);
-  return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
+// src/middleware.ts reads every page of the index, the first one included, so
+// that a failed read can tell the browser not to keep the answer (TG-361).
+// Page 1 always exists: when nothing was handed over, its read failed, and it
+// offers a retry instead of the list (TG-317).
+async function firstPage(): Promise<BlogIndexView | null> {
+  return readBlogView<BlogIndexView>().catch(() => null);
 }
 
 export default async function BlogPage({
@@ -57,13 +66,13 @@ export default async function BlogPage({
   searchParams: Promise<BlogSearchParams>;
 }) {
   const { q, page } = await searchParams;
-  const query = (q ?? '').trim();
-  // Page 1 always exists: when its read fails it shows without the list. The
-  // others may not, so src/middleware.ts reads them. One that is missing does
-  // not get here, and one that could not be read is an error (TG-16).
-  const slice =
-    parseBlogPage(page) === 1 ? await firstPage(query) : await readBlogView<BlogIndexView>();
-  const posts = slice.items;
+  const query = searchQuery(q);
+  // src/middleware.ts reads the list, with the same query. Page 1 always
+  // exists and can offer a retry when its read fails. The others may not: one
+  // that is missing does not get here, and one that could not be read is an
+  // error (TG-16).
+  const slice = parseBlogPage(page) === 1 ? await firstPage() : await readBlogView<BlogIndexView>();
+  const posts = slice?.items ?? [];
 
   return (
     <main
@@ -118,7 +127,9 @@ export default async function BlogPage({
         </button>
       </form>
 
-      {posts.length === 0 && query ? (
+      {slice === null ? (
+        <BlogReadError />
+      ) : posts.length === 0 && query ? (
         // F83 (TG-128): a search with no result offers a way out.
         <div
           style={{
@@ -146,6 +157,7 @@ export default async function BlogPage({
             <Link
               key={post.id}
               href={`/blog/${post.slug}`}
+              aria-label={post.title_es?.trim() || post.excerpt_es?.trim() || post.slug}
               style={{ textDecoration: 'none', color: 'inherit' }}
             >
               <article style={{ border: '1px solid var(--border-light)', borderRadius: '1rem', overflow: 'hidden' }}>
@@ -203,7 +215,7 @@ export default async function BlogPage({
         </div>
       )}
 
-      {slice.pages > 1 && (
+      {slice && slice.pages > 1 && (
         <nav
           aria-label="Páginas del blog"
           style={{

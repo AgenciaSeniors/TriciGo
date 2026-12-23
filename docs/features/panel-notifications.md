@@ -10,9 +10,11 @@ The feature has no rollout flag.
 
 An individual send starts directly. The search uses `adminService.getUsers`
 after two characters and shows up to ten results. Selecting a row stores
-its ID. Editing the search text alone can leave the old ID selected.
-Verify the name and phone on the intended row and select it explicitly.
-Canceling the draft clears its selection. The operator path accepts one
+its ID. Editing or clearing the query removes the ID and the results
+but preserves the draft message. The search generation discards late results.
+Changing audiences or canceling also clears the recipient. Even if the
+text matches the original name, check the phone and pick the row again.
+The operator path accepts one
 recipient in the announcement category with no custom data. Check
 `supabase/functions/_shared/panel-roles.ts` and migration 00673.
 
@@ -40,7 +42,6 @@ can duplicate notifications.
 
 For a local recheck, review the synthetic cases in
 `massSends.screen.test.tsx` and `notificationHistory.screen.test.tsx`.
-To check the recipient precaution without submitting anything, use a
-synthetic list with two distinct names, choose the first, edit the search
-and observe the selection indicator. Cancel the draft. No live send or
-production account is needed.
+The role cases in `notificationRecipient.screen.test.tsx` cover edits,
+stale responses, cancellation and audience changes with mocked services.
+Check that sending stays disabled until a fresh selection.

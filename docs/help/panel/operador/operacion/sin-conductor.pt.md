@@ -1,7 +1,7 @@
 ---
 {
   "title": "Falar pelo WhatsApp com quem ficou sem motorista",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/operador",
   "features": [
     "panel-missed"
@@ -18,6 +18,7 @@
 
 ## Se algo mudar
 
+- Se a consulta falhar, escolha **Recarregar o cupom**. A lista de passageiros também será atualizada. Com o erro, não dá para saber se há um cupom ativo. Aguarde o resultado antes de sugerir outro desconto.
 - Se o botão estiver desabilitado, veja se falta um telefone confirmado ou se a pessoa já voltou a viajar. Se o pedido mudou, confira a linha atualizada antes de continuar.
 - Se a mensagem vier sem desconto, não acrescente um. Cada telefone confirmado só pode receber um cupom. Fale com um administrador se for preciso criar uma promoção.
 - **Contatados** mostra quem registrou o contato e quando. Antes de escolher **Escrever de novo**, confira no WhatsApp se a mensagem anterior foi enviada. Ao preparar outra mensagem, o painel registra um novo contato.

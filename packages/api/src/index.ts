@@ -10,9 +10,9 @@ export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
 export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
-export type { SignupPromotion } from './services/ride.service';
+export type { SignupPromotion, RiderArrivalResponse } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
-export type { CurrentVehicleChange, VehicleRemoval } from './services/driver.service';
+export type { CurrentVehicleChange, VehicleRemoval, DestinationArrivalEligibility, ArrivalGateFields } from './services/driver.service';
 export { reviewService } from './services/review.service';
 export { adminService } from './services/admin.service';
 export type { PendingAccountSummary, PendingAccountDeletability, AdminRideMessage } from './services/admin.service';
@@ -30,7 +30,8 @@ export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
-export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
+export { uploadFileFromUri, isDocumentLockedError, isUploadFailedError, UploadFailedError, uploadFailureKind, UPLOAD_MAX_MB } from './services/_storage-upload';
+export type { UploadFailureKind } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
@@ -185,8 +186,32 @@ export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './service
 export {
   corporateService,
   CORPORATE_REQUEST_SESSION_CHANGED,
+  CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,
+  type CorporateRequestReceipt,
 } from './services/corporate.service';
+export {
+  corporateRequestKeys,
+  corporateRequestKeyName,
+  CORPORATE_REQUEST_KEY_STORAGE_FAILED,
+  CORPORATE_REQUEST_KEY_CORRUPT,
+  CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
+  processLock,
+  webLocks,
+  type CorporateRequestKeyLock,
+  type CorporateRequestPointer,
+  type CorporateRequestKeys,
+  type CorporateRequestKeyStore,
+} from './services/corporate-request-key';
+export {
+  corporateRequestFlow,
+  corporateRequestSessionUser,
+  isCorporateRequestOwner,
+  type CorporateRequestFlow,
+  type CorporateRequestOutcome,
+  type CorporateRequestDraft,
+  type CorporateRequestRecovery,
+} from './services/corporate-request-flow';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';

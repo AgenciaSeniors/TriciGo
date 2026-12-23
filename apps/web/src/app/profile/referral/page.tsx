@@ -391,7 +391,6 @@ export default function ReferralPage() {
                 fontFamily: 'monospace',
                 letterSpacing: '0.08em',
                 color: 'var(--text-primary)',
-                outline: 'none',
               }}
             />
             <button

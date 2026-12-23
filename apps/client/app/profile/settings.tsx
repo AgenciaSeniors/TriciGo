@@ -306,6 +306,14 @@ export default function SettingsScreen() {
   const languageLabel =
     currentLang === 'es' ? t('profile.spanish') : currentLang === 'en' ? t('profile.english') : t('profile.portuguese', { defaultValue: 'Portugués' });
 
+  // Each switch's explanation, shown under its label and read as its hint (TG-335).
+  const notifPhoneOffText = phonePermission.blocked ? t('profile.notif_phone_off') : undefined;
+  const mapDetailText = t('profile.map_detail_desc');
+  const smsText = t('profile.notif_sms_desc');
+  const marketingText = t('profile.marketing_settings_subtitle', {
+    defaultValue: 'Las campañas de TriciGo con promociones y novedades',
+  });
+
   return (
     <Screen scroll bg="cuban" padded>
       <View className="pt-4">
@@ -339,13 +347,14 @@ export default function SettingsScreen() {
             icon="notifications-outline"
             tint="#F59E0B"
             label={t('profile.notifications_toggle')}
-            subtitle={phonePermission.blocked ? t('profile.notif_phone_off') : undefined}
+            subtitle={notifPhoneOffText}
             isLast={!notificationsOn}
             right={
               <Switch
                 value={notificationsOn}
                 onValueChange={handleNotificationToggle}
                 accessibilityLabel={t('profile.notifications_toggle')}
+                accessibilityHint={notifPhoneOffText}
               />
             }
           />
@@ -393,9 +402,16 @@ export default function SettingsScreen() {
             icon="business-outline"
             tint="#FF4D00"
             label={t('profile.map_detail')}
-            subtitle={t('profile.map_detail_desc')}
+            subtitle={mapDetailText}
             isLast
-            right={<Switch value={mapDetail} onValueChange={setMapDetail} accessibilityLabel={t('profile.map_detail')} />}
+            right={
+              <Switch
+                value={mapDetail}
+                onValueChange={setMapDetail}
+                accessibilityLabel={t('profile.map_detail')}
+                accessibilityHint={mapDetailText}
+              />
+            }
           />
         </ProfileSection>
 
@@ -405,13 +421,14 @@ export default function SettingsScreen() {
             icon="chatbubble-ellipses-outline"
             tint="#FF4D00"
             label={t('profile.notif_sms')}
-            subtitle={t('profile.notif_sms_desc')}
+            subtitle={smsText}
             isLast={!showMarketingRow}
             right={
               <Switch
                 value={smsEnabled}
                 disabled={smsLoading}
                 accessibilityLabel={t('profile.notif_sms')}
+                accessibilityHint={smsText}
                 onValueChange={async (enabled) => {
                   if (!userId) return;
                   setSmsEnabled(enabled);
@@ -433,15 +450,14 @@ export default function SettingsScreen() {
               icon="megaphone-outline"
               tint="#FF4D00"
               label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
-              subtitle={t('profile.marketing_settings_subtitle', {
-                defaultValue: 'Las campañas de TriciGo con promociones y novedades',
-              })}
+              subtitle={marketingText}
               isLast
               right={
                 <Switch
                   value={marketingEnabled}
                   disabled={marketingPending !== null}
                   accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
+                  accessibilityHint={marketingText}
                   onValueChange={handleMarketingToggle}
                 />
               }

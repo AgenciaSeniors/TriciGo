@@ -133,6 +133,9 @@ export default function AnnouncementsAdminPage() {
       return;
     }
     try {
+      // The editor has no city field, so an edit never sends city_id: sending null made a
+      // city announcement global, and copying the old city would undo a change made
+      // meanwhile (TG-174). Only a new announcement is created for all cities.
       const base = {
         title_es: form.title_es.trim(),
         body_es: form.body_es.trim() || null,
@@ -142,7 +145,6 @@ export default function AnnouncementsAdminPage() {
         is_active: form.is_active,
         starts_at: inputToIso(form.starts_at),
         ends_at: inputToIso(form.ends_at),
-        city_id: null,
         priority: Number.isFinite(form.priority) ? form.priority : 0,
         notify_on_publish: form.notify_on_publish,
       };
@@ -157,7 +159,7 @@ export default function AnnouncementsAdminPage() {
           notified_at: prev?.notified_at ?? null,
         });
       } else {
-        const created = await announcementService.create({ ...base, notified_at: null });
+        const created = await announcementService.create({ ...base, city_id: null, notified_at: null });
         showToast('success', t('announcements.toast_created', { defaultValue: 'Anuncio creado' }));
         offerNotifyOnPublish(created);
       }
