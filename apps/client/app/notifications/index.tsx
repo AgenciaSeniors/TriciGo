@@ -150,7 +150,7 @@ export default function NotificationsScreen() {
     setLoading(true);
     if (reset) setLoadError(false);
     try {
-      const data = await askAfterReads(() => {
+      await askAfterReads(() => {
         // The server leaves what is read out of «No leídas»: the page starts after the ones still in it.
         const shown = useNotificationStore.getState().notifications;
         const offset = filter === 'unread' ? shown.filter((n) => !n.read).length : shown.length;
@@ -159,20 +159,20 @@ export default function NotificationsScreen() {
           limit: 20,
           offset: reset ? 0 : offset,
         });
-      }, isCurrent);
-      if (!data) return;
-      setLoadError(false);
-      if (reset) {
-        setNotifications(data);
-      } else {
-        appendNotifications(data);
-      }
-      setHasMore(data.length === 20);
-      if (data.length > 0) {
-        setHasAnyNotice(true);
-      } else if (reset && filter === 'all') {
-        setHasAnyNotice(false);
-      }
+      }, isCurrent, (data) => {
+        setLoadError(false);
+        if (reset) {
+          setNotifications(data);
+        } else {
+          appendNotifications(data);
+        }
+        setHasMore(data.length === 20);
+        if (data.length > 0) {
+          setHasAnyNotice(true);
+        } else if (reset && filter === 'all') {
+          setHasAnyNotice(false);
+        }
+      });
     } catch (err) {
       if (!isCurrent()) return;
       logger.error('Error fetching notifications', { error: String(err) });
