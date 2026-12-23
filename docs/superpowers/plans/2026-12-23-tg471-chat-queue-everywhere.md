@@ -30,6 +30,9 @@ The open chat owned the queue. Seen on the emulator:
 - Rejected with the chat closed: a notice that does not hide by itself and
   leads to the chat. It goes away when the account changes, because it quotes
   that account's message.
+- Rider chat without a connection: one notice, the app's own above every screen.
+  The red strip of the chat repeated it, stuck to the first bubble. A message
+  sent offline still says that it waits.
 - Driver chat at 360 wide: no microphone, quick replies 44 high in a row that
   measures its content, header and write bar from side to side.
 
@@ -54,6 +57,8 @@ The open chat owned the queue. Seen on the emulator:
 
 - Without a sign of life the app cannot send: Android stops its timers in the
   background. It goes out on coming back.
+- The web chat still has two notices without a connection, the site's red one and
+  the chat's amber one. The site's notice is shared by every page.
 - Two web tabs: the bubble in the tab that did not send it changes when the row
   arrives by realtime or by the poll. If it is rejected, the tab that sent it
   says so.

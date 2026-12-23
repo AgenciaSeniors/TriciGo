@@ -1020,7 +1020,6 @@
     "error_title": "Erro ao carregar mensagens",
     "no_messages_hint": "Toque em uma resposta rápida ou escreva abaixo",
     "no_messages_title": "Comece a conversa",
-    "offline_banner": "Sem conexão. Suas mensagens serão enviadas quando você reconectar.",
     "queued": "Mensagem na fila",
     "queued_hint": "Será enviada quando a conexão voltar",
     "report_action": "Reportar",

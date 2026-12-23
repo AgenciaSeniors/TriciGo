@@ -13,9 +13,10 @@
 // test can bring the network back) are replaced.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { chatService } from '@tricigo/api';
-import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { chatService, setOnlineStatus } from '@tricigo/api';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse,
@@ -28,6 +29,7 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { OfflineBanner } from '@/components/OfflineBanner';
 import { useChatOutbox } from '@/hooks/useChatOutbox';
 import ChatScreen from '../../../app/chat/[rideId]';
 
@@ -174,5 +176,21 @@ describe('rider chat: the state of my message', () => {
     const row = await waitFor(() => myMessageRow('Ya salgo'));
     expect(markOf(row)).toBe('Ionicons:checkmark-done');
     expect(row.getAttribute('aria-label')).toContain(tr('chat.message_read', R));
+  });
+
+  // TG-471 (P25): the chat added a red strip under the app's own notice.
+  it('without a connection there is one notice, the one above every screen', async () => {
+    setOnlineStatus(false);
+    try {
+      await renderScreen(OfflineBanner);
+      await sendFromTheComposer('Estoy en la esquina');
+      await waitFor(() => expect(markOf(myMessageRow('Estoy en la esquina'))).toBe('Ionicons:time-outline'));
+      for (const listener of [...net.listeners]) await act(async () => listener({ isConnected: false, isInternetReachable: false }));
+
+      expect(screenText().match(/Sin conexión/g)).toHaveLength(1);
+      expect(screenText()).toContain(tr('offline_banner.reconnecting'));
+    } finally {
+      setOnlineStatus(true);
+    }
   });
 });

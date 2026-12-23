@@ -1020,7 +1020,6 @@
     "error_title": "Couldn't load messages",
     "no_messages_hint": "Tap a quick reply or type below",
     "no_messages_title": "Start the conversation",
-    "offline_banner": "No connection. Your messages will be sent when you're back online.",
     "queued": "Message queued",
     "queued_hint": "It will be sent when you're back online",
     "report_action": "Report",
