@@ -163,6 +163,8 @@ describe('support tickets follow the panel', () => {
     await press(queryAllButtons(/Hotel Nacional/)[0]!);
 
     await press(getByText('Otro'));
+    // Dark on the orange, 5.7:1; white gave 3.3:1.
+    expect(getComputedStyle(getByText('Otro')).color).toBe('rgb(17, 17, 17)');
     expect(screenText()).not.toContain('¿Qué viaje? (opcional)');
     await typeInto(getField('Describe brevemente tu problema'), 'Una sugerencia');
     await press(getButton('Enviar ticket'));

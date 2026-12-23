@@ -12,7 +12,7 @@ import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService, supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -291,13 +291,15 @@ export default function DriverHelpScreen() {
               <Pressable
                 key={cat.value}
                 onPress={() => setCategory(cat.value)}
-                className="px-3 py-1.5 rounded-full"
+                accessibilityRole="button"
+                accessibilityState={{ selected: category === cat.value }}
+                className="min-h-[44px] justify-center px-4 rounded-full"
                 style={{ backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
               >
                 <Text
                   variant="caption"
                   className="font-medium"
-                  style={{ color: category === cat.value ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.secondary }}
+                  style={{ color: category === cat.value ? colors.brand.black : midnightEmber.screen.text.secondary }}
                 >
                   {t(cat.key)}
                 </Text>
@@ -320,13 +322,13 @@ export default function DriverHelpScreen() {
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       accessibilityLabel={label}
-                      className="px-3 py-1.5 rounded-full"
+                      className="min-h-[44px] justify-center px-4 rounded-full"
                       style={{ backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
                     >
                       <Text
                         variant="caption"
                         className="font-medium"
-                        style={{ color: active ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.secondary }}
+                        style={{ color: active ? colors.brand.black : midnightEmber.screen.text.secondary }}
                       >
                         {label}
                       </Text>
