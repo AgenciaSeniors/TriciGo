@@ -240,11 +240,14 @@ export type PromoOrigin = 'home' | 'signup' | 'link' | 'carried' | 'typed';
  * the only one the home may fill in. `autoCheck`: the sheet may still check it by itself. An answer
  * to a tap, or an automatic check that failed or was refused, takes that away until the rider writes
  * the field again; a vehicle, payment or destination change, or opening the sheet, gives nothing back.
+ * `checkFailed` (TG-467): a check nobody tapped for got no answer, so the code is in the field with
+ * no discount. It belongs to this entry only, and any answer about it takes it away.
  */
 export interface PromoEntry {
   id: number;
   origin: PromoOrigin | null;
   autoCheck: boolean;
+  checkFailed: boolean;
 }
 
 /**
@@ -256,7 +259,7 @@ export type FirstBookingProof = 'pending' | 'failed' | 'empty' | 'completed';
 
 let promoEntrySeq = 0;
 function newPromoEntry(origin: PromoOrigin | null): PromoEntry {
-  return { id: ++promoEntrySeq, origin, autoCheck: true };
+  return { id: ++promoEntrySeq, origin, autoCheck: true, checkFailed: false };
 }
 
 /** A new code in the field: no answer about it, and no check of an earlier one counts for it. */
@@ -291,6 +294,16 @@ export function promoResultOf(
   const r = s.promoResult;
   if (!r || promoCodeHeld(s)) return null;
   return r.valid && r.fareCup !== promoFareOf(s) ? null : r;
+}
+
+/**
+ * The code in the field could not be checked by itself and nothing answered about it since
+ * (TG-467): the sheet says so next to the price, and a tap on "Aplicar" tries again.
+ */
+export function promoCheckFailedOf(
+  s: Pick<RideState, 'promoCode' | 'promoResult' | 'promoEntry' | 'signupPromoKnown' | 'homeHistory'>,
+): boolean {
+  return s.promoEntry.checkFailed && !s.promoResult && !!s.promoCode.trim() && !promoCodeHeld(s);
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {
@@ -495,6 +508,8 @@ interface RideState {
   adoptPromoCode: (entryId: number) => void;
   /** The sheet stops checking this entry by itself until the rider writes the field again. */
   endPromoAutoCheck: (entryId: number) => void;
+  /** A check nobody tapped for got no answer: no discount, no more checks by itself, and the sheet says so (TG-467). */
+  failPromoAutoCheck: (entryId: number) => void;
   /** A change of vehicle, payment or route: a discount goes (it was for another fare), a refusal stays. */
   dropPromoDiscount: () => void;
   setHomeHistory: (userId: string | null, proof: FirstBookingProof) => void;
@@ -1068,6 +1083,9 @@ export const useRideStore = create<RideState>((set, get) => {
   endPromoAutoCheck: (entryId) =>
     set((s) => (s.promoEntry.id === entryId && s.promoEntry.autoCheck
       ? { promoEntry: { ...s.promoEntry, autoCheck: false } } : s)),
+  failPromoAutoCheck: (entryId) =>
+    set((s) => (s.promoEntry.id === entryId
+      ? { promoResult: null, promoEntry: { ...s.promoEntry, autoCheck: false, checkFailed: true } } : s)),
   dropPromoDiscount: () =>
     set((s) => (!s.promoResult || isLastingPromoRefusal(s.promoResult) ? s : { promoResult: null })),
   setHomeHistory: (userId, proof) =>
@@ -1082,7 +1100,11 @@ export const useRideStore = create<RideState>((set, get) => {
         },
       }),
     })),
-  setPromoResult: (promoResult) => set({ promoResult }),
+  // An answer about the code in the field ends what a failed check said about it (TG-467).
+  setPromoResult: (promoResult) =>
+    set((s) => (promoResult && s.promoEntry.checkFailed
+      ? { promoResult, promoEntry: { ...s.promoEntry, checkFailed: false } }
+      : { promoResult })),
   setPromoValidating: (promoValidating) => set({ promoValidating }),
   setSignupPromo: (signupPromo, signupPromoKnown) => set({ signupPromo, signupPromoKnown }),
   carryPromoCode: (code) =>

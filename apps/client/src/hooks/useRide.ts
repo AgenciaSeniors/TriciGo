@@ -476,9 +476,9 @@ export function useRideActions() {
     } catch {
       if (!isMine()) return;
       if (auto) {
-        // A passing failure of a check nobody asked for: the code stays, with no message and no
-        // discount (the previous answer's goes too), and waits for a tap.
-        setPromoResult(null);
+        // A passing failure of a check nobody asked for: the code stays, with no discount (the
+        // previous answer's goes too), and waits for a tap. The sheet says so (TG-467).
+        useRideStore.getState().failPromoAutoCheck(promoEntry.id);
       } else {
         // The answer to a tap holds at any fare.
         setPromoResult({

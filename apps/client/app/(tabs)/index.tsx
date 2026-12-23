@@ -45,6 +45,7 @@ import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { PromoCheckFailedLine } from '@/components/PromoCheckFailedLine';
 import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
 import { AddStopRow, BookingStopRows, canAddStop, needsNewStopSlot } from '@/components/BookingStopRows';
@@ -5511,6 +5512,8 @@ function SelectingView({ openPicker, homePromoCode }: {
                   })}
             </Text>
           )}
+          {/* TG-467: a code checked by itself that got no answer is in the field with no discount. */}
+          {selectedEstimate && !tooClose && <PromoCheckFailedLine />}
           {/* TG-106: the label on the left and the price on the right, each in one line.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}
@@ -5867,6 +5870,8 @@ function ReviewingView() {
         </View>
       )}
 
+      {/* TG-467: next to the price on the button, which carries no discount. */}
+      <PromoCheckFailedLine marginTop={0} />
       {/* Bug 29: Disable confirm button while promo is validating */}
       <NativeGuestRideForm />
       <Button

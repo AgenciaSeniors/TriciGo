@@ -287,6 +287,7 @@
     "payment_balance": "Saldo: {{amount}}",
     "payment_mixed_hint": "TriciCoin + dinheiro",
     "promo_applied_line": "Código {{code}}: −{{amount}}",
+    "promo_check_failed_line": "Não conseguimos verificar o código {{code}}. Toque em \"Aplicar\" para tentar de novo.",
     "share_ride_seats_q": "Quantos vão com você?",
     "share_discount": "Compartilhar viagem",
     "select_locations": "Selecione a origem e o destino",
