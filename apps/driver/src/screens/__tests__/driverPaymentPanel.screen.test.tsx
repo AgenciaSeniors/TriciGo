@@ -12,6 +12,7 @@
 
 import type { Ride } from '@tricigo/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import { Dimensions } from 'react-native';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -91,11 +92,19 @@ function heightOf(el: HTMLElement): number {
   }
 }
 
-// react-native-web reports onLayout through a ResizeObserver it creates once: this one answers
-// each observed element with the height above, like the first layout on a phone.
+// react-native-web reports onLayout through a ResizeObserver it creates once. This one reports an
+// element when it is first observed and then only when its height changed, like a phone: React
+// Native sends no onLayout for a box that kept its frame.
+const reported = new Map<Element, number>();
+let report: (entries: { target: Element }[]) => void = () => undefined;
+function reportChanged() {
+  const changed = [...reported.keys()].filter((el) => el.isConnected && reported.get(el) !== heightOf(el as HTMLElement));
+  for (const el of changed) reported.set(el, heightOf(el as HTMLElement));
+  if (changed.length > 0) report(changed.map((target) => ({ target })));
+}
 vi.stubGlobal('ResizeObserver', class {
-  constructor(private readonly report: (entries: { target: Element }[]) => void) {}
-  observe(target: Element) { queueMicrotask(() => this.report([{ target }])); }
+  constructor(callback: typeof report) { report = callback; }
+  observe(target: Element) { if (!reported.has(target)) reported.set(target, -1); queueMicrotask(reportChanged); }
   unobserve() {}
   disconnect() {}
 });
@@ -128,6 +137,7 @@ function snaps(phone: Phone): number[] {
 const contentRoom = (phone: Phone) => snaps(phone).map((h) => h - SHEET_HANDLE_H - heightOf(footer()!));
 
 beforeEach(() => {
+  reported.clear();
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return heightOf(this); } });
   useDriverRideStore.setState({ arrivalWait: null });
   backend = installFakeSupabase();
@@ -213,6 +223,45 @@ describe('the money line on the trip panel (TG-109)', { timeout: 30_000 }, () =>
     expect(contentRoom(phone)[2]).toBeGreaterThanOrEqual(MIN_SHEET_CONTENT_H);
   });
 
+  /** The next state of the same trip, on the view that is already mounted, until the layout settles. */
+  async function step(over: Partial<Ride>, heights: { money: number; step?: number }) {
+    layout = { ...layout, ...heights };
+    for (let pass = 0; pass < 4; pass += 1) {
+      await act(async () => {
+        if (pass === 0) useDriverRideStore.setState({ activeTrip: trip(over) });
+        reportChanged();
+        await new Promise((done) => setTimeout(done, 5));
+      });
+    }
+  }
+
+  // Every other test mounts the view on its step. On a phone one view lives the whole trip, and the
+  // line keeps its size from one step to the next.
+  it.each(PHONES)('%s: walking the trip, each step has the heights of a fresh view', async (_name, phone) => {
+    const size = HEIGHTS[phone.w];
+    const steps: [Partial<Ride>, { money: number; step: number }][] = [
+      [{ status: 'accepted' }, { money: size.way, step: size.step }],
+      [{ status: 'driver_en_route' }, { money: size.way, step: size.step }],
+      [{ status: 'arrived_at_pickup' }, { money: size.way, step: size.step }],
+      [{ status: 'in_progress' }, { money: size.way, step: size.step }],
+      // A stop added on the way changes the fare, not the size of the line.
+      [{ status: 'in_progress', estimated_fare_cup: 3100, estimated_fare_trc: 3100 }, { money: size.way, step: size.step }],
+      [{ status: 'arrived_at_destination', estimated_fare_cup: 3100, estimated_fare_trc: 3100 }, { money: size.destination, step: size.step }],
+      [{ status: 'arrived_at_destination', estimated_fare_cup: 3100, estimated_fare_trc: 3100 }, { money: size.destination, step: size.stepOffline }],
+    ];
+    const below = phone.h - tripSheetMapTopInset({ windowH: phone.h, topInset: tripSheetTopInset(STATUS_BAR) });
+    await show(phone, steps[0]![0], steps[0]![1]);
+    for (const [over, heights] of steps) {
+      await step(over, heights);
+      const footerH = 16 + phone.bottom + heights.step + heights.money;
+      const fresh = tripSheetSnapPoints({
+        windowH: phone.h, topInset: tripSheetTopInset(STATUS_BAR), bottomInset: phone.bottom, footerH, moneyH: heights.money,
+      }).map((p) => (typeof p === 'number' ? p : below * parseFloat(p) / 100));
+      expect(pinned(), over.status).toBe(true);
+      expect(snaps(phone), over.status).toEqual(fresh);
+    }
+  });
+
   // TG-160: the wait for the passenger is pinned in the same footer, and it goes first.
   describe('while the passenger has not confirmed the arrival (TG-160)', () => {
     const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
@@ -232,6 +281,29 @@ describe('the money line on the trip panel (TG-109)', { timeout: 30_000 }, () =>
       expect(inFooter('arrival-wait')).toBe(true);
       expect(pinned()).toBe(true);
       await waitFor(() => { for (const room of contentRoom(phone)) expect(room).toBeGreaterThanOrEqual(0); });
+    });
+
+    it('320 x 480: the wait arrives and leaves on the same view, and the money gives way and comes back', async () => {
+      const phone: Phone = { w: 320, h: 480, bottom: 0 };
+      const size = HEIGHTS[320];
+      await show(phone, { status: 'driver_en_route' }, { money: size.way });
+      await step({ status: 'in_progress' }, { money: size.way, step: size.step });
+      expect(pinned()).toBe(true);
+
+      await step(waiting, { money: size.way, step: size.stepAndWait });
+      await waitFor(() => expect(inFooter('arrival-wait')).toBe(true));
+      await step(waiting, { money: size.way, step: size.stepAndWait });
+      expect(pinned()).toBe(false);
+      // The panel is the one of TG-160, as if the line did not exist.
+      const below = phone.h - tripSheetMapTopInset({ windowH: phone.h, topInset: tripSheetTopInset(STATUS_BAR) });
+      expect(snaps(phone)).toEqual(tripSheetSnapPoints({
+        windowH: phone.h, topInset: tripSheetTopInset(STATUS_BAR), bottomInset: 0, footerH: 16 + size.stepAndWait,
+      }).map((p) => (typeof p === 'number' ? p : below * parseFloat(p) / 100)));
+
+      await step({ status: 'arrived_at_destination' }, { money: size.destination, step: size.step });
+      expect(pinned()).toBe(true);
+      expect(footer()!.textContent).toContain(`${tr('trip_payment.cash', D).toUpperCase()}~${formatCUP(2600)}`);
+      expect(contentRoom(phone)[2]).toBeGreaterThanOrEqual(MIN_SHEET_CONTENT_H);
     });
 
     it('320 x 480: there is no room for all, so the money goes back to the content and the action stays in view', async () => {

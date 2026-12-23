@@ -813,13 +813,16 @@ export function DriverTripView() {
   // much to collect without opening the sheet, and the system bar is never over the commission. Its
   // height counts in the three snap points. Where it would leave no room for what scrolls
   // (fitsPinnedMoney) only its main figure is pinned, and if not even that fits it goes back to the
-  // content. The key makes heights measured for another step, amount or text size count as not
-  // measured (0), so the line is tried in the footer again.
+  // content. While a form of the line is mounted its last height holds, whatever the step: React
+  // Native sends no onLayout for a box that kept its size. The key is for a form that is not
+  // mounted: measured for another step, amount or text size, it counts as not measured (0), so the
+  // line is tried in the footer again.
   const moneyKey = [
     activeTrip?.id, activeTripStatus, activeTrip?.payment_method, activeTrip?.estimated_fare_cup,
     activeTrip?.discount_amount_cup, windowW, fontScale,
   ].join('|');
   const [moneyHeights, setMoneyHeights] = useState<{ key: string } & Partial<Record<PinnedMoneyPart, number>>>({ key: '' });
+  const mountedMoneyPart = useRef<PinnedMoneyPart | null>(null);
   const [pinnedStepH, setPinnedStepH] = useState(0);
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
@@ -1126,7 +1129,8 @@ export function DriverTripView() {
       })();
   const hasPinnedStep = !!(arrivalPanel || stepAction);
   const hasMoney = driverPaymentView(activeTrip, commissionRate) != null;
-  const moneyHeight = (part: PinnedMoneyPart) => (moneyHeights.key === moneyKey ? moneyHeights[part] ?? 0 : 0);
+  const moneyHeight = (part: PinnedMoneyPart) =>
+    moneyHeights.key === moneyKey || mountedMoneyPart.current === part ? moneyHeights[part] ?? 0 : 0;
   const pinnedPart = hasMoney
     ? PINNED_MONEY_PARTS.find((part) => fitsPinnedMoney({
       windowH, topInset: sheetTopInset, bottomInset: insets.bottom, stepH: hasPinnedStep ? pinnedStepH : 0, moneyH: moneyHeight(part),
@@ -1139,6 +1143,7 @@ export function DriverTripView() {
       {pinnedPart && (
         <View
           key={pinnedPart}
+          ref={(view) => { mountedMoneyPart.current = view ? pinnedPart : null; }}
           testID="trip-money-pinned"
           onLayout={(e) => {
             const { height } = e.nativeEvent.layout;
