@@ -229,7 +229,7 @@ export default function ReviewScreen() {
   return (
     <Screen edges={['left', 'right', 'bottom']} scroll bg="dark" statusBarStyle="light-content" padded>
       <View className="pt-4">
-        <StatusStepper steps={STEPS} currentStep="review" className="mb-6" />
+        <StatusStepper steps={STEPS} currentStep="review" variant="dark" className="mb-6" />
 
         <Text variant="h3" color="inverse" className="mb-1">
           {t('onboarding.step_review')}

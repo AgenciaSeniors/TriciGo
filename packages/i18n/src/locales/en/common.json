@@ -39,6 +39,28 @@
     "estimated": "Estimate",
     "cancellation_fee": "Cancellation fee"
   },
+  "fare_detail": {
+    "title": "Fare breakdown",
+    "trip": "Trip fare",
+    "stops": "Stops surcharge",
+    "raise": "Offer increase (+{{pct}}%)",
+    "discount": "Discount",
+    "share": "Shared ride discount",
+    "company": "Company rate adjustment",
+    "wait": "Waiting charge",
+    "wait_minutes": "Waiting charge ({{min}} min)",
+    "tip": "Tip",
+    "total_charged": "Total charged",
+    "total_estimated": "Estimated fare",
+    "band": "Price for {{from}} to {{to}} (Cuba time)",
+    "band_here": "Price for {{from}} to {{to}}",
+    "weather": "Includes ×{{times}} for bad weather",
+    "zone": "Zone minimum fare: {{zone}}",
+    "minimum": "Minimum fare applied",
+    "wait_rule": "Waiting: {{free}} min free; then {{rate}} per minute (up to {{max}})",
+    "wait_rule_open": "Waiting: {{free}} min free; then {{rate}} per minute",
+    "wait_scheduled": "On a scheduled ride, waiting counts from the agreed time"
+  },
   "cancel_reason": {
     "changed_plans": "Change of plans",
     "driver_delay": "The driver was running late",
@@ -69,6 +91,10 @@
     "delivery_details_failed": "The delivery details could not be saved",
     "passenger_no_show": "The passenger did not show up",
     "user_canceled": "Canceled by the passenger"
+  },
+  "sheet": {
+    "handle_label": "Panel height",
+    "handle_hint": "Drag up or down to make it larger or smaller."
   },
   "loading": "Loading...",
   "error": "An error occurred",

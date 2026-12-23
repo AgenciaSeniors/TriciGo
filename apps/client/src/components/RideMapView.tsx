@@ -627,7 +627,7 @@ function RideMapViewInner({
         },
         properties: {
           id: v.id,
-          icon: `marker-${v.vehicleType}`,
+          icon: markerVehicleImage(v.vehicleType),
           // The SymbolLayer below reads ['get','heading'] for iconRotate.
           // Without this property every nearby vehicle rendered facing north.
           heading: v.heading,

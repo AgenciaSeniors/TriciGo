@@ -1406,11 +1406,8 @@ a.bento-tile:hover {
 }
 
 .booking-fare-details {
-  display: flex;
-  gap: 1rem;
   font-size: 0.8rem;
   color: var(--text-secondary);
-  flex-wrap: wrap;
 }
 
 .booking-payment-methods {
@@ -2512,11 +2509,6 @@ a.bento-tile:hover {
     min-width: 95px;
     padding: 0.5rem !important;
     font-size: 0.8rem !important;
-  }
-
-  .booking-fare-details {
-    flex-direction: column;
-    gap: 0.35rem;
   }
 
   .booking-payment-methods {

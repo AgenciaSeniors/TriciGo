@@ -56,6 +56,12 @@ import {
   isLocationInCuba,
   fetchRoute,
   fetchMultiStopRoute,
+  deriveReceiptNo,
+  driverFare,
+  paidMixed,
+  rideCharge,
+  rideFareBreakdown,
+  rideFareRecord,
   trimNotes,
   guestRideFields,
   isLiveActiveRide,
@@ -74,7 +80,7 @@ import { corporatePreCheckRejection, corporateServerRejection } from './_corpora
 import { notificationService } from './notification.service';
 import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
-import type { ArrivalAnswerResult, GeoPoint, RideTooFarCause } from '@tricigo/utils';
+import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
@@ -186,6 +192,36 @@ function isMissingVehicleIdColumn(err: { code?: string; message?: string } | nul
   return /vehicle_id/.test(err.message ?? '') && /does not exist|schema cache/i.test(err.message ?? '');
 }
 
+// ─── What the server recorded about a ride's price (TG-36) ───
+
+const FARE_SNAPSHOT_COLUMNS = 'snapshot_type, total, surge_multiplier, commission_rate, commission_amount, '
+  + 'pre_waypoints_total, corporate_commission_rate, default_commission_rate_snapshot, '
+  + 'rule:pricing_rules(time_window_start, time_window_end)';
+
+type FareSnapshot = FareSnapshotRow & { commission_rate?: number | string | null; commission_amount?: number | null };
+
+/** The estimate and final snapshots of a ride. The zone columns come with 00725: before it, they are read without. */
+async function readFareSnapshots(rideId: string): Promise<FareSnapshot[]> {
+  const read = (columns: string) => getSupabaseClient().from('ride_pricing_snapshots').select(columns).eq('ride_id', rideId);
+  let { data, error } = await read(`${FARE_SNAPSHOT_COLUMNS}, zone_min_fare, zone:zones(name)`);
+  if (error && (error.code === '42703' || error.code === 'PGRST200')) ({ data, error } = await read(FARE_SNAPSHOT_COLUMNS));
+  if (error) throw error;
+  return (data ?? []) as unknown as FareSnapshot[];
+}
+
+/** The commission of a charged ride and its rate: only the 'final' snapshot has the ones that were charged. */
+function chargedCommission(snapshots: readonly FareSnapshot[]): Pick<DriverFareMoney, 'commissionCup' | 'commissionRate'> {
+  const final = snapshots.find((snap) => snap.snapshot_type === 'final');
+  return { commissionCup: final?.commission_amount ?? null, commissionRate: final?.commission_rate ?? null };
+}
+
+/** Cuba's clock when a ride for now was booked, "HH:MM". Null for a ride booked for later. */
+function bookedAtInCuba(ride: Pick<Ride, 'created_at'> & Partial<Pick<Ride, 'is_scheduled' | 'scheduled_at'>>): string | null {
+  if (ride.is_scheduled || ride.scheduled_at) return null;
+  const at = new Date(ride.created_at);
+  return Number.isNaN(at.getTime()) ? null : pricingClock(at, cubaTimeZone(at)).hhmm;
+}
+
 /** 00665: the promotion linked to the code the user registered with, when the server would apply it now. */
 export interface SignupPromotion {
   /** The promotion's code; the booking screens put it in the promo field. */
@@ -270,11 +306,12 @@ export interface CreateRideParams {
 // One call per route, shared by the service cards of the home screen. Any error
 // (the migration not applied yet, no network) means "no zone minimum": the quote
 // never fails because of the zone, and the server accepts it while
-// zone_fare_floor_enforced is off.
+// zone_fare_floor_enforced is off. TG-36: a read that failed is null, not an empty
+// list, so quoteZoneMinimums does not keep it for the next quotes of the route.
 async function fetchZoneFareMinimums(
   supabase: ReturnType<typeof getSupabaseClient>,
   pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number,
-): Promise<ZoneFareMinimum[]> {
+): Promise<ZoneFareMinimum[] | null> {
   try {
     const res = await supabase.rpc('get_zone_fare_minimums', {
       p_pickup_lat: pickupLat,
@@ -282,12 +319,14 @@ async function fetchZoneFareMinimums(
       p_dropoff_lat: dropoffLat,
       p_dropoff_lng: dropoffLng,
     });
-    if (!res || res.error || !Array.isArray(res.data)) return [];
+    // A server without the function has no zones: that is an answer.
+    if (res?.error && isMissingRpc(res.error)) return [];
+    if (!res || res.error || !Array.isArray(res.data)) return null;
     return (res.data as ZoneFareMinimum[]).filter(
       (z) => typeof z?.service_type === 'string' && Number.isFinite(Number(z.min_fare_cup)),
     );
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -319,14 +358,45 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-// Share only usable quote rates; a failed or timed-out read must be retried next time.
-function quoteExchangeRate(): Promise<number | null> {
-  const key = 'exchange:usd_cup';
-  const pending = dedupe(key, () => optionalRateWithin(() => exchangeRateService.getConfirmedUsdCupRate(), 1000));
-  void pending.then((rate) => {
-    if (rate === null && _dedupeCache.get(key)?.promise === pending) _dedupeCache.delete(key);
+// Share a read among the quotes of the moment; one that failed (null) must be asked again next time.
+function dedupeRead<T>(key: string, fetcher: () => Promise<T | null>): Promise<T | null> {
+  const pending = dedupe(key, fetcher);
+  void pending.then((value) => {
+    if (value === null && _dedupeCache.get(key)?.promise === pending) _dedupeCache.delete(key);
   });
   return pending;
+}
+
+function quoteExchangeRate(): Promise<number | null> {
+  return dedupeRead('exchange:usd_cup', () => optionalRateWithin(() => exchangeRateService.getConfirmedUsdCupRate(), 1000));
+}
+
+// ─── Waiting at the pickup, to say it before booking (TG-36) ───
+// The server charges it at the end (_wait_charge_for, 00660); nothing here changes a price.
+
+/** The server's COALESCE(free_wait_minutes, 5) and get_platform_config_numeric(..., 20). */
+const WAIT_DEFAULTS = { freeMinutes: 5, maxMinutes: 20 };
+const WAIT_CAP_TIMEOUT_MS = 1000;
+
+/** platform_config.max_billable_wait_minutes, or null when it could not be read in time. */
+function quoteWaitCap(supabase: ReturnType<typeof getSupabaseClient>): Promise<number | null> {
+  return dedupeRead('wait_cap', async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const res = await Promise.race([
+        supabase.from('platform_config').select('value').eq('key', 'max_billable_wait_minutes').maybeSingle(),
+        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), WAIT_CAP_TIMEOUT_MS); }),
+      ]);
+      if (!res || res.error) return null;
+      const raw = (res.data as { value?: unknown } | null)?.value;
+      const cap = raw == null ? Number.NaN : Number(String(raw).replace(/"/g, ''));
+      return Number.isFinite(cap) ? Math.max(0, Math.round(cap)) : WAIT_DEFAULTS.maxMinutes;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 // ─── Riders the server already told us about (TG-96) ───
@@ -835,7 +905,7 @@ export const rideService = {
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums] =
+    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -883,9 +953,10 @@ export const rideService = {
         // Not critical, and it depends on nothing above: read with the rest
         // instead of one more round trip after them (TG-79).
         this.getInsuranceConfig(params.service_type).catch(() => null),
-        dedupe(zoneKey, () =>
+        dedupeRead(zoneKey, () =>
           fetchZoneFareMinimums(supabase, params.pickup_lat, params.pickup_lng, params.dropoff_lat, params.dropoff_lng),
         ),
+        quoteWaitCap(supabase),
       ]);
 
     if (configResult.error) throw configResult.error;
@@ -908,13 +979,15 @@ export const rideService = {
     let perMinRate = svcConfig.per_minute_rate_cup;
     let minFare = svcConfig.min_fare_cup;
     let ruleId = svcConfig.id;
+    let pricingBand: FareEstimate['pricing_band'];
+    let waitRate = svcConfig.per_wait_minute_rate_cup;
 
     if (pricingRules && pricingRules.length > 0) {
-      const matchingRule = matchPricingRule(
-        orderPricingRules(pricingRules as PricingRule[]),
-        currentHour,
-        currentDay,
-      );
+      const orderedRules = orderPricingRules(pricingRules as PricingRule[]);
+      const matchingRule = matchPricingRule(orderedRules, currentHour, currentDay);
+      // The band of the wait is its own: the first one with a wait rate (_wait_charge_for).
+      waitRate = matchPricingRule(orderedRules.filter((r) => r.per_wait_minute_rate_cup != null), currentHour, currentDay)
+        ?.per_wait_minute_rate_cup ?? waitRate;
 
       if (matchingRule) {
         baseFare = matchingRule.base_fare_cup;
@@ -922,15 +995,21 @@ export const rideService = {
         perMinRate = matchingRule.per_minute_rate_cup;
         minFare = matchingRule.min_fare_cup;
         ruleId = matchingRule.id;
+        if (matchingRule.time_window_start && matchingRule.time_window_end) {
+          pricingBand = { from: matchingRule.time_window_start.slice(0, 5), to: matchingRule.time_window_end.slice(0, 5) };
+        }
       }
     }
+    const waitTerms: FareEstimate['wait_terms'] = Number(waitRate) > 0 && waitCap !== 0
+      ? { free_minutes: svcConfig.free_wait_minutes ?? WAIT_DEFAULTS.freeMinutes, per_minute_cup: Number(waitRate), max_minutes: waitCap }
+      : undefined;
 
     // 00725: the zone minimum (the airport) works like the band's minimum fare,
     // and a pricing experiment never takes the fare under it (buildEstimate). It
     // is reported only when it is what set the fare. A delivery keeps the band's
     // minimum (the server leaves deliveries out of the zone).
     const bandMinFare = minFare;
-    const zoneMin = zoneMinimums.find((z) => z.service_type === params.service_type);
+    const zoneMin = zoneMinimums?.find((z) => z.service_type === params.service_type);
     if (zoneMin && Number(zoneMin.min_fare_cup) > minFare) {
       minFare = Number(zoneMin.min_fare_cup);
     }
@@ -1153,6 +1232,8 @@ export const rideService = {
         ...(zone && zoneSetFare
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
+        ...(pricingBand ? { pricing_band: pricingBand } : {}),
+        ...(waitTerms ? { wait_terms: waitTerms } : {}),
       };
     };
 
@@ -2671,6 +2752,16 @@ export const rideService = {
   },
 
   /**
+   * TG-36: what a charged ride's row does not say about the driver's money, for driverFare: the
+   * commission the server charged with its rate, and the promotion subsidy it paid. Throws when it
+   * cannot be read: the caller leaves out what depends on it and asks again (useDriverFareMoney).
+   */
+  async getDriverFareMoney(rideId: string): Promise<DriverFareMoney> {
+    const [snapshots, subsidyCup] = await Promise.all([readFareSnapshots(rideId), this.getDriverPromoSubsidy(rideId)]);
+    return { ...chargedCommission(snapshots), subsidyCup };
+  },
+
+  /**
    * Get pricing snapshot for a ride.
    */
   async getPricingSnapshot(rideId: string): Promise<RidePricingSnapshot | null> {
@@ -2684,6 +2775,28 @@ export const rideService = {
       .maybeSingle();
     if (error) throw error;
     return data as RidePricingSnapshot | null;
+  },
+
+  /**
+   * TG-36: what the server recorded about a ride's price besides its row (the stops, the zone
+   * minimum, the time band, the company rate), for rideFareBreakdown. Throws when it cannot be
+   * read: the caller keeps showing the amounts of the row, which add up on their own, and asks
+   * again (useRideFareRecord).
+   */
+  async getRideFareRecord(
+    ride: Pick<Ride, 'id' | 'created_at'> & Partial<Pick<Ride, 'is_scheduled' | 'scheduled_at' | 'fare_raise_cup'>>,
+  ): Promise<RideFareRecord> {
+    const [snapshots, stops] = await Promise.all([
+      readFareSnapshots(ride.id),
+      getSupabaseClient().from('ride_waypoints').select('id').eq('ride_id', ride.id).limit(1),
+    ]);
+    if (stops.error) throw stops.error;
+    return rideFareRecord({
+      snapshots,
+      raiseCup: ride.fare_raise_cup,
+      hasStops: (stops.data ?? []).length > 0,
+      bookedAt: bookedAtInCuba(ride),
+    });
   },
 
   /**
@@ -3912,18 +4025,18 @@ export const rideService = {
 
   /**
    * Build the data shape consumed by `generateReceiptHTML` for a single
-   * completed ride. Pulls the final pricing snapshot + the
-   * counterparty's name in a single round-trip per side, plus a small
-   * shared ride lookup for the addresses, payment method and dates.
+   * completed ride: the ride's own amounts, what the server recorded about
+   * the price, and the counterparty's name.
    *
-   * Both passenger and driver receipts read from the same underlying
-   * pricing snapshot — the variant only changes which fields end up
-   * in the final payload.
+   * TG-36: the lines and their sum are rideFareBreakdown and driverFare, the
+   * ones the screens show. Nothing is worked out here. A receipt is a paper
+   * someone keeps, so a read it needs that fails throws ("try again") instead
+   * of printing fewer lines.
    */
   async getReceiptData(
     rideId: string,
     variant: 'passenger' | 'driver',
-  ): Promise<import('@tricigo/utils').ReceiptData> {
+  ): Promise<ReceiptData> {
     const supabase = getSupabaseClient();
 
     const { data: _rideRaw, error: rideErr } = await supabase
@@ -3931,66 +4044,49 @@ export const rideService = {
       .select(
         'id, status, customer_id, driver_id, service_type, payment_method, ' +
         'pickup_address, dropoff_address, ' +
-        'final_fare_cup, estimated_fare_cup, final_fare_trc, estimated_fare_trc, ' +
-        'discount_amount_cup, surge_multiplier, tip_amount, exchange_rate_usd_cup, ' +
+        'final_fare_cup, estimated_fare_cup, discount_amount_cup, shared_ride_discount_cup, ' +
+        'fare_raise_cup, fare_raise_pct, wait_time_charge_cup, wait_time_minutes, tip_amount, ' +
+        'wallet_amount_cup, cash_amount_cup, cancellation_fee_cup, ' +
+        'surge_multiplier, exchange_rate_usd_cup, ' +
         'actual_distance_m, estimated_distance_m, actual_duration_s, estimated_duration_s, ' +
-        'completed_at, created_at',
+        'completed_at, created_at, is_scheduled, scheduled_at',
       )
       .eq('id', rideId)
       .single();
     if (rideErr) throw rideErr;
     if (!_rideRaw) throw new Error('RIDE_NOT_FOUND');
-    const ride = _rideRaw as unknown as Record<string, unknown>;
-    const { deriveReceiptNo, rideCharge } = await import('@tricigo/utils');
+    const ride = _rideRaw as unknown as Ride;
     // TG-123: a receipt says "Total cobrado", so a ride nobody paid has none.
-    if (rideCharge(_rideRaw as unknown as Ride).kind !== 'charged') throw new Error('RIDE_NOT_CHARGED');
+    if (rideCharge(ride).kind !== 'charged') throw new Error('RIDE_NOT_CHARGED');
 
-    const { data: snap } = await supabase
-      .from('ride_pricing_snapshots')
-      .select('base_fare, subtotal, commission_rate, commission_amount, total, surge_multiplier')
-      .eq('ride_id', rideId)
-      .eq('snapshot_type', 'final')
-      .maybeSingle();
-
-    const dateISO = (ride.completed_at as string | null) ?? (ride.created_at as string);
-    const receiptNo = deriveReceiptNo(ride.id as string, dateISO);
-
-    const distanceM = (ride.actual_distance_m as number | null) ?? (ride.estimated_distance_m as number) ?? 0;
-    const durationS = (ride.actual_duration_s as number | null) ?? (ride.estimated_duration_s as number) ?? 0;
-    const totalCup = ride.final_fare_cup as number;
-    const subtotalCup = (snap?.subtotal as number | null) ?? totalCup;
-    const surgeMult = Number(snap?.surge_multiplier ?? ride.surge_multiplier ?? 1);
-    const surgeAmountCup = surgeMult > 1 ? Math.max(0, Math.round(subtotalCup * (surgeMult - 1))) : 0;
-    const exchangeRateUsdCup = ride.exchange_rate_usd_cup != null ? Number(ride.exchange_rate_usd_cup) : null;
-
+    const [snapshots, waypoints] = await Promise.all([
+      readFareSnapshots(rideId),
+      supabase.from('ride_waypoints').select('address, sort_order').eq('ride_id', rideId).order('sort_order', { ascending: true }),
+    ]);
+    if (waypoints.error) throw waypoints.error;
     // Intermediate stops (mid-ride waypoints) → addresses in visit order, so
-    // the receipt lists them between pickup and dropoff. Best-effort: a query
-    // failure must never break the receipt.
-    let stops: string[] | undefined;
-    try {
-      const { data: wps } = await supabase
-        .from('ride_waypoints')
-        .select('address, sort_order')
-        .eq('ride_id', rideId)
-        .order('sort_order', { ascending: true });
-      const addrs = (wps ?? [])
-        .map((w) => (w as { address?: string | null }).address)
-        .filter((a): a is string => typeof a === 'string' && a.trim().length > 0);
-      if (addrs.length > 0) stops = addrs;
-    } catch { /* no stops on the receipt */ }
+    // the receipt lists them between pickup and dropoff.
+    const stopRows = (waypoints.data ?? []) as { address?: string | null }[];
+    const stopAddresses = stopRows
+      .map((w) => w.address)
+      .filter((a): a is string => typeof a === 'string' && a.trim().length > 0);
+
+    const dateISO = ride.completed_at ?? ride.created_at;
+    const receiptNo = deriveReceiptNo(ride.id, dateISO);
 
     const base = {
       receiptNo,
-      rideId: ride.id as string,
+      rideId: ride.id,
       date: dateISO,
-      pickupAddress: ride.pickup_address as string,
-      stops,
-      dropoffAddress: ride.dropoff_address as string,
-      serviceType: ride.service_type as string,
-      distanceM,
-      durationS,
-      paymentMethod: ride.payment_method as string,
-      exchangeRateUsdCup,
+      pickupAddress: ride.pickup_address,
+      stops: stopAddresses.length > 0 ? stopAddresses : undefined,
+      dropoffAddress: ride.dropoff_address,
+      serviceType: ride.service_type,
+      distanceM: ride.actual_distance_m ?? ride.estimated_distance_m ?? 0,
+      durationS: ride.actual_duration_s ?? ride.estimated_duration_s ?? 0,
+      paymentMethod: ride.payment_method,
+      paid: paidMixed(ride),
+      exchangeRateUsdCup: ride.exchange_rate_usd_cup != null ? Number(ride.exchange_rate_usd_cup) : null,
     };
 
     if (variant === 'passenger') {
@@ -3998,7 +4094,7 @@ export const rideService = {
         ? await supabase
             .from('driver_profiles')
             .select('user_id, vehicles(plate_number)')
-            .eq('id', ride.driver_id as string)
+            .eq('id', ride.driver_id)
             .maybeSingle()
         : { data: null };
       const driverUserId = (driverProfile?.user_id as string | undefined) ?? null;
@@ -4028,56 +4124,31 @@ export const rideService = {
         logger.warn('receipt_vehicle_read_failed', { code: rideVehicleErr.code });
       }
 
-      // BUG-fare-display-parity: el PDF passenger muestra
-      // "subtotal + surge + tip - discount = total cobrado". Antes
-      // `totalCup` se quedaba en `final_fare_cup`, que NO incluye tip
-      // (el RPC complete_ride_and_pay no la suma; add_tip solo updatea
-      // tip_amount aparte). Resultado: el rider veía aritmética rota
-      // ("subtotal $200 + tip $20 = total $200"). Sumar tip aquí lo
-      // alinea con lo que efectivamente el wallet debitó.
-      const tipCup = (ride.tip_amount as number | null) ?? 0;
-      const totalChargedCup = totalCup + tipCup;
-      // fareTrc se computa con la misma lógica (1 TRC = 1 CUP peg, no
-      // hace falta conversión del tip).
-      const baseFareTrc = (ride.final_fare_trc as number | null) ?? (ride.estimated_fare_trc as number | null);
-      const fareTrc = baseFareTrc != null ? baseFareTrc + tipCup : null;
-
+      const record = rideFareRecord({
+        snapshots,
+        raiseCup: ride.fare_raise_cup,
+        hasStops: stopRows.length > 0,
+        bookedAt: bookedAtInCuba(ride),
+      });
       return {
         variant: 'passenger',
         ...base,
         driverName: (driverUser?.full_name as string | null) ?? null,
         vehiclePlate,
-        subtotalCup,
-        surgeMultiplier: surgeMult,
-        surgeAmountCup,
-        discountCup: (ride.discount_amount_cup as number | null) ?? 0,
-        tipCup,
-        totalCup: totalChargedCup,
-        fareTrc,
+        fare: rideFareBreakdown(ride, record),
       };
     }
 
     // driver variant
-    const { data: passengerUser } = await supabase
-      .from('users')
-      .select('full_name')
-      .eq('id', ride.customer_id as string)
-      .maybeSingle();
-    const grossFareCup = totalCup;
-    const commissionRate = Number(snap?.commission_rate ?? 0);
-    const commissionCup = (snap?.commission_amount as number | null) ?? Math.round(grossFareCup * commissionRate);
-    const tipCup = (ride.tip_amount as number | null) ?? 0;
-    const netCup = grossFareCup - commissionCup + tipCup;
-
+    const [passenger, subsidyCup] = await Promise.all([
+      supabase.from('users').select('full_name').eq('id', ride.customer_id).maybeSingle(),
+      this.getDriverPromoSubsidy(rideId),
+    ]);
     return {
       variant: 'driver',
       ...base,
-      passengerName: (passengerUser?.full_name as string | null) ?? null,
-      grossFareCup,
-      commissionRate,
-      commissionCup,
-      tipCup,
-      netCup,
+      passengerName: (passenger.data?.full_name as string | null | undefined) ?? null,
+      fare: driverFare(ride, { ...chargedCommission(snapshots), subsidyCup }),
     };
   },
 };

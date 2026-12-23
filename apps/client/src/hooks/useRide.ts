@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
@@ -175,7 +175,6 @@ export function useRideActions() {
     clearFares,
     setError,
     setPromoResult,
-    setPartnerDiscount,
     resetAll,
   } = useRideStore();
   // Bug 24: Use both useState (for UI re-renders) and a ref (for async access in confirmRide)
@@ -263,10 +262,6 @@ export function useRideActions() {
     // Bug 22: Clear stale promo result on re-estimate so it doesn't carry over.
     // Not on the 60 s re-price of the same route (keepPromo): see refreshEstimate.
     if (opts?.keepPromo !== true) setPromoResult(null);
-    // Same reason, and it matters more here: the partner discount belongs to a
-    // specific destination. Carrying it across a destination change would show
-    // a discount the server will not apply.
-    setPartnerDiscount(null);
 
     // TG-79: a late answer for another route, or for a draft already discarded,
     // must not put its price on this one.
@@ -300,33 +295,6 @@ export function useRideActions() {
     const scheduledAt = draft.scheduledAt?.toISOString();
     const stops = pricedStops(draft).map((p) => ({ lat: p.latitude, lng: p.longitude }));
 
-    // Partner-place discount for this destination. Display only: the amount
-    // actually charged is recomputed server-side from the ride's dropoff, so
-    // nothing is sent back with createRide and there is nothing to forge.
-    // The service already degrades to { found: false } on any error, which is
-    // why this is not wrapped — a missing discount must never block the
-    // estimate, and with it the whole booking flow.
-    const previewPartnerDiscount = (estimate: FareEstimate) => {
-      void partnerPlaceService
-        .getDiscountForDropoff(
-          to.latitude,
-          to.longitude,
-          // The fare the server discounts: without the stops (00633).
-          discountBaseCup(estimate),
-          // Same derivation confirmRide uses for ride_mode (and gated ONLY on
-          // serviceType, per the isDelivery note there). A delivery gets no
-          // partner discount, so previewing one would bill more than shown.
-          useRideStore.getState().draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger',
-        )
-        .then((d) => {
-          // The destination may have changed while this was in flight; only
-          // apply it if the estimate on screen is still the one we priced.
-          if (useRideStore.getState().fareEstimate === estimate) {
-            setPartnerDiscount(d.found ? d : null);
-          }
-        });
-    };
-
     // Pricing the same trip again keeps each old price until the new one lands.
     // One answer proves the connection works: from then on, a vehicle that could
     // not be priced again loses its old price, chosen later or not, so it cannot
@@ -351,9 +319,6 @@ export function useRideActions() {
         });
         if (!isCurrent()) return;
         setFare(slug, est);
-        // The price on screen, which for a delivery is not the passenger quote (00725).
-        const shown = useRideStore.getState().fareEstimate;
-        if (isSelected(slug) && shown) previewPartnerDiscount(shown);
         answered = true;
         if (failed.size > 0) dropFares([...failed]);
       } catch (err) {
@@ -377,7 +342,7 @@ export function useRideActions() {
 
     // Auto-estimate stays on 'selecting' — inline prices, no ReviewingView transition
     await primary;
-  }, [draft, setError, setPromoResult, setPartnerDiscount, setFare, dropFares, setPendingFares, clearFares]);
+  }, [draft, setError, setPromoResult, setFare, dropFares, setPendingFares, clearFares]);
 
   /**
    * `opts.auto`: the signup code's promotion validated without a tap (00665);
