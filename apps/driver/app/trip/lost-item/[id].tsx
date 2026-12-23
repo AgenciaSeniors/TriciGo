@@ -208,11 +208,13 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   useRefreshOnFocus(refresh);
 
   // A pending read may still bring a newer row, but its empty result or
-  // failure must never clear a confirmed write. The answer goes through the
-  // same comparison as a read: an answer for a report no longer shown (a read
-  // on focus brought a newer report of the trip) or older than what is shown
-  // is dropped.
+  // failure must never clear a confirmed write. The answer belongs to the
+  // report it was written to: only a read brings another report of the trip,
+  // and only a newer one, so once it is on screen the late answer is dropped,
+  // whatever its dates say. For the report on screen it goes through the same
+  // comparison as a read: an answer older than what is shown is dropped too.
   const showWritten = (updated: LostItem) => {
+    if (shown.current && shown.current.id !== updated.id) return;
     if (!showReport(updated)) return;
     seq.current += 1;
     reading.current = false;
