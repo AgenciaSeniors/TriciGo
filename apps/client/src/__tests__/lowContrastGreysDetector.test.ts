@@ -62,6 +62,14 @@ const CAUGHT: Array<[string, string]> = [
   ["colors.neutral['400'] in a style", "<Text style={{ color: colors.neutral['400'] }} />"],
   ["colors.gray['300'] as a placeholder", "<TextInput placeholderTextColor={colors.gray['300']} />"],
   ['colors.neutral["400"] in the light branch', '<Text style={{ color: isDark ? \'#fff\' : colors.neutral["400"] }} />'],
+  // Cycle 3 (B3): the palette read with brackets all the way, and the lighter greys written as a hex.
+  ['colors["neutral"][400]', '<Text style={{ color: colors["neutral"][400] }} />'],
+  ["colors['gray']['300'] as a placeholder", "<TextInput placeholderTextColor={colors['gray']['300']} />"],
+  ['neutral[300] written as a hex in a palette', "const c = { text: '#111', textFaint: '#D1D1D1' };"],
+  ['the example text the web address field had', "const c = { text: '#111', textFaint: '#d1d5db' };"],
+  ['the same as a placeholder', '<TextInput placeholderTextColor="#d1d5db" />'],
+  ['a grey nobody listed', "<Text style={{ color: '#8f8f94' }} />"],
+  ['a short hex', "<Text style={{ color: '#ccc' }} />"],
   // A DOM field paints its example text #9ca3af (Tailwind's base sheet) unless it says otherwise.
   ['the example text of a plain field', '<input type="text" value={v} placeholder={t("promo")} style={{ color: c.text }} />'],
   ['the example text of a plain text area', '<textarea placeholder="Escribe aquí" />'],
@@ -100,6 +108,14 @@ const PASSED: Array<[string, string]> = [
   ['the resolved scheme of the store', "<Text style={{ color: useThemeStore((s) => s.resolvedScheme) !== 'light' ? colors.neutral[400] : colors.neutral[600] }} />"],
   ["the dark branch of a string index", "<Text style={{ color: isDark ? colors.neutral['400'] : subtleText.light }} />"],
   ["a darker string index", "<Text style={{ color: colors.neutral['500'] }} />"],
+  // Cycle 3 (B3)
+  ['the dark branch of colors["neutral"][400]', '<Text style={{ color: isDark ? colors["neutral"][400] : subtleText.light }} />'],
+  ["the dark branch of '#D1D1D1'", "const c = { textFaint: isDark ? '#D1D1D1' : '#525252' };"],
+  ["the dark branch of '#d1d5db' as a placeholder", "<TextInput placeholderTextColor={isDark ? '#d1d5db' : '#525252'} />"],
+  ['another palette with brackets', '<Text style={{ color: colors["primary"][400] }} />'],
+  ['white on a coloured button', "<Text style={{ color: '#fff' }} />"],
+  ['a colour, not a grey', "<Text style={{ color: '#FFB547' }} />"],
+  ['a readable grey', "<Text style={{ color: '#525252' }} />"],
   ['a plain field that takes the readable example ink', '<input data-example-ink="" placeholder={t("promo")} />'],
   ['a plain field with no example text', '<input type="datetime-local" value={v} />'],
 ];

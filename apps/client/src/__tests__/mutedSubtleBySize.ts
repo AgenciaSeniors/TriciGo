@@ -155,9 +155,21 @@ function ownerElement(obj: ts.Node): ts.JsxOpeningElement | ts.JsxSelfClosingEle
   return undefined;
 }
 
-/** A style object that sets its own `color` (top level or in a spread). */
+/** Whether a `color:` value is a colour on every path: `on ? c.text : undefined` and `on && c.text` are not. */
+function alwaysAColour(e: ts.Expression): boolean {
+  e = unwrap(e);
+  if (ts.isConditionalExpression(e)) return alwaysAColour(e.whenTrue) && alwaysAColour(e.whenFalse);
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return false;
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return alwaysAColour(e.left) || alwaysAColour(e.right);
+  }
+  return !(ts.isIdentifier(e) && e.text === 'undefined') && e.kind !== ts.SyntaxKind.NullKeyword && e.kind !== ts.SyntaxKind.FalseKeyword;
+}
+
+/** A style object that always sets its own `color` (top level or in a spread). */
 function setsColour(obj: ts.ObjectLiteralExpression): boolean {
-  return obj.properties.some((p) => (ts.isPropertyAssignment(p) && nameOf(p.name) === 'color')
+  return obj.properties.some((p) => (ts.isPropertyAssignment(p) && nameOf(p.name) === 'color' && alwaysAColour(p.initializer))
     || (ts.isSpreadAssignment(p) && ts.isObjectLiteralExpression(unwrap(p.expression)) && setsColour(unwrap(p.expression) as ts.ObjectLiteralExpression)));
 }
 
@@ -218,11 +230,13 @@ export function subtleUses(source: string, file = 'file.tsx', opts: SubtleOption
   const uses: SubtleUse[] = [];
   const visit = (node: ts.Node, scope: string | undefined) => {
     if (ts.isFunctionDeclaration(node) && node.name) scope = node.name.text;
-    if (ts.isPropertyAccessExpression(node)) {
-      const isToken = ts.isIdentifier(node.expression) && node.expression.text === TOKEN
-        && (node.name.text === 'light' || node.name.text === 'dark');
+    // `c.textFaint` and `c['textFaint']`.
+    const name = ts.isPropertyAccessExpression(node) ? node.name.text
+      : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : undefined;
+    if (name !== undefined && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) {
+      const isToken = ts.isIdentifier(node.expression) && node.expression.text === TOKEN && (name === 'light' || name === 'dark');
       const inScope = !opts.tokenScopes || (scope !== undefined && opts.tokenScopes.includes(scope));
-      if (SUBTLE.has(node.name.text) || (isToken && inScope)) {
+      if (SUBTLE.has(name) || (isToken && inScope)) {
         const use = judge(sf, node);
         if (use) uses.push(use);
       }
@@ -233,7 +247,7 @@ export function subtleUses(source: string, file = 'file.tsx', opts: SubtleOption
   return uses;
 }
 
-function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression): SubtleUse | null {
+function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression | ts.ElementAccessExpression): SubtleUse | null {
   const line = lineOf(sf, use);
   for (let n: ts.Node = use.parent; n; n = n.parent) {
     if (ts.isPropertyAssignment(n)) {

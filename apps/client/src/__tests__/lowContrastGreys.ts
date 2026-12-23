@@ -29,11 +29,30 @@
 // sides. `forceDark` and `isLight` are sure only when true, `prefersDark` never,
 // and a name that only ends like a theme (`vehicleMode`) says nothing.
 // R2: `neutral['400']`.
+// Cycle 3 (B3): the palette read with brackets at any step, and any grey below 4.5:1 written as a hex,
+// not only the ones listed.
 
 import ts from 'typescript';
 
-/** A quoted hex below 4.5:1 on white. */
-const LOW_HEX = /^#(?:a3a3a3|9ca3af|999999|999|888888|888|94a3b8|6b7f8f|737373)$/i;
+/** Greys that fail on our light surfaces and the rule below lets through: 4.7:1 on white, less on cream or tinted. */
+const LISTED = /^#737373$/i;
+/** A grey: its channels are this close. #6B7F8F (36) and #94a3b8 (36) are; a colour of the brand is not. */
+const GREY_SPREAD = 40;
+/** Lighter than this on white, it is an ink for dark or coloured surfaces (#fff, #f0f0f0, #e5e7eb), not a grey text. */
+const LIGHTEST = 1.4;
+
+/** A quoted hex that is a grey below 4.5:1 on white. */
+function isLowHex(text: string): boolean {
+  if (LISTED.test(text)) return true;
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
+  if (!m) return false;
+  const hex = m[1]!.length === 3 ? m[1]!.replace(/./g, '$&$&') : m[1]!;
+  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  if (Math.max(...rgb) - Math.min(...rgb) > GREY_SPREAD) return false;
+  const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  const onWhite = 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
+  return onWhite >= LIGHTEST && onWhite < 4.5;
+}
 /** Keys whose value is a text colour. */
 const TEXT_KEYS = /^(?:color|text(?:Subtle|Faint|Muted)|placeholderTextColor)$/;
 /** A DOM field: its example text has no colour of ours unless the field asks for it. */
@@ -133,17 +152,22 @@ function inDarkBranch(node: ts.Node, stop?: ts.Node): boolean {
   return false;
 }
 
-/** A leaf that is a low grey: a quoted hex or `colors.neutral|gray[300|400]`, the index a number or a string. */
-function isLowGrey(node: ts.Node): boolean {
-  if (ts.isStringLiteralLike(node)) return LOW_HEX.test(node.text.trim());
+/** `a.b[400]` and `a['b']['400']` as `a.b.400`; undefined when a step is not a fixed name. */
+function pathOf(node: ts.Expression): string | undefined {
+  if (ts.isIdentifier(node)) return node.text;
+  const from = (e: ts.Expression, step: string) => { const base = pathOf(e); return base && `${base}.${step}`; };
+  if (ts.isPropertyAccessExpression(node)) return from(node.expression, node.name.text);
   if (ts.isElementAccessExpression(node)) {
-    const obj = node.expression;
     const arg = node.argumentExpression;
-    return ts.isPropertyAccessExpression(obj) && ts.isIdentifier(obj.expression) && obj.expression.text === 'colors'
-      && (obj.name.text === 'neutral' || obj.name.text === 'gray')
-      && (ts.isNumericLiteral(arg) || ts.isStringLiteralLike(arg)) && (arg.text === '300' || arg.text === '400');
+    return ts.isNumericLiteral(arg) || ts.isStringLiteralLike(arg) ? from(node.expression, arg.text) : undefined;
   }
-  return false;
+  return undefined;
+}
+
+/** A leaf that is a low grey: a quoted hex or `colors.neutral|gray[300|400]`, with dots or brackets. */
+function isLowGrey(node: ts.Node): boolean {
+  if (ts.isStringLiteralLike(node)) return isLowHex(node.text.trim());
+  return ts.isElementAccessExpression(node) && /^colors\.(?:neutral|gray)\.(?:300|400)$/.test(pathOf(node) ?? '');
 }
 
 /** The first low grey a text-colour value may paint in the light theme. */
