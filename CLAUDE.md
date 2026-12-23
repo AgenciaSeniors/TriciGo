@@ -3930,6 +3930,16 @@ Cuando un chofer acepta un envío, `notify_delivery_recipient_on_accept` le mand
 - Ensayo: `supabase/tests/00718/run.sh` (sin la migración, 5 fallas; con ella, 15/15, aplicada dos veces, con una copia CRLF y una prueba negativa de la verja).
 - **Estado:** no aplicada en prod.
 
+### Los textos de los SMS: tildes, partes y dónde se cambian (00819, TG-3, 2026-12-23)
+
+Decisión de Eduardo del 27/11: los SMS llevan sus tildes, van en UCS-2 y entran en la menor cantidad de partes posible.
+- **Una parte son 70 caracteres; dos, 134; tres, 201.** `send-sms` manda UCS-2 salvo que se le pida GSM-7, así que quitar las tildes no ahorra nada. Un enlace de seguimiento ocupa 56. Un texto nuevo se cuenta con el nombre más largo que sea común, y `length()` sirve para contar mientras no haya un emoji fuera del plano básico (🚨 cuenta 2).
+- **La lista de todos los SMS, con su largo, está en `docs/emails-and-sms-inventory.md`** (§ C) y se actualiza en el mismo PR.
+- **Qué cambia la 00819:** las tildes de los avisos de estado; el SMS al destinatario de un envío y el SOS pasan de 3 partes a 2; el contacto de confianza lee «pidió un viaje» (sale al aceptar un conductor, antes de recoger). El SMS al destinatario ya no lleva su nombre, que escribe el remitente, ni «ETA», que era la duración del viaje.
+- **El SOS de la app** (`_shared/sos-message.ts`) usa las mismas palabras y ya no lleva «Ride: …». En inglés y portugués decía «Conductor:» en español.
+- **Cuerpos tras 00819** (md5; una migración que los redefina parte de estos y conserva sus líneas `-- 00819`): `notify_ride_status_sms` `723b357b…`, `notify_delivery_recipient_on_accept` `181c759f…`, `notify_trusted_contacts_on_accept` `4f3f5ad6…`, `notify_trusted_contacts_on_sos` `606b57bd…`. Ensayo: `supabase/tests/00819/run.sh`.
+- **Estado:** 00819 sin aplicar y `broadcast-emergency` sin desplegar. Van en cualquier orden.
+
 ### Rondas de prueba en el emulador: cuentas QA, Metro en modo producción y `adb_ui.py` (2026-11-17)
 
 Para que un agente pruebe las dos apps sin teléfono, contra prod. Se apoya en 00685: las cuentas de prueba solo despachan entre ellas.

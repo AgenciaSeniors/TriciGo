@@ -21,8 +21,6 @@ export interface SosFields {
   riderName: string | null;
   driverName: string | null;
   vehiclePlate: string | null;
-  /** First 8 characters of the ride id, only for a ride the caller is part of. */
-  rideRef: string | null;
 }
 
 /** Trims, collapses whitespace, drops control characters and caps the length. */
@@ -64,25 +62,31 @@ export function validCoordinates(latitude: unknown, longitude: unknown): boolean
     && !(latitude === 0 && longitude === 0);
 }
 
+/** The words of the SMS in each language. `someone` stands in for a caller without a name. */
+const SOS_WORDS: Record<SosLocale, {
+  alert: string; someone: string; asked: string; place: string; unknown: string; driver: string;
+}> = {
+  es: { alert: 'EMERGENCIA', someone: 'Un contacto tuyo', asked: 'pidió ayuda', place: 'Ubicación', unknown: 'no disponible.', driver: 'Conductor' },
+  en: { alert: 'EMERGENCY', someone: 'Someone you know', asked: 'asked for help', place: 'Location', unknown: 'unavailable.', driver: 'Driver' },
+  pt: { alert: 'EMERGÊNCIA', someone: 'Um contato seu', asked: 'pediu ajuda', place: 'Local', unknown: 'indisponível.', driver: 'Motorista' },
+};
+
+/**
+ * The text of the SOS SMS. It goes out in UCS-2 (70 characters in one part, 67 per part when it is
+ * split) and is written to fit in two with the driver and the plate in it (TG-3): every part that
+ * gets lost on the way loses the message.
+ */
 export function buildSosSmsBody(f: SosFields, locale: SosLocale): string {
+  const w = SOS_WORDS[locale];
   // Without a position the SMS still goes out (the contacts have to know), and says the
-  // position is not known instead of pointing at a place.
-  const mapsUrl = validCoordinates(f.latitude, f.longitude)
-    ? `https://maps.google.com/?q=${(f.latitude as number).toFixed(6)},${(f.longitude as number).toFixed(6)}`
-    : null;
-  const riderName = f.riderName || 'Un usuario de TriciGo';
-  const driverInfo = f.driverName || f.vehiclePlate
-    ? ` Conductor: ${[f.driverName, f.vehiclePlate].filter(Boolean).join(' / ')}.`
-    : '';
-  const rideRef = f.rideRef ? ` Ride: ${f.rideRef}.` : '';
+  // position is not known instead of pointing at a place. Five decimals are one meter.
+  const place = validCoordinates(f.latitude, f.longitude)
+    ? `https://maps.google.com/?q=${(f.latitude as number).toFixed(5)},${(f.longitude as number).toFixed(5)}`
+    : w.unknown;
+  const driver = [f.driverName, f.vehiclePlate].filter(Boolean).join(' / ');
 
   // No leading emoji: carriers silently filter 🚨-led alert SMS even with a
   // 'delivered' DLR (A/B verified 2026-07-02; see migration 00475).
-  if (locale === 'en') {
-    return `EMERGENCY: ${riderName} sent an SOS via TriciGo. Location: ${mapsUrl ?? 'unavailable.'}${driverInfo}${rideRef}`;
-  }
-  if (locale === 'pt') {
-    return `EMERGÊNCIA: ${riderName} enviou um SOS pelo TriciGo. Local: ${mapsUrl ?? 'indisponível.'}${driverInfo}${rideRef}`;
-  }
-  return `EMERGENCIA: ${riderName} envió un SOS desde TriciGo. Ubicación: ${mapsUrl ?? 'no disponible.'}${driverInfo}${rideRef}`;
+  return `${w.alert} TriciGo: ${f.riderName || w.someone} ${w.asked}. ${w.place}: ${place}`
+    + (driver ? ` ${w.driver}: ${driver}.` : '');
 }

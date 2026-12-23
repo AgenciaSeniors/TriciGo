@@ -290,7 +290,7 @@ describe('broadcast-emergency handler', () => {
         user_id: USER,
         phone: '+5355550101',
         event_type: 'emergency_broadcast',
-        body: 'EMERGENCIA: Ana M. envió un SOS desde TriciGo. Ubicación: https://maps.google.com/?q=23.100000,-82.300000',
+        body: 'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: https://maps.google.com/?q=23.10000,-82.30000',
       },
     ]);
   });
@@ -309,7 +309,7 @@ describe('broadcast-emergency handler', () => {
         phone: '+5355550101',
         ride_id: RIDE,
         event_type: 'emergency_broadcast',
-        body: 'EMERGENCIA: Ana M. envió un SOS desde TriciGo. Ubicación: https://maps.google.com/?q=23.100000,-82.300000 Conductor: Carlos L. / P123456. Ride: 00000000.',
+        body: 'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: https://maps.google.com/?q=23.10000,-82.30000 Conductor: Carlos L. / P123456.',
       },
     ]);
     expect(sent[0].init.headers).toMatchObject({
@@ -339,18 +339,18 @@ describe('broadcast-emergency handler', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ success: true, contacts_notified: 1 });
     expect(sent.map((s) => s.body.body)).toEqual([
-      'EMERGENCIA: Ana M. envió un SOS desde TriciGo. Ubicación: no disponible. Ride: 00000000.',
+      'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: no disponible.',
     ]);
   });
 
-  it('includes the ride reference for its driver without passenger-only driver data', async () => {
+  it('ties the SOS of a driver to the ride, without passenger-only driver data', async () => {
     db.rows.rides[0].customer_id = 'stranger';
     db.rows.driver_profiles[0].user_id = USER;
     const response = await sos();
     expect(response.status).toBe(200);
     expect(sent[0].body.ride_id).toBe(RIDE);
     expect(sent[0].body.body).toBe(
-      'EMERGENCIA: Ana M. envió un SOS desde TriciGo. Ubicación: https://maps.google.com/?q=23.100000,-82.300000 Ride: 00000000.',
+      'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: https://maps.google.com/?q=23.10000,-82.30000',
     );
   });
 });
