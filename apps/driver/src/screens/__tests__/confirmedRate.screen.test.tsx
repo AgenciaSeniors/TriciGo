@@ -72,11 +72,12 @@ describe('TG-167 driver optional FX', () => {
     expect(screenText()).not.toContain('10.33');
   });
 
+  // The fee is the only amount a canceled trip still shows (TG-123): without one it says nothing was charged.
   it.each([null, 0, -970])('a non-paid trip with stored rate %s keeps only its original CUP', async (rate) => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
       id: '44444444-4444-4444-8444-444444444444', driver_id: PROFILE, status: 'canceled',
       pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba', payment_method: 'cash',
-      estimated_fare_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
+      estimated_fare_cup: 2600, cancellation_fee_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
     }]));
     await renderScreen(TripsScreen);
     await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
