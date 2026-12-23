@@ -300,11 +300,12 @@
     "dashboard_last_ride": "Sua última viagem",
     "dashboard_rebook": "Pedir de novo",
     "dashboard_promos": "Promoções",
-    "dashboard_promo_aria": "Promo {{code}}: {{headline}}",
     "dashboard_promo_until": "Até {{expiry}}",
     "dashboard_news": "Novidades",
     "dashboard_partner_places": "Lugares com desconto",
-    "partner_discount_badge": "-{{pct}}% na sua viagem"
+    "partner_discount_badge": "{{pct}}% de desconto na sua viagem",
+    "dashboard_promo_off": "{{amount}} de desconto",
+    "dashboard_promo_use": "Usar o código {{code}}"
   },
   "split": {
     "title": "Você foi convidado a dividir uma tarifa",

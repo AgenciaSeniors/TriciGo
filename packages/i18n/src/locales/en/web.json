@@ -300,11 +300,12 @@
     "dashboard_last_ride": "Your last ride",
     "dashboard_rebook": "Book again",
     "dashboard_promos": "Promotions",
-    "dashboard_promo_aria": "Promo {{code}}: {{headline}}",
     "dashboard_promo_until": "Until {{expiry}}",
     "dashboard_news": "What's new",
     "dashboard_partner_places": "Places with a discount",
-    "partner_discount_badge": "-{{pct}}% on your ride"
+    "partner_discount_badge": "{{pct}}% off your ride",
+    "dashboard_promo_off": "{{amount}} off",
+    "dashboard_promo_use": "Use code {{code}}"
   },
   "split": {
     "title": "You've been invited to split a fare",

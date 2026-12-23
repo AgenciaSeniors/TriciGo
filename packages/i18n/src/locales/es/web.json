@@ -353,7 +353,6 @@
     "dashboard_last_ride": "Tu último viaje",
     "dashboard_rebook": "Pedir de nuevo",
     "dashboard_promos": "Promociones",
-    "dashboard_promo_aria": "Promo {{code}}: {{headline}}",
     "dashboard_promo_until": "Hasta {{expiry}}",
     "dashboard_news": "Novedades",
     "tagline": "Pide tu viaje. Rápido, seguro y al mejor precio.",
@@ -400,7 +399,9 @@
     "download_cta_title": "Descarga TriciGo ahora",
     "download_cta_subtitle": "Disponible para Android e iOS. Tu próximo viaje está a un toque.",
     "dashboard_partner_places": "Lugares con descuento",
-    "partner_discount_badge": "-{{pct}}% en tu viaje"
+    "partner_discount_badge": "{{pct}}% de descuento en tu viaje",
+    "dashboard_promo_off": "{{amount}} de descuento",
+    "dashboard_promo_use": "Usar el código {{code}}"
   },
   "book": {
     "address_too_long": "Esta dirección tiene más de {{max}} caracteres. Elige el lugar de nuevo en la búsqueda o en el mapa.",

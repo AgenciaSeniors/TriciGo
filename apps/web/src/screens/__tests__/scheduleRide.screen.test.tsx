@@ -248,7 +248,19 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
   const isProbe = (r: { body?: unknown }) => (r.body as { p_ride_id?: string } | undefined)?.p_ride_id === NIL;
   const cancels = () => [...rpc('cancel_scheduled_ride'), ...rpc('cancel_ride')].filter((r) => !isProbe(r)).map((r) => r.path.split('/').pop());
   const probes = () => rpc('cancel_scheduled_ride').filter(isProbe);
-  const confirm = vi.spyOn(window, 'confirm');
+  // The question is a dialog on the page, not the browser's confirm().
+  const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+  /** Taps «Cancelar viaje» and answers the question; `whileOpen` runs before the answer. */
+  async function askToCancel(yes: boolean, whileOpen?: () => void) {
+    await press(getButton('Cancelar viaje'));
+    await waitFor(() => expect(question()).not.toBeNull());
+    expect(question()!.textContent).toContain('¿Cancelar este viaje programado? Es gratis.');
+    whileOpen?.();
+    const [keep, cancel] = Array.from(question()!.querySelectorAll('button'));
+    expect(document.activeElement).toBe(keep);
+    await press(yes ? cancel! : keep!);
+    expect(question()).toBeNull();
+  }
   const accept = () => {
     ride = { ...ride, status: 'accepted', scheduled_notified: true, driver_id: '6c1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c60', accepted_at: new Date().toISOString() };
   };
@@ -269,9 +281,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
       ride = { ...ride, status: 'canceled' };
       return json({ success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
     });
-    confirm.mockReset().mockReturnValue(true);
   });
-  afterAll(() => { confirm.mockRestore(); });
 
   async function open() {
     await renderScreen(RideDetailPage);
@@ -288,15 +298,24 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
   it("says its hour in Cuba's time and cancels it", async () => {
     await openCancelable();
     expect(screenText()).toMatch(/9:30\sp\.\sm\., hora de Cuba/);
-    confirm.mockReturnValue(false);
-    await press(getButton('Cancelar viaje'));
+    await askToCancel(false);
     expect(cancels()).toHaveLength(0); // "No"
 
-    confirm.mockReturnValue(true);
-    await press(getButton('Cancelar viaje'));
+    await askToCancel(true);
     await waitFor(() => expect(screenText()).not.toContain('Viaje programado'), WAIT_MS);
     expect(cancels()).toEqual(['cancel_scheduled_ride']);
     expect(liveLink()).toBeNull();
+  });
+
+  it('the question goes away with the button when a driver takes the ride meanwhile', async () => {
+    await openCancelable();
+    await press(getButton('Cancelar viaje'));
+    await waitFor(() => expect(question()).not.toBeNull());
+    accept();
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(screenText()).toContain('Un conductor ya tomó tu viaje.'), WAIT_MS);
+    expect(question()).toBeNull();
+    expect(cancels()).toEqual([]);
   });
 
   it.each([
@@ -326,8 +345,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
   it.each([['', false], [', even if the page cannot be read again', true]])(
     'a driver takes it while the question is open: nothing is canceled, and it says so%s', async (_also, down) => {
       await openCancelable();
-      confirm.mockImplementation(() => { accept(); readFails = down; return true; });
-      await press(getButton('Cancelar viaje'));
+      await askToCancel(true, () => { accept(); readFails = down; });
       await waitFor(() => expect(screenText()).toContain('No cancelamos nada: un conductor ya tomó tu viaje.'), WAIT_MS);
       expect(cancels()).toEqual(['cancel_scheduled_ride']);
       expect(ride.status).toBe('accepted');
@@ -348,7 +366,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
     }, WAIT_MS);
     expect(seenButton).toBe(false);
     expect(buttons()).toHaveLength(0);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(question()).toBeNull();
     expect(screenText()).not.toContain('Revisa tu conexión');
     expect(cancels()).toEqual([]);
     expect(probes().length).toBeGreaterThan(0);
@@ -372,8 +390,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
 
   it('refused because a driver took it, then released: a later read shows the free cancel again', async () => {
     await openCancelable();
-    confirm.mockImplementation(() => { accept(); return true; });
-    await press(getButton('Cancelar viaje'));
+    await askToCancel(true, accept);
     await waitFor(() => expect(screenText()).toContain('No cancelamos nada'), WAIT_MS);
     ride = { ...ride, status: 'searching', scheduled_notified: false, driver_id: null, accepted_at: null };
     await act(async () => { window.dispatchEvent(new Event('online')); });
