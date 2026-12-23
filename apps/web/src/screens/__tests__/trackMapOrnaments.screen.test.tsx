@@ -117,3 +117,36 @@ describe('track.css puts the map controls under the header on a phone', () => {
     if (scroll === 0) expect(b.heroBottom).toBe(view);
   });
 });
+
+// TG8-C3-08 (cross-review tg8-map-attribution-c3): on a desktop the corner went to the map's
+// bottom edge but the searching count and the trip progress stayed 16 px over it. Every
+// floating panel on the map's bottom edge now stands on the strip; the phone keeps its rule.
+describe('track: the floating panels leave the desktop corner free', () => {
+  const css = readFileSync(join(__dirname, '../../app/track/[id]/track.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const page = readFileSync(join(__dirname, '../../app/track/[id]/page.tsx'), 'utf8');
+  const desktop = css.slice(0, css.indexOf('@media (max-width: 768px)'));
+  const media = /@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*)$/.exec(css)?.[1] ?? '';
+  const px = (v: string) => Number(/(\d+)px\s*\+\s*(\d+)px/.exec(v)?.slice(1).reduce((a, b) => a + Number(b), 0) ?? /(\d+)px/.exec(v)?.[1]);
+
+  it('every panel on the map’s bottom edge reads the overlay bottom', () => {
+    // The searching count and the trip progress: no fixed bottom of their own.
+    const bottoms = [...page.matchAll(/position: 'absolute', bottom: ([^,]+),/g)].map((m) => m[1]);
+    expect(bottoms.length).toBeGreaterThanOrEqual(2);
+    for (const b of bottoms) expect(b).toContain('var(--track-map-overlay-bottom');
+  });
+
+  it.each(['searching', 'in_progress'])('desktop (%s): the panel’s rectangle is over the logo’s', () => {
+    const rule = /\.track-layout\s*\{([^}]*)\}/.exec(desktop)?.[1] ?? '';
+    const value = /--track-map-overlay-bottom:\s*([^;]+);/.exec(rule)?.[1] ?? '16px';
+    const overlayBottom = px(value);
+    // mapbox-gl's corner: bottom 0, a 10 px margin, the 24 px "i" (the logo is 21): 10 to 34 px.
+    const logo = { bottom: 10, top: 10 + 24 };
+    expect(overlayBottom).toBeGreaterThanOrEqual(logo.top + 8);
+    // Before and after scrolling the map's bottom is the grid's or the window's; the edge
+    // the panels and the corner measure from is the same one, so the gap stays.
+  });
+
+  it('the phone keeps the panels above the sheet', () => {
+    expect(/--track-map-overlay-bottom:\s*calc\(55vh \+ 16px\)/.test(media)).toBe(true);
+  });
+});

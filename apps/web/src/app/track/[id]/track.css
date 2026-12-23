@@ -11,6 +11,10 @@
   display: grid;
   grid-template-columns: 1fr 440px;
   min-height: 100vh;
+  /* TG8-C3-08: on a desktop the logo corner is the map's bottom edge (below): every panel
+     floating on that edge (the searching count, the trip progress) stands on its 44px strip.
+     The phone sets its own value under @media. */
+  --track-map-overlay-bottom: calc(16px + 44px);
 }
 
 /* ── Map Hero (left panel) ── */
