@@ -106,6 +106,11 @@ describe('navigation banner text', () => {
     expect(banner.innerHTML).not.toMatch(/255, ?77, ?0|FF4D00|primary-\d/i);
   });
 
+  it('the next street is not cut short: it has a second line in the same row (TG-8)', async () => {
+    await renderBanner();
+    expect(getComputedStyle(getByText(/^Luego: /)).getPropertyValue('-webkit-line-clamp')).toBe('2');
+  });
+
   // The cause, so the fix is not undone: a color class on the banner's Text
   // loses to Text's own. This is why the banner colors are inline styles.
   it('a color class on the shared Text loses to its own in the driver (light NativeWind)', async () => {

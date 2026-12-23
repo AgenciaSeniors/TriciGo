@@ -149,7 +149,8 @@ function NavigationOverlayInner({
                   size={12}
                   color={TEXT.next}
                 />
-                <Text className="text-xs flex-1" style={{ color: TEXT.next }} numberOfLines={1}>
+                {/* Two lines fit in the height of the buttons beside it, so nothing moves. */}
+                <Text className="text-xs flex-1" style={{ color: TEXT.next }} numberOfLines={2}>
                   {t('nav.then', { defaultValue: 'Luego:' })} {nextStepLabel}
                 </Text>
               </>
