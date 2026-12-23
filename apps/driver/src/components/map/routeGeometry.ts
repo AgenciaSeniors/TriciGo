@@ -8,7 +8,7 @@
 // from the nearest vertex) left pieces of line behind at every corner.
 // ============================================================
 
-import { bearingBetween, haversineDistance, type GeoPoint } from '@tricigo/utils';
+import { bearingBetween, haversineDistance, usablePosition, type GeoPoint } from '@tricigo/utils';
 
 /** What a line on the map is for. It decides how it is drawn. */
 export type RouteKind =
@@ -39,13 +39,13 @@ export function isDriven(kind: RouteKind): boolean {
   return kind === 'approach' || kind === 'navigation';
 }
 
-const mercatorY = (latitude: number) => Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360));
+/** How far north a latitude is on the flat map, in radians, and back. */
+export const mercatorY = (latitude: number) => Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360));
+export const latitudeOf = (y: number) => (360 / Math.PI) * Math.atan(Math.exp(y)) - 90;
 
-/** Null when there is no line to draw. Points without numbers are left out. */
+/** Null when there is no line to draw. What is not a place is left out: 0,0 is a fix without numbers. */
 export function measureRoute(coordinates: readonly GeoPoint[] | null | undefined, kind: RouteKind): MeasuredRoute | null {
-  const points = (coordinates ?? []).filter(
-    (point) => !!point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude),
-  );
+  const points = (coordinates ?? []).flatMap((point) => usablePosition(point?.latitude, point?.longitude) ?? []);
   if (points.length < 2) return null;
   const atM = [0];
   const flatAt = [0];

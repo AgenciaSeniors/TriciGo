@@ -71,6 +71,13 @@ and the home and the trip stay dark, so there is no half state on screen.
 - **Android never fires `onMapLoadingError` with this SDK, and iOS fires it for each tile.**
   Time and the phone's own connection decide what to show.
 
+- **A box (`bounds`) in the first props of the camera comes to nothing on Android.** `CameraStop.kt`
+  fits it with `cameraForCoordinateBounds`, and Mapbox answers with an empty camera until the
+  map has drawn once and knows its size. The props do not change after that, so nobody asks
+  again. A finished ride has its box from the first moment: its detail stayed on the whole
+  city, with the pickup and the destination almost together (seen on the emulator). `frameStop`
+  works out the centre and the zoom from the size of the view instead, and the map opens there.
+  The zoom stops at 16: with no limit, a ride of a few metres opened on the paving stones.
 - **`belowLayerID` waits for that layer, and draws nothing until it exists.** The route goes
   under `road-label-simple`, which `light-v11` and `dark-v11` both have
   (`mapbox-v11-layers.json`). Another style needs that checked first.

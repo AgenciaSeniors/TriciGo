@@ -3,13 +3,13 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { GeoPoint } from '@tricigo/utils';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
-import { STEP_CHANGE_MS, boundsStop, followStop, viewPadding, type CameraPadding, type CameraStop } from './mapCamera';
+import { STEP_CHANGE_MS, followStop, frameStop, viewPadding, type CameraPadding, type CameraStop } from './mapCamera';
 import { toPosition } from './mapLayers';
 import type { Vehicle } from './vehicleOnRoute';
 
 const MapboxGL: any = loadNativeMapbox();
 
-/** Without a position the driver sees the whole city, not a street that is not theirs. */
+/** The home map without a position: the whole city, not a street that is not theirs. */
 const HAVANA: CameraStop = { centerCoordinate: [-82.3666, 23.1136], zoomLevel: 11.5 };
 const HOME_ZOOM = 15;
 
@@ -28,13 +28,14 @@ export interface DriverCameraProps {
   /** The last one there was: a camera that followed it stays there when the GPS is lost. */
   lastVehicle: Vehicle | null;
   padding: CameraPadding;
+  width: number;
   height: number;
   /** What has to be in view when there has been no vehicle to follow. */
   points: readonly (GeoPoint | null | undefined)[];
 }
 
 /** Where the map opens and the order the camera has now, null when it has none. */
-export function useCameraStop({ status, follow, vehicle, glideMs, lastVehicle, padding, height, points }: DriverCameraProps) {
+export function useCameraStop({ status, follow, vehicle, glideMs, lastVehicle, padding, width, height, points }: DriverCameraProps) {
   // A step begins, or the driver gives the map back: the view eases to its new place once.
   const [step, setStep] = useState({ status, follow, changing: true });
   if (step.status !== status || step.follow !== follow) setStep({ status, follow, changing: true });
@@ -60,17 +61,18 @@ export function useCameraStop({ status, follow, vehicle, glideMs, lastVehicle, p
       // The sheet moved: what the driver was looking at moves with it.
       return { padding: viewPadding(hold.status, padding, height), animationMode: 'easeTo', animationDuration: 300 };
     }
-    if (!vehicle) return boundsStop(points, padding);
+    if (!vehicle) return frameStop(points, padding, { width, height });
     return status ? followStop({ status, vehicle, glideMs, changing: step.changing, padding, height }) : null;
-  }, [held, hold, vehicle, points, padding, status, glideMs, step.changing, height]);
+  }, [held, hold, vehicle, points, padding, status, glideMs, step.changing, width, height]);
 
   // Where the map opens, with no journey from somewhere else.
   const [opening] = useState((): CameraStop => {
     const here = vehicle ?? lastVehicle;
-    if (!here) return { ...HAVANA, padding };
-    const { animationMode: _mode, animationDuration: _duration, ...view } = status
-      ? followStop({ status, vehicle: here, glideMs, changing: true, padding, height })
-      : { centerCoordinate: toPosition(here.coordinate), zoomLevel: HOME_ZOOM, padding };
+    const { animationMode: _mode, animationDuration: _duration, ...view }: CameraStop = !here
+      ? frameStop(points, padding, { width, height }) ?? { ...HAVANA, padding }
+      : status
+        ? followStop({ status, vehicle: here, glideMs, changing: true, padding, height })
+        : { centerCoordinate: toPosition(here.coordinate), zoomLevel: HOME_ZOOM, padding };
     return view;
   });
 

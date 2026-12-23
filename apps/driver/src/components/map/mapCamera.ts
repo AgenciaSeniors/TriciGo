@@ -8,6 +8,7 @@
 
 import type { GeoPoint } from '@tricigo/utils';
 import { toPosition } from './mapLayers';
+import { latitudeOf, mercatorY } from './routeGeometry';
 import type { Vehicle } from './vehicleOnRoute';
 
 export interface CameraPadding {
@@ -20,7 +21,6 @@ export interface CameraPadding {
 /** One order to @rnmapbox/maps' Camera. */
 export interface CameraStop {
   centerCoordinate?: [number, number];
-  bounds?: { ne: [number, number]; sw: [number, number] };
   zoomLevel?: number;
   pitch?: number;
   heading?: number;
@@ -87,20 +87,46 @@ export function followStop(input: {
   };
 }
 
-/** Everything in the picture, for a trip that nobody follows. */
-export function boundsStop(points: readonly (GeoPoint | null | undefined)[], padding: CameraPadding): CameraStop | null {
-  let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
-  let seen = 0;
+/** Close up, about a point per metre: a ride to the next corner is seen with its streets around. */
+const CLOSEST_ZOOM = 16;
+/** Points left for the picture whatever the header and the sheet cover. */
+const LEAST_FREE = 48;
+/** Side of the whole world on Mapbox's flat map at zoom 0, in points. */
+const WORLD = 512;
+
+/**
+ * Everything in the picture, seen from above, for a trip that nobody follows.
+ *
+ * Worked out here and not with the camera's `bounds`: Android fits a box with the size of the
+ * map, which it does not know until it draws. A finished ride has its box from the first moment,
+ * so the box came to nothing, nobody asked again and the map stayed on the whole city.
+ */
+export function frameStop(
+  points: readonly (GeoPoint | null | undefined)[],
+  padding: CameraPadding,
+  size: { width: number; height: number },
+): CameraStop | null {
+  let [west, north, east, south] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const point of points) {
     if (!point || !Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) continue;
-    seen += 1;
-    west = Math.min(west, point.longitude);
-    east = Math.max(east, point.longitude);
-    south = Math.min(south, point.latitude);
-    north = Math.max(north, point.latitude);
+    const x = (point.longitude + 180) / 360;
+    const y = (1 - mercatorY(point.latitude) / Math.PI) / 2;
+    [west, east] = [Math.min(west, x), Math.max(east, x)];
+    [north, south] = [Math.min(north, y), Math.max(south, y)];
   }
-  if (seen < 2) return null;
-  return { bounds: { ne: [east, north], sw: [west, south] }, padding, animationMode: 'easeTo', animationDuration: 600 };
+  if (west > east) return null;
+  const wide = Math.max(LEAST_FREE, size.width - padding.paddingLeft - padding.paddingRight);
+  const tall = Math.max(LEAST_FREE, size.height - padding.paddingTop - padding.paddingBottom);
+  const scale = Math.min(wide / (east - west), tall / (south - north));
+  return {
+    centerCoordinate: [((west + east) / 2) * 360 - 180, latitudeOf((1 - (north + south)) * Math.PI)],
+    zoomLevel: Math.min(CLOSEST_ZOOM, Math.log2(scale / WORLD)),
+    pitch: 0,
+    heading: 0,
+    padding,
+    animationMode: 'easeTo',
+    animationDuration: 600,
+  };
 }
 
 /** Room for the markers inside a map that is a part of a page: the pin is 48 points over its point. */

@@ -160,6 +160,26 @@ function startOfLine(source: string, driven: number, shape = fakeMap.shape(sourc
   return { longitude: a[0] + (b[0] - a[0]) * t, latitude: a[1] + (b[1] - a[1]) * t };
 }
 
+type Box = { left: number; right: number; top: number; bottom: number };
+
+/** The places are in this part of a map of this size. */
+function expectInside(places: GeoPoint[], size: { width: number; height: number }, free: Box) {
+  for (const place of places) {
+    const { x, y } = fakeMap.onScreen(place, size);
+    expect(x).toBeGreaterThanOrEqual(free.left - 0.5);
+    expect(x).toBeLessThanOrEqual(free.right + 0.5);
+    expect(y).toBeGreaterThanOrEqual(free.top - 0.5);
+    expect(y).toBeLessThanOrEqual(free.bottom + 0.5);
+  }
+}
+
+/** How much of the map the places take, in points. */
+function spanOf(places: GeoPoint[], size: { width: number; height: number }) {
+  const seen = places.map((place) => fakeMap.onScreen(place, size));
+  const span = (axis: 'x' | 'y') => Math.max(...seen.map((at) => at[axis])) - Math.min(...seen.map((at) => at[axis]));
+  return { x: span('x'), y: span('y') };
+}
+
 /** Every 16 ms for `ms`: what one frame of the phone shows. */
 async function eachFrame(ms: number, look: () => void) {
   for (let passed = 0; passed < ms; passed += 16) {
@@ -574,13 +594,21 @@ describe('the camera', () => {
 
   it('shows the whole trip when it opens without a position, unless a finger is on the map', async () => {
     await renderMap(tripAt('in_progress', at(0, 0), { driverLocation: null }));
+    const PHONE = { width: 360, height: 800 };
+    // Under the header (60 + 12) and over the sheet (260 + 16).
+    const free = { left: 24, right: 336, top: 72, bottom: 524 };
+    const look = () => {
+      expectInside(RIDE, PHONE, free);
+      expect(spanOf(RIDE, PHONE).x).toBeGreaterThan(300);
+    };
+    look();
     await fakeMap.loads();
-    expect(fakeMap.camera().bounds).toBeDefined();
+    look();
     await fakeMap.touch();
     await setProps({ followMode: false });
-    const orders = fakeMap.cameras.length;
+    const before = fakeMap.onScreen(PICKUP, PHONE);
     await setProps({ waypointLocations: [at(2500, 2500)] });
-    expect(fakeMap.cameras.slice(orders).filter((stop) => stop.bounds)).toEqual([]);
+    expect(fakeMap.onScreen(PICKUP, PHONE)).toEqual(before);
   });
 
   it('of a finished ride has the corners of the cards around it, and a trip none', async () => {
@@ -595,15 +623,71 @@ describe('the camera', () => {
     expect(fakeMap.props!.surfaceView).toBe(true);
   });
 
-  it('frames a finished ride with room for its marks, once', async () => {
+  // The card of the detail on a phone of 360: 14 points of page on each side.
+  const CARD = { width: 332, height: 180 };
+  /** What the pin (48 over its point) and the discs leave. */
+  const FREE = { left: 36, right: 296, top: 56, bottom: 152 };
+  const SANTIAGO = { latitude: 20.0217, longitude: -75.8294 };
+
+  it.each<[string, GeoPoint[]]>([
+    ['across the neighbourhood', RIDE],
+    ['straight north', [at(0, 0), at(0, 4000)]],
+    ['to another province', [at(0, 0), { latitude: 22.4, longitude: -79.96 }, SANTIAGO]],
+    ['with its GPS trail in it', [at(0, 0), at(-900, 300), at(1500, 900), at(1400, 2000)]],
+  ])('opens on a finished ride, as big as the card allows: %s', async (_where, route) => {
+    await renderMap({ ...detail, pickupLocation: route[0], dropoffLocation: route.at(-1), routeCoordinates: route });
+    const look = () => {
+      expectInside(route, CARD, FREE);
+      const { x, y } = spanOf(route, CARD);
+      expect(Math.max(x / (FREE.right - FREE.left), y / (FREE.bottom - FREE.top))).toBeGreaterThan(0.95);
+    };
+    // From the first picture, before the phone knows how big the map is.
+    look();
+    const { defaultSettings, centerCoordinate, zoomLevel } = fakeMap.camera();
+    expect(defaultSettings, 'it opens there, with no journey from the whole city').toMatchObject({ centerCoordinate, zoomLevel });
+    await fakeMap.loads();
+    look();
+    // Another theme is another map.
+    await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+    look();
+  });
+
+  it.each([60, 5, 0])('a ride of %i metres is seen with its streets, not with its paving stones', async (metres) => {
+    const route = [at(0, 0), at(metres, 0)];
+    await renderMap({ ...detail, pickupLocation: route[0], dropoffLocation: route[1], routeCoordinates: route });
+    await fakeMap.loads();
+    expectInside(route, CARD, FREE);
+    // At most a point per metre, like the drawing without a map.
+    expect(spanOf([at(0, 0), at(100, 0)], CARD).x).toBeLessThanOrEqual(100);
+    expect(spanOf([at(0, 0), at(100, 0)], CARD).x).toBeGreaterThan(50);
+  });
+
+  it('makes room for the route when it comes after the map, and for a card that is not as wide', async () => {
+    await renderMap({ ...detail, routeCoordinates: null });
+    await fakeMap.loads();
+    expectInside([PICKUP, DROPOFF], CARD, FREE);
+    const detour = [PICKUP, at(300, 4000), at(5000, 4000), DROPOFF];
+    await setProps({ routeCoordinates: detour });
+    expectInside(detour, CARD, FREE);
+    const card = document.querySelector('[role="img"]') as unknown as { __reactLayoutHandler: (event: object) => void };
+    await act(async () => card.__reactLayoutHandler({ nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 180 } } }));
+    expectInside(detour, { width: 200, height: 180 }, { ...FREE, right: 164 });
+  });
+
+  it('a fix without numbers in the trail does not take the ride to the middle of the ocean', async () => {
+    await renderMap({ ...detail, routeCoordinates: [RIDE[0], { latitude: 0, longitude: 0 }, ...RIDE.slice(1)] });
+    await fakeMap.loads();
+    expectInside(RIDE, CARD, FREE);
+    expect(spanOf(RIDE, CARD).x).toBeGreaterThan(200);
+    expect(features(strokes()[0]!.source)[0]!.geometry.coordinates).toHaveLength(RIDE.length);
+  });
+
+  it('a finished ride that is read again does not take the map from the finger that moved it', async () => {
     await renderMap(detail);
-    const stop = fakeMap.camera();
-    expect(stop.bounds).toMatchObject({
-      sw: [PICKUP.longitude, PICKUP.latitude], ne: [DROPOFF.longitude, DROPOFF.latitude],
-    });
-    const { paddingTop, paddingBottom } = (stop.padding ?? stop.bounds) as Record<string, number>;
-    // Of 180 points, at least a third is left for the ride. It was 360 points of margin.
-    expect(180 - paddingTop! - paddingBottom!).toBeGreaterThanOrEqual(60);
+    await fakeMap.loads();
+    const orders = fakeMap.cameras.length;
+    await setProps({ pickupLocation: { ...PICKUP }, dropoffLocation: { ...DROPOFF } });
+    expect(fakeMap.cameras).toHaveLength(orders);
   });
 
   it('goes back to the driver from the home map with the sheet out of the way', async () => {
@@ -679,6 +763,31 @@ describe('without a map', () => {
     expect(screenText()).toContain(tr('common.map_unavailable', D));
     expect(screenText()).toContain(tr('trip.step_in_progress', D));
     expect(document.querySelectorAll('polyline')).toHaveLength(2);
+  });
+
+  it('while the map of a finished ride loads, the wheel and its words are in the middle of the card', async () => {
+    await renderMap(detail);
+    const words = getByText(tr('map.preparing', D));
+    const wheel = document.querySelector<HTMLElement>('[data-testid="trip-map-spinner"]')!;
+    const line = wheel.parentElement!;
+    expect(line.contains(words), 'side by side').toBe(true);
+    expect(getComputedStyle(line).justifyContent).toBe('center');
+    // Words as wide as the card push the wheel to its edge.
+    expect(getComputedStyle(words).flexGrow).not.toBe('1');
+    expect(getComputedStyle(line.parentElement!).justifyContent).toBe('center');
+    // Nothing over them that sends them to the bottom of the card.
+    expect(line.parentElement!.children).toHaveLength(1);
+    await fakeMap.loads();
+    expect(document.querySelector('[data-testid="trip-map-spinner"]')).toBeNull();
+  });
+
+  it('a finished ride without signal shows its route, with the reason and the button under it', async () => {
+    await signal(false);
+    await renderMap(detail);
+    await advance(2100);
+    expect(document.querySelectorAll('polyline').length).toBeGreaterThan(0);
+    expect(screenText()).toContain(tr('map.no_signal', D));
+    expect(getButton(tr('common.retry', D))).toBeTruthy();
   });
 
   it('without signal: the route, the live position on it, why and what to do', async () => {
