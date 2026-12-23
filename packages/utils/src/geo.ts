@@ -560,6 +560,7 @@ export const AVG_SPEEDS: Record<ServiceTypeSlug, number> = {
   moto_deportiva: 22,
   auto_standard: 18,
   auto_confort: 20,
+  bicicleta_envio: 12,
   mensajeria: 15,
 };
 
@@ -605,6 +606,7 @@ export const SPEED_PROFILES: Record<ServiceTypeSlug, { urban: number; suburban: 
   moto_deportiva:   { urban: 21, suburban: 40, intercity: 55 },
   auto_standard:    { urban: 26, suburban: 35, intercity: 50 },
   auto_confort:     { urban: 26, suburban: 38, intercity: 55 },
+  bicicleta_envio:  { urban: 12, suburban: 14, intercity: null },
   mensajeria:       { urban: 15, suburban: 25, intercity: 40 },
 };
 
@@ -2174,7 +2176,9 @@ export interface CubanParsed {
  *   "Castillo e/ "                    → { main: "Castillo", cross1: "", partial: "waiting_cross1" }
  *   "Reina entre Campanario"          → { main: "Reina", cross1: "Campanario", partial: "waiting_cross2" }
  */
-export function parseCubanAddress(query: string): CubanParsed | null {
+export function parseCubanAddress(input: string): CubanParsed | null {
+  // A trailing space after "e/", "entre" or "y" must not match a street name.
+  const query = input.trimEnd();
   let m: RegExpMatchArray | null;
 
   // COMPLETE: "X entre Y y Z" or "X e/ Y y Z"

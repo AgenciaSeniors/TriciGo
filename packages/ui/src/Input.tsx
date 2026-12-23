@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import React, { forwardRef, useId } from 'react';
 import {
   View,
   TextInput,
@@ -11,6 +11,9 @@ import { hasOwnCountryCode } from '@tricigo/utils';
 
 export interface InputProps extends TextInputProps {
   label?: string;
+  /** Spoken name for a field that shows no label, only a short placeholder ("L (cm)").
+   *  Rendered as hidden text and linked like a label, so the layout does not change (TG-315). */
+  accessibleName?: string;
   error?: string;
   hint?: string;
   leftIcon?: React.ReactNode;
@@ -25,7 +28,7 @@ export interface InputProps extends TextInputProps {
 }
 
 export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
-  ({ label, error, hint, leftIcon, rightIcon, variant, className, phoneCountryCode, onPhoneCountryPress, ...props }, ref) => {
+  ({ label, accessibleName, error, hint, leftIcon, rightIcon, variant, className, phoneCountryCode, onPhoneCountryPress, ...props }, ref) => {
     const { colorScheme } = useColorScheme();
     // `variant` is an explicit override; without it, follow the active theme.
     const isDark = variant ? variant === 'dark' : colorScheme === 'dark';
@@ -54,12 +57,24 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
       (onPhoneCountryPress || !hasOwnCountryCode(props.value ?? ''))
       ? phoneCountryCode
       : null;
+    const labelId = useId();
+    const spokenName = label ?? accessibleName;
 
     return (
       <View className={`mb-4 ${className ?? ''}`}>
         {label ? (
-          <Text className={`text-sm font-medium ${labelColor} mb-1.5`}>
+          <Text nativeID={labelId} className={`text-sm font-medium ${labelColor} mb-1.5`}>
             {label}
+          </Text>
+        ) : accessibleName ? (
+          // Takes no space and is not its own focus stop: only the field links to it.
+          <Text
+            nativeID={labelId}
+            style={HIDDEN_NAME_STYLE}
+            importantForAccessibility="no"
+            accessibilityElementsHidden
+          >
+            {accessibleName}
           </Text>
         ) : null}
         <View
@@ -80,9 +95,13 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             ref={ref}
             className={`flex-1 text-base ${textColor}`}
             placeholderTextColor={placeholderColor}
-            accessibilityLabel={label ?? props.placeholder}
+            accessibilityLabel={spokenName ?? props.placeholder}
+            // Android reads a field's text (its value, or the placeholder while it is empty)
+            // instead of accessibilityLabel, so the name was never heard. The linked label is
+            // read as well (TG-315). Not through the hint: TalkBack drops one equal to the label.
+            accessibilityLabelledBy={spokenName ? labelId : undefined}
             accessibilityState={error ? { disabled: false } : undefined}
-            accessibilityHint={hint ?? undefined}
+            accessibilityHint={error || hint || undefined}
             {...props}
             style={phonePrefix ? [{ paddingVertical: 0 }, props.style] : props.style}
           />
@@ -100,3 +119,11 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
 );
 
 Input.displayName = 'Input';
+
+const HIDDEN_NAME_STYLE = {
+  position: 'absolute' as const,
+  width: 1,
+  height: 1,
+  opacity: 0,
+  overflow: 'hidden' as const,
+};

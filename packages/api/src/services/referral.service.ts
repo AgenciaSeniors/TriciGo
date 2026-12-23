@@ -322,11 +322,19 @@ export const referralService = {
       );
     }
     const { amounts } = result;
-    if (!amounts || typeof amounts !== 'object' || Array.isArray(amounts)) {
-      // Saved, but the reply has no amounts to show: read them again.
-      return referralService.getReferralAmounts();
+    // 00666 can return zero for a missing base row, while a normal
+    // read applies the actual default. Never turn an explicit zero into 500.
+    const snapshot = amounts as Record<string, unknown> | undefined;
+    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)
+      || REFERRAL_AMOUNT_KEYS.some(key => readAmount(snapshot[key]) === null)
+      || (readAmount(snapshot.referral_bonus_cup) === 0 && changes.referral_bonus_cup === undefined)) {
+      try {
+        return await referralService.getReferralAmounts();
+      } catch {
+        throw new AppError('Montos guardados. No pudimos volver a leerlos.', 'REFERRAL_SAVED_UNREADABLE', 503);
+      }
     }
-    return toAmounts(Object.entries(amounts).map(([key, value]) => ({ key, value })));
+    return toAmounts(Object.entries(snapshot).map(([key, value]) => ({ key, value })));
   },
 
   /**

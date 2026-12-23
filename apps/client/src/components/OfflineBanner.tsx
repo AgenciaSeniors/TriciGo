@@ -47,6 +47,7 @@ export function OfflineBanner() {
 
   useEffect(() => {
     return onQueueChange((queue, status) => {
+      if (queue.length === 0) setExpanded(false);
       setMutations(queue);
       setProcessing(status);
     });
@@ -56,6 +57,15 @@ export function OfflineBanner() {
 
   if (isOnline && pending === 0) return null;
 
+  const Header = pending > 0 ? Pressable : View;
+  const disclosure = pending > 0
+    ? {
+        accessibilityRole: 'button' as const,
+        'aria-expanded': expanded,
+        onPress: () => setExpanded((open) => !open),
+      }
+    : {};
+
   const progressPct = processing.isProcessing && processing.total > 0
     ? Math.round((processing.currentIndex / processing.total) * 100)
     : 0;
@@ -63,12 +73,7 @@ export function OfflineBanner() {
   return (
     <View className="bg-yellow-500 dark:bg-yellow-900/80" style={{ paddingTop: insets.top }} accessibilityLiveRegion="polite">
       {/* Header */}
-      <Pressable
-        onPress={() => pending > 0 && setExpanded(!expanded)}
-        className="px-4 py-2 flex-row items-center justify-between"
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-      >
+      <Header className="px-4 py-2 flex-row items-center justify-between" {...disclosure}>
         <View className="flex-row items-center gap-2 flex-1">
           <Ionicons
             name={!isOnline ? 'cloud-offline-outline' : 'sync-outline'}
@@ -100,7 +105,7 @@ export function OfflineBanner() {
             color={isDark ? '#fbbf24' : '#1a1a1a'}
           />
         )}
-      </Pressable>
+      </Header>
 
       {/* Progress bar */}
       {processing.isProcessing && (

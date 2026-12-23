@@ -43,7 +43,6 @@ const JSON_LEFT = new Map<string, string>([
   ['platform_config.reactivation_push_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
   ['platform_config.driver_offline_notice_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
   ['platform_config.support_alert_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
-  ['platform_config.team_digest_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
   ['platform_config.business_notification_email_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
   ['platform_config.whatsapp_invite_sent', 'no screen reads it: /settings/platform-config reads panel_texts.whatsapp_invite_sent'],
 ]);

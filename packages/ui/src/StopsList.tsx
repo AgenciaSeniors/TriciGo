@@ -49,6 +49,9 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
   const { t } = useTranslation('rider');
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
 
+  // Subtle ink is only 4.29:1 on a dark stop card (TG-343).
+  const detailColor = mode === 'dark' ? tokens.ink.secondary : tokens.ink.subtle;
+
   // Figure out which pending stop is the "next one up" for the driver.
   // That one gets the pulse ring. Logic: first stop that is NOT
   // departed and NOT arrived (pending) and whose sort_order is the
@@ -90,7 +93,7 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
                   fontFamily: 'JetBrainsMono_500Medium',
                   fontSize: 10,
                   letterSpacing: 2,
-                  color: tokens.ink.subtle,
+                  color: detailColor,
                 }}
               >
                 {stop.departed_at
@@ -106,10 +109,7 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
                 style={{
                   fontFamily: 'Montserrat_500Medium',
                   fontSize: 14,
-                  color:
-                    status === 'completed'
-                      ? tokens.ink.subtle
-                      : tokens.ink.primary,
+                  color: status === 'completed' ? detailColor : tokens.ink.primary,
                   marginTop: 2,
                 }}
                 numberOfLines={1}

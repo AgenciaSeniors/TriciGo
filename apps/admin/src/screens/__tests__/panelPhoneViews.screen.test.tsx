@@ -91,7 +91,7 @@ describe('live map on a phone', () => {
 });
 
 describe('drivers on a phone', () => {
-  const phoneList = () => document.querySelector('[data-testid="drivers-cards"]');
+  const phoneList = () => document.querySelector('[data-testid="drivers-mobile-list"]');
 
   it('shows the on-break badge on the card', async () => {
     backend.onPath('/rest/v1/panel_driver_profiles', req => restRowsResponse(req, [{

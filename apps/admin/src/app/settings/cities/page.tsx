@@ -7,6 +7,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 type City = {
@@ -44,6 +45,9 @@ export default function CitiesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<{ name: string; timezone: string }>({ name: '', timezone: '' });
   const [saving, setSaving] = useState(false);
+  // "Activo" is not cosmetic: the rides_enforce_active_city trigger refuses every new ride picked
+  // up in an inactive city (TG-138). The switch asks first and says so.
+  const [pendingToggle, setPendingToggle] = useState<City | null>(null);
 
   const fetchCities = useCallback(async () => {
     setLoading(true);
@@ -211,8 +215,8 @@ export default function CitiesPage() {
                   </td>
                   <td className="px-4 py-3">
                     <button
-                      onClick={() => toggleActive(city)}
-                      aria-label={city.is_active ? `${t('common.deactivate', { defaultValue: 'Deactivate' })} ${city.name}` : `${t('common.activate', { defaultValue: 'Activate' })} ${city.name}`}
+                      onClick={() => setPendingToggle(city)}
+                      aria-label={`${t(city.is_active ? 'cities.deactivate' : 'cities.activate')} ${city.name}`}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                         city.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'
                       }`}
@@ -252,6 +256,25 @@ export default function CitiesPage() {
           </tbody>
         </table>
       </div>
+
+      <AdminConfirmModal
+        open={!!pendingToggle}
+        title={pendingToggle
+          ? t(pendingToggle.is_active ? 'cities.deactivate_title' : 'cities.activate_title', { name: pendingToggle.name })
+          : ''}
+        message={pendingToggle
+          ? t(pendingToggle.is_active ? 'cities.deactivate_confirm' : 'cities.activate_confirm', { name: pendingToggle.name })
+          : ''}
+        confirmLabel={t(pendingToggle?.is_active ? 'cities.deactivate' : 'cities.activate')}
+        cancelLabel={t('common.cancel')}
+        variant={pendingToggle?.is_active ? 'danger' : 'default'}
+        onConfirm={() => {
+          const city = pendingToggle;
+          setPendingToggle(null);
+          if (city) void toggleActive(city);
+        }}
+        onCancel={() => setPendingToggle(null)}
+      />
     </div>
   );
 }

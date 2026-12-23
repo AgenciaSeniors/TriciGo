@@ -10,15 +10,15 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
+// No 'surge' label: zone surge was dropped in 00376 and 00790 moved the last such zone to
+// 'operational' (TG-138). An unknown type shows its raw value.
 const TYPE_BADGE: Record<string, string> = {
   operational: 'bg-green-100 text-green-700',
-  surge: 'bg-yellow-100 text-yellow-700',
   restricted: 'bg-red-100 text-red-700',
 };
 
 const TYPE_LABEL_KEY: Record<string, string> = {
   operational: 'zones.type_operational',
-  surge: 'zones.type_surge',
   restricted: 'zones.type_restricted',
 };
 

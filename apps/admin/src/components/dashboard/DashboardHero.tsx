@@ -59,7 +59,8 @@ export function DashboardHero({ name }: Props) {
             <span className="font-editorial text-[28px] leading-none italic text-ink" data-tabular>
               {now ? formatAdminTime(now) : '—'}
             </span>
-            <span className="text-[10px] text-ink-subtle">16 provincias · 168 municipios</span>
+            {/* Where the service runs today, not the size of Cuba (TG-124). */}
+            <span className="text-[10px] text-ink-subtle">Servicio sobre todo en La Habana</span>
           </div>
         </div>
       </div>

@@ -11,7 +11,7 @@ export function AdminBreadcrumb({ items }: { items: BreadcrumbItem[] }) {
         <React.Fragment key={i}>
           {i > 0 && <span>/</span>}
           {item.href ? (
-            <Link href={item.href} className="hover:text-primary-500 transition-colors">{item.label}</Link>
+            <Link href={item.href} className="hover:text-primary-700 dark:hover:text-primary-500 transition-colors">{item.label}</Link>
           ) : (
             <span className="text-ink font-medium">{item.label}</span>
           )}

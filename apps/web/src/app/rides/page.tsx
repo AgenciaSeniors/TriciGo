@@ -26,6 +26,7 @@ const SERVICE_SLUGS = [
   'auto_standard',
   'auto_confort',
   'mensajeria',
+  'bicicleta_envio',
 ] as const;
 
 // Payment methods in display order — labels resolved via `t`
@@ -36,6 +37,7 @@ function getVehicleIcon(serviceType: string): string {
   if (serviceType.startsWith('triciclo')) return '/images/vehicles/triciclo.png';
   if (serviceType.startsWith('moto')) return '/images/vehicles/moto.png';
   if (serviceType.startsWith('auto')) return '/images/vehicles/auto.png';
+  if (serviceType.startsWith('bicicleta')) return '/images/vehicles/bicicleta.png';
   if (serviceType === 'mensajeria') return '/images/vehicles/mensajeria.png';
   return '/images/vehicles/auto.png';
 }
@@ -59,7 +61,8 @@ export default function RidesPage() {
     moto_deportiva: t('rides.service_moto_deportiva', { defaultValue: 'Moto Deportiva' }),
     auto_standard: t('rides.service_auto_standard', { defaultValue: 'Auto' }),
     auto_confort: t('rides.service_auto_confort', { defaultValue: 'Confort' }),
-    mensajeria: t('rides.service_mensajeria', { defaultValue: 'Envío' }),
+    mensajeria: t('rides.service_mensajeria', { defaultValue: 'Mensajería' }),
+    bicicleta_envio: t('rides.service_bicicleta_envio'),
   };
 
   const PAYMENT_LABELS: Record<string, string> = {

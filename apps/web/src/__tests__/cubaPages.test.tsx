@@ -18,6 +18,9 @@ import type { Metadata } from 'next';
 
 const blog = vi.hoisted(() => ({ published: [] as string[] }));
 vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => blog.published }));
+// The prices (TG-129) come from a fixture: no test contacts a backend.
+const fares = vi.hoisted(() => ({ result: null as unknown }));
+vi.mock('@/lib/public-fares-server', () => ({ getPublicFaresServer: async () => fares.result }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
@@ -44,11 +47,19 @@ import AirportRoutePage, {
 } from '../app/transporte/aeropuerto-la-habana/[destino]/page';
 import UberCubaPage, { metadata as uberMetadata } from '../app/uber-cuba/page';
 import { ServiceLanding, buildServiceMetadata } from '../components/ServiceLanding';
-import { getAllProvinceSlugs } from '../lib/coverage';
-import { getAllCityParams } from '../lib/cities';
+import { getAllProvinceSlugs, getProvinceBySlug } from '../lib/coverage';
+import { getAllCityParams, getCitiesForProvince } from '../lib/cities';
 import { getAllServiceSlugs, getService } from '../lib/services';
-import { AIRPORT, getAllRouteSlugs } from '../lib/airport-routes';
+import { AIRPORT, AIRPORT_ROUTES, getAllRouteSlugs } from '../lib/airport-routes';
 import { ORGANIZATION_ID } from '../lib/siteJsonLd';
+import { revalidate as hubRevalidate } from '../app/transporte/page';
+import { revalidate as provinceRevalidate } from '../app/transporte/[provincia]/page';
+import { revalidate as cityRevalidate } from '../app/transporte/[provincia]/[ciudad]/page';
+import { HOME_FAQS } from '../lib/home-faq';
+import { siteMetadata as rootMetadata } from '../lib/siteMetadata';
+import esWeb from '@tricigo/i18n/locales/es/web.json';
+import enWeb from '@tricigo/i18n/locales/en/web.json';
+import ptWeb from '@tricigo/i18n/locales/pt/web.json';
 
 const SITE = 'https://tricigo.com';
 
@@ -96,8 +107,52 @@ function blogHrefs(html: string): string[] {
   return [...html.matchAll(/href="(\/blog\/[^"]+)"/g)].map((m) => m[1]);
 }
 
+const FARE_MINIMA: Record<string, number[]> = {
+  moto_standard: [1663, 580, 580, 1056],
+  triciclo_basico: [3591, 1250, 1250, 2336],
+  auto_standard: [2818, 1450, 1450, 2277],
+  auto_confort: [3390, 1880, 1880, 2640],
+};
+
+/** What get_zone_fare_minimums returns once 00725 is applied, for a trip from the airport to the Capitolio. */
+const AIRPORT_MINIMUMS = [
+  { service_type: 'auto_confort', min_fare_cup: 29400, zone_name: 'Aeropuerto José Martí' },
+  { service_type: 'auto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' },
+];
+const AIRPORT_NOTE = 'Viajes desde o hacia Aeropuerto José Martí: Auto desde 24,500 CUP, Confort desde 29,400 CUP.';
+
+/** `zoneMinimums` defaults to none: the function is not in production yet (00725 pending). */
+function fareFixture(
+  over: (minimum: number, slug: string, band: number) => number = (m) => m,
+  zoneMinimums: unknown[] = [],
+) {
+  const windows = ['00:00:00', '06:00:00', '12:00:00', '18:00:00'];
+  return {
+    ok: true,
+    data: {
+      configs: Object.keys(FARE_MINIMA).map((slug) => ({ slug, min_fare_cup: 100, free_wait_minutes: 5, per_wait_minute_rate_cup: 79 })),
+      rules: Object.entries(FARE_MINIMA).flatMap(([slug, mins]) =>
+        mins.map((m, i) => ({
+          service_type: slug,
+          time_window_start: windows[i],
+          time_window_end: windows[(i + 1) % 4],
+          day_of_week: null,
+          base_fare_cup: 100,
+          per_km_rate_cup: 200,
+          per_minute_rate_cup: 10,
+          min_fare_cup: over(m, slug, i),
+          per_wait_minute_rate_cup: null,
+        })),
+      ),
+      maxBillableWaitMinutes: 20,
+      zoneMinimums,
+    },
+  };
+}
+
 beforeEach(() => {
   blog.published = [];
+  fares.result = fareFixture();
 });
 
 describe('Cuba pages: search index', () => {
@@ -120,10 +175,10 @@ describe('Cuba pages: search index', () => {
 });
 
 describe('Cuba pages: text and JSON-LD say the same', () => {
-  it('the hub says Cuba in its title, description, share card, heading and breadcrumb', () => {
-    const html = renderToString(<TransporteHubPage />);
+  it('the hub says Cuba in its title, description, share card, heading and breadcrumb', async () => {
+    const html = renderToString(await TransporteHubPage());
     expect(JSON.stringify(hubMetadata.title)).toContain('Cuba');
-    expect(hubMetadata.description).toContain('16 provincias de Cuba');
+    expect(hubMetadata.description).toContain('Hoy funcionamos sobre todo en La Habana.');
     expect(hubMetadata.openGraph?.title).toContain('Cuba');
     expect(html).toContain('Transporte en Cuba con TriciGo');
     const crumbs = jsonLd(html).find((b) => b['@type'] === 'BreadcrumbList') as { itemListElement: { name: string }[] };
@@ -257,6 +312,295 @@ describe('lib/blog-server: getPublishedSlugsServer', () => {
       vi.doUnmock('server-only');
       vi.doUnmock('next/cache');
       vi.doUnmock('@supabase/supabase-js');
+    }
+  });
+});
+
+describe('service pages: prices and copy (TG-129 part 1)', () => {
+  const render = async (slug: string) => renderToString(await ServiceLanding({ slug }));
+  const cells = (html: string) => [...html.matchAll(/<td data-fare="[^"]*"[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+  const text = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+  it.each([
+    ['moto', 4],
+    ['triciclo', 4],
+    ['auto', 8],
+    ['mensajeria', 16],
+  ])('/%s shows %i "desde" amounts in CUP', async (slug, count) => {
+    const found = cells(await render(slug));
+    expect(found).toHaveLength(count);
+    for (const cell of found) expect(cell).toMatch(/^Desde [\d,.]+ CUP$/);
+  });
+
+  it('a changed minimum shows on Moto and delivery, the other bands unchanged', async () => {
+    fares.result = fareFixture((m, slug, band) => (slug === 'moto_standard' && band === 1 ? 625 : m));
+    expect(cells(await render('moto'))).toEqual(['Desde 1,663 CUP', 'Desde 625 CUP', 'Desde 580 CUP', 'Desde 1,056 CUP']);
+    const delivery = await render('mensajeria');
+    expect(delivery).toContain('Desde 625 CUP');
+  });
+
+  it('explains waiting with the free minutes and the cap, and weather', async () => {
+    const auto = text(await render('auto'));
+    expect(auto).toContain('Si tu conductor te espera más de 5 minutos, se cobra cada minuto completo adicional, hasta un máximo de 20 minutos.');
+    expect(auto).toContain('Con mal tiempo el precio puede subir.');
+    expect(auto).toContain('Consulta si hay conductores disponibles antes de salir.');
+    expect(auto).toMatch(/aproximados/);
+  });
+
+  // The airport minimum (00725) is not in production: the page states it only
+  // when get_zone_fare_minimums returns it, with the real amounts.
+  it.each(getAllServiceSlugs())('/%s: (a) with no zone minimum read, no airport note and the prices render', async (slug) => {
+    const html = await render(slug);
+    expect(cells(html).length).toBeGreaterThan(0);
+    expect(text(html)).not.toMatch(/aeropuerto|José Martí|precio mínimo propio/i);
+  });
+
+  it('(b) with the airport rows, /auto names each car minimum, and Moto, Triciclo and delivery say nothing', async () => {
+    fares.result = fareFixture(undefined, AIRPORT_MINIMUMS);
+    const auto = await render('auto');
+    expect(text(auto)).toContain(AIRPORT_NOTE);
+    expect(cells(auto)).toHaveLength(8);
+    for (const slug of ['moto', 'triciclo', 'mensajeria']) {
+      expect(text(await render(slug)), slug).not.toMatch(/aeropuerto|José Martí/i);
+    }
+  });
+
+  it('a zone minimum shows only for the vehicles of the block', async () => {
+    fares.result = fareFixture(undefined, [AIRPORT_MINIMUMS[1]]);
+    expect(text(await render('auto'))).toContain('Viajes desde o hacia Aeropuerto José Martí: Auto desde 24,500 CUP.');
+    fares.result = fareFixture((m, slug) => (slug === 'auto_standard' ? -1 : m), AIRPORT_MINIMUMS);
+    const auto = text(await render('auto'));
+    expect(auto).toContain('Viajes desde o hacia Aeropuerto José Martí: Confort desde 29,400 CUP.');
+    expect(auto).not.toContain('Auto desde 24,500');
+  });
+
+  it('(c) a failed price read shows no airport note either', async () => {
+    fares.result = { ok: false, reason: 'error' };
+    expect(text(await render('auto'))).not.toMatch(/aeropuerto|José Martí/i);
+  });
+
+  it.each(getAllServiceSlugs())('/%s: a failed read shows a notice and no number, and the page still renders', async (slug) => {
+    fares.result = { ok: false, reason: 'timeout' };
+    const html = await render(slug);
+    expect(cells(html)).toEqual([]);
+    expect(html).toContain('Ahora no podemos mostrarte los precios. Consulta el estimado en la app.');
+    expect(text(html)).not.toMatch(/\d[\d,.]* CUP/);
+    const meta = buildServiceMetadata(slug);
+    expect(`${String(meta.title)} ${meta.description}`).not.toMatch(/\d[\d,.]* CUP|InStock|disponible/i);
+  });
+
+  it('hides only the vehicle with bad rows', async () => {
+    fares.result = fareFixture((m, slug, band) => (slug === 'auto_confort' && band === 2 ? -1 : m));
+    const html = await render('auto');
+    expect(cells(html)).toHaveLength(4);
+    expect(html).toContain('data-vehicle="auto_standard"');
+    expect(html).not.toContain('data-vehicle="auto_confort"');
+  });
+
+  it.each(getAllServiceSlugs())('/%s: one short H1, no filler paragraphs, no electric or availability claim', async (slug) => {
+    blog.published = getAllServiceSlugs().map((s) => getService(s)!.def.blogSlug);
+    const html = await render(slug);
+    const h1s = [...html.matchAll(/<h1[^>]*>([^<]*)<\/h1>/g)].map((m) => m[1]);
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].length).toBeLessThanOrEqual(32);
+    expect(text(html)).not.toMatch(/el[ée]ctric|ecol[óo]gic|en grupo|—/i);
+    expect(html).not.toContain('InStock');
+    expect(Object.keys(getService(slug)!.content)).not.toContain('bodyParagraphs');
+  });
+
+  it('the delivery page talks about a package, never a passenger ride', async () => {
+    const delivery = text(await render('mensajeria'));
+    expect(delivery).toContain('Envía un paquete');
+    expect(delivery).toContain('Confirma tu envío');
+    expect(delivery).toContain('Enviar un paquete');
+    expect(delivery).not.toMatch(/Pedir un viaje|Confirma tu viaje|Viaja seguro|Confirma el mensajer/);
+    const moto = text(await render('moto'));
+    expect(moto).toContain('Pedir un viaje');
+    expect(moto).not.toContain('Enviar un paquete');
+  });
+
+  it('with no guides published, links coverage inline and invites to read nothing', async () => {
+    for (const slug of getAllServiceSlugs()) {
+      const html = await render(slug);
+      expect(html).toContain('href="/transporte"');
+      expect(text(html)).not.toMatch(/lee sobre/i);
+    }
+  });
+
+  it('links the three other services, each with the same icon box', async () => {
+    const html = await render('moto');
+    const others = [...html.matchAll(/<a href="\/(triciclo|auto|mensajeria)"[^>]*>\s*<img[^>]*>/g)];
+    expect(others.map((m) => m[1])).toEqual(['triciclo', 'auto', 'mensajeria']);
+  });
+});
+
+describe('transport pages: prices and copy (TG-129 part 2)', () => {
+  const cells = (html: string) => [...html.matchAll(/<td data-fare="[^"]*"[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+  const text = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+  const h1s = (html: string) => [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => m[1].replace(/<!--[^>]*-->/g, '').replace(/<[^>]+>/g, '').trim());
+
+  /** [path, html] of the 43 general transport pages: hub, 16 provinces, 26 cities. */
+  async function renderPlaces(): Promise<[string, string][]> {
+    const out: [string, string][] = [['/transporte', renderToString(await TransporteHubPage())]];
+    for (const provincia of getAllProvinceSlugs()) {
+      out.push([`/transporte/${provincia}`, renderToString(await ProvincePage({ params: Promise.resolve({ provincia }) }))]);
+    }
+    for (const p of getAllCityParams()) {
+      out.push([`/transporte/${p.provincia}/${p.ciudad}`, renderToString(await CityPage({ params: Promise.resolve(p) }))]);
+    }
+    return out;
+  }
+
+  it('renders the 43 pages, each with the 16 "desde" amounts of the four vehicles', async () => {
+    const pages = await renderPlaces();
+    expect(pages).toHaveLength(43);
+    for (const [path, html] of pages) {
+      const found = cells(html);
+      expect(found, path).toHaveLength(16);
+      for (const cell of found) expect(cell, path).toMatch(/^Desde [\d,.]+ CUP$/);
+      expect(text(html), path).toContain('Consulta si hay conductores disponibles antes de salir.');
+    }
+  });
+
+  it('(a) with no zone minimum read, no airport note on the 43 pages, prices render', async () => {
+    for (const [path, html] of await renderPlaces()) {
+      expect(cells(html), path).toHaveLength(16);
+      expect(text(html), path).not.toMatch(/precio mínimo propio|Viajes desde o hacia/);
+    }
+  });
+
+  it('(b) with the airport rows, the 43 pages name the car minimums', async () => {
+    fares.result = fareFixture(undefined, AIRPORT_MINIMUMS);
+    for (const [path, html] of await renderPlaces()) {
+      expect(cells(html), path).toHaveLength(16);
+      expect(text(html), path).toContain(AIRPORT_NOTE);
+    }
+  });
+
+  it('a changed minimum shows on every place page', async () => {
+    fares.result = fareFixture((m, slug, band) => (slug === 'moto_standard' && band === 1 ? 625 : m));
+    for (const [path, html] of await renderPlaces()) expect(html, path).toContain('Desde 625 CUP');
+  });
+
+  it('a failed read shows the notice, no amount, and the 43 pages still render', async () => {
+    fares.result = { ok: false, reason: 'timeout' };
+    for (const [path, html] of await renderPlaces()) {
+      expect(cells(html), path).toEqual([]);
+      expect(html, path).toContain('Ahora no podemos mostrarte los precios. Consulta el estimado en la app.');
+      expect(text(html), path).not.toMatch(/\d[\d,.]* CUP/);
+    }
+  });
+
+  it('read prices every 600 s, like the service pages', () => {
+    expect([hubRevalidate, provinceRevalidate, cityRevalidate]).toEqual([600, 600, 600]);
+  });
+
+  it('one H1 per page and no two pages share one, Las Tunas included', async () => {
+    const pages = await renderPlaces();
+    const headings = pages.map(([path, html]) => {
+      expect(h1s(html), path).toHaveLength(1);
+      return h1s(html)[0];
+    });
+    expect(new Set(headings).size).toBe(43);
+    const tunas = pages.filter(([path]) => path.includes('las-tunas')).map(([, html]) => h1s(html)[0]);
+    expect(tunas).toHaveLength(2);
+    expect(tunas[0]).not.toBe(tunas[1]);
+  });
+
+  it('one paragraph of place copy: the intro, and no filler paragraphs', async () => {
+    const habana = getProvinceBySlug('la-habana')!;
+    expect(Object.keys(habana.content)).not.toContain('bodyParagraphs');
+    const city = getAllCityParams().map((c) => c.ciudad);
+    expect(city.length).toBe(26);
+    for (const [path, page] of await renderPlaces()) {
+      expect(text(page), path).not.toMatch(/el[ée]ctric|ecol[óo]gic|econ[óo]mic|en grupo|—/i);
+      expect(page, path).not.toContain('InStock');
+    }
+  });
+
+  it('the hub links each of the four airport routes directly', async () => {
+    const html = renderToString(await TransporteHubPage());
+    for (const r of AIRPORT_ROUTES) {
+      expect(html, r.slug).toContain(`href="${AIRPORT.hubPath}/${r.slug}"`);
+    }
+    expect(html).toContain(`href="${AIRPORT.hubPath}"`);
+  });
+
+  it('only a municipality with its own page looks clickable', async () => {
+    for (const provincia of getAllProvinceSlugs()) {
+      const p = getProvinceBySlug(provincia)!;
+      const html = renderToString(await ProvincePage({ params: Promise.resolve({ provincia }) }));
+      const list = html.match(/<ul data-municipios[^>]*>([\s\S]*?)<\/ul>/)?.[1] ?? '';
+      const links = [...list.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
+      const cityHrefs = getCitiesForProvince(p.value).map((c) => `/transporte/${c.provinceSlug}/${c.citySlug}`);
+      expect(links.sort(), provincia).toEqual([...cityHrefs].sort());
+      expect([...list.matchAll(/<li/g)], provincia).toHaveLength(p.municipios.length);
+      // No municipality is a styled pill: the non-links are plain text.
+      expect(list, provincia).not.toMatch(/<span[^>]*border/);
+    }
+  });
+
+  it('shows a guides heading only with published guides', async () => {
+    const render = async () => renderToString(await CityPage({ params: Promise.resolve(HABANA_CITY) }));
+    blog.published = [];
+    const none = await render();
+    expect(none).not.toContain('Guías para moverte');
+    expect(none).not.toContain('Sigue leyendo');
+    expect(none).toContain(`href="/transporte/${HABANA_CITY.provincia}"`);
+    blog.published = ['como-moverse-en-la-habana'];
+    const one = await render();
+    expect(one).toContain('Guías para moverte');
+    expect(blogHrefs(one)).toEqual(['/blog/como-moverse-en-la-habana']);
+  });
+
+  it('home, booking and the share card rank no vehicle as the cheap one', () => {
+    const RANKING = /econ[óoô]mic|affordable|cheap|barat|mejor precio|melhor preço|best price/i;
+    for (const [lang, web] of [['es', esWeb], ['en', enWeb], ['pt', ptWeb]] as const) {
+      const w = web as { home: Record<string, string>; book: Record<string, string> };
+      expect(w.home.service_triciclo_desc, lang).not.toMatch(RANKING);
+      expect(w.book.service_triciclo_desc, lang).not.toMatch(RANKING);
+    }
+    const og = `${rootMetadata.openGraph?.description} ${rootMetadata.twitter?.description}`;
+    expect(og).not.toMatch(RANKING);
+    // The price depends on the hour, the distance and the vehicle, not on demand or the place.
+    const homePrice = HOME_FAQS.find((f) => /cuánto cuesta/i.test(f.q))!.a;
+    expect(homePrice).not.toMatch(/demanda/);
+    expect(homePrice).toMatch(/hora/);
+  });
+});
+
+describe('passenger downloads on public pages (TG-17)', () => {
+  it('names the app and takes each visitor directly to the right listing without JavaScript', async () => {
+    const pages = [
+      await UberCubaPage(),
+      await ProvincePage({ params: Promise.resolve({ provincia: 'la-habana' }) }),
+      await CityPage({ params: Promise.resolve(HABANA_CITY) }),
+      ...await Promise.all(getAllServiceSlugs().map((slug) => ServiceLanding({ slug }))),
+    ];
+    for (const page of pages) {
+      const doc = new DOMParser().parseFromString(renderToString(page), 'text/html');
+      const stores = [...doc.querySelectorAll<HTMLAnchorElement>('main a[href*="play.google.com"], main a[href*="apps.apple.com"]')];
+      expect(stores.map((link) => link.href)).toEqual([
+        'https://play.google.com/store/apps/details?id=app.tricigo.client',
+        'https://apps.apple.com/app/id6785157005',
+      ]);
+      for (const link of stores) {
+        expect(link.getAttribute('aria-label')).toBe(`TriciGo · ${link.textContent?.trim()}`);
+        expect(link.target).toBe('_blank');
+        expect(link.relList.contains('noopener')).toBe(true);
+        expect(link.relList.contains('noreferrer')).toBe(true);
+      }
+    }
+  });
+
+  it('keeps store IDs out of page templates, the footer and structured data', () => {
+    const surfaces = [
+      'HomeClient.tsx', 'web-footer.tsx', 'app/driver/profile/documents/DriverDocumentsContent.tsx',
+      'conductores/page.tsx', 'uber-cuba/page.tsx', 'transporte/[provincia]/page.tsx',
+      'transporte/[provincia]/[ciudad]/page.tsx', '../components/ServiceLanding.tsx', '../lib/siteJsonLd.ts',
+    ];
+    for (const path of surfaces) {
+      expect(readFileSync(join(APP, path), 'utf8'), path).not.toMatch(/https:\/\/(play\.google|apps\.apple)\.com\//);
     }
   });
 });

@@ -234,7 +234,7 @@ export default function BusinessDetailPage() {
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.contact', { defaultValue: 'Contacto' })}</h3>
           <p className="font-medium">{account.contact_phone}</p>
           {account.contact_email && <p className="text-sm text-ink-muted">{account.contact_email}</p>}
-          {account.tax_id && <p className="text-sm text-ink-muted mt-1">{t('businesses.tax_id', { id: account.tax_id, defaultValue: 'Identificación fiscal: {{id}}' })}</p>}
+          {account.tax_id && <p className="text-sm text-ink-muted mt-1">{t('businesses.tax_id', { id: account.tax_id, defaultValue: 'NIT: {{id}}' })}</p>}
           <p className="text-xs text-ink-subtle mt-2">{t('common.created_at', { defaultValue: 'Creado' })}: {formatAdminDate(account.created_at)}</p>
         </div>
 

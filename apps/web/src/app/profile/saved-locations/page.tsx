@@ -5,11 +5,13 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { getSupabaseClient, customerService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { enrichWithCrossStreets, reverseGeocode, savedPlaceLabel, usablePosition } from '@tricigo/utils';
+import { enrichWithCrossStreets, reverseGeocode, heldFixedSlot, kindAfterEdit, savedPlaceLabel, usablePosition } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
 import { completeLine, presetLabel, saysItsBlock } from '@/lib/pickedLocation';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { FormButton, FormMessage } from '@/components/FormField';
 
 function MapLoading() {
   const { t } = useTranslation();
@@ -49,18 +51,46 @@ export default function SavedLocationsPage() {
   const [profileId, setProfileId] = useState<string | null>(null);
   const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [loading, setLoading] = useState(true);
+  // TG-135 B1: the list as last saved, and the writes in a row. A delete or a
+  // save waits for the one before it and is computed on the list it left, the
+  // place found by identity (never an index or a list read before an await).
+  // Before, the second of two quick deletes wrote back the place the first removed.
+  const locationsRef = useRef<SavedLocation[]>([]);
+  const writesRef = useRef<Promise<unknown>>(Promise.resolve());
+  // TG-135 B1 r3: a stable in-memory key per saved place. A save replaces the
+  // object and carries its key over, so a delete or an edit asked for the old
+  // object still finds the place. Never stored.
+  const keysRef = useRef(new WeakMap<SavedLocation, number>());
+  const nextKeyRef = useRef(0);
+  function keyOf(loc: SavedLocation): number {
+    let key = keysRef.current.get(loc);
+    if (key === undefined) {
+      key = ++nextKeyRef.current;
+      keysRef.current.set(loc, key);
+    }
+    return key;
+  }
+  // One save at a time: Guardar is off and a repeated submit does nothing
+  // until the write settles, saved or failed.
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
 
   // Form state
   const [showForm, setShowForm] = useState(false);
   const [formLabel, setFormLabel] = useState('');
   const [formAddress, setFormAddress] = useState('');
+  // An inferred shortcut is not an explicit choice of the highlighted chip.
+  const [chosenKind, setChosenKind] = useState<NonNullable<SavedLocation['kind']> | null>(null);
   const [formKind, setFormKind] = useState<'home' | 'work' | 'other'>('other');
   const [formDetails, setFormDetails] = useState('');
   const [formLat, setFormLat] = useState(0);
   const [formLng, setFormLng] = useState(0);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  // The saved place being edited (its object in the list), null for a new one.
+  const [editing, setEditing] = useState<SavedLocation | null>(null);
   const [selectMode, setSelectMode] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [selected, setSelected] = useState<SavedLocation | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
   // TG-126 review round 1 (B11): the place picked in the form, and the street
   // line of its point. `formAddress` is what gets saved: the public name and
   // its street, never the nickname. A new pick, an edit, the map or a cancel
@@ -98,6 +128,23 @@ export default function SavedLocationsPage() {
     setFormLng(0);
   }
 
+  // Errors and confirmations on the page, not in alert() / confirm() (TG-135, F65).
+  const { confirm, dialog } = useConfirmDialog();
+  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
+  const [scrollTo, setScrollTo] = useState<'list' | 'form' | null>(null);
+
+  // After saving, the view went to the list: it stayed at the bottom of the page,
+  // where the form had been. Opening the form scrolls to it the same way.
+  useEffect(() => {
+    if (!scrollTo) return;
+    const target = scrollTo === 'list' ? messageRef.current ?? listRef.current : formRef.current;
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    setScrollTo(null);
+  }, [scrollTo]);
+
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
       setUserId(session?.user?.id ?? null);
@@ -111,7 +158,8 @@ export default function SavedLocationsPage() {
     try {
       const profile = await customerService.ensureProfile(userId);
       setProfileId(profile.id);
-      setLocations(profile.saved_locations ?? []);
+      locationsRef.current = profile.saved_locations ?? [];
+      setLocations(locationsRef.current);
     } catch (err) {
       console.error('Error loading saved locations:', err);
     } finally {
@@ -123,86 +171,173 @@ export default function SavedLocationsPage() {
     if (userId) loadLocations();
   }, [userId, loadLocations]);
 
+  /**
+   * Writes the list one change at a time. `change` gets the list as the
+   * previous write left it and returns the new one, or null to write nothing.
+   * Resolves with the list it saved (null: nothing written); throws if the
+   * PATCH failed, and the list stays as it was.
+   */
+  function writeLocations(
+    pid: string,
+    change: (current: SavedLocation[]) => SavedLocation[] | null,
+  ): Promise<SavedLocation[] | null> {
+    const run = writesRef.current.catch(() => undefined).then(async () => {
+      const next = change(locationsRef.current);
+      if (!next) return null;
+      await customerService.updateProfile(pid, { saved_locations: next });
+      locationsRef.current = next;
+      setLocations(next);
+      return next;
+    });
+    writesRef.current = run;
+    return run;
+  }
+
+  // TG-135 R1: one condition for the button, its hint and handleSave. An
+  // edited address keeps its text but loses its point (dropFormPlace(true)):
+  // Save stayed enabled, said nothing and sent nothing.
+  const saveMissing = !formLabel.trim()
+    ? t('web.location_missing_name', { defaultValue: 'Escribe un nombre para guardar.' })
+    : !formAddress.trim()
+      ? t('web.location_missing_address', { defaultValue: 'Elige una dirección para guardar.' })
+      : addressEditing || !usablePosition(formLat, formLng)
+        ? t('web.location_pick_address_again', { defaultValue: 'Elige la dirección en los resultados para guardar.' })
+        : null;
+
   async function handleSave() {
-    if (!profileId || !formLabel.trim() || !formAddress.trim()) return;
     // A place without a point (an edited text not picked again) is never saved.
-    if (addressEditing || !usablePosition(formLat, formLng)) return;
+    if (!profileId || saveMissing || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await saveForm(profileId);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function saveForm(pid: string) {
     // B11: the street line of a new pick, waited for at most 3 s from the pick.
     const gen = formGenRef.current;
     const composed = await formLineRef.current;
     if (gen !== formGenRef.current) return;
     const details = formDetails.replace(/\s+/g, ' ').trim().slice(0, 200);
+    const kind = editing
+      ? kindAfterEdit(editing, heldFixedSlot(locations, locations.indexOf(editing)), chosenKind, formLabel.trim())
+      : formKind;
     const newLoc: SavedLocation = {
+      ...editing,
       label: formLabel.trim(),
       address: (composed ?? formAddressRef.current).trim(),
       latitude: formLat,
       longitude: formLng,
-      kind: formKind,
+      kind,
       details: details || null,
     };
 
-    let updated: SavedLocation[];
-    if (editingIndex !== null) {
-      updated = locations.map((loc, i) => (i === editingIndex ? newLoc : loc));
-    } else {
-      updated = [...locations, newLoc];
-    }
-
+    const target = editing;
+    const targetKey = target ? keyOf(target) : null;
+    let gone = false;
     try {
-      await customerService.updateProfile(profileId, { saved_locations: updated });
-      setLocations(updated);
+      await writeLocations(pid, (current) => {
+        if (targetKey === null) return [...current, newLoc];
+        // The place was deleted while the form was open: it does not come back.
+        if (!current.some((loc) => keyOf(loc) === targetKey)) { gone = true; return null; }
+        keysRef.current.set(newLoc, targetKey);
+        return current.map((loc) => (keyOf(loc) === targetKey ? newLoc : loc));
+      });
+      if (gone) {
+        setMessage({ tone: 'error', text: t('web.location_edit_gone', { defaultValue: 'Esta ubicación ya se eliminó. No se guardaron los cambios.' }) });
+        setScrollTo('list');
+        return;
+      }
+      if (selected && targetKey !== null && keyOf(selected) === targetKey) setSelected(null);
       setShowForm(false);
       setSelectMode(false);
-      setEditingIndex(null);
+      setEditing(null);
       setFormLabel('');
       dropFormPlace();
       setFormKind('other');
+      setChosenKind(null);
       setFormDetails('');
+      setMessage({ tone: 'success', text: t('web.location_saved', { defaultValue: 'Ubicación guardada.' }) });
+      setScrollTo('list');
     } catch (err) {
       console.error('Error saving location:', err);
-      alert(t('web.save_location_error', { defaultValue: 'Error al guardar ubicación. Intenta de nuevo.' }));
+      setMessage({ tone: 'error', text: t('web.save_location_error', { defaultValue: 'Error al guardar ubicación. Intenta de nuevo.' }) });
     }
   }
 
-  async function handleDelete(index: number) {
-    if (!profileId) return;
-    if (!confirm(t('web.delete_location_confirm', { defaultValue: '¿Eliminar ubicación?' }))) return;
-    const updated = locations.filter((_, i) => i !== index);
+  async function handleDelete(loc: SavedLocation) {
+    const pid = profileId;
+    if (!pid) return;
+    const key = keyOf(loc);
+    const ok = await confirm({
+      title: t('web.delete_location_confirm', { defaultValue: '¿Eliminar ubicación?' }),
+      message: savedPlaceLabel(loc, placeNames),
+      confirmLabel: t('delete', { defaultValue: 'Eliminar' }),
+      destructive: true,
+    });
+    if (!ok) return;
     try {
-      await customerService.updateProfile(profileId, { saved_locations: updated });
-      setLocations(updated);
-      if (selectedIndex === index) setSelectedIndex(null);
+      // Computed on the list the previous write left, the place found by its key:
+      // a save of the same place in between replaced the object, not the place.
+      const done = await writeLocations(pid, (current) =>
+        current.some((l) => keyOf(l) === key) ? current.filter((l) => keyOf(l) !== key) : null);
+      if (!done) return;
+      setSelected((s) => (s && keyOf(s) === key ? null : s));
+      // Deleting the place being edited closes its form: saving it would bring it back.
+      if (editingRef.current && keyOf(editingRef.current) === key) closeForm();
+      setMessage({ tone: 'success', text: t('web.location_deleted', { defaultValue: 'Ubicación eliminada.' }) });
     } catch (err) {
       console.error('Error deleting location:', err);
-      alert(t('web.delete_location_error', { defaultValue: 'Error al eliminar ubicación.' }));
+      setMessage({ tone: 'error', text: t('web.delete_location_error', { defaultValue: 'Error al eliminar ubicación.' }) });
     }
   }
 
-  function handleEdit(index: number) {
-    const loc = locations[index];
+  function handleEdit(loc: SavedLocation) {
     ++formGenRef.current;
     formLineRef.current = Promise.resolve(null);
     setAddressEditing(false);
-    setEditingIndex(index);
+    setEditing(loc);
     setFormLabel(loc.label);
     setFormAddress(loc.address);
-    setFormKind(loc.kind ?? 'other');
+    setChosenKind(null);
+    setFormKind(loc.kind ?? heldFixedSlot(locations, locations.indexOf(loc)) ?? 'other');
     setFormDetails(loc.details ?? '');
     setFormLat(loc.latitude);
     setFormLng(loc.longitude);
     setShowForm(true);
     setSelectMode(false);
+    setMessage(null);
+    setScrollTo('form');
   }
 
-  function handleAddNew() {
-    setEditingIndex(null);
+  function closeForm() {
+    setShowForm(false);
+    setSelectMode(false);
+    setEditing(null);
     setFormLabel('');
     dropFormPlace();
     setAddressEditing(false);
     setFormKind('other');
+    setChosenKind(null);
+    setFormDetails('');
+  }
+
+  function handleAddNew() {
+    setEditing(null);
+    setFormLabel('');
+    dropFormPlace();
+    setAddressEditing(false);
+    setFormKind('other');
+    setChosenKind(null);
     setFormDetails('');
     setShowForm(true);
     setSelectMode(false);
+    setMessage(null);
+    setScrollTo('form');
   }
 
   /**
@@ -235,8 +370,8 @@ export default function SavedLocationsPage() {
     setSelectMode(!selectMode);
   }
 
-  function handleLocationClick(index: number) {
-    setSelectedIndex(selectedIndex === index ? null : index);
+  function handleLocationClick(loc: SavedLocation) {
+    setSelected(selected === loc ? null : loc);
   }
 
   if (authLoading) {
@@ -259,14 +394,14 @@ export default function SavedLocationsPage() {
   }
 
   const EditIcon = () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
       <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
     </svg>
   );
 
   const DeleteIcon = () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="3 6 5 6 21 6" />
       <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
     </svg>
@@ -309,13 +444,14 @@ export default function SavedLocationsPage() {
         </Link>
         <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.saved_locations', { defaultValue: 'Ubicaciones guardadas' })}</h1>
       </div>
+      {dialog}
 
       {/* Map */}
       {!loading && (
         <div style={{ marginBottom: '1.5rem' }}>
           <SavedLocationsMap
             locations={locations}
-            selectedIndex={selectedIndex}
+            selectedIndex={selected ? locations.indexOf(selected) : null}
             selectMode={selectMode}
             onMapClick={selectMode ? handleMapClick : undefined}
           />
@@ -327,6 +463,7 @@ export default function SavedLocationsPage() {
         </div>
       )}
 
+      {message && <div ref={messageRef} style={{ marginBottom: '1rem', scrollMarginTop: '1rem' }}><FormMessage tone={message.tone}>{message.text}</FormMessage></div>}
       {loading ? (
         <p style={{ color: 'var(--text-tertiary)', textAlign: 'center', padding: '2rem 0' }}>{t('web.loading_locations', { defaultValue: 'Cargando ubicaciones...' })}</p>
       ) : locations.length === 0 && !showForm ? (
@@ -343,24 +480,25 @@ export default function SavedLocationsPage() {
           </p>
         </div>
       ) : (
-        <div style={{
+        <div ref={listRef} style={{
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
           overflow: 'hidden',
           marginBottom: '1.5rem',
+          scrollMarginTop: '1rem',
         }}>
           {locations.map((loc, index) => (
             <div
               key={index}
-              onClick={() => handleLocationClick(index)}
+              onClick={() => handleLocationClick(loc)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 padding: '1rem 1.25rem',
                 borderBottom: index < locations.length - 1 ? '1px solid var(--border-light)' : 'none',
                 cursor: 'pointer',
-                background: selectedIndex === index ? 'rgba(255,77,0,0.05)' : 'transparent',
+                background: selected === loc ? 'rgba(255,77,0,0.05)' : 'transparent',
                 transition: 'background 0.15s ease',
               }}
             >
@@ -368,7 +506,7 @@ export default function SavedLocationsPage() {
                 width: 44,
                 height: 44,
                 borderRadius: '50%',
-                background: selectedIndex === index ? 'rgba(255,77,0,0.1)' : 'var(--bg-page)',
+                background: selected === loc ? 'rgba(255,77,0,0.1)' : 'var(--bg-page)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -391,10 +529,20 @@ export default function SavedLocationsPage() {
                   </p>
                 )}
               </div>
-              <button onClick={(e) => { e.stopPropagation(); handleEdit(index); }} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem' }}>
+              <button
+                type="button"
+                aria-label={t('web.edit_location_named', { defaultValue: 'Editar {{name}}', name: savedPlaceLabel(loc, placeNames) })}
+                onClick={(e) => { e.stopPropagation(); handleEdit(loc); }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', minWidth: 44, minHeight: 44 }}
+              >
                 <EditIcon />
               </button>
-              <button onClick={(e) => { e.stopPropagation(); handleDelete(index); }} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem' }}>
+              <button
+                type="button"
+                aria-label={t('web.delete_location_named', { defaultValue: 'Eliminar {{name}}', name: savedPlaceLabel(loc, placeNames) })}
+                onClick={(e) => { e.stopPropagation(); void handleDelete(loc); }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', minWidth: 44, minHeight: 44 }}
+              >
                 <DeleteIcon />
               </button>
             </div>
@@ -404,20 +552,22 @@ export default function SavedLocationsPage() {
 
       {/* Add / Edit Form */}
       {showForm && (
-        <div style={{
+        <div ref={formRef} style={{
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
           padding: '1.5rem',
           marginBottom: '1.5rem',
+          scrollMarginTop: '1rem',
         }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem' }}>
-            {editingIndex !== null ? t('web.edit_location', { defaultValue: 'Editar ubicación' }) : t('web.new_location', { defaultValue: 'Nueva ubicación' })}
+            {editing ? t('web.edit_location', { defaultValue: 'Editar ubicación' }) : t('web.new_location', { defaultValue: 'Nueva ubicación' })}
           </h3>
 
           <div style={{ marginBottom: '1rem' }}>
-            <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.name', { defaultValue: 'Nombre' })}</label>
+            <label htmlFor="saved-location-name" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.name', { defaultValue: 'Nombre' })}</label>
             <input
+              id="saved-location-name"
               type="text" value={formLabel} onChange={(e) => setFormLabel(e.target.value)}
               placeholder={t('web.location_placeholder', { defaultValue: 'Casa, Trabajo, Gym...' })}
               style={{
@@ -442,6 +592,7 @@ export default function SavedLocationsPage() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => {
+                    setChosenKind(k);
                     setFormKind(k);
                     if (k !== 'other' && !formLabel.trim()) setFormLabel(label);
                   }}
@@ -546,28 +697,29 @@ export default function SavedLocationsPage() {
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
             <button
-              onClick={() => { setShowForm(false); setSelectMode(false); setEditingIndex(null); setFormLabel(''); dropFormPlace(); setAddressEditing(false); setFormKind('other'); setFormDetails(''); }}
+              type="button"
+              onClick={closeForm}
               style={{
-                flex: 1, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
+                flex: 1, minHeight: 44, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
               {t('cancel', { defaultValue: 'Cancelar' })}
             </button>
-            <button
-              onClick={handleSave}
-              disabled={!formLabel.trim() || !formAddress.trim()}
-              style={{
-                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
-                border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
-                cursor: !formLabel.trim() || !formAddress.trim() ? 'not-allowed' : 'pointer',
-                opacity: !formLabel.trim() || !formAddress.trim() ? 0.6 : 1,
-              }}
-            >
-              {t('save', { defaultValue: 'Guardar' })}
-            </button>
+            <div style={{ flex: 1 }}>
+              <FormButton
+                id="saved-location-save"
+                onClick={() => { void handleSave(); }}
+                disabled={saveMissing !== null || saving}
+                missing={saveMissing}
+                busy={saving}
+                style={{ borderRadius: '0.5rem', fontSize: '0.9rem', padding: '0.75rem' }}
+              >
+                {t('save', { defaultValue: 'Guardar' })}
+              </FormButton>
+            </div>
           </div>
         </div>
       )}

@@ -52,6 +52,8 @@ export default function SupportPage() {
   // Unsent text per ticket id, only in memory for this mounted page (TG-204). Never in browser storage.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Only a confirmed status change on this ticket supersedes a pending reply.
+  const statusRevision = useRef(new Map<string, number>());
   const sendingRef = useRef(new Set<string>());
   // Which ticket is on screen, and a revision that changes on every selection, filter change,
   // deselection and unmount. A late answer checks it before it touches the detail.
@@ -60,19 +62,16 @@ export default function SupportPage() {
   const historyReadRef = useRef(0);
   // Replies the server confirmed while this page is mounted, per ticket id.
   const confirmedRef = useRef(new Map<string, TicketMessage[]>());
-  // TG-155: a ticket's status is set by several answers that can end in any order. Each ticket
-  // has a version, bumped by every confirmed write (reply, status change) and by every read that
-  // sets its status (the tray, a re-read). A result that started at an older version never
-  // overwrites the status a newer change set: the tray keeps the status already known
-  // (knownStatusRef), and a late reply asks the server instead of guessing.
-  const versionsRef = useRef(new Map<string, number>());
+  // TG-155: a tray read that started before a confirmed write on a ticket (a reply or a status
+  // change) keeps the status that write set (knownStatusRef). statusRevision above decides a
+  // late reply; this count only guards the tray.
+  const statusWritesRef = useRef(new Map<string, number>());
   const knownStatusRef = useRef(new Map<string, TicketStatus>());
   // The tray keeps only its newest answer, and a reload reads the tab active when it runs.
   const listGenRef = useRef(0);
   const statusFilterRef = useRef<Filter>('open');
   statusFilterRef.current = statusFilter;
-  const versionOf = (ticketId: string) => versionsRef.current.get(ticketId) ?? 0;
-  const bumpVersion = (ticketId: string) => versionsRef.current.set(ticketId, versionOf(ticketId) + 1);
+  const writesOf = (ticketId: string) => statusWritesRef.current.get(ticketId) ?? 0;
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const draft = selected ? drafts[selected.id] ?? '' : '';
@@ -106,7 +105,7 @@ export default function SupportPage() {
   const fetchTickets = useCallback(async () => {
     const gen = ++listGenRef.current;
     const filter = statusFilterRef.current;
-    const started = new Map(versionsRef.current);
+    const started = new Map(statusWritesRef.current);
     setLoading(true);
     setError(null);
     try {
@@ -118,8 +117,7 @@ export default function SupportPage() {
       // A ticket changed since this read started keeps the status that change set.
       setTickets(data.map((ticket) => {
         const known = knownStatusRef.current.get(ticket.id);
-        if (known && versionOf(ticket.id) !== (started.get(ticket.id) ?? 0)) return { ...ticket, status: known };
-        bumpVersion(ticket.id);
+        if (known && writesOf(ticket.id) !== (started.get(ticket.id) ?? 0)) return { ...ticket, status: known };
         knownStatusRef.current.set(ticket.id, ticket.status);
         return ticket;
       }));
@@ -195,23 +193,13 @@ export default function SupportPage() {
     };
   }, [openTicketDetail, showToast, t]);
 
+  // Called only after a confirmed write (reply or status change).
   const setTicketStatus = useCallback((ticketId: string, status: TicketStatus) => {
+    statusWritesRef.current.set(ticketId, (statusWritesRef.current.get(ticketId) ?? 0) + 1);
     knownStatusRef.current.set(ticketId, status);
     setTickets((prev) => prev.map((x) => (x.id === ticketId ? { ...x, status } : x)));
     setSelected((prev) => (prev?.id === ticketId ? { ...prev, status } : prev));
   }, []);
-
-  const rereadStatus = useCallback(async (ticketId: string) => {
-    const startedAt = versionOf(ticketId);
-    try {
-      const fresh = await supportService.getTicket(ticketId);
-      if (!fresh || versionOf(ticketId) !== startedAt) return;
-      bumpVersion(ticketId);
-      setTicketStatus(ticketId, fresh.status);
-    } catch {
-      // The status already on screen stays; the next tray read corrects it.
-    }
-  }, [setTicketStatus]);
 
   // One guard for Enter and the button: the ticket on screen, with its own text, once at a time.
   const handleReply = async () => {
@@ -220,8 +208,8 @@ export default function SupportPage() {
     const text = drafts[ticketId] ?? '';
     if (!text.trim() || sendingRef.current.has(ticketId)) return;
     const rev = selectionRef.current.rev;
+    const revision = statusRevision.current.get(ticketId);
     const subject = selected.subject;
-    const startedAt = versionOf(ticketId);
     // A confirmation or error for a ticket that is no longer on screen names it.
     const elsewhere = () => selectionRef.current.id !== ticketId;
     sendingRef.current.add(ticketId);
@@ -236,14 +224,7 @@ export default function SupportPage() {
         delete next[ticketId];
         return next;
       });
-      bumpVersion(ticketId);
-      if (versionOf(ticketId) === startedAt + 1) {
-        setTicketStatus(ticketId, status);
-      } else {
-        // Something newer happened to this ticket while the reply was on its way: its status may
-        // be older than what is on screen. Keep what is shown and ask the server.
-        void rereadStatus(ticketId);
-      }
+      if (statusRevision.current.get(ticketId) === revision) setTicketStatus(ticketId, status);
       confirmedRef.current.set(ticketId, withMessage(confirmedRef.current.get(ticketId) ?? [], msg));
       if (selectionRef.current.id === ticketId) {
         if (selectionRef.current.rev === rev) {
@@ -278,9 +259,7 @@ export default function SupportPage() {
     const filterAtStart = statusFilterRef.current;
     try {
       await caseOpsService.updateTicket(ticketId, newStatus, shown);
-      // The server applied it only if the ticket still had the status shown, so newStatus is the
-      // ticket's status at that commit; a reply can't move a ticket out of it afterwards.
-      bumpVersion(ticketId);
+      statusRevision.current.set(ticketId, (statusRevision.current.get(ticketId) ?? 0) + 1);
       setTicketStatus(ticketId, newStatus);
       showToast('success', t('support.toast_status_updated', { defaultValue: 'Estado actualizado' }));
     } catch (err) {

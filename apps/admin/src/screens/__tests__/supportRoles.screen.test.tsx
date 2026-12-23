@@ -1,7 +1,7 @@
 // TG-15, support desk. Only the signed-in identity and the HTTP responses are
 // fixtures. The real pages, capability checks and services choose the requests.
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton, getField, getSelect, isDisabled, press, queryAllButtons,
   renderScreen, screenText, selectOption, typeInto, waitFor,
@@ -263,17 +263,74 @@ describe('/incidents/[id]', () => {
 });
 
 describe('/lost-found', () => {
-  async function openItem(role: PanelRole) {
+  const origin = 'https://project.example.invalid';
+  const first = origin + '/storage/v1/object/public/items/b.jpg';
+  const second = origin + '/storage/v1/object/sign/items/a.jpg';
+  const photo = (n: number) => label('lost_found.photo_label') + ' ' + n;
+  const photoLinks = () => [...document.querySelectorAll('a')].filter(link =>
+    link.textContent?.startsWith(label('lost_found.photo_label') + ' '),
+  );
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', origin);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function openItem(role: PanelRole, photos: (string | null)[] | null = []) {
     panel.role = role;
     const table = role === 'marketing' ? 'panel_lost_items' : 'lost_items';
     backend.onPath('/rest/v1/' + table, () => json([{
-      id: 'item', ride_id: 'test-ride', description: 'Bolso de prueba', category: 'other', photo_urls: [],
+      id: 'item', ride_id: 'test-ride', description: 'Bolso de prueba', category: 'other', photo_urls: photos,
       status: 'reported', driver_found: null, created_at: at,
     }]));
     await renderScreen(() => <AdminToastProvider><LostFound /></AdminToastProvider>);
     await press(await waitFor(() => getButton(/Bolso de prueba/)));
     await waitFor(() => expect(screenText()).toContain(label('lost_found.no_driver_response')));
   }
+
+  it.each(['operator', 'admin', 'super_admin', 'marketing'] as const)('%s opens a report with no photo list', async role => {
+    await openItem(role, null);
+    expect(screenText()).not.toContain(photo(1));
+    expect(photoLinks()).toHaveLength(0);
+    expect(writes()).toEqual([]);
+  });
+
+  it('skips empty entries and keeps the two project photos in order', async () => {
+    await openItem('operator', [null, first, '  ', '', null, second]);
+    const links = photoLinks();
+    expect(links.map(a => a.textContent)).toEqual([photo(1), photo(2)]);
+    expect(links.map(a => a.href)).toEqual([first, second]);
+    for (const link of links) {
+      expect(link.target).toBe('_blank');
+      expect(link.relList.contains('noopener')).toBe(true);
+      expect(link.relList.contains('noreferrer')).toBe(true);
+    }
+    expect(screenText()).not.toContain(photo(3));
+    expect(writes()).toEqual([]);
+  });
+
+  it('shows only the label for other destinations and preserves the next valid photo', async () => {
+    await openItem('marketing', [
+      'https://elsewhere.example.invalid/storage/v1/object/public/items/c.jpg',
+      origin + '/help',
+      'missing url',
+      first,
+    ]);
+    for (const i of [1, 2, 3]) expect(screenText()).toContain(photo(i));
+    expect(photoLinks().map(a => [a.textContent, a.href])).toEqual([[photo(4), first]]);
+    expect(screenText()).not.toContain('example.invalid');
+    expect(writes()).toEqual([]);
+  });
+
+  it.each([undefined, 'invalid'])('shows a plain label without a valid project URL (%s)', async project => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', project);
+    await openItem('admin', [first]);
+    expect(screenText()).toContain(photo(1));
+    expect(photoLinks()).toHaveLength(0);
+    expect(writes()).toEqual([]);
+  });
 
   it('marketing sees the lost item without notes, return arrangements or a close action', async () => {
     await openItem('marketing');
