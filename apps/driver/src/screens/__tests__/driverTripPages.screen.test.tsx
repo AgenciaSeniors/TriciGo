@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useImperativeHandle } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { flush, getByText, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -8,6 +8,7 @@ import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { useDriverStore } from '@/stores/driver.store';
 import TripsScreen from '../../../app/(tabs)/trips';
 
+const list = vi.hoisted(() => ({ toEnd: vi.fn() }));
 // jsdom has no scroll geometry. Let the real list mount both pages.
 vi.mock('react-native', async importOriginal => {
   const native = await importOriginal<typeof import('react-native')>();
@@ -19,9 +20,15 @@ vi.mock('react-native', async importOriginal => {
       {children}
     </native.View>
   );
-  return { ...native, RefreshControl, FlatList: (props: React.ComponentProps<typeof FlatList>) => (
-    <FlatList {...props} initialNumToRender={100} />
-  ) };
+  return { ...native, RefreshControl, FlatList: ({ ref, ...props }: React.ComponentProps<typeof FlatList>) => {
+    useImperativeHandle(ref, () => ({ scrollToEnd: list.toEnd }) as never);
+    return (
+      <native.View>
+        <native.Pressable accessibilityRole="button" accessibilityLabel="Drag the list" onPress={() => props.onScrollBeginDrag?.({} as never)} />
+        <FlatList {...props} initialNumToRender={100} />
+      </native.View>
+    );
+  } };
 });
 vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false }));
 
@@ -331,6 +338,30 @@ it('keeps the trips after a failed append, and retries that same page', async ()
   expect(getButton(/Origen 21\b/)).toBeTruthy();
   expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
   expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+// Seen on the emulator: the notice is taller than the button it replaces, and the tab bar covered "Reintentar".
+it.each([
+  ['brings the notice into view', false],
+  ['stays where the driver moved the list meanwhile', true],
+])('a failed append %s', async (_name, drags) => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  // A drag from before the tap does not count.
+  await press(getButton('Drag the list'));
+  let fail = () => {};
+  backend.onPath(path, () => new Promise<Response>((resolve) => { fail = () => resolve(schemaCache() as never); }) as never);
+  await press(getButton(label('load_more')));
+  if (drags) await press(getButton('Drag the list'));
+  expect(list.toEnd).not.toHaveBeenCalled();
+  await act(async () => { fail(); });
+  await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
+  if (!drags) await waitFor(() => expect(list.toEnd).toHaveBeenCalledTimes(1));
+  else {
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 200); }); });
+    expect(list.toEnd).not.toHaveBeenCalled();
+  }
 });
 
 it('a reload after a failed append offers the next page again', async () => {

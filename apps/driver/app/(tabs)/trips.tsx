@@ -335,9 +335,21 @@ function NativeTripsScreen() {
     }
   }, [canExport, exportableTrips, t]);
 
+  const listRef = useRef<FlatList<PaidTrip>>(null);
+  const draggedRef = useRef(false);
   const loadMore = useCallback(() => {
+    draggedRef.current = false;
     if (hasMore) readTrips('append');
   }, [hasMore, readTrips]);
+
+  // The notice is taller than the button it replaces, and the tab bar covered "Reintentar". Not when
+  // the driver moved the list while it was loading: they are reading something else.
+  const moreFailed = Boolean(moreError) && !loadingMore;
+  useEffect(() => {
+    if (!moreFailed || draggedRef.current) return;
+    const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
+    return () => clearTimeout(timer);
+  }, [moreFailed]);
 
   const onRefresh = useCallback(() => { readTrips('refresh'); }, [readTrips]);
 
@@ -685,7 +697,9 @@ function NativeTripsScreen() {
             </View>
           ) : (
             <FlatList
+              ref={listRef}
               data={trips}
+              onScrollBeginDrag={() => { draggedRef.current = true; }}
               keyExtractor={(item) => item.id}
               renderItem={renderItem}
               refreshControl={
