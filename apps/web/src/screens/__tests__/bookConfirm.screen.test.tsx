@@ -107,6 +107,71 @@ describe('a promotion after the price changes', () => {
   });
 });
 
+describe('a price that moves a little while it is being asked for', () => {
+  /** The code DIEZ on the 4,000 of the tricycle, and the minimum of the server goes to `next`. */
+  async function askWith(next: number, promo = true) {
+    await open();
+    if (promo) {
+      await typeInto(document.querySelector<HTMLInputElement>('#book-promo')!, 'DIEZ');
+      await press(getButton('Aplicar'));
+      await waitFor(() => expect(getRequestButton().textContent).toContain('3,600 CUP'), WAIT_MS);
+    }
+    minFare = next;
+    await press(getRequestButton());
+  }
+
+  it('with a code, nothing is booked with the discount of the price before', async () => {
+    await askWith(4200); // 5 %: without a code it is booked without asking again
+    await waitFor(() => expect(getRequestButton().textContent).toContain('3,780 CUP'), WAIT_MS);
+    expect(posted()).toHaveLength(0);
+    expect(screenText()).toContain(book('price_updated_discount'));
+    expect(promoCalls()).toEqual([4000, 4200]);
+
+    await press(getRequestButton());
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(posted()[0]).toMatchObject({ estimated_fare_cup: 4200, discount_amount_cup: 420 });
+  });
+
+  it('the button never says the new price with the old discount, not even while the code is counted again', async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    await open();
+    await typeInto(document.querySelector<HTMLInputElement>('#book-promo')!, 'DIEZ');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(getRequestButton().textContent).toContain('3,600 CUP'), WAIT_MS);
+    backend.onPath('/rest/v1/rpc/validate_promo_code', async () => {
+      await held;
+      return json({ valid: true, promotion: { id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ' }, discount_amount: 420 });
+    });
+    minFare = 4200;
+    await press(getRequestButton());
+    await waitFor(() => expect(getRequestButton().textContent).toContain('4,200 CUP'), WAIT_MS);
+    // Another tap meanwhile books nothing either: the price is not final yet.
+    await press(getRequestButton());
+    expect(screenText()).toContain(book('wait_promo'));
+    expect(posted()).toHaveLength(0);
+    answer();
+    await waitFor(() => expect(getRequestButton().textContent).toContain('3,780 CUP'), WAIT_MS);
+  });
+
+  it('without a discount, up to 5 % is booked without asking again, as in the app', async () => {
+    await askWith(4200, false);
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(posted()[0]).toMatchObject({ estimated_fare_cup: 4200 });
+  });
+
+  it('with a shared ride, what is taken off counts too: it asks to confirm again', async () => {
+    config = { shared_ride_discount_per_seat_pct: '7' };
+    await open();
+    await press(getButton(new RegExp(book('share_ride'))));
+    await waitFor(() => expect(getRequestButton().textContent).not.toContain('4,000 CUP'), WAIT_MS);
+    minFare = 4200;
+    await press(getRequestButton());
+    await waitFor(() => expect(screenText()).toContain(book('price_updated_discount')), WAIT_MS);
+    expect(posted()).toHaveLength(0);
+  });
+});
+
 describe('what changes while it is being asked for', () => {
   it.each([
     ['the payment', () => press(getButton(book('pay_tricicoin_aria')))],
@@ -122,6 +187,80 @@ describe('what changes while it is being asked for', () => {
     await waitFor(() => expect(screenText()).toContain(book('choice_changed')), WAIT_MS);
     expect(posted()).toHaveLength(0);
     expect(isDisabled(getRequestButton())).toBe(false);
+  });
+});
+
+describe('a choice taken back while it is being asked for is not the one confirmed', () => {
+  const GUEST = { name: 'María Pérez', phone: '+5350000003' };
+  async function forSomeoneElse() {
+    config = { guest_rides_enabled: true };
+    balance = 50_000;
+    await open();
+    await press(await waitFor(() => getButton(tr('guest_ride.guest', { ns: 'web' })), WAIT_MS));
+    const [name, phone] = [...document.querySelectorAll<HTMLInputElement>('fieldset input')];
+    await typeInto(name!, GUEST.name);
+    await typeInto(phone!, GUEST.phone);
+  }
+  const forMe = () => [...document.querySelectorAll('.booking-cta-who')].some((b) => b.textContent?.includes(book('summary_ride_self')));
+
+  it('the code is removed: nothing is booked with it', async () => {
+    await open();
+    await typeInto(document.querySelector<HTMLInputElement>('#book-promo')!, 'DIEZ');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(getRequestButton().textContent).toContain('3,600 CUP'), WAIT_MS);
+    const price = holdThePrice();
+    await press(getRequestButton());
+    await price.asked();
+    await press(getButton(book('promo_remove')));
+    price.release();
+    await waitFor(() => expect(screenText()).toContain(book('choice_changed')), WAIT_MS);
+    expect(posted()).toHaveLength(0);
+    expect(getRequestButton().textContent).toContain('4,000 CUP');
+
+    await press(getRequestButton());
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(posted()[0]!.promo_code_id ?? null).toBeNull();
+    expect(posted()[0]!.discount_amount_cup ?? 0).toBe(0);
+  });
+
+  it('the payment goes to one that a guest cannot have and back: the guest is gone, and nobody is booked', async () => {
+    await forSomeoneElse();
+    const price = holdThePrice();
+    await press(getRequestButton());
+    await price.asked();
+    await press(getButton(tr('track.paid_mixed_label', { ns: 'web' })));
+    await press(getButton(book('wallet_short_pay_cash')));
+    await waitFor(() => expect(forMe()).toBe(true));
+    price.release();
+    await waitFor(() => expect(screenText()).toContain(book('choice_changed')), WAIT_MS);
+    expect(posted()).toHaveLength(0);
+  });
+
+  it.each([
+    ['the vehicle', async () => { await press(pick(/Moto/)); await press(pick(/Triciclo/)); }],
+    ['the payment', async () => { await press(getButton(book('pay_tricicoin_aria'))); await press(getButton(book('wallet_short_pay_cash'))); }],
+    ['the shared ride', async () => { await press(getButton(new RegExp(book('share_ride')))); await press(getButton(new RegExp(book('share_ride')))); }],
+  ])('%s, changed and put back: it asks to confirm again', async (_, change) => {
+    balance = 50_000;
+    await open();
+    const price = holdThePrice();
+    await press(getRequestButton());
+    await price.asked();
+    await change();
+    price.release();
+    await waitFor(() => expect(screenText()).toContain(book('choice_changed')), WAIT_MS);
+    expect(posted()).toHaveLength(0);
+  });
+
+  it('who travels cannot be edited meanwhile', async () => {
+    await forSomeoneElse();
+    const price = holdThePrice();
+    await press(getRequestButton());
+    await price.asked();
+    expect(document.querySelector<HTMLFieldSetElement>('#guest-ride')!.disabled).toBe(true);
+    price.release();
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(posted()[0]).toMatchObject({ requester_rides_along: false, passenger_name: GUEST.name });
   });
 });
 

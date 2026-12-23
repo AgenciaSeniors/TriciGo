@@ -576,6 +576,7 @@
     "insufficient_balance_mixed": "Saldo insuficiente para la parte del pago mixto que sale de tu billetera. Ajusta el porcentaje o recarga tu billetera.",
     "corporate_budget_exceeded": "El presupuesto corporativo disponible no cubre este viaje.",
     "price_updated": "El precio se actualizó de {{old}} a {{new}}. Revisa y confirma de nuevo.",
+    "price_updated_discount": "El precio cambió y contamos tu descuento otra vez. Revisa el total y confirma de nuevo.",
     "error_outside_area": "La ubicación está fuera del área de servicio.",
     "error_incomplete": "Datos del viaje incompletos. Verifica origen y destino.",
     "swap_aria": "Intercambiar origen y destino",

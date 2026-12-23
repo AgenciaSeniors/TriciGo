@@ -266,13 +266,12 @@ export default function BookPage() {
   /* ─── Promo code state (W1.3) ─── */
   const [promoCode, setPromoCode] = useState('');
   const [promoValidating, setPromoValidating] = useState(false);
-  const [promoResult, setPromoResult] = useState<{ valid: boolean; promoId?: string; discount: number; error?: string } | null>(null);
+  /** `base`: the fare the discount was counted on. It is worth nothing on another one. */
+  const [promoResult, setPromoResult] = useState<{ valid: boolean; promoId?: string; discount: number; base?: number; error?: string } | null>(null);
   // Sequence of promo validations. Every place that invalidates the result
   // bumps it, so a response that lands afterwards (computed for another code
   // or another fare) is dropped instead of shown.
   const promoReqRef = useRef(0);
-  // The fare the discount on screen was computed from.
-  const promoBaseRef = useRef<number | null>(null);
 
   // PASS #3 PROMO-STALE (extendido en PASS 2): clear a validated promo when
   // ANYTHING the discount was computed against changes — service type, the
@@ -339,7 +338,10 @@ export default function BookPage() {
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
   const shareOccSeats = Math.min(Math.max(passengerCount, 1), shareMaxOccupied);
-  const promoDiscountCup = promoResult?.valid ? Math.max(0, promoResult.discount ?? 0) : 0;
+  // The code counts on the price on screen, or not at all: what the button says and what is sent
+  // both read it from here. A new price counts it again (the effect by handleApplyPromo).
+  const appliedPromo = promoResult?.valid && promoResult.base === discountBase ? promoResult : null;
+  const promoDiscountCup = Math.max(0, appliedPromo?.discount ?? 0);
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
@@ -456,13 +458,6 @@ export default function BookPage() {
   // Fixing anything in the form clears it.
   useEffect(() => { setDeliveryError(null); }, [deliveryDetails, deliveryVehicle, serviceType]);
 
-  /** What the rider asks for, besides the route, the hour and who travels. */
-  const choice = JSON.stringify([
-    serviceType, deliveryVehicle, paymentMethod, walletRatio, selectedCorporateId, shareRide, passengerCount,
-    pickupNotes, dropoffNotes, deliveryDetails,
-  ]);
-  const choiceRef = useRef(choice);
-  choiceRef.current = choice;
   useEffect(() => {
     if (deliveryError) revealField(DELIVERY_FIELD_IDS[deliveryError.field]);
   }, [deliveryError]);
@@ -1092,8 +1087,7 @@ export default function BookPage() {
     setPromoValidating(true);
     setPromoResult(null);
     // The fare the server applies the promo to: without the stops (00633).
-    const fareAmount = discountBaseCup(selectedEstimate);
-    promoBaseRef.current = fareAmount;
+    const fareAmount = discountBase;
     try {
       const result = await rideService.validatePromoCode({ code, userId: user?.id || '', fareAmount });
       // The code or the fare changed while validating: drop this response. The
@@ -1101,7 +1095,7 @@ export default function BookPage() {
       // another tap.
       if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
-        setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
+        setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount, base: fareAmount });
         // Like the app: a code the rider applied, not the signup code applied on its own.
         if (!opts?.auto) trackPromoApplied(code, result.discountAmount);
       } else {
@@ -1149,14 +1143,13 @@ export default function BookPage() {
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
 
   // The same route can get another price: another band, the weather, or the price asked again on
-  // "Solicitar". The button kept the discount of the one before, and the server charges its own.
-  // As in the app (useRide.ts, refreshEstimate).
-  const promoBaseCup = selectedEstimate && !estimateLoading ? discountBaseCup(selectedEstimate) : null;
+  // "Solicitar". Its discount is counted again on that price, as in the app (useRide.ts, refreshEstimate).
+  const promoIsOld = !!selectedEstimate && !estimateLoading && !!promoResult?.valid && !appliedPromo;
   useEffect(() => {
-    if (promoResult?.valid && promoBaseCup != null && promoBaseCup !== promoBaseRef.current) void handleApplyPromo({ auto: true });
+    if (promoIsOld) void handleApplyPromo({ auto: true });
     // handleApplyPromo is recreated every render; the inputs it reads are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [promoResult, promoBaseCup]);
+  }, [promoIsOld, discountBase]);
 
   const guestRidesEnabled = useGuestRidesEnabled();
   const [guestDraft, setGuestDraft] = useState<{
@@ -1176,6 +1169,20 @@ export default function BookPage() {
     if (!showGuestRideForm) setGuestDraft(null);
   }, [showGuestRideForm]);
   useEffect(() => setGuestDraft(null), [user?.id]);
+
+  /**
+   * Everything the request says besides the route and the hour, which have their own counters: who
+   * travels, the vehicle, the payment, the code and its discount, the notes and the package. The
+   * version goes up with every change, whoever makes it: the rider, or the page when a choice clears
+   * another (a mixed payment clears the guest). So a choice put back is not the one confirmed.
+   */
+  const choice = JSON.stringify([
+    currentGuest?.contact ?? null, serviceType, deliveryVehicle, paymentMethod, walletRatio, selectedCorporateId,
+    shareRide, passengerCount, promoCode.trim(), appliedPromo?.promoId ?? null, promoDiscountCup,
+    pickupNotes, dropoffNotes, deliveryDetails, ridePreferencesEnabled ? ridePrefs : null,
+  ]);
+  const choiceRef = useRef({ choice, version: 0 });
+  if (choiceRef.current.choice !== choice) choiceRef.current = { choice, version: choiceRef.current.version + 1 };
 
   function handleGuestChange(next: GuestRideContact | null) {
     if (!next) {
@@ -1232,8 +1239,8 @@ export default function BookPage() {
       return;
     }
 
-    // Block while a promo is still validating (Bug 12/24).
-    if (promoValidating) {
+    // Block while a promo is still validating (Bug 12/24), or about to be counted on a new price.
+    if (promoValidating || promoIsOld) {
       setError(t('book.wait_promo', { defaultValue: 'Espera, validando código...' }));
       return;
     }
@@ -1302,9 +1309,9 @@ export default function BookPage() {
       // TG-90: also the hour (and whether it is for later) the rider confirmed. A change while
       // the final price is asked cancels the request until the new one is confirmed.
       const requestedSchedule = scheduleGenRef.current;
-      // And everything else the rider chose: changed while the price is asked, the bar by the button
-      // said one vehicle or payment and another one was booked.
-      const requestedChoice = choiceRef.current;
+      // And everything else the screen says: changed while the price is asked, even if it was put
+      // back, it is another request and the rider confirms it.
+      const requestedVersion = choiceRef.current.version;
       const sameRoute = () =>
         pickupGen === pickupGeoIdRef.current
         && dropoffGen === dropoffGeoIdRef.current
@@ -1313,7 +1320,7 @@ export default function BookPage() {
         && requestedSchedule === scheduleGenRef.current;
       const stillCurrent = () => {
         if (!sameRoute()) return false;
-        if (requestedChoice === choiceRef.current) return true;
+        if (requestedVersion === choiceRef.current.version) return true;
         setError(t('book.choice_changed'));
         return false;
       };
@@ -1404,6 +1411,12 @@ export default function BookPage() {
         freshEstimate = estimateForRideMode(reEstimated, isDelivery) ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
         const newFare = freshEstimate.estimated_fare_cup;
+        // With something taken off, the button says an exact total and the server counts the discount on
+        // its own price: any new price is confirmed again, once its discount is counted.
+        if (displayFareCup !== oldFare && discountBaseCup(freshEstimate) !== discountBase) {
+          setError(t('book.price_updated_discount'));
+          return;
+        }
         if (oldFare > 0 && Math.abs(newFare - oldFare) / oldFare > 0.05) {
           setError(t('book.price_updated', {
             old: formatCUP(oldFare),
@@ -1444,8 +1457,8 @@ export default function BookPage() {
         // creates the ride without it and the server adds it with the stops.
         stops_surcharge_cup: freshEstimate.stops_surcharge_cup,
         pricing_rule_id: freshEstimate.pricing_rule_id || undefined,
-        promo_code_id: promoResult?.valid ? promoResult.promoId : undefined,
-        discount_amount_cup: promoResult?.valid ? Math.max(0, promoResult.discount ?? 0) : undefined,
+        promo_code_id: appliedPromo?.promoId,
+        discount_amount_cup: appliedPromo ? promoDiscountCup : undefined,
         ...(waypoints.length > 0 && {
           waypoints: waypoints.map((wp, i) => ({
             sort_order: i + 1,
@@ -1512,7 +1525,7 @@ export default function BookPage() {
         rideId: ride.id,
         serviceType,
         paymentMethod,
-        hasPromo: !!promoResult?.valid,
+        hasPromo: !!appliedPromo,
       });
 
       // The button stays busy until the next page opens: on a slow network another tap booked the
@@ -2309,7 +2322,7 @@ export default function BookPage() {
                 placeholder={t('book.promo_placeholder', { defaultValue: 'Ingresa tu código' })}
                 disabled={promoResult?.valid === true && !showsSignupPromo}
                 aria-invalid={promoResult?.valid === false || undefined}
-                aria-describedby={promoResult ? 'book-promo-result' : undefined}
+                aria-describedby={appliedPromo || promoResult?.valid === false ? 'book-promo-result' : undefined}
               />
               {/* The signup code has no "Quitar": the server would apply it
                   again. Typing another code replaces it, and removing a typed
@@ -2336,16 +2349,16 @@ export default function BookPage() {
               )}
             </div>
             {promoResult && !promoResult.valid && <FieldError id="book-promo-result">{promoResult.error}</FieldError>}
-            {promoResult?.valid && (
+            {appliedPromo && (
               <p id="book-promo-result" role="status" className="book-hint book-hint--ok">
                 {signupPromo && showsSignupPromo
                   ? t('book.signup_promo_applied', {
                       code: signupPromo.signupCode,
-                      amount: formatPrice(promoResult.discount),
+                      amount: formatPrice(promoDiscountCup),
                       defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
                     })
                   : t('book.promo_applied', {
-                      amount: formatPrice(promoResult.discount),
+                      amount: formatPrice(promoDiscountCup),
                       defaultValue: 'Descuento aplicado: -{{amount}}',
                     })}
               </p>

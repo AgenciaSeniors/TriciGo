@@ -576,6 +576,7 @@
     "insufficient_balance_mixed": "Not enough balance for the wallet part of the mixed payment. Adjust the percentage or top up your wallet.",
     "corporate_budget_exceeded": "The available corporate budget doesn't cover this ride.",
     "price_updated": "The price was updated from {{old}} to {{new}}. Review and confirm again.",
+    "price_updated_discount": "The price changed and we are working out your discount again. Check the total and confirm again.",
     "error_outside_area": "The location is outside the service area.",
     "error_incomplete": "The ride details are incomplete. Check the origin and the destination.",
     "swap_aria": "Swap origin and destination",
