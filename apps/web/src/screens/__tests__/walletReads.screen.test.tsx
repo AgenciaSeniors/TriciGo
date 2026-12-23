@@ -83,6 +83,32 @@ function held() {
   return { answer, release: (res: Response) => act(async () => { release(res); }) };
 }
 
+/** Holds the answers of a handler until `open`. */
+function gate() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  return { wait, open: () => act(async () => { release(); }) };
+}
+/**
+ * The first read of the page asks for its balance and gets no answer until `open`: then, what the
+ * server had when it was asked. (Before it, creating the account reads the row once.)
+ */
+async function renderWithFirstReadHeld() {
+  const held = gate();
+  const row = accountRow();
+  let asked = 0;
+  backend.onPath(ACCOUNTS, async (req) => {
+    asked += 1;
+    if (asked > 1) await held.wait;
+    return restRowsResponse(req, [row]);
+  });
+  await renderScreen(WalletPage);
+  await waitFor(() => expect(balanceReads()).toHaveLength(1));
+  return held;
+}
+/** More than the second in which two events are one gesture. */
+const aMoment = () => act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+
 /** Every text the page drew while `fn` ran, also one that a later render replaced. */
 async function drawnDuring(fn: () => Promise<void>): Promise<string> {
   const seen: string[] = [];
@@ -257,10 +283,16 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
     const late = held();
     backend.onPath(ACCOUNTS, () => late.answer);
     await comeBack();
-    // Two reads of the first account are on their way when the second one signs in.
-    backend.onPath(ACCOUNTS, down);
+    // Two reads of the first account are on their way when the second one signs in, and nothing answers it yet.
+    const slow = gate();
+    backend.onPath('/rest/v1/', async () => { await slow.wait; return down(); });
     const drawn = await drawnDuring(async () => {
       await act(async () => { await backend.signIn({ id: OTHER }); });
+      // While the wallet of the second one loads, nothing of the first one is on screen.
+      await waitFor(() => expect(screenText()).toContain('Cargando saldo...'));
+      expect(screenText()).not.toMatch(/2[.,]?500 TriciCoin/);
+      expect(screenText()).not.toContain('Feliz cumple');
+      await slow.open();
       await waitFor(() => expect(screenText()).toContain(FAILED));
     });
     expect(screenText()).not.toMatch(/2[.,]?500 TriciCoin/);
@@ -270,6 +302,7 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
     await flush();
     expect(screenText()).not.toMatch(/7[.,]?777/);
 
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(OTHER_ACCOUNT));
     backend.onPath(ACCOUNTS, (req) => restRowsResponse(req, [{ ...accountRow(), id: OTHER_ACCOUNT, user_id: OTHER, balance: 40 }]));
     backend.onPath(MOVEMENTS, () => json([{ ...gift('g9', 'De otra cuenta'), account_id: OTHER_ACCOUNT }]));
     await press(getButton('Reintentar'));
@@ -289,8 +322,177 @@ describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, 
   });
 });
 
+describe('TG-454: a read that hangs does not block the next one', { timeout: 30_000 }, () => {
+  it.each([['the first read', false], ['a refresh', true]])('coming back while %s hangs reads again, and the old one says nothing when it ends', async (_what, loaded) => {
+    if (loaded) {
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    }
+    const hung = gate();
+    backend.onPath(ACCOUNTS, async () => { await hung.wait; return down(); });
+    await (loaded ? comeBack() : renderScreen(WalletPage));
+    await aMoment();
+    // The network is back, and so is the person, before that read expires.
+    wallet = { balance: 3100, rows: [gift('g2', 'Para el taxi')], extra: {} };
+    serveWallet();
+    await comeBack();
+    await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
+    await waitFor(() => expect(screenText()).toContain('Para el taxi'));
+    await hung.open();
+    await flush();
+    expect(screenText()).toMatch(/3[.,]?100 TriciCoin/);
+    expect(screenText()).not.toContain(LAST_KNOWN);
+    expect(screenText()).not.toContain(FAILED);
+  });
+
+  it('the older answers of a read that ends last do not replace the newer ones', async () => {
+    const rides = (ride_count: number) => json([{ month_start: '2026-12-01T04:00:00Z', ride_count, total_fare_cup: null }]);
+    const month = gate();
+    backend.onPath(MONTH, async () => { await month.wait; return rides(1); });
+    const hung = await renderWithFirstReadHeld();
+    await aMoment();
+    wallet.balance = 3100;
+    serveWallet();
+    backend.onPath(MONTH, () => rides(2));
+    await comeBack();
+    await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
+    await waitFor(() => expect(screenText()).toContain('2Viajes'));
+    await hung.open();
+    await month.open();
+    await flush();
+    expect(screenText()).toMatch(/3[.,]?100 TriciCoin/);
+    expect(screenText()).not.toMatch(/2[.,]?500 TriciCoin/);
+    expect(screenText()).toContain('2Viajes');
+  });
+
+  it('a slow read that answers first shows, and the newer one replaces it', async () => {
+    const first = await renderWithFirstReadHeld();
+    const second = gate();
+    await aMoment();
+    wallet.balance = 3100;
+    backend.onPath(ACCOUNTS, async (req) => { await second.wait; return restRowsResponse(req, [accountRow()]); });
+    await comeBack();
+    await first.open();
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?500 TriciCoin/));
+    await second.open();
+    await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
+  });
+
+  it('the network that comes back in the same second as a read that fails is not missed', async () => {
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    const hung = gate();
+    let answered = 0;
+    wallet.balance = 3100;
+    backend.onPath(ACCOUNTS, async (req) => {
+      answered += 1;
+      if (answered > 2) return restRowsResponse(req, [accountRow()]);
+      await hung.wait;
+      return down();
+    });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await hung.open();
+    await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
+    expect(screenText()).not.toContain(LAST_KNOWN);
+    expect(balanceReads()).toHaveLength(3);
+  });
+
+  it('"Reintentar" of the history is not lost while the balance is being read', async () => {
+    backend.onPath(MOVEMENTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(NO_MOVEMENTS));
+    const hung = gate();
+    backend.onPath(ACCOUNTS, async () => { await hung.wait; return down(); });
+    await comeBack();
+    backend.onPath(MOVEMENTS, () => json(wallet.rows));
+    await press(await waitFor(() => getButton('Reintentar')));
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    await hung.open();
+    await waitFor(() => expect(screenText()).toContain(LAST_KNOWN));
+    expect(screenText()).toContain('Feliz cumple');
+  });
+
+  it('"Reintentar" of the balance keeps the focus on its card', async () => {
+    backend.onPath(ACCOUNTS, down);
+    await renderScreen(WalletPage);
+    const retry = await waitFor(() => getButton('Reintentar'));
+    serveWallet();
+    await act(async () => { retry.focus(); });
+    await press(retry);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?500 TriciCoin/));
+    expect(document.activeElement?.className).toBe('wallet-balance-card');
+  });
+});
+
+describe('TG-454: a payment of another account', { timeout: 30_000 }, () => {
+  const RESULT = '/rest/v1/rpc/get_recharge_result';
+  const PAYMENTS = '/rest/v1/payment_intents';
+  const paymentOf = (userId: string) => (req: FakeRequest) => restRowsResponse(req, [{ id: INTENT, user_id: userId, status: 'completed' }]);
+  beforeEach(() => {
+    window.history.replaceState({}, '', `/wallet?intent=${INTENT}`);
+    // The id is enough to read the result (00736): it says nothing about whose it is.
+    backend.onPath(RESULT, () => json('credited'));
+  });
+
+  it.each([
+    ['a person cannot see it', (req: FakeRequest) => emptyRestResponse(req)],
+    ['an admin sees whose it is', paymentOf(OTHER)],
+  ])('%s: no "Recarga exitosa", and the page forgets it', async (_what, answer) => {
+    backend.onPath(PAYMENTS, answer);
+    const drawn = await drawnDuring(async () => {
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(window.location.search).toBe(''));
+    });
+    await waitFor(() => expect(screenText()).toContain('Continuar al pago'));
+    expect(drawn + screenText()).not.toContain('Recarga exitosa');
+    expect(screenText()).not.toContain('Pago en proceso');
+    expect(reads(RESULT)).toHaveLength(0);
+  });
+
+  it('goes away when another account signs in, and what happens to it later does not show', async () => {
+    let result = 'processing';
+    let owner = true;
+    backend.onPath(RESULT, () => json(result));
+    backend.onPath(PAYMENTS, (req) => (owner ? paymentOf(RIDER)(req) : emptyRestResponse(req)));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Pago en proceso'));
+    await waitFor(() => expect(reads(RESULT)).toHaveLength(1));
+    const drawn = await drawnDuring(async () => {
+      owner = false;
+      result = 'credited';
+      await act(async () => { await backend.signIn({ id: OTHER }); });
+      await waitFor(() => expect(window.location.search).toBe(''));
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    });
+    await waitFor(() => expect(screenText()).toContain('Continuar al pago'));
+    expect(drawn + screenText()).not.toContain('Recarga exitosa');
+    expect(reads(RESULT)).toHaveLength(1);
+  });
+
+  it('while nobody can say whose it is, it claims nothing and offers no other payment', async () => {
+    backend.onPath(PAYMENTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(reads(PAYMENTS)).toHaveLength(1));
+    await flush();
+    expect(screenText()).toContain('Pago en proceso');
+    expect(screenText()).not.toContain('Recarga exitosa');
+    expect(screenText()).not.toContain('Continuar al pago');
+    expect(window.location.search).toBe(`?intent=${INTENT}`);
+    // Asking the provider can close the payment, and it may be of somebody else.
+    await press(getButton('Salí sin pagar'));
+    expect(backend.calls('check-netopia-payment')).toHaveLength(0);
+    backend.onPath(PAYMENTS, paymentOf(RIDER));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+  });
+});
+
 describe('TG-454: back from a card payment', { timeout: 30_000 }, () => {
-  beforeEach(() => { window.history.replaceState({}, '', `/wallet?intent=${INTENT}`); });
+  beforeEach(() => {
+    window.history.replaceState({}, '', `/wallet?intent=${INTENT}`);
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: RIDER, status: 'completed' }]));
+  });
 
   it('a credit after a failed first read shows the new balance, not the error', async () => {
     let result = 'processing';
@@ -308,16 +510,20 @@ describe('TG-454: back from a card payment', { timeout: 30_000 }, () => {
     expect(window.location.search).toBe('');
   });
 
-  it('a credit during a read from before it asks for the balance once more', async () => {
-    backend.onPath('/rest/v1/rpc/get_recharge_result', () => json('credited'));
-    const before = held();
-    backend.onPath(ACCOUNTS, (req) => (isAccountRead(req) ? restRowsResponse(req, [accountRow()]) : before.answer));
-    await renderScreen(WalletPage);
-    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
-    const old = accountRow();
+  it('a credit during a read asks again at once, and the balance from before it never shows', async () => {
+    const paid = gate();
+    backend.onPath('/rest/v1/rpc/get_recharge_result', async () => { await paid.wait; return json('credited'); });
+    const before = await renderWithFirstReadHeld();
+    const after = gate();
     wallet.balance = 15794;
-    serveWallet();
-    await before.release(json(old));
+    backend.onPath(ACCOUNTS, async (req) => { await after.wait; return restRowsResponse(req, [accountRow()]); });
+    await paid.open();
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+    // The read from before the credit ends while the new one is on its way.
+    await before.open();
+    await flush();
+    expect(screenText()).not.toMatch(/2[.,]?500 TriciCoin/);
+    await after.open();
     await waitFor(() => expect(screenText()).toMatch(/15[.,]?794 TriciCoin/));
     // It reads; it never pays, and never notifies anyone.
     expect(backend.requests.filter((r) => r.path.startsWith('/functions/v1/'))).toHaveLength(0);

@@ -207,9 +207,10 @@ function WalletView({ userId }: { userId: string }) {
   // ── Back from the provider: /wallet?intent=<id> ──
   // useRechargeResult asks the server and keeps asking after a decline, because
   // the paid notice can come later. The id stays in the URL until the payment is
-  // credited or refunded, so a reload asks again.
+  // credited or refunded, so a reload asks again. A payment of another account
+  // (its link, or somebody else signing in here) is forgotten.
   const [returnIntent, setReturnIntent] = useState('');
-  const recharge = useRechargeResult(returnIntent);
+  const recharge = useRechargeResult(returnIntent, userId);
   const returnResult = recharge.result;
   useEffect(() => {
     const intentId = new URLSearchParams(window.location.search).get('intent');
@@ -221,6 +222,10 @@ function WalletView({ userId }: { userId: string }) {
 
   useEffect(() => {
     if (!returnIntent) return;
+    if (recharge.foreign) {
+      handleRechargeReset();
+      return;
+    }
     let cancelled = false;
 
     if (returnResult === 'credited') {
@@ -229,9 +234,8 @@ function WalletView({ userId }: { userId: string }) {
       setReceiptReady(false);
       setRechargeError(null);
       setRechargeStep('success');
-      // The new credit has to show, also after a first read that failed. A read
-      // already on its way may be from before the credit: ask again after it.
-      reloadWallet({ afterCurrent: true });
+      // The new credit has to show, also after a first read that failed.
+      reloadWallet({ credited: true });
       // Poll for the receipt PDF (generated async post-webhook), 6×2s. Mirrors
       // the mobile wallet's post-recharge receipt poll.
       void (async () => {
@@ -264,7 +268,7 @@ function WalletView({ userId }: { userId: string }) {
     }
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- neither t nor the account (one per mount) is a reason to ask again
-  }, [returnIntent, returnResult]);
+  }, [returnIntent, returnResult, recharge.foreign]);
   const rechargeSettled = returnResult === 'credited';
 
   // ── A gift opened from its notification: /wallet?gift=<transfer id> ──
@@ -395,8 +399,8 @@ function WalletView({ userId }: { userId: string }) {
           );
         })()}
 
-        {/* ═══ Balance card ═══ */}
-        <div className="wallet-balance-card">
+        {/* ═══ Balance card. The focus moves here with "Reintentar": its button goes away. ═══ */}
+        <div className="wallet-balance-card" tabIndex={-1} style={{ outline: 'none' }}>
           {wallet.loading ? (
             <div role="status" style={{ textAlign: 'center', padding: '1rem 0' }}>
               <p style={{ fontSize: '0.875rem', opacity: 0.8 }}>{t('wallet.loading_balance', { defaultValue: 'Cargando saldo...' })}</p>
@@ -408,7 +412,10 @@ function WalletView({ userId }: { userId: string }) {
               <p style={{ fontSize: '0.8rem', margin: '0 0 0.85rem', lineHeight: 1.4 }}>{t('common:wallet.movements_load_failed_desc')}</p>
               <button
                 type="button"
-                onClick={() => reloadWallet()}
+                onClick={(e) => {
+                  e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                  reloadWallet();
+                }}
                 className="btn-base"
                 style={{ position: 'relative', zIndex: 1, background: '#fff', color: 'var(--primary-on-white)', border: 'none', cursor: 'pointer' }}
               >
@@ -808,7 +815,7 @@ function WalletView({ userId }: { userId: string }) {
             <WebEmptyState
               title={t('common:wallet.movements_load_failed')}
               description={t('common:wallet.movements_load_failed_desc')}
-              action={{ label: t('common:retry'), onClick: () => reloadWallet() }}
+              action={{ label: t('common:retry'), onClick: wallet.retryHistory }}
             />
           ) : (
             <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>

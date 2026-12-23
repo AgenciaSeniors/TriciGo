@@ -9,10 +9,13 @@
 //
 // - `balance` is null until the server confirms one. A failed read never makes
 //   a number: it leaves what this account had, or nothing.
-// - One wallet read at a time. The tab coming back, "Reintentar" and a double
-//   tap share it; a credited payment asks for one more after it, because the
-//   read in progress may be from before the credit.
-// - The balance and the history are read together, so they never disagree.
+// - A read that hangs never blocks the next one. When the network drops, a read
+//   lives for up to 30 s, and the person is back before. Each gesture (the tab
+//   coming back, "Reintentar") starts its own read; an answer never replaces the
+//   one of a read that started later. After a credited payment, the reads from
+//   before it say nothing any more.
+// - The balance and the history are read together, and neither waits for the
+//   other to be read again.
 // - Everything belongs to one account. The page mounts one of these per account,
 //   and an answer that comes after it is gone is dropped.
 // ============================================================
@@ -28,6 +31,8 @@ import type {
 } from '@tricigo/types';
 
 const PAGE_SIZE = 20;
+/** Coming back to the tab fires two or three events, and a double tap is two: one gesture, one read. */
+const SAME_GESTURE_MS = 1000;
 /** The most rows one read returns (WALLET_MOVEMENTS_MAX_PAGE, 00778). */
 const MAX_ROWS = 1000;
 
@@ -59,8 +64,10 @@ interface WalletState {
 export interface WebWallet extends WalletState {
   /** Nothing known yet about this account and a read is on its way. */
   loading: boolean;
-  /** Read everything again. `afterCurrent`: also if a read is already running. */
-  reload: (options?: { afterCurrent?: boolean }) => void;
+  /** Read everything again. `credited`: a payment just came in, so what was asked before it is old. */
+  reload: (options?: { credited?: boolean }) => void;
+  /** "Reintentar" of the history: reads it now, whatever the balance is doing. */
+  retryHistory: () => void;
   setFilter: (filter: WalletMovementFilter) => void;
   loadMore: () => void;
 }
@@ -77,7 +84,7 @@ function errorCode(err: unknown): string | undefined {
   return (err as { code?: string } | null)?.code;
 }
 
-interface Reader extends Pick<WebWallet, 'reload' | 'setFilter' | 'loadMore'> {
+interface Reader extends Pick<WebWallet, 'reload' | 'retryHistory' | 'setFilter' | 'loadMore'> {
   stop: () => void;
 }
 
@@ -85,8 +92,15 @@ interface Reader extends Pick<WebWallet, 'reload' | 'setFilter' | 'loadMore'> {
 function startReader(userId: string, publish: (state: WalletState) => void, onRead: () => void): Reader {
   let state = EMPTY_WALLET;
   let stopped = false;
-  let reading = false;
-  let readAgain = false;
+  /** The wallet reads so far: they are numbered, because they overlap. */
+  let started = 0;
+  let startedAt = 0;
+  /** The newest one is still on its way. */
+  let running = false;
+  /** Asked again in the same second as the newest one: if that one fails, read once more. */
+  let askedAgain = false;
+  /** The newest read whose answer is on screen, of the balance and of what goes with it. */
+  const shown = { balance: 0, provider: 0, month: 0 };
   let historySeq = 0;
   /** The history is being read from the top. */
   let historyReading = false;
@@ -99,6 +113,13 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
     publish(state);
   };
   const setHistory = (patch: Partial<WebWalletHistory>) => set({ history: { ...state.history, ...patch } });
+  /** The answer of read `n`, unless a later read already said this. */
+  const answer = (what: keyof typeof shown, n: number, patch: Partial<WalletState>): boolean => {
+    if (stopped || n < shown[what]) return false;
+    shown[what] = n;
+    set(patch);
+    return true;
+  };
 
   /** The history from the top, as many rows as are on screen: a refresh never cuts the list. */
   async function readHistory(): Promise<void> {
@@ -162,19 +183,25 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
   }
 
   async function readWallet(): Promise<void> {
+    const n = ++started;
+    startedAt = performance.now();
+    running = true;
+    askedAgain = false;
     onRead();
     // Neither decides the balance: without the provider the purchase says it is
     // not available, and without the month its card is not shown.
     void paymentService.getActivePaymentProvider()
       .then((name) => paymentService.getPaymentProviderConfig(name))
-      .then((provider) => set({ provider }))
+      .then((provider) => answer('provider', n, { provider }))
       .catch((err) => console.error('Failed to load the payment provider:', err));
     void walletService.getMonthRideValue()
-      .then((month) => set({ month }))
+      .then((month) => answer('month', n, { month }))
       .catch((err) => console.error('Failed to load the rides of the month:', err));
 
+    const known = state.accountId;
+    if (known) void readHistory();
     try {
-      if (!state.accountId) await walletService.ensureAccount(userId);
+      if (!known) await walletService.ensureAccount(userId);
       if (stopped) return;
       const [balance, account] = await Promise.all([
         walletService.getBalance(userId),
@@ -183,35 +210,34 @@ function startReader(userId: string, publish: (state: WalletState) => void, onRe
       // getBalance answers 0 when it finds no row (a session that ended, another
       // account): without the account, that 0 is not a balance.
       if (!account) throw new Error('The wallet account could not be read');
-      set({ balance, accountId: account.id, failed: false });
+      if (n === started) running = false;
+      if (answer('balance', n, { balance, accountId: account.id, failed: false }) && !known) void readHistory();
     } catch (err) {
       console.error('Failed to load wallet:', err);
-      set({ failed: true });
-      return;
+      // A read that started later decides, whether it answered or is on its way.
+      if (stopped || n !== started) return;
+      running = false;
+      if (askedAgain) void readWallet();
+      else set({ failed: true });
     }
-    await readHistory();
   }
 
   const reload: WebWallet['reload'] = (options) => {
     if (stopped) return;
-    if (reading) {
-      if (options?.afterCurrent) readAgain = true;
+    if (options?.credited) {
+      shown.balance = started + 1;
+    } else if (running && performance.now() - startedAt < SAME_GESTURE_MS) {
+      askedAgain = true;
       return;
     }
-    reading = true;
     // "Reintentar" goes from the error straight to loading.
     if (!state.balance && state.failed) set({ failed: false });
-    void (async () => {
-      do {
-        readAgain = false;
-        await readWallet();
-      } while (readAgain && !stopped);
-      reading = false;
-    })();
+    void readWallet();
   };
 
   return {
     reload,
+    retryHistory: () => { void (state.failed ? readWallet() : readHistory()); },
     setFilter: (filter) => {
       if (filter === state.history.filter) return;
       setHistory({ ...EMPTY_HISTORY, filter, filtersOff: state.history.filtersOff });
@@ -251,8 +277,9 @@ export function useWebWallet(userId: string, onRead: () => void): WebWallet {
   }, [userId]);
 
   const reload = useCallback<WebWallet['reload']>((options) => reader.current?.reload(options), []);
+  const retryHistory = useCallback<WebWallet['retryHistory']>(() => reader.current?.retryHistory(), []);
   const setFilter = useCallback<WebWallet['setFilter']>((filter) => reader.current?.setFilter(filter), []);
   const loadMore = useCallback<WebWallet['loadMore']>(() => reader.current?.loadMore(), []);
 
-  return { ...state, loading: !state.balance && !state.failed, reload, setFilter, loadMore };
+  return { ...state, loading: !state.balance && !state.failed, reload, retryHistory, setFilter, loadMore };
 }
