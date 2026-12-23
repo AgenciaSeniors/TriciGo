@@ -265,6 +265,10 @@ function NativeDriverHomeScreen() {
   const [homeHeaderBottom, setHomeHeaderBottom] = useState<number | null>(null);
   const [homeDemandBottom, setHomeDemandBottom] = useState<number | null>(null);
   const [homeMapBoxH, setHomeMapBoxH] = useState<number | null>(null);
+  // The sheet reports while it moves: a report of where it already is renders nothing.
+  const onHomeSheetCover = useCallback((next: HomeSheetCover) => {
+    setHomeSheetCover((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  }, []);
 
   // BUG-218: own vehicle type for the IDLE map marker (was hardcoded
   // "triciclo"). Maps DriverProfile vehicle.type → marker icon slug.
@@ -1544,7 +1548,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
-        onSheetCover={setHomeSheetCover}
+        onSheetCover={onHomeSheetCover}
         maxSheetPx={homeScreenH == null ? null : sheetMaxForFreeStrip({ containerHeight: homeScreenH, top: homeTopCover, wanted: homeScreenH * 0.85 })}
         tripFeedback={<>
           {offerFailure && offerFailure.driverId === profile?.id && (
