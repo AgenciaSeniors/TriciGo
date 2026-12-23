@@ -9,7 +9,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { Skeleton } from '@tricigo/ui/Skeleton';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
 import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
@@ -68,7 +68,7 @@ type GroupedNotification = { type: 'header'; title: string } | { type: 'item'; d
 
 function SkeletonNotification() {
   return (
-    <View className="flex-row px-4 py-3.5 items-center">
+    <View className="flex-row py-3.5 items-center">
       <View className="mr-3">
         <Skeleton width={40} height={40} borderRadius={20} style={{ backgroundColor: colors.neutral[200] }} />
       </View>
@@ -80,6 +80,12 @@ function SkeletonNotification() {
     </View>
   );
 }
+
+// The page is fixed light (Screen bg="lightPrimary"), so the header is `onLight`:
+// with the dark theme saved its title was 1.09:1 on it (TG-104).
+const HEADER_BOX = { paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER } as const;
+// "Mark all read" ends on the right gutter and wraps before it pushes a filter.
+const MARK_ALL = { marginLeft: 'auto', flexShrink: 1, paddingVertical: 8 } as const;
 
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
@@ -240,7 +246,7 @@ export default function NotificationsScreen() {
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
       return (
-        <View className="px-4 pt-4 pb-2">
+        <View className="pt-4 pb-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           <Text variant="caption" style={{ color: colors.neutral[500] }} className="uppercase tracking-wider font-semibold">
             {item.title}
           </Text>
@@ -254,8 +260,9 @@ export default function NotificationsScreen() {
     return (
       <Pressable
         onPress={() => handleTap(notif)}
-        className="flex-row mx-3 px-3 py-3.5 rounded-xl mb-1"
+        className="flex-row px-3 py-3.5 rounded-xl mb-1"
         style={{
+          marginHorizontal: SCREEN_GUTTER,
           backgroundColor: !notif.read ? '#FFFFFF' : 'transparent',
           borderWidth: !notif.read ? 1 : 0,
           borderColor: !notif.read ? '#E2E8F0' : 'transparent',
@@ -304,11 +311,10 @@ export default function NotificationsScreen() {
   if (isLoading && notifications.length === 0) {
     return (
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false}>
-        <ScreenHeader
-          title={t('notifications.title')}
-          onBack={() => router.back()}
-        />
-        <View className="px-4 pt-2">
+        <View style={HEADER_BOX}>
+          <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} onLight />
+        </View>
+        <View className="pt-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonNotification key={i} />
           ))}
@@ -319,22 +325,13 @@ export default function NotificationsScreen() {
 
   return (
     <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <ScreenHeader
-        title={t('notifications.title')}
-        onBack={() => router.back()}
-        rightAction={
-          hasUnread ? (
-            <Pressable onPress={handleMarkAllRead} className="px-2" hitSlop={8}>
-              <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold">
-                {t('notifications.mark_all_read')}
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
-      />
+      <View style={HEADER_BOX}>
+        <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} onLight />
+      </View>
 
-      {/* Filter tabs */}
-      <View className="flex-row px-4 pb-3 gap-2">
+      {/* Filter tabs, with "mark all read" at the end of the row: beside the title it did
+          not fit at 320 dp and broke the title in the middle of its only word (TG-104). */}
+      <View className="flex-row items-center pb-3 gap-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
         {(['all', 'unread'] as const).map((f) => {
           const isActive = filter === f;
           return (
@@ -367,10 +364,17 @@ export default function NotificationsScreen() {
             </Pressable>
           );
         })}
+        {hasUnread && (
+          <Pressable onPress={handleMarkAllRead} accessibilityRole="button" hitSlop={8} style={MARK_ALL}>
+            <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold text-right">
+              {t('notifications.mark_all_read')}
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {!isLoading && remainingUnread > 0 && (
-        <Text variant="caption" color="secondary" className="px-4 pb-3">
+        <Text variant="caption" color="secondary" className="pb-3" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           {t('notifications.more_unread', { count: remainingUnread })}
         </Text>
       )}

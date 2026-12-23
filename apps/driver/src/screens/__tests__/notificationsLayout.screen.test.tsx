@@ -1,0 +1,94 @@
+// ============================================================
+// TG-104, point 1 of the Android run of 18/12 (360 x 800 dp): the inbox drew the
+// shared header straight in an unpadded Screen, so the back circle touched the
+// left edge and the title sat 14 pt higher than on every other screen. Now the
+// header, the filters, the day labels and the cards start on the 20 pt gutter
+// and the header line sits SCREEN_HEADER_TOP below the safe area. The page is
+// fixed light, so its title keeps the light ink with the dark theme saved.
+// ============================================================
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { contrastRatio, headerTop, readSharedHeader, sideMargin } from '@tricigo/screen-test/brand-layout';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { useAuthStore } from '@/stores/auth.store';
+import { useNotificationStore } from '@/stores/notification.store';
+import { isUnreadCount, unreadCountResponse } from './unreadCountFake';
+import NotificationsScreen from '../../../app/notifications';
+
+const scheme = vi.hoisted(() => ({ current: 'light' as 'light' | 'dark' }));
+// Records className, which react-native-web drops, so the margins can be read.
+vi.mock('react-native', async (original) =>
+  (await import('@tricigo/screen-test/brand-layout')).recordClassNames(await original<Record<string, unknown>>()));
+// The shared header takes its ink from NativeWind's scheme.
+vi.mock('nativewind', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  useColorScheme: () => ({ colorScheme: scheme.current, setColorScheme: () => undefined }),
+}));
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const ROW = {
+  id: 'n1', user_id: USER, title: 'Aviso nuevo', body: 'Detalle', type: 'system', read: false,
+  created_at: new Date().toISOString(),
+};
+
+let backend: FakeSupabase;
+let rows: () => Response | Promise<Response>;
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  rows = () => json([ROW]);
+  // Three unread in the account, one on the page: the "more unread" line shows.
+  backend.onPath('/rest/v1/notifications', (req) => (isUnreadCount(req) ? unreadCountResponse(3) : rows()));
+  await backend.signIn({ id: USER });
+  useAuthStore.setState({ user: { id: USER } as never });
+  useNotificationStore.getState().reset();
+  useNotificationStore.getState().setUnreadCount(3);
+});
+afterEach(() => { scheme.current = 'light'; });
+
+describe.each([0, 47, 59])('driver inbox layout with a %i pt top inset (TG-104)', (top) => {
+  it('puts the header, the filters, the labels and the cards on the 20 pt gutter, at the common height', async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => getByText('Aviso nuevo'), 3000);
+    expect(readSharedHeader()).toMatchObject({ circle: [44, 44], lineMinHeight: 44, title: 'Notificaciones' });
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+    expect(sideMargin(getButton('Volver'))).toBe(SCREEN_GUTTER);
+    expect(sideMargin(getByText('Todas').parentElement!)).toBe(SCREEN_GUTTER);
+    expect(sideMargin(getByText('Hoy'))).toBe(SCREEN_GUTTER);
+    expect(sideMargin(getButton('Aviso nuevo: Detalle'))).toBe(SCREEN_GUTTER);
+    // «Marcar todo leído» is not on the title's line: at 320 dp the title (163.5 pt in
+    // Bricolage 24) and the action (89) no longer fit in the 228 pt the gutter leaves,
+    // and the title broke in the middle of its only word. It ends on the right gutter.
+    const action = getButton('Marcar todo leído');
+    const line = getButton('Volver').parentElement!;
+    expect(line.contains(action)).toBe(false);
+    expect(getByText('Todas').parentElement!.parentElement!.contains(action)).toBe(true);
+    expect(action.style.marginLeft).toBe('auto');
+    const more = Array.from(document.querySelectorAll<HTMLElement>('[dir="auto"]'))
+      .find((el) => el.textContent?.startsWith('Hay 2 notificaciones sin leer'));
+    expect(more, screenText()).toBeTruthy();
+    // The line is a padded text of its own: its side space is margin plus its own padding.
+    expect(sideMargin(more!) + parseFloat(getComputedStyle(more!).paddingLeft || '0')).toBe(SCREEN_GUTTER);
+  });
+
+  it('keeps the same header and gutter while the first read is on its way', async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    rows = () => new Promise<Response>(() => undefined);
+    await renderScreen(NotificationsScreen);
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+    expect(sideMargin(getButton('Volver'))).toBe(SCREEN_GUTTER);
+  });
+});
+
+it('keeps the title readable on the fixed light page with the dark theme saved', async () => {
+  scheme.current = 'dark';
+  await renderScreen(NotificationsScreen);
+  await waitFor(() => getByText('Aviso nuevo'), 3000);
+  // 24 pt bold is large text: 3:1 on the page's #F8FAFC.
+  expect(contrastRatio(readSharedHeader().titleColor, '#F8FAFC')).toBeGreaterThanOrEqual(3);
+});

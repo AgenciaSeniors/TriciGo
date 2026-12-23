@@ -10,7 +10,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -91,6 +91,9 @@ const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
 function timeAgo(dateStr: string): string {
   return formatTimestamp(dateStr, 'relative');
 }
+
+// "Mark all read" ends on the right gutter and wraps before it pushes a filter.
+const MARK_ALL = { marginLeft: 'auto', flexShrink: 1, paddingVertical: 8 } as const;
 
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
@@ -291,7 +294,8 @@ export default function NotificationsScreen() {
     return (
       <Pressable
         onPress={() => handleTap(item)}
-        className={`flex-row px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        className={`flex-row py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        style={{ paddingHorizontal: SCREEN_GUTTER }}
         accessibilityRole="button"
         accessibilityLabel={`${item.title}: ${item.body}`}
       >
@@ -320,26 +324,15 @@ export default function NotificationsScreen() {
 
   return (
     <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <ScreenHeader
-        title={t('notifications.title')}
-        onBack={() => router.back()}
-        rightAction={
-          /* UX: the "mark all read" action used to render even when
-               there were no unread notifications — tapping did nothing
-               visible because the server had nothing to mark. Hide the
-               affordance when it's a no-op so it stops feeling broken. */
-          notifications.some((n) => !n.read) ? (
-            <Pressable onPress={handleMarkAllRead} className="px-2">
-              <Text variant="caption" color="primary" className="font-semibold">
-                {t('notifications.mark_all_read')}
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
-      />
+      {/* TG-104: the rows (their unread tint and dividers) run to the edges; the header,
+          the filters, the notices and what is inside each row carry the 20 pt gutter. */}
+      <View style={{ paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER }}>
+        <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} />
+      </View>
 
-      {/* Filter tabs */}
-      <View className="flex-row px-4 pb-2 gap-2">
+      {/* Filter tabs, with "mark all read" at the end of the row: beside the title it did
+          not fit at 320 dp and broke the title in the middle of its only word (TG-104). */}
+      <View className="flex-row items-center pb-2 gap-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
         {(['all', 'unread'] as const).map((f) => (
           <Pressable
             key={f}
@@ -361,10 +354,21 @@ export default function NotificationsScreen() {
             </Text>
           </Pressable>
         ))}
+        {/* UX: the "mark all read" action used to render even when
+             there were no unread notifications — tapping did nothing
+             visible because the server had nothing to mark. Hide the
+             affordance when it's a no-op so it stops feeling broken. */}
+        {notifications.some((n) => !n.read) && (
+          <Pressable onPress={handleMarkAllRead} accessibilityRole="button" hitSlop={8} style={MARK_ALL}>
+            <Text variant="caption" color="primary" className="font-semibold text-right">
+              {t('notifications.mark_all_read')}
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {isLoading && filtered.length === 0 ? (
-        <View className="px-4 pt-2">
+        <View className="pt-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonListItem key={i} />
           ))}
@@ -409,7 +413,8 @@ export default function NotificationsScreen() {
             /* A refresh failed while rows were on screen: keep them, say so and
                offer the same retry as the full error state. */
             <View
-              className="flex-row items-center mx-4 mb-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40"
+              className="flex-row items-center mb-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40"
+              style={{ marginHorizontal: SCREEN_GUTTER }}
               accessibilityRole="alert"
             >
               <Text variant="caption" className="flex-1 mr-2 text-red-800 dark:text-red-200">
