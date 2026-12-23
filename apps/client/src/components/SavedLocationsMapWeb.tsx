@@ -119,11 +119,15 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     const { lat, lng } = e.lngLat;
 
     if (clickMarkerRef.current) clickMarkerRef.current.remove();
-    clickMarkerRef.current = new mapboxgl.Marker({ element: createClickMarkerEl(), anchor: 'bottom' })
+    const marker = new mapboxgl.Marker({ element: createClickMarkerEl(), anchor: 'bottom' })
       .setLngLat([lng, lat])
       .addTo(mapRef.current);
+    clickMarkerRef.current = marker;
 
     const address = await reverseGeocode(lat, lng) || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    // A newer tap replaces the marker. Leaving selection removes it, and
+    // unmounting the map clears mapRef. Only the active pin can reopen the form.
+    if (!mapRef.current || clickMarkerRef.current !== marker) return;
     onMapClick(lat, lng, address);
   }, [onMapClick]);
 

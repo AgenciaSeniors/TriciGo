@@ -132,3 +132,44 @@ describe('documentUploadErrorMessage', () => {
     expect(documentUploadErrorMessage(forbidden, tc)).toBe(getErrorMessage(forbidden));
   });
 });
+
+// TG-357, review R1: storage-upload answers 413 file_too_large and 415 unsupported_media_type,
+// and sending the same file again cannot fix either. Every documents screen (and the vehicle
+// ones) says how to fix the file; only a failure of the connection asks to check it.
+describe('an upload storage-upload refused, through the real upload helper', () => {
+  async function failedUpload(status: number, body: unknown): Promise<unknown> {
+    invoke.mockReset();
+    invoke.mockResolvedValue({
+      data: null,
+      error: {
+        name: 'FunctionsHttpError',
+        message: 'Edge Function returned a non-2xx status code',
+        context: {
+          status,
+          json: async () => { if (body === undefined) throw new SyntaxError('no JSON'); return body; },
+        },
+      },
+    });
+    return uploadFileFromUri('driver-documents', 'driver-docs/d1/national_id/1760000000000-a.pdf', 'file:///a.pdf', {
+      fileName: 'a.pdf',
+      upsert: false,
+    }).catch((e: unknown) => e);
+  }
+
+  it.each([
+    ['es', 413, { error: 'file_too_large' }, 'El archivo pesa más de 15 MB. Elige uno más liviano o toma una foto nueva.'],
+    ['en', 413, { error: 'file_too_large' }, 'The file is larger than 15 MB. Choose a smaller one or take a new photo.'],
+    ['pt', 413, { error: 'file_too_large' }, 'O arquivo tem mais de 15 MB. Escolha um menor ou tire uma foto nova.'],
+    ['es', 413, undefined, 'El archivo pesa más de 15 MB. Elige uno más liviano o toma una foto nueva.'],
+    ['es', 415, { error: 'unsupported_media_type' }, 'No podemos subir ese tipo de archivo. Elige una foto (JPG, PNG, WEBP o HEIC) o un PDF.'],
+    ['en', 415, { error: 'unsupported_media_type' }, "We can't upload that type of file. Choose a photo (JPG, PNG, WEBP or HEIC) or a PDF."],
+    ['pt', 415, { error: 'unsupported_media_type' }, 'Não conseguimos enviar esse tipo de arquivo. Escolha uma foto (JPG, PNG, WEBP ou HEIC) ou um PDF.'],
+    ['es', 502, undefined, 'No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.'],
+    ['en', 500, { error: 'unknown_error' }, "We couldn't upload the file. Check your connection and try again."],
+    ['pt', 403, { error: 'forbidden' }, 'Não conseguimos enviar o arquivo. Escolha-o de novo e, se continuar falhando, escreva para o Suporte.'],
+  ] as const)('%s, HTTP %i %o', async (lng, status, body, text) => {
+    const err = await failedUpload(status, body);
+    expect(documentUploadErrorMessage(err, i18n.getFixedT(lng, 'common'))).toBe(text);
+    expect(vehicleErrorText(err, i18n.getFixedT(lng, 'driver'))).toBe(text);
+  });
+});

@@ -33,6 +33,25 @@ export interface DriverPositionState {
 
 const NO_POSITION: DriverPositionState = { position: null, isCached: false, cachedAt: null, isStale: false };
 const STALE_MS = 60_000;
+/**
+ * A position request that has not settled by then is aborted (a hung connection on 3G). Shorter
+ * than the client's 30 s backstop (timeoutFetch) so the marker recovers sooner, long enough that
+ * a slow answer, or a slow refusal, is still read.
+ */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * TG-356: after the server refuses the position (42501 forbidden, e.g. a ride status the rider
+ * may not read), polls skipped before asking again: 2, 4, 8, 16, then 30 at most. A success goes
+ * back to one poll a second.
+ */
+export const FORBIDDEN_BACKOFF_POLLS = [2, 4, 8, 16, 30] as const;
+
+/** A refusal: retrying it right away gives the same answer. */
+function isForbidden(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === '42501' || /\bforbidden\b|permission denied/i.test(error.message ?? '');
+}
 
 /**
  * A moment on this phone, on two clocks. The steady one ignores a clock set by hand but can stop
@@ -153,15 +172,22 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     // just delivered through one server hop.
     //
     // Resilience:
-    //   - 3s timeout per call (Supabase fetch can hang otherwise)
+    //   - A request that hangs is aborted after REQUEST_TIMEOUT_MS (the AbortSignal reaches the
+    //     real fetch), and the next try starts only after that request has settled. TG-356 B1:
+    //     a 3 s Promise.race used to stop waiting without cancelling, so a slow server had two or
+    //     more requests open, and a refusal that arrived after 3 s never fed the backoff.
     //   - Retry on failure with 200/400ms backoff
     //   - Keep last known position on failure (caller's dedup handles it)
+    //   - Leaving the screen aborts the open request.
+    const unmount = new AbortController();
     let driverIdCache: string | null = null;
     let consecutiveFailures = 0;
     let lastRequest = 0;
     // get_driver_position_v2 (00741) says how old the position is. On a server without it
     // (PGRST202) the app asks get_driver_position and compares dates, as it did before.
     let hasAge = true;
+    // Set by fetchPositionWithRetry when the server refused: the poll loop backs off.
+    let refused = false;
     async function fetchPositionWithRetry(): Promise<PositionAnswer | null> {
       if (!driverIdCache) {
         try {
@@ -169,6 +195,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
             .from('rides')
             .select('driver_id')
             .eq('id', rideId)
+            .abortSignal(unmount.signal)
             .maybeSingle();
           if (!ride?.driver_id) return null;
           driverIdCache = ride.driver_id;
@@ -177,33 +204,43 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         }
       }
 
-      const TIMEOUT_MS = 3_000;
       const callOnce = async () => {
         const sent = { request: ++lastRequest, sentAt: thisMoment(), hasAge };
-        const rpcPromise = supabase.rpc(hasAge ? 'get_driver_position_v2' : 'get_driver_position', {
-          p_driver_id: driverIdCache,
-        });
-        const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>
-          setTimeout(
-            () => resolve({ data: null, error: { message: `timeout after ${TIMEOUT_MS}ms` } }),
-            TIMEOUT_MS,
-          ),
-        );
-        const { data, error } = (await Promise.race([rpcPromise, timeoutPromise])) as {
-          data: unknown;
-          error: { message?: string; code?: string } | null;
-        };
-        return { data, error, sent };
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        unmount.signal.addEventListener('abort', abort, { once: true });
+        const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+        try {
+          // Resolves only once the HTTP request has settled: answered, failed or aborted.
+          const { data, error } = (await supabase
+            .rpc(hasAge ? 'get_driver_position_v2' : 'get_driver_position', { p_driver_id: driverIdCache })
+            .abortSignal(controller.signal)) as {
+            data: unknown;
+            error: { message?: string; code?: string } | null;
+          };
+          return { data, error, sent };
+        } finally {
+          clearTimeout(timer);
+          unmount.signal.removeEventListener('abort', abort);
+        }
       };
 
       for (let attempt = 0; attempt < 3; attempt++) {
+        if (unmount.signal.aborted) return null;
         try {
           let result = await callOnce();
+          if (unmount.signal.aborted) return null;
           if (result.sent.hasAge && result.error?.code === 'PGRST202') {
             hasAge = false;
             result = await callOnce();
+            if (unmount.signal.aborted) return null;
           }
           const { error, data: rows, sent } = result;
+          if (isForbidden(error)) {
+            // The same question gets the same answer: no retry, the poll loop backs off.
+            refused = true;
+            return null;
+          }
           if (!error && rows) {
             const row = (Array.isArray(rows) ? rows[0] : rows) as Partial<PositionRow> | null;
             if (row && row.latitude != null && row.longitude != null) {
@@ -273,12 +310,33 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
       });
 
     let pollSeq = 0;
+    // One question at a time: on a slow network a tick that finds one in flight does not ask.
+    let inFlight = false;
+    let refusals = 0;
+    let skipPolls = 0;
     const pollInterval = setInterval(async () => {
       pollSeq += 1;
       // The age grows with no new sample, and with no answer at all.
       refreshStale();
+      if (inFlight) return;
+      if (skipPolls > 0) {
+        skipPolls -= 1;
+        return;
+      }
+      inFlight = true;
+      refused = false;
       try {
         const row = await fetchPositionWithRetry();
+        if (cancelled) return;
+        if (refused) {
+          skipPolls = FORBIDDEN_BACKOFF_POLLS[Math.min(refusals, FORBIDDEN_BACKOFF_POLLS.length - 1)]!;
+          refusals += 1;
+          if (refusals === 1 || refusals % 5 === 0) {
+            console.warn('[useDriverPosition] position refused by the server, backing off', { refusals, skipPolls });
+          }
+          return;
+        }
+        if (row) refusals = 0;
         if (!row) {
           // DEBUG-271: log every 5 polls so we know polling is alive even
           // when the RPC has nothing fresh to return.
@@ -334,12 +392,15 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         }
       } catch (err) {
         console.warn('[useDriverPosition] poll failed', String(err));
+      } finally {
+        inFlight = false;
       }
     }, 1_000);
 
     return () => {
       cancelled = true;
       clearInterval(pollInterval);
+      unmount.abort();
     };
   }, [rideId]);
 

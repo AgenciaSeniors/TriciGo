@@ -1,0 +1,36 @@
+# Company accounts and fleet invitations
+
+The panel exposes /businesses and /businesses/[id] to admins, super
+admins and operators. No feature flag is required. The role map in
+packages/utils/src/adminPanelAccess.ts gives all three fleets.review.
+Only admins and super admins have corporate.clients for ordinary account
+decisions, suspension, reactivation and commission changes.
+
+corporateService.listDirectoryPage shows 20 rows ordered by creation time
+descending. It asks for one row more to know whether another page exists,
+so "Siguiente" is off on the last page, also when it is full. Changing the
+status tab resets the page. The detail view requests up to 50 employees
+and 20 rides, plus the balance and fleet membership. The employee count
+is the length of that result. The commission field accepts 0 through 15
+percent. An empty value restores the general rate.
+
+The Flota badge and review section use is_fleet_owner or a linked
+driver_fleets row. The account handlers use onboardingService.reviewFleetAccount
+only for a linked fleet. A flag alone can expose the section without
+providing a reviewable fleet. The ordinary path uses corporateService.
+The company buttons act on the account. FleetReview handles each pending
+invitation separately. Its heading, driver status and action labels
+remain in Spanish in all locales.
+
+Migration 00672 defines ops_review_fleet_account and ops_review_fleet_member.
+The former checks the linked fleet, expected pending status and reviewer
+relationship to the account. The latter compares the invitation with
+the fields shown to the reviewer. Both require at least three trimmed
+characters for a rejection. On FLEET_MEMBER_CHANGED the component
+reloads the invitations and prompts the reviewer to check the changes.
+
+For an offline check, compare a pending ordinary account and a linked
+fleet for both roles. Include a pending driver on an approved account,
+then change the synthetic invitation between display and review. Check
+that the stale decision is discarded. No account, document or balance
+was accessed in production for these guides.

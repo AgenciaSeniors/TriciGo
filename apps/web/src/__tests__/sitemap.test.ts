@@ -90,8 +90,8 @@ describe('sitemap', () => {
   });
 
   it('writes the legal dates in Spanish for the page', () => {
-    expect(legalUpdatedText('/refunds')).toBe('30 de mayo de 2026');
-    expect(legalUpdatedText('/delivery-policy')).toBe('10 de junio de 2026');
+    expect(legalUpdatedText('/refunds')).toBe('18 de diciembre de 2026');
+    expect(legalUpdatedText('/delivery-policy')).toBe('18 de diciembre de 2026');
   });
 
   it('a blog post carries the date it was last edited', async () => {

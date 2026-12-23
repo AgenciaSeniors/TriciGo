@@ -9,6 +9,7 @@ import { siteJsonLd } from '../lib/siteJsonLd';
 import { siteMetadata } from '../lib/siteMetadata';
 import { THEME_SCRIPT } from '../lib/themeScript';
 import { DemoBanner } from '../components/DemoBanner';
+import { SiteTop } from '../components/SiteTop';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
 import { CookieConsent } from '../components/CookieConsent';
@@ -36,10 +37,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             NEXT_PUBLIC_DEMO_MODE=true. Mirrors the mobile DemoBanner. */}
         <DemoBanner />
         <I18nProvider>
-          {/* Global "no connection" indicator (parity with the mobile
-              OfflineBanner). Inside I18nProvider so it can use t(). */}
-          <WebOfflineBanner />
-          <WebHeader />
+          <SiteTop>
+            <WebOfflineBanner />
+            <WebHeader />
+          </SiteTop>
           {/* The rider's ride in progress, from any page: closing /track/<id>
               no longer loses it. Inside I18nProvider for useAuth and t(). */}
           <ActiveRideBanner />

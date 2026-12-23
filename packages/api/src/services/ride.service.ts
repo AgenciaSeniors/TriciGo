@@ -54,12 +54,19 @@ import {
   isLocationInCuba,
   fetchRoute,
   fetchMultiStopRoute,
+  deriveReceiptNo,
+  driverFare,
+  paidMixed,
+  rideCharge,
+  rideFareBreakdown,
+  rideFareRecord,
   trimNotes,
   guestRideFields,
   isLiveActiveRide,
   applyMotoDeportivaOffset,
   MOTO_DEPORTIVA_OFFSET_KEY,
   MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP,
+  RIDE_CONFIG,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST, missingGuestColumn, readRideWithGuest, type ProjectedRide } from './_ride-projection';
@@ -71,6 +78,7 @@ import { corporatePreCheckRejection, corporateServerRejection } from './_corpora
 import { notificationService } from './notification.service';
 import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
+import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, ReceiptData, RideFareRecord } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
@@ -91,6 +99,8 @@ const pendingBookings = new Map<string, {
   id: string;
   params: ReturnType<typeof createRideSchema.parse>;
   waypointIds: string[];
+  /** Sent through create_ride_with_delivery: a saved ride has its package details and stops. */
+  atomic?: boolean;
 }>();
 
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
@@ -104,6 +114,20 @@ function bookingDraftText(value: unknown): string {
     return '{' + entries.map(([key, field]) => JSON.stringify(key) + ':' + bookingDraftText(field)).join(',') + '}';
   }
   return JSON.stringify(value) ?? 'undefined';
+}
+
+/** The fields of a booking the sheet recomputes when it refreshes the price. */
+const QUOTE_FIELDS = [
+  'estimated_fare_cup', 'estimated_distance_m', 'estimated_duration_s', 'base_fare_cup',
+  'per_km_rate_cup', 'per_minute_rate_cup', 'min_fare_cup', 'surge_multiplier',
+  'stops_surcharge_cup', 'pricing_rule_id', 'discount_amount_cup', 'insurance_premium_cup',
+] as const;
+
+/** A booking draft without its quote: what the rider chose. */
+function withoutQuote(params: ReturnType<typeof createRideSchema.parse>): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...params };
+  for (const field of QUOTE_FIELDS) delete rest[field];
+  return rest;
 }
 
 function newBookingId(): string {
@@ -164,6 +188,36 @@ function isMissingVehicleIdColumn(err: { code?: string; message?: string } | nul
   if (!err) return false;
   if (err.code === '42703') return true;
   return /vehicle_id/.test(err.message ?? '') && /does not exist|schema cache/i.test(err.message ?? '');
+}
+
+// ─── What the server recorded about a ride's price (TG-36) ───
+
+const FARE_SNAPSHOT_COLUMNS = 'snapshot_type, total, surge_multiplier, commission_rate, commission_amount, '
+  + 'pre_waypoints_total, corporate_commission_rate, default_commission_rate_snapshot, '
+  + 'rule:pricing_rules(time_window_start, time_window_end)';
+
+type FareSnapshot = FareSnapshotRow & { commission_rate?: number | string | null; commission_amount?: number | null };
+
+/** The estimate and final snapshots of a ride. The zone columns come with 00725: before it, they are read without. */
+async function readFareSnapshots(rideId: string): Promise<FareSnapshot[]> {
+  const read = (columns: string) => getSupabaseClient().from('ride_pricing_snapshots').select(columns).eq('ride_id', rideId);
+  let { data, error } = await read(`${FARE_SNAPSHOT_COLUMNS}, zone_min_fare, zone:zones(name)`);
+  if (error && (error.code === '42703' || error.code === 'PGRST200')) ({ data, error } = await read(FARE_SNAPSHOT_COLUMNS));
+  if (error) throw error;
+  return (data ?? []) as unknown as FareSnapshot[];
+}
+
+/** The commission of a charged ride and its rate: only the 'final' snapshot has the ones that were charged. */
+function chargedCommission(snapshots: readonly FareSnapshot[]): Pick<DriverFareMoney, 'commissionCup' | 'commissionRate'> {
+  const final = snapshots.find((snap) => snap.snapshot_type === 'final');
+  return { commissionCup: final?.commission_amount ?? null, commissionRate: final?.commission_rate ?? null };
+}
+
+/** Cuba's clock when a ride for now was booked, "HH:MM". Null for a ride booked for later. */
+function bookedAtInCuba(ride: Pick<Ride, 'created_at'> & Partial<Pick<Ride, 'is_scheduled' | 'scheduled_at'>>): string | null {
+  if (ride.is_scheduled || ride.scheduled_at) return null;
+  const at = new Date(ride.created_at);
+  return Number.isNaN(at.getTime()) ? null : pricingClock(at, cubaTimeZone(at)).hhmm;
 }
 
 /** 00665: the promotion linked to the code the user registered with, when the server would apply it now. */
@@ -250,11 +304,12 @@ export interface CreateRideParams {
 // One call per route, shared by the service cards of the home screen. Any error
 // (the migration not applied yet, no network) means "no zone minimum": the quote
 // never fails because of the zone, and the server accepts it while
-// zone_fare_floor_enforced is off.
+// zone_fare_floor_enforced is off. TG-36: a read that failed is null, not an empty
+// list, so quoteZoneMinimums does not keep it for the next quotes of the route.
 async function fetchZoneFareMinimums(
   supabase: ReturnType<typeof getSupabaseClient>,
   pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number,
-): Promise<ZoneFareMinimum[]> {
+): Promise<ZoneFareMinimum[] | null> {
   try {
     const res = await supabase.rpc('get_zone_fare_minimums', {
       p_pickup_lat: pickupLat,
@@ -262,12 +317,14 @@ async function fetchZoneFareMinimums(
       p_dropoff_lat: dropoffLat,
       p_dropoff_lng: dropoffLng,
     });
-    if (!res || res.error || !Array.isArray(res.data)) return [];
+    // A server without the function has no zones: that is an answer.
+    if (res?.error && isMissingRpc(res.error)) return [];
+    if (!res || res.error || !Array.isArray(res.data)) return null;
     return (res.data as ZoneFareMinimum[]).filter(
       (z) => typeof z?.service_type === 'string' && Number.isFinite(Number(z.min_fare_cup)),
     );
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -299,14 +356,45 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-// Share only usable quote rates; a failed or timed-out read must be retried next time.
-function quoteExchangeRate(): Promise<number | null> {
-  const key = 'exchange:usd_cup';
-  const pending = dedupe(key, () => optionalRateWithin(() => exchangeRateService.getConfirmedUsdCupRate(), 1000));
-  void pending.then((rate) => {
-    if (rate === null && _dedupeCache.get(key)?.promise === pending) _dedupeCache.delete(key);
+// Share a read among the quotes of the moment; one that failed (null) must be asked again next time.
+function dedupeRead<T>(key: string, fetcher: () => Promise<T | null>): Promise<T | null> {
+  const pending = dedupe(key, fetcher);
+  void pending.then((value) => {
+    if (value === null && _dedupeCache.get(key)?.promise === pending) _dedupeCache.delete(key);
   });
   return pending;
+}
+
+function quoteExchangeRate(): Promise<number | null> {
+  return dedupeRead('exchange:usd_cup', () => optionalRateWithin(() => exchangeRateService.getConfirmedUsdCupRate(), 1000));
+}
+
+// ─── Waiting at the pickup, to say it before booking (TG-36) ───
+// The server charges it at the end (_wait_charge_for, 00660); nothing here changes a price.
+
+/** The server's COALESCE(free_wait_minutes, 5) and get_platform_config_numeric(..., 20). */
+const WAIT_DEFAULTS = { freeMinutes: 5, maxMinutes: 20 };
+const WAIT_CAP_TIMEOUT_MS = 1000;
+
+/** platform_config.max_billable_wait_minutes, or null when it could not be read in time. */
+function quoteWaitCap(supabase: ReturnType<typeof getSupabaseClient>): Promise<number | null> {
+  return dedupeRead('wait_cap', async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const res = await Promise.race([
+        supabase.from('platform_config').select('value').eq('key', 'max_billable_wait_minutes').maybeSingle(),
+        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), WAIT_CAP_TIMEOUT_MS); }),
+      ]);
+      if (!res || res.error) return null;
+      const raw = (res.data as { value?: unknown } | null)?.value;
+      const cap = raw == null ? Number.NaN : Number(String(raw).replace(/"/g, ''));
+      return Number.isFinite(cap) ? Math.max(0, Math.round(cap)) : WAIT_DEFAULTS.maxMinutes;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 // ─── Riders the server already told us about (TG-96) ───
@@ -486,31 +574,35 @@ async function removeSplitInviteDirect(rideId: string, splitId: string): Promise
  * Nothing else comes from here: phone, rating and vehicle stay behind the
  * 24-hour window. Never throws: before 00734 is applied the function is
  * missing (PGRST202) and the answer is silently null; any other error is
- * logged and null.
+ * logged and null. `transient` says the null came from a failure another
+ * attempt can fix (network, timeout, 429, 5xx), not from an answer (B2).
  */
 async function fetchFinishedRideDriver(
   rideId: string,
-): Promise<{ driverUserId: string; displayName: string | null } | null> {
-  try {
-    const { data, error } = await getSupabaseClient()
-      .rpc('get_finished_ride_driver', { p_ride_id: rideId });
-    if (error) {
-      if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message ?? '')) {
-        logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
-      }
-      return null;
+): Promise<{ driver: { driverUserId: string; displayName: string | null } | null; transient: boolean }> {
+  // TG-170 B2 v6: a transient failure (network, timeout, 429, 5xx) is reported apart from a
+  // definitive answer, so the caller can mark the identity pending instead of showing "no driver".
+  const outcome = await settleRead<unknown>(() => getSupabaseClient()
+    .rpc('get_finished_ride_driver', { p_ride_id: rideId }));
+  const { data, error } = outcome;
+  if (error) {
+    const missing = error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
+    if (!missing && outcome.status !== 0) {
+      logger.warn('get_finished_ride_driver_failed', { error: error.message, rideId });
     }
-    const row = (Array.isArray(data) ? data[0] : null) as
-      { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
-    if (!row?.driver_user_id) return null;
-    return {
+    // A missing function or a refusal (permission denied) is final; only a transient failure is retried.
+    return { driver: null, transient: !missing && isTransientReadFailure(outcome) };
+  }
+  const row = (Array.isArray(data) ? data[0] : null) as
+    { driver_user_id?: string | null; driver_display_name?: string | null } | null | undefined;
+  if (!row?.driver_user_id) return { driver: null, transient: false };
+  return {
+    driver: {
       driverUserId: row.driver_user_id,
       displayName: row.driver_display_name ? row.driver_display_name : null,
-    };
-  } catch {
-    // Network or client error: the detail shows the ride without the driver, as before.
-    return null;
-  }
+    },
+    transient: false,
+  };
 }
 
 /**
@@ -569,6 +661,36 @@ const DRIVER_CANCEL_ERRORS: Record<string, string> = {
 /** Optional metadata: SELECT * remains compatible before 00753 is installed. */
 export type RideWithRedispatch<T = Ride> = T & { driver_redispatch_at?: string | null };
 
+/**
+ * TG-170: a group of the driver card that getRideWithDriver could not read because of a transient
+ * failure (no network, a timeout, 429 or 5xx). Client-only: never persisted or sent anywhere. The
+ * rider app keeps the last good fields of that group and asks again (see rideDetailMerge in the
+ * client ride store). A denial, an empty answer, a missing RPC or a legitimate null is final.
+ */
+export type RideDetailGroup = 'driver' | 'profile' | 'vehicle';
+export type RideWithDriverDetail = RideWithRedispatch<RideWithDriver> & { detail_unresolved?: RideDetailGroup[] };
+
+type ReadOutcome<T> = { data: T | null; error: { code?: string; message?: string } | null; status?: number };
+
+/** A read failure that another attempt can fix: transport, timeout, 429 or 5xx (TG-170). */
+function isTransientReadFailure(outcome: ReadOutcome<unknown>): boolean {
+  const { error, status } = outcome;
+  if (!error) return false;
+  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
+  if (status === 0) return true;
+  if (isPostgrestTransportError(error)) return true;
+  return /^PGRST00[0-3]$/.test(error.code ?? '') || /timed? ?out|timeout/i.test(error.message ?? '');
+}
+
+/** Run one secondary read; a thrown client error is reported as a transport failure. */
+async function settleRead<T>(read: () => PromiseLike<ReadOutcome<T>>): Promise<ReadOutcome<T>> {
+  try {
+    return await read();
+  } catch (err) {
+    return { data: null, error: { code: '', message: String(err) }, status: 0 };
+  }
+}
+
 /** The version displayed when the passenger opened the confirmation. Keep timestamps verbatim. */
 export interface RideCancelExpectation {
   status: RideStatus;
@@ -581,6 +703,13 @@ interface CancelRideResult {
   driverCancellation: DriverCancellationResult | null;
   status?: RideStatus;
   redispatched?: boolean;
+}
+
+// TG-90 B2: whether cancel_scheduled_ride exists, per client (a new client is a new session).
+const NIL_RIDE_ID = '00000000-0000-0000-0000-000000000000';
+const scheduledCancelProbes = new WeakMap<object, Promise<boolean | null>>();
+function isMissingScheduledCancel(error: { code?: string; message?: string } | null): boolean {
+  return !!error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_scheduled_ride/.test(error.message ?? '');
 }
 
 function parseCancelRideResult(data: unknown): CancelRideResult {
@@ -609,6 +738,12 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
     // failure — the ride IS cancelled, just not by this call.
     if (code === 'ride_already_closed') {
       throw new AppError(`cancel_ride failed: ${code}`, 'RIDE_ALREADY_CLOSED', 409, {
+        status: result?.status ?? null,
+      });
+    }
+    // A driver took the scheduled ride before this call (00739): nothing was cancelled.
+    if (code === 'ride_changed') {
+      throw new AppError(`cancel_scheduled_ride refused: ${code}`, 'RIDE_CHANGED', 409, {
         status: result?.status ?? null,
       });
     }
@@ -659,6 +794,9 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
   };
 }
 
+/** respondDriverArrival: the saved answer, or `legacy` when the server has no request UUIDs. */
+export type RiderArrivalResponse = { legacy: true } | ({ legacy: false } & ArrivalAnswerResult);
+
 export const rideService = {
   /**
    * Get fare estimate using local calculation (no RPC needed).
@@ -679,6 +817,8 @@ export const rideService = {
     for_user_id?: string;
     /** IANA zone for the time band. Default: Cuba's official clock (cubaTimeZone). */
     time_zone?: string;
+    /** A ride for later (TG-90): priced with the time band of this instant, not of now. */
+    scheduled_at?: string;
   }): Promise<FareEstimate> {
     // Moto Deportiva: the moto fare for the same trip plus a configurable offset
     // (−200 CUP), floored at its own minimum. Both reads are best-effort: with the
@@ -711,13 +851,21 @@ export const rideService = {
       };
     }
 
-    // Validate ride distance is within reasonable bounds (50km max)
+    // Validate ride distance is within reasonable bounds (50km max).
+    // TG-357: a typed code, so screens say it in the rider's language and do
+    // not offer a retry that cannot change the distance (getErrorMessage maps it).
     const directDistance = haversineDistance(
       { latitude: params.pickup_lat, longitude: params.pickup_lng },
       { latitude: params.dropoff_lat, longitude: params.dropoff_lng },
     );
-    if (directDistance > 50_000) {
-      throw new ValidationError('Ride distance exceeds maximum allowed (50km)');
+    if (directDistance > RIDE_CONFIG.MAX_DISTANCE_M) {
+      const maxKm = RIDE_CONFIG.MAX_DISTANCE_M / 1000;
+      throw new AppError(
+        `El viaje mide más de ${maxKm} km, el máximo que hacemos. Cambia la recogida o el destino.`,
+        'RIDE_TOO_FAR',
+        400,
+        { max_km: maxKm, distance_m: Math.round(directDistance) },
+      );
     }
 
     const supabase = getSupabaseClient();
@@ -749,7 +897,7 @@ export const rideService = {
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums] =
+    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -797,9 +945,10 @@ export const rideService = {
         // Not critical, and it depends on nothing above: read with the rest
         // instead of one more round trip after them (TG-79).
         this.getInsuranceConfig(params.service_type).catch(() => null),
-        dedupe(zoneKey, () =>
+        dedupeRead(zoneKey, () =>
           fetchZoneFareMinimums(supabase, params.pickup_lat, params.pickup_lng, params.dropoff_lat, params.dropoff_lng),
         ),
+        quoteWaitCap(supabase),
       ]);
 
     if (configResult.error) throw configResult.error;
@@ -811,8 +960,10 @@ export const rideService = {
     // The time band follows Cuba's official clock read on the server's time,
     // not the phone's clock or zone: phones disagree with Cuba on both since
     // 2026-11-01 (see cubaTimeZone, serverClock.ts), and the server picks the
-    // band for the snapshot the same way.
-    const pricingAt = new Date(serverNowMs());
+    // band for the snapshot the same way. A scheduled ride is priced for its
+    // own hour (TG-90).
+    const scheduledMs = params.scheduled_at ? Date.parse(params.scheduled_at) : Number.NaN;
+    const pricingAt = new Date(Number.isFinite(scheduledMs) ? scheduledMs : serverNowMs());
     const { hhmm: currentHour, day: currentDay } = pricingClock(pricingAt, params.time_zone ?? cubaTimeZone(pricingAt));
 
     let baseFare = svcConfig.base_fare_cup;
@@ -820,13 +971,15 @@ export const rideService = {
     let perMinRate = svcConfig.per_minute_rate_cup;
     let minFare = svcConfig.min_fare_cup;
     let ruleId = svcConfig.id;
+    let pricingBand: FareEstimate['pricing_band'];
+    let waitRate = svcConfig.per_wait_minute_rate_cup;
 
     if (pricingRules && pricingRules.length > 0) {
-      const matchingRule = matchPricingRule(
-        orderPricingRules(pricingRules as PricingRule[]),
-        currentHour,
-        currentDay,
-      );
+      const orderedRules = orderPricingRules(pricingRules as PricingRule[]);
+      const matchingRule = matchPricingRule(orderedRules, currentHour, currentDay);
+      // The band of the wait is its own: the first one with a wait rate (_wait_charge_for).
+      waitRate = matchPricingRule(orderedRules.filter((r) => r.per_wait_minute_rate_cup != null), currentHour, currentDay)
+        ?.per_wait_minute_rate_cup ?? waitRate;
 
       if (matchingRule) {
         baseFare = matchingRule.base_fare_cup;
@@ -834,15 +987,21 @@ export const rideService = {
         perMinRate = matchingRule.per_minute_rate_cup;
         minFare = matchingRule.min_fare_cup;
         ruleId = matchingRule.id;
+        if (matchingRule.time_window_start && matchingRule.time_window_end) {
+          pricingBand = { from: matchingRule.time_window_start.slice(0, 5), to: matchingRule.time_window_end.slice(0, 5) };
+        }
       }
     }
+    const waitTerms: FareEstimate['wait_terms'] = Number(waitRate) > 0 && waitCap !== 0
+      ? { free_minutes: svcConfig.free_wait_minutes ?? WAIT_DEFAULTS.freeMinutes, per_minute_cup: Number(waitRate), max_minutes: waitCap }
+      : undefined;
 
     // 00725: the zone minimum (the airport) works like the band's minimum fare,
     // and a pricing experiment never takes the fare under it (buildEstimate). It
     // is reported only when it is what set the fare. A delivery keeps the band's
     // minimum (the server leaves deliveries out of the zone).
     const bandMinFare = minFare;
-    const zoneMin = zoneMinimums.find((z) => z.service_type === params.service_type);
+    const zoneMin = zoneMinimums?.find((z) => z.service_type === params.service_type);
     if (zoneMin && Number(zoneMin.min_fare_cup) > minFare) {
       minFare = Number(zoneMin.min_fare_cup);
     }
@@ -1065,6 +1224,8 @@ export const rideService = {
         ...(zone && zoneSetFare
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
+        ...(pricingBand ? { pricing_band: pricingBand } : {}),
+        ...(waitTerms ? { wait_terms: waitTerms } : {}),
       };
     };
 
@@ -1094,7 +1255,17 @@ export const rideService = {
   /**
    * Request a new ride.
    */
-  async createRide(params: CreateRideParams, options?: { recoverResponse: boolean; expectedCustomerId?: string }): Promise<Ride> {
+  async createRide(params: CreateRideParams, options?: {
+    recoverResponse?: boolean;
+    expectedCustomerId?: string;
+    /**
+     * Asked right before the first write (TG-90 B2, cross-review round 2): createRide
+     * awaits GoTrue and the earlier booking before it, and the rider can change the draft
+     * meanwhile (turn "Programar" on or off, change the hour). False sends nothing and
+     * throws BOOKING_CHANGED; the caller has already told the rider to confirm again.
+     */
+    stillConfirmed?: () => boolean;
+  }): Promise<Ride> {
     // Validate coordinates are within Cuba (skipped in demo mode for testing abroad).
     //
     // This MUST run before validate(): createRideSchema bounds the coordinates
@@ -1139,14 +1310,31 @@ export const rideService = {
       throw new ForbiddenError('The rider changed while booking');
     }
     const guest = validParams.requester_rides_along === false;
-    const recoveryKey = guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
-      ? user.id + '/' + (guest ? 'guest' : 'standard') : null;
+    // A scheduled ride is always recoverable, under a key that includes its time
+    // (TG-90 B3). The one-active-ride index (00739) lets a rider keep several pending
+    // scheduled rides, and getActiveRide skips them, so a confirmation whose INSERT
+    // committed but whose answer was lost booked a second ride for the same time when
+    // the rider tapped again. The booking id chosen here is reused by that retry, which
+    // finds the committed ride instead of creating another. Booking another time is
+    // another key; the same time after the first one was booked (or canceled) gets a
+    // fresh id, because a booking that finishes clears its key.
+    // A scheduled delivery is recoverable too (cross-review pr1434-tg90-v6, B3): it goes through
+    // create_ride_with_delivery with the booking id, and the key holds its package details.
+    //
+    // The key also holds the rest of the draft except its quote (cross-review round 2, B3):
+    // the booking sheet refreshes its price every 60 s, and a retry with the refreshed fare
+    // is still the same confirmation. Other addresses, payment or passengers are another ride.
+    const scheduledKey = !guest && validParams.scheduled_at
+      ? user.id + '/scheduled/' + validParams.scheduled_at + '/' + bookingDraftText(withoutQuote(validParams)) : null;
+    const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
+      ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
     const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
-    const draftChanged = !!previous && bookingDraftText(previous.params) !== bookingDraftText(validParams);
+    // Under a scheduled key only the quote can differ, and that is not another draft.
+    const draftChanged = !!previous && !scheduledKey && bookingDraftText(previous.params) !== bookingDraftText(validParams);
     if (recoveryKey && previous && draftChanged && !recovered) {
       // Nothing of the earlier request is saved: book the new draft. If that request still
       // commits, the one-active-ride-per-slot index refuses this one (CUSTOMER_HAS_ACTIVE_RIDE).
@@ -1155,7 +1343,14 @@ export const rideService = {
     }
     // The earlier request is saved: it is finished as it was, and the rider is told (below).
     const earlierBookingKept = draftChanged && !!recovered;
-    if (previous) validParams = previous.params;
+    // A scheduled ride not saved yet is sent at the refreshed quote, under the same ids: if
+    // the earlier request still commits, this one meets its rides_pkey and reads it back.
+    const requoted = !!(scheduledKey && previous && !recovered);
+    if (previous && !requoted) validParams = previous.params;
+    if (requoted && recoveryKey) {
+      previous = { ...previous!, params: validParams };
+      pendingBookings.set(recoveryKey, previous);
+    }
     const booking = recoveryKey ? previous ?? {
       id: newBookingId(),
       params: validParams,
@@ -1251,34 +1446,60 @@ export const rideService = {
       location: `POINT(${wp.longitude} ${wp.latitude})`,
       address: wp.address,
     }));
+    // A draft changed while an earlier await was pending sends nothing. Asked right before every
+    // write: the first one, and each one that follows a request that saved nothing (a missing
+    // RPC, a missing notes column), because the rider can edit the draft while it is answered
+    // (cross-review pr1434-tg90-v6, B2).
+    const confirmBeforeWrite = () => {
+      if (options?.stillConfirmed && !options.stillConfirmed()) {
+        if (recoveryKey && booking && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
+        throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
+      }
+    };
+    confirmBeforeWrite();
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
     let insertedAtomically = false;
-    if (deliveryParams) {
-      const res = await supabase.rpc('create_ride_with_delivery', {
-        p_ride: rideRow,
-        p_delivery: deliveryDetailsRow(deliveryParams),
-        ...(waypointRows.length > 0 && { p_waypoints: waypointRows }),
-      });
-      if (res.error && isMissingRpc(res.error)) {
-        // 00733 not applied yet: fall back to the two requests below.
-        logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
-      } else {
+    if (recovered && deliveryParams) {
+      // The earlier request of this confirmation is saved. Through create_ride_with_delivery it
+      // has its details and stops; through the two-request fallback the details may be missing.
+      if (previous?.atomic) {
         insertedAtomically = true;
-        error = res.error;
-        data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
-        deliverySaved = !res.error;
-        if (!error && !data) {
-          throw new Error('createRide failed: create_ride_with_delivery returned no ride');
-        }
+        deliverySaved = true;
+      } else {
+        deliverySaved = !!(await deliveryService.getDeliveryDetails((recovered as Ride).id).catch(() => null));
       }
     }
-    if (!insertedAtomically && !recovered) {
+    if (!recovered) {
       if (recoveryKey && booking) {
         const pending = pendingBookings.get(recoveryKey);
         if (pending && pending !== booking) throw new NetworkError();
         pendingBookings.set(recoveryKey, booking);
+      }
+      const stopsWithIds = waypointRows.map((wp, index) => ({
+        ...(booking && { id: booking.waypointIds[index] }),
+        ...wp,
+      }));
+      if (deliveryParams) {
+        const res = await supabase.rpc('create_ride_with_delivery', {
+          p_ride: rideRow,
+          p_delivery: deliveryDetailsRow(deliveryParams),
+          ...(stopsWithIds.length > 0 && { p_waypoints: stopsWithIds }),
+        });
+        if (res.error && isMissingRpc(res.error)) {
+          // 00733 not applied yet: fall back to the two requests below.
+          logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
+        } else {
+          insertedAtomically = true;
+          if (booking) booking.atomic = true;
+          error = res.error;
+          data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
+          deliverySaved = !res.error;
+          if (!error && !data) {
+            throw new Error('createRide failed: create_ride_with_delivery returned no ride');
+          }
+        }
       }
       // A ride with stops is created with them in one call (00773, TG-10 cross-review B1).
       // Written as two requests, a lost answer to the first one left the ride searching
@@ -1286,13 +1507,11 @@ export const rideService = {
       // memory (pendingBookings) could finish it: a restarted app followed the half booking.
       // The stops keep the ids of the booking, so a retry after a lost answer finds them.
       // A delivery is never created here: create_ride_with_delivery (00733) or its fallback.
-      if (waypointRows.length > 0 && validParams.ride_mode !== 'cargo') {
+      if (!insertedAtomically && waypointRows.length > 0 && validParams.ride_mode !== 'cargo') {
+        confirmBeforeWrite();
         const res = await supabase.rpc('create_ride_with_stops', {
           p_ride: rideRow,
-          p_waypoints: waypointRows.map((wp, index) => ({
-            ...(booking && { id: booking.waypointIds[index] }),
-            ...wp,
-          })),
+          p_waypoints: stopsWithIds,
         });
         if (res.error && isMissingRpc(res.error)) {
           // 00773 not applied yet: fall back to the two requests below.
@@ -1310,9 +1529,12 @@ export const rideService = {
         const columns = guest ? RIDE_COLUMNS_WITH_GUEST : RIDE_COLUMNS;
         const insertRideRow = (row: Record<string, unknown>, projection = columns) =>
           supabase.from('rides').insert(row).select(projection).single();
+        // After a missing RPC above nothing was saved, and the draft may have changed meanwhile.
+        confirmBeforeWrite();
         ({ data, error } = await insertRideRow(rideRow));
         if (error && isMissingNotesColumn(error)) {
           console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
+          confirmBeforeWrite();
           const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
           ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
         }
@@ -1323,6 +1545,8 @@ export const rideService = {
           if (existing) {
             data = existing;
             error = null;
+            // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
+            if (deliveryParams && insertedAtomically) deliverySaved = true;
           } else if (error.code === '23505') {
             if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
             if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
@@ -1364,13 +1588,18 @@ export const rideService = {
       // An estimate above what the tariff could produce (00631): the server's
       // message is a sentence for the rider; the HINT carries the numbers.
       // A ride without a price, or a sixth pending scheduled ride (00655): same.
+      // A ride scheduled too soon or too far ahead (00739): same.
       // A fare under the zone minimum (00725, only with the floor switch on): same.
+      // A ride the booking functions could not read back (00805; nothing was created): same.
       if (
         (error.details === 'fare_above_ceiling'
           || error.details === 'fare_required'
           || error.details === 'scheduled_limit'
+          || error.details === 'schedule_too_soon'
+          || error.details === 'schedule_too_far'
           || error.details === 'moto_deportiva_unavailable'
-          || error.details === 'zone_fare_minimum')
+          || error.details === 'zone_fare_minimum'
+          || error.details === 'ride_not_readable')
         && error.message
       ) {
         throw new AppError(error.message, error.details.toUpperCase(), 400);
@@ -1656,7 +1885,7 @@ export const rideService = {
   /**
    * Get a ride with driver details (manual join).
    */
-  async getRideWithDriver(rideId: string): Promise<RideWithRedispatch<RideWithDriver> | null> {
+  async getRideWithDriver(rideId: string): Promise<RideWithDriverDetail | null> {
     const supabase = getSupabaseClient();
 
     // Fetch ride — pickup_lat/lng and dropoff_lat/lng columns are auto-synced
@@ -1670,7 +1899,8 @@ export const rideService = {
     if (!ride) return null;
 
     const rideData = transformRideCoordinates(ride);
-    const result: RideWithRedispatch<RideWithDriver> = {
+    const unresolved = new Set<RideDetailGroup>();
+    const result: RideWithDriverDetail = {
       ...rideData,
       driver_user_id: null,
       driver_name: null,
@@ -1695,8 +1925,14 @@ export const rideService = {
       // get_assigned_driver_info() is a SECURITY DEFINER RPC that returns
       // only the safe fields (rating + ride count) and gates access to the
       // rider on an active/recent ride with this driver.
-      const { data: assignedRows } = await supabase
-        .rpc('get_assigned_driver_info', { p_driver_profile_id: rideData.driver_id });
+      const assigned = await settleRead<unknown[]>(() => supabase
+        .rpc('get_assigned_driver_info', { p_driver_profile_id: rideData.driver_id }));
+      const assignedRows = assigned.data;
+      // TG-170: the reads below depend on this one. A transient failure leaves all three groups
+      // unresolved, so their default nulls cannot erase what the rider already sees.
+      if (isTransientReadFailure(assigned)) {
+        unresolved.add('driver'); unresolved.add('profile'); unresolved.add('vehicle');
+      }
       const driverProfile = (assignedRows && assignedRows[0]) as
         { user_id: string; rating_avg: number | null; total_rides_completed: number | null }
         | undefined;
@@ -1711,11 +1947,12 @@ export const rideService = {
         // first (works when caller IS the driver) and fall back to the
         // membership-gated RPC `get_ride_party_profiles` when it returns
         // null. Phone stays under the original RLS-aware path.
-        const { data: driverUser } = await supabase
-          .from('users')
-          .select('full_name, phone, avatar_url')
-          .eq('id', driverProfile.user_id)
-          .single();
+        const { data: driverUser } = await settleRead<{ full_name: string; phone: string | null; avatar_url: string | null }>(
+          () => supabase
+            .from('users')
+            .select('full_name, phone, avatar_url')
+            .eq('id', driverProfile.user_id)
+            .single());
 
         if (driverUser) {
           result.driver_name = driverUser.full_name;
@@ -1726,13 +1963,15 @@ export const rideService = {
           // BUG-250: rider hits RLS — use the membership-gated RPC for the
           // public bits (name, avatar). Phone stays masked-only via a
           // separate path; this only fills in display fields.
-          const { data: parties } = await supabase
+          const partiesRead = await settleRead<{
+            driver_name: string;
+            driver_avatar_url: string | null;
+            driver_rating: number;
+          }>(() => supabase
             .rpc('get_ride_party_profiles', { p_ride_id: rideId })
-            .maybeSingle<{
-              driver_name: string;
-              driver_avatar_url: string | null;
-              driver_rating: number;
-            }>();
+            .maybeSingle());
+          const parties = partiesRead.data;
+          if (!parties && isTransientReadFailure(partiesRead)) unresolved.add('profile');
           if (parties) {
             result.driver_name = parties.driver_name;
             result.driver_avatar_url = parties.driver_avatar_url;
@@ -1768,12 +2007,17 @@ export const rideService = {
           const vehicleQuery = supabase
             .from('vehicles')
             .select('make, model, color, plate_number, photo_url, year');
-          const { data: vehicle } = await (rideVehicleId
+          const vehicleRead = await settleRead<{
+            make: string; model: string; color: string; plate_number: string;
+            photo_url: string | null; year: number | null;
+          }>(() => (rideVehicleId
             ? vehicleQuery.eq('id', rideVehicleId)
             : vehicleQuery.eq('driver_id', rideData.driver_id).eq('is_active', true)
           )
             .limit(1)
-            .maybeSingle();
+            .maybeSingle());
+          const vehicle = vehicleRead.data;
+          if (!vehicle && isTransientReadFailure(vehicleRead)) unresolved.add('vehicle');
 
           if (vehicle) {
             result.vehicle_make = vehicle.make;
@@ -1789,10 +2033,16 @@ export const rideService = {
         // The RPC checks customer_id and returns only user id and safe name.
         // Before 00759, 00734 still answers completed/disputed rides only.
         // No contact data is requested through this fallback.
-        const finishedDriver = await fetchFinishedRideDriver(rideId);
+        const finished = await fetchFinishedRideDriver(rideId);
+        const finishedDriver = finished.driver;
         if (finishedDriver) {
           result.driver_user_id = finishedDriver.driverUserId;
           result.driver_name = finishedDriver.displayName;
+        } else if (finished.transient) {
+          // TG-170 B2 v6: the main query may legitimately be empty after 24 hours (00180), so a
+          // failed fallback leaves the identity pending: the caller reads it again instead of
+          // showing a ride without its driver for good.
+          unresolved.add('driver'); unresolved.add('profile');
         }
       }
     }
@@ -1808,6 +2058,9 @@ export const rideService = {
       result.waypoints = waypoints as Ride['waypoints'];
     }
 
+    if (unresolved.size > 0) {
+      result.detail_unresolved = (['driver', 'profile', 'vehicle'] as const).filter((g) => unresolved.has(g));
+    }
     return result;
   },
 
@@ -1911,8 +2164,8 @@ export const rideService = {
    * Get the active ride for the current user (if any).
    */
   /**
-   * BUG-244: rider confirms driver arrived (used when GPS gate fired).
-   * Called from the "Tu conductor llegó? [Sí]" prompt.
+   * BUG-244 legacy adapter: the ride-only "Sí" of servers without 00783. The apps call
+   * respondDriverArrival, which falls back here only when rider_respond_driver_arrival is missing.
    */
   async riderConfirmDriverArrival(rideId: string): Promise<void> {
     const supabase = getSupabaseClient();
@@ -1920,6 +2173,63 @@ export const rideService = {
       p_ride_id: rideId,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
+  },
+
+  /**
+   * TG-160 (00783): the booking customer answers the driver's arrival request, bound to its
+   * opaque request UUID. A yes after a saved no names that refusal's UUID. Refusals from the
+   * server become AppError codes ARRIVAL_<ERROR> (ARRIVAL_REQUEST_CHANGED, ARRIVAL_REFUSAL_CHANGED,
+   * ARRIVAL_REQUEST_ALREADY_ANSWERED, ...). Without 00783 (no request UUID, or the RPC missing)
+   * only a yes falls back to the legacy RPC; a no throws ARRIVAL_RESPONSE_UNAVAILABLE, because it
+   * cannot be saved and must never be reported as saved.
+   */
+  async respondDriverArrival(
+    rideId: string,
+    answer: { requestId: string | null; confirm: boolean; reversesRejectionId?: string | null },
+  ): Promise<RiderArrivalResponse> {
+    const legacy = async (): Promise<RiderArrivalResponse> => {
+      if (!answer.confirm) {
+        throw new AppError('arrival response unavailable', 'ARRIVAL_RESPONSE_UNAVAILABLE', 503);
+      }
+      await this.riderConfirmDriverArrival(rideId);
+      return { legacy: true };
+    };
+    if (!answer.requestId) return legacy();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('rider_respond_driver_arrival', {
+      p_ride_id: rideId,
+      p_request_id: answer.requestId,
+      p_confirm: answer.confirm,
+      p_reverses_rejection_id: answer.reversesRejectionId ?? null,
+    });
+    if (error) {
+      if (isMissingRpc(error)) return legacy();
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      throw new AppError(error.message || 'arrival response failed', 'ARRIVAL_RESPONSE_FAILED', 400);
+    }
+    const result = (data ?? {}) as Record<string, unknown>;
+    if (typeof result.error === 'string') {
+      const { error: code, ...details } = result as { error: string } & Record<string, unknown>;
+      throw new AppError(code, `ARRIVAL_${code.toUpperCase()}`, 409, details);
+    }
+    const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+    const requestId = text(result.request_id);
+    const saved = result.answer === 'confirmed' || result.answer === 'rejected' ? result.answer : null;
+    // A reply for another request, or without an answer, is not a saved answer.
+    if (requestId !== answer.requestId || !saved || saved !== (answer.confirm ? 'confirmed' : 'rejected')) {
+      throw new AppError('unexpected arrival response', 'ARRIVAL_RESPONSE_FAILED', 502);
+    }
+    const target = result.target === 'pickup' || result.target === 'destination' ? result.target : null;
+    return {
+      legacy: false,
+      requestId,
+      target,
+      answer: saved,
+      rejectionId: text(result.rejection_id),
+      confirmedAt: text(result.confirmed_at),
+      rejectedAt: text(result.rejected_at),
+      rideVersion: typeof result.ride_version === 'number' ? result.ride_version : null,
+    };
   },
 
   /**
@@ -2034,6 +2344,12 @@ export const rideService = {
       .select<string, ProjectedRide>(columns)
       .eq('customer_id', userId)
       .in('status', activeStatuses)
+      // TG-90: a ride booked for later is 'searching' from the moment it is
+      // booked, but nobody looks for a driver until the server opens its search
+      // (scheduled_notified). Before that it is not the active ride: it would
+      // hold the app on "Buscando conductor" for hours and hide the ride in
+      // progress. getScheduledRides returns it.
+      .or('is_scheduled.is.false,scheduled_notified.is.true,status.neq.searching')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle());
@@ -2090,6 +2406,54 @@ export const rideService = {
     }
     if (error) throw error;
     return parseCancelRideResult(data);
+  },
+
+  /**
+   * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
+   * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
+   * can cost stars: it cancels nothing and this throws RIDE_CHANGED. Without the RPC (a server before
+   * 00739) it throws SCHEDULED_CANCEL_UNAVAILABLE. There is no fallback to
+   * cancel_ride: it would cancel an accepted ride on the strength of "it is free".
+   */
+  async cancelScheduledRide(
+    rideId: string,
+    reason = 'rider_canceled',
+  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('cancel_scheduled_ride', { p_ride_id: rideId, p_reason: reason });
+    // A server without 00739: nothing was canceled and nothing can be here. Not a connection problem,
+    // and never cancel_ride instead (it does not promise the cancellation is free).
+    if (isMissingScheduledCancel(error)) {
+      scheduledCancelProbes.set(client, Promise.resolve(false));
+      throw new AppError('cancel_scheduled_ride is not deployed', 'SCHEDULED_CANCEL_UNAVAILABLE', 503);
+    }
+    if (error) throw error;
+    return parseCancelRideResult(data);
+  },
+
+  /**
+   * Whether this server can cancel a ride booked for later for free (cancel_scheduled_ride, 00739),
+   * so the detail never offers a free cancel it cannot keep (TG-90 B2). Asked once per client with a
+   * ride that cannot exist (the nil UUID, which gen_random_uuid never gives): the function answers
+   * ride_not_found and changes nothing; a server without it answers PGRST202. null when no answer
+   * could be read: nothing is kept, and the next call asks again.
+   */
+  canCancelScheduledForFree(): Promise<boolean | null> {
+    const client = getSupabaseClient();
+    const known = scheduledCancelProbes.get(client);
+    if (known) return known;
+    const asked = (async () => {
+      try {
+        const { error } = await client.rpc('cancel_scheduled_ride', { p_ride_id: NIL_RIDE_ID, p_reason: 'probe' });
+        if (isMissingScheduledCancel(error)) return false;
+        return error ? null : true;
+      } catch {
+        return null;
+      }
+    })();
+    scheduledCancelProbes.set(client, asked);
+    void asked.then((v) => { if (v === null && scheduledCancelProbes.get(client) === asked) scheduledCancelProbes.delete(client); });
+    return asked;
   },
 
   /**
@@ -2296,9 +2660,13 @@ export const rideService = {
       // Service type filter. A delivery is stored with the chosen vehicle's slug
       // and ride_mode 'cargo' (see isCargoRide in @tricigo/utils), so
       // "Mensajería" filters by ride_mode (plus any legacy row stored as
-      // 'mensajeria'), and a vehicle filter leaves deliveries out.
+      // 'mensajeria'), and a vehicle filter leaves deliveries out. The
+      // bicycle only carries deliveries (bicicleta_envio, ride_mode cargo;
+      // 00780 refuses a passenger ride with it), so its filter keeps them (TG-286).
       if (params.serviceType === 'mensajeria') {
         query = query.or('ride_mode.eq.cargo,service_type.eq.mensajeria');
+      } else if (params.serviceType === 'bicicleta_envio') {
+        query = query.eq('service_type', 'bicicleta_envio');
       } else if (params.serviceType) {
         query = query.eq('service_type', params.serviceType).eq('ride_mode', 'passenger');
       }
@@ -2331,8 +2699,8 @@ export const rideService = {
   },
 
   /**
-   * Upcoming one-off scheduled rides for a customer (still in 'searching',
-   * is_scheduled, scheduled_at in the future). getRideHistoryFiltered CANNOT
+   * Upcoming one-off scheduled rides for a customer, whose search has not
+   * opened yet (then it is the active ride: getActiveRide). getRideHistoryFiltered CANNOT
    * return these — it restricts the query to completed/canceled/disputed — so the
    * "Programados" lists (web + móvil) need their own fetch. Additive: does not
    * touch getActiveRide or the dispatch/lock path.
@@ -2345,15 +2713,46 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
-      // 'now' is read by Postgres with its own clock, on each request (PostgREST sends the
-      // value as a bound parameter, so it is not frozen in a prepared statement). A time
-      // worked out on the phone hid the next hour's rides on a phone set an hour ahead, and
-      // serverNowMs() is the phone's time until an answer brings a readable Date header,
-      // which browsers hide (R9-04).
-      .gt('scheduled_at', 'now')
+      // No clock here: the server says whether the search opened. A phone an hour ahead (R9-04) lost
+      // the next hour's rides when this compared scheduled_at with "now".
+      .eq('scheduled_notified', false)
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []).map(transformRideCoordinates);
+  },
+
+  /**
+   * TG332-R1-01: the promo subsidy the server credited to the caller (the driver) for a ride, in CUP
+   * (1 TriciCoin = 1 CUP). complete_ride_and_pay (00481/00537, gate widened by 00560) tops the driver
+   * up to the earnings of the undiscounted fare in its own ledger transaction, keyed
+   * `promo_subsidy:<ride id>` and created by the driver, so lt_select shows it to them and le_select
+   * shows only their own (credit) entry. The subsidy runs in a block that can fail without failing
+   * the ride, so a promo on the ride proves nothing: only that posted transaction does. Returns 0
+   * when none was posted; throws when it could not be read, so the caller can tell "not paid" from
+   * "unknown".
+   */
+  async getDriverPromoSubsidy(rideId: string): Promise<number> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('ledger_transactions')
+      .select('id, ledger_entries(amount)')
+      .eq('idempotency_key', `promo_subsidy:${rideId}`)
+      .eq('status', 'posted')
+      .limit(1);
+    if (error) throw error;
+    const row = (data ?? [])[0] as { ledger_entries?: { amount: number }[] | null } | undefined;
+    if (!row) return 0;
+    return (row.ledger_entries ?? []).reduce((sum, e) => sum + Math.max(0, Number(e.amount) || 0), 0);
+  },
+
+  /**
+   * TG-36: what a charged ride's row does not say about the driver's money, for driverFare: the
+   * commission the server charged with its rate, and the promotion subsidy it paid. Throws when it
+   * cannot be read: the caller leaves out what depends on it and asks again (useDriverFareMoney).
+   */
+  async getDriverFareMoney(rideId: string): Promise<DriverFareMoney> {
+    const [snapshots, subsidyCup] = await Promise.all([readFareSnapshots(rideId), this.getDriverPromoSubsidy(rideId)]);
+    return { ...chargedCommission(snapshots), subsidyCup };
   },
 
   /**
@@ -2370,6 +2769,28 @@ export const rideService = {
       .maybeSingle();
     if (error) throw error;
     return data as RidePricingSnapshot | null;
+  },
+
+  /**
+   * TG-36: what the server recorded about a ride's price besides its row (the stops, the zone
+   * minimum, the time band, the company rate), for rideFareBreakdown. Throws when it cannot be
+   * read: the caller keeps showing the amounts of the row, which add up on their own, and asks
+   * again (useRideFareRecord).
+   */
+  async getRideFareRecord(
+    ride: Pick<Ride, 'id' | 'created_at'> & Partial<Pick<Ride, 'is_scheduled' | 'scheduled_at' | 'fare_raise_cup'>>,
+  ): Promise<RideFareRecord> {
+    const [snapshots, stops] = await Promise.all([
+      readFareSnapshots(ride.id),
+      getSupabaseClient().from('ride_waypoints').select('id').eq('ride_id', ride.id).limit(1),
+    ]);
+    if (stops.error) throw stops.error;
+    return rideFareRecord({
+      snapshots,
+      raiseCup: ride.fare_raise_cup,
+      hasStops: (stops.data ?? []).length > 0,
+      bookedAt: bookedAtInCuba(ride),
+    });
   },
 
   /**
@@ -3593,18 +4014,18 @@ export const rideService = {
 
   /**
    * Build the data shape consumed by `generateReceiptHTML` for a single
-   * completed ride. Pulls the final pricing snapshot + the
-   * counterparty's name in a single round-trip per side, plus a small
-   * shared ride lookup for the addresses, payment method and dates.
+   * completed ride: the ride's own amounts, what the server recorded about
+   * the price, and the counterparty's name.
    *
-   * Both passenger and driver receipts read from the same underlying
-   * pricing snapshot — the variant only changes which fields end up
-   * in the final payload.
+   * TG-36: the lines and their sum are rideFareBreakdown and driverFare, the
+   * ones the screens show. Nothing is worked out here. A receipt is a paper
+   * someone keeps, so a read it needs that fails throws ("try again") instead
+   * of printing fewer lines.
    */
   async getReceiptData(
     rideId: string,
     variant: 'passenger' | 'driver',
-  ): Promise<import('@tricigo/utils').ReceiptData> {
+  ): Promise<ReceiptData> {
     const supabase = getSupabaseClient();
 
     const { data: _rideRaw, error: rideErr } = await supabase
@@ -3612,66 +4033,49 @@ export const rideService = {
       .select(
         'id, status, customer_id, driver_id, service_type, payment_method, ' +
         'pickup_address, dropoff_address, ' +
-        'final_fare_cup, estimated_fare_cup, final_fare_trc, estimated_fare_trc, ' +
-        'discount_amount_cup, surge_multiplier, tip_amount, exchange_rate_usd_cup, ' +
+        'final_fare_cup, estimated_fare_cup, discount_amount_cup, shared_ride_discount_cup, ' +
+        'fare_raise_cup, fare_raise_pct, wait_time_charge_cup, wait_time_minutes, tip_amount, ' +
+        'wallet_amount_cup, cash_amount_cup, cancellation_fee_cup, ' +
+        'surge_multiplier, exchange_rate_usd_cup, ' +
         'actual_distance_m, estimated_distance_m, actual_duration_s, estimated_duration_s, ' +
-        'completed_at, created_at',
+        'completed_at, created_at, is_scheduled, scheduled_at',
       )
       .eq('id', rideId)
       .single();
     if (rideErr) throw rideErr;
     if (!_rideRaw) throw new Error('RIDE_NOT_FOUND');
-    const ride = _rideRaw as unknown as Record<string, unknown>;
-    const { deriveReceiptNo, rideCharge } = await import('@tricigo/utils');
+    const ride = _rideRaw as unknown as Ride;
     // TG-123: a receipt says "Total cobrado", so a ride nobody paid has none.
-    if (rideCharge(_rideRaw as unknown as Ride).kind !== 'charged') throw new Error('RIDE_NOT_CHARGED');
+    if (rideCharge(ride).kind !== 'charged') throw new Error('RIDE_NOT_CHARGED');
 
-    const { data: snap } = await supabase
-      .from('ride_pricing_snapshots')
-      .select('base_fare, subtotal, commission_rate, commission_amount, total, surge_multiplier')
-      .eq('ride_id', rideId)
-      .eq('snapshot_type', 'final')
-      .maybeSingle();
-
-    const dateISO = (ride.completed_at as string | null) ?? (ride.created_at as string);
-    const receiptNo = deriveReceiptNo(ride.id as string, dateISO);
-
-    const distanceM = (ride.actual_distance_m as number | null) ?? (ride.estimated_distance_m as number) ?? 0;
-    const durationS = (ride.actual_duration_s as number | null) ?? (ride.estimated_duration_s as number) ?? 0;
-    const totalCup = ride.final_fare_cup as number;
-    const subtotalCup = (snap?.subtotal as number | null) ?? totalCup;
-    const surgeMult = Number(snap?.surge_multiplier ?? ride.surge_multiplier ?? 1);
-    const surgeAmountCup = surgeMult > 1 ? Math.max(0, Math.round(subtotalCup * (surgeMult - 1))) : 0;
-    const exchangeRateUsdCup = ride.exchange_rate_usd_cup != null ? Number(ride.exchange_rate_usd_cup) : null;
-
+    const [snapshots, waypoints] = await Promise.all([
+      readFareSnapshots(rideId),
+      supabase.from('ride_waypoints').select('address, sort_order').eq('ride_id', rideId).order('sort_order', { ascending: true }),
+    ]);
+    if (waypoints.error) throw waypoints.error;
     // Intermediate stops (mid-ride waypoints) → addresses in visit order, so
-    // the receipt lists them between pickup and dropoff. Best-effort: a query
-    // failure must never break the receipt.
-    let stops: string[] | undefined;
-    try {
-      const { data: wps } = await supabase
-        .from('ride_waypoints')
-        .select('address, sort_order')
-        .eq('ride_id', rideId)
-        .order('sort_order', { ascending: true });
-      const addrs = (wps ?? [])
-        .map((w) => (w as { address?: string | null }).address)
-        .filter((a): a is string => typeof a === 'string' && a.trim().length > 0);
-      if (addrs.length > 0) stops = addrs;
-    } catch { /* no stops on the receipt */ }
+    // the receipt lists them between pickup and dropoff.
+    const stopRows = (waypoints.data ?? []) as { address?: string | null }[];
+    const stopAddresses = stopRows
+      .map((w) => w.address)
+      .filter((a): a is string => typeof a === 'string' && a.trim().length > 0);
+
+    const dateISO = ride.completed_at ?? ride.created_at;
+    const receiptNo = deriveReceiptNo(ride.id, dateISO);
 
     const base = {
       receiptNo,
-      rideId: ride.id as string,
+      rideId: ride.id,
       date: dateISO,
-      pickupAddress: ride.pickup_address as string,
-      stops,
-      dropoffAddress: ride.dropoff_address as string,
-      serviceType: ride.service_type as string,
-      distanceM,
-      durationS,
-      paymentMethod: ride.payment_method as string,
-      exchangeRateUsdCup,
+      pickupAddress: ride.pickup_address,
+      stops: stopAddresses.length > 0 ? stopAddresses : undefined,
+      dropoffAddress: ride.dropoff_address,
+      serviceType: ride.service_type,
+      distanceM: ride.actual_distance_m ?? ride.estimated_distance_m ?? 0,
+      durationS: ride.actual_duration_s ?? ride.estimated_duration_s ?? 0,
+      paymentMethod: ride.payment_method,
+      paid: paidMixed(ride),
+      exchangeRateUsdCup: ride.exchange_rate_usd_cup != null ? Number(ride.exchange_rate_usd_cup) : null,
     };
 
     if (variant === 'passenger') {
@@ -3679,7 +4083,7 @@ export const rideService = {
         ? await supabase
             .from('driver_profiles')
             .select('user_id, vehicles(plate_number)')
-            .eq('id', ride.driver_id as string)
+            .eq('id', ride.driver_id)
             .maybeSingle()
         : { data: null };
       const driverUserId = (driverProfile?.user_id as string | undefined) ?? null;
@@ -3709,56 +4113,31 @@ export const rideService = {
         logger.warn('receipt_vehicle_read_failed', { code: rideVehicleErr.code });
       }
 
-      // BUG-fare-display-parity: el PDF passenger muestra
-      // "subtotal + surge + tip - discount = total cobrado". Antes
-      // `totalCup` se quedaba en `final_fare_cup`, que NO incluye tip
-      // (el RPC complete_ride_and_pay no la suma; add_tip solo updatea
-      // tip_amount aparte). Resultado: el rider veía aritmética rota
-      // ("subtotal $200 + tip $20 = total $200"). Sumar tip aquí lo
-      // alinea con lo que efectivamente el wallet debitó.
-      const tipCup = (ride.tip_amount as number | null) ?? 0;
-      const totalChargedCup = totalCup + tipCup;
-      // fareTrc se computa con la misma lógica (1 TRC = 1 CUP peg, no
-      // hace falta conversión del tip).
-      const baseFareTrc = (ride.final_fare_trc as number | null) ?? (ride.estimated_fare_trc as number | null);
-      const fareTrc = baseFareTrc != null ? baseFareTrc + tipCup : null;
-
+      const record = rideFareRecord({
+        snapshots,
+        raiseCup: ride.fare_raise_cup,
+        hasStops: stopRows.length > 0,
+        bookedAt: bookedAtInCuba(ride),
+      });
       return {
         variant: 'passenger',
         ...base,
         driverName: (driverUser?.full_name as string | null) ?? null,
         vehiclePlate,
-        subtotalCup,
-        surgeMultiplier: surgeMult,
-        surgeAmountCup,
-        discountCup: (ride.discount_amount_cup as number | null) ?? 0,
-        tipCup,
-        totalCup: totalChargedCup,
-        fareTrc,
+        fare: rideFareBreakdown(ride, record),
       };
     }
 
     // driver variant
-    const { data: passengerUser } = await supabase
-      .from('users')
-      .select('full_name')
-      .eq('id', ride.customer_id as string)
-      .maybeSingle();
-    const grossFareCup = totalCup;
-    const commissionRate = Number(snap?.commission_rate ?? 0);
-    const commissionCup = (snap?.commission_amount as number | null) ?? Math.round(grossFareCup * commissionRate);
-    const tipCup = (ride.tip_amount as number | null) ?? 0;
-    const netCup = grossFareCup - commissionCup + tipCup;
-
+    const [passenger, subsidyCup] = await Promise.all([
+      supabase.from('users').select('full_name').eq('id', ride.customer_id).maybeSingle(),
+      this.getDriverPromoSubsidy(rideId),
+    ]);
     return {
       variant: 'driver',
       ...base,
-      passengerName: (passengerUser?.full_name as string | null) ?? null,
-      grossFareCup,
-      commissionRate,
-      commissionCup,
-      tipCup,
-      netCup,
+      passengerName: (passenger.data?.full_name as string | null | undefined) ?? null,
+      fare: driverFare(ride, { ...chargedCommission(snapshots), subsidyCup }),
     };
   },
 };

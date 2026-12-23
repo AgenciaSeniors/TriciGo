@@ -20,6 +20,10 @@
  *     not known, it only says the wait may be charged. The free minutes, the cap and the rate are
  *     the ones the server uses (useWaitRules, waitRateAt), formatted in CUP per minute.
  *
+ * Scheduled rides (00740): the wait starts as the server charges it (waitStartsAt), the arrival
+ * or the agreed hour of a scheduled ride the driver reached early. Until then the counter stays at
+ * 00:00 and says from when it counts; the rate is the one of the band the wait starts in.
+ *
  * v2 tokenization: container bg follows the `state.success` / `state.danger` family, the border
  * `midnightEmber.map.line.hairline`, the counter `midnightEmber.text.dataLg`.
  */
@@ -29,16 +33,21 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { serverNowMs } from '@tricigo/api/serverClock';
+import { formatTime } from '@tricigo/utils';
 import { waitBoxText, waitRateAt, waitReading, type WaitRules } from '@/utils/waitReading';
 
 interface WaitTimerProps {
-  /** rides.driver_arrived_at, or null until the trip row that carries it arrives. */
-  arrivedAt: string | null | undefined;
+  /**
+   * When the wait starts as the server charges it (waitStartsAt, 00740): rides.driver_arrived_at,
+   * or the agreed hour of a scheduled ride reached early. Null until the trip row that carries the
+   * arrival arrives.
+   */
+  startsAt: string | null | undefined;
   /** The server's wait rules for the ride's service (useWaitRules). */
   rules: WaitRules;
 }
 
-export function WaitTimer({ arrivedAt, rules }: WaitTimerProps) {
+export function WaitTimer({ startsAt, rules }: WaitTimerProps) {
   const { t } = useTranslation('driver');
   const [now, setNow] = useState(() => serverNowMs());
 
@@ -46,11 +55,14 @@ export function WaitTimer({ arrivedAt, rules }: WaitTimerProps) {
     setNow(serverNowMs());
     const interval = setInterval(() => setNow(serverNowMs()), 1000);
     return () => clearInterval(interval);
-  }, [arrivedAt]);
+  }, [startsAt]);
 
-  const reading = waitReading(arrivedAt, rules.freeMinutes, now, rules.maxBillableMinutes);
+  const reading = waitReading(startsAt, rules.freeMinutes, now, rules.maxBillableMinutes);
   // The rate of the band the wait started in: 0 charges nothing; null is not known yet.
-  const box = waitBoxText(reading, rules, waitRateAt(rules, arrivedAt));
+  const box = waitBoxText(reading, rules, waitRateAt(rules, startsAt));
+  // A scheduled ride reached before its hour: nothing counts yet (00740).
+  const startMs = startsAt ? Date.parse(startsAt) : NaN;
+  const notStarted = Number.isFinite(startMs) && startMs > now;
   const charging = box.tone === 'charging';
 
   // 12% alpha on the family color is enough to read as a tinted card on
@@ -62,8 +74,10 @@ export function WaitTimer({ arrivedAt, rules }: WaitTimerProps) {
     ? midnightEmber.map.text.secondary
     : charging ? midnightEmber.state.danger : midnightEmber.state.success;
 
-  const time = box.time;
-  const status = t(box.status.key, box.status.params);
+  const time = notStarted ? '00:00' : box.time;
+  const status = notStarted
+    ? t('trip.wait_starts_at', { time: formatTime(startsAt as string), defaultValue: 'La espera cuenta desde las {{time}}' })
+    : t(box.status.key, box.status.params);
   const rule = t(box.rule.key, box.rule.params);
 
   return (

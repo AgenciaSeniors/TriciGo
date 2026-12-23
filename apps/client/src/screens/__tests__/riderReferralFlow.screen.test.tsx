@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, createElement } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
 import {
@@ -11,6 +11,17 @@ import { tr } from '@tricigo/screen-test/i18n';
 import type { User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import ReferralScreen from '../../../app/profile/referral';
+
+// The list's pull-to-refresh control, as the screen last rendered it.
+const pull = vi.hoisted(() => ({ props: null as null | { refreshing: boolean; onRefresh: () => Promise<void> } }));
+vi.mock('react-native', async (importOriginal) => {
+  const rn = await importOriginal<typeof import('react-native')>();
+  function FlatList(props: import('react-native').FlatListProps<unknown>) {
+    pull.props = (props.refreshControl as { props: typeof pull.props } | null | undefined)?.props ?? null;
+    return createElement(rn.FlatList, props);
+  }
+  return { ...rn, FlatList };
+});
 
 const rider: User = {
   id: '11111111-1111-4111-8111-111111111111', role: 'customer', full_name: 'Pasajera Prueba',
@@ -39,6 +50,7 @@ const accepted = tr('profile.referral_already_applied');
 const failed = () => json({ message: 'Servicio temporalmente no disponible' }, { status: 503 });
 let backend: FakeSupabase;
 let applied: boolean;
+let statusFails: boolean;
 let invitations: typeof history;
 
 function serveAmounts(bonus: number, welcome: number) {
@@ -52,6 +64,7 @@ function serveAmounts(bonus: number, welcome: number) {
 
 beforeEach(() => {
   applied = false;
+  statusFails = false;
   invitations = [];
   useAuthStore.getState().setUser(rider);
   backend = installFakeSupabase();
@@ -60,7 +73,9 @@ beforeEach(() => {
   backend.onPath(rowsPath, req => {
     const query = new URLSearchParams(req.path.split('?')[1]);
     if (query.get('referrer_id') === `eq.${rider.id}`) return restRowsResponse(req, invitations);
-    if (query.get('referee_id') === `eq.${rider.id}`) return restRowsResponse(req, applied ? [{ id: incoming.id }] : []);
+    if (query.get('referee_id') === `eq.${rider.id}`) {
+      return statusFails ? failed() : restRowsResponse(req, applied ? [{ id: incoming.id }] : []);
+    }
     if (query.get('id') === `eq.${incoming.id}` && applied) return restRowsResponse(req, [incoming]);
     return json({ message: 'Unknown referral query' }, { status: 400 });
   });
@@ -79,6 +94,36 @@ async function refresh() {
 function applications() {
   return backend.requests.filter(req => req.method === 'POST' && req.path === applyPath).map(req => req.body);
 }
+
+it('only offers Apply after a successful negative status read (TG-193)', async () => {
+  statusFails = true;
+  await open();
+  expect(queryAllButtons(send)).toHaveLength(0);
+  expect(screenText()).not.toContain(accepted);
+  statusFails = false;
+  await refresh();
+  expect(getButton(send)).toBeDefined();
+  statusFails = true;
+  await refresh();
+  expect(queryAllButtons(send)).toHaveLength(0);
+});
+
+it('keeps a successful application across a failed status read and later focus reads (TG-193)', async () => {
+  await open();
+  backend.onPath(applyPath, () => { applied = true; statusFails = true; return json(incoming.id); });
+  await typeInto(getField(placeholder), friendCode);
+  await press(getButton(send));
+  expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  expect(screenText()).toContain(accepted);
+  expect(queryAllButtons(send)).toHaveLength(0);
+  statusFails = false;
+  await refresh();
+  expect(screenText()).toContain(accepted);
+  applied = false;
+  await refresh();
+  expect(screenText()).toContain(accepted);
+  expect(queryAllButtons(send)).toHaveLength(0);
+});
 
 it('loads the personal code, configured bonuses and invitation history independently of the incoming code', async () => {
   await open();
@@ -116,6 +161,146 @@ it('recovers the personal code and history after a failed load and manual retry'
   expect(screenText()).toContain(tr('profile.referral_history'));
   expect(queryAllButtons(tr('retry'))).toHaveLength(0);
   expect(applications()).toHaveLength(0);
+});
+
+it('clears the failed-load message once a focus refresh reads the code (TG-192)', async () => {
+  invitations = history;
+  backend.onPath(codePath, failed);
+  await renderScreen(ReferralScreen);
+  await waitFor(() => getButton(tr('retry')));
+  backend.onPath(codePath, () => json(myCode));
+  await refresh();
+  await waitFor(() => getByText(myCode));
+  expect(screenText()).toContain(tr('profile.referral_history'));
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
+it('ignores a slow failed read that answers after a newer successful one (TG-192)', async () => {
+  await open();
+  let answerLate!: () => void;
+  const late = new Promise<Response>(resolve => { answerLate = () => resolve(failed()); });
+  backend.onPath(codePath, () => late);
+  await refresh();
+  backend.onPath(codePath, () => json(myCode));
+  await refresh();
+  await act(async () => { answerLate(); });
+  await flush();
+  expect(screenText()).toContain(myCode);
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
+it('ignores a slow successful read that answers after a newer failed one (TG-192)', async () => {
+  await open();
+  let answerLate!: () => void;
+  const late = new Promise<Response>(resolve => { answerLate = () => resolve(json(myCode)); });
+  backend.onPath(codePath, () => late);
+  await refresh();
+  backend.onPath(codePath, failed);
+  await refresh();
+  await waitFor(() => getButton(tr('retry')));
+  await act(async () => { answerLate(); });
+  await flush();
+  expect(queryAllButtons(tr('retry'))).toHaveLength(1);
+});
+
+function held(): { promise: Promise<Response>; answer: (response: Response) => void } {
+  let answer!: (response: Response) => void;
+  const promise = new Promise<Response>(resolve => { answer = resolve; });
+  return { promise, answer };
+}
+
+async function pullToRefresh(): Promise<{ done: Promise<void> }> {
+  let done!: Promise<void>;
+  await act(async () => { done = pull.props!.onRefresh(); });
+  await flush();
+  return { done };
+}
+
+it('keeps pull-to-refresh spinning until a newer focus read finishes, whatever the pull answers (TG-192)', async () => {
+  await open();
+  const pulled = held();
+  backend.onPath(codePath, () => pulled.promise);
+  const { done: pullDone } = await pullToRefresh();
+  expect(pull.props?.refreshing).toBe(true);
+  const focused = held();
+  backend.onPath(codePath, () => focused.promise);
+  await refresh();
+  await act(async () => { pulled.answer(failed()); await pullDone; });
+  await flush();
+  expect(pull.props?.refreshing).toBe(true);
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+  await act(async () => { focused.answer(json('NUEVO002')); });
+  await waitFor(() => getByText('NUEVO002'));
+  expect(pull.props?.refreshing).toBe(false);
+});
+
+it('stops pull-to-refresh when a newer focus read finishes first, and an older pull answer changes nothing (TG-192)', async () => {
+  await open();
+  const pulled = held();
+  backend.onPath(codePath, () => pulled.promise);
+  const { done: pullDone } = await pullToRefresh();
+  backend.onPath(codePath, () => json('NUEVO002'));
+  await refresh();
+  await waitFor(() => getByText('NUEVO002'));
+  expect(pull.props?.refreshing).toBe(false);
+  await act(async () => { pulled.answer(json('VIEJO001')); await pullDone; });
+  await flush();
+  expect(screenText()).toContain('NUEVO002');
+  expect(screenText()).not.toContain('VIEJO001');
+  expect(pull.props?.refreshing).toBe(false);
+});
+
+it('stops pull-to-refresh once the screen recovers from an error, and a late pull failure leaves it recovered (TG-192)', async () => {
+  await open();
+  const pulled = held();
+  backend.onPath(codePath, () => pulled.promise);
+  const { done: pullDone } = await pullToRefresh();
+  backend.onPath(codePath, failed);
+  await refresh();
+  await waitFor(() => getButton(tr('retry')));
+  backend.onPath(codePath, () => json('RECUPERA'));
+  await refresh();
+  await waitFor(() => getByText('RECUPERA'));
+  expect(pull.props?.refreshing).toBe(false);
+  await act(async () => { pulled.answer(failed()); await pullDone; });
+  await flush();
+  expect(screenText()).toContain('RECUPERA');
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+  expect(pull.props?.refreshing).toBe(false);
+});
+
+it('keeps loading while a newer read is pending, even if the first load answers (TG-192)', async () => {
+  const first = held();
+  backend.onPath(codePath, () => first.promise);
+  await renderScreen(ReferralScreen);
+  await flush();
+  const focused = held();
+  backend.onPath(codePath, () => focused.promise);
+  await refresh();
+  await act(async () => { first.answer(json(myCode)); });
+  await flush();
+  expect(screenText()).not.toContain(myCode);
+  expect(screenText()).not.toContain(tr('profile.referral_empty'));
+  await act(async () => { focused.answer(json('NUEVO002')); });
+  await waitFor(() => getByText('NUEVO002'));
+  expect(screenText()).toContain(tr('profile.referral_empty'));
+});
+
+it('does not bring back Apply code when a read started before applying answers late (TG-192)', async () => {
+  await open();
+  const older = held();
+  backend.onPath(codePath, () => older.promise);
+  await refresh();
+  backend.onPath(codePath, () => json(myCode));
+  backend.onPath(applyPath, () => { applied = true; return json(incoming.id); });
+  await typeInto(getField(placeholder), friendCode);
+  await press(getButton(send));
+  await waitFor(() => getByText(accepted));
+  await act(async () => { older.answer(json(myCode)); });
+  await flush();
+  expect(screenText()).toContain(accepted);
+  expect(queryAllButtons(send)).toHaveLength(0);
+  expect(applications()).toEqual([{ p_code: friendCode }]);
 });
 
 it.each([

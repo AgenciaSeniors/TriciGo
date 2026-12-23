@@ -163,6 +163,51 @@ describe('/fraud', () => {
     expect(queryAllButtons(label('fraud.mark_resolved'))).toHaveLength(0);
     expect(writes()).toEqual([['POST', resolve, { p_alert_id: 'alert', p_note: null }]]);
   });
+
+  // TG-262: a resolution that finishes after the tab changed refreshes the tab on screen.
+  it.each([
+    ['success', { success: true }],
+    ['stale', { error: 'already_resolved' }],
+  ] as const)('%s refresh after a delayed resolution reads the tab now selected', async (_kind, result) => {
+    let finish!: () => void;
+    const answered = new Promise<void>(done => { finish = done; });
+    backend.onPath(resolve, async () => {
+      await answered;
+      return json(result);
+    });
+    await open(Fraud, 'operator');
+    await actOnRow('fraud.resolve');
+    await press(getButton(label('fraud.mark_resolved')));
+    await press(getButton(label('fraud.filter_label_all')));
+    finish();
+    await waitFor(() => expect(queryAllButtons(label('fraud.mark_resolved'))).toHaveLength(0));
+    await waitFor(() => {
+      const reads = backend.requests.filter(req => req.path.startsWith('/rest/v1/fraud_alerts'));
+      expect(reads.map(req => new URLSearchParams(req.path.split('?')[1]).get('resolved')))
+        .toEqual(['eq.false', null, null]);
+    });
+    expect(getButton(label('fraud.filter_label_all')).getAttribute('aria-pressed')).toBe('true');
+    expect(writes()).toEqual([['POST', resolve, { p_alert_id: 'alert', p_note: null }]]);
+  });
+
+  it('a resolution that finishes after unmount starts no follow-up read', async () => {
+    let finish!: () => void;
+    const answered = new Promise<void>(done => { finish = done; });
+    backend.onPath(resolve, async () => {
+      await answered;
+      return json({ success: true });
+    });
+    panel.role = 'operator';
+    const screen = await renderScreen(() => <AdminToastProvider><Fraud /></AdminToastProvider>);
+    await actOnRow('fraud.resolve');
+    await press(getButton(label('fraud.mark_resolved')));
+    await screen.unmount();
+    finish();
+    await new Promise(done => setTimeout(done, 20));
+    const reads = backend.requests.filter(req => req.path.startsWith('/rest/v1/fraud_alerts'));
+    expect(reads).toHaveLength(1);
+    expect(writes()).toEqual([['POST', resolve, { p_alert_id: 'alert', p_note: null }]]);
+  });
 });
 
 describe('/cancellations/[id]', () => {

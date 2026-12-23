@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, FlatList, Alert, Share, useColorScheme } from 'react-native';
+import React, { useState, useCallback, useRef } from 'react';
+import { View, FlatList, Alert, Share } from 'react-native';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -25,17 +27,21 @@ const STATUS_DISPLAY: Record<string, { key: string }> = {
 };
 
 export default function DriverReferralScreen() {
+  const userId = useAuthStore((s) => s.user?.id);
+  return <ReferralContent key={userId} userId={userId} />;
+}
+
+function ReferralContent({ userId }: { userId: string | undefined }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const userId = useAuthStore((s) => s.user?.id);
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
   const [myCode, setMyCode] = useState('');
   const [inputCode, setInputCode] = useState('');
   const [referrals, setReferrals] = useState<Referral[]>([]);
-  const [hasBeenReferred, setHasBeenReferred] = useState(false);
+  const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   // PASS #3 REFERRAL-HARDCODE: bonus is admin-configurable (mig 00395,
@@ -46,20 +52,23 @@ export default function DriverReferralScreen() {
   // 00483: role-specific bonus — referring a DRIVER pays more (0 = same as base).
   const [driverBonusCup, setDriverBonusCup] = useState(0);
 
+  const latestRead = useRef(0);
   const fetchData = useCallback(async () => {
+    const read = ++latestRead.current;
     if (!userId) return;
     try {
       const [code, history, referred, bonusRaw, welcomeRaw, driverBonusRaw] = await Promise.all([
         referralService.getOrCreateReferralCode(userId),
         referralService.getReferralHistory(userId),
-        referralService.hasBeenReferred(userId),
+        referralService.hasBeenReferred(userId).catch(() => null),
         walletService.getConfigValue('referral_bonus_cup').catch(() => null),
         walletService.getConfigValue('referral_welcome_bonus_cup').catch(() => null),
         walletService.getConfigValue('referral_bonus_driver_cup').catch(() => null),
       ]);
+      if (read !== latestRead.current) return;
       setMyCode(code);
       setReferrals(history);
-      setHasBeenReferred(referred);
+      setHasBeenReferred(previous => previous === true ? true : referred);
       const parsedBonus = bonusRaw != null ? parseInt(bonusRaw, 10) : NaN;
       if (Number.isFinite(parsedBonus) && parsedBonus > 0) setBonusCup(parsedBonus);
       const parsedWelcome = welcomeRaw != null ? parseInt(welcomeRaw, 10) : NaN;
@@ -67,15 +76,15 @@ export default function DriverReferralScreen() {
       const parsedDriverBonus = driverBonusRaw != null ? parseInt(driverBonusRaw, 10) : NaN;
       if (Number.isFinite(parsedDriverBonus) && parsedDriverBonus > 0) setDriverBonusCup(parsedDriverBonus);
     } catch (err) {
+      if (read !== latestRead.current) return;
+      setHasBeenReferred(previous => previous === true ? true : null);
       console.warn('[Referral] Failed to load:', err);
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [userId]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  useRefreshOnFocus(fetchData);
 
   const handleShare = async () => {
     try {
@@ -150,7 +159,7 @@ export default function DriverReferralScreen() {
             <View>
               {/* My Code Section */}
               <Card theme="light" variant="filled" padding="lg" className="mb-6 bg-white items-center">
-                <Text variant="bodySmall" color="primary" className="mb-2 opacity-50">
+                <Text variant="bodySmall" color="secondary" className="mb-2">
                   {t('profile.referral_your_code')}
                 </Text>
                 <Text variant="h2" color="accent" className="mb-3 tracking-widest">
@@ -174,7 +183,7 @@ export default function DriverReferralScreen() {
               </Card>
 
               {/* Apply Code Section */}
-              {!hasBeenReferred && (
+              {hasBeenReferred === false && (
                 <Card theme="light" variant="filled" padding="md" className="mb-6 bg-white">
                   <Text variant="body" color="primary" className="font-semibold mb-3">
                     {t('profile.referral_have_code')}

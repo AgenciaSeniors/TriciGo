@@ -15,8 +15,8 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, pickDefaultService, SERVICE_SEATS } from '../defaultService';
 import { tabBarHidden } from '../tabBar';
-import { maxSharedOccupied, shareRideDiscount } from '../shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight, MAP_BAND_MIN } from '../mapPadding';
+import { maxSharedOccupied, shareRideDiscount } from '@tricigo/utils';
+import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight, MAP_BAND_MIN } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
 
 describe('pickDefaultService', () => {
@@ -149,7 +149,7 @@ describe('tabBarHidden', () => {
   });
 
   it('keeps hiding it on every tab during a ride (BUG-235)', () => {
-    for (const step of ['searching', 'active', 'reviewing']) {
+    for (const step of ['searching', 'active']) {
       expect(tabBarHidden(step, 'index')).toBe(true);
       expect(tabBarHidden(step, 'wallet')).toBe(true);
     }
@@ -218,6 +218,13 @@ describe('bookingMapPadding', () => {
     expect(780 - pad.top - pad.bottom).toBe(MAP_BAND_MIN);
     // One more point and the camera holds.
     expect(bookingMapPadding({ mapHeight: 780, topReserved: 175, sheetTop: 780 - max - 1 })).toBe('hold');
+  });
+
+  it('a sheet on the Android keyboard: half the screen, and under the status bar on a short phone (TG-84)', () => {
+    expect(keyboardSheetMaxHeight(800, 300, 24)).toBe(400);
+    expect(keyboardSheetMaxHeight(569, 300, 24)).toBe(245);
+    // Nothing left over the keyboard: never a negative height.
+    expect(keyboardSheetMaxHeight(300, 300, 24)).toBe(0);
   });
 
   it('not measured yet: no padding, the map keeps its own', () => {

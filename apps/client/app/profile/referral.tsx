@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { View, Pressable, FlatList, Share, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -32,16 +32,20 @@ const STATUS_DISPLAY: Record<string, { bg: string; text: string; key: string }> 
 };
 
 export default function ReferralScreen() {
+  const userId = useAuthStore((s) => s.user?.id);
+  return <ReferralContent key={userId} userId={userId} />;
+}
+
+function ReferralContent({ userId }: { userId: string | undefined }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
-  const userId = useAuthStore((s) => s.user?.id);
 
   const [myCode, setMyCode] = useState('');
   const [inputCode, setInputCode] = useState('');
   const [referrals, setReferrals] = useState<Referral[]>([]);
-  const [hasBeenReferred, setHasBeenReferred] = useState(false);
+  const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,41 +56,49 @@ export default function ReferralScreen() {
   // 00477: optional welcome bonus for the REFEREE (0 = off, hides the note).
   const [welcomeBonusCup, setWelcomeBonusCup] = useState(0);
 
+  // Focus, foreground, pull-to-refresh and Retry can overlap: only the latest
+  // read may change the screen, and a full successful read clears the error.
+  // The latest read also ends the loading and pull-to-refresh indicators,
+  // whichever started it; an older read never touches them.
+  const latestRead = useRef(0);
+
   const fetchData = useCallback(async () => {
-    if (!userId) { setLoading(false); return; }
+    const read = ++latestRead.current;
+    if (!userId) { setLoading(false); setRefreshing(false); return; }
     try {
       const [code, history, referred, bonusRaw, welcomeRaw] = await Promise.all([
         referralService.getOrCreateReferralCode(userId),
         referralService.getReferralHistory(userId),
-        referralService.hasBeenReferred(userId),
+        referralService.hasBeenReferred(userId).catch(() => null),
         walletService.getConfigValue('referral_bonus_cup').catch(() => null),
         walletService.getConfigValue('referral_welcome_bonus_cup').catch(() => null),
       ]);
+      if (read !== latestRead.current) return;
+      setError(null);
       setMyCode(code);
       setReferrals(history);
-      setHasBeenReferred(referred);
+      setHasBeenReferred(previous => previous === true ? true : referred);
       const parsedBonus = bonusRaw != null ? parseInt(bonusRaw, 10) : NaN;
       if (Number.isFinite(parsedBonus) && parsedBonus > 0) setBonusCup(parsedBonus);
       const parsedWelcome = welcomeRaw != null ? parseInt(welcomeRaw, 10) : NaN;
       if (Number.isFinite(parsedWelcome) && parsedWelcome > 0) setWelcomeBonusCup(parsedWelcome);
     } catch (err) {
+      if (read !== latestRead.current) return;
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [userId]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
 
   // Stale-on-mount: refetch code + history + bonus on focus / app foreground.
   useRefreshOnFocus(fetchData);
 
-  const handleRefresh = useCallback(async () => {
+  const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    await fetchData();
-    setRefreshing(false);
+    return fetchData();
   }, [fetchData]);
 
   const handleCopyCode = async () => {
@@ -166,7 +178,17 @@ export default function ReferralScreen() {
     );
   };
 
-  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
+          <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
@@ -214,7 +236,7 @@ export default function ReferralScreen() {
                 </Text>
               </Card>
 
-              {!hasBeenReferred ? (
+              {hasBeenReferred === false ? (
                 <Card variant="outlined" padding="md" className="mb-6">
                   <Text variant="body" className="font-semibold mb-3">
                     {t('profile.referral_have_code')}
@@ -242,7 +264,7 @@ export default function ReferralScreen() {
                     className="mt-2"
                   />
                 </Card>
-              ) : (
+              ) : hasBeenReferred ? (
                 <Card variant="outlined" padding="md" className="mb-6">
                   <View className="flex-row items-center">
                     <Ionicons name="checkmark-circle" size={20} color={colors.success.DEFAULT} />
@@ -251,7 +273,7 @@ export default function ReferralScreen() {
                     </Text>
                   </View>
                 </Card>
-              )}
+              ) : null}
               {referrals.length > 0 ? (
                 <Text variant="h4" className="mb-3">{t('profile.referral_history')}</Text>
               ) : null}

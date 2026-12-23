@@ -16,7 +16,7 @@
 // fake backend over HTTP. Only the Mapbox map is left out.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
 import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -30,6 +30,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import HomeScreen from '../../../app/(tabs)/index';
 
@@ -474,7 +475,7 @@ describe('"Compartir viaje" with the server\'s terms', () => {
     await waitFor(() => expect(screenText()).toContain('Pagas 262 CUP menos.'));
     await press(shareSwitch());
     await waitFor(() => getButton('Solicitar viaje Triciclo · 988 CUP'));
-    expect(screenText()).toContain('Compartir viaje · −262 CUP');
+    expect(document.querySelector('[data-testid="fare-line-share"]')?.textContent).toBe('Descuento por compartir el viaje-262 CUP');
     expect(screenText()).toContain('3 asientos libres: pagas 262 CUP menos');
   }, 30000);
 
@@ -493,7 +494,7 @@ describe('"Compartir viaje" with the server\'s terms', () => {
     await press(shareSwitch());
     await waitFor(() => expect(useRideStore.getState().draft.shareRide).toBe(true));
     getButton('Solicitar viaje Triciclo · 1,250 CUP');
-    expect(screenText()).not.toContain('Compartir viaje · −');
+    expect(document.querySelector('[data-testid="fare-line-share"]')).toBeNull();
   }, 30000);
 });
 
@@ -518,14 +519,16 @@ describe('a price on its way, or one that failed', () => {
     backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(164));
     await chooseHotelNacional();
     await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
-    expect(document.querySelector('[data-testid="fare-stops-line"]')).toBeNull();
+    expect(document.querySelector('[data-testid="fare-line-stops"]')).toBeNull();
     await act(async () => {
       const store = useRideStore.getState();
       store.addWaypoint();
       store.updateWaypoint(0, 'Plaza de la Revolución', { latitude: 23.1225, longitude: -82.3854 });
     });
     await waitFor(() => getButton('Solicitar viaje Moto · 744 CUP'));
-    expect(document.querySelector('[data-testid="fare-stops-line"]')?.textContent).toBe('+164 CUP por la parada');
+    expect(document.querySelector('[data-testid="fare-line-stops"]')?.textContent).toBe('Recargo por paradas+164 CUP');
+    // TG-36: and the trip on its own, so the two lines add up to the button.
+    expect(document.querySelector('[data-testid="fare-line-trip"]')?.textContent).toBe('Tarifa del viaje580 CUP');
   }, 30000);
 
   it('a fare that failed says so above "Reintentar", which prices the trip again', async () => {
@@ -574,7 +577,7 @@ describe('a promo code', () => {
     await chooseHotelNacional();
     await applyCode('AMIGO10');
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
-    expect(screenText()).toContain('Código AMIGO10: −125 CUP');
+    expect(document.querySelector('[data-testid="fare-line-discount"]')?.textContent).toBe('Descuento (AMIGO10)-125 CUP');
     expect(screenText()).not.toMatch(/¡Descuento de/);
   }, 30000);
 
@@ -590,7 +593,7 @@ describe('a promo code', () => {
 
     await chooseHotelNacional({ render: false });
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
-    expect(screenText()).toContain('Código AMIGO10: −125 CUP');
+    expect(document.querySelector('[data-testid="fare-line-discount"]')?.textContent).toBe('Descuento (AMIGO10)-125 CUP');
     expect(requests('/rest/v1/rpc/validate_promo_code').length).toBe(checksBefore + 1);
   }, 30000);
 
@@ -793,5 +796,34 @@ describe('a delivery', () => {
     expect(prefix()).toContain('+53');
     await typeInto(phone, '+15551234567');
     await waitFor(() => expect(prefix()).not.toContain('+53'));
+  }, 30000);
+});
+
+// TG-357: a trip over 50 km said «Ride distance exceeds maximum allowed (50km)» above «Reintentar»,
+// and trying again could not change the distance.
+describe('a trip longer than the longest ride priced', () => {
+  afterEach(async () => { await i18n.changeLanguage('es'); });
+
+  const VARADERO = { latitude: 23.1557, longitude: -81.2442 }; // ~120 km from Havana
+
+  it('says what to change, in Spanish, and offers no retry', async () => {
+    await chooseHotelNacional();
+    await act(async () => { useRideStore.getState().setDropoff('Varadero', VARADERO); });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')?.textContent)
+      .toBe('El viaje mide más de 50 km, el máximo que hacemos. Cambia la recogida o el destino.'));
+    expect(isDisabled(getButton('El viaje es demasiado largo'))).toBe(true);
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
+    expect(screenText()).not.toContain('exceeds maximum');
+  }, 30000);
+
+  it('says it in English with the app in English', async () => {
+    await chooseHotelNacional();
+    await act(async () => { await i18n.changeLanguage('en'); });
+    await act(async () => { useRideStore.getState().setDropoff('Varadero', VARADERO); });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')?.textContent)
+      .toBe('This trip is over 50 km, the longest we do. Change the pickup or the destination.'));
+    expect(isDisabled(getButton('The trip is too long'))).toBe(true);
+    expect(queryAllButtons('Retry')).toHaveLength(0);
+    expect(screenText()).not.toContain('exceeds maximum');
   }, 30000);
 });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Pressable, ActivityIndicator, Alert, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import Toast from 'react-native-toast-message';
@@ -14,7 +15,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
-import { documentUploadErrorMessage } from '@/lib/documentUploadError';
+import { documentUploadErrorMessage, uploadFailedText } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
 import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
@@ -37,6 +38,7 @@ function useSteps() {
 }
 
 export default function DocumentsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const STEPS = useSteps();
@@ -160,7 +162,9 @@ export default function DocumentsScreen() {
       console.error('[Documents] Upload failed:', docType, msg);
       // The tile takes taps during an upload: a pick that failed meanwhile must not hide this.
       setPickErrors((prev) => ({ ...prev, [docType]: undefined }));
-      setDocumentError(docType, `${t('onboarding.error_upload_failed')} (${msg})`);
+      // TG-357: an upload the server refused already says what to do; the generic "try again"
+      // in front of "the file is too large" would contradict it.
+      setDocumentError(docType, uploadFailedText(err, tc) ?? `${t('onboarding.error_upload_failed')} (${msg})`);
       setDocumentUploading(docType, false);
     }
   };
@@ -370,10 +374,11 @@ export default function DocumentsScreen() {
           })
         : t('onboarding.docs_still_uploading');
 
+  // TG-99: the scroll runs to the bottom edge, and its content ends with the inset.
   return (
-    <Screen edges={['left', 'right', 'bottom']} scroll bg="dark" statusBarStyle="light-content" padded>
+    <Screen edges={['left', 'right']} scroll bg="dark" statusBarStyle="light-content" padded style={{ paddingBottom: insets.bottom }}>
       <View className="pt-4">
-        <StatusStepper steps={STEPS} currentStep="documents" className="mb-6" />
+        <StatusStepper steps={STEPS} currentStep="documents" variant="dark" className="mb-6" />
 
         <Text variant="h3" color="inverse" className="mb-1">
           {t('onboarding.step_documents')}

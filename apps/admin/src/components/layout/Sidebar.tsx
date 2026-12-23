@@ -9,7 +9,10 @@ import { canOpenPanelPath, menuRole, panelCan, panelHome } from '@tricigo/utils/
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useSidebar } from './SidebarContext';
 import { PANEL_NAV } from './panelNav';
+import { useMenuFlags } from '@/lib/menuFlags';
 import { usePanelRole } from '@/lib/panelRole';
+
+const MENU_FLAGS = [...new Set(PANEL_NAV.flatMap((group) => group.items.flatMap((item) => (item.flag ? [item.flag] : []))))];
 
 function isItemActive(pathname: string, href: string) {
   if (href === '/') return pathname === '/';
@@ -22,14 +25,15 @@ export function Sidebar() {
   const { isOpen, close, isCollapsed, toggleCollapsed } = useSidebar();
   const { role } = usePanelRole();
   const panelRole = menuRole(role);
-  const groups = useMemo(
-    () =>
-      PANEL_NAV.map((group) => ({
-        ...group,
-        items: group.items.filter((item) => canOpenPanelPath(panelRole, item.href)),
-      })).filter((group) => group.items.length > 0),
-    [panelRole],
-  );
+  // Entries of features that are off stay out of the menu (their routes still open). Hidden while
+  // the flag is not known: an entry that appears late is better than one that leads to an empty list.
+  const flags = useMenuFlags(MENU_FLAGS);
+  const groups = useMemo(() => PANEL_NAV.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => canOpenPanelPath(panelRole, item.href) && (!item.flag || flags[item.flag] === true),
+    ),
+  })).filter((group) => group.items.length > 0), [panelRole, flags]);
 
   // Promotions marketing left waiting: a dot on the menu item, for the people who approve them.
   // Counted when the panel opens, every 2 minutes and when the promotions page changes one;

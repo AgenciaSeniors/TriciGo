@@ -9,6 +9,7 @@
 // no fancy components. Spanish copy, neutral and professional.
 // ============================================================
 
+import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
@@ -32,11 +33,11 @@ export const metadata: Metadata = {
 };
 
 function FeatureCard({
-  emoji,
+  icon,
   title,
   description,
 }: {
-  emoji: string;
+  icon: ReactNode;
   title: string;
   description: string;
 }) {
@@ -46,10 +47,25 @@ function FeatureCard({
         background: 'var(--bg-card)',
         border: '1px solid var(--border-light)',
         borderRadius: '0.75rem',
-        padding: '1.25rem',
+        paddingBlock: '1.25rem',
+        paddingInline: 'min(1.25rem, 5vw)',
       }}
     >
-      <div style={{ fontSize: '1.6rem', marginBottom: '0.5rem' }}>{emoji}</div>
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        width="1.6rem"
+        height="1.6rem"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{ display: 'block', color: 'var(--primary-text)', marginBottom: '0.75rem' }}
+      >
+        {icon}
+      </svg>
       <h3
         style={{
           fontSize: '1rem',
@@ -76,12 +92,12 @@ function FeatureCard({
 
 export default function EmpresasPage() {
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={corporateServiceJsonLd} />
       {/* Hero */}
       <h1
         style={{
-          fontSize: '2.25rem',
+          fontSize: 'clamp(1.25rem, 0.5rem + 9vw, 2.25rem)',
           fontWeight: 800,
           marginBottom: '0.75rem',
           color: 'var(--text-primary)',
@@ -108,7 +124,8 @@ export default function EmpresasPage() {
         href="/empresas/registro"
         style={{
           display: 'inline-block',
-          padding: '0.85rem 1.75rem',
+          paddingBlock: '0.85rem',
+          paddingInline: 'min(1.75rem, 5vw)',
           background: 'var(--primary)',
           color: 'var(--on-primary)',
           borderRadius: '0.75rem',
@@ -126,38 +143,59 @@ export default function EmpresasPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr))',
             gap: '0.85rem',
             marginTop: '1rem',
           }}
         >
           <FeatureCard
-            emoji="💳"
+            icon={
+              <>
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <path d="M2 10h20M6 15h4" />
+              </>
+            }
             title="Recarga vía NETOPIA"
             description="Carga tu billetera corporativa con tarjeta (USD). $100 a $10,000 por recarga."
           />
           <FeatureCard
-            emoji="📊"
+            icon={<path d="M3 3v17h18M8 15v-4m5 4V5m5 10V8" />}
             title="Control de presupuesto"
             description="Define el límite mensual, el tope por viaje y los horarios permitidos."
           />
           <FeatureCard
-            emoji="🚖"
+            icon={
+              <>
+                <path d="m4 10 2-5h12l2 5M3 17v2m18-2v2" />
+                <rect x="3" y="10" width="18" height="7" rx="2" />
+                <path d="M7 13.5h1m8 0h1" />
+              </>
+            }
             title="Flota exclusiva (opcional)"
             description="Si tu empresa tiene flota propia, los viajes corporativos van solo a esos conductores."
           />
           <FeatureCard
-            emoji="👥"
+            icon={
+              <>
+                <circle cx="9" cy="8" r="4" />
+                <path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v1" />
+              </>
+            }
             title="Empleados ilimitados"
             description="Agrega a todos tus empleados como pasajeros con rol de administrador o de empleado."
           />
           <FeatureCard
-            emoji="📄"
+            icon={<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" />}
             title="Facturas mensuales PDF"
             description="Descarga la factura mes a mes con desglose por empleado y servicio."
           />
           <FeatureCard
-            emoji="🏷️"
+            icon={
+              <>
+                <path d="M3 3h9l10 10-9 9L3 12z" />
+                <circle cx="8" cy="8" r="1" />
+              </>
+            }
             title="Comisión reducida"
             description="Para empresas calificadas, comisión de plataforma reducida (descuento al pasajero)."
           />
@@ -191,17 +229,17 @@ export default function EmpresasPage() {
             (revisamos sector, tamaño y caso de uso).
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Recargas tu billetera</strong> vía NETOPIA desde el panel
-            corporativo del cliente o desde la web.
+            <strong>Recargas tu billetera</strong> vía NETOPIA desde la cuenta
+            de tu empresa, en la app o en la web.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Agregas empleados</strong> (puede ser vía auto-registro
-            con tu código o desde el admin).
+            <strong>Agregas a tus empleados</strong> con el teléfono de su
+            cuenta TriciGo.
           </li>
           <li>
-            <strong>Tus empleados viajan</strong> seleccionando "Corporativo"
-            como método de pago. El costo se descuenta de tu billetera y
-            recibes la factura al fin de mes.
+            <strong>Tus empleados viajan</strong> con «Corporativo» como método
+            de pago. El costo se descuenta de tu billetera y descargas la
+            factura de cada mes.
           </li>
         </ol>
       </Section>
@@ -232,11 +270,10 @@ export default function EmpresasPage() {
             marginBottom: '0.3rem',
           }}
         >
-          ¿Cobran un fee mensual?
+          ¿Cobran una mensualidad?
         </h3>
         <p>
-          No. Solo pagas por los viajes que tu empresa consume. Sin
-          mensualidad ni mínimos.
+          No. Solo pagas los viajes que hace tu empresa, sin mínimos.
         </p>
 
         <h3
@@ -271,9 +308,8 @@ export default function EmpresasPage() {
           <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
             soporte
           </Link>{' '}
-          y evaluamos el caso. Una vez aprobada como{' '}
-          <em>fleet_owner</em>, los viajes corporativos van exclusivamente a
-          tus conductores.
+          y evaluamos el caso. Cuando aprobemos tu flota, los viajes de tu
+          empresa irán solo a tus conductores.
         </p>
       </Section>
 
@@ -281,7 +317,8 @@ export default function EmpresasPage() {
       <div
         style={{
           marginTop: '3rem',
-          padding: '2rem',
+          paddingBlock: '2rem',
+          paddingInline: 'min(2rem, 5vw)',
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
@@ -311,7 +348,8 @@ export default function EmpresasPage() {
           href="/empresas/registro"
           style={{
             display: 'inline-block',
-            padding: '0.85rem 1.75rem',
+            paddingBlock: '0.85rem',
+            paddingInline: 'min(1.75rem, 5vw)',
             background: 'var(--primary)',
             color: 'var(--on-primary)',
             borderRadius: '0.75rem',

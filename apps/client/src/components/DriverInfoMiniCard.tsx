@@ -254,7 +254,7 @@ function TripSummary({
       {(fareDisplay || etaLabel) ? (
         <View style={[styles.summaryFooter, { borderTopColor: divider }]}>
           {fareDisplay ? (
-            <View style={{ flex: 1 }}>
+            <View style={styles.summaryFare}>
               <Text style={[styles.summaryFooterLabel, { color: mute }]}>
                 {t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </Text>
@@ -267,7 +267,7 @@ function TripSummary({
             </View>
           ) : null}
           {etaLabel ? (
-            <View style={{ alignItems: 'flex-end' }}>
+            <View style={styles.summaryDuration}>
               <Text style={[styles.summaryFooterLabel, { color: mute }]}>
                 {/* TG-107: it is how long the trip takes, not the wait for a driver. */}
                 {t('ride.trip_duration_label', { defaultValue: 'Duración del viaje' })}
@@ -521,11 +521,23 @@ const styles = StyleSheet.create({
   },
   summaryFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 12,
+    rowGap: 8,
     justifyContent: 'space-between',
     alignItems: 'flex-end',
     borderTopWidth: 1,
     paddingTop: 10,
     marginTop: 4,
+  },
+  // Measure both groups before wrapping. A zero flex basis leaves the
+  // fare only the space left over after a long duration label.
+  summaryFare: {
+    maxWidth: '100%',
+  },
+  summaryDuration: {
+    maxWidth: '100%',
+    alignItems: 'flex-end',
   },
   summaryFooterLabel: {
     fontSize: 11,
