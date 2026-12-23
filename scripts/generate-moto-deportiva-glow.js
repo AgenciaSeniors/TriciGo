@@ -41,8 +41,8 @@ const OUTPUTS = [
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow.png', scale: 1 },
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow@2x.png', scale: 2 },
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow@3x.png', scale: 3 },
-  // The web's glow is not here yet: its moto is still the one drawn before TG-8,
-  // and the glow is measured against the moto it sits under.
+  // The web only ships @2x markers (apps/web/public/images/vehicles/markers).
+  { file: 'apps/web/public/images/vehicles/markers/moto_deportiva_glow@2x.png', scale: 2 },
 ];
 
 function alphaAt(t) {
