@@ -153,6 +153,7 @@ describe('a question', () => {
     expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(ANSWER.text);
     expect(screenText()).not.toContain('del 15 %');
     await press(byId('assistant-source')!);
+    expect(byId('assistant-police')).toBeNull();
     expect(byId('assistant-source-text')!.textContent).toContain('Paga la comisión de cada viaje, que es del 15 %.');
   });
   it('the next one belongs to the same conversation, and what was said stays at hand', async () => {
@@ -283,15 +284,53 @@ describe('when it does not answer', () => {
   });
 });
 
+it('an answer about danger has the number of the police one tap away, before anything else', async () => {
+  const source = { id: 'guia/seguridad/ayuda', title: 'Pedir ayuda', text: 'Si hay peligro, pide ayuda.' };
+  backend.onFunction('driver-assistant', () => reply({ text: 'Lo primero es que te pongas a salvo.', mood: 'serious', facts: [], source, action: { type: 'ticket' } }));
+  for (const registering of [false, true]) {
+    if (registering) facts = mine({ approval: { ...APPROVED, status: 'suspended' } });
+    const screen = await open({ registering });
+    await ask('Me asaltaron');
+    const police = await see('assistant-police');
+    expect(police.textContent).toBe(tr('common:safety.emergency_call_button'));
+    const next = byId(registering ? 'assistant-person' : 'assistant-card')!;
+    expect(police.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await press(police);
+    expect(vi.mocked(Linking.openURL).mock.calls.at(-1)).toEqual(['tel:106']);
+    await screen.unmount();
+  }
+});
+
 describe('the cards', () => {
   const answered = async (action: AssistantAction, answer: Partial<AssistantAnswer> = {}, registering = false) => {
     backend.onFunction('driver-assistant', () => reply({ action, ...answer }));
     if (registering) facts = mine({ approval: { ...APPROVED, status: 'suspended' } });
-    await open({ registering });
+    const screen = await open({ registering });
     await ask('Me quitaron 450 y no sé por qué');
     await see('assistant-answer');
+    return screen;
   };
 
+  it('what it offers goes before the official text, and the ticket of an answer that did not help, after it', async () => {
+    const order = () => [...document.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid')).filter((id) => /^assistant-(answer|facts|open|card|source|helped)$/.test(id!));
+    await answered({ type: 'navigate', screen: 'recharge' });
+    expect(order()).toEqual(['assistant-answer', 'assistant-facts', 'assistant-open', 'assistant-source', 'assistant-helped']);
+    await press(byId('assistant-not-helped')!);
+    expect(order()).toEqual(['assistant-answer', 'assistant-facts', 'assistant-source', 'assistant-card']);
+  });
+  it('what was already sent stays sent when the answer did not help, and is not offered twice', async () => {
+    for (const type of ['ticket', 'review'] as const) {
+      const screen = await answered({ type });
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      await press(byId('assistant-not-helped')!);
+      expect(byId('assistant-card-sent')).not.toBeNull();
+      expect(byId('assistant-card')).toBeNull();
+      expect(screenText()).toContain(tr('assistant.helped_thanks'));
+      await screen.unmount();
+    }
+    expect(written()).toHaveLength(2);
+  });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
     await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });
     expect(written()).toEqual([]);

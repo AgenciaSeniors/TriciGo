@@ -22,7 +22,8 @@ The opening line comes from the account, not from the model (`assistantHeadline`
 answer has from one to five sentences, the facts drawn by the app with their label, the official text of
 a published question or guide, and at most one action. The model does not write any of it: it chooses, by
 id, sentences of the published questions, of a guide, of `facts.ts` about the account it read, and of
-`supabase/functions/driver-assistant/phrases.ts`. An id that does not exist is dropped.
+`supabase/functions/driver-assistant/phrases.ts`. An id that does not exist is dropped. An answer about
+danger always starts with what to do and with a button that dials 106.
 
 Opening a screen needs no confirmation. A ticket, a review request (once every 24 hours,
 `request_driver_review`) and a trip report wait for the driver's tap on Confirm, and the app writes them

@@ -196,7 +196,8 @@ writing. It understands the question, reads what it needs and chooses from one t
   note that says "tell the driver they are approved" does not reach the model.
 - The official text that most of the sentences come from goes under the answer, as it was published.
 - In danger ("me asaltaron", an accident) two safety sentences and the SOS guide go first, whatever
-  the model chose, and also when the provider does not answer.
+  the model chose, and also when the provider does not answer. With that guide the app shows a button
+  that dials 106, before anything else.
 - Old answers go back to the model as history without their figures, so an old balance is never
   repeated as today's.
 
@@ -240,8 +241,9 @@ model.
   balance that covers no trip, pause, disconnected, last trip, nothing special.
 - Help shows the published questions and a card to La Piquera. Without the table (`PGRST205`) or
   without connection it says so and keeps the contacts and the tickets.
-- An answer shows the sentence, the facts, the official text it used (closed, one tap to read it)
-  and at most one card with an action.
+- An answer shows the sentence, the facts, at most one card with an action and the official text it
+  used (closed, one tap to read it). "It didn't help" changes the card for a ticket, unless the driver
+  already sent something to the team.
 - Entry points, only when the assistant is available and never during a trip: Help, home (a button
   that disappears with an offer too), wallet, application under review, a rejected document, and **the header of the
   registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
@@ -387,3 +389,8 @@ Work id `tg38-piquera`, Codex, on the pull request.
   Fixed with a limit on every request: section 3, "Money of a question".
 - **R1, the screens offered the assistant without a key of the provider.** Fixed: section 3, "Nobody is
   offered an assistant that cannot answer".
+
+**Round 2 (2026-12-23, on `91b139858`): FIX_CONFIRMADO.** The examples of F1, F2 and F3 fail on the
+commit of the first round and pass on this one. R1 was fixed too, and that round did not look at it.
+After it only the screen of the app and tests changed: the button that dials 106, the action before the
+official text, and no second ticket for what was already sent.

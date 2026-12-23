@@ -1456,7 +1456,7 @@
     "go_registration": "Seguir con el registro",
     "go_ticket": "Escribirle a una persona",
     "go_review": "Pedir que la revisen",
-    "card_ticket": "Esto lo ve una persona. Le mando este ticket al equipo:",
+    "card_ticket": "Le mando este ticket al equipo:",
     "card_review": "Le pido al equipo que revise tu solicitud. Se puede pedir una vez cada 24 horas.",
     "card_incident": "Reporto un problema con este viaje:",
     "card_problem": "¿Qué pasó?",

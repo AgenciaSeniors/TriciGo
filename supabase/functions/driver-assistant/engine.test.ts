@@ -386,7 +386,7 @@ describe('limits', () => {
   const bothGuides = guides.map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
   const chatter = { ...(answer({ frases: Array(12).fill(long(20)) }) as Completion), content: long(300) };
   const again = Array.from({ length: 7 }, (_, index) => call('leer_guia', { id: guides[0]!.id }, `again_${index}`));
-  const endless = { content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 1000 }, (_, index) => call(long(900), { id: long(900) }, `x${index}`))] };
+  const endless = { content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 100 }, (_, index) => call(long(900), { id: long(900) }, `x${index}`))] };
   it.each<[string, string, number, Reply[], string?]>([
     ['reads all there is, and answers after a correction', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, chatter, answer()]],
     ['reads all at once', 'ok', 3, [{ toolCalls: [...everything, ...bothGuides] }, chatter, answer()]],

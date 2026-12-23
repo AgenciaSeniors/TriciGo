@@ -29,6 +29,8 @@ const ROUTES: Record<Destination, string> = {
   recharge: '/wallet/recharge', documents: '/profile/documents', vehicles: '/profile/vehicles', connect: '/(tabs)',
 };
 const REGISTRATION_ROUTES: Partial<Record<Destination, string>> = { documents: '/onboarding/documents', vehicles: '/onboarding/vehicle-info' };
+/** What an answer about danger always quotes (driver-assistant): with it, the police is one tap away. */
+const EMERGENCY_GUIDE = 'guia/seguridad/ayuda';
 
 const appLocale = (language: string): AssistantLocale => (language.startsWith('en') ? 'en' : language.startsWith('pt') ? 'pt' : 'es');
 /** How long the mouth moves for a text of this length. */
@@ -293,6 +295,9 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   const palette = usePalette();
   const [sourceOpen, setSourceOpen] = useState(false);
   const [helped, setHelped] = useState<boolean | null>(null);
+  // An answer that did not help ends in a ticket, unless the driver already sent something to the team.
+  const sent = useRef(false);
+  const [toPerson, setToPerson] = useState(false);
   const { answer, status, turnId, question } = exchange;
   const asked = (
     <Text variant="body" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 22 }}>
@@ -319,17 +324,29 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   }
 
   const facts = factsOutsideTheCard(answer);
-  const offered: AssistantAction | null = helped === false ? { type: 'ticket' } : answer.action;
   const outcome = (proposalOutcome: 'confirmed' | 'cancelled') => { if (turnId) void assistantService.rate(turnId, { proposalOutcome }); };
   const rate = (value: boolean) => {
     setHelped(value);
+    setToPerson(!value && !sent.current);
     if (turnId) void assistantService.rate(turnId, { helped: value });
+  };
+  const card = (offered: AssistantAction | null) => {
+    if (!offered) return null;
+    if (offered.type === 'navigate') {
+      return canOpen(offered.screen) ? <Choice primary title={t(SCREEN_KEYS[offered.screen])} onPress={() => { outcome('confirmed'); onOpen(offered.screen); }} testID="assistant-open" /> : null;
+    }
+    if (offered.type !== 'review' && registering) return <Choice primary title={t('assistant.go_ticket')} onPress={() => { outcome('confirmed'); onPerson(question); }} testID="assistant-person" />;
+    return <ActionCard key={offered.type} action={offered} facts={answer.facts} question={question} userId={userId} onOutcome={(result) => { sent.current ||= result === 'confirmed'; outcome(result); }} onSeeTicket={registering ? undefined : openTicket} />;
   };
   return (
     <>
       {asked}
       {big(answer.text, 'assistant-answer')}
+      {answer.source?.id === EMERGENCY_GUIDE ? (
+        <Choice primary icon={<Ionicons name="call" size={20} color={ON_ORANGE} />} title={t('common:safety.emergency_call_button')} onPress={() => { Linking.openURL('tel:106').catch(() => {}); }} testID="assistant-police" />
+      ) : null}
       {facts.length ? <SoftBox testID="assistant-facts">{facts.map((fact) => <Line key={fact.id} label={fact.label} value={fact.value} />)}</SoftBox> : null}
+      {toPerson ? null : card(answer.action)}
       {answer.source ? (
         <View style={{ gap: 8 }}>
           <Pressable onPress={() => setSourceOpen(!sourceOpen)} accessibilityRole="button" accessibilityState={{ expanded: sourceOpen }} testID="assistant-source">
@@ -346,20 +363,17 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
           ) : null}
         </View>
       ) : null}
-      {helped === false ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text> : null}
-      {offered?.type === 'navigate' ? (canOpen(offered.screen) ? (
-        <Choice primary title={t(SCREEN_KEYS[offered.screen])} onPress={() => { outcome('confirmed'); onOpen(offered.screen); }} testID="assistant-open" />
-      ) : null) : offered && offered.type !== 'review' && registering ? (
-        <Choice primary title={t('assistant.go_ticket')} onPress={() => { outcome('confirmed'); onPerson(question); }} testID="assistant-person" />
-      ) : offered ? (
-        <ActionCard key={offered.type} action={offered} facts={answer.facts} question={question} userId={userId} onOutcome={outcome} onSeeTicket={registering ? undefined : openTicket} />
-      ) : null}
       {helped === null ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Choice title={t('assistant.helped')} onPress={() => rate(true)} testID="assistant-helped" /></View>
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Choice title={t('assistant.not_helped')} onPress={() => rate(false)} testID="assistant-not-helped" /></View>
         </View>
-      ) : helped ? <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text> : null}
+      ) : toPerson ? (
+        <>
+          <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text>
+          {card({ type: 'ticket' })}
+        </>
+      ) : <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text>}
     </>
   );
 }

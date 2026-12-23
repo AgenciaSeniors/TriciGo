@@ -1456,7 +1456,7 @@
     "go_registration": "Go on with sign-up",
     "go_ticket": "Write to a person",
     "go_review": "Ask them to review it",
-    "card_ticket": "A person has to see this. I’ll send this ticket to the team:",
+    "card_ticket": "I’ll send this ticket to the team:",
     "card_review": "I’ll ask the team to review your application. You can ask once every 24 hours.",
     "card_incident": "I’ll report a problem with this trip:",
     "card_problem": "What happened?",
