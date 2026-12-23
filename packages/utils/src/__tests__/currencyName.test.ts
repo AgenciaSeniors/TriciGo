@@ -75,6 +75,18 @@ const OLD_WORDS = /cr[eé]ditos? de viaje|cr[eé]ditos? de viagem|\btrip credits
 /** TG-120 (R1-03): the name has no plural, "TriciCoin" for one or many. The web said "gana TriciCoins". */
 const PLURAL_NAME = /\bTriciCoins\b/i;
 
+/**
+ * TG-470: the wallet called "Créditos" («Finanzas / Créditos», «Recarga de créditos», "Credit recharge").
+ * In es and pt the plural noun is enough: the accounting entry is "Crédito", and a verb is "acredita" or
+ * "credita". English spells the noun like the verb ("what each top-up credits"), so there only a title
+ * ("Credits") and the two compounds count.
+ */
+const WALLET_AS_CREDITS: Record<string, RegExp> = {
+  es: /\bcr[eé]ditos\b/i,
+  en: /\bCredits\b|\b[Cc]redit (?:redemption|recharge)s?\b/,
+  pt: /\bcr[eé]ditos\b/i,
+};
+
 /** The text without its {{placeholders}}: `{{tc}}` is a variable, not a name people read. */
 function usesAnotherName(text: string): boolean {
   const visible = text.replace(/\{\{[^}]*\}\}/g, '');
@@ -106,7 +118,7 @@ describe('TG-81: one name for the currency', () => {
         for (const [key, text] of texts) {
           const id = `${ns}:${key}`;
           if (LEGAL_KEYS.some((re) => re.test(id))) continue;
-          if (usesAnotherName(text)) offenders.push(`${id}: ${text}`);
+          if (usesAnotherName(text) || WALLET_AS_CREDITS[lang]!.test(text)) offenders.push(`${id}: ${text}`);
         }
       }
       expect(offenders).toEqual([]);
@@ -166,7 +178,7 @@ describe('TG-81: one name for the currency', () => {
       codeFiles(join(REPO, dir), files);
       for (const file of files) {
         withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
-          if (OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+          if (OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line) || WALLET_AS_CREDITS.es!.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
         });
       }
     }
@@ -193,6 +205,22 @@ describe('TG-81: one name for the currency', () => {
     }
     for (const line of ["accountType === 'tricicoin'", 'r.fare_trc', "t('receipts.col_tc')", "abbr: 'TCX'"]) {
       expect(OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)).toBe(false);
+    }
+  });
+
+  it('the credits guard sees the wallet and not the accounting word (TG-470)', () => {
+    for (const [lang, text] of [
+      ['es', 'Finanzas / Créditos'], ['es', 'Canje de créditos'], ['en', 'Finance / Credits'],
+      ['en', 'Credit recharge'], ['pt', 'Resgate de créditos'], ['pt', 'a seção de Créditos / Finanças'],
+    ] as const) {
+      expect(WALLET_AS_CREDITS[lang]!.test(text), text).toBe(true);
+    }
+    for (const [lang, text] of [
+      ['es', 'Crédito'], ['es', 'Crédito promocional'], ['es', 'Crédito en la app'], ['es', 'lo que acredita cada recarga'],
+      ['en', 'Credit'], ['en', 'Promotional credit'], ['en', 'In-app credit'], ['en', 'what each top-up credits change'],
+      ['en', 'Balance credited'], ['pt', 'Crédito'], ['pt', 'Crédito no app'], ['pt', 'NÃO credita saldo na carteira'],
+    ] as const) {
+      expect(WALLET_AS_CREDITS[lang]!.test(text), text).toBe(false);
     }
   });
 

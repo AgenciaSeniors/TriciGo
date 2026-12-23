@@ -191,4 +191,19 @@ describe('coherent reports', () => {
     expect(screenText()).not.toContain('999999');
     expect(getSelect('Elige el período').value).toBe('7');
   });
+
+  // TG-470: the section that shows TriciCoin was called «Finanzas / Créditos».
+  it.each([['es', 'Finanzas'], ['en', 'Finance'], ['pt', 'Finanças']])('names the wallet section TriciCoin in %s, with money and with none', async (language, finance) => {
+    await i18n.changeLanguage(language);
+    const heading = () => [...document.querySelectorAll('h2, h3')].find(h => h.textContent!.startsWith(finance))!;
+    const values = () => [...heading().closest('section')!.querySelectorAll('dd')].map(dd => dd.textContent);
+    const view = await renderScreen(ReportsPage);
+    await waitFor(() => expect(values()).toEqual(['90 TriciCoin', '1', '10 TriciCoin']));
+    expect(heading().textContent).toBe(`${finance} / TriciCoin`);
+    await view.unmount();
+    backend.onPath('/rest/v1/rpc/get_admin_wallet_stats', () => json([{ total_in_circulation: 0, pending_redemptions_count: 0, pending_redemptions_amount: 0 }]));
+    await renderScreen(ReportsPage);
+    await waitFor(() => expect(values()).toEqual(['0 TriciCoin', '0', '0 TriciCoin']));
+    expect(heading().closest('section')!.textContent).not.toMatch(/cr[eé]dit/i);
+  });
 });
