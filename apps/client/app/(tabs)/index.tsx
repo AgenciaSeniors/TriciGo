@@ -6388,7 +6388,7 @@ function SearchingView() {
   const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
   const [cancelSearchTried, setCancelSearchTried] = useState(false);
   const [cancelSearchDisplayed, setCancelSearchDisplayed] = useState<RideCancelExpectation | null>(null);
-  const { coordinates: routeCoordinates } = useRoutePolyline(
+  const { coordinates: routeCoordinates, goesAround } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
     undefined,
@@ -6662,6 +6662,7 @@ function SearchingView() {
             pickupLocation={activeRide.pickup_location}
             dropoffLocation={activeRide.dropoff_location}
             routeCoordinates={routeCoordinates}
+            routeGoesAround={goesAround}
             searchingDrivers={searchingDrivers}
             acceptedDriverId={acceptedDriver?.driverId ?? null}
             isAcceptAnimating={isAcceptAnimating}

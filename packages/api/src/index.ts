@@ -10,7 +10,7 @@ export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
 export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
-export { fetchVehicleRoute, fetchVehicleNavigationRoute, isVehicleRoutesOn, resetVehicleRoutes, VEHICLE_ROUTES_FLAG } from './vehicleRoutes';
+export { fetchCarRoute, fetchVehicleRoute, routeForVehicle, fetchVehicleNavigationRoute, isVehicleRoutesOn, resetVehicleRoutes, VEHICLE_ROUTES_FLAG } from './vehicleRoutes';
 export type { SignupPromotion, RiderArrivalResponse } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
 export type { CurrentVehicleChange, VehicleRemoval, DestinationArrivalEligibility, ArrivalGateFields } from './services/driver.service';

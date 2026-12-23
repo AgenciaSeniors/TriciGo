@@ -184,7 +184,10 @@ export default function TrackingMap({
   // measure how far the driver has deviated from it.
   const currentRouteRef = useRef<Array<{ latitude: number; longitude: number }> | null>(null);
   const lastLiveFetchAtRef = useRef(0);
-  const liveFetchInFlightRef = useRef(false);
+  // The leg each line is for. A request goes on while the driver moves (the way round the bay takes
+  // two answers, TG-89); only another leg drops its answer.
+  const liveFetchInFlightRef = useRef<string | null>(null);
+  const liveLegRef = useRef<string | null>(null);
   // Tracks the stop list the live route was last threaded through, so a
   // newly added/removed stop forces an immediate re-thread (see live effect).
   const liveWpKeyRef = useRef('');
@@ -193,7 +196,8 @@ export default function TrackingMap({
   // deviation+throttle bookkeeping as the live driver→dropoff effect.
   const approachRouteRef = useRef<Array<{ latitude: number; longitude: number }> | null>(null);
   const lastApproachFetchAtRef = useRef(0);
-  const approachFetchInFlightRef = useRef(false);
+  const approachFetchInFlightRef = useRef<string | null>(null);
+  const approachLegRef = useRef<string | null>(null);
 
   // Validate coordinates to prevent Mapbox NaN crash
   // Must be real numbers, not NaN, not 0, and within plausible lat/lng ranges
@@ -518,9 +522,12 @@ export default function TrackingMap({
      hook. The polyline now follows the driver's real path instead of
      staying glued to the original pickup→dropoff line. */
   useEffect(() => {
+    if (!isLivePhase) liveLegRef.current = null;
     if (!mapRef.current || !mapReady || !isLivePhase) return;
     if (typeof driverLat !== 'number' || typeof driverLng !== 'number') return;
     if (typeof dropoffLat !== 'number' || typeof dropoffLng !== 'number') return;
+    const leg = JSON.stringify([dropoffLat, dropoffLng, waypointsKey, service]);
+    liveLegRef.current = leg;
 
     // When the rider adds/removes a stop, re-thread the live route now (the
     // driver may still be on the old polyline, so deviation alone wouldn't
@@ -539,7 +546,7 @@ export default function TrackingMap({
     if (distToDropoff < 50) return;
 
     // In-flight guard
-    if (liveFetchInFlightRef.current) return;
+    if (liveFetchInFlightRef.current === leg) return;
 
     const now = Date.now();
     const sinceLastFetch = now - lastLiveFetchAtRef.current;
@@ -558,8 +565,7 @@ export default function TrackingMap({
     }
     if (!shouldFetch) return;
 
-    let cancelled = false;
-    liveFetchInFlightRef.current = true;
+    liveFetchInFlightRef.current = leg;
 
     // Thread the live route through stops the driver still has to visit so a
     // newly added stop is actually drawn (pickup→stops was only in the static
@@ -576,12 +582,9 @@ export default function TrackingMap({
         { lat: dropoffLat, lng: dropoffLng },
       ], service);
 
-      if (cancelled) {
-        liveFetchInFlightRef.current = false;
-        return;
-      }
+      if (liveFetchInFlightRef.current === leg) liveFetchInFlightRef.current = null;
+      if (liveLegRef.current !== leg) return;
       lastLiveFetchAtRef.current = Date.now();
-      liveFetchInFlightRef.current = false;
 
       const appearance = appearanceRef.current;
       if (!appearance) return;
@@ -596,8 +599,6 @@ export default function TrackingMap({
         });
       }
     })();
-
-    return () => { cancelled = true; };
   }, [driverLat, driverLng, dropoffLat, dropoffLng, mapReady, isLivePhase, waypointsKey, service]);
 
   /* ── Driver→pickup APPROACH polyline (accepted / driver_en_route) ──
@@ -616,8 +617,11 @@ export default function TrackingMap({
       appearance.setSourceData('approach-route', { type: 'FeatureCollection', features: [] });
       approachRouteRef.current = null;
       lastApproachFetchAtRef.current = 0;
+      approachLegRef.current = null;
       return;
     }
+    const leg = JSON.stringify([pickupLat, pickupLng, service]);
+    approachLegRef.current = leg;
 
     // Skip when the driver is essentially at the pickup already.
     const distToPickup = haversineDistance(
@@ -626,10 +630,11 @@ export default function TrackingMap({
     );
     if (distToPickup < 40) {
       appearance.setSourceData('approach-route', { type: 'FeatureCollection', features: [] });
+      approachLegRef.current = null;
       return;
     }
 
-    if (approachFetchInFlightRef.current) return;
+    if (approachFetchInFlightRef.current === leg) return;
 
     const now = Date.now();
     const sinceLastFetch = now - lastApproachFetchAtRef.current;
@@ -647,17 +652,16 @@ export default function TrackingMap({
     }
     if (!shouldFetch) return;
 
-    let cancelled = false;
-    approachFetchInFlightRef.current = true;
+    approachFetchInFlightRef.current = leg;
 
     (async () => {
       const result = await fetchVehicleRoute([
         { lat: driverLat, lng: driverLng },
         { lat: pickupLat, lng: pickupLng },
       ], service);
-      if (cancelled) { approachFetchInFlightRef.current = false; return; }
+      if (approachFetchInFlightRef.current === leg) approachFetchInFlightRef.current = null;
+      if (approachLegRef.current !== leg) return;
       lastApproachFetchAtRef.current = Date.now();
-      approachFetchInFlightRef.current = false;
 
       if (!appearanceRef.current) return;
 
@@ -667,8 +671,6 @@ export default function TrackingMap({
         appearanceRef.current.setSourceData('approach-route', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
       }
     })();
-
-    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driverLat, driverLng, pickupLat, pickupLng, mapReady, isApproachPhase, service]);
 

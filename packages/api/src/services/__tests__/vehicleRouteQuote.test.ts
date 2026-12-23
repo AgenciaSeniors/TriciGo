@@ -12,8 +12,9 @@ const MORNING: Record<string, [base: number, km: number, min: number, minimum: n
 };
 let switchOn = false;
 let roundIsDown = false;
+let down: (points: string[]) => boolean = () => false;
 const at = (id: string) => { const p = routePlace(id); return `${p.lng},${p.lat}`; };
-const PLACES = ['habana-vieja', 'casablanca', 'regla', 'morro', 'guanabo', 'vedado', 'habana-del-este'];
+const PLACES = ['la-punta', 'habana-vieja', 'casablanca', 'regla', 'morro', 'guanabo', 'vedado', 'habana-del-este'];
 
 const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   const url = new URL(String(input));
@@ -21,8 +22,10 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   if (url.hostname === 'api.mapbox.com') {
     const points = url.pathname.split('/driving/')[1]!.split(';');
     const [from, to] = [points[0], points.at(-1)].map((p) => PLACES.find((id) => at(id) === p)!);
-    if (points.length > 2 && roundIsDown) throw new TypeError('Network request failed');
-    const route = routeFixture(from!, to!, points.length > 2 ? 'allowed' : 'today');
+    const round = points.some((p) => Number(p.split(',')[1]) < 23.121);
+    if ((round && roundIsDown) || down(points)) throw new TypeError('Network request failed');
+    // La Punta is on the car's way from Habana Vieja to the tunnel.
+    const route = routeFixture(from === 'la-punta' ? 'habana-vieja' : from!, to!, round ? 'allowed' : 'today');
     return reply({ routes: [{ distance: route.distance_m, duration: route.duration_s, geometry: { coordinates: route.coordinates.map(([lat, lng]) => [lng, lat]) } }] });
   }
   if (url.hostname !== 'fake.invalid') throw new TypeError('Network request failed');
@@ -56,6 +59,7 @@ const read = async (...trip: Parameters<typeof quote>) => {
 beforeEach(() => {
   switchOn = false;
   roundIsDown = false;
+  down = () => false;
   vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'token');
   vi.stubGlobal('fetch', fakeFetch);
   clearRouteCache();
@@ -96,4 +100,45 @@ it("a way round that does not come leaves today's price, and says so", async () 
   const estimate = await quote('habana-vieja', 'morro', 'triciclo_basico');
   expect([estimate.estimated_distance_m, estimate.estimated_fare_cup]).toEqual([3653, 2524]);
   expect(estimate.vehicle_route).toEqual({ status: 'unavoidable', place: 'Túnel de la bahía' });
+});
+
+describe('the price and the note say the same', () => {
+  const [home, stop, morro] = ['habana-vieja', 'la-punta', 'morro'].map(routePlace);
+  const withStop = async () => {
+    const e = await rideService.getLocalFareEstimate({
+      service_type: 'triciclo_basico', pickup_lat: home!.lat, pickup_lng: home!.lng, dropoff_lat: morro!.lat, dropoff_lng: morro!.lng,
+      waypoints: [stop!],
+    });
+    return [e.estimated_distance_m, e.estimated_fare_cup, e.vehicle_route?.status];
+  };
+  const isRound = (points: string[]) => points.some((p) => Number(p.split(',')[1]) < 23.121);
+  const hasStop = (points: string[]) => points.includes(at('la-punta'));
+
+  it('with a stop, goes round only when both of its routes do', async () => {
+    const [, today] = await withStop();
+    switchOn = true;
+    resetVehicleRoutes();
+    const [metres, fare, status] = await withStop();
+    expect([metres, status]).toEqual([19412, 'avoided']);
+    expect(fare as number).toBeGreaterThan((today as number) * 4);
+
+    for (const lost of [(p: string[]) => isRound(p) && hasStop(p), (p: string[]) => isRound(p) && !hasStop(p)]) {
+      clearRouteCache();
+      resetVehicleRoutes();
+      down = lost;
+      expect(await withStop()).toEqual([3653, today, 'unavoidable']);
+    }
+  });
+
+  it('with no route at all, the straight line across the bay says it may be longer', async () => {
+    down = () => true; // trips no other test asks for: the quote keeps a route for a while
+    const off = await quote('morro', 'habana-vieja', 'triciclo_basico');
+    expect(off).not.toHaveProperty('vehicle_route');
+    switchOn = true;
+    resetVehicleRoutes();
+    expect(await quote('morro', 'habana-vieja', 'triciclo_basico'))
+      .toEqual({ ...off, vehicle_route: { status: 'unavoidable', place: 'Túnel de la bahía' } });
+    expect(await quote('morro', 'habana-vieja', 'auto_standard')).not.toHaveProperty('vehicle_route');
+    expect(await quote('vedado', 'habana-vieja', 'triciclo_basico')).not.toHaveProperty('vehicle_route');
+  });
 });

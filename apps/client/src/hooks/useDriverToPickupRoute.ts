@@ -68,7 +68,10 @@ export function useLiveDriverRoute(
   const [route, setRoute] = useState<TripRoute | null>(null);
   const lastFetchTimeRef = useRef(0);
   const currentRouteRef = useRef<GeoPoint[] | null>(null);
-  const inFlightRef = useRef(false);
+  // What the line is for: the target, its stops and the vehicle. A request goes on while the driver
+  // moves (the way round the bay takes two answers, TG-89); only another leg drops its answer.
+  const legRef = useRef<string | null>(null);
+  const inFlightRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const wpKeyRef = useRef<string>('');
 
@@ -87,7 +90,10 @@ export function useLiveDriverRoute(
   }, [enabled]);
 
   useEffect(() => {
+    if (!enabled || !target) legRef.current = null;
     if (!enabled || !driverPosition || !target) return;
+    const leg = JSON.stringify([target.latitude, target.longitude, waypoints ?? [], service]);
+    legRef.current = leg;
 
     // When the rider adds/removes a stop, the waypoint list changes — force
     // a fresh fetch so the route re-threads through it immediately (the
@@ -105,11 +111,12 @@ export function useLiveDriverRoute(
     if (distToTarget < NEAR_TARGET_M) {
       setRoute(null);
       currentRouteRef.current = null;
+      legRef.current = null;
       return;
     }
 
     // Skip if a fetch is already in flight (avoid duplicate concurrent OSRM calls)
-    if (inFlightRef.current) return;
+    if (inFlightRef.current === leg) return;
 
     const now = Date.now();
     const sinceLastFetch = now - lastFetchTimeRef.current;
@@ -155,8 +162,7 @@ export function useLiveDriverRoute(
       });
     }
 
-    let cancelled = false;
-    inFlightRef.current = true;
+    inFlightRef.current = leg;
 
     (async () => {
       const result = await fetchVehicleRoute(
@@ -164,13 +170,10 @@ export function useLiveDriverRoute(
         service,
       );
 
-      if (cancelled || !mountedRef.current) {
-        inFlightRef.current = false;
-        return;
-      }
+      if (inFlightRef.current === leg) inFlightRef.current = null;
+      if (legRef.current !== leg || !mountedRef.current) return;
 
       lastFetchTimeRef.current = Date.now();
-      inFlightRef.current = false;
 
       if (result) {
         const coords = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
@@ -185,13 +188,6 @@ export function useLiveDriverRoute(
         }
       }
     })();
-
-    return () => {
-      cancelled = true;
-      // NOTE: we don't reset inFlightRef here — the in-flight promise will
-      // settle and clear it. Resetting to false would let a 2nd fetch start
-      // and we want to keep just one outstanding.
-    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     enabled,
@@ -201,6 +197,7 @@ export function useLiveDriverRoute(
     target?.longitude,
     // Re-thread the live route when the rider's stop list changes (by value).
     JSON.stringify(waypoints),
+    service,
   ]);
 
   return route;

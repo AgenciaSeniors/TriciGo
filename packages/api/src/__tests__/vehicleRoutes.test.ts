@@ -22,6 +22,7 @@ type Answer = ReturnType<typeof routeFixture> | null;
 let asked: string[][];
 let router: (points: string[]) => Answer;
 let flagReads: number;
+let stalled: boolean;
 let flag: () => Promise<{ data: unknown; error: unknown }>;
 
 const isRound = (points: string[]) => points.some((p) => Number(p.split(',')[1]) < 23.121);
@@ -31,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'token');
   asked = [];
   flagReads = 0;
+  stalled = false;
   flag = on;
   router = (points) => (isRound(points) ? round : car);
   clearRouteCache();
@@ -41,6 +43,7 @@ beforeEach(() => {
     if (url.includes('mapbox')) asked.push(points);
     const answer = router(points);
     if (!answer) throw new TypeError('Network request failed');
+    if (stalled) return new Promise<Response>(() => {});
     return new Response(JSON.stringify({ routes: [json(answer, points.length - 1)] }));
   }));
   db.read = () => { flagReads += 1; return flag(); };
@@ -151,9 +154,28 @@ describe('with the switch on', () => {
     router = (points) => (isRound(points) ? round : car);
     expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
   });
+
+  it('an answer that stalls is not kept: the next trip asks again', async () => {
+    vi.useFakeTimers();
+    const answered = router;
+    router = (points) => { if (isRound(points)) stalled = true; return answered(points); };
+    const first = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect((await first)?.vehicle_route?.status).toBe('unavoidable');
+    router = answered;
+    stalled = false;
+    expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  });
 });
 
 describe('the voice', () => {
+  it("reads the car's route it was given, not another provider's for the same trip", async () => {
+    // The line without steps came the way round already; the one with steps goes through the tunnel.
+    let requests = 0;
+    router = (points) => (isRound(points) || requests++ > 0 ? round : car);
+    expect((await fetchVehicleNavigationRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  });
+
   it('guides round the bay without announcing the point it goes by', async () => {
     const route = await fetchVehicleNavigationRoute([HOME, MORRO], 'triciclo_basico');
     expect(route?.vehicle_route?.status).toBe('avoided');

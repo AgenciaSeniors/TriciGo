@@ -11,7 +11,7 @@ import type { RouteVehicle } from './vehicleRoutes';
  * - `version` is the day the entry was last checked. Change it with the entry.
  * - Positions are [lat, lng], from OpenStreetMap (ODbL) through Overture Maps 2026-12-16.0.
  *
- * How each one was measured: docs/superpowers/plans/2026-12-23-tg89-vehicle-routes.md.
+ * How each one was measured: the TG-89 plan of 2026-12-23, in AgenciaSeniors/TriciGo#2040.
  */
 export interface VehicleRouteRule {
   id: string;

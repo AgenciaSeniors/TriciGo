@@ -221,3 +221,15 @@ describe('the glow of the Moto Deportiva (TG-66)', () => {
     expect(fake.sources[DRIVER_GLOW_SOURCE_ID]).toBeUndefined();
   });
 });
+
+it.each([['accepted', 'approach-route', PICKUP], ['in_progress', 'route', DROPOFF]] as const)(
+  '%s: a route that answers after the driver moved is drawn, and asked for once (TG-89)',
+  async (status, source, target) => {
+    await openTrip(status);
+    for (const i of [1, 2, 3]) await act(async () => setDriver({ ...DRIVER, lat: DRIVER.lat + i / 10_000, heading: 90 }));
+    const live = fake.requests.filter((r) => r.to.lat === target.lat && r.from.lng === DRIVER.lng);
+    expect(live).toHaveLength(1);
+    await answer(live[0], [23.13, -82.36]);
+    expect(drawn(source)).toContainEqual([-82.36, 23.13]);
+  },
+);

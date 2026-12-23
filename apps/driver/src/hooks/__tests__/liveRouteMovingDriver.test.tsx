@@ -1,0 +1,54 @@
+// TG-89: the way round the bay takes two answers, longer than the time between two positions of a
+// driver. The line has to arrive anyway, and an answer for another leg must not be drawn.
+import { act, useState } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { renderScreen } from '@tricigo/screen-test/dom';
+
+type Answer = (route: { coordinates: [number, number][]; distance_m: number; duration_s: number } | null) => void;
+const asked = vi.hoisted(() => [] as { to: { lat: number }; answer: (r: never) => void }[]);
+vi.mock('@tricigo/api', async (original) => ({
+  ...(await original<object>()),
+  fetchVehicleRoute: (points: { lat: number }[]) => new Promise((answer) => { asked.push({ to: points.at(-1)!, answer }); }),
+}));
+
+import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
+
+const PICKUP = { latitude: 23.1352, longitude: -82.3597 };
+const DROPOFF = { latitude: 23.15072, longitude: -82.35621 };
+const at = (i: number) => ({ latitude: 23.12 + i / 10_000, longitude: -82.35 });
+const line = (lat: number) => ({ coordinates: [[23.12, -82.35], [lat, -82.36]] as [number, number][], distance_m: 9000, duration_s: 900 });
+
+let drawn: unknown;
+let move: (i: number) => Promise<void>;
+let goTo: (target: typeof PICKUP) => Promise<void>;
+const reply = (i: number, lat: number) => act(async () => (asked[i]!.answer as unknown as Answer)(line(lat)));
+
+function Probe() {
+  const [i, setI] = useState(0);
+  const [target, setTarget] = useState(PICKUP);
+  move = (n) => act(async () => setI(n));
+  goTo = (t) => act(async () => setTarget(t));
+  drawn = useLiveDriverRoute(at(i), target, true, undefined, 'triciclo_basico');
+  return null;
+}
+
+beforeEach(async () => {
+  asked.length = 0;
+  await renderScreen(Probe);
+});
+
+it('draws an answer that took longer than several positions, and asks once', async () => {
+  for (const i of [1, 2, 3, 4]) await move(i);
+  expect(asked).toHaveLength(1);
+  await reply(0, 23.14);
+  expect(JSON.stringify(drawn)).toContain('23.14');
+});
+
+it('another leg asks at once, and the late answer of the first is not drawn', async () => {
+  await goTo(DROPOFF);
+  expect(asked.map((a) => a.to.lat)).toEqual([PICKUP.latitude, DROPOFF.latitude]);
+  await reply(1, 23.16);
+  await reply(0, 23.14);
+  expect(JSON.stringify(drawn)).toContain('23.16');
+  expect(JSON.stringify(drawn)).not.toContain('23.14');
+});

@@ -4,10 +4,12 @@ import {
   fetchMultiStopRoute,
   fetchNavigationRoute,
   fetchRoute,
+  tunnelBetween,
   waypointsAround,
   type NavigationRouteResult,
   type RouteResult,
 } from '@tricigo/utils';
+import type { VehicleRouteNotice } from '@tricigo/types';
 import { getSupabaseClient } from './client';
 
 /**
@@ -26,6 +28,7 @@ const FLAG_RETRY_MS = 30 * 1000;
 const FLAG_WAIT_MS = 3000;
 const AROUND_WAIT_MS = 10 * 1000;
 const AROUND_TTL_MS = 30 * 60 * 1000;
+const AROUND_KEEP_WAITING_MS = 20 * 1000;
 const AROUND_MAX = 50;
 
 export interface RoutePoint {
@@ -35,8 +38,20 @@ export interface RoutePoint {
 
 /** From the first point to the last through the ones between, for the map and the price. */
 export async function fetchVehicleRoute(points: RoutePoint[], service: string | null | undefined): Promise<RouteResult | null> {
-  const base = points.length > 2 ? await fetchMultiStopRoute(points) : await fetchRoute(points[0]!, points[1]!);
-  return routeForVehicle(base, points, service);
+  return routeForVehicle(await fetchCarRoute(points), points, service);
+}
+
+/** What the router answers for a car: the start for every vehicle. A map keeps it to change vehicle without asking again. */
+export function fetchCarRoute(points: RoutePoint[]): Promise<RouteResult | null> {
+  return points.length > 2 ? fetchMultiStopRoute(points) : fetchRoute(points[0]!, points[1]!);
+}
+
+export function routeForVehicle(
+  base: RouteResult | null,
+  points: RoutePoint[],
+  service: string | null | undefined,
+): Promise<RouteResult | null> {
+  return avoid(base, points, service, fetchAround);
 }
 
 /** The same with the steps the voice says. */
@@ -52,13 +67,36 @@ export async function fetchVehicleNavigationRoute(
   });
 }
 
-/** For who already has the car's route (the quote asks for it once for every service). */
-export function routeForVehicle(
-  base: RouteResult | null,
+/**
+ * The quote has the car's routes already, asked for once for every service: `through` with the
+ * stops and, when there are stops, `direct` without them, which sets the price (00633). The
+ * distance, the price and the note have to tell one story, so the vehicle's routes are used only
+ * when both came. If one did not, or a router gave no route for a trip across the bay, both stay
+ * as today and the note says the trip may be longer.
+ */
+export async function quoteRoutes(
+  through: RouteResult | null,
+  direct: RouteResult | null,
   points: RoutePoint[],
   service: string | null | undefined,
-): Promise<RouteResult | null> {
-  return avoid(base, points, service, fetchAround);
+): Promise<{ route: RouteResult | null; directRoute: RouteResult | null; notice?: VehicleRouteNotice }> {
+  const ends = [points[0]!, points.at(-1)!];
+  const asked = points.length > 2
+    ? [{ base: through, points }, { base: direct, points: ends }]
+    : [{ base: through, points }];
+  const found = await Promise.all(asked.map((r) => avoid(r.base, r.points, service, fetchAround)));
+  const lost = found.find((r) => r?.vehicle_route?.status === 'unavoidable')?.vehicle_route;
+  if (lost) return { route: through, directRoute: direct, notice: lost };
+  const unseen = asked.find((r) => checkRoute(r.base?.coordinates, service).status === 'unknown');
+  const place = unseen ? tunnelBetween(unseen.points, service) : null;
+  if (place && (await isVehicleRoutesOn())) {
+    return { route: through, directRoute: direct, notice: { status: 'unavoidable', place } };
+  }
+  return {
+    route: found[0] ?? null,
+    directRoute: found[1] ?? direct,
+    notice: found[0]?.vehicle_route ?? found[1]?.vehicle_route,
+  };
 }
 
 async function avoid<R extends RouteResult>(
@@ -71,7 +109,7 @@ async function avoid<R extends RouteResult>(
   if (!base || !place || !(await isVehicleRoutesOn())) return base;
   try {
     const route = await within(AROUND_WAIT_MS, (async () => {
-      const around = await pointsAround(points, service);
+      const around = await pointsAround(base, points, service);
       return around && ask(around.via, around.silent);
     })());
     if (route && checkRoute(route.coordinates, service).status === 'allowed') {
@@ -83,13 +121,14 @@ async function avoid<R extends RouteResult>(
 
 /** The points of the trip plus the ones that go round, each in the leg that needs it. */
 async function pointsAround(
+  base: RouteResult,
   points: RoutePoint[],
   service: string | null | undefined,
 ): Promise<{ via: RoutePoint[]; silent: number[] } | null> {
   const via = [points[0]!];
   const silent: number[] = [];
   for (let i = 1; i < points.length; i++) {
-    const leg = await fetchRoute(points[i - 1]!, points[i]!);
+    const leg = points.length > 2 ? await fetchRoute(points[i - 1]!, points[i]!) : base;
     const around = leg && waypointsAround(checkRoute(leg.coordinates, service).stretches);
     if (!around) return null;
     for (const point of around) {
@@ -103,12 +142,13 @@ async function pointsAround(
 
 const aroundCache = new Map<string, { at: number; route: Promise<RouteResult | null> }>();
 
-/** One request for every vehicle and screen that needs the same way round. */
+/** One request for every vehicle and screen that needs the same way round. A failure is not kept. */
 function fetchAround(via: RoutePoint[]): Promise<RouteResult | null> {
   const key = via.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(';');
   const cached = aroundCache.get(key);
   if (cached && Math.abs(Date.now() - cached.at) < AROUND_TTL_MS) return cached.route;
-  const route = fetchMultiStopRoute(via);
+  // A stalled answer would keep everyone who shares it waiting.
+  const route = within(AROUND_KEEP_WAITING_MS, fetchMultiStopRoute(via)).catch(() => null);
   aroundCache.set(key, { at: Date.now(), route });
   if (aroundCache.size > AROUND_MAX) aroundCache.delete(aroundCache.keys().next().value!);
   const forget = () => { if (aroundCache.get(key)?.route === route) aroundCache.delete(key); };

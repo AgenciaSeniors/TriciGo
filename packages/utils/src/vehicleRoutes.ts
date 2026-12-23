@@ -74,6 +74,14 @@ export function crossesBay(from: { lat: number; lng: number }, to: { lat: number
   return crossings % 2 === 1;
 }
 
+/** The tunnel a trip through these points would meet, or null: for when there is no route to check. */
+export function tunnelBetween(points: { lat: number; lng: number }[], service: string | null | undefined): string | null {
+  const vehicle = routeVehicle(service);
+  const tunnel = VEHICLE_ROUTE_RULES.find((rule) => rule.id === 'bay-tunnel');
+  if (!tunnel || vehicle === null || !tunnel.denied.includes(vehicle)) return null;
+  return points.some((p, i) => i > 0 && crossesBay(points[i - 1]!, p)) ? tunnel.name : null;
+}
+
 /** Where to pass to leave out each stretch, in order; null when one of them has no way round written. */
 export function waypointsAround(stretches: ForbiddenStretch[]): { lat: number; lng: number }[] | null {
   const points = stretches.map((s) => VEHICLE_ROUTE_RULES

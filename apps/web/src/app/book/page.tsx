@@ -14,13 +14,13 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, formatTRCasUSD, formatCUP, formatDistance, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, fetchVehicleRoute, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { rideService, fetchCarRoute, routeForVehicle, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
 import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
-import { reverseGeocode } from '../../services/geoService';
+import { reverseGeocode, type RouteResult } from '../../services/geoService';
 import { useAuth } from '../providers';
 import { AddressAutocomplete, type PickedAddressResult } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
@@ -703,6 +703,8 @@ export default function BookPage() {
 
   /* ─── Route: through the stops, in order (F31) ─── */
   const routeTripRef = useRef('');
+  /** The car's route of this trip: another vehicle starts from it instead of asking again. */
+  const carRouteRef = useRef<{ trip: string; route: RouteResult } | null>(null);
   useEffect(() => {
     // Another vehicle on the same trip (TG-89) keeps the line drawn until its own answers.
     const trip = JSON.stringify([pickup, ...waypoints, dropoff].map((p) => p && [p.latitude, p.longitude]));
@@ -721,7 +723,12 @@ export default function BookPage() {
     let current = true;
     if (!sameTrip) setRouteLoading(true);
     const points = [pickup, ...waypoints, dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-    fetchVehicleRoute(points, routeService)
+    const known = carRouteRef.current?.trip === trip ? carRouteRef.current.route : null;
+    (known ? Promise.resolve(known) : fetchCarRoute(points))
+      .then((carRoute) => {
+        if (current) carRouteRef.current = carRoute && { trip, route: carRoute };
+        return routeForVehicle(carRoute, points, routeService);
+      })
       .then((result) => {
         if (!current || !result) return;
         setRouteCoords(result.coordinates);

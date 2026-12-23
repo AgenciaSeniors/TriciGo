@@ -77,7 +77,7 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
-import { routeForVehicle } from '../vehicleRoutes';
+import { quoteRoutes } from '../vehicleRoutes';
 import { isMissingRpc } from './_ops-rpc';
 
 /** The parts of a PostgREST error createRide reads. */
@@ -947,13 +947,9 @@ export const rideService = {
     // TG-89: the router answers for a car. A vehicle that may not use the bay tunnel is quoted the
     // way round it, when vehicle_routes_enabled is on; otherwise this is the same route.
     const ends = [allRoutePoints[0]!, allRoutePoints[allRoutePoints.length - 1]!];
-    const [vehicleRoute, vehicleDirectRoute] = await Promise.all([
-      routeForVehicle(routeResult, allRoutePoints, params.service_type),
-      routeForVehicle(directRouteResult, ends, params.service_type),
-    ]);
-    const route = vehicleRoute ? plausibleRoute(vehicleRoute, allRoutePoints.map(toGeo)) : null;
-    const directRoute = vehicleDirectRoute ? plausibleRoute(vehicleDirectRoute, ends.map(toGeo)) : null;
-    const vehicleRouteNotice = route?.vehicle_route ?? directRoute?.vehicle_route;
+    const forVehicle = await quoteRoutes(routeResult, directRouteResult, allRoutePoints, params.service_type);
+    const route = forVehicle.route ? plausibleRoute(forVehicle.route, allRoutePoints.map(toGeo)) : null;
+    const directRoute = forVehicle.directRoute ? plausibleRoute(forVehicle.directRoute, ends.map(toGeo)) : null;
 
     let roadDistance: number;
     let displayDuration: number;
@@ -1152,7 +1148,7 @@ export const rideService = {
         ...(zone && zoneSetFare
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
-        ...(vehicleRouteNotice ? { vehicle_route: vehicleRouteNotice } : {}),
+        ...(forVehicle.notice ? { vehicle_route: forVehicle.notice } : {}),
       };
     };
 

@@ -57,7 +57,7 @@ import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, tripLeftGuessM, tunnelBetween, vehicleTripMinutes } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
@@ -219,7 +219,7 @@ export function RideActiveView() {
     activeRide?.status ?? null,
     activeRide?.service_type,
   );
-  const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
+  const { etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
@@ -338,7 +338,11 @@ export function RideActiveView() {
   const nextStopMinutes = nextStop
     ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? nextStopGuess
     : null;
-  const displayDistanceKm = currentRouteETA?.distanceKm ?? (
+  // TG-89: across the bay the minutes are of the way round, so the distance is too.
+  const aroundPickupKm = etaPhase === 'pickup' && distanceRemainingM !== null && driverPosition && activeRide?.pickup_location
+    && tunnelBetween([driverPosition, activeRide.pickup_location].map((p) => ({ lat: p.latitude, lng: p.longitude })), activeRide.service_type)
+    ? distanceRemainingM / 1000 : null;
+  const displayDistanceKm = currentRouteETA?.distanceKm ?? aroundPickupKm ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)
       : null

@@ -782,11 +782,12 @@ function RideMapViewInner({
   const rideKey = `${pickupLat ?? ''},${pickupLng ?? ''}|${dropoffLat ?? ''},${dropoffLng ?? ''}`;
   // TG-106: what the booking frames is the ride and its stops. Only the ride
   // decides the follow below; a stop added after it does not move the camera.
-  const fitSuffix = `#${stopsKey}${routeGoesAround ? '#around' : ''}`;
-  const fitKey = `${rideKey}${fitSuffix}`;
+  // TG-89: a way round is framed again when it arrives, unless a pin was dropped for this trip.
+  const tripKey = `${rideKey}#${stopsKey}`;
+  const fitKey = `${tripKey}${routeGoesAround ? '#around' : ''}`;
   // The trip a dropped pin produced: the map is already where the finger left it.
   // A stop added afterwards changes the key, so that one is framed.
-  const droppedFitKey = useRef('');
+  const droppedTripKey = useRef('');
   const hasBounds = bounds !== null;
   // TG-106: the padding in use. Updated during render from the asked one, which
   // is idempotent for the same inputs.
@@ -795,7 +796,7 @@ function RideMapViewInner({
   const padTop = fitPaddingRef.current.top;
   const padBottom = fitPaddingRef.current.bottom;
   const boundsCamera = useMemo(() => {
-    if (!bounds || fitKey === droppedFitKey.current) return null;
+    if (!bounds || tripKey === droppedTripKey.current) return null;
     return {
       bounds: {
         ne: bounds.ne,
@@ -828,13 +829,13 @@ function RideMapViewInner({
     if (!Array.isArray(coords)) return;
     const [lng, lat] = coords as [number, number];
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-    droppedFitKey.current = (target === 'pickup'
+    droppedTripKey.current = (target === 'pickup'
       ? `${lat},${lng}|${dropoffLat ?? ''},${dropoffLng ?? ''}`
-      : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`) + fitSuffix;
+      : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`) + `#${stopsKey}`;
     if (target === 'dropoff') lastDragCoordRef.current = { latitude: lat, longitude: lng };
     void triggerHaptic('light');
     (target === 'pickup' ? onPickupDragEnd : onDropoffDragEnd)?.(lng, lat);
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, fitSuffix, onPickupDragEnd, onDropoffDragEnd]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, stopsKey, onPickupDragEnd, onDropoffDragEnd]);
 
   // ─── BUG-267 v3: Uber-style camera follow ──────────────────────────────
   // When the ride is between `accepted` and `in_progress` we keep the

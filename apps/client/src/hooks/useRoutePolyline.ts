@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { fetchVehicleRoute } from '@tricigo/api';
+import { fetchCarRoute, routeForVehicle } from '@tricigo/api';
 import { plausibleRoute, routeVehicle } from '@tricigo/utils';
 import type { GeoPoint, RouteResult } from '@tricigo/utils';
 
@@ -35,7 +35,13 @@ export function useRoutePolyline(
   const [distanceM, setDistanceM] = useState<number | null>(null);
   const [durationS, setDurationS] = useState<number | null>(null);
   const [stops, setStops] = useState<GeoPoint[]>(NO_STOPS);
-  const [goesAround, setGoesAround] = useState(false);
+  /** The trip whose route goes round; another trip is not until its own route says so. */
+  const [aroundTrip, setAroundTrip] = useState<string | null>(null);
+  const trip = JSON.stringify([pickup, ...(waypoints ?? []), dropoff].map((p) => p && [p.latitude, p.longitude]));
+  const goesAround = aroundTrip === trip;
+  const drawnTripRef = useRef<string | null>(null);
+  /** The car's route of this trip: another vehicle starts from it instead of asking again. */
+  const carRouteRef = useRef<{ trip: string; route: RouteResult } | null>(null);
   const cacheKeyRef = useRef<string>('');
 
   useEffect(() => {
@@ -44,27 +50,29 @@ export function useRoutePolyline(
       setDistanceM(null);
       setDurationS(null);
       setStops(NO_STOPS);
-      setGoesAround(false);
+      setAroundTrip(null);
+      drawnTripRef.current = null;
       cacheKeyRef.current = '';
       return;
     }
 
-    const wpKey = waypoints?.map(w => `${w.latitude},${w.longitude}`).join('|') ?? '';
-    const key = `${pickup.latitude},${pickup.longitude}-${wpKey}-${dropoff.latitude},${dropoff.longitude}-${vehicle}`;
+    const key = `${trip}-${vehicle}`;
     if (key === cacheKeyRef.current) return;
 
     let cancelled = false;
 
     (async () => {
-      const result: RouteResult | null = await fetchVehicleRoute(
-        [pickup, ...(waypoints ?? []), dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude })),
-        service,
-      );
+      const points = [pickup, ...(waypoints ?? []), dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
+      const carRoute = carRouteRef.current?.trip === trip ? carRouteRef.current.route : await fetchCarRoute(points);
+      if (cancelled) return;
+      carRouteRef.current = carRoute && { trip, route: carRoute };
+      const result = await routeForVehicle(carRoute, points, service);
 
       if (cancelled) return;
 
       if (result) {
         cacheKeyRef.current = key;
+        drawnTripRef.current = trip;
         setCoordinates(
           result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
         );
@@ -75,22 +83,23 @@ export function useRoutePolyline(
         setDistanceM(shown.distance_m);
         setDurationS(shown.duration_s);
         setStops(waypoints ?? NO_STOPS);
-        setGoesAround(result.vehicle_route?.status === 'avoided');
-      } else {
+        setAroundTrip(result.vehicle_route?.status === 'avoided' ? trip : null);
+      } else if (drawnTripRef.current !== trip) {
+        // Another vehicle on the same trip keeps the line it had.
         setCoordinates(null);
         setDistanceM(null);
         setDurationS(null);
         setStops(NO_STOPS);
-        setGoesAround(false);
+        setAroundTrip(null);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  // BUG-071: Memoize waypoints by value (JSON.stringify) to prevent recalculation on reference changes
+  // BUG-071: the points by value (`trip`), so a new reference to the same ones asks for nothing
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, JSON.stringify(waypoints), vehicle]);
+  }, [trip, vehicle]);
 
   return useMemo(() => ({ coordinates, distanceM, durationS, stops, goesAround }), [coordinates, distanceM, durationS, stops, goesAround]);
 }

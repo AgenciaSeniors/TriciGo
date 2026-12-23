@@ -1,5 +1,5 @@
 import { isVehicleRoutesOn } from '@tricigo/api';
-import { checkRoute, crossesBay, routeVehicle, vehicleTripMinutes } from '@tricigo/utils';
+import { checkRoute, tunnelBetween, vehicleTripMinutes } from '@tricigo/utils';
 import type { ServiceTypeSlug } from '@tricigo/types';
 
 const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN || '';
@@ -37,9 +37,7 @@ export async function getRouteETA(
     return etaCache.result;
   }
 
-  const vehicle = routeVehicle(serviceType);
-  const mayBeForbidden = vehicle !== null && vehicle !== 'auto'
-    && points.some((p, i) => i > 0 && crossesBay(points[i - 1]!, p));
+  const mayBeForbidden = tunnelBetween(points, serviceType) !== null;
 
   try {
     const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${points.map((p) => `${p.lng},${p.lat}`).join(';')}?access_token=${MAPBOX_TOKEN}&${mayBeForbidden ? 'overview=full&geometries=geojson' : 'overview=false'}`;
