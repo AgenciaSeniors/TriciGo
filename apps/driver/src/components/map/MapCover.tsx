@@ -3,8 +3,8 @@
 //
 // It used to be a made-up grid with "LA HABANA" written on it: streets that do not exist,
 // for as long as the signal took. Now it is only what is true without signal: the route
-// that is already on the phone, the driver's live position on it, why the map is missing
-// and what to do about it.
+// that is already on the phone, the driver's position on it if there is one, why the map is
+// missing and what to do about it.
 // ============================================================
 
 import React from 'react';
@@ -54,11 +54,13 @@ interface MapCoverProps {
   step?: string;
   /** What the header and the sheet cover. */
   insets: CameraPadding;
+  /** Whether the driver has a position. Without one nothing here is live. */
+  located: boolean;
   picture: MapPicture;
   onRetry?: () => void;
 }
 
-export function MapCover({ theme, state, place, step, insets, picture, onRetry }: MapCoverProps) {
+export function MapCover({ theme, state, place, step, insets, located, picture, onRetry }: MapCoverProps) {
   const { t } = useTranslation('driver');
   const { width: windowWidth } = useWindowDimensions();
   const [area, setArea] = React.useState<{ width: number; height: number } | null>(null);
@@ -76,6 +78,7 @@ export function MapCover({ theme, state, place, step, insets, picture, onRetry }
   function coverBody(): string | null {
     if (loading || page) return null;
     if (place === 'home') return state === 'offline' ? t('map.no_signal_home') : t('map.not_loading_body');
+    if (!located) return state === 'offline' ? t('map.no_signal_no_gps') : t('map.no_gps');
     if (state !== 'offline') return picture.route ? t('map.not_loading_line') : null;
     return picture.route ? t('map.no_signal_line') : t('map.no_signal_position');
   }

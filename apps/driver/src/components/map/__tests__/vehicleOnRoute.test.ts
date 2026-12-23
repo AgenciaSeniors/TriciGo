@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 import { headingAlong, measureRoute, pointAlong, routeKindFor, shareAlong } from '../routeGeometry';
-import { nextVehicle, settleDoubt, vehicleFrame, type Vehicle, type VehicleFix } from '../vehicleOnRoute';
+import { jumps, nextVehicle, settleDoubt, vehicleFrame, type Vehicle, type VehicleFix } from '../vehicleOnRoute';
 
 // Malecón → up Galiano → along Reina: three straight blocks and two corners, about 1.4 km.
 const MALECON = { latitude: 23.1417, longitude: -82.3605 };
@@ -262,5 +262,29 @@ describe('a frame between two fixes', () => {
   it('does not race across the city after the app was in the background', () => {
     const [before, after] = drive([fixAt(along(10), 90), fixAt(along(1000), 180, 300)]);
     expect(vehicleFrame(vehicleFrame(null, before!, 1), after!, 0).coordinate).toEqual(after!.coordinate);
+  });
+
+  it('does not run up and down a U: the two arms are close, and the way between them is not', () => {
+    // 1 km up, 100 m across and 1 km down. From the start to the end, 100 m in a straight line.
+    const start = MALECON;
+    const u = measureRoute([start, north(start, 1000), east(north(start, 1000), 100), east(start, 100)], 'navigation')!;
+    const [before, after] = drive([fixAt(start, 0), fixAt(east(start, 100), 180, 600)], u);
+    const from = vehicleFrame(null, before!, 1);
+    expect(haversineDistance(before!.coordinate, after!.coordinate)).toBeCloseTo(100, 0);
+    expect(after!.drivenM - before!.drivenM).toBeCloseTo(2100, 0);
+    for (const t of [0, 0.25, 0.5, 0.75]) {
+      const frame = vehicleFrame(from, after!, t);
+      expect(haversineDistance(frame.coordinate, after!.coordinate)).toBeLessThan(1);
+      expect(frame.drivenM).toBeCloseTo(after!.drivenM);
+    }
+  });
+
+  it('after a long silence glides only what a parked phone moves before it says so', () => {
+    const [stopped] = drive([fixAt(along(100), 90)]);
+    const from = vehicleFrame(null, stopped!, 1);
+    const later = (metres: number) => nextVehicle(stopped!, fixAt(along(100 + metres), 90, 60), route);
+    expect(jumps(from, later(12), 60_000)).toBe(false);
+    expect(jumps(from, later(250), 60_000)).toBe(true);
+    expect(jumps(from, later(250), 7_000), 'seven seconds at 130 km/h').toBe(false);
   });
 });

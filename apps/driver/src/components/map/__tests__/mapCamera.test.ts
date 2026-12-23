@@ -13,6 +13,10 @@ describe('following the vehicle', () => {
     expect(follow({ changing: true })).toMatchObject({ animationMode: 'easeTo', animationDuration: STEP_CHANGE_MS });
   });
 
+  it('goes at once where the vehicle appeared, instead of flying over the city to it', () => {
+    expect(follow({ glideMs: 0 })).toMatchObject({ animationMode: 'none', animationDuration: 0 });
+  });
+
   it('leaves the way ahead in view: the vehicle goes in the lower half of what is free', () => {
     const { paddingTop, paddingBottom } = follow({}).padding!;
     const vehicleY = (paddingTop + (800 - paddingBottom)) / 2;

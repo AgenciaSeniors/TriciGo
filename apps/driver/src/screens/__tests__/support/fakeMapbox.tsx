@@ -7,6 +7,7 @@
 //   in the tree, unless `belowLayerID` says under which one.
 // - An `existing` layer that unmounts is deleted from the style.
 // - A new shape reaches the map some frames after a new layer style.
+// - A ShapeSource writes its whole shape as text (JSON) every time it renders, changed or not.
 // - A PointAnnotation is a picture of ONE native view, taken once: Android keeps the last view
 //   React Native gives it and iOS the first. A box with only a colour and a border lifts its
 //   text out, so there are two. `collapsable={false}` holds them together.
@@ -22,6 +23,7 @@ import {
   createElement,
   forwardRef,
   isValidElement,
+  memo,
   useContext,
   useImperativeHandle,
   useLayoutEffect,
@@ -71,6 +73,8 @@ export const fakeMap = {
   /** Layers of the style that are gone because the app stopped rendering them. */
   deletedFromStyle: [] as string[],
   images: {} as Record<string, { uri: string }>,
+  /** Characters every source has written, by its id. */
+  written: {} as Record<string, number>,
   /** Props of the MapView on screen, null while there is none. */
   props: null as MapProps | null,
   /** How many maps were started. */
@@ -84,7 +88,7 @@ export const fakeMap = {
     layers.clear();
     shapes.clear();
     annotations.clear();
-    Object.assign(fakeMap, { stack: [], deletedFromStyle: [], images: {}, props: null, starts: 0, cameras: [], orders: [] });
+    Object.assign(fakeMap, { stack: [], deletedFromStyle: [], images: {}, written: {}, props: null, starts: 0, cameras: [], orders: [] });
   },
   layer(id: string): FakeLayer {
     const layer = layers.get(id);
@@ -145,13 +149,14 @@ function MapView({ children, ...props }: MapProps & { children?: ReactNode }) {
   return createElement(MapInstance.Provider, { value: instance }, createElement('div', { 'data-testid': 'map' }, children));
 }
 
-const Camera = forwardRef<unknown, Style>(function Camera(props, ref) {
+// The real one is memo too: with the same props there is no new order.
+const Camera = memo(forwardRef<unknown, Style>(function Camera(props, ref) {
   fakeMap.cameras.push(props);
   useImperativeHandle(ref, () => new Proxy({}, {
     get: (_target, method: string) => (...args: unknown[]) => { fakeMap.orders.push({ method, args }); },
   }));
   return null;
-});
+}));
 
 function layerOf(type: string) {
   return function FakeLayerPart(props: { id: string; existing?: boolean; belowLayerID?: string; filter?: unknown; minZoomLevel?: number; sourceID?: string; style?: Style }) {
@@ -177,13 +182,14 @@ function layerOf(type: string) {
   };
 }
 
-function ShapeSource({ id, shape, children }: { id: string; shape: FakeShape; children?: ReactNode }) {
+const ShapeSource = memo(function ShapeSource({ id, shape, children }: { id: string; shape: FakeShape; children?: ReactNode }) {
+  fakeMap.written[id] = (fakeMap.written[id] ?? 0) + JSON.stringify(shape).length;
   useLayoutEffect(() => {
     shapes.set(id, [...(shapes.get(id) ?? []), { at: Date.now(), shape }]);
   }, [id, shape]);
   useLayoutEffect(() => () => void shapes.delete(id), [id]);
   return createElement(SourceId.Provider, { value: id }, children);
-}
+});
 
 function PointAnnotation({ id, coordinate, children }: { id: string; coordinate: [number, number]; children?: ReactNode }) {
   const [picture] = useState(() => children);

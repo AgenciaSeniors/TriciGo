@@ -305,6 +305,22 @@ describe('the route', () => {
     expect(strokes()[0]!.driven).toBeLessThan(0.01);
   });
 
+  it('is given to the phone once: driving over a long one does not write it again in every frame', async () => {
+    const long = Array.from({ length: 5000 }, (_, i) => at(300 + i, 400 + (i % 2)));
+    await renderMap(tripAt('in_progress', long[0]!, { routeCoordinates: long }));
+    await fakeMap.loads();
+    await advance(2000);
+    const route = () => Object.entries(fakeMap.written).filter(([id]) => id.startsWith('driver-route')).reduce((sum, [, chars]) => sum + chars, 0);
+    const [before, start] = [route(), strokes()[0]!.driven];
+    expect(before).toBeGreaterThan(100_000);
+    for (const east of [310, 320, 330]) {
+      await setProps({ driverLocation: at(east, 400), driverHeading: 90 });
+      await advance(1000);
+    }
+    expect(strokes()[0]!.driven, 'the line did wear away').toBeGreaterThan(start);
+    expect(route() - before).toBe(0);
+  });
+
   it('is not drawn at the destination: every metre of it was driven', async () => {
     await renderMap(tripAt('arrived_at_destination', DROPOFF));
     expect(strokes()).toEqual([]);
@@ -510,6 +526,63 @@ describe('the camera', () => {
     expect(fakeMap.orders).toEqual([]);
   });
 
+  it.each([true, false])('stays where it was when the GPS is lost (following: %s), and goes on when it is back', async (followMode) => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await fakeMap.loads();
+    await setProps({ driverLocation: at(600, 400), driverHeading: 90 });
+    await advance(3000);
+    await setProps({ followMode });
+    await advance(3000);
+    const orders = fakeMap.cameras.length;
+    await setProps({ driverLocation: null });
+    // A stop is added meanwhile: that is no reason to show the whole trip.
+    await setProps({ waypointLocations: [at(900, 650)] });
+    await advance(5000);
+    const told = () => fakeMap.cameras.slice(orders).flatMap((stop) => Object.keys(stop)).filter((key) => key !== 'defaultSettings');
+    expect(told()).toEqual([]);
+    await setProps({ driverLocation: at(620, 400), driverHeading: 90 });
+    if (followMode) expect(fakeMap.camera()).toMatchObject({ centerCoordinate: [at(620, 400).longitude, expect.closeTo(at(620, 400).latitude, 6)], animationMode: 'linearTo' });
+    else expect(told().filter((key) => ['bounds', 'centerCoordinate', 'zoomLevel'].includes(key))).toEqual([]);
+  });
+
+  it('follows the sheet also while the GPS is lost', async () => {
+    await renderMap(tripAt('in_progress', at(600, 400)));
+    await fakeMap.loads();
+    await advance(3000);
+    const { paddingTop } = fakeMap.camera().padding as Record<string, number>;
+    await setProps({ driverLocation: null });
+    await act(async () => useTripSheetStore.setState({ height: 420 }));
+    const { padding, ...rest } = fakeMap.camera();
+    expect(padding).toMatchObject({ paddingBottom: 436 });
+    // What was in the lower part of the free map stays there.
+    expect((padding as Record<string, number>).paddingTop).toBeLessThan(paddingTop!);
+    expect((padding as Record<string, number>).paddingTop).toBeGreaterThan(72);
+    for (const key of ['centerCoordinate', 'bounds', 'zoomLevel']) expect(rest).not.toHaveProperty(key);
+    await act(async () => useTripSheetStore.setState({ height: 260 }));
+    expect(fakeMap.camera().padding, 'and back').toMatchObject({ paddingTop, paddingBottom: 276 });
+  });
+
+  it('opens again where the driver was when the theme changes without GPS', async () => {
+    await renderMap(tripAt('in_progress', at(600, 400)));
+    await fakeMap.loads();
+    await setProps({ driverLocation: null });
+    await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+    const { defaultSettings, bounds } = fakeMap.camera() as { defaultSettings: { centerCoordinate: number[] }; bounds?: unknown };
+    expect(defaultSettings.centerCoordinate[0]).toBeCloseTo(at(600, 400).longitude, 5);
+    expect(bounds).toBeUndefined();
+  });
+
+  it('shows the whole trip when it opens without a position, unless a finger is on the map', async () => {
+    await renderMap(tripAt('in_progress', at(0, 0), { driverLocation: null }));
+    await fakeMap.loads();
+    expect(fakeMap.camera().bounds).toBeDefined();
+    await fakeMap.touch();
+    await setProps({ followMode: false });
+    const orders = fakeMap.cameras.length;
+    await setProps({ waypointLocations: [at(2500, 2500)] });
+    expect(fakeMap.cameras.slice(orders).filter((stop) => stop.bounds)).toEqual([]);
+  });
+
   it('of a finished ride has the corners of the cards around it, and a trip none', async () => {
     const corners = () => getComputedStyle(document.querySelector('[role="img"]')!).borderTopLeftRadius;
     const { unmount } = await renderMap(detail);
@@ -622,6 +695,40 @@ describe('without a map', () => {
     await advance(4000);
     expect(line(), 'what was driven goes').not.toBe(before.line);
     expect(vehicleX()).not.toBe(before.x);
+  });
+
+  it('without signal and with the GPS lost, what was driven does not come back', async () => {
+    await signal(false);
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await setProps({ driverLocation: at(700, 400), driverHeading: 90 });
+    await advance(4000);
+    // The line starts where the driver was last, and not at the pickup.
+    const line = document.querySelector('polyline')!.getAttribute('points');
+    await setProps({ driverLocation: null });
+    await advance(1000);
+    expect(vehicleOf()).toBeNull();
+    expect(document.querySelector('polyline')!.getAttribute('points')).toBe(line);
+  });
+
+  it.each([
+    ['offline', 'map.no_signal', 'map.no_signal_no_gps'],
+    ['failed', 'map.not_loading', 'map.no_gps'],
+    ['unavailable', 'common.map_unavailable', 'map.no_gps'],
+  ])('says the position is live only when there is one (%s)', async (state, title, noGps) => {
+    if (state === 'offline') await signal(false);
+    if (state === 'failed') Object.assign(prewarm, { ready: false, error: 'timeout' });
+    if (state === 'unavailable') delete process.env.EXPO_PUBLIC_MAPBOX_TOKEN;
+    const live = ['map.no_signal_line', 'map.no_signal_position', 'map.not_loading_line'].map((key) => tr(key, D));
+    await renderMap(tripAt('in_progress', at(300, 400), { driverLocation: null }));
+    await advance(12_000);
+    expect(screenText()).toContain(tr(title, D));
+    expect(screenText()).toContain(tr(noGps, D));
+    for (const text of live) expect(screenText()).not.toContain(text);
+    await setProps({ routeCoordinates: null });
+    expect(screenText(), 'without a route neither').toContain(tr(noGps, D));
+    await setProps({ driverLocation: at(300, 400), routeCoordinates: RIDE });
+    expect(screenText()).not.toContain(tr(noGps, D));
+    expect(live.some((text) => screenText().includes(text))).toBe(true);
   });
 
   it.each(['trip.step_en_route', 'trip.step_in_progress'])('without signal the driver is the same vehicle as on the map: %s', async (step) => {

@@ -42,7 +42,9 @@ and the home and the trip stay dark, so there is no half state on screen.
 | Demand pulses | keep, or still | still: they compete with the driver's own halo |
 | Buildings | taller than the street, off, or low | 8 m at most and at 0.35, under the names and the route. At 12 m and 0.7 their shaded walls were the darkest thing of the light map |
 | Street names and the route | the line over the names, or the names over the line | the names over it: the driver reads the street they are on, and no name is cut in half |
-| No signal | a spinner, a grid, or the truth | the route the phone already has, the live position on it, why, and what to do |
+| No signal | a spinner, a grid, or the truth | the route the phone already has, the live position on it, why, and what to do. Without a position it says so instead of "live" |
+| A position far from the last one | glide there, or appear there | a glide is measured along the line, not straight: the two arms of a U are 100 m apart and 2 km of street. Over 400 m, or over 60 m after 10 s without a position, the vehicle, the route and the camera appear in their place |
+| The GPS is lost in the middle of a trip | show the whole trip, or keep the view | keep it, also with a finger on the map. The whole trip is only for a trip that opens without a position |
 | Tile that does not come | start the map again, or keep it | keep it. iOS reports every single tile |
 
 ## What the libraries do (read in the installed sources, `@rnmapbox/maps` 10.3.0)
@@ -58,6 +60,8 @@ and the home and the trip stay dark, so there is no half state on screen.
 - **A new shape reaches the map one to three frames after a new style.** A route worked
   out again showed for a moment the part already driven. There are two route slots: the
   new one is drawn first and the old one goes 120 ms later.
+- **A `ShapeSource` writes its whole shape as text every time it renders**, changed or not. The
+  route's source renders only with a new route; what is cut from it is a child of its own.
 - **`lineTrimOffset` is a share of the line measured on the flat Mercator map**, and needs
   `lineMetrics`. `measureRoute` measures it the same way, so the line starts under the
   vehicle also in the middle of a curve.

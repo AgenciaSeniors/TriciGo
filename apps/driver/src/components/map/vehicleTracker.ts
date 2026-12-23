@@ -11,8 +11,10 @@ import type { GeoPoint } from '@tricigo/utils';
 import type { MeasuredRoute } from './routeGeometry';
 import {
   DOUBT_MS,
+  jumps,
   nextVehicle,
   settleDoubt,
+  vehicleBack,
   vehicleFrame,
   type Vehicle,
   type VehicleFix,
@@ -25,9 +27,12 @@ const GLIDE_MS = { shortest: 300, longest: 1000 };
 const FRAME_MS = 32;
 
 export interface TrackedVehicle {
-  /** Where the last glide ends. The camera goes there in the same time. */
+  /** Where the last glide ends. The camera goes there in the same time. Null without a position. */
   vehicle: Vehicle | null;
+  /** 0 when it appeared in its place. */
   glideMs: number;
+  /** The last one there was, also while there is no position. */
+  last: Vehicle | null;
 }
 
 export interface VehicleTracker {
@@ -41,6 +46,7 @@ export interface VehicleTracker {
 
 export function createVehicleTracker(onVehicle: (tracked: TrackedVehicle) => void): VehicleTracker {
   let vehicle: Vehicle | null = null;
+  let last: Vehicle | null = null;
   let fix: VehicleFix | null = null;
   let frame: VehicleFrame | null = null;
   let nextFrame = 0;
@@ -62,7 +68,7 @@ export function createVehicleTracker(onVehicle: (tracked: TrackedVehicle) => voi
       const now = Date.now();
       const passed = now - startedAt;
       // A phone clock set back in the middle of a glide ends it.
-      const t = from && passed >= 0 ? passed / durationMs : 1;
+      const t = from && durationMs > 0 && passed >= 0 ? passed / durationMs : 1;
       if (t >= 1 || now - shownAt >= FRAME_MS) {
         shownAt = now;
         show(vehicleFrame(from, to, t));
@@ -75,7 +81,10 @@ export function createVehicleTracker(onVehicle: (tracked: TrackedVehicle) => voi
 
   const go = (next: Vehicle, durationMs: number) => {
     const before = vehicle;
+    const from = frame ?? (last && vehicleFrame(null, last, 1));
+    const glideMs = last && from && jumps(from, next, next.fix.at - last.fix.at) ? 0 : durationMs;
     vehicle = next;
+    last = next;
     if (next.doubt !== before?.doubt) {
       clearTimeout(doubtTimer);
       if (next.doubt) doubtTimer = setTimeout(() => vehicle && go(settleDoubt(vehicle), GLIDE_MS.longest), DOUBT_MS);
@@ -87,8 +96,8 @@ export function createVehicleTracker(onVehicle: (tracked: TrackedVehicle) => voi
       before.heading === next.heading &&
       before.route === next.route;
     if (still) return;
-    onVehicle({ vehicle: next, glideMs: durationMs });
-    glideTo(next, durationMs);
+    onVehicle({ vehicle: next, glideMs, last });
+    glideTo(next, glideMs);
   };
 
   return {
@@ -99,7 +108,7 @@ export function createVehicleTracker(onVehicle: (tracked: TrackedVehicle) => voi
         vehicle = null;
         fix = null;
         if (frame) show(null);
-        onVehicle({ vehicle: null, glideMs: GLIDE_MS.longest });
+        onVehicle({ vehicle: null, glideMs: GLIDE_MS.longest, last });
         return;
       }
       const known = fix;
@@ -108,7 +117,7 @@ export function createVehicleTracker(onVehicle: (tracked: TrackedVehicle) => voi
       }
       const waitedMs = known && fix ? fix.at - known.at : 0;
       const durationMs = waitedMs > 0 ? Math.min(GLIDE_MS.longest, Math.max(GLIDE_MS.shortest, waitedMs)) : GLIDE_MS.longest;
-      go(nextVehicle(vehicle, fix!, route), durationMs);
+      go(!vehicle && last ? vehicleBack(last, fix!, route) : nextVehicle(vehicle, fix!, route), durationMs);
     },
     stop() {
       clearTimeout(doubtTimer);
@@ -125,7 +134,7 @@ export function createVehicleTracker(onVehicle: (tracked: TrackedVehicle) => voi
 
 /** Follows the driver's fixes over the route they drive. */
 export function useVehicleTracker(location: GeoPoint | null, heading: number | null, route: MeasuredRoute | null) {
-  const [tracked, setTracked] = useState<TrackedVehicle>({ vehicle: null, glideMs: GLIDE_MS.longest });
+  const [tracked, setTracked] = useState<TrackedVehicle>({ vehicle: null, glideMs: GLIDE_MS.longest, last: null });
   const [tracker] = useState(() => createVehicleTracker(setTracked));
   const latitude = location?.latitude ?? null;
   const longitude = location?.longitude ?? null;
