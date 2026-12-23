@@ -20,4 +20,4 @@ Se houver perigo, peça ajuda imediatamente. Se estiver dirigindo, pare em um lu
 2. Antes de sair, abra **Dicas de Segurança**. Para conferir quem o SOS pode avisar, volte ao perfil e entre em **Contatos de confiança**.
 3. Para um problema sem urgência, toque em **Reportar Problema de Segurança**. A ajuda abre. Toque em **Criar ticket de suporte** para escrever à equipe.
 
-Em **Meus Relatórios de Segurança** você vê até cinco incidentes recentes e a situação de cada um. Se faltar algum, confira a lista de novo quando tiver conexão. As mensagens de suporte ficam na ajuda.
+Em **Meus Relatórios de Segurança** você vê até cinco incidentes recentes e a situação de cada um. Se a lista não carregar, toque em **Tentar novamente** quando tiver conexão. As mensagens de suporte ficam na ajuda.

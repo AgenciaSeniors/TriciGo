@@ -25,7 +25,7 @@ Si necesitas ayuda inmediata en Cuba, llama al 106 para la policía, al 104 para
 2. Para preparar tus próximos viajes, revisa **Contactos de confianza** y abre **Consejos de Seguridad**.
 3. Para un asunto sin urgencia, toca **Reportar Problema de Seguridad** y completa la solicitud de ayuda. La respuesta llega a **Perfil** → **Ayuda** → **Mis tickets**.
 
-En **Mis Reportes de Seguridad**, más abajo en la misma pantalla, ves hasta cinco incidentes recientes.
+En **Mis Reportes de Seguridad**, más abajo en la misma pantalla, ves hasta cinco incidentes recientes. Si la lista no carga, toca **Reintentar**.
 
 ## En la web
 

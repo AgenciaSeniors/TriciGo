@@ -17,7 +17,7 @@
 ---
 
 1. Ao terminar a viagem, escolha de uma a cinco estrelas. Se preferir fazer isso depois, no app toque em **Pronto** sem escolher estrelas. No site, você pode sair da página sem avaliar.
-2. Se aparecerem etiquetas, veja quais estão marcadas. O app pode marcar a primeira quando você escolhe as estrelas. Toque nela para tirá-la se não descrever sua experiência.
+2. Se aparecerem etiquetas, toque nas que descrevem sua experiência. Para tirar uma, toque nela de novo.
 3. Você pode adicionar um comentário. Não inclua telefones, endereços nem dados privados: outras pessoas que tenham entrado na conta podem ler sua avaliação no perfil do motorista.
 4. Toque em **Enviar avaliação**. Você só pode avaliar cada viagem uma vez.
 

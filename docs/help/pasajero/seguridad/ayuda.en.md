@@ -25,7 +25,7 @@ If you need immediate help in Cuba, call 106 for the police, 104 for an ambulanc
 2. To prepare for your next rides, check **Trusted contacts** and open **Safety Tips**.
 3. For something that is not urgent, tap **Report Safety Issue** and fill in the help request. The answer arrives in **Profile** → **Help** → **My tickets**.
 
-Under **My Safety Reports**, further down on the same screen, you see up to five recent incidents.
+Under **My Safety Reports**, further down on the same screen, you see up to five recent incidents. If the list does not load, tap **Retry**.
 
 ## On the website
 

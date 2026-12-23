@@ -17,7 +17,7 @@
 ---
 
 1. Al terminar el viaje, elige de una a cinco estrellas. Si prefieres hacerlo después, en la app toca **Listo** sin elegir estrellas. En la web puedes salir de la página sin calificar.
-2. Si aparecen etiquetas, revisa las que están marcadas. La app puede marcar la primera al elegir las estrellas. Tócala para quitarla si no describe tu experiencia.
+2. Si aparecen etiquetas, toca las que describan tu experiencia. Para quitar una, tócala de nuevo.
 3. Puedes añadir un comentario. No incluyas teléfonos, direcciones ni datos privados: otras personas que hayan iniciado sesión pueden leer tu reseña en el perfil del conductor.
 4. Toca **Enviar calificación**. Solo puedes calificar una vez por viaje.
 

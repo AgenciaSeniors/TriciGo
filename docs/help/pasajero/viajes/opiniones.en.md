@@ -17,7 +17,7 @@
 ---
 
 1. When the ride ends, choose one to five stars. If you prefer to do it later, tap **Done** in the app without choosing stars. On the website, you can leave the page without rating.
-2. If tags appear, check which ones are selected. The app may select the first one when you choose the stars. Tap it to remove it if it does not describe your ride.
+2. If tags appear, tap the ones that describe your ride. To remove one, tap it again.
 3. You can add a comment. Leave out phone numbers, addresses and private details: other signed-in people can read your review on the driver's profile.
 4. Tap **Submit rating**. You can rate each ride only once.
 

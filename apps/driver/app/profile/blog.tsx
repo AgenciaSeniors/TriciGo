@@ -115,6 +115,7 @@ export default function BlogScreen() {
             {posts.map((post) => (
               <Pressable
                 key={post.id}
+                accessibilityRole="button"
                 onPress={() => setSelectedPost(post)}
                 className="rounded-2xl p-4 mb-3"
                 style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}
