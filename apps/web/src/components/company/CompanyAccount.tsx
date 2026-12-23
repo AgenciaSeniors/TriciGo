@@ -311,12 +311,12 @@ function PolicyForm({ account, onCancel, onSaved }: { account: CompanyWithRole; 
 function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; userId: string; isAdmin: boolean }) {
   const { t } = useTranslation('web');
   const { confirm, dialog } = useConfirmDialog();
-  // A read brings as many as the person already opened.
-  const size = useRef(PEOPLE);
-  const people = useRead(account.id, (id) => corporateService.readEmployees(id, size.current));
+  const people = useRead(account.id, (id) => corporateService.readEmployees(id, PEOPLE, account.role));
   const [more, setMore] = useState<'idle' | 'busy' | 'failed'>('idle');
   /** How many people were added or removed here: a list asked before one of them is old when it arrives. */
   const changes = useRef(0);
+  /** Who was added here. The server lists somebody who comes back by the day they first came, maybe far down. */
+  const added = useRef(new Set<string>());
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -330,18 +330,21 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
     });
   };
 
-  const showMore = async () => {
+  const showMore = async (shown: number) => {
     setMore('busy');
     try {
-      const next = size.current + PEOPLE;
       let asked: number;
       let list: Awaited<ReturnType<typeof corporateService.readEmployees>>;
       do {
         asked = changes.current;
-        list = await corporateService.readEmployees(account.id, next);
+        list = await corporateService.readEmployees(account.id, shown + PEOPLE, account.role);
       } while (asked !== changes.current);
-      size.current = next;
-      people.change(() => list);
+      const listed = new Set(list.rows.map((e) => e.id));
+      // Who was added stays on top until the list reaches them; the whole list needs nobody from here.
+      people.change((now) => ({
+        ...list,
+        rows: [...now.rows.filter((e) => listed.size < list.total && added.current.has(e.id) && !listed.has(e.id)), ...list.rows],
+      }));
       setMore('idle');
     } catch (err) {
       console.error('More employees not read:', err);
@@ -379,9 +382,9 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
         <WebErrorState compact title={t('account.company_employees_error')} onRetry={people.reload} retrying={people.busy} />
       ) : !people.data ? (
         <WebSkeletonRows count={2} />
-      ) : people.data.rows.length === 0 ? (
+      ) : people.data.total === 0 ? (
         <CardMessage>{t('corporate_no_employees')}</CardMessage>
-      ) : (
+      ) : people.data.rows.length > 0 && (
         <List>
           {people.data.rows.map((person) => {
             const phone = formatPhoneForDisplay(person.users?.phone);
@@ -407,7 +410,7 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
       {people.data && people.data.rows.length < people.data.total && (
         <div className={styles.after}>
           {more === 'failed' && <FormMessage tone="error">{t('account.company_employees_more_error')}</FormMessage>}
-          <Button wide busy={more === 'busy'} onClick={() => { void showMore(); }}>{t('account.company_employees_more')}</Button>
+          <Button wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
         </div>
       )}
       {error && <FormMessage tone="error">{error}</FormMessage>}
@@ -416,6 +419,7 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
           {adding
             ? <AddEmployee accountId={account.id} userId={userId} onCancel={() => setAdding(false)} onAdded={(person) => {
               setAdding(false);
+              added.current.add(person.id);
               change(person, [person]);
             }} />
             : <Button wide onClick={() => setAdding(true)}><Icon name="plus" size={18} />{t('corporate_add_employee')}</Button>}
