@@ -274,12 +274,13 @@ function WalletView({ userId }: { userId?: string }) {
         return;
       }
       const locale = i18n.language;
-      const headers = locale.startsWith('pt')
-        ? ['Data', 'Tipo', 'Descrição', 'Valor', 'Saldo']
-        : locale.startsWith('en')
-          ? ['Date', 'Type', 'Description', 'Amount', 'Balance']
-          : ['Fecha', 'Tipo', 'Descripción', 'Monto', 'Balance'];
-      const header = headers.map((label, i) => i < 3 ? label : label + ' (' + TRICICOIN_NAME + ')');
+      const header = [
+        t('wallet.csv_date'),
+        t('wallet.csv_type'),
+        t('wallet.csv_description'),
+        `${t('wallet.csv_amount')} (${TRICICOIN_NAME})`,
+        `${t('wallet.csv_balance')} (${TRICICOIN_NAME})`,
+      ];
       // Keep the existing five columns. The movement reader does not disclose
       // free text or per-leg balances. Never substitute the current balance.
       const csv = [header, ...rows.map(row => [
