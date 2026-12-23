@@ -39,6 +39,14 @@ export interface HelpTopic {
 function useSharedTopics() {
   const { t } = useTranslation('web');
   return {
+    // Not 'pagar', which is the shorter answer of /support: the shared link opened that one, and
+    // it says nothing about recharging from outside Cuba.
+    pago: {
+      id: 'metodos-de-pago',
+      question: t('help.q2_question'),
+      answer: t('help.q2_answer'),
+      next: { href: '/recargar', label: t('recharge.title') },
+    },
     tricicoin: { id: 'tricicoin', question: t('help.q4_question'), answer: t('help.q4_answer') },
     codigo: {
       id: 'codigo-promocional',
@@ -73,12 +81,7 @@ export function useProfileHelpTopics(): HelpTopic[] {
       next: { href: '/book', label: t('nav.book_ride') },
     },
     { id: 'precio', question: t('common:profile.faq_q2'), answer: t('common:profile.faq_a2') },
-    {
-      id: 'pagar',
-      question: t('help.q2_question'),
-      answer: t('help.q2_answer'),
-      next: { href: '/recargar', label: t('recharge.title') },
-    },
+    shared.pago,
     shared.tricicoin,
     shared.codigo,
     { id: 'cancelar', question: t('help.q3_question'), answer: t('common:profile.faq_a3') },
@@ -114,5 +117,6 @@ export function useSupportTopics(): HelpTopic[] {
     shared.sos,
     shared.conductor,
     shared.tricicoin,
+    shared.pago,
   ];
 }

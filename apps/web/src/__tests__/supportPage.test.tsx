@@ -61,6 +61,7 @@ function helpFaqs(lang: string): { q: string; a: string }[] {
     help('q7'),
     help('q5'),
     help('q4'),
+    help('q2'),
   ];
 }
 
