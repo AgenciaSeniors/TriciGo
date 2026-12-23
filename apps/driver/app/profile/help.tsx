@@ -167,7 +167,7 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
