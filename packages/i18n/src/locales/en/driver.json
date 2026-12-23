@@ -102,6 +102,7 @@
     "greeting_evening": "Good evening",
     "yesterday_recap": "Yesterday you earned {{amount}} · {{trips}} trips",
     "earnings_today_label": "TODAY",
+    "balance_last_known": "Last known balance",
     "compare_yesterday": "vs yesterday",
     "trips_count_one": "{{count}} trip",
     "trips_count_many": "{{count}} trips",

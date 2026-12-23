@@ -26,11 +26,14 @@ export function homeCreditRefreshKey(
  * when the connection comes back (R2: a read that failed offline is not left unanswered) and every
  * minute while online.
  *
- * null until the first read answers; a failed read keeps the last value. Another account's
- * balance is never shown: a change of account starts again at null.
+ * `amount` is null until the first read answers; a failed read keeps the last value and sets
+ * `stale`, so the sheet names it as the last one known. Another account's balance is never shown:
+ * a change of account starts again at null.
  */
-export function useHomeCredit(userId: string | null | undefined, isOnline: boolean, refreshKey: unknown): number | null {
-  const [credit, setCredit] = useState<{ userId: string; amount: number } | null>(null);
+export function useHomeCredit(
+  userId: string | null | undefined, isOnline: boolean, refreshKey: unknown,
+): { amount: number | null; stale: boolean } {
+  const [credit, setCredit] = useState<{ userId: string; amount: number; stale: boolean } | null>(null);
   const latest = useRef(0);
   const reachable = useOnlineStatus();
 
@@ -57,8 +60,11 @@ export function useHomeCredit(userId: string | null | undefined, isOnline: boole
     };
     walletService.getBalance(userId, 'tricicoin').then((balance) => {
       // The newest read wins; a read for an account no longer on screen is dropped below too.
-      if (call === latest.current) setCredit({ userId, amount: balance.available });
-    }).catch((err) => console.warn('[Driver] Failed to read the TriciCoin balance:', err))
+      if (call === latest.current) setCredit({ userId, amount: balance.available, stale: false });
+    }).catch((err) => {
+      console.warn('[Driver] Failed to read the TriciCoin balance:', err);
+      if (call === latest.current) setCredit((c) => (c && c.userId === userId ? { ...c, stale: true } : c));
+    })
       .finally(done);
   }, [userId]);
   const refetchRef = useRef(refetch);
@@ -99,5 +105,6 @@ export function useHomeCredit(userId: string | null | undefined, isOnline: boole
 
   useRefreshOnFocus(refetch);
 
-  return credit && credit.userId === userId ? credit.amount : null;
+  const own = credit && credit.userId === userId ? credit : null;
+  return { amount: own?.amount ?? null, stale: own?.stale ?? false };
 }

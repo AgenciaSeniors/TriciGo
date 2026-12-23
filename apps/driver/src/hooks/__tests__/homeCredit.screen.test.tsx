@@ -26,12 +26,13 @@ function setNet(up: boolean) {
 }
 
 let shown: number | null = null;
+let stale = false;
 let props = { isOnline: true, key: 'x' as unknown };
 let setProps: (p: typeof props) => void = () => {};
 function Probe() {
   const [p, set] = useState(props);
   setProps = set;
-  shown = useHomeCredit('user-1', p.isOnline, p.key);
+  ({ amount: shown, stale } = useHomeCredit('user-1', p.isOnline, p.key));
   return null;
 }
 const update = (p: typeof props) => act(async () => { props = p; setProps(p); });
@@ -144,6 +145,27 @@ describe('useHomeCredit', () => {
     await flush();
     expect(shown).toBe(5000);
   });
+
+  it('a read that fails after a good one keeps the figure and says it is not current; a good one clears it', async () => {
+    await renderScreen(Probe);
+    await flush();
+    expect([shown, stale]).toEqual([5000, false]);
+    failing = true;
+    await update({ isOnline: true, key: 'closed:r1' });
+    await flush();
+    expect([shown, stale]).toEqual([5000, true]);
+    failing = false; available = 4610;
+    await update({ isOnline: true, key: 'closed:r2' });
+    await flush();
+    expect([shown, stale]).toEqual([4610, false]);
+  });
+
+  it('a first read that fails is no figure, not an old one', async () => {
+    failing = true;
+    await renderScreen(Probe);
+    await flush();
+    expect([shown, stale]).toEqual([null, false]);
+  });
 });
 
 // ============================================================
@@ -155,11 +177,12 @@ describe('useHomeCredit on a change of account (m2 B2)', () => {
   const balances: Record<string, number> = { 'user-a': 7350, 'user-b': 4210 };
   let readsFor: string[] = [];
   let shownFor: number | null = null;
+  let staleFor = false;
   let setUser: (u: string | undefined) => void = () => {};
   function AccountProbe({ initial }: { initial: string | undefined }) {
     const [userId, set] = useState(initial);
     setUser = set;
-    shownFor = useHomeCredit(userId, false, 'closed:');
+    ({ amount: shownFor, stale: staleFor } = useHomeCredit(userId, false, 'closed:'));
     return null;
   }
   beforeEach(() => {
@@ -187,6 +210,20 @@ describe('useHomeCredit on a change of account (m2 B2)', () => {
     await flush();
     expect(shownFor).toBe(4210);
     expect(readsFor).toEqual(['user-a', 'user-b']);
+  });
+
+  it('a failed read of A does not mark B\'s balance as old', async () => {
+    await renderScreen(AccountProbe, { initial: 'user-a' });
+    await flush();
+    vi.spyOn(walletService, 'getBalance').mockImplementation(async (uid: string) => {
+      if (uid === 'user-a') throw new TypeError('Network request failed');
+      return { available: balances[uid] } as never;
+    });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await flush();
+    await act(async () => { setUser('user-b'); });
+    await flush();
+    expect([shownFor, staleFor]).toEqual([4210, false]);
   });
 
   it('undefined → a valid user: the balance is read', async () => {

@@ -248,25 +248,28 @@ function NativeDriverHomeScreen() {
   // DT-2: Today's earnings state. m2 B1: each figure carries the driver it was read for, and is
   // shown only for the profile the session owns now (a late answer of another account never is).
   // m3 B3: with each ride's figure (by id) and the last-ride write it started after (lastRideSeq).
+  // The figure also carries the Havana day it was read for. null until a read of this driver and this
+  // day answers: "0 CUP" is only said when the server said it.
   const [todayRead, setTodayEarnings] = useState<
-    { driverId: string; amount: number; trips: number; since: number; nets: Record<string, number | null> } | null
+    { driverId: string; day: string; amount: number; trips: number; since: number; nets: Record<string, number | null> } | null
   >(null);
+  const [earningsDay, setEarningsDay] = useState(() => havanaMidnightUtc().toISOString());
   const todayEarnings = useMemo(
-    () => (todayRead && todayRead.driverId === homeProfileId
+    () => (todayRead && todayRead.driverId === homeProfileId && todayRead.day === earningsDay
       ? { amount: todayRead.amount, trips: todayRead.trips }
-      : { amount: 0, trips: 0 }),
-    [todayRead, homeProfileId],
+      : null),
+    [todayRead, homeProfileId, earningsDay],
   );
   // V2: Yesterday's earnings — fed into HomeBottomSheet for storytelling
   // ("Ayer ganaste $X · N viajes" + "+18% vs ayer" comparison).
   const [yesterdayRead, setYesterdayEarnings] = useState<
-    { driverId: string; amount: number; trips: number } | null
+    { driverId: string; day: string; amount: number; trips: number } | null
   >(null);
   const yesterdayEarnings = useMemo(
-    () => (yesterdayRead && yesterdayRead.driverId === homeProfileId
+    () => (yesterdayRead && yesterdayRead.driverId === homeProfileId && yesterdayRead.day === earningsDay
       ? { amount: yesterdayRead.amount, trips: yesterdayRead.trips }
       : null),
-    [yesterdayRead, homeProfileId],
+    [yesterdayRead, homeProfileId, earningsDay],
   );
 
   // DT-2: Crossfade animation for trip transitions
@@ -471,6 +474,9 @@ function NativeDriverHomeScreen() {
     const fetchEarnings = async () => {
       const ticket = todayGate.begin();
       const since = lastRideSeq();
+      const day = havanaMidnightUtc().toISOString();
+      // Before the read, not with its answer: past midnight, a read that fails must not leave the day before as "Hoy".
+      setEarningsDay(day);
       try {
         const supabase = getSupabaseClient();
         // The live rate is only the legacy fallback when a trip has no final snapshot.
@@ -480,7 +486,6 @@ function NativeDriverHomeScreen() {
           const parsed = parseFloat(String(val ?? '').replace(/"/g, ''));
           if (!isNaN(parsed) && parsed > 0 && parsed < 1) commissionRate = parsed;
         } catch { /* keep 0.15 */ }
-        const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
           .select('id, status, final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
@@ -488,7 +493,7 @@ function NativeDriverHomeScreen() {
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
           .in('status', [...PAID_TRIP_STATUSES])
-          .gte('completed_at', sinceUtc.toISOString());
+          .gte('completed_at', day);
         if (!todayGate.isCurrent(ticket)) return;
         if (error) {
           console.warn('[home/earnings] query error', error.message);
@@ -506,12 +511,12 @@ function NativeDriverHomeScreen() {
         for (const row of rows) if (row.id) nets[row.id] = reliableRideNet(row);
         if (__DEV__) console.log('[home/earnings] fetched', {
           driver_id: driverId,
-          since_utc: sinceUtc.toISOString(),
+          since_utc: day,
           trips,
           gross,
           amount,
         });
-        setTodayEarnings({ driverId, amount, trips, since, nets });
+        setTodayEarnings({ driverId, day, amount, trips, since, nets });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
       }
@@ -532,6 +537,7 @@ function NativeDriverHomeScreen() {
     if (!driverId) return;
     const fetchYesterday = async () => {
       const ticket = yesterdayGate.begin();
+      const day = havanaMidnightUtc().toISOString();
       try {
         const supabase = getSupabaseClient();
         // Same snapshot commission and legacy fallback as today's earnings.
@@ -581,7 +587,7 @@ function NativeDriverHomeScreen() {
           })),
           commissionRate,
         );
-        setYesterdayEarnings({ driverId, amount, trips });
+        setYesterdayEarnings({ driverId, day, amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
       }
@@ -592,7 +598,8 @@ function NativeDriverHomeScreen() {
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
     return () => { clearInterval(interval); yesterdayGate.end(); };
-  }, [homeProfileId, yesterdayGate]);
+    // earningsDay: at midnight "yesterday" is another day, read at once and not within the half hour.
+  }, [homeProfileId, yesterdayGate, earningsDay]);
 
   // DT-2: Crossfade animation when activeTrip changes
   useEffect(() => {
@@ -1659,7 +1666,8 @@ function NativeDriverHomeScreen() {
         fatigueLevel={fatigueLevel}
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
-        credit={credit}
+        credit={credit.amount}
+        creditStale={credit.stale}
         lastRideEarning={lastRideEarning}
         topInset={sheetTopInset}
         containerHeight={homeContainerH || undefined}

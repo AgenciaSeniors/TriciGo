@@ -102,6 +102,7 @@
     "greeting_evening": "Buenas noches",
     "yesterday_recap": "Ayer ganaste {{amount}} · {{trips}} viajes",
     "earnings_today_label": "HOY",
+    "balance_last_known": "Último saldo conocido",
     "compare_yesterday": "vs ayer",
     "trips_count_one": "{{count}} viaje",
     "trips_count_many": "{{count}} viajes",

@@ -107,7 +107,8 @@ export interface HomeBottomSheetProps {
   tripFeedback?: React.ReactNode;
 
   // ── Data ──
-  todayEarnings: { amount: number; trips: number };
+  /** null while today's rides are not read: the card says "—", never 0. */
+  todayEarnings: { amount: number; trips: number } | null;
   yesterdayEarnings: { amount: number; trips: number } | null;
   userName?: string;
 
@@ -149,6 +150,8 @@ export interface HomeBottomSheetProps {
   // ── The day's numbers (TG-110 point 2) ──
   /** The TriciCoin balance (tricicoin wallet); null while it is not read. */
   credit?: number | null;
+  /** The last read of the balance failed: `credit` is the last one known, and the card says so. */
+  creditStale?: boolean;
   /** What the ride just closed paid (utils/lastRideEarning); null without a reliable figure. */
   lastRideEarning?: number | null;
 
@@ -204,12 +207,12 @@ function getTimeOfDayKey(): 'morning' | 'afternoon' | 'evening' {
   return 'evening';
 }
 
-function compareEarnings(today: number, yesterday: number | null): {
+function compareEarnings(today: number | null, yesterday: number | null): {
   delta: number | null;
   symbol: '↑' | '↓' | '→' | null;
   color: 'success' | 'warning' | 'neutral' | null;
 } {
-  if (yesterday == null || yesterday <= 0) return { delta: null, symbol: null, color: null };
+  if (today == null || yesterday == null || yesterday <= 0) return { delta: null, symbol: null, color: null };
   const ratio = today / yesterday;
   const pct = Math.round((ratio - 1) * 100);
   if (Math.abs(pct) < 3) return { delta: 0, symbol: '→', color: 'neutral' };
@@ -239,7 +242,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   // the full one would push into the map reserve, and past that the map gives way.
   const reachableForSize = useOnlineStatus();
   const withLastRide = props.lastRideEarning != null;
-  const compare = props.isOnline ? compareEarnings(props.todayEarnings.amount, props.yesterdayEarnings?.amount ?? null) : null;
+  const compare = props.isOnline ? compareEarnings(props.todayEarnings?.amount ?? null, props.yesterdayEarnings?.amount ?? null) : null;
   const withComparison = compare?.symbol != null;
   const summaryVariant: HomeSummaryVariant = isDesktop ? 'full' : homeSummaryVariant({
     containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison,
@@ -535,6 +538,7 @@ function SheetContent({
   onResendEmailLink,
   onDismissEmailNotice,
   credit,
+  creditStale,
   lastRideEarning,
   onPeekLayout,
   onSummaryLayout,
@@ -818,7 +822,7 @@ function SheetContent({
     t('home.greeting_evening', { defaultValue: 'Buenas noches' });
   const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
   const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
-  const cmp = compareEarnings(todayEarnings.amount, yesterdayEarnings?.amount ?? null);
+  const cmp = compareEarnings(todayEarnings?.amount ?? null, yesterdayEarnings?.amount ?? null);
 
   const peek = (
     <View onLayout={onPeekLayout}>
@@ -826,6 +830,7 @@ function SheetContent({
         <HomeSummary
           variant={summaryVariant ?? 'full'}
           credit={credit ?? null}
+          creditStale={!!creditStale}
           today={todayEarnings}
           lastRideEarning={lastRideEarning ?? null}
           compare={isOnline ? cmp : null}
@@ -1315,6 +1320,7 @@ function SheetStateAction({
 function HomeSummary({
   variant,
   credit,
+  creditStale,
   today,
   lastRideEarning,
   compare,
@@ -1324,7 +1330,8 @@ function HomeSummary({
 }: {
   variant: HomeSummaryVariant;
   credit: number | null;
-  today: { amount: number; trips: number };
+  creditStale: boolean;
+  today: { amount: number; trips: number } | null;
   lastRideEarning: number | null;
   compare: ReturnType<typeof compareEarnings> | null;
   dimmed: boolean;
@@ -1369,7 +1376,11 @@ function HomeSummary({
       ]}
     >
       <View style={{ flex: 1 }}>
-        <RNText style={label} numberOfLines={1}>{t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}</RNText>
+        <RNText style={label} numberOfLines={1} adjustsFontSizeToFit={creditStale}>
+          {creditStale
+            ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido' })
+            : t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
+        </RNText>
         <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
           {credit == null ? '—' : formatCUP(credit)}
         </RNText>
@@ -1378,10 +1389,11 @@ function HomeSummary({
       <View style={{ flex: 1 }}>
         <RNText style={label} numberOfLines={1}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
         <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
-          {formatCUP(today.amount)}
+          {today ? formatCUP(today.amount) : '—'}
         </RNText>
         <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
-          {t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' })}
+          {/* Not read: the line stays, empty, because the sheet counts its height (HOME_SUMMARY_LINES). */}
+          {today ? t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' }) : '\u00A0'}
         </RNText>
         {/* A line of its own: beside the trips it was cut on a narrow phone. The compact form has no room for it. */}
         {!compact && compare?.symbol && compare.delta !== null && (

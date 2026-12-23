@@ -105,6 +105,80 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
     expect(lines()).toContain(tr('home.trips_count_one', { ...D, count: 1 }));
   });
 
+  // What the day's side of the card says, line by line ("Hoy", the amount, the trips, the comparison).
+  const lines = () => [...summary()!.querySelectorAll('*')].filter((el) => !el.children.length).map((el) => el.textContent ?? '');
+  const goOnline = () => useDriverStore.setState({
+    profile: { id: PROFILE, user_id: USER.id, status: 'approved', is_online: true } as never,
+    isOnline: true,
+  } as never);
+  const ZERO = formatCUP(0);
+  const noTrips = tr('home.trips_count_other', { ...D, count: 0 });
+
+  it('today\'s read failed: a dash, never "0 CUP · 0 viajes" nor a fall against yesterday', async () => {
+    const yesterday = {
+      id: 'y1', status: 'completed', final_fare_cup: 1000, estimated_fare_cup: 1000, tip_amount: 0,
+      completed_at: new Date().toISOString(), ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 0 }],
+    };
+    let failed = 0;
+    let yesterdayRead = 0;
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.path.includes('completed_at=lt.')) { yesterdayRead += 1; return restRowsResponse(req, [yesterday]); }
+      failed += 1;
+      return json({ message: 'upstream' }, { status: 500 });
+    });
+    goOnline();
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(summary()?.textContent).toContain(formatCUP(7350)));
+    await waitFor(() => { expect(failed).toBeGreaterThan(0); expect(yesterdayRead).toBeGreaterThan(0); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(lines()).toContain('—');
+    expect(lines()).not.toContain(ZERO);
+    expect(lines()).not.toContain(noTrips);
+    expect(summary()!.textContent).not.toContain(tr('home.compare_yesterday', D));
+  });
+
+  it('a day with no trips that was read says 0 CUP and 0 trips', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(lines()).toContain(ZERO));
+    expect(lines()).toContain(noTrips);
+  });
+
+  it('after midnight in Havana, with the read failing, the day before is not "Hoy"', async () => {
+    // Only the clock is moved. The reads of every minute are kept to be run by hand.
+    const everyMinute: Array<() => void> = [];
+    const realInterval = globalThis.setInterval;
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms === 60_000) everyMinute.push(fn);
+      return realInterval(fn, ms);
+    }) as never);
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(new Date('2026-12-24T03:50:00Z')); // 23:50 in Havana (UTC-4 since 2026-11-01)
+      await renderScreen(HomeScreen);
+      await waitFor(() => expect(lines()).toContain(formatCUP(2210)));
+      backend.onPath('/rest/v1/rides', () => json({ message: 'upstream' }, { status: 500 }));
+      vi.setSystemTime(new Date('2026-12-24T04:10:00Z')); // 00:10 of the next day
+      await act(async () => { everyMinute.forEach((fn) => fn()); await new Promise((r) => setTimeout(r, 50)); });
+      await waitFor(() => expect(lines()).toContain('—'));
+      expect(lines()).not.toContain(formatCUP(2210));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a balance that could not be read again is named as the last one known', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(lines()).toContain(formatCUP(7350)));
+    expect(lines()).toContain(tr('wallet.balance_label', D));
+    backend.onPath('/rest/v1/wallet_accounts', () => json({ message: 'upstream' }, { status: 500 }));
+    // Closing a trip takes its commission out of the balance: it is read again, and that read fails.
+    await act(async () => { useLastRideStore.getState().setLast({ driverId: PROFILE, rideId: 'r9', netCup: null as never }); });
+    await waitFor(() => expect(lines()).toContain(tr('home.balance_last_known', D)));
+    expect(lines()).toContain(formatCUP(7350));
+    expect(lines()).not.toContain(tr('wallet.balance_label', D));
+  });
+
   it('the sheet stops under the header', async () => {
     await renderScreen(HomeScreen);
     const sheet = document.querySelector('[data-testid="bottom-sheet"]') as HTMLElement;
