@@ -58,7 +58,7 @@ const keyboardEvent = () => ({
 const DELIVERY = 520;
 /** Over the list (padding and handle) and under it (the request button). */
 const HEADER = 32;
-const FOOTER = 64;
+let FOOTER = 64;
 /** The fade over the end of the list. */
 const FADE = 20;
 
@@ -220,6 +220,7 @@ beforeEach(async () => {
   phone = PHONE;
   closedHeight = PHONE / 2;
   topBarBottom = STATUS_BAR + 8 + 56;
+  FOOTER = 64;
   scrollTo = vi.fn(({ y }: { y: number }) => { scrolled = y; });
   listeners = new Map();
   vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: (event: unknown) => void) => {
@@ -320,6 +321,27 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
       await keyboard('keyboardDidHide');
       expect(topBar()).not.toBeNull();
     });
+
+  // TG8-C3-02 (cross-review tg8-map-attribution-c3): 720 pt, a 300 pt keyboard, the card to
+  // 200 and the wallet notice (102 pt more under the list). Keeping the card left the list
+  // -22 pt; now the card steps aside and the promo field shows whole with "Aplicar".
+  it('keeps the promo field in view with the wallet notice under the list', async () => {
+    phone = 720;
+    closedHeight = phone / 2;
+    topBarBottom = 200;
+    FOOTER = 64 + 102;
+    const field = await openPromoField();
+    const topBar = () => document.querySelector<HTMLElement>('[data-testid="booking-top-bar"]');
+    await act(async () => { tellSize(topBar()!); });
+    await measured();
+    scrollToTheEndOfTheList(field);
+    await focus(field);
+    await keyboard('keyboardDidShow');
+    expect(topBar()).toBeNull();
+    expect(sheetBox().top).toBeGreaterThanOrEqual(STATUS_BAR + MAP_ORNAMENT_STRIP);
+    expect(listBox().bottom - listBox().top).toBeGreaterThanOrEqual(44 + FADE);
+    await expectInView(field);
+  });
 
   it('shows the next field whole when the rider taps it behind the fade', async () => {
     await openDelivery();
