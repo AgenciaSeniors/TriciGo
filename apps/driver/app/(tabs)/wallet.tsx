@@ -35,13 +35,14 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
-import type { LedgerTransaction, WalletSummary } from '@tricigo/types';
+import { readDriverMovements, movementView, type DriverMovement } from '@/utils/driverMovements';
+import type { WalletMovementCursor, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -76,7 +77,7 @@ export default function WalletScreen() {
 }
 
 function WalletView({ userId }: { userId?: string }) {
-  const { t } = useTranslation('driver');
+  const { t, i18n } = useTranslation('driver');
   const averageCommission = useRecentCommission();
 
   // Cuban Modern palette — warm cream light / navy profundo dark
@@ -105,7 +106,7 @@ function WalletView({ userId }: { userId?: string }) {
   const [summary, setSummary] = useState<WalletSummary | null>(null);
   const [{ accountId: transactionAccountId, rows: transactions }, setTransactionPage] = useState<{
     accountId: string | null;
-    rows: LedgerTransaction[];
+    rows: DriverMovement[];
   }>({ accountId: null, rows: [] });
   const rides = useDriverWalletRides(userId, transactionAccountId, transactions);
   const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
@@ -116,18 +117,14 @@ function WalletView({ userId }: { userId?: string }) {
   const [unbackedCup, setUnbackedCup] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  // A ref, not state, and deliberately so. This value is never read during
-  // render — only inside `fetchData` — but as state it put `page` in that
-  // callback's dependency list, which made paging self-cancelling:
-  // handleLoadMore → fetchData(false) → setPage(prev + 1) → `page` changes →
-  // `fetchData` gets a new identity → the focus effect below (keyed on
-  // `fetchData`) re-fires while the screen is still focused → fetchData(true)
-  // → setTransactions(firstPage). Every appended page was discarded the
-  // instant it arrived and the list snapped back to the newest 20 rows, so
-  // older movements were unreachable. Four live accounts already hold more
-  // than 20 entries. A ref carries the cursor without re-triggering anything.
-  const pageRef = useRef(1);
-  const [hasMore, setHasMore] = useState(true);
+  // Keep the continuation out of the focus effect dependencies.
+  const continuation = useRef<{ accountId: string; cursor: WalletMovementCursor | null } | null>(null);
+  const generation = useRef(0);
+  const pending = useRef(false);
+  const exportBusy = useRef(false);
+  const focusSession = useRef<object | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
 
   // RECARGA V2 PARITY: map payment_intent_id → receipt metadata so we
   // can render a "Comprobante" pill on each tricicoin recharge txn.
@@ -138,42 +135,44 @@ function WalletView({ userId }: { userId?: string }) {
   const [openingReceipt, setOpeningReceipt] = useState<string | null>(null);
 
   const fetchData = useCallback(async (reset = false) => {
-    if (!userId) return;
+    if (!userId || (!reset && pending.current)) return;
+    pending.current = true;
+    const mine = ++generation.current;
+    const current = () => generation.current === mine && useAuthStore.getState().user?.id === userId;
     refreshUsdRate();
     try {
-      const p = reset ? 0 : pageRef.current;
       // 00300: single-wallet driver model → tricicoin es la única fuente.
       // 00444: also read the USD anchor to show the protected dollar value.
       const [summaryData, balanceData] = await Promise.all([
         walletService.getSummary(userId, 'tricicoin'),
         walletService.getBalance(userId, 'tricicoin').catch(() => null),
       ]);
+      if (!current()) return;
+      const accountId = summaryData.account_id;
+      const previous = continuation.current;
+      const restart = reset || previous?.accountId !== accountId;
+      if (previous?.accountId !== accountId) {
+        continuation.current = null;
+        setTransactionPage({ accountId, rows: [] });
+        setReceiptByPiId(new Map());
+      }
       setSummary(summaryData);
       setAnchorUsdCents(balanceData?.anchorUsdCents ?? null);
       setUnbackedCup(balanceData?.unbackedCup ?? null);
-
-      let txData: LedgerTransaction[] = [];
-      if (summaryData.account_id) {
-        txData = await walletService.getTransactions(summaryData.account_id, p, PAGE_SIZE);
-      }
-
-      if (reset) {
-        setTransactionPage({ accountId: summaryData.account_id, rows: txData });
-        pageRef.current = 1;
-      } else {
-        // Dedup by id when appending: a focus-refetch or page overlap can
-        // re-deliver rows already in state, which would collide on the
-        // FlatList key (item.id) → "two children with the same key".
-        setTransactionPage((prev) => {
-          if (prev.accountId !== summaryData.account_id) {
-            return { accountId: summaryData.account_id, rows: txData };
-          }
-          const seen = new Set(prev.rows.map((tx) => tx.id));
-          return { ...prev, rows: [...prev.rows, ...txData.filter((tx) => !seen.has(tx.id))] };
-        });
-        pageRef.current += 1;
-      }
-      setHasMore(txData.length === PAGE_SIZE);
+      const cursor = restart ? null : previous?.cursor;
+      if (!restart && !cursor) return;
+      const page = accountId
+        ? await readDriverMovements(accountId, PAGE_SIZE, cursor ?? null, current)
+        : { rows: [], next: null };
+      if (!page || !current()) return;
+      continuation.current = accountId ? { accountId, cursor: page.next } : null;
+      setTransactionPage(prev => {
+        if (restart || prev.accountId !== accountId) return { accountId, rows: page.rows };
+        const seen = new Set(prev.rows.map(tx => tx.id));
+        return { accountId, rows: [...prev.rows, ...page.rows.filter(tx => !seen.has(tx.id))] };
+      });
+      setHasMore(page.next !== null);
+      setHistoryError(false);
 
       // Best-effort receipt map (NETOPIA recharges → PDF link)
       if (reset) {
@@ -186,13 +185,14 @@ function WalletView({ userId }: { userId?: string }) {
               pdf_storage_path: r.pdf_storage_path,
             });
           }
-          setReceiptByPiId(map);
+          if (current()) setReceiptByPiId(map);
         } catch {
           // Non-fatal
         }
       }
     } catch (err) {
-      // 00324: surface RPC errors via Toast (no more silent zeroes)
+      if (!current()) return;
+      setHistoryError(true);
       console.error('[Wallet] fetchData error:', err);
       Toast.show({
         type: 'error',
@@ -201,24 +201,24 @@ function WalletView({ userId }: { userId?: string }) {
         visibilityTime: 4500,
       });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        pending.current = false;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [userId, t, refreshUsdRate]);
 
-  useEffect(() => {
-    fetchData(true);
-  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Refetch whenever the Wallet tab regains focus. The common flow is
-  // "user opens /wallet/recharge, completes payment, taps back" — the
-  // wallet screen stays mounted in that case and the [userId] effect
-  // above does NOT re-run. Without this hook, the new recharge txn
-  // never appears in the Movimientos list until the user pull-to-
-  // refreshes manually. Bug observed 2026-05-27 (intent bf2840ba).
+  // The initial focus also performs the first read.
   useFocusEffect(
     useCallback(() => {
+      focusSession.current = {};
       fetchData(true);
+      return () => {
+        focusSession.current = null;
+        generation.current++;
+        pending.current = false;
+      };
     }, [fetchData])
   );
 
@@ -228,7 +228,7 @@ function WalletView({ userId }: { userId?: string }) {
   };
 
   const handleLoadMore = () => {
-    if (hasMore && !loading) fetchData(false);
+    if (focusSession.current && hasMore && !loading && !historyError) fetchData(false);
   };
 
   const openReceiptNative = useCallback(async (storagePath: string, receiptNo: string) => {
@@ -247,7 +247,9 @@ function WalletView({ userId }: { userId?: string }) {
     }
   }, [t]);
 
-  const handleExportCSV = useCallback(async () => {
+  const canExport = !!summary?.account_id && transactionAccountId === summary.account_id && !historyError;
+  const handleExportCSV = async () => {
+    if (exportBusy.current) return;
     if (!summary?.account_id) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -255,8 +257,16 @@ function WalletView({ userId }: { userId?: string }) {
       );
       return;
     }
+    const accountId = summary.account_id;
+    const session = focusSession.current;
+    const current = () => session !== null && focusSession.current === session
+      && useAuthStore.getState().user?.id === userId
+      && continuation.current?.accountId === accountId;
+    exportBusy.current = true;
     try {
-      const rows = await walletService.getTransactions(summary.account_id, 0, 1000);
+      const page = await readDriverMovements(accountId, 1000, null, current);
+      if (!page || !current()) return;
+      const { rows } = page;
       if (!rows.length) {
         Alert.alert(
           t('wallet.export_empty_title', { defaultValue: 'Nada para exportar' }),
@@ -264,11 +274,20 @@ function WalletView({ userId }: { userId?: string }) {
         );
         return;
       }
-      const csv = generateWalletCSV(
-        rows as Array<LedgerTransaction & { reference_type?: string | null; metadata?: Record<string, unknown> | null; ledger_entries?: { account_id?: string | null; amount: number; balance_after?: number | null }[] }>,
-        summary.account_id,
-        'es',
-      );
+      const locale = i18n.language;
+      const header = [
+        t('wallet.csv_date'),
+        t('wallet.csv_type'),
+        t('wallet.csv_description'),
+        `${t('wallet.csv_amount')} (${TRICICOIN_NAME})`,
+        `${t('wallet.csv_balance')} (${TRICICOIN_NAME})`,
+      ];
+      // Keep the existing five columns. The movement reader does not disclose
+      // free text or per-leg balances. Never substitute the current balance.
+      const csv = [header, ...rows.map(row => [
+        new Date(row.created_at).toLocaleString(locale, { timeZone: cubaTimeZone(row.created_at) }),
+        driverTxLabel(movementView(row)), '', row.net_amount, '',
+      ])].map(line => line.map(csvCell).join(',')).join('\n');
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
         Alert.alert(
@@ -278,17 +297,21 @@ function WalletView({ userId }: { userId?: string }) {
         return;
       }
       const today = new Date().toISOString().slice(0, 10);
-      const fileUri = `${cacheDir}tricigo-wallet-${today}.csv`;
+      const fileUri = `${cacheDir}tricigo-wallet-${today}-${Date.now()}.csv`;
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
+      if (!current()) return;
       await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('wallet.export_dialog_title', { defaultValue: 'Exportar movimientos' }) });
     } catch (err) {
+      if (!current()) return;
       console.error('Error exporting wallet CSV:', err);
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
         t('wallet.export_failed', { defaultValue: 'No se pudo exportar el CSV' }),
       );
+    } finally {
+      exportBusy.current = false;
     }
-  }, [summary?.account_id, t]);
+  };
 
   // Label from the shared classifier kind (fixes "Transferencia enviada" on a
   // received gift, and tips that leaked through as "Ajuste"). Icons come from
@@ -320,33 +343,17 @@ function WalletView({ userId }: { userId?: string }) {
     }
   };
 
-  const renderTransaction = ({ item }: {
-    item: LedgerTransaction & {
-      ledger_entries?: { account_id?: string; amount: number }[];
-      reference_type?: string | null;
-      reference_id?: string | null;
-    };
-  }) => {
-    // Net effect of this transaction on the CURRENT wallet account. A single
-    // ledger transaction can touch this account more than once (a mixed-ride
-    // payment credits the wallet portion AND debits the commission in one
-    // transaction) or touch other accounts too (a tip debits the rider and
-    // credits the driver). Reading ledger_entries[0] blindly showed the wrong
-    // entry — e.g. a received tip rendered as "Ajuste −778" instead of
-    // "Propina +778", and a mixed ride showed "+0". Sum the signed entries
-    // that belong to THIS account.
-    const view = classifyWalletTxn(item, transactionAccountId);
+  const renderTransaction = ({ item }: { item: DriverMovement }) => {
+    const view = movementView(item);
     const { signedAmount, isCredit } = view;
     const txColor = isCredit ? colors.success.DEFAULT : colors.error.DEFAULT;
     const txLabel = driverTxLabel(view);
-    const receipt = item.type === 'recharge'
-      && item.reference_type === 'payment_intent'
-      && item.reference_id
-      ? receiptByPiId.get(item.reference_id)
+    const receipt = view.kind === 'recharge' && item.payment_intent_id
+      ? receiptByPiId.get(item.payment_intent_id)
       : null;
     const canDownload = !!receipt?.pdf_storage_path;
-    const ride = view.kind === 'commission' && item.reference_type === 'ride' && item.reference_id
-      ? rides?.get(item.reference_id)
+    const ride = view.kind === 'commission' && item.ride_id
+      ? rides?.get(item.ride_id)
       : undefined;
     const date = formatWalletMovementDate(item.created_at);
     const details = ride ? walletRidePresentation(ride, date, t) : undefined;
@@ -544,7 +551,7 @@ function WalletView({ userId }: { userId?: string }) {
                 </Text>
                 <Pressable
                   onPress={handleExportCSV}
-                  disabled={!summary?.account_id}
+                  disabled={!canExport}
                   style={({ pressed }) => [
                     {
                       width: 40,
@@ -553,11 +560,12 @@ function WalletView({ userId }: { userId?: string }) {
                       backgroundColor: palette.bg.elev2,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      opacity: !summary?.account_id ? 0.4 : 1,
+                      opacity: !canExport ? 0.4 : 1,
                     },
                     pressed && { transform: [{ scale: 0.94 }] },
                   ]}
                   accessibilityRole="button"
+                  accessibilityHint={t('wallet.export_limit')}
                   accessibilityLabel={t('wallet.export_csv', { defaultValue: 'Exportar CSV' })}
                 >
                   <Ionicons name="download-outline" size={18} color={palette.ink.secondary} />
@@ -770,6 +778,7 @@ function WalletView({ userId }: { userId?: string }) {
                 ))}
               </Animated.View>
 
+              <Text style={{ color: palette.ink.primary, marginBottom: 8 }}>{t('wallet.export_limit')}</Text>
               {/* ── Transactions section header ─────────────────────── */}
               <Animated.View style={[sectionStyle(3), { flexDirection: 'row', alignItems: 'center', marginBottom: 12, paddingLeft: 4 }]}>
                 <Text style={{ color: palette.ink.primary, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 }}>
@@ -779,7 +788,7 @@ function WalletView({ userId }: { userId?: string }) {
               </Animated.View>
             </View>
           }
-          ListEmptyComponent={
+          ListEmptyComponent={historyError ? null :
             <View style={{ paddingHorizontal: 16 }}>
               <EmptyState
                 icon="wallet-outline"
@@ -789,7 +798,11 @@ function WalletView({ userId }: { userId?: string }) {
             </View>
           }
           ListFooterComponent={
-            transactions.length > 0 && hasMore ? (
+            historyError ? (
+              <Pressable accessibilityRole="button" onPress={handleRefresh} style={{ padding: 16 }}>
+                <Text style={{ color: palette.ink.primary }}>{t('wallet.history_retry')}</Text>
+              </Pressable>
+            ) : transactions.length > 0 && hasMore ? (
               <View style={{ paddingVertical: 16, alignItems: 'center' }}>
                 <ActivityIndicator size="small" color={colors.brand.orange} />
               </View>
