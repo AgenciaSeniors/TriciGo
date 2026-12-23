@@ -27,7 +27,7 @@ function Live() {
     return {
       pickupLocation: ride.pickup_location, dropoffLocation: ride.dropoff_location, rideStatus: ride.status,
       driverLocation: driver && { latitude: driver.latitude, longitude: driver.longitude }, driverHeading: driver?.heading,
-      routeCoordinates: rest ?? trip, driverToPickupRoute: approach, driverEtaMinutes: eta || null,
+      routeCoordinates: rest ?? trip, driverToPickupRoute: approach, driverEtaMinutes: approach ? eta : null,
       nearbyVehicles: state === 'search' ? NEARBY : undefined,
       height: state === 'search' ? 150 : state === 'detail' ? 180 : 320,
       cornerOverlay: state === 'search' || state === 'detail' ? undefined : { top: 12, right: 12, width: 56, height: 56 },

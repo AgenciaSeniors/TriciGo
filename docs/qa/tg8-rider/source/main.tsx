@@ -9,6 +9,7 @@ import { darkColors } from '@tricigo/theme';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { FAKE_SUPABASE_KEY, FAKE_SUPABASE_URL } from '@tricigo/screen-test/network';
 import { liveMaps } from './mapbox-native';
 import { scene } from './stand-ins/scene';
 import { NEARBY, SERVICES, TRAIL, rideOf, sceneOf, STOPS, SELF, type State } from './states';
@@ -23,6 +24,18 @@ import RideDetailScreen from 'screen:ride/[id].tsx';
 const params = new URLSearchParams(location.search);
 const state = (params.get('state') ?? 'trip') as State;
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+
+// The street under a pin is asked for with a plain fetch, not through the client. Only that
+// screen: anywhere else the same settings send the price of the trip to a server that is not there.
+const page = globalThis as never as { __env: Record<string, string>; process?: unknown };
+Object.assign(page.__env, { EXPO_PUBLIC_SUPABASE_URL: FAKE_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY: FAKE_SUPABASE_KEY });
+if (state === 'pick') page.process ??= { env: page.__env };
+const realFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (!url.startsWith(FAKE_SUPABASE_URL)) return realFetch(input, init);
+  return json(url.endsWith('/get_nearest_cross_streets') ? [{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana', province: 'La Habana' }] : []);
+};
 
 const style = document.createElement('style');
 style.textContent = tailwind;
@@ -85,13 +98,15 @@ async function start() {
 function Page({ children }: { children?: ReactNode }) {
   const [shown] = useState(children);
   useEffect(() => {
-    // The capture waits for this: the maps have drawn every tile and nothing moves.
+    // The capture waits for this: the maps have drawn every tile, nothing moves and the texts are there.
     (window as never as { __why: unknown }).__why = () => [...liveMaps].map((m) => ({ tiles: m.areTilesLoaded(), loaded: m.loaded(), moving: m.isMoving(), style: m.isStyleLoaded() }));
     const timer = setInterval(() => {
       const maps = [...liveMaps];
       if (maps.length === 0 || !maps.every((m) => m.areTilesLoaded() && !m.isMoving())) return;
+      // The address of the pin is asked for once the map has stopped.
+      if (state === 'pick' && !document.body.textContent?.includes('Dragones')) return;
       clearInterval(timer);
-      setTimeout(() => { document.documentElement.dataset.ready = 'yes'; }, 1500);
+      setTimeout(() => { document.documentElement.dataset.ready = 'yes'; }, 2500);
     }, 200);
     return () => clearInterval(timer);
   }, []);

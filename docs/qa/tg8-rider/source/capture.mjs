@@ -52,7 +52,8 @@ let failed = 0;
 async function worker() {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
     const { state, theme } = job;
-    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, deviceScaleFactor: Number(scale), reducedMotion: 'reduce' });
+    // The phone's theme too: the app follows it unless the person chose another one.
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, deviceScaleFactor: Number(scale), reducedMotion: 'reduce', colorScheme: theme });
     page.on('console', (m) => { if (m.type() === 'error') console.log(`[${state} ${theme}]`, m.text().slice(0, 300)); });
     page.on('pageerror', (e) => console.log(`[${state} ${theme}] page error`, String(e.stack ?? e).slice(0, 600)));
     // The map is the only thing the sheet asks the network for.
