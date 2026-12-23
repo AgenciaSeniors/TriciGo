@@ -72,6 +72,8 @@ let isOnline = true;
 // connection; deviceOnline does not, so the retry tick knows it may try again.
 let deviceOnline = true;
 let retryTimer: ReturnType<typeof setInterval> | null = null;
+// When a replay last got no answer (epoch ms), and 0 after one that did.
+let replayFailedAt = 0;
 // The phone did not take the last save: what it has stored is not this queue.
 let unsaved = false;
 let initialization: Promise<void> = Promise.resolve();
@@ -219,7 +221,11 @@ export function setOnlineStatus(online: boolean) {
   const reconnected = online && !deviceOnline;
   deviceOnline = online;
   isOnline = online;
-  if (online) void processQueue();
+  // Every request without an answer makes the apps ask NetInfo again, and "still
+  // connected" comes back here. After a replay that failed that is not news: the
+  // retry tick decides. Taken as news, it sent a ticket again every 5 seconds.
+  const failedJustNow = Math.abs(Date.now() - replayFailedAt) < RETRY_TICK_MS;
+  if (reconnected || (online && !failedJustNow)) void processQueue();
   if (reconnected) reconnectListeners.forEach(listener => listener());
 }
 
@@ -427,13 +433,16 @@ async function processQueue() {
 
     try {
       await handler.run(...mutation.params);
+      replayFailedAt = 0;
       await remove(mutation);
     } catch (err) {
       if (isNetworkError(err)) {
         // Still offline, stop processing
+        replayFailedAt = Date.now();
         markRequestFailed();
         break;
       }
+      replayFailedAt = 0;
 
       // Its account left while the request was out: the server answered somebody else.
       if (!await canSend(mutation)) continue;
