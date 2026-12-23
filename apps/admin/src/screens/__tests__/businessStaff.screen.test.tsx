@@ -124,6 +124,54 @@ describe('everyone who works in the company', () => {
   });
 });
 
+describe('the company removes people while a page is open here', () => {
+  /** Every text put on the section, also one that lasts a single render: a node that left keeps its own. */
+  const watch = () => {
+    const said: string[] = [];
+    const keep = (records: MutationRecord[]) => { for (const record of records) for (const node of record.addedNodes) said.push(node.textContent ?? ''); };
+    const observer = new MutationObserver(keep);
+    observer.observe(section(), { childList: true, subtree: true });
+    return () => { keep(observer.takeRecords()); observer.disconnect(); return said.join(' | '); };
+  };
+
+  it('the next page is empty now: goes back to the last one with people, and never says that there is nobody', async () => {
+    people['company-a'] = staff('Trigal', 51);
+    await open();
+    await waitFor(() => expect(rows()).toHaveLength(50));
+    people['company-a']!.splice(10, 1);
+    const said = watch();
+    await press(next());
+    await waitFor(() => { expect(rows()).toHaveLength(50); expect(rows()).toContain('Trigal 051'); });
+    await waitFor(() => expect(title()).toBe(`${admin('businesses.employees_title')} (50)`));
+    expect(isDisabled(next())).toBe(true);
+    expect(isDisabled(button(admin('pagination.previous_page')))).toBe(true);
+    const words = said();
+    expect(words).toContain('Trigal 051');
+    expect(words).not.toContain('Sin empleados');
+    expect(words).not.toContain(admin('pagination.empty'));
+  });
+
+  it('goes back as many pages as it takes', async () => {
+    people['company-a'] = staff('Trigal', 151);
+    await open();
+    for (const first of ['Trigal 051', 'Trigal 101']) {
+      await press(await waitFor(() => { expect(isDisabled(next())).toBe(false); return next(); }));
+      await waitFor(() => expect(rows()[0]).toBe(first));
+    }
+    people['company-a'] = staff('Trigal', 60);
+    await press(next());
+    await waitFor(() => expect(rows()).toHaveLength(10));
+    expect(rows()[0]).toBe('Trigal 051');
+    await waitFor(() => expect(title()).toBe(`${admin('businesses.employees_title')} (60)`));
+  });
+
+  it('a company with nobody left says so, at its first page', async () => {
+    people['company-a'] = [];
+    await open();
+    await waitFor(() => expect(section().textContent).toContain('Sin empleados'));
+  });
+});
+
 it('the staff that could not be read says so and is read again; the company stays on the page', async () => {
   staffAnswer = failed;
   await open();
