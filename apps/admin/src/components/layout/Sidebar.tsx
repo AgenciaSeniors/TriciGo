@@ -69,7 +69,7 @@ export function Sidebar() {
   useEffect(() => {
     const aside = asideRef.current;
     if (!isOpen || !aside) return;
-    const closed = openWindow(aside, close);
+    const closed = openWindow(aside, { leave: close });
     (aside.querySelector<HTMLElement>('[aria-current="page"]') ?? focusableIn(aside)[0])?.focus();
     // Turned or widened to lg: the menu is part of the page again.
     const wide = window.matchMedia?.('(min-width: 1024px)');
