@@ -714,6 +714,14 @@
     z-index: 0;
   }
 
+  /* TG-8: the fixed map starts under the site's header (and the offline warning, when it
+     shows); the Mapbox logo, the "i" and the zoom buttons sit just below them. SiteTop
+     publishes their height; 64px is the header's height until it does. */
+  .track-map-hero .mapboxgl-ctrl-top-left,
+  .track-map-hero .mapboxgl-ctrl-top-right {
+    top: var(--site-top-h, 64px);
+  }
+
   /* A sheet the rider drags (TrackPanel): its height is --track-panel-pct % of the screen. */
   .track-panel {
     position: fixed;

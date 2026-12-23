@@ -10,6 +10,7 @@ import { siteMetadata } from '../lib/siteMetadata';
 import { THEME_SCRIPT } from '../lib/themeScript';
 import { DemoBanner } from '../components/DemoBanner';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
+import { SiteTop } from '../components/SiteTop';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
 import { CookieConsent } from '../components/CookieConsent';
 import { MarketingConsentPrompt } from '../components/MarketingConsentPrompt';
@@ -38,19 +39,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <I18nProvider>
           {/* Reserve the live warning's actual height above the header. Let
               the mobile menu scroll within the remaining viewport space. */}
-          <div
-            style={{
-              position: 'sticky',
-              top: 0,
-              zIndex: 50,
-              display: 'grid',
-              gridTemplateRows: 'auto minmax(0, 1fr)',
-              maxHeight: '100dvh',
-            }}
-          >
+          <SiteTop>
             <WebOfflineBanner />
             <WebHeader />
-          </div>
+          </SiteTop>
           {/* The rider's ride in progress, from any page: closing /track/<id>
               no longer loses it. Inside I18nProvider for useAuth and t(). */}
           <ActiveRideBanner />
