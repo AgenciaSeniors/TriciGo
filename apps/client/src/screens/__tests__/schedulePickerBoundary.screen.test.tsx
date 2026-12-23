@@ -1,12 +1,10 @@
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@tricigo/api';
-import * as picker from '@tricigo/screen-test/datetimepicker';
+import { dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { getButton, press, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
-
-const { dismissPicker, openPicker, pickWallClock } = picker;
 
 // December 31, 23:45:30 in Havana. Cuba retained UTC−4 for winter 2026–27.
 const server = Date.parse('2027-01-01T03:45:30Z');
@@ -33,9 +31,8 @@ describe.each(['android', 'ios'])('native schedule picker on %s', os => {
     await renderScreen(ScheduleRideRow, { value: pickup, onChange });
     await press(day());
 
-    // #1855 introduced the Android calendar harness and local-noon dates
-    // together. The PR base predates both. Never infer the contract from props.
-    if (os === 'android' && 'calendarDays' in picker) {
+    // Android draws a calendar in the phone's zone: noon keeps the day (#1855).
+    if (os === 'android') {
       expect(openPicker()).toMatchObject({
         mode: 'date',
         timeZoneName: undefined,
