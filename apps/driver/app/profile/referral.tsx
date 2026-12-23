@@ -3,7 +3,6 @@ import { View, FlatList, Alert, Share } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
@@ -97,7 +96,6 @@ export default function DriverReferralScreen() {
     setSubmitting(true);
     try {
       await referralService.applyReferralCode(userId, inputCode.trim());
-      Toast.show({ type: 'success', text1: t('profile.referral_success_title'), text2: t('profile.referral_success_message') });
       setInputCode('');
       setHasBeenReferred(true);
       setApplied(true);
@@ -137,6 +135,12 @@ export default function DriverReferralScreen() {
         </View>
       </Card>
     );
+  };
+
+  // After the mark, not over it: this notice waits for the person.
+  const showAppliedNotice = () => {
+    setApplied(false);
+    Alert.alert(t('profile.referral_success_title'), t('profile.referral_success_message'));
   };
 
   return (
@@ -244,7 +248,7 @@ export default function DriverReferralScreen() {
         />
       </View>
     </Screen>
-      {applied ? <SuccessOverlay title={t('profile.referral_applied', { defaultValue: '¡Código aplicado!' })} onDone={() => setApplied(false)} /> : null}
+      {applied ? <SuccessOverlay title={t('profile.referral_applied', { defaultValue: '¡Código aplicado!' })} onDone={showAppliedNotice} /> : null}
     </View>
   );
 }

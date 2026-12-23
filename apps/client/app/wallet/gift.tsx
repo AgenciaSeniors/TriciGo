@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, ActivityIndicator, Pressable, ScrollView, Share, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -138,6 +138,21 @@ export default function GiftScreen() {
   useEffect(() => {
     idempotencyKeyRef.current = null;
   }, [recipient?.id, amount, note]);
+
+  const navigation = useNavigation();
+  const leaveAfterGift = () => {
+    // The person went somewhere else meanwhile (a push opened another screen):
+    // going back now would close that one. The form is left clean instead.
+    if (!navigation.isFocused()) {
+      setSent(false);
+      setAmount('');
+      setNote('');
+      return;
+    }
+    // Opened from a gift QR with the app closed, there is nothing to go back to.
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/wallet');
+  };
 
   const handleSend = async () => {
     if (!userId || !recipient || !canSend || sent) return;
@@ -400,7 +415,7 @@ export default function GiftScreen() {
         <GiftQrScanner visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={handleScanned} />
       </View>
     </Screen>
-      {sent ? <SuccessOverlay title={t('gift.success_title', { defaultValue: '¡Regalo enviado!' })} onDone={() => router.back()} /> : null}
+      {sent ? <SuccessOverlay title={t('gift.success_title', { defaultValue: '¡Regalo enviado!' })} onDone={leaveAfterGift} /> : null}
     </View>
   );
 }

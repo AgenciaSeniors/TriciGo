@@ -8,8 +8,8 @@ import { act } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { navigation, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { resetMotionForTests, startMotion, SUCCESS_OVERLAY_MS } from '@tricigo/ui/motion';
@@ -46,7 +46,8 @@ beforeEach(async () => {
   useAuthStore.setState({ user: { id: USER } as never });
   await backend.signIn({ id: USER });
   setSearchParams({ code: 'FRIEND01' });
-  vi.mocked(router.back).mockClear();
+  vi.mocked(router.canGoBack).mockReturnValue(true);
+  navigation.isFocused.mockReturnValue(true);
 });
 
 afterEach(() => { vi.restoreAllMocks(); resetMotionForTests(); });
@@ -77,6 +78,24 @@ describe('driver gift sent', () => {
     await waitFor(() => expect(router.back).toHaveBeenCalledTimes(1), 2000);
     expect(overlay()).toBeNull();
     expect(sentGifts()).toHaveLength(1);
+  });
+
+  it.each([['with the mark', false], ['with reduce motion', true]])('opened from a gift QR with the app closed, it goes to the wallet (%s)', async (_name, reduceMotion) => {
+    vi.mocked(router.canGoBack).mockReturnValue(false);
+    await sendGift(reduceMotion);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(tabs)/wallet'), SUCCESS_OVERLAY_MS + 2000);
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
+  it('left open under another screen, it closes nothing and is clean on the way back', async () => {
+    await sendGift(false);
+    await waitFor(() => expect(overlay()).not.toBeNull(), 2000);
+    navigation.isFocused.mockReturnValue(false);
+    await waitFor(() => expect(overlay()).toBeNull(), SUCCESS_OVERLAY_MS + 2000);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect((getField('0') as HTMLInputElement).value).toBe('');
+    expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
   });
 
   it('a gift that failed shows no mark and stays on the screen', async () => {

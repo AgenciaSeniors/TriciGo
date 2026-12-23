@@ -465,9 +465,12 @@ function IncomingRideCardInner({
   // The bar shrinks by scale and its colour changes by covering it with the next
   // one, so it runs on the interface thread: animating the width and the colour
   // needed JavaScript on every frame, while the driver decides (TG-457).
-  const barScale = progressAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
-  const soonOpacity = progressAnim.interpolate({ inputRange: [0.66, 0.83], outputRange: [0, 1], extrapolate: 'clamp' });
-  const lastOpacity = progressAnim.interpolate({ inputRange: [0.83, 1], outputRange: [0, 1], extrapolate: 'clamp' });
+  // Built once: the card renders every second.
+  const bar = useMemo(() => ({
+    scaleX: progressAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+    soon: progressAnim.interpolate({ inputRange: [0.66, 0.83], outputRange: [0, 1], extrapolate: 'clamp' }),
+    last: progressAnim.interpolate({ inputRange: [0.83, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
+  }), [progressAnim]);
 
   return (
     <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
@@ -498,11 +501,11 @@ function IncomingRideCardInner({
               borderRadius: 2,
               backgroundColor: midnightEmber.accent[500],
               transformOrigin: 'left',
-              transform: [{ scaleX: barScale }],
+              transform: [{ scaleX: bar.scaleX }],
             }}
           >
-            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.accent[700], opacity: soonOpacity }} />
-            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.state.danger, opacity: lastOpacity }} />
+            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.accent[700], opacity: bar.soon }} />
+            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.state.danger, opacity: bar.last }} />
           </Animated.View>
         </View>
 

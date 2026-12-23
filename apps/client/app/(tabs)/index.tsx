@@ -2517,8 +2517,8 @@ function NativeHomeScreen() {
       <>
         <Screen bg="cuban" padded scroll={enableScroll} edges={screenEdges}>
           {/* Keyed by step: each panel mounts transparent and comes in once. The
-              active ride holds a map, so it fades without moving. */}
-          <StepEnter key={flowStep} style={{ flex: 1 }} shift={flowStep === 'active' ? 0 : undefined}>
+              ones with a map fade without moving. */}
+          <StepEnter key={flowStep} style={{ flex: 1 }} shift={flowStep === 'completed' ? undefined : 0}>
             {flowStep === 'reviewing' && <ReviewingView />}
             {flowStep === 'searching' && <SearchingView key={selectedRideId ?? undefined} />}
             {flowStep === 'active' && <RideActiveView key={assignmentKey} />}
