@@ -42,8 +42,9 @@ revokes it after the account is gone (`_shared/apple-revocation.ts`).
 - It needs the secrets of `docs/APPLE_ACTIVATION_RUNBOOK.md`, section
   "Revocar el permiso al eliminar una cuenta". Without them the log says
   `not_configured`.
-- Not covered: the web page `/account/delete` and the panel's deletion of
-  unfinished sign-ups, which cannot open Apple's sheet.
+- The web page `/account/delete` cannot open Apple's sheet. It tells the
+  person, before deleting, to remove TriciGo by hand, with Apple's link.
+- Not covered: the panel's deletion of unfinished sign-ups.
 
 ## Refusals
 

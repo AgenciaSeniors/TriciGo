@@ -26,6 +26,8 @@ the older function ignores the body of a new app, and the person is told to
 remove TriciGo by hand. An OTA is enough for the apps: the Apple module is
 already in both binaries.
 
-**Left out:** `/account/delete` on the web and `admin-delete-pending-account`
-cannot open Apple's sheet. If somebody used Apple in both apps, only the
+**On the web,** `/account/delete` cannot open Apple's sheet: it tells the person,
+before deleting, to remove TriciGo by hand.
+
+**Left out:** `admin-delete-pending-account`, which has no person in front. If somebody used Apple in both apps, only the
 permission of the app they delete from is revoked.
