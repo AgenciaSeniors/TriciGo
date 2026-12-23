@@ -189,3 +189,43 @@ describe('TG8-C3-09: sizes, transforms, fallbacks, computed keys and aliases', (
     expect(checkFile('apps/x/A.ts', "import mapboxgl from 'mapbox-gl';\nconst m = createMapboxWebMap(mapboxgl, { container }, 'top-left');\nconst seen = new Map<string, number>();")).toEqual([]);
   });
 });
+
+// TG8-C4-06 (cross-review tg8-map-attribution-c4): the six mutations the reviewer ran,
+// each next to a legitimate rule or map that must still pass.
+describe('TG8-C4-06: the logo image, scale, clip-path, calc() and Map aliases', () => {
+  it.each([
+    '.mapboxgl-ctrl-logo { background-image: none !important }',
+    '.mapboxgl-ctrl-logo { background: transparent }',
+    '.mapboxgl-ctrl-logo { scale: 0 }',
+    '.mapboxgl-ctrl-attrib { scale: 1 0 }',
+    '.mapboxgl-ctrl-attrib { clip-path: inset(100%) }',
+    '.mapboxgl-ctrl-logo { opacity: calc(0) }',
+    '.mapboxgl-ctrl-logo { opacity: calc(1 - 1) }',
+    '.mapboxgl-ctrl-logo { width: calc(10px * 0) }',
+  ])('fail on %s', (css) => {
+    expect(checkFile('apps/x/a.css', css)).not.toEqual([]);
+  });
+
+  it.each([
+    '.mapboxgl-ctrl-attrib { background: rgba(255, 255, 255, 0.8) }',
+    '.mapboxgl-ctrl-attrib { background-color: var(--bg-card) }',
+    '.mapboxgl-ctrl-logo { scale: 1.1 }',
+    '.mapboxgl-ctrl-attrib { clip-path: none }',
+    '.mapboxgl-ctrl-logo { opacity: calc(1 - 0.2) }',
+    '.mapboxgl-ctrl-top-left { top: calc(var(--site-top-h) + 8px) }',
+    '.x { scale: 0; background-image: none }',
+  ])('pass %s', (css) => {
+    expect(checkFile('apps/x/a.css', css)).toEqual([]);
+  });
+
+  it('fail on mapboxgl.Map kept under another name', () => {
+    expect(checkFile('apps/x/A.ts', 'const GM = mapboxgl.Map;\nconst m = new GM({ container });')).not.toEqual([]);
+    expect(checkFile('apps/x/A.ts', "const GM = gl['Map'];\nconst m = new GM({ container });")).not.toEqual([]);
+    expect(checkFile('apps/x/A.ts', 'const { Map } = mapboxgl;\nconst m = new Map({ container });')).not.toEqual([]);
+  });
+
+  it('do not mistake JavaScript’s own Map for mapbox-gl’s', () => {
+    expect(checkFile('apps/x/A.ts', 'const cache = new Map<string, number>();\nconst Other = Map;\nconst m = new Other();')).toEqual([]);
+    expect(checkFile('apps/x/A.ts', "const { Set } = globalThis;\nconst s = new Set();\nconst m = new Map();")).toEqual([]);
+  });
+});

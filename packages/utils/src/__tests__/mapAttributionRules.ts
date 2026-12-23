@@ -15,7 +15,16 @@
 //     opacity of zero in any spelling, a width or height of zero, or a scale to
 //     nothing; a `var(--x, 0)` counts as its fallback (TG8-C3-09).
 //   - A computed key that is a literal (`['attributionControl']`) counts as the key,
-//     and mapbox-gl's Map imported or destructured under another name counts as Map.
+//     and mapbox-gl's Map imported, destructured or assigned under another name counts
+//     as Map (TG8-C4-06).
+//   - CSS also may not replace the logo's background image, set `scale` or a
+//     `clip-path` on a control; a `calc()` of plain numbers counts as its result.
+//
+// What a static check cannot see: a value computed at run time (`style.setProperty`
+// with a variable, a class toggled by code), a selector that reaches the controls
+// without naming them (`.map > div > a`), CSS loaded from elsewhere, and something
+// of ours drawn over the corner. The last one is what the geometry tests of each
+// map cover; the rest is left to review.
 // ============================================================
 
 import ts from 'typescript';
@@ -70,6 +79,17 @@ function isOrnamentsCall(e: ts.Expression): boolean {
     || (ts.isPropertyAccessExpression(callee) && callee.name.text === 'mapboxOrnaments');
 }
 
+const GLOBALS = new Set(['globalThis', 'window', 'self', 'global']);
+
+/** `x.Map` or `x['Map']`, on anything but the global object. */
+function isMapMember(e: ts.Expression): boolean {
+  const owner = ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? unwrap(e.expression) : null;
+  if (owner == null || (ts.isIdentifier(owner) && GLOBALS.has(owner.text))) return false;
+  if (ts.isPropertyAccessExpression(e)) return e.name.text === 'Map';
+  const arg = (e as ts.ElementAccessExpression).argumentExpression;
+  return (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) && arg.text === 'Map';
+}
+
 function tagLast(tag: ts.JsxTagNameExpression): string {
   if (ts.isIdentifier(tag)) return tag.text;
   if (ts.isPropertyAccessExpression(tag)) return tag.name.text;
@@ -93,8 +113,19 @@ export function checkCode(file: string, text: string): string[] {
       }
     }
     if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && ts.isIdentifier(node.name)) {
-      const key = node.propertyName && (ts.isIdentifier(node.propertyName) || ts.isStringLiteral(node.propertyName)) ? node.propertyName.text : null;
-      if (key === 'Map') mapAliases.add(node.name.text);
+      // TG8-C4-06: `const { Map } = mapboxgl` too, not only `{ Map: GlMap }`. Only the
+      // global object can hand out JavaScript's own Map this way.
+      const key = node.propertyName
+        ? (ts.isIdentifier(node.propertyName) || ts.isStringLiteral(node.propertyName) ? node.propertyName.text : null)
+        : node.name.text;
+      const from = ts.isVariableDeclaration(node.parent.parent) ? node.parent.parent.initializer : undefined;
+      const fromGlobal = from != null && ts.isIdentifier(unwrap(from)) && GLOBALS.has((unwrap(from) as ts.Identifier).text);
+      if (key === 'Map' && !fromGlobal) mapAliases.add(node.name.text);
+    }
+    // TG8-C4-06: `const GM = mapboxgl.Map` (or `gl['Map']`).
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const init = unwrap(node.initializer);
+      if (isMapMember(init)) mapAliases.add(node.name.text);
     }
     ts.forEachChild(node, collect);
   };
@@ -147,9 +178,7 @@ export function checkCode(file: string, text: string): string[] {
     // A mapbox-gl map built outside the helper.
     if (!isHelper && ts.isNewExpression(node)) {
       const callee = unwrap(node.expression);
-      if ((ts.isPropertyAccessExpression(callee) && callee.name.text === 'Map')
-        || (ts.isElementAccessExpression(callee) && ts.isStringLiteral(callee.argumentExpression) && callee.argumentExpression.text === 'Map')
-        || (ts.isIdentifier(callee) && mapAliases.has(callee.text))) {
+      if (isMapMember(callee) || (ts.isIdentifier(callee) && mapAliases.has(callee.text))) {
         flag(node, 'a web map built without createMapboxWebMap()');
       }
     }
@@ -192,9 +221,14 @@ export function checkCssText(cssIn: string): string[] {
     if (i < 0) return;
     const prop = text.slice(0, i).trim().toLowerCase();
     // A custom property's fallback is the value a page without it gets: `var(--x, 0)` is 0.
-    const value = withFallbacks(text.slice(i + 1).replace(/!\s*important/i, '').trim().toLowerCase());
+    const value = withCalc(withFallbacks(text.slice(i + 1).replace(/!\s*important/i, '').trim().toLowerCase()));
+    const isLogo = /mapboxgl-ctrl-logo/.test(path.join(' '));
     const hides =
       (prop === 'display' && value === 'none')
+      // TG8-C4-06: the logo is its background image; replacing or removing it hides it.
+      || (isLogo && (prop === 'background' || prop === 'background-image') && !/url\(/.test(value))
+      || (prop === 'scale' && value.split(/[\s,]+/).some((a) => isZero(a)))
+      || (prop === 'clip-path' && value !== 'none')
       || (prop === 'visibility' && (value === 'hidden' || value === 'collapse'))
       || (prop === 'opacity' && isZero(value))
       // TG8-C3-09: a box of no size, or scaled to nothing.
@@ -226,6 +260,45 @@ export function checkCssText(cssIn: string): string[] {
 function isZero(value: string): boolean {
   const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(%|px|em|rem|vw|vh|pt)?$/.exec(value.trim());
   return m != null && Number(m[1]) === 0;
+}
+
+/** A `calc()` of plain numbers (units ignored) read as its result; anything else stays as written. */
+function withCalc(value: string): string {
+  return value.replace(/calc\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, (all, expr: string) => {
+    const n = evalArithmetic(expr);
+    return n == null ? all : String(n);
+  });
+}
+
+/** + - * / and parentheses over numbers with an optional unit; null if it is anything else. */
+function evalArithmetic(src: string): number | null {
+  const tokens = src.match(/\d*\.?\d+(?:e[+-]?\d+)?[a-z%]*|[-+*/()]|\S/g) ?? [];
+  let i = 0;
+  const num = (): number | null => {
+    const t = tokens[i++];
+    if (t === '(') { const v = sum(); return tokens[i++] === ')' ? v : null; }
+    if (t === '-') { const v = num(); return v == null ? null : -v; }
+    const m = t != null ? /^(\d*\.?\d+(?:e[+-]?\d+)?)[a-z%]*$/.exec(t) : null;
+    return m ? Number(m[1]) : null;
+  };
+  const product = (): number | null => {
+    let v = num();
+    while (v != null && (tokens[i] === '*' || tokens[i] === '/')) {
+      const op = tokens[i++]; const r = num();
+      v = r == null ? null : op === '*' ? v * r : v / r;
+    }
+    return v;
+  };
+  function sum(): number | null {
+    let v = product();
+    while (v != null && (tokens[i] === '+' || tokens[i] === '-')) {
+      const op = tokens[i++]; const r = product();
+      v = r == null ? null : op === '+' ? v + r : v - r;
+    }
+    return v;
+  }
+  const v = sum();
+  return v != null && i === tokens.length && Number.isFinite(v) ? v : null;
 }
 
 /** `var(--x, fallback)` read as its fallback (innermost first); without one it stays as written. */
@@ -260,7 +333,7 @@ export function checkCss(file: string, text: string): string[] {
  * Text any rule could match. A file without it is skipped unparsed (the guard
  * reads every source file of the apps); the filter only has to be wide enough.
  */
-const MAY_MATTER = /MapView|logoEnabled|attributionEnabled|attributionControl|\.\s*Map\b|\[\s*['"`]Map['"`]\s*\]|mapboxgl-ctrl|mapbox-gl|\bMap\s*(?:as\b|:)/;
+const MAY_MATTER = /MapView|logoEnabled|attributionEnabled|attributionControl|\.\s*Map\b|\[\s*['"`]Map['"`]\s*\]|mapboxgl-ctrl|mapbox-gl|\bMap\s*(?:as\b|:)|[{,]\s*Map\s*[,}]/;
 
 /** Every violation of one file. */
 export function checkFile(file: string, text: string): string[] {
