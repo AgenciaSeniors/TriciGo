@@ -81,9 +81,12 @@ const ROW_TEXT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', f
 // The note of a gift or the text stored with the movement: plain text that a person may have written,
 // so it is cut at a few lines and a long word breaks.
 const ROW_NOTE_STYLE: CSSProperties = {
-  fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0', overflowWrap: 'anywhere',
+  fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, overflowWrap: 'anywhere',
   display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: MOVEMENT_NOTE_LINES, overflow: 'hidden',
 };
+// It goes under the title and the amount, as wide as the row, with the title's margin: beside the amount
+// it was cut sooner.
+const ROW_WHOLE_LINE_STYLE: CSSProperties = { flex: '1 0 100%', minWidth: 0, paddingLeft: 'calc(8px + 0.75rem)' };
 const ROW_AMOUNT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto', textAlign: 'right' };
 
 // Label for a filter tab (i18n). Module-scope helper takes `t`.
@@ -886,6 +889,15 @@ function WalletView({ userId }: { userId: string }) {
                 const usdCaption = movement.kind === 'fx'
                   ? t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })
                   : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
+                const small: CSSProperties = { fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' };
+                const details = (
+                  <>
+                    {payment && <p style={small}>{payment}</p>}
+                    <p style={small}>
+                      {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
+                    </p>
+                  </>
+                );
                 const content = (
                   <>
                     <div style={ROW_TEXT_STYLE}>
@@ -898,15 +910,7 @@ function WalletView({ userId }: { userId: string }) {
                         <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
                           {title}
                         </p>
-                        {note && <p style={ROW_NOTE_STYLE}>{note}</p>}
-                        {payment && (
-                          <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                            {payment}
-                          </p>
-                        )}
-                        <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                          {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
-                        </p>
+                        {!note && details}
                       </div>
                     </div>
                     <div style={ROW_AMOUNT_STYLE}>
@@ -922,6 +926,12 @@ function WalletView({ userId }: { userId: string }) {
                       </div>
                       {ride && <span aria-hidden="true" style={{ color: 'var(--text-secondary)' }}>›</span>}
                     </div>
+                    {note && (
+                      <div style={ROW_WHOLE_LINE_STYLE}>
+                        <p style={ROW_NOTE_STYLE}>{note}</p>
+                        {details}
+                      </div>
+                    )}
                   </>
                 );
                 return ride ? (

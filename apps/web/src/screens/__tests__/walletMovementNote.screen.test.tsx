@@ -50,12 +50,12 @@ async function open(rows: unknown[], sign: string) {
   await renderScreen(WalletPage);
   await waitFor(() => expect(document.querySelector('.wallet-tx-list')?.textContent).toContain(sign));
 }
-/** The texts of the row that has this one, from top to bottom, without its amount. */
-const lines = (text: string) => {
-  const found = [...document.querySelectorAll('.wallet-tx-list p')].find((p) => p.textContent === text);
-  if (!found) throw new Error(`no row says ${text}: ${screenText()}`);
-  return [...found.parentElement!.children].map((line) => line.textContent);
-};
+/** The texts of the row whose title is this one, from top to bottom, without its amount. */
+function lines(text: string): string[] {
+  const row = Array.from(document.querySelectorAll('.wallet-tx-item')).find((item) => item.querySelector('p')?.textContent === text);
+  if (!row) throw new Error(`no row says ${text}: ${screenText()}`);
+  return Array.from(row.querySelectorAll('p')).map((line) => line.textContent!);
+}
 
 describe('/wallet: the text stored with a movement', { timeout: 30_000 }, () => {
   it('goes under the title and above the day: a ride, an adjustment and a bonus', async () => {
