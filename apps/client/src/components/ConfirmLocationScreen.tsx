@@ -30,7 +30,7 @@ ensureMapboxToken();
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
-/** The confirm button's row: how far up it sits, and how tall the button is. */
+/** The confirm button's row: how far up it sits, and how tall the button is at least. */
 const CONFIRM_BAR_BOTTOM = Platform.OS === 'ios' ? 40 : 24;
 const CONFIRM_BUTTON_HEIGHT = 56;
 
@@ -106,6 +106,9 @@ export function ConfirmLocationScreen({
   // caption: a pin with no street within 200 m used to render
   // "Cerro, La Habana" exactly like a real address — 13 % of prod dropoffs.
   const [source, setSource] = useState<StructuredAddress['source'] | null>(null);
+  // TG-8: the confirm row's rendered height. A long label or enlarged text wraps it to two
+  // lines; the Mapbox logo and the "i" sit above what it really takes, not above 56 pt.
+  const [confirmBarHeight, setConfirmBarHeight] = useState(CONFIRM_BUTTON_HEIGHT);
   const centerRef = useRef<GeoPoint>(initialLocation ?? getMapFallbackLatLng());
   const [isGeocoding, setIsGeocoding] = useState(false);
   // Confirm button is decoupled from geocoding — see handleConfirm.
@@ -401,7 +404,7 @@ export function ConfirmLocationScreen({
           }
         }}
         // TG-8: the Mapbox logo and attribution, just above the confirm button.
-        {...mapboxOrnaments(CONFIRM_BAR_BOTTOM + CONFIRM_BUTTON_HEIGHT)}
+        {...mapboxOrnaments(CONFIRM_BAR_BOTTOM + Math.max(CONFIRM_BUTTON_HEIGHT, confirmBarHeight))}
         // Natural map orientation in the pin picker: let the user rotate AND
         // tilt the map with two fingers (was hard-disabled). The address is
         // derived from getCenter() (the screen-center pixel), which is
@@ -661,6 +664,8 @@ export function ConfirmLocationScreen({
 
       {/* Bottom confirm button */}
       <View
+        testID="confirm-bar"
+        onLayout={(e) => setConfirmBarHeight(e.nativeEvent.layout.height)}
         style={{
           position: 'absolute',
           bottom: CONFIRM_BAR_BOTTOM,

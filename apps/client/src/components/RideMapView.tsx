@@ -4,7 +4,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, mapLabelLocale, mapboxOrnaments } from '@tricigo/utils';
-import { MAP_PAD } from '@/lib/mapPadding';
 import { PlacesLayer } from './PlacesLayer';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -124,6 +123,14 @@ interface RideMapViewProps {
    * camera does not move on every layout pass.
    */
   fitPadding?: { top: number; bottom: number } | 'hold' | null;
+  /**
+   * TG-8: how much of the map's bottom is covered on screen right now (a sheet, a
+   * panel, a label above them), measured by the screen (coverFromTops). The Mapbox
+   * logo and the "i" sit one margin above it. Apart from `fitPadding` on purpose:
+   * the camera may hold its framing while what covers the map changes. Omitted:
+   * `bottomOverlay`.
+   */
+  ornamentsBottom?: number;
 }
 
 /** The padding the fit had before TG-106, kept for every other screen. */
@@ -222,6 +229,7 @@ function RideMapViewInner({
   onPlacePress,
   show3dBuildings = false,
   fitPadding,
+  ornamentsBottom,
 }: RideMapViewProps, ref: React.Ref<RideMapViewHandle>) {
   ensureMapboxToken();
   const MapboxGL = getMapboxGL();
@@ -791,9 +799,9 @@ function RideMapViewInner({
   fitPaddingRef.current = nextFitPadding(fitPadding, fitPaddingRef.current);
   const padTop = fitPaddingRef.current.top;
   const padBottom = fitPaddingRef.current.bottom;
-  // TG-8: what covers the map's bottom, for the Mapbox logo and attribution: the
-  // booking sheet (the fit padding is its height plus MAP_PAD), else the banner.
-  const ornamentCover = fitPaddingRef.current === DEFAULT_FIT_PADDING ? bottomOverlay : padBottom - MAP_PAD;
+  // TG-8: what covers the map's bottom, for the Mapbox logo and attribution, as the
+  // screen measured it; never the camera's padding, which holds while the sheet moves.
+  const ornamentCover = ornamentsBottom ?? bottomOverlay;
   const boundsCamera = useMemo(() => {
     if (!bounds || fitKey === droppedFitKey.current) return null;
     return {

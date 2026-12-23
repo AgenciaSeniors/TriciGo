@@ -1,5 +1,5 @@
 import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
-import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact, coverFromTops } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
@@ -4463,6 +4463,12 @@ function SelectingView({ openPicker }: {
       : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
+  // TG-8: the Mapbox logo and the "i" sit above whatever is drawn over the map's bottom
+  // now (the sheet, the pickup panel, the distance label), measured, never the camera's.
+  const [pickupPanelTop, setPickupPanelTop] = useState<number | null>(null);
+  const [routePillTop, setRoutePillTop] = useState<number | null>(null);
+  const showRoutePill = !searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0;
+  const mapOrnamentsBottom = coverFromTops(mapHeight, [sheetShown && sheetTop, !searchingField && pickupMissing && pickupPanelTop, showRoutePill && routePillTop]);
   // "Reintentar" prices the trip again; a request goes through confirmRide.
   const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
@@ -4522,6 +4528,7 @@ function SelectingView({ openPicker }: {
         onPlacePress={(_name, lng, lat) => openPickerAt(lng, lat)}
         // TG-106: the trip in the band between the address card and the sheet.
         fitPadding={mapFitPadding}
+        ornamentsBottom={mapOrnamentsBottom}
       />
 
       {/* "Center on my location". This fullscreen map was the only one
@@ -4819,9 +4826,9 @@ function SelectingView({ openPicker }: {
           keeps the previous trip's answer while it loads, so after swapping
           the points it could read another distance than the quote. No quote
           for this trip yet, no pill: the store drops another trip's prices. */}
-      {!searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
+      {showRoutePill && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
-        <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
+        <View testID="route-pill" onLayout={(e) => setRoutePillTop(e.nativeEvent.layout.y)} style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
@@ -4830,7 +4837,7 @@ function SelectingView({ openPicker }: {
 
       {/* TG-79: in the vehicle sheet's place while there is no pickup to price from. */}
       {!searchingField && pickupMissing && (
-        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
+        <View testID="pickup-panel" onLayout={(e) => setPickupPanelTop(e.nativeEvent.layout.y)} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
           <Text variant="h4" accessibilityRole="header">
             {choosePickupText}
           </Text>

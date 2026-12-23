@@ -15,6 +15,9 @@ import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { renderScreen } from '@tricigo/screen-test/dom';
+import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
+
+installFakeLayout();
 import { POI_LAYER_ID } from '@tricigo/utils';
 
 type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number; paddingBottom: number }; centerCoordinate?: number[] };
@@ -130,19 +133,25 @@ describe('rider map shows the Mapbox logo and attribution (TG-8)', () => {
     expectOrnamentsAt(8);
   });
 
-  it('the booking map puts them just above the sheet it is fitted around', async () => {
-    // bookingMapPadding: bottom = map height − sheet top + 16 (MAP_PAD).
-    await renderMap({ fullscreen: true, pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 180, bottom: 316 } });
-    expectOrnamentsAt(316 - 16 + 8);
-    // While the sheet is away ('hold') they stay where the last framing put them.
-    await setProps({ fitPadding: 'hold' });
+  it('the booking map puts them above what the screen measured, apart from the camera (TG8-03)', async () => {
+    await renderMap({ fullscreen: true, pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 180, bottom: 316 }, ornamentsBottom: 300 });
     expectOrnamentsAt(308);
+    const framed = camera().bounds;
+    // The keyboard lifts the sheet (300 → 510 pt) and the camera holds its framing:
+    // the logo and the "i" follow the sheet, the camera does not move.
+    await setProps({ fitPadding: 'hold', ornamentsBottom: 510 });
+    expectOrnamentsAt(518);
+    expect(camera().bounds).toEqual(framed);
   });
 
-  it('the location picker keeps them above the confirm button', async () => {
+  it('the location picker keeps them above the confirm button it measured (TG8-08)', async () => {
     await renderScreen(() => <ConfirmLocationScreen mode="pickup" onConfirm={vi.fn()} onClose={vi.fn()} />);
-    // Android in the tests: the button bar sits 24 pt up and is 56 pt tall.
+    // Android in the tests: the button bar sits 24 pt up and is at least 56 pt tall.
     expectOrnamentsAt(24 + 56 + 8);
+    // "Confirmar de todos modos" at text scale 2 wraps to two lines: 128 pt.
+    const bar = document.querySelector('[data-testid="confirm-bar"]')!;
+    await act(async () => { await layoutView(bar, { y: 600, height: 128 }); });
+    expectOrnamentsAt(24 + 128 + 8);
   });
 });
 

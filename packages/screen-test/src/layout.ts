@@ -73,3 +73,39 @@ export function scrollViewHolding(text: string, root: ParentNode = document.body
   }
   throw new Error(`"${text}" is not on screen`);
 }
+
+// ------------------------------------------------------------
+// Firing onLayout (TG-8). jsdom has no layout and no ResizeObserver, so
+// react-native-web never calls a View's onLayout. installFakeLayout() gives
+// react-native-web a ResizeObserver it can use; layoutView() then says where an
+// element is (its y in its parent and its height) and fires its onLayout the
+// way react-native-web does (UIManager.measure, after a timeout of 0).
+// ------------------------------------------------------------
+
+type LayoutCallback = (entries: Array<{ target: Element }>) => void;
+const layoutState: { callbacks: LayoutCallback[] } = (globalThis as { __fakeLayout?: { callbacks: LayoutCallback[] } }).__fakeLayout
+  ?? ((globalThis as { __fakeLayout?: { callbacks: LayoutCallback[] } }).__fakeLayout = { callbacks: [] });
+
+/** Call before the first render of the file: react-native-web keeps the first ResizeObserver it gets. */
+export function installFakeLayout(): void {
+  const w = window as unknown as { ResizeObserver?: unknown };
+  if (w.ResizeObserver) return;
+  w.ResizeObserver = class FakeResizeObserver {
+    constructor(callback: LayoutCallback) { layoutState.callbacks.push(callback); }
+    observe() { /* layoutView() decides when */ }
+    unobserve() { /* nothing to stop */ }
+    disconnect() { /* nothing to stop */ }
+  };
+}
+
+/** Put `el` at `y` in its parent with `height`, and fire its onLayout. Await it inside act(). */
+export async function layoutView(el: Element, box: { y: number; height: number; x?: number; width?: number }): Promise<void> {
+  const define = (key: string, value: unknown) => Object.defineProperty(el, key, { configurable: true, value });
+  define('offsetTop', box.y);
+  define('offsetLeft', box.x ?? 0);
+  define('offsetHeight', box.height);
+  define('offsetWidth', box.width ?? 360);
+  define('offsetParent', null);
+  for (const cb of layoutState.callbacks) cb([{ target: el }]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
