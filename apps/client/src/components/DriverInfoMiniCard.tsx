@@ -19,7 +19,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { formatRating } from '@tricigo/utils';
+import { formatRating, MAP_THEME } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -228,7 +228,8 @@ function TripSummary({
     <View style={[styles.summary, { borderTopColor: divider }]}>
       {pickupAddress ? (
         <View style={styles.summaryRow}>
-          <View style={[styles.summaryDot, { backgroundColor: '#22c55e' }]} />
+          {/* The disc of the pickup on the map right above. */}
+          <View testID="summary-pickup-dot" style={[styles.summaryDot, { backgroundColor: MAP_THEME[isDark ? 'dark' : 'light'].pickup.disc }]} />
           <Text style={[styles.summaryRowText, { color: text }]} numberOfLines={1}>
             {shownAddress(pickupAddress)}
           </Text>

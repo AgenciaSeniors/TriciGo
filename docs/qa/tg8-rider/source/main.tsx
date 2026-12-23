@@ -1,0 +1,84 @@
+// The rider's screens with a ride in them, one state per page: ?state=trip&theme=dark
+import { createElement, useEffect, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import tailwind from 'virtual:tailwind';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { i18n, initI18n } from '@tricigo/i18n';
+import { rideService } from '@tricigo/api';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { liveMaps } from './mapbox-native';
+import { scene } from './stand-ins/scene';
+import { NEARBY, rideOf, sceneOf, STOPS, SELF, type State } from './states';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { themeStore } from '@/stores/theme.store';
+import { RideActiveView } from '@/components/RideActiveView';
+import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
+import HomeScreen from 'screen:(tabs)/index.tsx';
+import RideDetailScreen from 'screen:ride/[id].tsx';
+
+const params = new URLSearchParams(location.search);
+const state = (params.get('state') ?? 'trip') as State;
+const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+
+const style = document.createElement('style');
+style.textContent = tailwind;
+
+async function start() {
+  if (!i18n.isInitialized) initI18n('es');
+  document.documentElement.classList.toggle('dark', theme === 'dark');
+  themeStore.setState({ resolvedScheme: theme } as never);
+  setSafeAreaInsets({ top: 28, bottom: 24 });
+  (window as never as { __self: unknown }).__self = SELF;
+
+  const ride = rideOf(state);
+  scene.now = sceneOf(state);
+  const rider = { id: ride.customer_id, phone: '+5350000001', full_name: 'Pasajera Prueba', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null };
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(STOPS));
+  backend.onPath('/rest/v1/rpc/find_nearby_vehicles', () => json(NEARBY));
+  (rideService as never as Record<string, unknown>).subscribeToWaypoints = () => ({ unsubscribe: () => undefined });
+  useAuthStore.getState().setUser(rider as never);
+  await backend.signIn(rider as never);
+  setSearchParams({ id: ride.id });
+
+  let screen: ReactNode;
+  if (state === 'pick') {
+    screen = createElement(ConfirmLocationScreen, { mode: 'pickup', initialLocation: ride.pickup_location, onConfirm: () => undefined, onClose: () => undefined } as never);
+  } else if (state === 'detail') {
+    screen = createElement(RideDetailScreen);
+  } else if (state === 'search') {
+    await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+    useRideStore.setState({ activeRide: { ...ride, created_at: new Date().toISOString() }, flowStep: 'searching' } as never);
+    screen = createElement(HomeScreen);
+  } else {
+    useRideStore.getState().setActiveRide(ride as never);
+    useRideStore.getState().setRideWithDriver({ ...ride, driver_name: 'Yoel M.', driver_rating: 4.9, vehicle_type: ride.service_type.startsWith('moto') ? 'moto' : 'triciclo', vehicle_make: 'Triciclo', vehicle_model: 'Eléctrico', vehicle_color: 'Rojo', vehicle_plate: 'P 045 812', driver_phone: '+5350000002', driver_total_rides: 214 } as never);
+    useRideStore.getState().setFlowStep('active' as never);
+    screen = createElement(RideActiveView);
+  }
+  document.head.appendChild(style);
+  createRoot(document.getElementById('phone')!).render(createElement(Page, null, screen));
+}
+
+function Page({ children }: { children?: ReactNode }) {
+  const [shown] = useState(children);
+  useEffect(() => {
+    // The capture waits for this: the maps have drawn every tile and nothing moves.
+    const timer = setInterval(() => {
+      const maps = [...liveMaps];
+      if (maps.length === 0 || !maps.every((m) => m.loaded() && m.areTilesLoaded() && !m.isMoving())) return;
+      clearInterval(timer);
+      setTimeout(() => { document.documentElement.dataset.ready = 'yes'; }, 1500);
+    }, 200);
+    return () => clearInterval(timer);
+  }, []);
+  return createElement('div', { style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' } }, shown);
+}
+
+void start();

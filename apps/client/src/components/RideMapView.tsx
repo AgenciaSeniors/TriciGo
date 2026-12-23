@@ -229,7 +229,6 @@ function RideMapViewInner({
 
   const cameraRef = useRef<MapCamera | null>(null);
   // Native MapView ref — needed to query rendered features (places layer taps) at a screen point.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the native module has no types here (lib/mapbox.ts)
   const mapRef = useRef<any>(null);
   React.useImperativeHandle(ref, () => ({
     flyTo: (lng: number, lat: number, zoom = 16) => {
@@ -400,7 +399,6 @@ function RideMapViewInner({
     (target === 'pickup' ? onPickupDragEnd : onDropoffDragEnd)?.(lng, lat);
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a GeoJSON feature from the native map
   const handleLongPress = async (feature: any) => {
     if (draggingRef.current) return;
     const coords = feature?.geometry?.coordinates;
@@ -430,7 +428,6 @@ function RideMapViewInner({
     onLongPressMap?.(lng, lat);
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a GeoJSON feature from the native map
   const handlePress = async (feature: any) => {
     const x = feature?.properties?.screenPointX;
     const y = feature?.properties?.screenPointY;
