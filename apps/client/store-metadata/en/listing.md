@@ -4,35 +4,34 @@
 TriciGo - Urban Rides
 
 ## Short Description (80 characters max)
-Request a pedicab, motorcycle or car and see your fare estimate in CUP.
+Request a tricycle, motorcycle or car and see the fare before you book.
 
 ## Full Description (4000 characters max)
-
-Use TriciGo to request a pedicab (triciclo), motorcycle or car from your phone. We operate primarily in Havana. Pickup depends on a driver accepting your request.
+With TriciGo you request a tricycle (triciclo), motorcycle or car from your phone. Today we operate mostly in Havana. Your ride is confirmed when a driver accepts it.
 
 HOW TO REQUEST A RIDE
 
-1. Mark your pickup point and destination on the map.
-2. Choose a vehicle and check the fare estimate in CUP before you confirm.
-3. Once a driver accepts, you can see their name, photo and rating. Follow their arrival on the map.
-4. Share your route with someone you trust and rate the ride when you arrive.
+1. Search for the address or mark on the map where we pick you up and where you are going.
+2. Choose the vehicle and see the fare before you book.
+3. When a driver accepts, you see their name, photo and rating, and follow their arrival on the map.
+4. Share the ride with someone you trust and rate the driver when you arrive.
 
 FARES AND PAYMENT
 
-Your estimate depends on the vehicle, time of day, distance and trip duration. Additional charges may apply after the free waiting period ends.
+The fare depends on the vehicle, the time of day, the distance and the length of the ride. In bad weather it can include a surcharge, which the app shows before you book. After that, only waiting time beyond the free minutes and stops you add during the ride are added.
 
-Pay in cash or with TriciCoin, your prepaid ride balance. Open the TriciCoin tab to check your balance and transaction history. You can also split the fare with other passengers.
+Pay in cash or with TriciCoin, your prepaid ride balance. The TriciCoin tab shows your balance and your activity. You can also split the fare with other TriciGo users.
 
 YOUR RIDES
 
-- Save your home, work and other frequent destinations so you can select them without retyping the address.
-- Schedule recurring rides for the trips you make each week.
-- Find the route, fare and driver details for past rides in your ride history.
-- Read service updates on the TriciGo blog.
+• Save your home, your work and other places so you can choose them without typing the address again.
+• Schedule a ride for later.
+• Look up the route, the fare and the driver of each past ride.
+• Read service news on the blog.
 
 SUPPORT
 
-Need help with a ride? Contact us in the app or email soporte@tricigo.com.
+Need help with a ride? Write to us from the app or at soporte@tricigo.com.
 
 ## Category
 Maps & Navigation (primary) / Travel & Local (secondary)

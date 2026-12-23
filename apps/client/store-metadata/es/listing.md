@@ -4,35 +4,34 @@
 TriciGo - Triciclos y Más
 
 ## Descripción corta (80 caracteres máx.)
-Pide un viaje en triciclo, moto o auto y consulta el estimado en CUP.
+Pide un viaje en triciclo, moto o auto y mira el precio antes de pedir.
 
 ## Descripción larga (4000 caracteres máx.)
-
-Con TriciGo puedes pedir un viaje en triciclo, moto o auto desde tu celular. Hoy funcionamos sobre todo en La Habana. La recogida depende de que un conductor acepte tu solicitud.
+Con TriciGo pides un viaje en triciclo, moto o auto desde tu celular. Hoy funcionamos sobre todo en La Habana. Tu viaje queda confirmado cuando un conductor lo acepta.
 
 CÓMO PEDIR UN VIAJE
 
-1. Marca en el mapa dónde quieres que te recojan y adónde vas.
-2. Elige el vehículo y revisa el precio estimado en CUP antes de confirmar.
-3. Cuando un conductor acepte, verás su nombre, foto y calificación. Sigue su llegada en el mapa.
-4. Comparte el recorrido con alguien de confianza y califica el servicio al llegar.
+1. Busca la dirección o marca en el mapa dónde te recogen y adónde vas.
+2. Elige el vehículo y mira el precio antes de pedir.
+3. Cuando un conductor acepta, ves su nombre, su foto y su calificación, y sigues su llegada en el mapa.
+4. Comparte el viaje con alguien de confianza y califica al conductor cuando llegues.
 
 PRECIO Y PAGO
 
-El estimado depende del vehículo, la hora, la distancia y la duración del viaje. Si se agota el tiempo de espera sin costo, se pueden sumar cargos por espera.
+El precio depende del vehículo, la hora, la distancia y la duración del viaje. Con mal tiempo puede llevar un recargo, y la app te lo muestra antes de pedir. Después solo se suman la espera, si el conductor te espera más de los minutos gratis, y las paradas que agregues durante el viaje.
 
-Puedes pagar en efectivo o con TriciCoin, tu saldo prepago para viajes. En la pestaña TriciCoin puedes consultar el saldo y los movimientos. También puedes dividir la tarifa con otros pasajeros.
+Pagas en efectivo o con TriciCoin, tu saldo prepago para viajes. En la pestaña TriciCoin están tu saldo y tus movimientos. También puedes dividir la tarifa con otros usuarios de TriciGo.
 
 TUS VIAJES
 
-• Guarda tu casa, tu trabajo y otros lugares frecuentes para elegirlos sin volver a escribir la dirección.
-• Programa los viajes que repites durante la semana.
-• Consulta la ruta, el precio y los datos del conductor en el historial de viajes.
-• Lee las novedades del servicio en el blog de TriciGo.
+• Guarda tu casa, tu trabajo y otros lugares para elegirlos sin escribir la dirección otra vez.
+• Programa un viaje para más tarde.
+• Revisa en el historial la ruta, el precio y el conductor de cada viaje.
+• Lee las novedades del servicio en el blog.
 
 SOPORTE
 
-¿Necesitas ayuda con un viaje? Contáctanos desde la app o escribe a soporte@tricigo.com.
+¿Necesitas ayuda con un viaje? Escríbenos desde la app o a soporte@tricigo.com.
 
 ## Categoría
 Maps & Navigation (principal) / Travel & Local (secundaria)

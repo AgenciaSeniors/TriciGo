@@ -4,66 +4,36 @@
 TriciGo Conductor
 
 ## Descripción corta (80 caracteres máx.)
-Recibe viajes, navega y gana dinero con tu triciclo. 🛺
+Recibe viajes en tu triciclo, moto o auto y lleva la cuenta de lo que ganas.
 
 ## Descripción larga (4000 caracteres máx.)
+TriciGo Conductor es la app para trabajar con tu triciclo, tu moto o tu auto. Recibes solicitudes de viaje, llegas con la navegación de la app y llevas la cuenta de lo que ganas. Hoy funcionamos sobre todo en La Habana.
 
-TriciGo Conductor es la app para conductores de triciclo y otros vehículos. Recibe solicitudes de viaje, navega hacia tus pasajeros y genera ingresos de forma organizada y transparente.
+CÓMO FUNCIONA
 
-🛺 ¿QUÉ ES TRICIGO CONDUCTOR?
-TriciGo Conductor es tu herramienta de trabajo como conductor de triciclo. La app te conecta con pasajeros que necesitan transporte, te guía con navegación integrada y te ayuda a gestionar tus ganancias. Sin intermediarios, directo al grano.
+1. Regístrate y sube tus documentos y los de tu vehículo. El equipo de TriciGo los revisa.
+2. Con tu cuenta aprobada, conéctate cuando quieras trabajar.
+3. Cuando llega una solicitud, ves la recogida, el destino, la tarifa y cómo paga el pasajero. Tú decides si la aceptas.
+4. La app te guía hasta el pasajero y hasta el destino. También puedes abrir Waze o Google Maps.
+5. Al terminar, ves la tarifa y lo que te llevas.
 
-📱 ¿CÓMO FUNCIONA?
-1. Regístrate y completa tu perfil de conductor
-2. Activa tu disponibilidad cuando quieras trabajar
-3. Recibe solicitudes de viaje cercanas
-4. Acepta el viaje y navega hacia el pasajero
-5. Completa el viaje y recibe tu pago
-6. Revisa tus ganancias y estadísticas
+TU TRABAJO
 
-✨ CARACTERÍSTICAS PRINCIPALES
+• Tu horario lo pones tú: te conectas, haces una pausa o te desconectas.
+• Mira lo que ganaste hoy, esta semana y este mes, y ponte una meta para el día.
+• Revisa en el historial la ruta, la distancia, la duración y lo que ganaste en cada viaje.
+• Lee las opiniones de tus pasajeros y califícalos tú también.
+• Si necesitas cancelar un viaje, la app te dice antes qué consecuencias tiene.
 
-• Recibe viajes — Las solicitudes llegan directamente a tu teléfono. Acepta o rechaza según tu conveniencia.
+QUÉ NECESITAS
 
-• Navegación integrada — Mapas con rutas optimizadas para llegar al pasajero y al destino. No necesitas otra app de mapas.
+• Un triciclo, una moto o un auto en buen estado.
+• Licencia de conducción vigente.
+• Un teléfono con Android 7.0 o superior.
 
-• Panel de ganancias — Visualiza cuánto has ganado hoy, esta semana y este mes. Control total de tus finanzas.
+SOPORTE
 
-• Flexibilidad total — Trabaja cuando quieras, cuanto quieras. Tú decides tu horario y tu zona.
-
-• Perfil profesional — Tu foto, nombre y calificación visible para los pasajeros. Construye tu reputación.
-
-• Historial completo — Registro detallado de cada viaje: ruta, duración, distancia y ganancia.
-
-• Notificaciones inteligentes — Alertas de nuevos viajes cerca de ti. No pierdas oportunidades.
-
-• Reseñas detalladas — Consulta las calificaciones y comentarios de tus pasajeros.
-
-• Penalidades transparentes — Ve el detalle de penalidades por cancelaciones y mantén tu cuenta al día.
-
-• Califica pasajeros — Deja tu opinión sobre cada pasajero con tags y comentarios.
-
-🌟 ¿POR QUÉ SER CONDUCTOR TRICIGO?
-
-• Más viajes — Accede a una base creciente de pasajeros que buscan transporte.
-• Ingresos transparentes — Sabes exactamente cuánto ganas por cada viaje.
-• Sin jefe — Tú eres tu propio jefe. Trabaja a tu ritmo.
-• Comunidad — Únete a una red moderna de conductores.
-• Soporte — Equipo de atención dedicado para conductores.
-
-📋 REQUISITOS PARA SER CONDUCTOR
-• Tener un vehículo en buenas condiciones (triciclo, moto o auto)
-• Licencia de conducción vigente
-• Teléfono con Android 7.0 o superior
-• Completar el proceso de verificación
-
-🏙️ DISPONIBILIDAD
-TriciGo Conductor se despliega ciudad por ciudad. Revisa la app para ver las zonas de servicio disponibles.
-
-📞 SOPORTE PARA CONDUCTORES
-¿Necesitas ayuda? Contáctanos desde la app o escríbenos a soporte@tricigo.com
-
-Únete a TriciGo Conductor y empieza a generar ingresos con tu vehículo. 🚲
+¿Necesitas ayuda? Escríbenos desde la app o a soporte@tricigo.com.
 
 ## Categoría
 Maps & Navigation (principal) / Business (secundaria)
