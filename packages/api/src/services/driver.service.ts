@@ -23,7 +23,7 @@ import type {
   SelfieCheck,
 } from '@tricigo/types';
 import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
-import { logger } from '@tricigo/utils';
+import { isVehicleDocument, logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
@@ -1919,9 +1919,8 @@ export const driverService = {
    * dedup, "Mis documentos" in the driver app would render the old
    * rejected tile *and* the new pending tile side by side — confusing.
    *
-   * We keep only the most recent row per `document_type`, mirroring
-   * the dedup the admin already does in
-   * `adminService.getDriverById` (admin.service.ts:253-263).
+   * Vehicle history is independent per vehicle. Legacy unassigned rows
+   * have their own group. Identity documents still belong to the driver.
    */
   async getDocumentVerificationStatus(
     driverId: string,
@@ -1935,12 +1934,13 @@ export const driverService = {
     if (error) throw error;
 
     // Rows come back ordered by uploaded_at DESC, so the first
-    // occurrence per type is the latest.
+    // occurrence in each group is the latest.
     const latestByType = new Map<string, DriverDocument>();
     for (const doc of ((data ?? []) as DriverDocument[])) {
-      if (!latestByType.has(doc.document_type)) {
-        latestByType.set(doc.document_type, doc);
-      }
+      const key = isVehicleDocument(doc.document_type)
+        ? doc.document_type + ':' + (doc.vehicle_id ?? '')
+        : doc.document_type;
+      if (!latestByType.has(key)) latestByType.set(key, doc);
     }
     return Array.from(latestByType.values());
   },

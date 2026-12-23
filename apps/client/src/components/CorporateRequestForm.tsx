@@ -145,12 +145,13 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
       try {
         const outcome = await draft.submit({
           name: name.trim(),
+          contact_name: contactName.trim() || undefined,
           contact_phone: normalizeCubanPhone(contactPhone.trim()),
           contact_email: contactEmail.trim() || undefined,
           tax_id: taxId.trim() || undefined,
           sector,
           employees_count_range: size,
-          estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
+          estimated_rides_per_month: estimatedRides.trim() ? Number(estimatedRides) : undefined,
           operating_hours_start: hoursStart.trim() || undefined,
           operating_hours_end: hoursEnd.trim() || undefined,
           preferred_payment: payment || undefined,
@@ -278,6 +279,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
         </Text>
         <Input
           label={t('corporate.form_contact_name_label', { defaultValue: 'Nombre del responsable' })}
+          maxLength={200}
           value={contactName}
           onChangeText={setContactName}
         />

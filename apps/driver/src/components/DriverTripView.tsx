@@ -26,7 +26,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRideCloseState } from '@/hooks/useRideCloseState';
 import { TripActionFeedback } from './trip/TripActionFeedback';
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
+import { AppState, View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -69,7 +69,7 @@ import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
 import { DriverPaymentLine } from './trip/DriverPaymentLine';
 import { CancelTripSheet } from './trip/CancelTripSheet';
-import { noShowButtonVisible } from '@/utils/cancelConsequence';
+import { NO_SHOW_WAIT_MINUTES, noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
 import { useRiderLocation } from '@/hooks/useRiderLocation';
@@ -305,6 +305,70 @@ export function useActiveTripMapData() {
     waypointLocations: mapWaypoints,
     waypointStatuses: mapWaypointStatuses,
   };
+}
+
+// The wait row has its own timer. An unchanged trip snapshot does not cause
+// the parent to render again at the no-show deadline.
+function NoShowAction({ status, start, onPress }: {
+  status: string;
+  start: string | null | undefined;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation('driver');
+  const [, wake] = useState(0);
+  useEffect(() => {
+    if (status !== 'arrived_at_pickup' || !start) return;
+    const deadline = Date.parse(start) + NO_SHOW_WAIT_MINUTES * 60_000;
+    if (!Number.isFinite(deadline)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      const remaining = deadline - serverNowMs();
+      if (remaining > 0) timer = setTimeout(recheck, Math.min(remaining, 2_147_483_647));
+    };
+    function recheck() {
+      wake(n => n + 1);
+      schedule();
+    }
+    // The deadline can pass between render and effect installation.
+    recheck();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') recheck();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [status, start]);
+
+  if (!noShowButtonVisible(status, start, serverNowMs())) return null;
+  return (
+    <Pressable
+      style={{
+        backgroundColor: midnightEmber.state.warning,
+        borderRadius: midnightEmber.radius.card,
+        paddingVertical: 14,
+        paddingHorizontal: 24,
+        marginHorizontal: 16,
+        marginBottom: 8,
+        minHeight: 48,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+      onPress={() => {
+        if (noShowButtonVisible(status, start, serverNowMs())) onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
+    >
+      <Text
+        variant="body"
+        style={{ color: midnightEmber.map.text.onAccent, fontWeight: '700' }}
+      >
+        {t('trip.passenger_no_show')} — {t('trip.cancel_no_show')}
+      </Text>
+    </Pressable>
+  );
 }
 
 // ─── Main component ──────────────────────────────────────────────────
@@ -1505,33 +1569,12 @@ export function DriverTripView() {
           hero block at the top of the sheet. The standalone components
           are gone — their content lives in the same visual zone now. */}
 
-      {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
-          would show it at once, and the server does not take it as a no-show before the wait). */}
-      {noShowButtonVisible(activeTrip.status, waitStartsAt(activeTrip), serverNowMs()) && (
-        <Pressable
-          style={{
-            backgroundColor: midnightEmber.state.warning,
-            borderRadius: midnightEmber.radius.card,
-            paddingVertical: 14,
-            paddingHorizontal: 24,
-            marginHorizontal: 16,
-            marginBottom: 8,
-            minHeight: 48,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          onPress={openNoShow}
-          accessibilityRole="button"
-          accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
-        >
-          <Text
-            variant="body"
-            style={{ color: midnightEmber.map.text.onAccent, fontWeight: '700' }}
-          >
-            {t('trip.passenger_no_show')} — {t('trip.cancel_no_show')}
-          </Text>
-        </Pressable>
-      )}
+      <NoShowAction
+        key={activeTrip.id}
+        status={activeTrip.status}
+        start={waitStartsAt(activeTrip)}
+        onPress={openNoShow}
+      />
 
       {/* DE-2.1: Arriving at waypoint banner */}
       {nearWaypoint && nextWaypoint && (
