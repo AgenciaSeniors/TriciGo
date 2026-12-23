@@ -53,3 +53,27 @@ describe('motion guard', () => {
     expect(Object.fromEntries(found)).toEqual(Object.fromEntries(expected));
   });
 });
+
+// The native splash fades for 400 ms by default when it hides, over the opening
+// that is already moving: half of it was never seen.
+describe('from the native splash to the opening', () => {
+  it.each(['client', 'driver'])('%s: the native splash goes at once', (app) => {
+    const layout = readFileSync(join(ROOT, `apps/${app}/app/_layout.tsx`), 'utf8');
+    expect(layout).toContain('SplashScreen.setOptions({ duration: 0, fade: false });');
+  });
+
+  it('nothing at the start opens a window over the opening', () => {
+    // These open by themselves. What a tap opens has no opening to cover.
+    for (const app of ['client', 'driver']) {
+      for (const sheet of ['NotificationPermissionSheet', 'UpdateAvailableSheet']) {
+        const code = readFileSync(join(ROOT, `apps/${app}/src/components/${sheet}.tsx`), 'utf8');
+        expect(code, `${app} ${sheet}`).toContain('if (!visible || openingCovers) return null;');
+      }
+      const layout = readFileSync(join(ROOT, `apps/${app}/app/_layout.tsx`), 'utf8');
+      // ensureForegroundLocationPermission asks, once the opening has left.
+      expect(layout, `${app} layout`).not.toContain('requestForegroundPermissionsAsync');
+    }
+    // The tour of the first time, also a Modal.
+    expect(readFileSync(join(ROOT, 'apps/client/app/(tabs)/index.tsx'), 'utf8')).toContain("onboardingState === 'showing' && !openingCovers");
+  });
+});

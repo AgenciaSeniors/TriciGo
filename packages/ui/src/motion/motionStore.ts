@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { motion, type MotionLevel } from '@tricigo/theme';
+import { resetOpeningCoverForTests } from './openingCover';
 import { deviceMotionLevel, resolveMotionLevel, type MotionDevice } from './level';
 
 // ============================================================
@@ -73,4 +74,5 @@ export function resetMotionForTests(): void {
   reduceMotion = null;
   level = 'basic';
   listeners.clear();
+  resetOpeningCoverForTests();
 }

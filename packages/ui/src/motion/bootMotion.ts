@@ -1,4 +1,5 @@
 import { configureMotion, startMotion } from './motionStore';
+import { openingStarts } from './openingCover';
 import { SLOW_OPENINGS_TO_LOWER, type MotionDevice } from './level';
 
 interface MotionStorage {
@@ -18,6 +19,8 @@ const KEY = '@tricigo/motion_slow_openings';
  */
 export function bootMotion(options: { device: MotionDevice; version: string; storage: MotionStorage }): (slow: boolean) => void {
   const { device, version, storage } = options;
+  // Before the first render: a field that mounts under the opening has to know.
+  openingStarts();
   configureMotion({ device });
   startMotion();
   const previous = storage.getItem(KEY)

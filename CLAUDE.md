@@ -1369,6 +1369,9 @@ También sanos: los 3 botones flotantes del mapa en `driver/(tabs)/index.tsx` (`
 - **`Animated.createAnimatedComponent(Pressable)` pierde las clases de NativeWind:** se envuelve un componente propio que dibuja el `Pressable` (`PlainPressable`, `pressMotion.tsx`), sin `cssInterop`.
 - **React Native en Android funde cada imagen en 300 ms:** lo que tiene que verse en el primer cuadro lleva `fadeDuration={0}`.
 - **El dev client esconde el splash nativo por su cuenta:** el paso del splash a la apertura solo se ve en un build de tienda.
+- **El splash nativo se desvanece 400 ms encima de la app** si no se le dice otra cosa: las dos apps llaman a `SplashScreen.setOptions({ duration: 0, fade: false })`. Con el valor por defecto tapaba la mitad de la apertura.
+- **La apertura dura lo de la vista previa aprobada (2,35 s) y termina cuando su movimiento avisa**, no por un temporizador: el movimiento empieza cuando el hilo de la interfaz dibuja su primer cuadro.
+- **Lo que se abre solo al arrancar espera a que la apertura se vaya** (`useOpeningCovers`, `openingGone`). El teclado, un `Modal` y un permiso del sistema son ventanas aparte y salen encima. `Input` con `autoFocus` ya espera; una hoja o un permiso nuevo tiene que hacerlo.
 - **En las pruebas, react-native-web salta cada animación a su final:** para ver el camino, `playTimings()` de `@tricigo/screen-test/animated` con relojes falsos.
 
 ### Tema de la web: `data-theme` siempre está puesto (TG-125, 2026-12-10)

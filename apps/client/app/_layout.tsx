@@ -256,6 +256,9 @@ function RootNavigator() {
 
 // Keep splash screen visible while loading fonts
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// Gone at once when it hides. By default it fades for 400 ms, over the opening
+// that is already moving under it (TG-457).
+SplashScreen.setOptions({ duration: 0, fade: false });
 const hideNativeSplash = () => { SplashScreen.hideAsync().catch(() => {}); };
 
 function RootLayoutInner() {
@@ -279,10 +282,10 @@ function RootLayoutInner() {
   // the pin never blinks out. After 400 ms it hides anyway.
   const [openingDrawn, onPinLoad] = useOpeningDrawn(fontsLoaded, hideNativeSplash);
 
-  // The opening gives way as soon as the app knows which screen comes first,
-  // and never later than 1.2 s (TG-457). It used to hold every start for 2.5 s.
+  // The opening gives way when its movement is over and the app knows which
+  // screen comes first, and never later than 3 s (TG-457).
   const sessionResolved = useAuthStore((s) => !s.isLoading);
-  const openingVisible = useOpeningVisible(openingDrawn, sessionResolved);
+  const [openingVisible, onOpeningMoved] = useOpeningVisible(openingDrawn, sessionResolved);
 
   if (!fontsLoaded) {
     return null;
@@ -312,6 +315,7 @@ function RootLayoutInner() {
         visible={openingVisible}
         playing={openingDrawn}
         onPinLoad={onPinLoad}
+        onMoved={onOpeningMoved}
         tagline="Cuba"
         pinSource={require('../assets/opening/pin.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}

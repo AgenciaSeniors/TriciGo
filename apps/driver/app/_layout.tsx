@@ -22,10 +22,11 @@ import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useAuthDeepLink } from '@/hooks/useAuthDeepLink';
 // The background tasks (location, offer launch, keepalive) are defined by the JS entry point,
 // index.ts, not here: with no screen, expo-router never loads this file.
-import { OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
+import { openingCovers, openingGone, OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
 import { reportOpening } from '@/lib/motion';
 import { useReportAppOpen } from '@/hooks/useReportAppOpen';
 import { takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
+import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { Platform } from 'react-native';
 import '../global.css';
 
@@ -174,9 +175,9 @@ function RootNavigator() {
     (async () => {
       try {
         const Location = await import('expo-location');
-        const perm = await Location.requestForegroundPermissionsAsync();
-        if (__DEV__) console.log('[DriverLocation] permission status:', perm.status);
-        if (perm.status !== 'granted' || cancelled) return;
+        const status = await ensureForegroundLocationPermission();
+        if (__DEV__) console.log('[DriverLocation] permission status:', status);
+        if (status !== 'granted' || cancelled) return;
 
         // Fast path: last known position (cached by OS from recent GPS use)
         try {
@@ -198,10 +199,16 @@ function RootNavigator() {
 
         // Fresh fix: low accuracy is fast (wifi/cell, no satellite wait)
         if (cancelled) return;
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Low,
-          mayShowUserSettingsDialog: takeSettingsDialogTurn(),
-        });
+        const freshFix = (mayShowUserSettingsDialog: boolean) =>
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low, mayShowUserSettingsDialog });
+        // The dialog that turns the location on is a window of the system too:
+        // under the opening, a phone with it off is asked once the opening left.
+        const pos = openingCovers()
+          ? await freshFix(false).catch(async () => {
+              await openingGone();
+              return freshFix(takeSettingsDialogTurn());
+            })
+          : await freshFix(takeSettingsDialogTurn());
         if (cancelled) return;
         if (__DEV__) console.log('[DriverLocation] current fix:', pos.coords.latitude, pos.coords.longitude);
         useLocationStore.getState().setLocation(
@@ -322,6 +329,9 @@ function RootNavigator() {
 
 // Keep splash screen visible while loading fonts
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// Gone at once when it hides. By default it fades for 400 ms, over the opening
+// that is already moving under it (TG-457).
+SplashScreen.setOptions({ duration: 0, fade: false });
 const hideNativeSplash = () => { SplashScreen.hideAsync().catch(() => {}); };
 
 function RootLayoutInner() {
@@ -333,13 +343,13 @@ function RootLayoutInner() {
   // the pin never blinks out. After 400 ms it hides anyway.
   const [openingDrawn, onPinLoad] = useOpeningDrawn(fontsLoaded, hideNativeSplash);
 
-  // The opening gives way as soon as the app knows which screen comes first
-  // (the same check RootNavigator makes before its spinner), and never later
-  // than 1.2 s (TG-457). It used to hold every start for 2.5 s.
+  // The opening gives way when its movement is over and the app knows which
+  // screen comes first (the same check RootNavigator makes before its spinner),
+  // and never later than 3 s (TG-457).
   const sessionResolved = useAuthStore((s) => !s.isLoading);
   const signedIn = useAuthStore((s) => s.isAuthenticated);
   const profileLoaded = useDriverStore((s) => s.isProfileLoaded);
-  const openingVisible = useOpeningVisible(openingDrawn, sessionResolved && (!signedIn || profileLoaded));
+  const [openingVisible, onOpeningMoved] = useOpeningVisible(openingDrawn, sessionResolved && (!signedIn || profileLoaded));
 
   if (!fontsLoaded) {
     return null;
@@ -358,6 +368,7 @@ function RootLayoutInner() {
         visible={openingVisible}
         playing={openingDrawn}
         onPinLoad={onPinLoad}
+        onMoved={onOpeningMoved}
         tagline="Modo conductor · Cuba"
         pinSource={require('../assets/opening/pin.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}

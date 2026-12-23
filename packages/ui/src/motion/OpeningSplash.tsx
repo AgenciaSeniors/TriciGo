@@ -4,7 +4,8 @@ import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { getMotionLevel, useMotionLevel } from './motionStore';
 import { openingWasSlow } from './level';
-import { OPENING_EXIT, OPENING_LAYOUT, OPENING_MS, openingTracks } from './openingTimeline';
+import { openingEnds } from './openingCover';
+import { OPENING_EXIT, OPENING_LAYOUT, OPENING_MS, OPENING_STILL_MS, openingTracks } from './openingTimeline';
 
 export interface OpeningSplashProps {
   /** When false the opening gives way to the app and unmounts. */
@@ -13,6 +14,8 @@ export interface OpeningSplashProps {
   playing?: boolean;
   /** The white pin is on screen: the native splash can hide (useOpeningDrawn). */
   onPinLoad?: () => void;
+  /** The movement is over: the opening may leave (useOpeningVisible). */
+  onMoved: () => void;
   /** Small line at the bottom: what tells the driver app from the rider one. */
   tagline: string;
   /**
@@ -41,6 +44,7 @@ export function OpeningSplash({
   visible,
   playing = true,
   onPinLoad,
+  onMoved,
   tagline,
   pinSource,
   wordmarkSource,
@@ -64,6 +68,8 @@ export function OpeningSplash({
   const [mounted, setMounted] = useState(true);
   const measuredRef = useRef(onMeasured);
   measuredRef.current = onMeasured;
+  const movedRef = useRef(onMoved);
+  movedRef.current = onMoved;
 
   useEffect(() => {
     if (!playing || calmed) return;
@@ -81,7 +87,9 @@ export function OpeningSplash({
     const animation = Animated.timing(clock, { toValue: 1, duration: total, easing: Easing.linear, useNativeDriver: true });
     animation.start(({ finished }) => {
       if (listener !== null) clock.removeListener(listener);
-      if (finished && moves) measuredRef.current?.(openingWasSlow(gaps));
+      if (!finished) return;
+      if (moves) measuredRef.current?.(openingWasSlow(gaps));
+      movedRef.current();
     });
     return () => {
       if (listener !== null) clock.removeListener(listener);
@@ -90,7 +98,14 @@ export function OpeningSplash({
   }, [playing, clock, level, moves, calmed]);
 
   // What was moving has just been stopped by the effects it belongs to.
-  useEffect(() => { if (calmed) clock.setValue(1); }, [calmed, clock]);
+  useEffect(() => {
+    if (!calmed) return;
+    clock.setValue(1);
+    movedRef.current();
+  }, [calmed, clock]);
+
+  // Whatever waits for the opening never waits for one that is not there.
+  useEffect(() => openingEnds, []);
 
   useEffect(() => {
     if (visible) return;
@@ -104,7 +119,10 @@ export function OpeningSplash({
     animation.start();
     // By the clock and not by the end of the animation: the app must never stay
     // covered because an animation did not report that it finished.
-    const unmount = setTimeout(() => setMounted(false), exit.fadeDelayMs + exit.fadeMs + 40);
+    const unmount = setTimeout(() => {
+      setMounted(false);
+      openingEnds();
+    }, exit.fadeDelayMs + exit.fadeMs + 40);
     return () => {
       clearTimeout(unmount);
       animation.stop();
@@ -113,7 +131,8 @@ export function OpeningSplash({
 
   const parts = useMemo(() => {
     if (level === 'basic') {
-      const fade = clock.interpolate({ inputRange: [0, 0.6], outputRange: [0, 1], extrapolate: 'clamp' });
+      const total = OPENING_MS.basic;
+      const fade = clock.interpolate({ inputRange: [OPENING_STILL_MS / total, (OPENING_STILL_MS + 240) / total], outputRange: [0, 1], extrapolate: 'clamp' });
       return { fade } as const;
     }
     const tracks = openingTracks(level);

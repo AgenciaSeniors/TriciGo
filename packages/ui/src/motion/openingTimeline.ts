@@ -10,11 +10,25 @@ import type { MotionLevel } from '@tricigo/theme';
 // native driver has no easing: a curve is a few straight pieces.
 // ============================================================
 
-/** Shown at least this long: what each level needs to finish its movement. */
-export const OPENING_MS = { full: 800, simple: 450, basic: 250 } as const satisfies Record<MotionLevel, number>;
+/**
+ * How long the opening plays: the times of the preview Eduardo approved, so the
+ * movement ends at 2.1 s at most and what it drew is seen for a moment. It was
+ * 800 ms at first, with the movement over at 620, and nobody could see it.
+ */
+export const OPENING_MS = { full: 2350, simple: 1820, basic: 1350 } as const satisfies Record<MotionLevel, number>;
 
-/** Never longer, ready or not: from here the app shows its own loading. */
-export const OPENING_CAP_MS = 1200;
+/**
+ * Still for this long at the start, on the very picture of the native splash.
+ * Android takes a moment to remove its own window after it is told to, and what
+ * moves meanwhile is not seen.
+ */
+export const OPENING_STILL_MS = 280;
+
+/**
+ * Never longer, ready or not: from here the app shows its own loading. Above
+ * the longest opening, because on a busy phone the movement starts late.
+ */
+export const OPENING_CAP_MS = 3000;
 
 /**
  * The first screen is decided in an effect, after the app says it is ready: a
@@ -25,9 +39,9 @@ export const OPENING_SETTLE_MS = 150;
 
 /** The screen opening onto the app, once the opening ends. */
 export const OPENING_EXIT = {
-  full: { waveMs: 300, fadeDelayMs: 240, fadeMs: 180 },
-  simple: { waveMs: 0, fadeDelayMs: 0, fadeMs: 180 },
-  basic: { waveMs: 0, fadeDelayMs: 0, fadeMs: 120 },
+  full: { waveMs: 560, fadeDelayMs: 480, fadeMs: 200 },
+  simple: { waveMs: 0, fadeDelayMs: 0, fadeMs: 300 },
+  basic: { waveMs: 0, fadeDelayMs: 0, fadeMs: 210 },
 } as const satisfies Record<MotionLevel, { waveMs: number; fadeDelayMs: number; fadeMs: number }>;
 
 export interface Track {
@@ -70,24 +84,24 @@ export function openingTracks(level: 'full' | 'simple') {
   const total = OPENING_MS[level];
   if (level === 'full') {
     return {
-      fill: track(total, [[0, 0], [200, 1]]),
-      pinY: track(total, [[120, 0], [340, OPENING_LAYOUT.pinY]]),
-      pinScale: track(total, [[300, 1], [380, 1.06], [470, 1]]),
-      road: track(total, [[180, 0], [380, 1]]),
-      vehicleX: track(total, [[200, 320], [520, -8], [600, 0]]),
-      vehicleOpacity: track(total, [[200, 0], [230, 1]]),
-      wordmark: track(total, [[420, 0], [620, 1]]),
-      wordmarkShift: track(total, [[420, 10], [620, 0]]),
+      fill: track(total, [[OPENING_STILL_MS, 0], [896, 1]]),
+      pinY: track(total, [[784, 0], [1344, OPENING_LAYOUT.pinY]]),
+      pinScale: track(total, [[784, 1], [1064, 1.08], [1344, 1]]),
+      road: track(total, [[896, 0], [1456, 1]]),
+      vehicleX: track(total, [[1120, 320], [1904, -8], [2072, 0]]),
+      vehicleOpacity: track(total, [[1120, 0], [1200, 1]]),
+      wordmark: track(total, [[1568, 0], [2016, 1]]),
+      wordmarkShift: track(total, [[1568, 10], [2016, 0]]),
     };
   }
   return {
-    fill: track(total, [[0, 0], [160, 1]]),
-    pinY: track(total, [[80, 0], [260, OPENING_LAYOUT.pinY]]),
+    fill: track(total, [[OPENING_STILL_MS, 0], [622, 1]]),
+    pinY: track(total, [[546, 0], [926, OPENING_LAYOUT.pinY]]),
     pinScale: track(total, [[0, 1], [1, 1]]),
-    road: track(total, [[140, 0], [260, 1]]),
-    vehicleX: track(total, [[160, 40], [360, 0]]),
-    vehicleOpacity: track(total, [[160, 0], [320, 1]]),
-    wordmark: track(total, [[220, 0], [400, 1]]),
-    wordmarkShift: track(total, [[220, 0], [400, 0]]),
+    road: track(total, [[850, 0], [1230, 1]]),
+    vehicleX: track(total, [[850, 40], [1230, 0]]),
+    vehicleOpacity: track(total, [[850, 0], [1230, 1]]),
+    wordmark: track(total, [[774, 0], [1078, 1]]),
+    wordmarkShift: track(total, [[774, 0], [1078, 0]]),
   };
 }

@@ -14,7 +14,7 @@ import { useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
-import { Motion, PressSink, StepEnter, useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
 import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
@@ -2432,7 +2432,9 @@ function NativeHomeScreen() {
   // flag is read: the home sheets (push soft-ask, marketing question) wait for
   // 'done' so they never open on top of the tour (TG-74).
   const [onboardingState, setOnboardingState] = useState<'checking' | 'showing' | 'done'>('checking');
-  const showOnboarding = onboardingState === 'showing';
+  // The tour is a Modal, a window of its own: it waits for the opening to leave (TG-457).
+  const openingCovers = useOpeningCovers();
+  const showOnboarding = onboardingState === 'showing' && !openingCovers;
   useEffect(() => {
     AsyncStorage.getItem('@tricigo/onboarding_completed')
       .then((v) => setOnboardingState(v ? 'done' : 'showing'))
