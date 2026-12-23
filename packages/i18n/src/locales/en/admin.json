@@ -4358,7 +4358,7 @@
     "filter_fallback": "Fixed answer",
     "filter_failed": "Did not answer",
     "filter_proposal": "With a proposal",
-    "search": "Search by driver or by what was said",
+    "search": "Search driver or text",
     "list_label": "Conversations",
     "load_error": "We could not load the conversations",
     "empty": "There are no conversations yet",

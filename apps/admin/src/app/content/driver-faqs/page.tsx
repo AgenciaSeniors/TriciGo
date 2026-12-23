@@ -7,7 +7,7 @@
 // the editor was looking at: if somebody saved in between, nothing is written and the page shows
 // what they saved next to what is being written.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircleQuestion, Plus } from 'lucide-react';
 import { AppError, SUPPORT_FAQS_UNAVAILABLE, supportFaqService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
@@ -58,6 +58,9 @@ export default function DriverFaqsPage() {
   /** What somebody else saved meanwhile. */
   const [theirs, setTheirs] = useState<PanelSupportFaq | null>(null);
   const [leaveTo, setLeaveTo] = useState<Editing | 'list' | null>(null);
+  const conflict = useRef<HTMLDivElement>(null);
+  // Who pressed Save is at the foot of a long form, and this is at its head.
+  useEffect(() => { if (theirs) conflict.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [theirs]);
 
   const message = useCallback((err: unknown): string => {
     const code = err instanceof AppError ? err.code : '';
@@ -193,7 +196,7 @@ export default function DriverFaqsPage() {
             )}
 
             {theirs ? (
-              <div role="alert" className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+              <div ref={conflict} role="alert" className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
                 <p className="text-[13.5px] font-medium text-ink">{t('driver_faqs.conflict', { editor: theirs.editor ?? t('driver_faqs.somebody') })}</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={secondary} disabled={saving} onClick={() => show({ base: theirs, draft: toDraft(theirs) })}>{t('driver_faqs.keep_theirs')}</button>

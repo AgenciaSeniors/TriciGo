@@ -4358,7 +4358,7 @@
     "filter_fallback": "Respuesta fija",
     "filter_failed": "No contestó",
     "filter_proposal": "Con propuesta",
-    "search": "Buscar por conductor o por lo que se dijo",
+    "search": "Buscar conductor o texto",
     "list_label": "Conversaciones",
     "load_error": "No pudimos cargar las conversaciones",
     "empty": "Todavía no hay conversaciones",

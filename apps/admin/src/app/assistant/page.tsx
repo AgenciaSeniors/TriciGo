@@ -31,7 +31,7 @@ const usd = (micro: number) => {
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)} %` : '0 %');
 
 function Face({ character, size }: { character: AssistantCharacter; size: number }) {
-  return <img src={`/assistant/${character}.webp`} alt="" width={size} height={size} className="shrink-0 rounded-xl" />;
+  return <img src={`/assistant/${character}.webp`} alt="" width={size} height={size} className="shrink-0 self-start rounded-xl" />;
 }
 
 export default function AssistantPage() {

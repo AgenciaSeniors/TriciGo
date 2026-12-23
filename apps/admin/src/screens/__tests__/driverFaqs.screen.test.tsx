@@ -3,7 +3,7 @@
 // The assistant answers with these texts, so two people editing the same one must not erase each
 // other's: a save goes over the revision that was opened, and a conflict shows both.
 // ============================================================
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canOpenPanelPath, PANEL_ROLES } from '@tricigo/utils/adminPanelAccess';
 import { getButton, getByText, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -68,8 +68,12 @@ describe('the questions of Help', () => {
     await typeInto(area('Paga la comisión.'), 'La mía');
     answer = { error: 'faq_changed', revision: 4 };
     rows = [faq({ answer_es: 'La de Luis', revision: 4, editor: 'Luis' })];
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function scroll(this: Element) { seen.push(this); });
     await press(getButton(tr('save')));
     await waitFor(() => expect(screenText()).toContain(tr('conflict', { editor: 'Luis' })));
+    // Save is at the foot of the form: the notice comes to the person.
+    expect(seen.map((el) => el.getAttribute('role'))).toEqual(['alert']);
     expect(screenText()).toContain('La de Luis');
     expect(area('La mía')).toBeTruthy();
     expect(isDisabled(getButton(tr('save')))).toBe(true);
