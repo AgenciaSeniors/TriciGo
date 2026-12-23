@@ -1,6 +1,6 @@
 # Security Remediation Tracking
 
-> **Revisado el 2026-12-12 contra `origin/master`.** Las secciones de mayo (Ola 1, Ola 2, pre-flight) quedan como historia: esas migraciones se aplicaron el 2026-05-23. El estado de hoy de cada pendiente está en «Estado al 2026-12-12», más abajo. Los IDs de hallazgo (DRV-, CLI-, ADM-, WEB-, CC-, ADV-) remiten a los reportes privados de auditoría, que no están en el repo; donde el estado depende de esos reportes, dice «sin verificar».
+> **Revisado el 2026-12-23 contra el código de `master` y, solo lectura, la base de producción.** Las secciones de mayo quedan como historia: esas migraciones se aplicaron el 2026-05-23. El estado de hoy está en «Estado al 2026-12-23», más abajo. Los IDs de hallazgo (DRV-, CLI-, ADM-, WEB-, CC-, ADV-) remiten a los reportes privados de la auditoría, que no están en el repo.
 
 Estado del programa de remediación de seguridad iniciado tras la auditoría completa de 2026-05-23. La auditoría identificó **65 findings + 11 advisors cross-cutting** distribuidos en las 4 apps (Client, Driver, Admin, Web) y trazó 3 kill chains críticos.
 
@@ -45,7 +45,7 @@ Los reportes detallados de auditoría (`SECURITY_AUDIT_*.md`) están **gitignore
 | 00296 | `storage_hardening.sql` | CLI-020 + DRV-005 — avatars policy + MIME trigger |
 | 00297 | `auth_revocations_and_audit_users.sql` | CC-01 + ADM-012 — auth_revocations infra + audit_users trigger |
 
-La numeración de migraciones no se toma de acá: ver `CLAUDE.md`, § «Pre-flight para elegir número de migración».
+La numeración de migraciones no se toma de aquí: ver `CLAUDE.md`, § «Pre-flight para elegir número de migración».
 
 ---
 
@@ -79,7 +79,7 @@ SELECT * FROM cron.job WHERE jobname = 'cleanup_auth_revocations';
 
 ## Backlog de mayo (historia)
 
-La tabla original, tal como se escribió en mayo. El estado de cada fila está en «Estado al 2026-12-12».
+La tabla original, tal como se escribió en mayo. El estado de cada fila está en «Estado al 2026-12-23».
 
 ### Ola 2 — diferidos del scope original (3 PRs)
 
@@ -117,21 +117,23 @@ La tabla original, tal como se escribió en mayo. El estado de cada fila está e
 
 ---
 
-## Estado al 2026-12-12
+## Estado al 2026-12-23
 
-Estado de cada pendiente del backlog de mayo, comprobado contra el código y `CLAUDE.md`.
+Cada pendiente de mayo, comprobado contra el código. Lo que depende de la base se leyó en producción ese día.
 
 | Pendiente | Estado | Dónde |
 |---|---|---|
-| PR-09: dinero desde el panel | **Hecho en buena parte.** El panel mueve dinero solo por funciones del servidor con rastro en `admin_actions` (00627); `admin_adjust_wallet` no deja ajustar la billetera propia; un operador propone un reembolso y solo un admin lo paga (00673). Sin verificar: el tope por monto y la idempotencia de `admin_adjust_wallet` que pedía el reporte | `CLAUDE.md`, § «Panel admin: middleware, dinero y notificaciones» y § «Rol `operator`» |
-| PR-10: encabezados de la web | **Hecho en la web:** CSP, HSTS y `Permissions-Policy` en `apps/web/next.config.ts`; HTML del blog saneado (`apps/web/src/lib/sanitize.ts`). El panel tiene HSTS y `Permissions-Policy` (`apps/admin/next.config.ts`). Pendiente: revisar el resto de los encabezados del panel en una tarea propia | |
+| PR-09: dinero desde el panel | **Hecho en buena parte.** El panel mueve dinero solo por funciones del servidor con rastro en `admin_actions` (00627); `admin_adjust_wallet` no deja ajustar la billetera propia; un operador propone un reembolso y solo un admin lo paga (00673). **Pendiente:** `admin_adjust_wallet` (00468) no tiene tope por monto ni clave de idempotencia, así que repetir la llamada ajusta dos veces | `CLAUDE.md`, § «Panel admin: middleware, dinero y notificaciones» y § «Rol `operator`» |
+| PR-10: encabezados de la web | **Hecho en la web:** CSP, HSTS y `Permissions-Policy` en `apps/web/next.config.ts`; HTML del blog saneado (`apps/web/src/lib/sanitize.ts`). **Pendiente:** el panel tiene HSTS, `Permissions-Policy`, `X-Frame-Options` y `Referrer-Policy`, pero no CSP | `apps/admin/next.config.ts` |
 | PR-12: funciones SECURITY DEFINER que un cliente puede llamar | **Hecho, en varias tandas:** 00531 y 00591, 00608, 00610, 00630 y 00654. Las que quedan abiertas a propósito están listadas con su motivo | `CLAUDE.md`, § «Una función SECURITY DEFINER se salta la RLS de la tabla que lee» |
 | CC-02: límites del código de login | **Hecho:** topes por número cada 10 minutos y por día, comprobaciones fallidas por día compartidas entre login y vincular teléfono (2026-10-09), espera de 60 s e interruptor de pausa (00705) | `CLAUDE.md`, § «Códigos de login» y § «Freno de SMS de login» |
 | Limpieza de `auth_revocations` | **Arreglada** en 00594: el cron fallaba cada noche. Desde 00596 un vigilante avisa cuando un cron SQL falla seguido | `CLAUDE.md`, § «Trampa plpgsql: `DELETE/UPDATE … RETURNING … INTO`» |
-| Usar `is_session_revoked()` en las políticas de escritura | **Pendiente.** Ninguna política la usa (solo aparece en 00297). Bloquear una cuenta ya cierra sus sesiones por otro camino (00629) | |
+| Usar `is_session_revoked()` en las políticas de escritura | **Pendiente.** Ninguna política la usa. Bloquear una cuenta ya cierra sus sesiones por otro camino (00629) | |
 | Selfie KYC con un proveedor real (opción A) | **Pendiente.** La revisión del conductor sigue siendo manual en el panel | |
 | Pruebas reales de RLS y triggers (pgTAP) | **Resuelto de otra forma:** cada migración nueva trae un ensayo en `supabase/tests/<número>/` que corre en Postgres 17 con PostGIS, y la CI lo exige (`Migration rehearsal`) | `supabase/tests/README.md` |
-| Ola 3 (PR-13 a PR-16) y Ola 4 (PR-17, PR-18) | **Sin verificar** fila por fila: los IDs remiten a los reportes privados. Mucho de lo que cubrían se cerró en los barridos de la lista de abajo | |
+| PR-17 (ADV-03): sacar las extensiones de `public` | **Pendiente.** Siguen ahí `http`, `pg_net`, `pg_trgm`, `postgis` y `unaccent` | |
+| PR-18 (ADV-04): funciones sin `search_path` fijo | **Hecho casi todo.** Quedan 4 funciones propias, ninguna SECURITY DEFINER | |
+| Ola 3 (PR-13 a PR-16) | No se puede decir desde el repo: sus IDs están solo en los reportes privados. Los barridos de la lista de abajo cerraron varios de esos frentes | |
 
 ### Endurecimiento posterior a mayo
 
@@ -154,7 +156,7 @@ El patrón de mayo de abajo quedó reemplazado por el método general del repo (
 1. Rama y worktree propios desde `origin/master`, y plan en `docs/superpowers/plans/`. Un plan que toca dinero, despacho o acceso pasa por `cross-plan-tricigo`.
 2. La migración trae su ensayo, que tiene que fallar sin ella y pasar con ella (`supabase/tests/README.md`).
 3. `pnpm review:areas`, los revisores de cada zona y la revisión cruzada, que deja la línea `Cross-review:` en el PR.
-4. El PR no describe el ataque paso a paso ni trae PoCs: el repo fue público y su historia hay que darla por leída. Lo sensible va por canal privado.
+4. El PR no describe el ataque paso a paso ni trae PoCs: el repositorio es público. Lo sensible va por canal privado.
 5. Merge y aplicación en producción, cada uno con el OK de Eduardo.
 
 ---
@@ -252,4 +254,4 @@ Alternativa más limpia (no usada esta sesión): aplicar via Supabase Dashboard 
 
 ### Próxima actualización
 
-Cuando cambie el estado de una fila de «Estado al 2026-12-12», actualízala en el mismo PR.
+Cuando cambie el estado de una fila de «Estado al 2026-12-23», actualízala en el mismo PR.

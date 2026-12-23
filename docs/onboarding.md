@@ -1,12 +1,12 @@
 # Bienvenida al equipo de TriciGo
 
-Guía corta para tus primeros días. No repite `CLAUDE.md`: te dice qué leer y dónde está cada cosa. Cuando algo de acá y `CLAUDE.md` no coinciden, manda `CLAUDE.md`.
+Guía corta para tus primeros días. No repite `CLAUDE.md`: te dice qué leer y dónde está cada cosa. Si las dos no coinciden, manda `CLAUDE.md`.
 
-Revisada el 2026-12-12 contra `origin/master`.
+Revisada el 2026-12-23 contra el código de `master`.
 
 ## Qué es TriciGo
 
-Una plataforma de movilidad urbana para Cuba: viajes en triciclo, moto y auto, y envíos de paquetes. Cubre las 16 provincias. La moneda es el CUP y el saldo dentro de la app se llama TriciCoin (1 TriciCoin = 1 CUP). El idioma principal es el español neutro, en tuteo; las tres apps de usuarios también salen en inglés y portugués.
+Una plataforma de movilidad urbana para Cuba: viajes en triciclo, moto y auto, y envíos de paquetes. Hoy funciona sobre todo en La Habana (`apps/web/src/lib/coverageClaim.ts`). La moneda es el CUP y el saldo dentro de la app se llama TriciCoin (1 TriciCoin = 1 CUP). El idioma principal es el español neutro, en tuteo. La app del pasajero, la del conductor y la web también están en inglés y portugués; el panel, solo en español.
 
 Lo que hay que saber del contexto cubano (zona horaria, relojes de teléfono adelantados, direcciones "X e/ Y y Z") está en `CLAUDE.md`, § «Contexto cubano».
 
@@ -25,8 +25,8 @@ Turborepo con pnpm (`packageManager: pnpm@9.15.4` en `package.json`).
 | `packages/ui` | Componentes compartidos de las dos apps móviles | React Native |
 | `packages/i18n` | Textos en es, en y pt (`src/locales/`) | i18next |
 | `packages/types` | Tipos compartidos | TypeScript |
-| `packages/theme` | Colores y tokens de diseño | TypeScript |
-| `packages/config` | Configuración compartida | |
+| `packages/theme` | Colores, tipografía y espacios de la marca | TypeScript, Tailwind |
+| `packages/config` | Configuración compartida de TypeScript y ESLint | |
 | `packages/screen-test` | Pruebas de pantallas en jsdom | vitest |
 | `supabase/migrations` | Migraciones de la base (numeradas `00NNN_nombre.sql`) | Postgres 17 + PostGIS |
 | `supabase/tests` | Un ensayo por migración (`<número>/run.sh`) | bash + psql |
@@ -54,7 +54,7 @@ El backend es Supabase (Postgres, Auth, Storage, Realtime y Edge Functions). La 
 
 Para comprobar el panel, abre `http://localhost:3000` sin sesión. Debes llegar a `/login` y ver «Entra al panel». Si recibes un error 500 al abrir la página, revisa las dos variables en `apps/admin/.env.local` y reinicia el servidor con `pnpm dev:admin`.
 
-Para las apps móviles necesitas el dev client instalado (no Expo Go: no soporta los módulos nativos). Cómo conectarlo por Wi-Fi o por ADB, qué hacer con una pantalla en blanco y cómo probar en el emulador: `CLAUDE.md`, § «Local dev & probar en el celular» y § «Rondas de prueba en el emulador».
+Para las apps móviles necesitas el dev client instalado. Expo Go no sirve: no soporta los módulos nativos. Cómo conectarlo por Wi-Fi o por ADB, qué hacer con una pantalla en blanco y cómo probar en el emulador: `CLAUDE.md`, § «Local dev & probar en el celular» y § «Rondas de prueba en el emulador».
 
 Chequeos que vas a usar seguido:
 
@@ -71,17 +71,17 @@ El detalle completo está en `CLAUDE.md`, § «Método de trabajo y revisión de
 2. **Plan antes del código** si la tarea no es trivial, en `docs/superpowers/plans/`. Un plan que toca dinero, despacho o acceso pasa por la revisión del plan (`cross-plan-tricigo`).
 3. **Pruebas con cada cambio**: una prueba que falla sin el cambio y pasa con él. Una pantalla cambiada lleva una prueba de pantalla (`CLAUDE.md`, § «Pruebas de pantallas»). Una migración lleva su ensayo en `supabase/tests/<número>/` (`supabase/tests/README.md`).
 4. **Zonas sensibles**: si `pnpm review:areas` dice que tocas dinero, acceso, esquema, despacho, Edge Functions o código nativo, lee `docs/review/general.md` y la lista de esa zona, y pasa los revisores de `.claude/agents/`. Después va la **revisión cruzada** (`cross-review-tricigo`), que deja la línea `Cross-review:` para el PR. Después de esa revisión no hagas rebase: si hace falta ponerse al día, mergea `master` en tu rama.
-5. **PR con la plantilla completa** (`.github/pull_request_template.md`). El **PR gate** la revisa, junto con las pruebas, las migraciones, los workflows y la línea `Cross-review:`. Los demás chequeos requeridos están en `CLAUDE.md`, § «Merges a `master` requieren autorización explícita por PR».
+5. **PR con la plantilla completa** (`.github/pull_request_template.md`). El **PR gate** la revisa, junto con las pruebas, las migraciones, los workflows y la línea `Cross-review:`. Los demás chequeos obligatorios están en `CLAUDE.md`, § «Merges a `master` requieren autorización explícita por PR».
 6. **Merge solo con el OK explícito para ese PR.** Un OK general no cuenta. Los hilos del bot de Codex no se resuelven sin arreglo o sin el OK de Eduardo.
 7. **Pocos PRs**: un arreglo chico de la misma tarea va en la rama abierta, salvo que rompa una regla de la lista.
 
-Los commits van en inglés y con formato convencional (`fix: …`, `feat: …`, `docs: …`). El código, los comentarios y los nombres van en inglés; los textos que ve la gente, en español neutro con tuteo y sin raya.
+Los commits van en inglés y con formato convencional (`fix: …`, `feat: …`, `docs: …`). El código, los comentarios y los nombres también van en inglés. Los textos que ve la gente van en español neutro, en tuteo y sin rayas como puntuación.
 
 Una migración no se aplica en producción desde tu rama: se aplica con el OK de Eduardo, y el número se elige mirando `master` y los PRs abiertos (`CLAUDE.md`, § «Pre-flight para elegir número de migración»).
 
 ## Jira
 
-Las tareas viven en Jira, en el proyecto **TG** (por ejemplo, TG-32). El número va en el nombre del plan, en los commits o el título del PR y en la descripción del PR. La dirección del sitio de Jira no está en el repo: pídesela a quien coordina el equipo (sin verificar desde acá).
+Las tareas viven en Jira, en el proyecto **TG** (por ejemplo, TG-32). El número va en el nombre del plan, en los commits o el título del PR y en la descripción del PR. Pide el acceso a quien coordina el equipo.
 
 ## Dónde está cada cosa
 
@@ -95,15 +95,16 @@ Las tareas viven en Jira, en el proyecto **TG** (por ejemplo, TG-32). El número
 | Textos, capturas y notas para las tiendas | `apps/<app>/store-metadata/` y `docs/STORE_RELEASE.md` |
 | Qué tiene la web y qué tiene la app del pasajero | `docs/WEB_CLIENT_PARITY.md` |
 | Estado de los arreglos de seguridad | `docs/SECURITY_REMEDIATION.md` |
-| Runbooks | `docs/runbooks/` (hoy, solo la publicación en tiendas) |
-| Bugs encontrados en las rondas de prueba | `docs/qa/bugs-rondas.md` |
+| Cómo se hace una ronda de prueba | `docs/qa/guia-rondas.md` |
+| Bugs encontrados en las rondas | `docs/qa/bugs-rondas.md` |
+| Guías de ayuda para pasajeros, conductores y el panel | `docs/help/README.md` (índice) y `docs/features/README.md` (cómo se escriben) |
 | Workflows de CI y despliegue | `.github/workflows/` |
 
 Muchos documentos de `docs/` son informes de un momento (auditorías con fecha en el nombre). Sirven de contexto, pero no describen el estado de hoy: antes de confiar en uno, compáralo con el código.
 
 ## Lo que nunca se hace
 
-- Escribir una credencial, un token, un código de las cuentas demo o una dirección de servidor en el repo. El repo fue público: lo que entró en su historia hay que darlo por leído (`CLAUDE.md`, § «Credenciales en el repo»).
+- Escribir en el repo una credencial, un token o el código de las cuentas demo. El repositorio es público y hay bots que lo leen: lo que entra en su historia hay que darlo por visto (`CLAUDE.md`, § «Credenciales en el repo»).
 - Cambiar la base de producción a mano, fuera de una migración.
 - Mergear a `master` o desplegar sin el OK de Eduardo para ese caso.
 - Aprobar un despliegue del environment `stores` en nombre de Eduardo.
