@@ -21,7 +21,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
 import { setThemeMode } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
-import { contrast } from './colour';
+import { contrast, over } from './colour';
 
 // The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
 // react-native-web needs a layout for that, and jsdom has none, so the test calls it.
@@ -517,6 +517,52 @@ describe('"Este mes"', { timeout: 30_000 }, () => {
   });
 });
 
+// On a 360 x 800 phone the big empty state left "Reintentar" under the tab bar: with "Este mes" above it, a
+// whole card further down (emulator, 2026-12-23). jsdom has no layout, so these read what makes it fit: what
+// is above the button, and the picture that alone took 88 points.
+describe('a history that could not be read', { timeout: 30_000 }, () => {
+  const failure = () => json({ code: '57014', message: 'unavailable' }, { status: 503 });
+  const isBefore = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const bigPictures = () => Array.from(document.querySelectorAll('*')).filter((el) => getComputedStyle(el).height === '88px');
+
+  beforeEach(() => {
+    backend.onPath(MONTH, () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count: 12, total_fare_cup: 41851 }]));
+  });
+
+  it('offers "Reintentar" above "Este mes", which goes back up when it is read', async () => {
+    backend.onPath(MOVEMENTS, failure);
+    await renderScreen(WalletScreen);
+    await waitFor(() => { getByText('Este mes'); getButton('Reintentar'); });
+    expect(isBefore(getButton('Reintentar'), getByText('Este mes'))).toBe(true);
+    backend.onPath(MOVEMENTS, () => json([RIDE_PAYMENT]));
+    await press(getButton('Reintentar'));
+    await waitFor(() => getByText('Pago de viaje'));
+    expect(queryAllByText('Este mes')).toHaveLength(1);
+    expect(isBefore(getByText('Este mes'), getByText('Pago de viaje'))).toBe(true);
+  });
+
+  it('says it in a card, without the big picture of an empty history', async () => {
+    backend.onPath(MOVEMENTS, () => json([]));
+    const empty = await renderScreen(WalletScreen);
+    await waitFor(() => getByText(EMPTY_HISTORY));
+    expect(bigPictures()).not.toHaveLength(0);
+    await empty.unmount();
+    backend.onPath(MOVEMENTS, failure);
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(MOVEMENTS_FAILED));
+    expect(bigPictures()).toHaveLength(0);
+  });
+
+  it('a chip that fails leaves "Este mes" where it was, above the chips', async () => {
+    await renderScreen(WalletScreen);
+    await waitFor(() => { getByText('Este mes'); getByText('Pago de viaje'); });
+    backend.onPath(MOVEMENTS, failure);
+    await press(getByText('Regalos'));
+    await waitFor(() => getByText(MOVEMENTS_FAILED));
+    expect(isBefore(getByText('Este mes'), getByText('Regalos'))).toBe(true);
+  });
+});
+
 // TG-133: the payment functions refuse a card paid from Cuba (cf-ipcountry), and the tab only said so
 // after "Pagar con tarjeta", with the function's English text.
 describe('buying TriciCoin by card', () => {
@@ -595,6 +641,25 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     await waitFor(() => expect(screenText()).toMatch(/9[.,]?700/));
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(screenText()).not.toMatch(/≈ \$\d/);
+  });
+
+  // Amber on the white card was 1.7:1 (emulator, 2026-12-23). The card runs from white to cream, with an
+  // orange light over its right corner: the line has to be readable on the darkest of the three.
+  it.each([
+    ['light', ['#FFFFFF', '#FFFBF5'], 'rgba(255, 77, 0, 0.18)'],
+    ['dark', ['#11172A', '#18203A'], 'rgba(255, 77, 0, 0.25)'],
+  ] as const)('the dollars have 4.5:1 or more on the %s card', async (scheme, card, light) => {
+    setThemeMode(scheme);
+    try {
+      await renderScreen(WalletScreen);
+      const dollars = await waitFor(() => getByText(/^≈ \$2\.30/));
+      const { color } = getComputedStyle(dollars);
+      for (const background of card.flatMap((c) => [c, over(light, c)])) {
+        expect(contrast(color, background), background).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await act(async () => setThemeMode('light'));
+    }
   });
 
   it('keeps the USD-mode CUP subtitle', async () => {
