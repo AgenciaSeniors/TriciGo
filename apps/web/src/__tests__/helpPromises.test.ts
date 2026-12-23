@@ -22,7 +22,8 @@ const ANSWERS = [
 const PROMISES = [
   // How long until somebody does something. "Cada 24 horas" is a rule, not a promise.
   /\b(?:en|in|within|em)\s+(?:(?:menos de|less than|under|unos|about|cerca de)\s+)?\d+/i,
-  /en (?:unos |pocos )?minutos|(?:with)?in (?:a few )?minutes|em (?:alguns |poucos )?minutos/i,
+  // Whole words: «a espera tem alguns minutos grátis» is a rule of the price.
+  /\ben (?:unos |pocos )?minutos|\b(?:with)?in (?:a few )?minutes|\bem (?:alguns |poucos )?minutos/i,
   /de inmediato|al instante|enseguida|immediately|instantly|right away|imediatamente|na hora/i,
   // A position sent once.
   /tiempo real|real[- ]time|tempo real/i,
