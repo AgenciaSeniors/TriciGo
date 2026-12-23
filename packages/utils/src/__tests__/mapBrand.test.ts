@@ -4,6 +4,8 @@ import {
   MAP_ROUTE,
   MAP_PICKUP_SIZE,
   VEHICLE_MARKER_LENGTH,
+  VEHICLE_ARTWORK_LENGTH,
+  mapStyleFor,
   mapBasePaint,
   camelPaint,
   routeDashArray,
@@ -110,6 +112,11 @@ describe('the map in the brand colours (TG-8, D21)', () => {
     expect(painted.filter(({ type }) => type === 'symbol').map(({ id }) => id).sort()).toEqual(names.sort());
   });
 
+  it('follows the phone theme with the two styles the base paint is made for', () => {
+    expect(mapStyleFor('light')).toBe('mapbox://styles/mapbox/light-v11');
+    expect(mapStyleFor('dark')).toBe('mapbox://styles/mapbox/dark-v11');
+  });
+
   it('turns style-spec names into the ones the native map takes', () => {
     expect(camelPaint({ 'text-halo-color': '#111111', 'fill-color': '#FFFFFF' })).toEqual({
       textHaloColor: '#111111',
@@ -125,8 +132,9 @@ describe('the map in the brand colours (TG-8, D21)', () => {
 
   it('draws a vehicle at the size a person can recognise', () => {
     expect(VEHICLE_MARKER_LENGTH).toEqual({ trip: 44, nearby: 28 });
-    // A 38 pt moto inside its 48 pt PNG needs 1.158 to be 44 pt long on screen.
-    expect(vehicleIconSize(VEHICLE_MARKER_LENGTH.trip, 38) * 38).toBeCloseTo(44, 6);
+    for (const artwork of Object.values(VEHICLE_ARTWORK_LENGTH)) {
+      expect(vehicleIconSize(VEHICLE_MARKER_LENGTH.trip, artwork) * artwork).toBeCloseTo(44, 6);
+    }
     expect(vehicleIconSize(44, 0)).toBe(1);
     expect(MAP_PICKUP_SIZE.disc).toBeLessThan(VEHICLE_MARKER_LENGTH.trip);
   });

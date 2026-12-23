@@ -13,7 +13,19 @@
 // the route.
 // ============================================================
 
+import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from './mapStyles';
+
 export type MapThemeName = 'light' | 'dark';
+
+/**
+ * The Mapbox style of a theme. Decision D22: both apps follow the phone's
+ * theme and share the dark style, so the driver's map stops being
+ * navigation-night. The offline packs ask here too: a pack in any other
+ * style is a blank map without signal.
+ */
+export function mapStyleFor(theme: MapThemeName): string {
+  return theme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
+}
 
 export interface MapThemeTokens {
   /** The base map. Applied over Mapbox's light-v11 / dark-v11, see `mapBasePaint`. */
@@ -124,6 +136,21 @@ export const MAP_PICKUP_SIZE = { disc: 39, rim: 4.5, dot: 13.5 } as const;
  * of the PNG around it.
  */
 export const VEHICLE_MARKER_LENGTH = { trip: 44, nearby: 28 } as const;
+
+/**
+ * Length of the drawing inside each marker PNG at @1x, in points, without the
+ * empty margin around it (measured on the @2x files, 2026-12-23). It changes
+ * only together with the PNG.
+ */
+export const VEHICLE_ARTWORK_LENGTH: Record<string, number> = {
+  triciclo: 40.5,
+  moto: 37,
+  auto: 40,
+  auto_clasico: 48,
+  confort: 40,
+  bicicleta: 41.5,
+  mensajeria: 35,
+};
 
 /**
  * `iconSize` that draws `artworkLength` (points of drawing inside the PNG at
