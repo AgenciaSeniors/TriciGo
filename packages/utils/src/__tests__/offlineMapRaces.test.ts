@@ -3,7 +3,7 @@
 // things must never happen, and once everything is quiet the pack has to be there.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOfflineMapSync, type OfflineMapSdk } from '../offlineMapSync';
-import { gridCellKey, offlinePackName, type LatLng, type RegionBounds } from '../offlineRegion';
+import { gridCellKey, offlinePackName, STAY_BEFORE_DOWNLOAD_MS, type LatLng, type RegionBounds } from '../offlineRegion';
 import { mapStyleFor, type MapThemeName } from '../mapBrand';
 import { MAP_STYLE_LIGHT as LIGHT, MAP_STYLE_NAV_NIGHT as NIGHT } from '../mapStyles';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../tools/vitest/fake-mapbox-offline';
@@ -42,7 +42,10 @@ class World {
   readonly phone = usePhone(new FakePhone());
   readonly disk = new Map<string, string>();
   readonly broken: string[] = [];
-  at = HAVANA;
+  private place = HAVANA;
+  private arrivedAt = performance.now();
+  /** How long the person has really been in each cell. The clock of the phone does not count here. */
+  private readonly been = new Map<string, number>();
   theme: MapThemeName = 'light';
   mounted = false;
   private stop = () => {};
@@ -55,7 +58,14 @@ class World {
   slowServer = false;
   private sync = this.build();
 
-  constructor() {
+  /** `lives`: the person has been in both cells for a while when it starts. */
+  constructor({ lives = true } = {}) {
+    if (lives) {
+      const until = Date.now();
+      const stays = Object.keys(REGIONS).map((cellKey) => ({ cellKey, stayedMs: STAY_BEFORE_DOWNLOAD_MS, until }));
+      this.disk.set('@tricigo/offline-stays', JSON.stringify(stays));
+      stays.forEach(({ cellKey, stayedMs }) => this.been.set(cellKey, stayedMs));
+    }
     this.phone.onCall = (call) => {
       const { op, name = '' } = call;
       if (op === 'getPacks' || op === 'getPackStatus') return;
@@ -75,10 +85,19 @@ class World {
       if (op === 'createPack') {
         rule(call.styleURL === mapStyleFor(this.theme), 'in a theme that is not the active one');
         rule(name.startsWith(this.cell), 'for a cell the person is not in');
+        rule((this.been.get(this.cell) ?? 0) + performance.now() - this.arrivedAt >= STAY_BEFORE_DOWNLOAD_MS, 'for a cell the person has just come into');
       }
     };
   }
 
+  get at(): LatLng {
+    return this.place;
+  }
+  set at(place: LatLng) {
+    this.been.set(this.cell, (this.been.get(this.cell) ?? 0) + performance.now() - this.arrivedAt);
+    this.arrivedAt = performance.now();
+    this.place = place;
+  }
   get cell(): string {
     return gridCellKey(this.at.lat, this.at.lng);
   }
@@ -253,7 +272,7 @@ describe('long days', () => {
       vi.setSystemTime(Date.UTC(2026, 11, 23, 12));
       const random = dice(day * 7_919);
       restartManager(manager);
-      const world = new World();
+      const world = new World({ lives: day % 3 !== 1 });
       world.phone.platform = platform;
       world.phone.offlineLoads = day % 2 ? 'fail' : 'hang';
       world.phone.styleLast = day % 3 === 0;

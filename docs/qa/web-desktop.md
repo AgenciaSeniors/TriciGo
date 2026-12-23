@@ -140,3 +140,21 @@ the normal responses before the full run.
 This covers the page after the server has chosen a response. Live tracking,
 link lifetime, real photo storage, SMS and physical devices remain separate
 checks. A simulated empty response does not measure the expiry time.
+
+## Keyboard focus and anchors
+
+`scripts/qa/web-focus.spec.mjs` walks every public page with Tab and with
+Shift+Tab and checks that the sticky header, the cookie notice and the edges
+of the window leave the focused control and its outline in view. It runs at
+360, 768 and 1366 px, with the text at 100 % and 200 %, the notice answered
+and open, and forced colours. It also follows the anchors at 16, 24 and 32 px
+text and goes offline with a control focused. Against the same local server:
+
+```sh
+WEB_QA_PORT=3103 pnpm exec playwright test scripts/qa/web-focus.spec.mjs --fully-parallel --workers=4
+```
+
+`WEB_QA_PATHS=/blog/<slug>,/contact` walks other pages and
+`--grep 'text at 200 %'` one state. `CHROMIUM_EXECUTABLE_PATH` uses an
+installed Chromium. External requests are blocked. The whole run takes about
+fifteen minutes on four cores.

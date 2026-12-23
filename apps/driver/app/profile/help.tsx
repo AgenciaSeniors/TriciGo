@@ -142,7 +142,7 @@ export default function DriverHelpScreen() {
     const status = STATUS_COLORS[item.status] ?? { bg: `${midnightEmber.state.warning}1F`, text: midnightEmber.state.warning, key: 'profile.help_status_open' };
     return (
       <Pressable onPress={() => router.push(`/profile/ticket-detail?ticketId=${item.id}`)}>
-        <Card theme="light" variant="filled" padding="md" className="mb-2 bg-white">
+        <Card variant="outlined" padding="md" className="mb-2">
           <View className="flex-row items-start justify-between">
             <View className="flex-1 mr-2">
               <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
@@ -187,7 +187,7 @@ export default function DriverHelpScreen() {
               <HelpFaqs />
 
               {/* Contact info */}
-              <Card theme="light" variant="filled" padding="md" className="mt-1 mb-6 bg-white">
+              <Card accessible={false} variant="outlined" padding="md" className="mt-1 mb-6">
                 <Text variant="body" color="primary" className="font-semibold mb-2">{t('profile.help_contact')}</Text>
                 {/* Both rows were plain <Text>: the contact details were
                     shown but could not be tapped, so reaching support meant
@@ -251,7 +251,7 @@ export default function DriverHelpScreen() {
       </View>
 
       {/* Create Ticket BottomSheet */}
-      <BottomSheet visible={sheetVisible} onClose={() => setSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => setSheetVisible(false)}>
         <View className="px-4 pb-6">
           <Text variant="h4" className="mb-4">{t('profile.help_new_ticket')}</Text>
 

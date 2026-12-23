@@ -1,7 +1,7 @@
 ---
 {
   "title": "Responder a uma disputa de um passageiro",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "disputes"
@@ -12,10 +12,12 @@
 }
 ---
 
-Em **Minhas viagens**, abra a viagem que deseja consultar. Se o passageiro abriu uma disputa e ela continua aberta sem sua resposta, toque em **Responder à disputa**.
+Quando um passageiro abre uma disputa, o app não avisa você. Em **Minhas viagens**, essa viagem passa a dizer **Em disputa**. Abra a viagem e toque em **Responder à disputa**.
 
-1. Leia o motivo, a descrição do passageiro e a tarifa, se aparecer. Se os detalhes não carregarem, abra a tela novamente antes de responder.
-2. Em **Sua resposta**, explique o que aconteceu. Por exemplo, se mudou de rota, informe onde e por quê. Essa tela só aceita texto. Evite incluir dados pessoais.
-3. Toque em **Enviar resposta** e aguarde a confirmação **Resposta enviada**.
+1. Leia o motivo, a descrição do passageiro e a tarifa, se aparecer. Se os detalhes não carregarem, abra a tela de novo antes de responder.
+2. Em **Sua resposta**, explique o que aconteceu. Se houve uma mudança de rota, por exemplo, diga onde e por quê. Essa tela só aceita texto. Evite incluir dados pessoais.
+3. Toque em **Enviar resposta** e espere aparecer **Resposta enviada**.
 
-Abra a viagem novamente para consultar o status da disputa. Quando o aplicativo mostra que você já respondeu, o botão de resposta desaparece.
+Depois disso, a viagem mostra sua resposta como enviada e o botão desaparece. O TriciGo avisa você quando a equipe assume o caso e quando ele é resolvido.
+
+Se o botão não aparecer e você ainda não respondeu, a equipe já está analisando o caso. Envie sua versão com [um ticket de suporte](contacto.pt.md) e escolha a viagem. Use também um ticket se não entender o resultado que o app mostra.

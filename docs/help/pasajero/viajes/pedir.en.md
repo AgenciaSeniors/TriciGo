@@ -1,7 +1,7 @@
 ---
 {
   "title": "Request a ride now and check the price",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "book"
@@ -16,13 +16,14 @@
 ## In the rider app
 
 1. Tap **Search an address or place…**, enter your destination and choose a result. Check where the driver will meet you. If the point is away from your entrance, tap the pickup to correct it.
-2. If the map opens to confirm an address, move the map until the pin is in the right place and tap **Confirm location**. You can add a note to help the driver find the entrance.
-3. Choose a vehicle, review the price and check **Payment method**. The **Request ride** button includes the vehicle you selected. Tap it once when you are ready to look for a driver.
+2. If the map opens, move it until the pin is in the right place and tap **Confirm location**. If the button says **Confirm anyway**, there is no street near the pin: move it closer to the street before you tap.
+3. If your entrance is hard to find, tap **Add details (apt, building, doorbell)** under the address and leave a note for the driver.
+4. Choose a vehicle, review the price and check **Payment method**. The **Request ride** button includes the vehicle you selected. Tap it once when you are ready to look for a driver.
 
 If the price is missing, check both locations and your connection. **Retry** recalculates the fare. Wait for the price before requesting the ride. If the trip is over 50 km, the app says so and the button shows **The trip is too long**: change the pickup or the destination.
 
 ## On the website
 
-Select **Book a ride** on the home page and sign in if prompted. Use **Where should we pick you up?** and **Where are you going?** to choose both locations from the suggestions. Check the vehicle, **Estimated fare** and **Payment method**. Select **Book ride** in the form to submit the request.
+On the home page, select **Book a ride** and sign in if prompted. Under **Where should we pick you up?** and **Where are you going?**, choose a result for each address. Check the vehicle, **Estimated fare** and **Payment method**. To send the request, select the button that starts with **Request** and shows the vehicle and the price.
 
 If the price changes, review it before continuing. Once the search for a driver starts, follow the request on that screen.

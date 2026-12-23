@@ -512,8 +512,6 @@ verify_jwt = true
 # handler also re-checks the JWT (getUser) + that user_id is the caller.
 [functions.create-stripe-payment-intent]
 verify_jwt = true
-[functions.create-ride-payment-link]
-verify_jwt = true
 [functions.search-places-google]
 verify_jwt = true
 # TG-38: the driver assistant. The caller is always the driver of the session (auth.getUser inside).

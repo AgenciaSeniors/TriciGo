@@ -1,26 +1,23 @@
 ---
 {
   "title": "Review and save a legal page in both languages",
-  "date": "2026-12-23",
+  "date": "2026-12-20",
   "audience": "panel/admin",
   "features": [
     "panel-content"
   ],
   "screens": [
-    "apps/admin/src/app/content/page.tsx",
-    "apps/admin/src/app/content/driver-faqs/page.tsx"
+    "apps/admin/src/app/content/page.tsx"
   ]
 }
 ---
 
-1. Open **Legal pages and FAQ**. Check whether you need **Terms and Conditions** or **Privacy Policy** before selecting **Edit**.
-2. Compare the Spanish and English titles and bodies with the approved copy. Both languages are saved together. If a translation or approval is missing, select **Cancel**.
-3. Select **Save changes** only when both versions are ready. This saves the change directly without a draft. Reopen the entry and check both texts.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-The help questions in the apps do not come from **Frequently Asked Questions**. The driver's are edited in **Help questions**, and the automatic assistant uses them too:
+Use **Páginas legales y FAQ** to review terms and privacy. Despite the page title, frequently asked questions cannot be edited here. Use **Blog** to publish news.
 
-1. Choose a question or press **New question**. Write the question and the answer in Spanish, English and Portuguese.
-2. Tick **Published** so it shows in the app. All three languages are needed. Untick it to withdraw it without deleting it.
-3. Press **Save**. The change reaches the app at once. If somebody else saved it while you were editing, the panel shows you the differences and you decide which one stays.
-
-The rider's change with a new version of the app. To publish news, use **Blog**.
+1. Find **Términos y Condiciones** or **Política de Privacidad** and select **Editar** on the correct entry.
+2. Compare both titles and texts in Spanish and English with the approved versions. If a translation or legal review is missing, select **Cancelar**.
+3. If you change the terms, coordinate the Romanian contract update with the technical team before saving. The reminder appears only for terms. Saving this page does not update the Romanian annex.
+4. For a material change, agree on how to request renewed acceptance before publication. If that step is pending, select **Cancelar**.
+5. Select **Guardar cambios** when everything is ready. Both languages are saved together without a draft. Reopen the entry and check both versions.
