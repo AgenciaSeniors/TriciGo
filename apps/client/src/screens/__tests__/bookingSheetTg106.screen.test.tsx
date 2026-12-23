@@ -1194,6 +1194,107 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     getByText('Código HOLA20: −125 CUP');
   });
 
+  // One try for each tap: a temporary failure waits for "Aplicar", whatever happens to the price meanwhile.
+  describe('a temporary failure of the home code', () => {
+    const fares = () => requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_fare_amount: number }).p_fare_amount);
+    /** Settles the held check with a 503 and leaves time for another one nobody asked for. */
+    async function fail(check: ReturnType<typeof deferredResponse>) {
+      await act(async () => { check.respond(outage()); });
+      await waitFor(() => expect(useRideStore.getState().promoValidating).toBe(false));
+      await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+      await sleep(50);
+    }
+    const discount = (percent: number) => () =>
+      json({ valid: true, discount_amount: Math.floor((fares().at(-1) ?? 0) * percent), promotion_id: '44444444-4444-4444-8444-444444444444' });
+
+    async function tapAndCheck(expectedFares: number[], price: string) {
+      await press(getButton('Aplicar'));
+      await waitFor(() => getButton(price));
+      await sleep(50);
+      expect(fares()).toEqual(expectedFares);
+    }
+
+    it('the map opened and closed during the first check', async () => {
+      const first = deferredResponse();
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => fares().length === 1 ? first.pending : discount(0.1)());
+      await showHomePromos('HOME10');
+      await waitFor(() => expect(fares()).toEqual([1250]));
+      await reopenBookingThroughMap();
+      await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+      await fail(first);
+      expect(fares()).toEqual([1250]);
+      getButton('Solicitar viaje Triciclo · 1,250 CUP');
+      expect((await openPromoField()).value).toBe('HOME10');
+      await tapAndCheck([1250, 1250], 'Solicitar viaje Triciclo · 1,125 CUP');
+    });
+
+    it('the map opened and the trip still being priced when the check fails', async () => {
+      const first = deferredResponse();
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => fares().length === 1 ? first.pending : discount(0.1)());
+      await showHomePromos('HOME10');
+      await waitFor(() => expect(fares()).toEqual([1250]));
+      const release = hold('triciclo_basico');
+      await priceAgain();
+      await act(async () => { first.respond(outage()); });
+      await waitFor(() => expect(useRideStore.getState().promoValidating).toBe(false));
+      await release();
+      await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+      await sleep(50);
+      expect(fares()).toEqual([1250]);
+      await openPromoField();
+      await tapAndCheck([1250, 1250], 'Solicitar viaje Triciclo · 1,125 CUP');
+    });
+
+    it('another vehicle during the first check', async () => {
+      const first = deferredResponse();
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => fares().length === 1 ? first.pending : discount(0.1)());
+      await showHomePromos('HOME10');
+      await waitFor(() => expect(fares()).toEqual([1250]));
+      await press(card('Auto'));
+      await fail(first);
+      expect(fares()).toEqual([1250]);
+      getButton('Solicitar viaje Auto · 1,450 CUP');
+      expect((await openPromoField()).value).toBe('HOME10');
+      await tapAndCheck([1250, 1450], 'Solicitar viaje Auto · 1,305 CUP');
+    });
+
+    it('a tap that failed, and then another vehicle: no old discount, and no third check', async () => {
+      const second = deferredResponse();
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => fares().length === 2 ? second.pending : discount(0.1)());
+      await showHomePromos('HOME10');
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      expect((await openPromoField()).value).toBe('HOME10');
+      await press(getButton('Aplicar'));
+      await waitFor(() => expect(fares()).toEqual([1250, 1250]));
+      await fail(second);
+      expect(screenText()).toContain('Error al validar código');
+      getButton('Solicitar viaje Triciclo · 1,250 CUP');
+      await press(card('Auto'));
+      await waitFor(() => getButton('Solicitar viaje Auto · 1,450 CUP'));
+      await sleep(50);
+      expect(fares()).toEqual([1250, 1250]);
+      expect(getField('Ingresa un código').value).toBe('HOME10');
+      await tapAndCheck([1250, 1250, 1450], 'Solicitar viaje Auto · 1,305 CUP');
+      // The tap worked, so the code follows the price by itself again.
+      await press(card('Triciclo'));
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      expect(fares()).toEqual([1250, 1250, 1450, 1250]);
+    });
+
+    it('does not reach the next booking: that one makes its own first check', async () => {
+      const first = deferredResponse();
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => fares().length === 1 ? first.pending : discount(0.1)());
+      await showHomePromos('HOME10');
+      await waitFor(() => expect(fares()).toEqual([1250]));
+      await press(getButton('Cerrar'));
+      await waitFor(() => getByText('HOME10'));
+      await chooseHotelNacional({ render: false });
+      await fail(first);
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      expect(fares()).toEqual([1250, 1250]);
+    });
+  });
+
   // Until the server confirms the rider has no sign-up promotion, the home one may be taking its place:
   // a request with a promo code makes the server skip the sign-up promotion (00665).
   describe('the sign-up promotion could not be read', () => {

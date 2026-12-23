@@ -480,21 +480,27 @@ export function useRideActions() {
         trackEvent('promo_applied', { code: promoCode.trim(), discount: result.discountAmount });
       }
     } catch {
-      if (isStale()) return;
-      if (autoHome) {
-        // Releasing the lock with no result would immediately trigger useHomePromo again.
-        // Drop any discount from the previous quote and wait for an explicit retry.
+      const now = useRideStore.getState();
+      const failed = {
+        valid: false,
+        discountAmount: 0,
+        error: i18next.t(opts?.auto === true ? 'rider:ride.promo_invalid' : 'rider:ride.promo_error_generic'),
+      };
+      if (fromHome) {
+        // Releasing the lock with no result would let useHomePromo ask again by itself, so the
+        // home code waits for a tap after any failure: also when the price changed meanwhile, and
+        // whoever asked. The prefill's identity says it is still the same code in the same booking.
+        // The discount of the previous answer goes too.
+        if (now.homePromoPrefill !== homePromoPrefill || useAuthStore.getState().user?.id !== user.id) return;
+        const inField = now.promoCode.trim().toUpperCase() === code;
         useRideStore.setState({
-          homePromoPrefill: { code: promoCode, awaitingManualRetry: true },
-          promoResult: null,
+          homePromoPrefill: { code: homePromoPrefill.code, awaitingManualRetry: true },
+          ...(inField && { promoResult: autoHome ? null : failed }),
         });
-      } else {
-        setPromoResult({
-          valid: false,
-          discountAmount: 0,
-          error: i18next.t(opts?.auto === true ? 'rider:ride.promo_invalid' : 'rider:ride.promo_error_generic'),
-        });
+        return;
       }
+      if (isStale()) return;
+      setPromoResult(failed);
     } finally {
       useRideStore.getState().setPromoValidating(false);
     }
