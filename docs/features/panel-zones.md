@@ -27,9 +27,15 @@ This page has no fare controls. City edits save name and time zone.
 Both screens request a fresh list after saving an edit.
 
 In each table the status is written on its own, after a question that
-says what stops working. A failed write reports an error and leaves the
-badge unchanged. In the zone page the question stays open to try again,
-and the name is edited in a window, so nothing is cut on a phone.
+says what stops working: migration 00238 rejects rides picked up in an
+inactive city. A failed write reports an error and leaves the badge
+unchanged. In the zone page the question stays open to try again, and
+the name is edited in a window, so nothing is cut on a phone. Canceling
+an open edit cannot roll back a status change.
+
+A zone with a row in `zone_fare_minimums`, such as the airport, can only
+be turned on or off by a super admin (00725, DETAIL
+`zone_super_admin_only`). Any admin can still rename it.
 
 ## Local checks
 

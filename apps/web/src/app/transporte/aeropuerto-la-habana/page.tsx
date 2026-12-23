@@ -8,14 +8,16 @@ import { JsonLd } from '@/components/JsonLd';
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
+import { getPublicFaresServer } from '@/lib/public-fares-server';
+import { AIRPORT_FARE_TEXT, buildRouteFares, routePriceLine } from '@/lib/public-fares';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
 const PAGE_TITLE = 'Taxi del aeropuerto de La Habana: rutas y distancias';
 
-// Hourly, like the list of published posts it reads (lib/blog-server.ts).
-export const revalidate = 3600;
+// Every 10 minutes, like the prices it shows (lib/public-fares-server.ts).
+export const revalidate = 600;
 
 export const metadata: Metadata = {
   title: PAGE_TITLE,
@@ -38,7 +40,9 @@ const GUIDES = [
 
 export default async function AirportHubPage() {
   // The guides are linked only while they are published (TG-16).
-  const published = await getPublishedSlugsServer();
+  const [published, fares] = await Promise.all([getPublishedSlugsServer(), getPublicFaresServer()]);
+  // No price at all when they could not be read: the distances stay.
+  const prices = AIRPORT_ROUTES.map((r) => (fares.ok ? buildRouteFares(fares.data, r.trip) : null));
   const guides = GUIDES.filter((g) => published.includes(g.slug));
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -51,7 +55,7 @@ export default async function AirportHubPage() {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main className="transport-hub" style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: 'Aeropuerto de La Habana' }]} />
@@ -61,14 +65,14 @@ export default async function AirportHubPage() {
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2rem' }}>
         ¿Sales del <strong>Aeropuerto Internacional José Martí</strong>?
-        Elige tu destino para consultar la distancia y el tiempo aproximado del viaje.
+        Elige tu destino para ver la distancia y el tiempo aproximado del viaje.
       </p>
 
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Rutas desde el aeropuerto
       </h2>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 13.75rem), 1fr))', gap: '0.75rem' }}>
-        {AIRPORT_ROUTES.map((r) => (
+        {AIRPORT_ROUTES.map((r, i) => (
           <Link
             key={r.slug}
             href={`${AIRPORT.hubPath}/${r.slug}`}
@@ -88,9 +92,19 @@ export default async function AirportHubPage() {
             <span style={{ display: 'block', fontSize: '0.78rem', fontWeight: 400, color: 'var(--text-tertiary)', marginTop: '0.2rem' }}>
               {r.distancia}
             </span>
+            {prices[i] && (
+              <span data-route-price style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
+                {routePriceLine(prices[i])}
+              </span>
+            )}
           </Link>
         ))}
       </div>
+      {prices.some(Boolean) && (
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6, margin: '0.75rem 0 0' }}>
+          {AIRPORT_FARE_TEXT.hub_note}
+        </p>
+      )}
 
       <section aria-labelledby="airport-pickup" style={{ marginTop: '2rem' }}>
         <h2 id="airport-pickup" style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem' }}>

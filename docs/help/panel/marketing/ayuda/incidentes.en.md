@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Incidentes**, use **Todos** for cases in any state. Choose **En investigación** to follow active investigations or **Resueltos** to check resolved cases.
 2. Compare **Tipo**, **Estado** and **Fecha**. Each page shows up to 20 cases. Widen the window if **Descripción** is missing.
