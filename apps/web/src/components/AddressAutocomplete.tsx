@@ -831,7 +831,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
             {query.length === 0 && savedLocations && savedLocations.length > 0 && (
               <>
                 <li style={{ padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {t('web.saved_locations_header', { defaultValue: 'Ubicaciones guardadas' })}
+                  {t('web.saved_locations_header', { defaultValue: 'Lugares guardados' })}
                 </li>
                 {savedLocations.map((loc, i) => (
                   <li
