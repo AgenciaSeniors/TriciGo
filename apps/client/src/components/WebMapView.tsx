@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { Platform, View } from 'react-native';
-import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, mapboxWebOrnaments } from '@tricigo/utils';
+import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, createMapboxWebMap } from '@tricigo/utils';
 import { darkColors } from '@tricigo/theme';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { useThemeStore } from '@/stores/theme.store';
@@ -100,16 +100,16 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     // layer added afterwards (the route lines here), so switching theme
     // live would need those rebuilt on 'style.load' — not worth it for a
     // setting people change rarely and which re-mounts the screen anyway.
-    const map = new mapboxgl.Map({
+    // TG-8: the Mapbox logo and a compact attribution, top-left. Every screen that draws
+    // over this map puts its bar or badge at the bottom centre (the confirm bar, the ETA
+    // badge), so the bottom-left corner was under them on a narrow window.
+    const map = createMapboxWebMap(mapboxgl, {
       container: mapContainerRef.current,
       style: isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT,
       center,
       zoom,
       interactive,
-      ...mapboxWebOrnaments('bottom-left').options,
-    });
-    // TG-8: the Mapbox logo and a compact attribution stay on the map (Mapbox terms).
-    mapboxWebOrnaments('bottom-left').addTo(map, mapboxgl);
+    }, 'top-left');
 
     // Force resize after map loads to fix container dimension issues
     map.on('load', () => {

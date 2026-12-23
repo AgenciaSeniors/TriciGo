@@ -1,0 +1,117 @@
+// TG-8: each rule of mapAttributionRules.ts fails on the ways round 1 of the cross-review
+// (tg8-map-attribution, TG8-07) got past the first, line-based guard, one test each.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { HELPER_FILE, checkFile } from './mapAttributionRules';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const read = (f: string) => readFileSync(join(REPO, f), 'utf8');
+
+const NATIVE_OK = `
+export function M() {
+  return (
+    <MapboxGL.MapView
+      style={{ flex: 1 }}
+      {...mapboxOrnaments(cover)}
+      compassEnabled={false}
+    />
+  );
+}`;
+
+describe('native MapView rules', () => {
+  it('pass a MapView with the spread', () => {
+    expect(checkFile('apps/x/A.tsx', NATIVE_OK)).toEqual([]);
+  });
+
+  it('fail on logoEnabled={false} split over several lines', () => {
+    const src = NATIVE_OK.replace('compassEnabled={false}', 'logoEnabled={\n        false\n      }');
+    const v = checkFile('apps/x/A.tsx', src);
+    expect(v.some((x) => /sets logoEnabled itself/.test(x))).toBe(true);
+    expect(v.some((x) => /logoEnabled turned off/.test(x))).toBe(true);
+  });
+
+  it('fail on attributionEnabled={!1}', () => {
+    expect(checkFile('apps/x/A.tsx', NATIVE_OK.replace('compassEnabled={false}', 'attributionEnabled={!1}'))).not.toEqual([]);
+  });
+
+  it('fail when the spread is commented out', () => {
+    for (const commented of ['{/* {...mapboxOrnaments(cover)} */}', '// {...mapboxOrnaments(cover)}\n']) {
+      const src = NATIVE_OK.replace('{...mapboxOrnaments(cover)}', commented);
+      expect(checkFile('apps/x/A.tsx', src).some((x) => /without \{\.\.\.mapboxOrnaments/.test(x)), commented).toBe(true);
+    }
+  });
+
+  it('fail on a position set after the spread', () => {
+    const src = NATIVE_OK.replace('compassEnabled={false}', 'logoPosition={{ bottom: -100, left: 8 }}');
+    expect(checkFile('apps/x/A.tsx', src).some((x) => /sets logoPosition itself/.test(x))).toBe(true);
+  });
+
+  it('fail on an object that turns them off', () => {
+    expect(checkFile('apps/x/A.ts', 'const p = { logoEnabled: false };')).not.toEqual([]);
+    expect(checkFile('apps/x/A.ts', 'const p = { attributionEnabled: 0 as const };')).not.toEqual([]);
+  });
+});
+
+describe('web map rules', () => {
+  const WEB_OK = `const map = createMapboxWebMap(mapboxgl, { container, style }, 'top-left');`;
+
+  it('pass a map built by the helper', () => {
+    expect(checkFile('apps/x/W.tsx', WEB_OK)).toEqual([]);
+  });
+
+  it('fail when the attribution control is no longer added (the map built by hand)', () => {
+    // The first version spread the helper's options and added the control in a second call;
+    // removing that call left the attribution off with zero failures.
+    const src = `const map = new mapboxgl.Map({ ...mapboxWebOrnaments('bottom-left').options, style });`;
+    expect(checkFile('apps/x/W.tsx', src).some((x) => /without createMapboxWebMap/.test(x))).toBe(true);
+    expect(checkFile('apps/x/W.tsx', 'const m = new (mapboxgl as any).Map({});')).not.toEqual([]);
+    expect(checkFile('apps/x/W.tsx', "const m = new gl['Map']({});")).not.toEqual([]);
+  });
+
+  it('fail on the real WebMapView built by hand', () => {
+    const real = read('apps/client/src/components/WebMapView.tsx');
+    expect(checkFile('apps/client/src/components/WebMapView.tsx', real)).toEqual([]);
+    const mutated = real.replace(/createMapboxWebMap\(\s*mapboxgl\s*,/, 'new mapboxgl.Map(');
+    expect(mutated).not.toBe(real);
+    expect(checkFile('apps/client/src/components/WebMapView.tsx', mutated)).not.toEqual([]);
+  });
+
+  it('fail on attributionControl: false outside the helper', () => {
+    expect(checkFile('apps/x/W.ts', 'const o = { attributionControl: false };')).not.toEqual([]);
+    expect(checkFile('apps/x/W.ts', 'opts.attributionControl = false;')).not.toEqual([]);
+    expect(checkFile(HELPER_FILE, read(HELPER_FILE))).toEqual([]);
+  });
+
+  it('do not mistake the built-in Map for a web map', () => {
+    expect(checkFile('apps/x/W.ts', 'const m = new Map<string, number>();')).toEqual([]);
+  });
+});
+
+describe('CSS rules', () => {
+  it.each([
+    ['display:none', '.mapboxgl-ctrl-logo{display:none}'],
+    ['visibility:hidden', '.mapboxgl-ctrl-attrib { visibility: hidden; }'],
+    ['visibility:collapse', '.mapboxgl-ctrl-attrib { visibility: collapse }'],
+    ['opacity:0.0!important', '.mapboxgl-ctrl-logo {opacity:0.0!important}'],
+    ['opacity: .0', '.mapboxgl-ctrl-logo { opacity: .0 }'],
+    ['opacity: 0%', '.mapboxgl-ctrl-logo { opacity: 0% }'],
+    ['opacity: 0.00 !important', '.mapboxgl-ctrl-logo { opacity: 0.00 !important }'],
+    ['opacity: 0e0', '.mapboxgl-ctrl-logo { opacity: 0e0 }'],
+    ['the corner hidden', '.mapboxgl-ctrl-bottom-left { display: none }'],
+    ['inside @media', '@media (max-width: 768px) { .x .mapboxgl-ctrl-logo { display: none } }'],
+  ])('fail on %s', (_label, css) => {
+    expect(checkFile('apps/x/a.css', css)).not.toEqual([]);
+  });
+
+  it('read a comment as nothing, not as the end of a rule', () => {
+    expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-logo { /* display: none */ opacity: 0.5 }')).toEqual([]);
+    expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-top-left { top: 64px }')).toEqual([]);
+  });
+
+  it('fail on the same CSS inside a .tsx string or template', () => {
+    expect(checkFile('apps/x/A.tsx', "const css = '.mapboxgl-ctrl-logo { opacity: 0 }';")).not.toEqual([]);
+    expect(checkFile('apps/x/A.tsx', 'const css = `.mapboxgl-ctrl-attrib { display: ${"none"}; display: none }`;')).not.toEqual([]);
+  });
+});
