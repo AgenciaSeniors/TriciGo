@@ -51,7 +51,8 @@ describe('the map in a browser', () => {
     drawDriverMap(gl.map, picture(theme));
     for (const { id, paint } of mapBasePaint(theme)) expect(gl.paint.get(id)).toEqual(paint);
     expect(gl.added[0]).toEqual({ id: 'driver-buildings', before: 'road-label-simple' });
-    expect(gl.added.at(-1)!.id).toBe('driver-vehicle-icon');
+    expect(gl.added).toContainEqual({ id: 'driver-route-a-casing', before: 'road-label-simple' });
+    expect(gl.added.at(-1)).toEqual({ id: 'driver-vehicle-icon', before: undefined });
     expect(gl.paint.get('driver-route-a-solid')).toMatchObject({ 'line-color': MAP_THEME[theme].route.center, 'line-opacity': 1 });
   });
 

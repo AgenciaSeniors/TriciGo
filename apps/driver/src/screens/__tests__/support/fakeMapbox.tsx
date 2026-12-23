@@ -163,7 +163,8 @@ function layerOf(type: string) {
     });
     useLayoutEffect(() => {
       if (!existing) {
-        const under = belowLayerID ? 0 : fakeMap.stack.length;
+        // `belowLayerID` puts it right under that layer, over the ones that were put there before.
+        const under = belowLayerID ? fakeMap.stack.filter((other) => layers.get(other)?.belowLayerID).length : fakeMap.stack.length;
         fakeMap.stack.splice(under, 0, id);
       }
       return () => {

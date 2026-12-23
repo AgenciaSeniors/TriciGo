@@ -50,12 +50,13 @@ const COMPONENT = {
   'fill-extrusion': 'FillExtrusionLayer',
 } as const;
 
-function Layer({ layer, ...place }: { layer: MapLayer; sourceID: string; sourceLayerID?: string; belowLayerID?: string }) {
+function Layer({ layer, ...source }: { layer: MapLayer; sourceID: string; sourceLayerID?: string }) {
   const NativeLayer = MapboxGL[COMPONENT[layer.type]];
   return (
     <NativeLayer
       id={layer.id}
-      {...place}
+      {...source}
+      belowLayerID={layer.underNames && FIRST_NAMES_LAYER}
       filter={layer.filter}
       minZoomLevel={layer.minzoom}
       style={camelPaint({ ...layer.layout, ...layer.paint })}
@@ -77,9 +78,7 @@ export const BasePaint = memo(function BasePaint({ theme }: { theme: MapThemeNam
 });
 
 export const Buildings = memo(function Buildings({ theme }: { theme: MapThemeName }) {
-  return (
-    <Layer layer={buildingsLayer(theme)} sourceID="composite" sourceLayerID="building" belowLayerID={FIRST_NAMES_LAYER} />
-  );
+  return <Layer layer={buildingsLayer(theme)} sourceID="composite" sourceLayerID="building" />;
 });
 
 // ── Route ────────────────────────────────────────────────────

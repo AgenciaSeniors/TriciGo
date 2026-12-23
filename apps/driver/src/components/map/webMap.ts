@@ -77,10 +77,11 @@ export function drawDriverMap(map: WebMapHandle, picture: DriverPicture): void {
   const paint = (id: string, properties: Record<string, unknown>) => {
     for (const [name, value] of Object.entries(properties)) map.setPaintProperty(id, name, value);
   };
+  const add = ({ underNames, ...layer }: MapLayer, source: object) => map.addLayer({ ...layer, ...source }, underNames && FIRST_NAMES_LAYER);
   const buildings = buildingsLayer(theme);
   if (!map.getLayer(buildings.id)) {
     for (const { id, paint: colours } of mapBasePaint(theme)) if (map.getLayer(id)) paint(id, colours);
-    map.addLayer({ ...buildings, source: 'composite', 'source-layer': 'building' }, FIRST_NAMES_LAYER);
+    add(buildings, { source: 'composite', 'source-layer': 'building' });
   }
   for (const { id: source, data, layers } of sourcesOf(picture)) {
     const known = map.getSource(source);
@@ -88,7 +89,7 @@ export function drawDriverMap(map: WebMapHandle, picture: DriverPicture): void {
     else map.addSource(source, { type: 'geojson', data, lineMetrics: true });
     for (const layer of layers) {
       if (map.getLayer(layer.id)) paint(layer.id, layer.paint);
-      else map.addLayer({ ...layer, source });
+      else add(layer, { source });
     }
   }
 }
