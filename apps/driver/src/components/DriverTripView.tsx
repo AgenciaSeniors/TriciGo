@@ -107,6 +107,7 @@ import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
 import { tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
 import { TripSheetViewport } from './trip/TripSheetViewport';
+import { useTripSheetStore } from '@/stores/tripSheet.store';
 import type { RideStatus } from '@tricigo/types';
 
 // ─── Local helpers (kept here because they're tightly coupled to the
@@ -1044,6 +1045,9 @@ export function DriverTripView() {
       bottomSafeArea
       topInset={mapSheetTopInset}
       footer={stepAction}
+      // TG-8: on the web the panel's own height is what covers the map (the native sheet
+      // reports through TripSheetViewport): the map's logo and "i" sit above it.
+      onWebHeight={(height) => useTripSheetStore.getState().setHeight(activeTrip.id, height)}
     >
       {Platform.OS !== 'web' && (
         <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />

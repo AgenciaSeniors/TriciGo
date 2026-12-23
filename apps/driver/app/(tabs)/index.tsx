@@ -31,6 +31,8 @@ import {
   havanaMidnightUtc,
   emailNoticeVisible,
   formatTime,
+  homeMapOrnamentsCover,
+  snapPointPx,
 } from '@tricigo/utils';
 import { useSystemDropNotice } from '@/hooks/useSystemDropNotice';
 import { openNavigation } from '@/utils/navigation';
@@ -51,7 +53,7 @@ import {
 } from '@/hooks/useDriverRide';
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
-import { HomeBottomSheet } from '@/components/HomeBottomSheet';
+import { HomeBottomSheet, type HomeSheetCover } from '@/components/HomeBottomSheet';
 import { MapRoundButton } from '@/components/MapRoundButton';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
@@ -253,6 +255,10 @@ function NativeDriverHomeScreen() {
 
   // Map ref for imperative camera control
   const mapRef = useRef<RideMapViewRef>(null);
+  // TG-8: the screen's height (above the tab bar) and where the home sheet rests: the map's
+  // Mapbox logo and "i" sit above the sheet, wherever it settles.
+  const [homeScreenH, setHomeScreenH] = useState<number | null>(null);
+  const [homeSheetCover, setHomeSheetCover] = useState<HomeSheetCover>({ snap: '45%' });
 
   // BUG-218: own vehicle type for the IDLE map marker (was hardcoded
   // "triciclo"). Maps DriverProfile vehicle.type → marker icon slug.
@@ -1296,7 +1302,7 @@ function NativeDriverHomeScreen() {
   const firstRide = incomingRequests[0] ?? null;
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setHomeScreenH(e.nativeEvent.layout.height)}>
       {/* ── Layer 1: Full-screen map ──
            V4 — `simpleMapMode` short-circuits the noisier overlays
            (surge polygons, demand-hotspot pulses, peer drivers). The
@@ -1320,6 +1326,7 @@ function NativeDriverHomeScreen() {
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
           // default snap ('45%'); +16 lifts it just above the sheet's edge.
           recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
+          ornamentsBottom={homeMapOrnamentsCover({ mapHeight: SCREEN_HEIGHT, containerHeight: homeScreenH, sheetPx: 'px' in homeSheetCover ? homeSheetCover.px : snapPointPx(homeSheetCover.snap, homeScreenH ?? SCREEN_HEIGHT) })}
           vehicleType={ownVehicleType}
         />
         {/* Subtle dim when offline */}
@@ -1526,6 +1533,7 @@ function NativeDriverHomeScreen() {
       {offerFailure?.driverId === profile?.id && <RNText accessibilityRole="alert">{offerFailure?.message}</RNText>}
       <TripActionFeedback />
       <HomeBottomSheet
+        onSheetCover={setHomeSheetCover}
         isOnline={isOnline}
         isOnBreak={isOnBreak}
         isIneligible={isIneligible}

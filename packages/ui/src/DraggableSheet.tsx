@@ -57,6 +57,12 @@ export interface DraggableSheetProps {
    * behind the logo, the language and the bell (TG-96 point 12). Default 0.
    */
   topInset?: number;
+  /**
+   * Web only: the panel's rendered height, each time it changes. On native the
+   * sheet's height is its snap point (`onChange`); on the web it is the panel's
+   * content, up to 85 % of the screen (TG-8: the map's ornaments sit above it).
+   */
+  onWebHeight?: (height: number) => void;
 }
 
 interface FooterState {
@@ -109,6 +115,7 @@ export function DraggableSheet({
   bottomSafeArea = false,
   footer,
   topInset = 0,
+  onWebHeight,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
   const ref = sheetRef ?? internalRef;
@@ -204,6 +211,8 @@ export function DraggableSheet({
   if (Platform.OS === 'web') {
     return (
       <View
+        testID="sheet-web-panel"
+        onLayout={onWebHeight ? (e) => onWebHeight(e.nativeEvent.layout.height) : undefined}
         style={[
           styles.webSheet,
           {

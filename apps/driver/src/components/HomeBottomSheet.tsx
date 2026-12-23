@@ -67,7 +67,16 @@ export interface NearestHotspot {
   source?: 'live' | 'popular';
 }
 
+/**
+ * TG-8: where the sheet covers the map: a snap point of its container (native),
+ * or the web panel's height in pixels. The home map puts the Mapbox logo and the
+ * "i" above it.
+ */
+export type HomeSheetCover = { snap: string | number } | { px: number };
+
 export interface HomeBottomSheetProps {
+  /** TG-8: told where the sheet rests, on mount and each time it settles somewhere else. */
+  onSheetCover?: (cover: HomeSheetCover) => void;
   // ── State ──
   isOnline: boolean;
   isOnBreak: boolean;
@@ -213,6 +222,17 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const palette = isDark ? cubanDark : cubanLight;
 
   const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} />;
+  const ladder = props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE;
+  const initialIndex = props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE;
+  const { onSheetCover } = props;
+  // TG-8: the sheet's rest on mount and after the online⇄offline remount. The desktop
+  // sidebar sits on the right and covers nothing at the map's bottom; the web panel
+  // reports its own height.
+  useEffect(() => {
+    if (isDesktop) onSheetCover?.({ px: 0 });
+    else if (Platform.OS !== 'web') onSheetCover?.({ snap: ladder[initialIndex] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDesktop, props.isOnline]);
 
   if (isDesktop) {
     return (
@@ -239,9 +259,11 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       // place: drag down while online, go offline, and index 0 now means 18%.
       key={props.isOnline ? 'sheet-online' : 'sheet-offline'}
       snapPoints={props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE}
-      initialIndex={props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE}
+      initialIndex={initialIndex}
       theme={isDark ? 'dark' : 'light'}
       scrollable
+      onChange={(index) => onSheetCover?.(index < 0 ? { px: 0 } : { snap: ladder[index] ?? 0 })}
+      onWebHeight={(height) => onSheetCover?.({ px: height })}
     >
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}

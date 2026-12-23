@@ -904,6 +904,15 @@ describe('driver map shows the Mapbox logo and attribution (TG-8)', { timeout: 3
     expect(ornaments().attributionPosition?.bottom).toBe(376);
   });
 
+  it('on the home map they sit above what the screen measured (TG8-02)', async () => {
+    vi.useFakeTimers();
+    // 800 pt window, 64 pt tab bar, sheet at 45 % of the 736 pt screen: 64 + 331.2 covered.
+    await renderScreen(() => <RideMapView height={800} darkStyle recenterBottom={376} ornamentsBottom={395.2} />);
+    await advance(2500);
+    expect(ornaments().logoPosition?.bottom).toBeCloseTo(403.2);
+    expect(ornaments().attributionPosition?.bottom).toBeCloseTo(403.2);
+  });
+
   it('on the trip map they follow the measured sheet, like «Recentrar»', async () => {
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(TripWithMap);

@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale, mapboxOrnaments, createMapboxWebMap, MAP_ORNAMENT_MARGIN } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale, mapboxOrnaments, createMapboxWebMap, setWebMapOrnamentsInset, MAP_ORNAMENT_MARGIN } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -105,6 +105,12 @@ interface RideMapViewProps {
    * legacy top-right placement (e.g. embedded trip maps).
    */
   recenterBottom?: number;
+  /**
+   * TG-8: how much of the map's bottom is covered now (the home sheet), measured by
+   * the screen. The Mapbox logo and the "i" sit one margin above it, bottom-left.
+   * Omitted: at `recenterBottom`, as before. The trip map uses its measured sheet.
+   */
+  ornamentsBottom?: number;
   /** Vehicle type for the driver marker icon */
   vehicleType?: 'triciclo' | 'moto' | 'auto' | 'confort' | string;
   /** When true, camera follows driver position with heading rotation */
@@ -226,6 +232,7 @@ function WebMapboxView({
   nearbyDrivers,
   demandHotspots,
   popularLocations,
+  ornamentsBottom = 0,
 }: RideMapViewProps) {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
@@ -236,6 +243,13 @@ function WebMapboxView({
   void waypointStatuses;
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
+  // TG-8: the bottom-left corner (logo and "i") stays above what covers the map: the web
+  // sheet is an opaque panel across the whole bottom.
+  const ornamentsBottomRef = useRef(ornamentsBottom);
+  ornamentsBottomRef.current = ornamentsBottom;
+  useEffect(() => {
+    if (mapRef.current) setWebMapOrnamentsInset(mapRef.current, 'bottom-left', ornamentsBottom);
+  }, [ornamentsBottom]);
   const driverMarkerRef = useRef<any>(null);
   const riderMarkerRef = useRef<any>(null);
   const pickupMarkerRef = useRef<any>(null);
@@ -348,6 +362,7 @@ function WebMapboxView({
     }
 
     mapRef.current = map;
+    setWebMapOrnamentsInset(map, 'bottom-left', ornamentsBottomRef.current);
 
     return () => {
       driverMarkerRef.current?.remove();
@@ -663,6 +678,7 @@ function RideMapViewInner(
     darkStyle = false,
     onRecenter,
     recenterBottom,
+    ornamentsBottom,
     vehicleType,
     followMode,
     driverHeading,
@@ -683,6 +699,12 @@ function RideMapViewInner(
   const sheetHeight = isTripMap
     ? sheetRideId === activeTripId ? measuredSheetHeight : tripSheetHeight(tripSizes, 1)
     : 0;
+  // TG-8: what covers the map's bottom, for the Mapbox logo and the "i" (bottom-left):
+  // the trip's measured sheet plus the gap "Recentrar" keeps, or what the home screen
+  // measured (its sheet at rest), or the recenter button's height on older callers.
+  const ornamentCover = isTripMap
+    ? sheetHeight + 12 - MAP_ORNAMENT_MARGIN
+    : ornamentsBottom ?? Math.max(0, (recenterBottom ?? MAP_ORNAMENT_MARGIN) - MAP_ORNAMENT_MARGIN);
   const cameraPadding = isTripMap
     ? tripMapPadding(tripSizes, sheetHeight)
     : { paddingTop: 80, paddingRight: 60, paddingBottom: 360, paddingLeft: 60 };
@@ -1182,6 +1204,7 @@ function RideMapViewInner(
           nearbyDrivers={nearbyDrivers}
           demandHotspots={demandHotspots}
           popularLocations={popularLocations}
+          ornamentsBottom={ornamentCover}
         />
       );
     }
@@ -1327,7 +1350,7 @@ function RideMapViewInner(
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
         // TG-8: the Mapbox logo and attribution stay on the map (Mapbox terms),
         // bottom-left at the height of the recenter button, above the sheet.
-        {...mapboxOrnaments(isTripMap ? sheetHeight + 12 - MAP_ORNAMENT_MARGIN : (recenterBottom ?? MAP_ORNAMENT_MARGIN) - MAP_ORNAMENT_MARGIN)}
+        {...mapboxOrnaments(ornamentCover)}
         compassEnabled={false}
         scaleBarEnabled={false}
         // A full frame removes the cover immediately; a loaded style starts its bounded wait.
