@@ -280,7 +280,7 @@ export default function DriverHelpScreen() {
       </View>
 
       {/* Create Ticket BottomSheet */}
-      <BottomSheet visible={sheetVisible} onClose={() => setSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => setSheetVisible(false)}>
         <View className="px-4 pb-6">
           <Text variant="h4" className="mb-4">{t('profile.help_new_ticket')}</Text>
 

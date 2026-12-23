@@ -3,8 +3,7 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
-import { AppError, chatService, isFinalChatSendError } from '@tricigo/api';
-import type { ChatMessage } from '@tricigo/types';
+import { AppError, chatService, createChatQueue, isFinalChatSendError, type ChatQueueObserver } from '@tricigo/api';
 import { useChatStore } from '@/stores/chat.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -18,91 +17,14 @@ import { useAuthStore } from '@/stores/auth.store';
 // separado per app (no hay collision).
 const QUEUE_KEY = '@tricigo/chat_outgoing_queue';
 
-type QueuedMessage = {
-  localId: string;
-  rideId: string;
-  senderId: string;
-  body: string;
-  attemptCount: number;
-  queuedAt: number;
-};
-
-async function readQueue(): Promise<QueuedMessage[]> {
-  try {
-    const raw = await AsyncStorage.getItem(QUEUE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-}
-
-async function writeQueue(items: QueuedMessage[]): Promise<void> {
-  try { await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(items)); } catch { /* best effort */ }
-}
-
-// Serialize read/modify/write operations so an enqueue cannot be overwritten
-// by a removal or an attempt-count update while a drain is in flight.
-let queueWrites: Promise<void> = Promise.resolve();
-function updateQueue(update: (items: QueuedMessage[]) => QueuedMessage[]): Promise<void> {
-  const write = queueWrites.then(async () => writeQueue(update(await readQueue())));
-  queueWrites = write.catch(() => { /* keep subsequent queue writes available */ });
-  return write;
-}
-async function enqueue(msg: QueuedMessage): Promise<void> {
-  if (queueDraining) drainRequested = true;
-  await updateQueue((q) => [...q, msg]);
-}
-async function removeFromQueue(localId: string): Promise<void> {
-  await updateQueue((q) => q.filter((m) => m.localId !== localId));
-}
-
-// TG-402: all mounted hooks share one drain. Re-read after each pass for
-// messages queued during a send. Retry failures only for a newer connection notice.
-let queueDraining = false;
-let connectionGeneration = 0;
-let drainRequested = false;
-type QueueObserver = (item: QueuedMessage, message: ChatMessage | null) => void;
-const queueObservers = new Set<QueueObserver>();
-
-async function drainQueue(): Promise<void> {
-  // Notices received during a send coalesce into one newer retry opportunity.
-  connectionGeneration++;
-  drainRequested = true;
-  if (queueDraining) return;
-  queueDraining = true;
-  const attempted = new Map<string, number>();
-  try {
-    while (true) {
-      drainRequested = false;
-      await queueWrites;
-      const q = (await readQueue()).filter((item) => attempted.get(item.localId) !== connectionGeneration);
-      if (q.length === 0) {
-        if (drainRequested) continue;
-        return;
-      }
-      for (const item of q) {
-        // Capture immediately before this attempt: an earlier notice must not
-        // retry a later item that has not started sending yet.
-        attempted.set(item.localId, connectionGeneration);
-        try {
-          const msg = await chatService.sendMessage(item.rideId, item.senderId, item.body);
-          await removeFromQueue(item.localId);
-          for (const observer of queueObservers) observer(item, msg);
-        } catch (err) {
-          if (isFinalChatSendError(err)) {
-            await removeFromQueue(item.localId);
-            for (const observer of queueObservers) observer(item, null);
-            continue;
-          }
-          // Transient errors stay queued until the next connection notice.
-          await updateQueue((all) => all.map((m) => m.localId === item.localId
-            ? { ...m, attemptCount: m.attemptCount + 1 }
-            : m));
-        }
-      }
-    }
-  } finally {
-    queueDraining = false;
-  }
-}
+// The rules (one entry per message, one drain for all mounted hooks, only the
+// signed-in account's messages) live in createChatQueue, shared with the other app and the web.
+const chatQueue = createChatQueue(QUEUE_KEY, {
+  keys: () => AsyncStorage.getAllKeys(),
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: (key) => AsyncStorage.removeItem(key),
+});
 
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_DEBOUNCE_MS = 2000;
@@ -212,7 +134,7 @@ export function useChatActions(rideId: string) {
       } as any);
 
       try {
-        const msg = await chatService.sendMessage(rideId, user.id, trimmed);
+        const msg = await chatService.sendMessage(rideId, user.id, trimmed, localId);
         // Replace local pending with server message
         const cur = useChatStore.getState().messages;
         useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
@@ -220,7 +142,7 @@ export function useChatActions(rideId: string) {
       } catch (err) {
         // The server gives the same answer on every retry (the ride's chat
         // closed, or the message is too long): drop the bubble, say why.
-        if (isFinalChatSendError(err)) {
+        if (isFinalChatSendError(err) && (await chatQueue.isSignedIn(user.id))) {
           const cur = useChatStore.getState().messages;
           useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
           Toast.show({
@@ -230,12 +152,11 @@ export function useChatActions(rideId: string) {
           return;
         }
         // Queue locally + flag pending. Drained on NetInfo `connected` event.
-        await enqueue({
+        await chatQueue.enqueue({
           localId,
           rideId,
           senderId: user.id,
           body: trimmed,
-          attemptCount: 1,
           queuedAt: Date.now(),
         });
         // Update local store: mark as pending (already is, but explicit)
@@ -255,19 +176,19 @@ export function useChatActions(rideId: string) {
 
   // Drain the shared offline queue when the network comes back.
   useEffect(() => {
-    const observer: QueueObserver = (item, msg) => {
+    const observer: ChatQueueObserver = (item, msg) => {
       // The queue is global; echo only into this mounted ride's thread.
       if (item.rideId !== rideId) return;
       const cur = useChatStore.getState().messages;
       useChatStore.getState().setMessages(cur.filter((m) => m.id !== item.localId));
       if (msg) addMessage(msg);
     };
-    queueObservers.add(observer);
+    const stopObserving = chatQueue.observe(observer);
     const unsubscribe = NetInfo.addEventListener(async (state) => {
-      if (state.isConnected) await drainQueue();
+      if (state.isConnected) await chatQueue.drain();
     });
     return () => {
-      queueObservers.delete(observer);
+      stopObserving();
       unsubscribe();
     };
   }, [addMessage, rideId]);
