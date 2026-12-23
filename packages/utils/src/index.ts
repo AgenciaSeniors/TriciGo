@@ -196,12 +196,6 @@ export type { PoiVisualGroup } from './poiCategories';
 // Pre-launch preview: synthetic moving vehicles for map QA (dev/demo only).
 export { TEST_VEHICLE_TYPES, generateTestVehicles, stepTestVehicles } from './test-vehicles';
 export type { TestVehicle } from './test-vehicles';
-// Offline map packs of the rider and driver apps: what to do (pure), the runner, and
-// the theme a map can draw without signal.
-export { createOfflineMapSync } from './offlineMapSync';
-export type { OfflineMapDeps, OfflineMapSdk, OfflineMapSync } from './offlineMapSync';
-export { useDrawableTheme } from './useDrawableTheme';
-export type { LatLng, RegionBounds } from './offlineRegion';
 
 /**
  * Extract initials from a name (e.g. "Carlos Garcia" → "CG").

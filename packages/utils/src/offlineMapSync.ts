@@ -11,6 +11,8 @@
 //
 // What the SDK does and does not tell (@rnmapbox/maps 10.3.0; the test
 // offlineManagerFacts reads the installed library and fails if it changes):
+// - Android opens its store with the token of that moment, and setting the token
+//   takes a turn of the UI thread. So the token is waited for before anything else.
 // - createPack resolves when the download STARTS. A failure is a later event.
 // - The end can come with no event at all, when nothing had to be fetched.
 // - "complete" is `completed === required` of the tiles: an empty region says it
@@ -93,6 +95,8 @@ export interface OfflineMapSdk {
 export interface OfflineMapDeps {
   /** Null where there is no native map: then nothing runs. */
   sdk: OfflineMapSdk | null;
+  /** Resolves when the SDK has its token. */
+  sdkReady(): Promise<unknown>;
   /** AsyncStorage. It remembers when each pack was used; losing it only loses that. */
   storage: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
   /** Where the person is, null until there is a position. */
@@ -122,9 +126,12 @@ export interface OfflineMapSync {
 // ── The runner ───────────────────────────────────────────────
 
 const META_KEY = '@tricigo/offline-pack-meta';
-/** The SDK answers in well under a second. Without this, a call that never returns would stop everything for good. */
-const SDK_ANSWER_MS = 60_000;
-const NO_ANSWER = 'no answer from the SDK';
+/**
+ * The SDK, the storage and the server answer in seconds or fail. Without this, one
+ * call that never comes back would stop the packs until the app restarts.
+ */
+const ANSWER_MS = 60_000;
+const NO_ANSWER = 'no answer';
 /** Only a bug gets here: every step changes what the next one is decided from. */
 const MAX_STEPS = 200;
 /** A failure is told to analytics when it stops looking like a bad moment of the line. */
@@ -148,10 +155,10 @@ interface SavedPack {
   unfinished?: boolean;
 }
 
-function answer<T>(asked: Promise<T>): Promise<T> {
+function answer<T>(asked: T | Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(NO_ANSWER)), SDK_ANSWER_MS);
+    timer = setTimeout(() => reject(new Error(NO_ANSWER)), ANSWER_MS);
   });
   return Promise.race([asked, late]).finally(() => clearTimeout(timer));
 }
@@ -222,7 +229,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
 
   async function loadSaved(): Promise<Record<string, SavedPack>> {
     try {
-      const parsed: unknown = JSON.parse((await storage.getItem(META_KEY)) ?? '{}');
+      const parsed: unknown = JSON.parse((await answer(storage.getItem(META_KEY))) ?? '{}');
       return parsed && typeof parsed === 'object' ? (parsed as Record<string, SavedPack>) : {};
     } catch {
       return {};
@@ -234,7 +241,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (pack) saved[name] = pack;
     else delete saved[name];
     try {
-      await storage.setItem(META_KEY, JSON.stringify(saved));
+      await answer(storage.setItem(META_KEY, JSON.stringify(saved)));
     } catch {
       // A full phone. Only the order of deletion is lost: what is on the phone is read from the SDK.
     }
@@ -346,6 +353,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   /** On Android this stops the screen for an instant, so it runs once per session, and after a failure. */
   async function readPacks(): Promise<void> {
     try {
+      await answer(deps.sdkReady());
       const memory = (saved ??= await loadSaved());
       const found = (await answer(sdk!.getPacks())).filter((handle) => !!handle?.name);
       const read = await Promise.all(found.map(async (handle) => {
@@ -373,7 +381,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
 
   async function lookUp(key: string): Promise<void> {
     try {
-      const region = await deps.lookUpRegion(cellCenter(key)!);
+      const region = await answer(deps.lookUpRegion(cellCenter(key)!));
       if (region && region.cellKey !== key) throw new Error('the server answered for another cell');
       regions[key] = region && packBounds(region);
       if (!region) logger.info('[OfflineMap] no streets in this area, nothing to download');
@@ -536,7 +544,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     running = true;
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
-        const point = await Promise.resolve().then(deps.readPosition).catch(() => null);
+        const point = await answer(Promise.resolve().then(deps.readPosition)).catch(() => null);
         if (!mounts) return;
         cellKey = point && gridCellKey(point.lat, point.lng);
         if (!deps.isOnline()) offlineAt = Date.now();
@@ -552,7 +560,6 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
         }
         waiting = null;
         await perform(action);
-        if (!mounts) return;
       }
       logger.warn('[OfflineMap] too many steps in a row, waiting for the next turn');
     } catch (error) {

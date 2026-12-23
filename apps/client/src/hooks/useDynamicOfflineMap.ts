@@ -11,25 +11,23 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOnlineStatus, nearbyService } from '@tricigo/api';
-import { createOfflineMapSync, useDrawableTheme, type MapThemeName, type OfflineMapSdk } from '@tricigo/utils';
+import type { MapThemeName } from '@tricigo/utils/mapBrand';
+import { createOfflineMapSync } from '@tricigo/utils/offlineMapSync';
+import { useDrawableTheme } from '@tricigo/utils/useDrawableTheme';
+import { getMapboxGL } from '@/lib/mapbox';
 import { readCachedLocation } from '@/lib/userLocation';
 import { themeStore } from '@/stores/theme.store';
 import { useOnlineStatus } from './useOnlineStatus';
 
 const POLL_MS = 45_000;
 
-/** Null on the web and wherever the native map is not in the build. */
-function nativeOfflineManager(): OfflineMapSdk | null {
-  if (Platform.OS === 'web') return null;
-  try {
-    return require('@rnmapbox/maps').default.offlineManager;
-  } catch {
-    return null;
-  }
-}
+const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN;
+/** Null on the web, and in a build without the native map or its token. */
+const mapbox = Platform.OS === 'web' || !MAPBOX_TOKEN ? null : getMapboxGL();
 
 const offlineMap = createOfflineMapSync({
-  sdk: nativeOfflineManager(),
+  sdk: mapbox?.offlineManager ?? null,
+  sdkReady: () => mapbox.setAccessToken(MAPBOX_TOKEN),
   storage: AsyncStorage,
   // The rider app has no location store: its screens leave the last position here.
   readPosition: async () => {

@@ -1435,6 +1435,17 @@ Con `adjustsFontSizeToFit` y `numberOfLines={1}`, iOS también mira el alto. Si 
 - **Si la cámara siguió al conductor, no vuelve al viaje entero** cuando termina el seguimiento, cuando se pierde la posición ni cuando alguien toca el mapa.
 - **Un mapa con alto y sin ancho mide 0 en una lista que centra su contenido** (`alignItems: 'center'`): así «Buscando conductor» nunca mostró el mapa en iPhone. `RideMapView` se estira solo (`alignSelf: 'stretch'`).
 
+### Mapa sin conexión: un paquete por zona y por tema (TG-8, 2026-12-23)
+
+La decisión está en `packages/utils/src/offlineRegion.ts` (pura) y el motor en `offlineMapSync.ts`, una sola copia para las dos apps. Cada `useDynamicOfflineMap.ts` solo dice de dónde salen la posición, el tema, la conexión y el SDK.
+- **Un mapa que sigue el tema lo pide con `useDrawableMapTheme(tema)`**, y usa lo que devuelve para `mapStyleFor` y `MAP_THEME`. Sin señal devuelve el tema del paquete que está en el teléfono: un estilo que nunca se bajó es un mapa vacío, aunque sus teselas estén. En el conductor, esa llamada es además lo que hace que baje paquetes.
+- **`createPack` de `@rnmapbox/maps` contesta cuando la descarga EMPIEZA.** Un fallo llega después, por el oyente de errores. En Android, una descarga que no tuvo que traer nada termina sin ningún evento, y `deletePack` contesta bien aunque no haya borrado. `offlineManagerFacts.test.ts` lee la librería instalada y falla si una actualización cambia algo de esto.
+- **El token de Mapbox va antes de la primera pregunta al SDK** (`sdkReady`): Android abre su almacén con el token de ese momento, y ponerlo espera un turno del hilo de la pantalla.
+- **Un paquete bueno se borra recién cuando el que lo reemplaza está completo.** Por eso el nombre lleva el estilo y la revisión (`cell_192_-687_dark-v11_r1`): dos temas nunca se pelean por el mismo.
+- **El límite de Mapbox son 750 bloques de teselas, no teselas.** El nuestro es 220 (`OFFLINE_TILE_PACK_BUDGET`); La Habana y sus alrededores son 81.
+- **Si cambia un estilo o los zooms, subir `OFFLINE_MAP_REVISION`.** Le cuesta datos a la gente: los números están en `docs/QA_OFFLINE_MAP.md`, que es también la prueba en el teléfono.
+- Las líneas `[OfflineMap]` salen también en un build de tienda y nunca dicen la zona ni la posición. A PostHog van `offline_map_ready` y `offline_map_failed`.
+
 ### Un `useTranslation` que se renderiza antes de `initI18n` tira la app (1.8.0 del pasajero, verificado 2026-10-17)
 
 **Síntoma:** al abrir la 1.8.0 del pasajero aparece "App Error: Should have a queue. You are likely calling Hooks conditionally…" (Sentry `TRICIGO-MOBILE-19`, stack `AppProviders → useDeepLinkHandler → useTranslation → useState`). Hubo 9 eventos en 8 dispositivos desde el 16/10, prácticamente todas las instalaciones de esa versión.

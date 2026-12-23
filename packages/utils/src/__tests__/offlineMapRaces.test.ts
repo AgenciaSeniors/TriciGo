@@ -75,6 +75,7 @@ class World {
   private build() {
     return createOfflineMapSync({
       sdk: manager,
+      sdkReady: () => this.phone.setAccessToken(),
       storage: { getItem: async (key) => this.disk.get(key) ?? null, setItem: async (key, value) => void this.disk.set(key, value) },
       readPosition: async () => this.at,
       theme: () => this.theme,
@@ -110,6 +111,9 @@ class World {
   serverAnswers(): void {
     this.pending.splice(0).forEach((answer) => answer());
   }
+  serverForgets(): void {
+    this.pending = [];
+  }
 
   /** Everything calms down: signal, app open, nothing failing. Then the pack of here and now has to be there. */
   async settle(): Promise<void> {
@@ -126,6 +130,7 @@ class World {
     for (let minutes = 0; minutes < 70 && !(this.phone.isComplete(wanted) && drawable()); minutes++) await pass(60_000);
     if (!this.phone.isComplete(wanted)) this.broken.push(`${wanted} never arrived`);
     if (!drawable()) this.broken.push(`the maps never heard of ${wanted}`);
+    if (this.phone.crash) this.broken.push(this.phone.crash);
   }
 }
 
@@ -193,6 +198,8 @@ describe('long days', () => {
     'nothing fails any more': (w) => { w.phone.failLoads.clear(); w.phone.failStyles.clear(); },
     'the server gets slow': (w) => { w.slowServer = true; },
     'the server is fast': (w) => { w.slowServer = false; w.serverAnswers(); },
+    'the server never answers what it was asked': (w) => w.serverForgets(),
+    'the token will take long the next time': (w) => { w.phone.tokenMs = 3_000; },
   };
   /** The same days on every run: a failure can be repeated. */
   const dice = (seed: number) => () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initAnalytics } from '../analytics';
-import { createOfflineMapSync, type OfflineMapSdk } from '../offlineMapSync';
+import { createOfflineMapSync, type OfflineMapDeps, type OfflineMapSdk } from '../offlineMapSync';
 import { gridCellKey, offlinePackName, OFFLINE_TILE_PACK_BUDGET, type LatLng, type RegionBounds } from '../offlineRegion';
 import { MAP_STYLE_DARK as DARK, MAP_STYLE_LIGHT as LIGHT, MAP_STYLE_NAV_NIGHT as NIGHT } from '../mapStyles';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../tools/vitest/fake-mapbox-offline';
@@ -50,22 +50,25 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  expect(phone.crash).toBeNull();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 /** The app opens on this phone, with what an earlier run left on it. */
-function open(storage: Partial<Parameters<typeof createOfflineMapSync>[0]['storage']> = {}) {
+function open(given: Partial<OfflineMapDeps> = {}) {
   restartManager(manager);
   const sync = createOfflineMapSync({
     sdk: manager,
-    storage: { getItem: async (key) => disk.get(key) ?? null, setItem: async (key, value) => void disk.set(key, value), ...storage },
+    sdkReady: () => phone.setAccessToken(),
+    storage: { getItem: async (key) => disk.get(key) ?? null, setItem: async (key, value) => void disk.set(key, value) },
     readPosition: async () => person.at,
     theme: () => person.theme,
     isOnline: () => phone.online,
     lookUpRegion: lookUp,
     styleLoadsApart: phone.platform === 'ios',
+    ...given,
   });
   const close = sync.start(POLL);
   return { sync, close, kill: () => { close(); phone.killApp(); }, ready: () => sync.getSnapshot().ready.map((p) => p.theme) };
@@ -392,8 +395,48 @@ describe('a failure', () => {
 
   it('of the storage does not stop the packs', async () => {
     const broken = async () => { throw new Error('SQLITE_FULL'); };
-    const app = open({ getItem: broken, setItem: broken });
+    const app = open({ storage: { getItem: broken, setItem: broken } });
     await pass(MIN);
+    expect(app.ready()).toEqual(['light']);
+  });
+});
+
+describe('something that never answers', () => {
+  const never = () => new Promise<never>(() => {});
+
+  it('the token: the SDK is asked nothing before it is there', async () => {
+    phone.tokenMs = 5_000;
+    const app = open();
+    await pass(4_900);
+    expect(phone.calls).toEqual([]);
+    await pass(20_000);
+    expect(app.ready()).toEqual(['light']);
+  });
+
+  it('the token again: it is set once more later, and the SDK is left alone meanwhile', async () => {
+    const sdkReady = vi.fn(() => phone.setAccessToken()).mockReturnValueOnce(never());
+    const app = open({ sdkReady });
+    await pass(80_000);
+    expect(phone.calls).toEqual([]);
+    expect(said('could not read the packs')[0]).toContain('"reason":"stalled"');
+    await pass(MIN);
+    expect(app.ready()).toEqual(['light']);
+  });
+
+  it('the server: it is asked again', async () => {
+    lookUp.mockReturnValueOnce(never());
+    const app = open();
+    await pass(50_000);
+    expect(lookUp).toHaveBeenCalledTimes(1);
+    await pass(2 * MIN);
+    expect(lookUp).toHaveBeenCalledTimes(2);
+    expect(app.ready()).toEqual(['light']);
+  });
+
+  it('the storage: the position is read again, and the packs do without the rest', async () => {
+    const readPosition = vi.fn(async () => person.at).mockReturnValueOnce(never());
+    const app = open({ readPosition, storage: { getItem: never, setItem: never } });
+    await pass(10 * MIN);
     expect(app.ready()).toEqual(['light']);
   });
 });
@@ -553,6 +596,21 @@ describe('the app root goes away', () => {
     app.sync.start(POLL);
     await pass(5 * MIN);
     expect(app.ready()).toContain('dark');
+  });
+
+  it('while the position is being read: nothing is started with it', async () => {
+    const readPosition = vi.fn(async () => person.at);
+    const app = open({ readPosition });
+    await pass(MIN);
+    let arrives!: () => void;
+    readPosition.mockReturnValueOnce(new Promise((resolve) => { arrives = () => resolve(person.at); }));
+    person.theme = 'dark';
+    await pass(POLL);
+    app.close();
+    const calls = phone.calls.length;
+    arrives();
+    await pass(MIN);
+    expect(phone.calls).toHaveLength(calls);
   });
 });
 
