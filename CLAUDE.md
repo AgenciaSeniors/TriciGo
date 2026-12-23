@@ -4066,6 +4066,8 @@ Cada lugar armaba su propio desglose y varios no sumaban (el PDF contaba el mal 
 - **El conductor:** `useDriverFareMoney` lee la comisión cobrada y el subsidio de la promoción; nunca se calcula con la tasa general (una empresa paga menos). Una lista usa `withPromoSubsidy`, y `null` ahí es «no se pudo leer», no 0. Antes de cobrar, `driverExpectedFare`.
 - **No se dice lo que no se sabe:** un recibo no afirma «tarifa mínima» (el servidor no la guarda, salvo la de zona) ni la franja de un viaje programado (el servidor guarda la de la hora en que se reservó).
 - **Un lugar nuevo con precio** entra a las pruebas `fareEverywhere` de cada app, que leen los viajes de `@tricigo/screen-test/fare-rides`, con sus montos escritos a mano.
+- **Antes de pedir, el orden es:** el precio, un renglón «km · ~min · ~$», las líneas de dinero, los motivos y, aparte, la espera (es una condición, no parte del precio). «(hora de Cuba)» sale en pantalla solo si el reloj del dispositivo marca otra hora (`deviceOnCubaTime`, `fare_detail.band_here`); el PDF y el correo lo dicen siempre.
+- **La propina sale siempre de la billetera** (`add_tip`, 00386): en un pago mixto cuenta en la parte de TriciCoin, nunca en la de efectivo.
 
 ### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
 

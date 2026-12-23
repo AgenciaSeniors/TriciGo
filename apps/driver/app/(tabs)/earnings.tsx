@@ -150,12 +150,12 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   );
 
   const trendPct = useMemo(() => {
-    if (prevPeriodEarnings == null || prevPeriodEarnings === 0) return null;
+    if (prevPeriodEarnings == null || prevPeriodEarnings === 0 || periodStats.subsidyUnread) return null;
     // #2 (audit 2026-06-04): comparar NET vs NET. El hero muestra netEarnings y
     // prevPeriodEarnings ya es net (suma de tripNetEarnings); antes usaba
     // totalEarnings (BRUTO) → la tendencia no coincidía con el número mostrado.
     return Math.round(((periodStats.netEarnings - prevPeriodEarnings) / prevPeriodEarnings) * 100);
-  }, [periodStats.netEarnings, prevPeriodEarnings]);
+  }, [periodStats.netEarnings, periodStats.subsidyUnread, prevPeriodEarnings]);
 
   const hasNoEarningsData =
     !loading && periodStats.totalEarnings === 0 && periodStats.completedCount === 0;

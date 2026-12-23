@@ -53,12 +53,13 @@
     "total_charged": "Total charged",
     "total_estimated": "Estimated fare",
     "band": "Price for {{from}} to {{to}} (Cuba time)",
+    "band_here": "Price for {{from}} to {{to}}",
     "weather": "Includes ×{{times}} for bad weather",
     "zone": "Zone minimum fare: {{zone}}",
     "minimum": "Minimum fare applied",
-    "wait_rule": "Waiting at pickup: {{free}} min free; then {{rate}} for each full minute, up to {{max}} min.",
-    "wait_rule_open": "Waiting at pickup: {{free}} min free; then {{rate}} for each full minute.",
-    "wait_scheduled": "Waiting on a scheduled ride counts from the agreed time."
+    "wait_rule": "Waiting: {{free}} min free; then {{rate}} per minute (up to {{max}})",
+    "wait_rule_open": "Waiting: {{free}} min free; then {{rate}} per minute",
+    "wait_scheduled": "On a scheduled ride, waiting counts from the agreed time"
   },
   "cancel_reason": {
     "changed_plans": "Change of plans",

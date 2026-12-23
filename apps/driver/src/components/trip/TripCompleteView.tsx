@@ -395,32 +395,20 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
         {(activeTrip.tip_amount ?? 0) > 0 && (
           <View style={surfaceCard}>
             <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons
-                  name="gift-outline"
-                  size={16}
-                  color={midnightEmber.map.text.primary}
-                />
-                <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>
-                  {t('trip.tip_received', {
-                    amount: formatTRC(activeTrip.tip_amount!),
-                    defaultValue: '¡Recibiste una propina de {{amount}}!',
-                  })}
-                </Text>
-              </View>
-              <Text
-                variant="body"
-                style={{ color: midnightEmber.accent[500], fontWeight: '700' }}
-              >
-                +{formatTRC(activeTrip.tip_amount!)}
+              <Ionicons
+                name="gift-outline"
+                size={16}
+                color={midnightEmber.map.text.primary}
+              />
+              <Text variant="body" style={{ flex: 1, color: midnightEmber.map.text.primary }}>
+                {t('trip.tip_received', {
+                  amount: formatTRC(activeTrip.tip_amount!),
+                  defaultValue: '¡Recibiste una propina de {{amount}}!',
+                })}
               </Text>
             </View>
           </View>

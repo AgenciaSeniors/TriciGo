@@ -276,7 +276,7 @@ export function fareReasonPhrases(reasons: FareReasons): FarePhrase[] {
   const phrases: FarePhrase[] = [];
   if (reasons.zone) phrases.push({ word: 'zone', vars: { zone: reasons.zone } });
   else if (reasons.minimum) phrases.push({ word: 'minimum' });
-  if (reasons.weather) phrases.push({ word: 'weather', vars: { times: reasons.weather.toFixed(1) } });
+  if (reasons.weather) phrases.push({ word: 'weather', vars: { times: Number(reasons.weather.toFixed(2)) } });
   if (reasons.band) phrases.push({ word: 'band', vars: { from: reasons.band.from, to: reasons.band.to } });
   return phrases;
 }
@@ -459,14 +459,18 @@ export interface PaidMixed {
   cashCup: number;
 }
 
-/** The two parts the server recorded on a mixed ride. Null for any other payment. */
+/**
+ * The two parts of a mixed ride. Null for any other payment. The server splits the fare; a tip
+ * always comes out of the wallet (add_tip, 00386), so the two parts add up to the total.
+ */
 export function paidMixed(ride: {
   payment_method?: string | null;
   wallet_amount_cup?: number | null;
   cash_amount_cup?: number | null;
+  tip_amount?: number | null;
 }): PaidMixed | null {
   return ride.payment_method === 'mixed' && ride.wallet_amount_cup != null && ride.cash_amount_cup != null
-    ? { walletCup: ride.wallet_amount_cup, cashCup: ride.cash_amount_cup }
+    ? { walletCup: ride.wallet_amount_cup + wholeCup(ride.tip_amount), cashCup: ride.cash_amount_cup }
     : null;
 }
 
@@ -478,7 +482,8 @@ const PAID_MIXED: Record<FareLanguage, (wallet: string, cash: string) => string>
 
 /** "Efectivo", or "Mixto: 750 CUP con TriciCoin + 750 CUP en efectivo". */
 export function receiptPayment(language: FareLanguage, method: string, paid?: PaidMixed | null): string {
-  const name = RECEIPT_PAYMENT_NAMES[language][method] ?? method;
+  // Tropipay was a card payment; only old rides have it.
+  const name = RECEIPT_PAYMENT_NAMES[language][method === 'tropipay' ? 'stripe' : method] ?? method;
   return paid ? `${name}: ${PAID_MIXED[language](fareAmount(paid.walletCup), fareAmount(paid.cashCup))}` : name;
 }
 

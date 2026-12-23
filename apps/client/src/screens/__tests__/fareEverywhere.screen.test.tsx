@@ -10,7 +10,7 @@ import type { ComponentType } from 'react';
 import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
 import { rideService, setOnlineStatus } from '@tricigo/api';
-import { FARE_WORDS, generateReceiptHTML } from '@tricigo/utils';
+import { cubaTimeZone, FARE_WORDS, generateReceiptHTML } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -18,6 +18,7 @@ import { fareLinesOnScreen, fareReasonsOnScreen, receiptRows, serveFareRide } fr
 import { FARE_RIDER_ID, FARE_RIDES, PAID_FARE_RIDES, readCup, sumRead, type FareRideCase, type ReadLine } from '@tricigo/screen-test/fare-rides';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
+import { setDeviceTimeZone } from '@tricigo/screen-test/timeZone';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 
@@ -26,6 +27,10 @@ vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
 import RideDetailScreen from '../../../app/ride/[id]';
 import RidesScreen from '../../../app/(tabs)/rides';
 import { RideCompleteView } from '@/components/RideCompleteView';
+
+// A clock of another country: the screens say whose hour the time band is, like the receipt.
+const ABROAD = 'America/Sao_Paulo';
+setDeviceTimeZone(ABROAD);
 
 let backend: FakeSupabase;
 let current: FareRideCase;
@@ -70,7 +75,7 @@ describe('a charged ride says the same price everywhere (TG-36)', { timeout: 30_
       const screen = await renderScreen(Screen as ComponentType);
       await waitFor(() => expectSamePrice(c));
       if (c.ride.payment_method === 'mixed') {
-        expect(screenText()).toContain('Pagado: 750 CUP con TriciCoin + 750 CUP en efectivo');
+        expect(screenText()).toContain('Pagado: 950 CUP con TriciCoin + 750 CUP en efectivo');
       }
       await screen.unmount();
     }
@@ -125,4 +130,21 @@ describe('while the record of the price cannot be read', () => {
     fails = false;
     await waitFor(() => expectSamePrice(c), 8_000);
   }, 20_000);
+});
+
+describe('the hour of the time band (TG-36)', () => {
+  it.each([
+    [ABROAD, 'Precio de la franja de 00:00 a 06:00 (hora de Cuba)'],
+    // Already the hour of Havana: "(Cuba time)" would say nothing.
+    [cubaTimeZone(), 'Precio de la franja de 00:00 a 06:00'],
+  ])('on a clock in %s', async (zone, words) => {
+    setDeviceTimeZone(zone);
+    try {
+      show(named('early morning, in cash'));
+      await renderScreen(RideDetailScreen);
+      await waitFor(() => expect(fareReasonsOnScreen()).toEqual([words]));
+    } finally {
+      setDeviceTimeZone(ABROAD);
+    }
+  });
 });

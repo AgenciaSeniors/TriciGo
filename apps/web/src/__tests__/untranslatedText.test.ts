@@ -28,7 +28,6 @@ const ALLOWED: Allowed[] = [
   { text: 'Google Play', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'soporte@tricigo.com', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'an e-mail address' },
   { text: 'TriciCoin', file: 'src/app/book/page.tsx', reason: 'alt text of the TriciCoin coin image: the currency\'s name, the same in every language' },
-  { text: 'USD', file: 'src/app/book/page.tsx', reason: 'currency code, the same in every language' },
   { text: '¡Gracias!', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: '5 minutos más', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: 'Espérame por favor', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },

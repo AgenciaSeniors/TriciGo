@@ -53,12 +53,13 @@
     "total_charged": "Total cobrado",
     "total_estimated": "Tarifa estimada",
     "band": "Precio de la franja de {{from}} a {{to}} (hora de Cuba)",
+    "band_here": "Precio de la franja de {{from}} a {{to}}",
     "weather": "Incluye ×{{times}} por mal tiempo",
     "zone": "Tarifa mínima de zona: {{zone}}",
     "minimum": "Se aplicó la tarifa mínima",
-    "wait_rule": "Espera en la recogida: {{free}} min gratis; después, {{rate}} por cada minuto completo, hasta {{max}} min.",
-    "wait_rule_open": "Espera en la recogida: {{free}} min gratis; después, {{rate}} por cada minuto completo.",
-    "wait_scheduled": "La espera de un viaje programado cuenta desde la hora acordada."
+    "wait_rule": "Espera: {{free}} min gratis; después, {{rate}} por minuto (máximo {{max}})",
+    "wait_rule_open": "Espera: {{free}} min gratis; después, {{rate}} por minuto",
+    "wait_scheduled": "En un viaje programado, la espera cuenta desde la hora acordada"
   },
   "cancel_reason": {
     "changed_plans": "Cambio de planes",

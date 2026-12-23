@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import {
-  fareAmount, fareLineAmount, fareLinePhrase, fareReasonPhrases, TRICICOIN_NAME,
+  deviceOnCubaTime, fareAmount, fareLineAmount, fareLinePhrase, fareReasonPhrases, TRICICOIN_NAME,
   type FareBreakdown, type FarePhrase,
 } from '@tricigo/utils';
 import type { FareWaitTerms } from '@tricigo/types';
@@ -29,14 +29,18 @@ interface FareLinesProps {
 export function FareLines({ fare, tricicoin = false, always = false, discountFrom, waitTerms, scheduled = false }: FareLinesProps) {
   const { t } = useTranslation('common');
   const unit = tricicoin ? TRICICOIN_NAME : undefined;
-  const say = (phrase: FarePhrase) => t(`fare_detail.${phrase.word}`, phrase.vars);
+  // "(Cuba time)" only for someone whose clock shows another hour. A receipt travels, so it always says it.
+  const say = (phrase: FarePhrase) =>
+    t(`fare_detail.${phrase.word === 'band' && deviceOnCubaTime() ? 'band_here' : phrase.word}`, phrase.vars);
   const reasons = fareReasonPhrases(fare.reasons).map(say);
+  // A condition, not a part of the price: apart from the reasons.
+  const wait: string[] = [];
   if (waitTerms) {
     const rate = fareAmount(waitTerms.per_minute_cup, unit);
-    reasons.push(waitTerms.max_minutes == null
+    wait.push(waitTerms.max_minutes == null
       ? t('fare_detail.wait_rule_open', { free: waitTerms.free_minutes, rate })
       : t('fare_detail.wait_rule', { free: waitTerms.free_minutes, rate, max: waitTerms.max_minutes }));
-    if (scheduled) reasons.push(t('fare_detail.wait_scheduled'));
+    if (scheduled) wait.push(t('fare_detail.wait_scheduled'));
   }
   const lines = always || fare.lines.length > 1 ? fare.lines : [];
 
@@ -58,9 +62,16 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
           </View>
         );
       })}
-      {reasons.map((reason) => (
-        <Text key={reason} testID="fare-reason" variant="caption" color="secondary">{reason}</Text>
-      ))}
+      {reasons.length > 0 && (
+        <View style={{ gap: 2 }}>
+          {reasons.map((reason) => <Text key={reason} testID="fare-reason" variant="caption" color="secondary">{reason}</Text>)}
+        </View>
+      )}
+      {wait.length > 0 && (
+        <View style={{ gap: 2 }}>
+          {wait.map((line) => <Text key={line} testID="fare-wait" variant="caption" color="secondary">{line}</Text>)}
+        </View>
+      )}
     </View>
   );
 }

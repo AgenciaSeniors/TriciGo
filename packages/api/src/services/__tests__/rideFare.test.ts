@@ -187,7 +187,7 @@ describe.each(FARE_RIDES)('a ride $name', (item) => {
     expect(data.fare.totalCup).toBe(readCup(item.total!));
     expect(data.fare.lines.reduce((sum, line) => sum + line.cup, 0)).toBe(data.fare.totalCup);
     expect(data.paid).toEqual(item.ride.payment_method === 'mixed'
-      ? { walletCup: item.ride.wallet_amount_cup, cashCup: item.ride.cash_amount_cup }
+      ? { walletCup: item.ride.wallet_amount_cup! + item.ride.tip_amount, cashCup: item.ride.cash_amount_cup }
       : null);
   });
 

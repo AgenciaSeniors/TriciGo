@@ -7,7 +7,9 @@ import { partnerPlaceService } from '../services/partner-place.service';
  * the quote was higher than the charge (TG-36). Only to show it: the server works out the one it
  * takes off from the ride's dropoff, and nothing here is sent. It is read again when the
  * destination, the fare or the kind of ride changes, and it is null until the answer for the fare
- * on screen arrives. A read that fails is "no discount": the rider pays less than shown, never more.
+ * on screen arrives. `quote` is the quote it goes with: a new one (they renew while the screen is
+ * open) reads again even at the same price, so a place that stopped being a partner stops showing.
+ * A read that fails is "no discount": the rider pays less than shown.
  *
  * `fareCup` is the fare the server discounts: without the stops (discountBaseCup).
  */
@@ -15,6 +17,7 @@ export function usePartnerDiscount(
   dropoff: { latitude: number; longitude: number } | null | undefined,
   fareCup: number,
   rideMode: 'passenger' | 'cargo',
+  quote: unknown,
 ): PartnerDiscount | null {
   const [read, setRead] = useState<{ key: string; discount: PartnerDiscount | null }>();
   const key = dropoff && fareCup > 0 ? [dropoff.latitude, dropoff.longitude, fareCup, rideMode].join(',') : null;
@@ -27,7 +30,7 @@ export function usePartnerDiscount(
       .then((d) => { if (current) setRead({ key, discount: d.found ? d : null }); });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds every value the read uses.
-  }, [key]);
+  }, [key, quote]);
 
   return read && read.key === key ? read.discount : null;
 }

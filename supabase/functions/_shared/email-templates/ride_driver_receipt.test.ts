@@ -113,3 +113,13 @@ describe('ride_driver_receipt', () => {
     expect(body).not.toContain('bicicleta_envio');
   });
 });
+
+it('a ride with no recorded commission does not say that one was taken (TG-36)', () => {
+  const base = {
+    completed_at: '2026-12-20T15:05:00Z', created_at: '2026-12-20T14:30:00Z', pickup_address: 'A', dropoff_address: 'B',
+    service_type: 'moto_standard', payment_method: 'cash', distance_km: 5, duration_minutes: 16,
+    gross_fare: 1500, commission_rate: 0, commission_amount: 0, tip_amount: 0, net_earnings: 1500,
+  };
+  const fare = { waitCup: 0, waitMinutes: 0, fareCup: 1500, commissionCup: null, commissionPct: null, tipCup: 0, subsidyCup: 0, keepsCup: null };
+  expect(rideDriverReceiptHtml({ ...base, fare } as never)).not.toContain('la comisi');
+});

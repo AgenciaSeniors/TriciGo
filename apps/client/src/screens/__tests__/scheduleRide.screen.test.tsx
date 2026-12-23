@@ -20,7 +20,7 @@ import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { calendarDays, dialogOpenings, dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
-import { fareReasonsOnScreen } from '@tricigo/screen-test/fare-backend';
+import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleFromField, scheduleToField } from '@tricigo/utils';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
@@ -124,8 +124,11 @@ describe('rider app, "Programar viaje"', () => {
     expect(fareReasonsOnScreen()).toEqual([
       'Se aplicó la tarifa mínima',
       'Precio de la franja de 03:00 a 04:00 (hora de Cuba)',
-      'Espera en la recogida: 5 min gratis; después, 60 CUP por cada minuto completo, hasta 20 min.',
-      'La espera de un viaje programado cuenta desde la hora acordada.',
+    ]);
+    // A condition, apart from the price and its reasons.
+    expect(fareWaitOnScreen()).toEqual([
+      'Espera: 5 min gratis; después, 60 CUP por minuto (máximo 20)',
+      'En un viaje programado, la espera cuenta desde la hora acordada',
     ]);
     await press(book);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/(tabs)/rides'));

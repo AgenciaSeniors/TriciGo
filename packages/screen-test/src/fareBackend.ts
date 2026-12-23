@@ -45,6 +45,11 @@ export function fareReasonsOnScreen(root: ParentNode = document): string[] {
   return Array.from(root.querySelectorAll('[data-testid="fare-reason"]')).map((el) => (el.textContent ?? '').trim());
 }
 
+/** What waiting would cost, said before booking. */
+export function fareWaitOnScreen(root: ParentNode = document): string[] {
+  return Array.from(root.querySelectorAll('[data-testid="fare-wait"]')).map((el) => (el.textContent ?? '').trim());
+}
+
 /** The "label, amount" rows of a receipt PDF, in order. */
 export function receiptRows(html: string): ReadLine[] {
   const doc = new DOMParser().parseFromString(html, 'text/html');

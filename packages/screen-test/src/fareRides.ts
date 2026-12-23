@@ -201,7 +201,7 @@ const fromAirport = ride({
 const withStop = ride({ estimated_fare_cup: 9000, service_type: 'auto_standard' });
 const withPromotion = ride({ estimated_fare_cup: 2000, final_fare_cup: 1500, discount_amount_cup: 500, payment_method: 'tricicoin' });
 const mixed = ride({
-  estimated_fare_cup: 2000, final_fare_cup: 1500, discount_amount_cup: 500, payment_method: 'mixed',
+  estimated_fare_cup: 2000, final_fare_cup: 1500, discount_amount_cup: 500, payment_method: 'mixed', tip_amount: 200,
   wallet_ratio: 0.5, wallet_amount_cup: 750, cash_amount_cup: 750,
 });
 const shared = ride({
@@ -279,14 +279,15 @@ export const FARE_RIDES: FareRideCase[] = [
     driver: { fare: '1,500 CUP', commission: ['Comisión plataforma (15%)', '-225 CUP'], tip: null, subsidyCup: 425, keeps: '1,700 CUP' },
   },
   {
-    name: 'mixed payment with a promotion',
+    // The tip comes out of the wallet: 750 + 200 with TriciCoin, 750 in cash.
+    name: 'mixed payment with a promotion and a tip',
     ride: mixed,
     snapshots: snapshots(mixed),
     stops: [],
-    lines: [['Tarifa del viaje', '2,000 CUP'], ['Descuento', '-500 CUP']],
-    total: '1,500 CUP',
+    lines: [['Tarifa del viaje', '2,000 CUP'], ['Descuento', '-500 CUP'], ['Propina', '+200 CUP']],
+    total: '1,700 CUP',
     reasons: ['Precio de la franja de 06:00 a 12:00 (hora de Cuba)'],
-    driver: { fare: '1,500 CUP', commission: ['Comisión plataforma (15%)', '-225 CUP'], tip: null, subsidyCup: 425, keeps: '1,700 CUP' },
+    driver: { fare: '1,500 CUP', commission: ['Comisión plataforma (15%)', '-225 CUP'], tip: '+200 CUP', subsidyCup: 425, keeps: '1,900 CUP' },
   },
   {
     name: 'shared ride',

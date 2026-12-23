@@ -251,7 +251,9 @@ export function useEarningsData({
         // BUG-fare-audit B5: sum net (matches the today/dashboard accumulator).
         prevTotal += tripNetEarnings(trip, commissionRate);
       }
-      setPrevPeriodEarnings(prevTotal);
+      // Without a subsidy that could not be read the trend would compare a wrong total.
+      const unread = (prevTrips as { promo_subsidy_cup?: number | null }[]).some((trip) => trip.promo_subsidy_cup === null);
+      setPrevPeriodEarnings(unread ? null : prevTotal);
     } catch {
       setPrevPeriodEarnings(null);
     }

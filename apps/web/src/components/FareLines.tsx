@@ -2,7 +2,7 @@
 
 import { useTranslation } from '@tricigo/i18n/web';
 import {
-  fareAmount, fareLineAmount, fareLinePhrase, fareReasonPhrases, TRICICOIN_NAME,
+  deviceOnCubaTime, fareAmount, fareLineAmount, fareLinePhrase, fareReasonPhrases, TRICICOIN_NAME,
   type FareBreakdown, type FarePhrase,
 } from '@tricigo/utils';
 import type { FareWaitTerms } from '@tricigo/types';
@@ -21,6 +21,8 @@ interface FareLinesProps {
   scheduled?: boolean;
 }
 
+const NOTE = { fontSize: '0.8rem', lineHeight: 1.45, color: 'var(--text-secondary)' } as const;
+
 /**
  * TG-36: what a price is made of and why, in the words every other place uses (the app, the PDF
  * and the e-mail say the same `common:fare_detail`). It shows amounts and never works one out.
@@ -28,14 +30,18 @@ interface FareLinesProps {
 export function FareLines({ fare, tricicoin = false, always = false, discountFrom, waitTerms, scheduled = false }: FareLinesProps) {
   const { t } = useTranslation('common');
   const unit = tricicoin ? TRICICOIN_NAME : undefined;
-  const say = (phrase: FarePhrase) => t(`fare_detail.${phrase.word}`, phrase.vars);
+  // "(Cuba time)" only for someone whose clock shows another hour. A receipt travels, so it always says it.
+  const say = (phrase: FarePhrase) =>
+    t(`fare_detail.${phrase.word === 'band' && deviceOnCubaTime() ? 'band_here' : phrase.word}`, phrase.vars);
   const reasons = fareReasonPhrases(fare.reasons).map(say);
+  // A condition, not a part of the price: apart from the reasons.
+  const wait: string[] = [];
   if (waitTerms) {
     const rate = fareAmount(waitTerms.per_minute_cup, unit);
-    reasons.push(waitTerms.max_minutes == null
+    wait.push(waitTerms.max_minutes == null
       ? t('fare_detail.wait_rule_open', { free: waitTerms.free_minutes, rate })
       : t('fare_detail.wait_rule', { free: waitTerms.free_minutes, rate, max: waitTerms.max_minutes }));
-    if (scheduled) reasons.push(t('fare_detail.wait_scheduled'));
+    if (scheduled) wait.push(t('fare_detail.wait_scheduled'));
   }
   const lines = always || fare.lines.length > 1 ? fare.lines : [];
 
@@ -55,9 +61,12 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
           ))}
         </dl>
       )}
-      {reasons.map((reason) => (
-        <p key={reason} data-testid="fare-reason" style={{ margin: '0 0 0.35rem', fontSize: '0.8rem', lineHeight: 1.45, color: 'var(--text-secondary)' }}>{reason}</p>
-      ))}
+      {reasons.length > 0 && (
+        <div style={NOTE}>{reasons.map((reason) => <p key={reason} data-testid="fare-reason" style={{ margin: 0 }}>{reason}</p>)}</div>
+      )}
+      {wait.length > 0 && (
+        <div style={{ ...NOTE, marginTop: '0.5rem' }}>{wait.map((line) => <p key={line} data-testid="fare-wait" style={{ margin: 0 }}>{line}</p>)}</div>
+      )}
     </>
   );
 }

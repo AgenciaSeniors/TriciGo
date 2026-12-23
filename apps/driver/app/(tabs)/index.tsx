@@ -437,6 +437,8 @@ function NativeDriverHomeScreen() {
   // client app + admin.
   useEffect(() => {
     if (!profile?.id) return;
+    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
+    let current = true;
     const fetchEarnings = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -462,8 +464,11 @@ function NativeDriverHomeScreen() {
         }
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        // A total without a subsidy that could not be read would be wrong: keep the one shown.
+        if (!current || paid.some((trip) => trip.promo_subsidy_cup === null)) return;
         const { amount, trips, gross } = homeEarnings(
-          (await driverService.withPromoSubsidy(data ?? [])).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -484,7 +489,7 @@ function NativeDriverHomeScreen() {
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
-    return () => clearInterval(interval);
+    return () => { current = false; clearInterval(interval); };
   }, [profile?.id, activeTrip?.id]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
@@ -494,6 +499,8 @@ function NativeDriverHomeScreen() {
   // boundary re-computes after midnight.
   useEffect(() => {
     if (!profile?.id) return;
+    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
+    let current = true;
     const fetchYesterday = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -536,8 +543,11 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        // A total without a subsidy that could not be read would be wrong: keep the one shown.
+        if (!current || paid.some((trip) => trip.promo_subsidy_cup === null)) return;
         const { amount, trips } = homeEarnings(
-          (await driverService.withPromoSubsidy(data ?? [])).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -553,7 +563,7 @@ function NativeDriverHomeScreen() {
     // midnight; this is mostly to handle the app being left open
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
-    return () => clearInterval(interval);
+    return () => { current = false; clearInterval(interval); };
   }, [profile?.id]);
 
   // DT-2: Crossfade animation when activeTrip changes

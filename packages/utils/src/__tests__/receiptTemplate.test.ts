@@ -7,7 +7,7 @@ import {
   FARE_WORDS,
   RECEIPT_PAYMENT_NAMES,
   RECEIPT_SERVICE_NAMES,
-  receiptPayment,
+  paidMixed, receiptPayment,
   rideFareBreakdown,
   rideFareRecord,
 } from '../farePresentation';
@@ -66,7 +66,7 @@ function passengerReceipt({ ride, snapshots, stops }: FareRideCase): PassengerRe
     driverName: null,
     vehiclePlate: null,
     fare: rideFareBreakdown(ride, rideFareRecord({ snapshots, raiseCup: ride.fare_raise_cup, hasStops: stops.length > 0, bookedAt })),
-    paid: ride.payment_method === 'mixed' ? { walletCup: ride.wallet_amount_cup!, cashCup: ride.cash_amount_cup! } : null,
+    paid: paidMixed(ride),
   };
 }
 
@@ -75,7 +75,7 @@ function driverReceipt({ ride, snapshots, driver }: FareRideCase): DriverReceipt
   return {
     ...base,
     variant: 'driver',
-    paid: ride.payment_method === 'mixed' ? { walletCup: ride.wallet_amount_cup!, cashCup: ride.cash_amount_cup! } : null,
+    paid: paidMixed(ride),
     pickupAddress: ride.pickup_address,
     dropoffAddress: ride.dropoff_address,
     passengerName: 'Ana P.',
@@ -139,7 +139,7 @@ describe('generateReceiptHTML', () => {
 
   it('a mixed payment says what came from the wallet and what was cash', () => {
     const mixed = PAID_FARE_RIDES.find((r) => r.ride.payment_method === 'mixed')!;
-    expect(rows(generateReceiptHTML(passengerReceipt(mixed)))).toContainEqual(['Método de pago', 'Mixto: 750 CUP con TriciCoin + 750 CUP en efectivo']);
+    expect(rows(generateReceiptHTML(passengerReceipt(mixed)))).toContainEqual(['Método de pago', 'Mixto: 950 CUP con TriciCoin + 750 CUP en efectivo']);
   });
 
   it('a cash ride names no TriciCoin amount', () => {
@@ -206,7 +206,7 @@ describe('the names on the receipt are the ones on the screens', () => {
     expect(RECEIPT_SERVICE_NAMES[language]).toEqual(rider.service_type);
     const { cash, tricicoin, mixed, corporate_account: corporate, stripe } = rider.payment;
     expect(RECEIPT_PAYMENT_NAMES[language]).toEqual({ cash, tricicoin, mixed, corporate, stripe });
-    // "Pagado: 750 CUP con TriciCoin + 250 CUP en efectivo" on the screens.
+    // "Pagado: 950 CUP con TriciCoin + 250 CUP en efectivo" on the screens.
     const screen = rider.ride.paid_mixed.replace('{{wallet}}', '750 CUP').replace('{{cash}}', '250 CUP');
     expect(screen.split(': ')[1]).toBe(receiptPayment(language, 'mixed', { walletCup: 750, cashCup: 250 }).split(': ')[1]);
     expect(locale(language, 'driver').trip).toMatchObject(DRIVER_FARE_WORDS[language]);

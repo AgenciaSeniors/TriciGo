@@ -7,13 +7,14 @@
 // ============================================================
 import type { ComponentType, ReactNode } from 'react';
 import { i18n } from '@tricigo/i18n';
-import { FARE_WORDS } from '@tricigo/utils';
+import { cubaTimeZone, FARE_WORDS } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { fareLinesOnScreen, fareReasonsOnScreen, receiptRows, serveFareRide } from '@tricigo/screen-test/fare-backend';
 import { FARE_RIDER_ID, FARE_RIDES, PAID_FARE_RIDES, readCup, sumRead, type FareRideCase } from '@tricigo/screen-test/fare-rides';
 import { tr } from '@tricigo/screen-test/i18n';
+import { setDeviceTimeZone } from '@tricigo/screen-test/timeZone';
 
 const route = vi.hoisted(() => ({ id: '' }));
 vi.mock('next/navigation', () => {
@@ -33,6 +34,10 @@ import RideDetailPage from '@/app/rides/[id]/page';
 import TrackRidePage from '@/app/track/[id]/page';
 
 vi.setConfig({ testTimeout: 30_000 });
+// A clock of another country: the screens say whose hour the time band is, like the receipt.
+const ABROAD = 'America/Sao_Paulo';
+setDeviceTimeZone(ABROAD);
+
 let backend: FakeSupabase;
 let current: FareRideCase;
 const named = (name: string) => FARE_RIDES.find((c) => c.name === name)!;
@@ -72,7 +77,7 @@ describe('a charged ride says the same price on every page (TG-36)', () => {
       const page = await renderScreen(Page as ComponentType);
       await waitFor(() => expectSamePrice(c));
       if (c.ride.payment_method === 'mixed') {
-        expect(screenText()).toContain('Pagado: 750 CUP con TriciCoin + 750 CUP en efectivo');
+        expect(screenText()).toContain('Pagado: 950 CUP con TriciCoin + 750 CUP en efectivo');
       }
       await page.unmount();
     }
@@ -108,5 +113,22 @@ describe('a ride that was not charged', () => {
     await waitFor(() => expect(screenText()).toContain(tr('ride_charge.not_charged', { ns: 'common' })));
     expect(fareLinesOnScreen()).toEqual([]);
     expect(screenText()).not.toContain('6,384');
+  });
+});
+
+describe('the hour of the time band (TG-36)', () => {
+  it.each([
+    [ABROAD, 'Precio de la franja de 00:00 a 06:00 (hora de Cuba)'],
+    // Already the hour of Havana: "(Cuba time)" would say nothing.
+    [cubaTimeZone(), 'Precio de la franja de 00:00 a 06:00'],
+  ])('on a clock in %s', async (zone, words) => {
+    setDeviceTimeZone(zone);
+    try {
+      show(named('early morning, in cash'));
+      await renderScreen(RideDetailPage);
+      await waitFor(() => expect(fareReasonsOnScreen()).toEqual([words]));
+    } finally {
+      setDeviceTimeZone(ABROAD);
+    }
   });
 });

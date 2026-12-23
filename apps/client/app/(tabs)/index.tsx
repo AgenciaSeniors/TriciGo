@@ -4187,7 +4187,7 @@ function SelectingView({ openPicker }: {
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger');
+  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
   const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
@@ -5306,13 +5306,13 @@ function SelectingView({ openPicker }: {
                     <Text accessibilityLiveRegion="polite" style={{ fontSize: 18, fontWeight: '800' }}>{formatFare(netCup, netTrc)}</Text>
                   </View>
                 </View>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
-                  <Text variant="caption" color="tertiary">{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</Text>
-                  <Text variant="caption" color="tertiary">{Math.ceil(selectedEstimate.estimated_duration_s / 60)} min</Text>
-                  {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? (
-                    <Text variant="caption" color="tertiary">~${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)} USD</Text>
-                  ) : null}
-                </View>
+                <Text variant="caption" color="secondary">
+                  {[
+                    `${(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km`,
+                    `~${Math.ceil(selectedEstimate.estimated_duration_s / 60)} min`,
+                    isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~$${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)}` : null,
+                  ].filter(Boolean).join(' · ')}
+                </Text>
                 {/* TG-36: what the price is made of and why, in the words of the receipt. */}
                 <View style={{ marginTop: 8 }}>
                   <FareLines
@@ -5563,7 +5563,6 @@ function ReviewingView() {
   const { requestEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const signupPromo = useRideStore((s) => s.signupPromo);
   const user = useAuthStore((s) => s.user);
-  const partnerDiscount = useRideStore((s) => s.partnerDiscount);
   const [promoExpanded, setPromoExpanded] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const insuranceEnabled = useFeatureFlag('trip_insurance_enabled');
@@ -5641,12 +5640,7 @@ function ReviewingView() {
     shareFreeSeats > 0
       ? Math.floor(discountBaseCup(fareEstimate) * shareFreeSeats * 7 / 100)
       : 0;
-  // Partner place (00559). Promo and partner do NOT stack — the larger wins.
-  // Mirrors exactly what tg_rides_validate_promo_discount computes server-side,
-  // so the price shown here is the price charged.
-  const partnerDiscountAmount = partnerDiscount?.found ? (partnerDiscount.discount_cup ?? 0) : 0;
-  const promoDiscount = Math.max(promoDiscountAmount, partnerDiscountAmount);
-  const discount = promoDiscount + shareDiscount;
+  const discount = promoDiscountAmount + shareDiscount;
 
   // UBER-1.2: Smart confirm label
   const selectedServiceLabel = t(`service_type.${selectedSlug}` as const, { defaultValue: SERVICE_META[selectedSlug]?.defaultLabel ?? selectedSlug });
@@ -5985,16 +5979,8 @@ function ReviewingView() {
               totalTrc={fareEstimate.estimated_fare_trc}
               totalLabel={t('ride.estimated_fare')}
               discountCup={discount} /* Bugfix: prop is discountCup (TRC = CUP 1:1, the component computes TRC internally). `discountTrc` was never accepted by FareBreakdownCardProps so the value was silently dropped — the card rendered without the discount. */
-              /* Naming the partner place matters: unlike a promo the passenger
-                 typed, this discount appears on its own, and an unlabelled
-                 "Descuento" would read as a glitch rather than as the reason
-                 they chose that destination. */
               discountLabel={discount > 0
-                ? (partnerDiscountAmount > 0 && partnerDiscountAmount >= promoDiscountAmount
-                    ? t('home.partner_discount_line', {
-                        place: partnerDiscount?.place_name ?? '',
-                      })
-                    : shareDiscount > 0 && promoDiscount === 0
+                ? (shareDiscount > 0 && promoDiscountAmount === 0
                       ? t('ride.share_discount', { defaultValue: 'Compartir viaje' })
                       : t('ride.discount', { defaultValue: 'Descuento' }))
                 : undefined}

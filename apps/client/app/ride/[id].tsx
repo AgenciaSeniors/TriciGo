@@ -18,7 +18,7 @@ import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -265,6 +265,8 @@ export default function RideDetailScreen() {
   const fare = rideFareBreakdown(ride, fareRecord);
   const fareCup = fare.totalCup;
   const splitFare = settledSplitFare(ride, splitRows ?? []);
+  // What the requester paid from the wallet and in cash; with invitees, their own part only.
+  const ownPayment = fare.kind === 'charged' && ride.payment_method === 'mixed' ? requesterOwnPayment(ride, splitRows ?? null) : null;
   // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
   // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
   // the currency — that's why cash rides were shown as "TRC". Mirror
@@ -507,9 +509,9 @@ export default function RideDetailScreen() {
               </Text>}
             </View>}
           </View>
-          {fare.kind === 'charged' && ride.payment_method === 'mixed' && !ride.is_split && (
+          {ownPayment && (
             <Text variant="caption" color="secondary" className="mt-2">
-              {t('ride.paid_mixed', { wallet: formatCUP(ride.wallet_amount_cup ?? 0), cash: formatCUP(ride.cash_amount_cup ?? 0) })}
+              {t('ride.paid_mixed', { wallet: formatCUP(ownPayment.walletCup), cash: formatCUP(ownPayment.cashCup) })}
             </Text>
           )}
           {splitRows?.map((split) => split.payment_status === 'paid' && split.amount_trc != null && (

@@ -320,7 +320,7 @@ export default function BookPage() {
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const partnerDiscount = usePartnerDiscount(selectedCorporateId ? null : dropoff, discountBase, serviceType === 'mensajeria' ? 'cargo' : 'passenger');
+  const partnerDiscount = usePartnerDiscount(selectedCorporateId ? null : dropoff, discountBase, serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
   // The price of the button and its rows come from the same place, so they add up (TG-36).
   const fare = selectedEstimate
@@ -2243,7 +2243,7 @@ export default function BookPage() {
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  marginBottom: '0.75rem',
+                  marginBottom: '0.15rem',
                 }}
               >
                 <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
@@ -2255,8 +2255,15 @@ export default function BookPage() {
                   {formatPrice(displayFareCup, displayFareTrc)}
                 </span>
               </div>
+              <p className="booking-fare-details" style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                {[
+                  `${(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km`,
+                  `~${Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60)} min`,
+                  isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~${formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)}` : null,
+                ].filter(Boolean).join(' · ')}
+              </p>
               {/* TG-36: what the price is made of and why, in the words of the receipt (D14, 00725). */}
-              <div style={{ marginBottom: '0.75rem' }}>
+              <div>
                 <FareLines
                   fare={fare}
                   tricicoin={paymentMethod === 'tricicoin'}
@@ -2265,16 +2272,6 @@ export default function BookPage() {
                   waitTerms={selectedEstimate.wait_terms}
                   scheduled={isScheduled}
                 />
-              </div>
-              <div
-                className="booking-fare-details"
-                style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}
-              >
-                <span>{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</span>
-                <span>{t('book.trip_duration', { min: Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60) })}</span>
-                {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) && (
-                  <span>~{formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)} USD</span>
-                )}
               </div>
 
               {/* Corporate account selector */}

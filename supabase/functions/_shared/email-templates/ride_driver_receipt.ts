@@ -116,7 +116,8 @@ export function rideDriverReceiptHtml(data: RideDriverReceiptData): string {
   ];
   const amounts = driverFareRows(fare).map((row) => detailRow(sayDriverFare(language, row), row.amount));
   if (fare.keepsCup != null) amounts.push(totalRow(DRIVER_FARE_WORDS[language].you_keep, fareAmount(fare.keepsCup)));
-  const cashNote = data.payment_method === 'cash' ? text.cash : data.payment_method === 'mixed' ? text.mixed : '';
+  // The note says the commission was taken: only when the ride has one recorded.
+  const cashNote = fare.commissionCup == null ? '' : data.payment_method === 'cash' ? text.cash : data.payment_method === 'mixed' ? text.mixed : '';
 
   return wrapHtml({
     lang: language,

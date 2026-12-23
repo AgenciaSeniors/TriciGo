@@ -7,7 +7,7 @@
 // stub that records what the page gives it.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -51,6 +51,7 @@ vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
 
+import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import BookPage from '@/app/book/page';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -126,8 +127,8 @@ describe('web /book, the fare summary', () => {
     await pricedPage();
     const card = document.querySelector('.booking-estimate-card')!.textContent!;
     expect(card).toContain('2,000 CUP');
-    expect(card).toContain('~$4.00 USD');
-    expect(card).toMatch(/Viaje de ~\d+ min/);
+    // One row right under the price: how far, how long and its dollars.
+    expect(document.querySelector('.booking-fare-details')!.textContent).toMatch(/^3\.4 km · ~\d+ min · ~\$4\.00$/);
     expect(card).not.toContain('≈');
     expect(card).not.toContain('/km');
     // The only minutes of the route box were a car's, different from these.
@@ -149,8 +150,44 @@ describe('web /book, the fare summary', () => {
       [`${tr('fare_detail.discount', { ns: 'common' })} (BIENVENIDA)`, '-500 CUP'],
     ]);
     expect(card).toContain('1,500 CUP');
-    expect(card).toContain('~$3.00 USD');
+    expect(card).toContain(' · ~$3.00');
     expect(screenText()).not.toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
+  });
+});
+
+// 00559: the server takes the discount off by itself; the quote was higher than the charge (TG-36).
+describe('web /book, a partner place at the destination', () => {
+  const partner = (body: unknown) => backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => json(body));
+
+  it('takes its discount off and names it, and the larger one wins over a code', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
+    window.history.replaceState({}, '', '/book?promo=CIEN');
+    await pricedPage();
+    const lines = [
+      [tr('fare_detail.trip', { ns: 'common' }), '2,000 CUP'],
+      [`${tr('fare_detail.discount', { ns: 'common' })} (Paladar La Prueba)`, '-300 CUP'],
+    ];
+    await waitFor(() => expect(fareLinesOnScreen()).toEqual(lines));
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Quitar'));
+    expect(fareLinesOnScreen()).toEqual(lines);
+    expect(document.querySelector('.booking-estimate-card')!.textContent).toContain('1,700 CUP');
+  });
+
+  it('is read again with a new quote at the same price, and goes when the place stops being a partner', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
+    const Shown = () => {
+      const [quote, setQuote] = useState({ fare: 2000 });
+      const place = usePartnerDiscount(DRAFT.dropoff, quote.fare, 'passenger', quote)?.place_name ?? 'sin descuento';
+      return <button type="button" onClick={() => setQuote({ fare: 2000 })}>{place}</button>;
+    };
+    await renderScreen(Shown);
+    const button = await waitFor(() => getButton('Paladar La Prueba'));
+    partner({ found: false });
+    await press(button);
+    await waitFor(() => expect(screenText()).toContain('sin descuento'));
   });
 });
 

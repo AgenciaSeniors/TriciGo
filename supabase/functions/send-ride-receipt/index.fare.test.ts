@@ -120,7 +120,7 @@ describe('the receipt e-mail of each ride (TG-36)', () => {
     if (!c.reasons.some((r) => r.startsWith('Precio de la franja'))) expect(text).not.toContain('Precio de la franja');
     if (!c.reasons.some((r) => r.startsWith('Tarifa mínima de zona'))) expect(text).not.toContain('Tarifa mínima de zona');
     for (const stop of c.stops) expect(text).toContain(stop.address);
-    if (c.ride.payment_method === 'mixed') expect(text).toContain('Mixto: 750 CUP con TriciCoin + 750 CUP en efectivo');
+    if (c.ride.payment_method === 'mixed') expect(text).toContain('Mixto: 950 CUP con TriciCoin + 750 CUP en efectivo');
   });
 
   it.each(PAID_FARE_RIDES.map((c) => [c.name, c] as const))('%s: the driver reads what was charged and what is left', async (_, c) => {
@@ -138,7 +138,7 @@ describe('the receipt e-mail of each ride (TG-36)', () => {
     expect(amount(wait)).toBe(c.ride.wait_time_charge_cup);
     expect(amount('Tarifa del viaje') + amount(wait)).toBe(amount('Tarifa total'));
     expect(amount('Tarifa total') + amount(driver.commission[0]) + amount('Propina') + amount('Subsidio de la promoción')).toBe(amount('Te quedas con'));
-    if (c.ride.payment_method === 'mixed') expect(text).toContain('Mixto: 750 CUP con TriciCoin + 750 CUP en efectivo');
+    if (c.ride.payment_method === 'mixed') expect(text).toContain('Mixto: 950 CUP con TriciCoin + 750 CUP en efectivo');
   });
 
   it.each(['en', 'pt'] as const)('in %s, with the words of the app', async (language) => {
