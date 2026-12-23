@@ -27,7 +27,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
