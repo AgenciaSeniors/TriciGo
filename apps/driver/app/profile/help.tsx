@@ -13,7 +13,7 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { driverService, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
+import { driverService, onQueuedWorkSent, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -89,6 +89,8 @@ export default function DriverHelpScreen() {
   // Again on every return to the screen and to the app: support changes a ticket's status from
   // the panel, and a list loaded once kept saying "Abierto" (TG-94).
   useRefreshOnFocus(fetchTickets);
+  // One that waited for a connection shows up when it goes out (TG-334).
+  useEffect(() => onQueuedWorkSent('support.createTicket', fetchTickets), [fetchTickets]);
 
   useEffect(() => {
     if (!sheetVisible || !driverProfileId) return;
@@ -127,9 +129,12 @@ export default function DriverHelpScreen() {
         description: description.trim() || undefined,
       });
       setSheetVisible(false);
-      if (delivery === 'sent') Alert.alert(t('profile.help_title'), t('profile.help_ticket_created'));
-      else Alert.alert(t('offline_banner.ticket_queued'), t('offline_banner.queued_note'));
-      fetchTickets();
+      if (delivery === 'sent') {
+        Alert.alert(t('profile.help_title'), t('profile.help_ticket_created'));
+        fetchTickets();
+      } else {
+        Alert.alert(t('offline_banner.ticket_queued'), t('offline_banner.queued_note'));
+      }
     } catch (err) {
       console.warn('[Help] Failed to create ticket:', err);
       Alert.alert(t('error'), t('profile.help_ticket_error'));

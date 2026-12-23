@@ -308,6 +308,15 @@ export async function discardFailedMutation(id: string): Promise<boolean> {
   return saved;
 }
 
+const deliveryListeners = new Map<string, Set<() => void>>();
+
+/** Hear when work of this kind that was waiting on the phone reaches the server. Returns unsubscribe. */
+export function onQueuedWorkSent(action: string, listener: () => void): () => void {
+  const forAction = deliveryListeners.get(action) ?? new Set();
+  deliveryListeners.set(action, forAction.add(listener));
+  return () => { forAction.delete(listener); };
+}
+
 /**
  * Get current processing status.
  */
@@ -435,6 +444,7 @@ async function processQueue() {
       await handler.run(...mutation.params);
       replayFailedAt = 0;
       await remove(mutation);
+      deliveryListeners.get(mutation.action)?.forEach((notify) => notify());
     } catch (err) {
       if (isNetworkError(err)) {
         // Still offline, stop processing
@@ -443,7 +453,6 @@ async function processQueue() {
         break;
       }
       replayFailedAt = 0;
-
       // Its account left while the request was out: the server answered somebody else.
       if (!await canSend(mutation)) continue;
 

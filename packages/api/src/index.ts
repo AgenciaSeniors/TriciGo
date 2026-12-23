@@ -117,6 +117,7 @@ export {
   discardFailedMutation,
   setOfflineQueueAccount,
   onQueueChange,
+  onQueuedWorkSent,
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
