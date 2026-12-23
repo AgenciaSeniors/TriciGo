@@ -466,7 +466,7 @@ export default function DriverSettingsScreen() {
               label={t('profile.preferred_language')}
               subtitle={t('profile.preferred_language_desc')}
               value={LANG_LABELS[currentLang] ?? currentLang}
-              iconBg="info"
+              iconBg="primary"
               onPress={toggleLanguage}
               showBorder={false}
             />
@@ -592,7 +592,7 @@ export default function DriverSettingsScreen() {
                     : t('overlay.settings_denied', { defaultValue: 'Actívalo para que la app se abra sola al llegar un viaje' })
                 }
                 value={overlayGranted ? t('overlay.settings_on', { defaultValue: 'Sí' }) : t('overlay.settings_off', { defaultValue: 'No' })}
-                iconBg="warning"
+                iconBg="primary"
                 onPress={() => DriverOverlay.openOverlaySettings()}
                 showBorder={xiaomiPhone}
               />
@@ -603,7 +603,7 @@ export default function DriverSettingsScreen() {
                   subtitle={t('overlay.settings_xiaomi_sub', {
                     defaultValue: 'Necesario en Xiaomi, Redmi y POCO para que la app se abra sola',
                   })}
-                  iconBg="warning"
+                  iconBg="primary"
                   onPress={() => void openXiaomiPermissions()}
                   showBorder={false}
                 />
@@ -632,7 +632,7 @@ export default function DriverSettingsScreen() {
                   ? t('profile.max_distance_none', { defaultValue: 'Sin límite' })
                   : t('profile.max_distance_km', { km: maxDistanceKm })
               }
-              iconBg="neutral"
+              iconBg="primary"
               onPress={prefsSaving ? undefined : handleMaxDistanceChange}
               showBorder={false}
             />
@@ -669,7 +669,7 @@ export default function DriverSettingsScreen() {
             <MenuRow
               icon="ban-outline"
               label={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })}
-              iconBg="error"
+              iconBg="primary"
               onPress={() => router.push('/profile/blocked-users')}
               showBorder={false}
             />

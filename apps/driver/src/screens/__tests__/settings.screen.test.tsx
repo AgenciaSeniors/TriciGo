@@ -9,6 +9,9 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ICON_TILE_TINT } from '@tricigo/ui/IconTile';
 import { act } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -376,5 +379,30 @@ describe('driver settings: promotion notifications (TG-12)', () => {
 
     await act(async () => { finish(json({ promotions: true })); });
     await expectPromos(false);
+  });
+});
+
+// Eduardo, 23/12: every icon box of Configuración is the common orange one.
+// None of its rows deletes anything, so no box keeps the red, amber or blue.
+describe('driver settings: one icon box colour (TG-104)', () => {
+  /** The backgrounds of the icon boxes: an orange, amber, red or green tint. */
+  function iconBoxTints(): string[] {
+    return Array.from(document.body.querySelectorAll<HTMLElement>('div'))
+      .map((el) => el.style.backgroundColor)
+      .filter((bg) => /^rgba\((255, 77, 0|245, 158, 11|239, 68, 68|16, 185, 129), 0\.1\)$/.test(bg));
+  }
+
+  it('draws every icon box in the orange tint', async () => {
+    await renderScreen(SettingsScreen);
+    const tints = iconBoxTints();
+    expect(tints.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(tints)).toEqual(new Set([ICON_TILE_TINT.light.replace(/0\.10\)$/, '0.1)')]));
+  });
+
+  it('asks for no other tone, also on the rows a test phone does not show', () => {
+    const src = readFileSync(join(__dirname, '../../../app/profile/settings.tsx'), 'utf8');
+    const tones = Array.from(src.matchAll(/iconBg="([a-z]+)"/g), (m) => m[1]);
+    expect(tones.length).toBe(5);
+    expect(new Set(tones)).toEqual(new Set(['primary']));
   });
 });
