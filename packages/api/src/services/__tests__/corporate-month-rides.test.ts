@@ -16,7 +16,8 @@ let maxRows: number;
 let asked: URL[];
 /** Runs before the answer number n (from 1) to the rides. */
 let between: (n: number) => void;
-let withCount: boolean;
+/** How the server says how many there are. */
+let countAs: (page: Ride[], found: Ride[]) => Record<string, string>;
 
 const id = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`;
 const ride = (n: number, createdAt: string, fare = 50): Ride => ({
@@ -54,7 +55,7 @@ function corporateRides(url: URL): Response {
   const page = found.slice(0, Math.min(Number(url.searchParams.get('limit') ?? Infinity), maxRows));
   return new Response(JSON.stringify(page), {
     status: 200,
-    headers: { 'content-type': 'application/json', ...(withCount ? { 'content-range': `0-${page.length - 1}/${found.length}` } : {}) },
+    headers: { 'content-type': 'application/json', ...countAs(page, found) },
   });
 }
 
@@ -67,7 +68,7 @@ const client = createClient('https://api.test', 'sb_publishable_test', {
       if (url.pathname === '/rest/v1/rpc/get_corporate_employees') {
         return Response.json([{ user_id: LUIS, full_name: 'Luis Díaz', phone: '+5350000003' }]);
       }
-      return Response.json({ id: COMPANY, name: 'Clínica Sol', monthly_budget_trc: 0, contact_phone: '+5350000001' });
+      return Response.json({ id: COMPANY, name: 'Clínica Sol', monthly_budget_trc: 200_000, contact_phone: '+5350000001' });
     },
   },
 });
@@ -80,7 +81,7 @@ beforeEach(() => {
   maxRows = 1000;
   asked = [];
   between = () => {};
-  withCount = true;
+  countAs = (page, found) => ({ 'content-range': page.length ? `0-${page.length - 1}/${found.length}` : `*/${found.length}` });
   // Several at the same instant: the order needs more than the time.
   rides = Array.from({ length: 2501 }, (_, i) => ride(i, new Date(Date.UTC(2026, 11, 2) + Math.floor(i / 7) * 60_000).toISOString()));
 });
@@ -112,12 +113,34 @@ describe('every ride of the month', () => {
 
   it.each([
     ['the server stops answering rows', () => { between = (n) => { if (n === 2) maxRows = 0; }; }],
-    ['the server does not say how many there are', () => { withCount = false; }],
+    ['the server does not say how many there are', () => { countAs = () => ({}); }],
+    // As PostgREST answers without a count: it asked again from the first ride, for ever.
+    ['the server says that it did not count them', () => { countAs = (page) => ({ 'content-range': page.length ? `0-${page.length - 1}/*` : '*/*' }); }],
+    // RLS answers another account, or none, with no rows and a count of 0.
+    ['the session changes between two parts', () => { between = (n) => { if (n === 2) rides = []; }; }],
   ])('or there is no invoice: %s', async (_when, breaks) => {
+    const all = rides;
     breaks();
     await expect(invoiceService.generateMonthlyInvoice(COMPANY, 2026, 12)).rejects.toMatchObject({ code: 'CORPORATE_MONTH_INCOMPLETE' });
+    expect(asked.length).toBeLessThanOrEqual(4);
     asked = [];
+    maxRows = 1000;
+    rides = all;
     await expect(corporateService.getEmployeeReport(COMPANY, 2026, 12)).rejects.toMatchObject({ code: 'CORPORATE_MONTH_INCOMPLETE' });
+  });
+
+  it('is what the app says this month has spent, and it says nothing when it cannot be read', async () => {
+    // Still December in Cuba (23:30), January everywhere else.
+    vi.useFakeTimers({ now: new Date('2027-01-01T03:30:00Z'), toFake: ['Date'] });
+    try {
+      rides.push(ride(9000, '2027-01-01T04:00:00+00:00', 999));
+      expect(await corporateService.getBillingSummary(COMPANY)).toEqual({ total_rides: 2501, total_spent_trc: 125_050, budget_remaining_trc: 74_950 });
+      expect(await corporateService.getEmployeeReport(COMPANY)).toMatchObject([{ total_rides: 2501 }]);
+      countAs = () => ({});
+      await expect(corporateService.getBillingSummary(COMPANY)).rejects.toMatchObject({ code: 'CORPORATE_MONTH_INCOMPLETE' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a month without rides is one question and nothing to add up', async () => {

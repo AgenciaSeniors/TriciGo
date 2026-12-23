@@ -18,6 +18,7 @@ import {
   corporateAllowsRide,
   corporateRequestCommentTooLong,
   corporateRideKind,
+  cubaTimeZone,
   havanaLocalToUtcIso,
   logger,
 } from '@tricigo/utils';
@@ -154,6 +155,13 @@ export function cubaMonthRange(year: number, month: number): { start: string; ne
   return { start: first(year, month), next: month === 12 ? first(year + 1, 1) : first(year, month + 1) };
 }
 
+/** The month it is now in Cuba. */
+function cubaMonthNow(): [year: number, month: number] {
+  const now = new Date();
+  const [year, month] = now.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(now) }).split('-').map(Number);
+  return [year!, month!];
+}
+
 /** One ride charged to a company. */
 type MonthRide = Pick<CorporateRide, 'id' | 'ride_id' | 'employee_user_id' | 'fare_trc' | 'created_at'>;
 /** Rides asked for at once: the server gives 1,000 rows at most and does not say when it cut the answer. */
@@ -168,6 +176,8 @@ const RIDES_PAGE = 1000;
 export async function readMonthRides(accountId: string, year: number, month: number): Promise<MonthRide[]> {
   const { start, next } = cubaMonthRange(year, month);
   const rides = new Map<string, MonthRide>();
+  /** Those of the month when it started. Without the session of before, the next part is empty and says 0. */
+  let expected = 0;
   for (let last: MonthRide | undefined; ;) {
     let query = getSupabaseClient()
       .from('corporate_rides')
@@ -186,12 +196,16 @@ export async function readMonthRides(accountId: string, year: number, month: num
       .limit(RIDES_PAGE);
     if (error) throw error;
     const part = (data ?? []) as MonthRide[];
-    // count: those left from here, this part included.
-    if (count === null || (part.length === 0 && count > 0)) {
-      throw new AppError('No pudimos leer todos los viajes del mes. Inténtalo de nuevo.', 'CORPORATE_MONTH_INCOMPLETE', 502);
-    }
+    // Those left from here, this part included. -1: the server did not count them (null, or NaN for "0-9/*").
+    const left = Number.isInteger(count) ? count! : -1;
+    if (!last) expected = left;
     for (const ride of part) rides.set(ride.id, ride);
-    if (part.length >= count) return [...rides.values()];
+    const wasLast = left >= 0 && part.length >= left;
+    if (wasLast && rides.size >= expected) return [...rides.values()];
+    if (wasLast || left < 0 || part.length === 0) {
+      // 400, as the other sentences of this file for the person: a 502 would show a generic one.
+      throw new AppError('No pudimos leer todos los viajes del mes. Inténtalo de nuevo.', 'CORPORATE_MONTH_INCOMPLETE', 400);
+    }
     last = part.at(-1);
   }
 }
@@ -641,21 +655,15 @@ export const corporateService = {
     return (data ?? []) as CorporateRide[];
   },
 
+  /**
+   * This month in Cuba, with the same rides as its report and its invoice.
+   * Throws when they cannot be read: "0 viajes" and a whole budget left would
+   * look like a fact.
+   */
   async getBillingSummary(accountId: string): Promise<CorporateBillingSummary> {
-    const supabase = getSupabaseClient();
-
-    // Get current month rides
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-
-    const { data: rides } = await supabase
-      .from('corporate_rides')
-      .select('fare_trc')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', monthStart);
-
-    const totalRides = rides?.length ?? 0;
-    const totalSpent = (rides ?? []).reduce((sum: number, r: { fare_trc: number }) => sum + r.fare_trc, 0);
+    const rides = await readMonthRides(accountId, ...cubaMonthNow());
+    const totalRides = rides.length;
+    const totalSpent = rides.reduce((sum, r) => sum + r.fare_trc, 0);
 
     // Get budget
     const account = await this.getAccount(accountId);
@@ -677,8 +685,8 @@ export const corporateService = {
     year?: number,
     month?: number,
   ): Promise<EmployeeReport[]> {
-    const now = new Date();
-    const rides = await readMonthRides(accountId, year ?? now.getFullYear(), month ?? now.getMonth() + 1);
+    const [thisYear, thisMonth] = cubaMonthNow();
+    const rides = await readMonthRides(accountId, year ?? thisYear, month ?? thisMonth);
 
     const empMap = await readEmployeeNames(accountId);
 
