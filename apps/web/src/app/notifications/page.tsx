@@ -37,9 +37,18 @@ interface InboxPage {
   more: boolean;
 }
 
+/** In one request. The server gives 1,000 rows at most, and does not say when it cut the answer. */
+const BATCH = 200;
+
 /** The newest `size`, and one more to know whether "Ver más" would bring anything. */
 async function readInbox(userId: string, filter: Filter, size: number): Promise<InboxPage> {
-  const rows = await notificationService.getInboxNotifications(userId, { unreadOnly: filter === 'unread', limit: size + 1 });
+  const rows: AppNotification[] = [];
+  while (rows.length <= size) {
+    const limit = Math.min(size + 1 - rows.length, BATCH);
+    const next = await notificationService.getInboxNotifications(userId, { unreadOnly: filter === 'unread', limit, before: rows.at(-1) });
+    rows.push(...next);
+    if (next.length < limit) break;
+  }
   return { rows: rows.slice(0, size), more: rows.length > size };
 }
 
@@ -99,7 +108,7 @@ function Inbox() {
         />
       </div>
       <div className={styles.after}>
-        <InboxList key={filter} userId={userId} filter={filter} marked={marked} />
+        <InboxList key={`${userId} ${filter}`} userId={userId} filter={filter} marked={marked} />
       </div>
     </AccountPage>
   );
@@ -107,7 +116,10 @@ function Inbox() {
 
 function InboxList({ userId, filter, marked }: { userId: string | null; filter: Filter; marked: number }) {
   const { t } = useTranslation('web');
-  // A new read brings as many as the person already opened.
+  // A new read brings as many as the person already opened. "Ver más" is a read
+  // like the others, with more of them: only the newest answer counts, so an old
+  // page never brings back what was marked as read meanwhile. Each time opens
+  // twice as many, so that reading them again costs less than having read them.
   const size = useRef(PAGE);
   const inbox = useRead(userId, (id) => readInbox(id, filter, size.current), { refresh: true });
   const { reload, change } = inbox;
@@ -123,20 +135,13 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
     change((now) => (filter === 'unread' ? { rows: [], more: false } : { ...now, rows: now.rows.map((row) => ({ ...row, read: true })) }));
   }, [marked, filter, change]);
 
-  async function showOlder() {
-    if (!userId) return;
+  async function showOlder(shown: number) {
     setOlder('busy');
-    try {
-      const next = size.current + PAGE;
-      const page = await readInbox(userId, filter, next);
-      size.current = next;
-      // One that arrived meanwhile stays: the longer list was read before it.
-      change((now) => ({ ...page, rows: [...now.rows.filter((row) => !page.rows.some((other) => other.id === row.id)), ...page.rows] }));
-      setOlder('idle');
-    } catch (err) {
-      console.error('Could not read the older notifications:', err);
-      setOlder('failed');
-    }
+    size.current = Math.max(PAGE, shown) * 2;
+    const came = await reload();
+    // What it could not bring is not asked for by the next quiet read either.
+    if (came === 'failed') size.current = Math.max(PAGE, shown);
+    setOlder(came === 'failed' ? 'failed' : 'idle');
   }
 
   if (inbox.failed) {
@@ -155,7 +160,7 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
       {more && (
         <div className={styles.after}>
           {older === 'failed' && <FormMessage tone="error">{t('account.inbox_more_error')}</FormMessage>}
-          <Button wide busy={older === 'busy'} onClick={() => { void showOlder(); }}>{t('account.inbox_more')}</Button>
+          <Button wide busy={older === 'busy'} onClick={() => { void showOlder(rows.length); }}>{t('account.inbox_more')}</Button>
         </div>
       )}
     </>

@@ -669,7 +669,7 @@ describe('notificationService', () => {
       ];
 
       const mockRange = vi.fn().mockResolvedValue({ data: mockNotifs, error: null });
-      const mockOrder = vi.fn().mockReturnValue({ range: mockRange });
+      const mockOrder: ReturnType<typeof vi.fn> = vi.fn(() => ({ order: mockOrder, range: mockRange }));
       const mockEqUser = vi.fn().mockReturnValue({ order: mockOrder });
       const mockSelectFn = vi.fn().mockReturnValue({ eq: mockEqUser });
 
@@ -680,6 +680,8 @@ describe('notificationService', () => {
       expect(mockFrom).toHaveBeenCalledWith('notifications');
       expect(mockSelectFn).toHaveBeenCalledWith('*');
       expect(mockEqUser).toHaveBeenCalledWith('user_id', 'user-1');
+      // One order for the two of the same instant too, or a page could skip one.
+      expect(mockOrder.mock.calls).toEqual([['created_at', { ascending: false }], ['id', { ascending: false }]]);
       expect(result).toHaveLength(2);
       const [firstNotif] = result;
       assert(firstNotif);
@@ -688,7 +690,7 @@ describe('notificationService', () => {
 
     it('filters by unread when unreadOnly is true', async () => {
       const mockRange = vi.fn().mockResolvedValue({ data: [], error: null });
-      const mockOrder = vi.fn().mockReturnValue({ range: mockRange });
+      const mockOrder: ReturnType<typeof vi.fn> = vi.fn(() => ({ order: mockOrder, range: mockRange }));
       const mockEqRead = vi.fn().mockReturnValue({ order: mockOrder });
       const mockEqUser = vi.fn().mockReturnValue({ eq: mockEqRead });
       const mockSelectFn = vi.fn().mockReturnValue({ eq: mockEqUser });
@@ -702,7 +704,7 @@ describe('notificationService', () => {
 
     it('returns empty array when no notifications', async () => {
       const mockRange = vi.fn().mockResolvedValue({ data: [], error: null });
-      const mockOrder = vi.fn().mockReturnValue({ range: mockRange });
+      const mockOrder: ReturnType<typeof vi.fn> = vi.fn(() => ({ order: mockOrder, range: mockRange }));
       const mockEqUser = vi.fn().mockReturnValue({ order: mockOrder });
       const mockSelectFn = vi.fn().mockReturnValue({ eq: mockEqUser });
 
@@ -710,6 +712,19 @@ describe('notificationService', () => {
 
       const result = await notificationService.getInboxNotifications('user-1');
       expect(result).toEqual([]);
+    });
+
+    it('continues after the last one that was read, not from a position', async () => {
+      const mockRange = vi.fn().mockResolvedValue({ data: [], error: null });
+      const chain = { or: vi.fn(() => chain), order: vi.fn(() => chain), range: mockRange };
+      mockFrom.mockReturnValueOnce({ select: () => ({ eq: () => chain }) });
+
+      await notificationService.getInboxNotifications('user-1', { limit: 21, before: { id: 'n-2', created_at: '2026-03-12T10:00:00.123456+00:00' } });
+
+      expect(chain.or.mock.calls).toEqual([[
+        'created_at.lt."2026-03-12T10:00:00.123456+00:00",and(created_at.eq."2026-03-12T10:00:00.123456+00:00",id.lt."n-2")',
+      ]]);
+      expect(mockRange).toHaveBeenCalledWith(0, 20);
     });
   });
 

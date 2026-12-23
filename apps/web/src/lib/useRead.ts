@@ -10,14 +10,20 @@ interface State<T> {
   busy: boolean;
 }
 
+/** 'dropped': something newer decided what shows. */
+export type ReadOutcome = 'shown' | 'failed' | 'dropped';
+
 export interface Read<T> {
   /** What the server answered. undefined: nothing to show yet. */
   data: T | undefined;
   /** It could not be read and there is nothing to show: never an empty list. */
   failed: boolean;
+  /** What shows is the last one known: the newest read of it failed. */
+  stale: boolean;
   /** A read is on its way. */
   busy: boolean;
-  reload: () => Promise<void>;
+  /** Reads it again, and says what came of it. */
+  reload: () => Promise<ReadOutcome>;
   /** What this page just saved. An answer still on its way is older, so it is dropped; with nothing shown yet, it is read again. */
   change: (next: (now: T) => T) => void;
 }
@@ -40,19 +46,21 @@ export function useRead<T>(owner: string | null, read: (owner: string) => Promis
   /** The answer on its way, if any, no longer counts. */
   const drop = useCallback(() => { generation.current++; }, []);
 
-  const reload = useCallback(async () => {
-    if (!owner) return;
+  const reload = useCallback(async (): Promise<ReadOutcome> => {
+    if (!owner) return 'dropped';
     const mine = ++generation.current;
     setState((prev) => (prev.owner === owner ? { ...prev, busy: true } : { owner, failed: false, busy: true }));
     try {
       const data = await latest.current(owner);
-      if (mine !== generation.current) return;
+      if (mine !== generation.current) return 'dropped';
       shown.current = true;
       setState({ owner, data, failed: false, busy: false });
+      return 'shown';
     } catch (err) {
-      if (mine !== generation.current) return;
+      if (mine !== generation.current) return 'dropped';
       console.error('Could not read the page:', err);
       setState((prev) => ({ ...prev, failed: true, busy: false }));
+      return 'failed';
     }
   }, [owner]);
 
@@ -72,6 +80,7 @@ export function useRead<T>(owner: string | null, read: (owner: string) => Promis
   const mine = state.owner === owner;
   const data = mine ? state.data : undefined;
   const failed = mine && state.failed && data === undefined;
+  const stale = mine && state.failed && data !== undefined;
   useReadAgain(reload, failed || refresh !== false);
   // Two windows side by side: the tab was visible all along, and only the focus says that the person is back.
   useEffect(() => {
@@ -80,5 +89,5 @@ export function useRead<T>(owner: string | null, read: (owner: string) => Promis
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   }, [refresh, reload]);
-  return { data, failed, busy: mine ? state.busy : true, reload, change };
+  return { data, failed, stale, busy: mine ? state.busy : true, reload, change };
 }

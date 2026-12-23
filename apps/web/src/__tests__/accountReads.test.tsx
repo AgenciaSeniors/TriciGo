@@ -111,7 +111,29 @@ describe('useRead', () => {
     await settle(() => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(read.data).toEqual(['a']);
     await settle(() => server.asked[1]!.reject());
-    expect(read).toMatchObject({ data: ['a'], failed: false });
+    // It is the last one known, until it can be read again.
+    expect(read).toMatchObject({ data: ['a'], failed: false, stale: true });
+    await settle(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle(() => server.asked[2]!.resolve(['b']));
+    expect(read).toMatchObject({ data: ['b'], failed: false, stale: false });
+  });
+
+  it('says what came of each read, also of one that no longer counts', async () => {
+    const server = slowServer<string[]>();
+    await open(server.ask);
+    const outcomes: string[] = [];
+    const again = () => settle(() => { void read.reload().then((outcome) => outcomes.push(outcome)); });
+    await again();
+    await again();
+    await settle(() => server.asked[1]!.resolve(['old']));
+    await settle(() => server.asked[2]!.resolve(['a']));
+    await again();
+    await settle(() => server.asked[3]!.reject());
+    await again();
+    await settle(() => read.change((now) => [...now, 'b']));
+    await settle(() => server.asked[4]!.reject());
+    expect(outcomes).toEqual(['dropped', 'shown', 'failed', 'dropped']);
+    expect(read.data).toEqual(['a', 'b']);
   });
 });
 

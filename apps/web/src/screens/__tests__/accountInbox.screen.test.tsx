@@ -60,6 +60,9 @@ let unsubscribe: ReturnType<typeof vi.fn>;
 
 const param = (req: FakeRequest, name: string) => new URLSearchParams(req.path.split('?')[1]).get(name);
 
+/** The server gives no more rows than this in one answer, and does not say that it cut it (supabase/config.toml, max_rows). */
+const MAX_ROWS = 1000;
+
 /** What PostgREST answers for the inbox: filters, order, range and count. */
 function inbox(req: FakeRequest): Response | Promise<Response> {
   const owner = param(req, 'user_id')?.replace('eq.', '');
@@ -77,8 +80,12 @@ function inbox(req: FakeRequest): Response | Promise<Response> {
   if (req.method === 'HEAD') {
     return new Response(null, { status: 200, headers: { 'content-range': `*/${list.length}` } });
   }
+  list = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+  // Those after one of them: (created_at.lt."X",and(created_at.eq."X",id.lt."Y"))
+  const [, at, id] = /^\(created_at\.lt\."([^"]+)",and\(created_at\.eq\."[^"]+",id\.lt\."([^"]+)"\)\)$/.exec(param(req, 'or') ?? '') ?? [];
+  if (at) list = list.filter((one) => one.created_at < at || (one.created_at === at && one.id < id!));
   const offset = Number(param(req, 'offset') ?? 0);
-  return json(list.slice(offset, offset + Number(param(req, 'limit') ?? 1000)));
+  return json(list.slice(offset, offset + Math.min(Number(param(req, 'limit') ?? MAX_ROWS), MAX_ROWS)));
 }
 
 const reads = () => backend.requests.filter((r) => r.method === 'GET' && r.path.startsWith('/rest/v1/notifications'));
@@ -155,6 +162,70 @@ describe('the inbox', () => {
     expect(screenText()).not.toContain(web('account.inbox_more_error'));
     expect(queryAllButtons(web('account.inbox_more'))).toHaveLength(0);
     expect(new Set(titles()).size).toBe(25);
+  });
+
+  // #2063, R3: the list was asked for whole, and the server gives 1,000 at most.
+  it('reaches the oldest one, however many there are, each of them once', async () => {
+    // Many at the same instant: the time alone does not order them.
+    rows[ANA.id] = Array.from({ length: 1_005 }, (_, i) => row(i + 1, { created_at: new Date(NOW.getTime() - Math.ceil((i + 1) / 90) * 60_000).toISOString() }));
+    await open();
+    await waitFor(() => expect(titles()).toHaveLength(20));
+    const sizes: number[] = [];
+    for (let more = queryAllButtons(web('account.inbox_more')); more.length > 0; more = queryAllButtons(web('account.inbox_more'))) {
+      const before = titles().length;
+      await press(more[0]!);
+      await waitFor(() => expect(titles().length).toBeGreaterThan(before));
+      sizes.push(titles().length);
+    }
+    expect(sizes).toEqual([40, 80, 160, 320, 640, 1_005]);
+    expect(new Set(titles()).size).toBe(1_005);
+    // No answer was long enough for the server to cut it.
+    expect(Math.max(...reads().map((r) => Number(param(r, 'limit'))))).toBeLessThanOrEqual(200);
+  }, 60_000);
+
+  // #2063, R2: "Ver más" had its own answer, and it came back over the mark.
+  it('an older page on its way when they are marked does not bring them back as unread', async () => {
+    rows[ANA.id] = Array.from({ length: 45 }, (_, i) => row(i + 1, { read: false }));
+    await open();
+    await press(getButton(web('notifications.filter_unread')));
+    await waitFor(() => expect(titles()).toHaveLength(20));
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/notifications', (req) => {
+      const answer = inbox(req);
+      if (req.method !== 'GET' || release) return answer;
+      return new Promise<Response>((resolve) => { release = () => resolve(answer); });
+    });
+    await press(getButton(web('account.inbox_more')));
+    await waitFor(() => expect(release).toBeDefined());
+    await press(getButton(web('notifications.mark_all_read')));
+    await waitFor(() => expect(screenText()).toContain(web('account.inbox_unread_empty_desc')));
+
+    await act(async () => { release!(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(titles()).toEqual([]);
+    expect(screenText()).toContain(web('account.inbox_unread_empty_desc'));
+  });
+
+  it('one that arrives while the older ones are read does not lose them', async () => {
+    rows[ANA.id] = Array.from({ length: 45 }, (_, i) => row(i + 2));
+    await open();
+    await waitFor(() => expect(titles()).toHaveLength(20));
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/notifications', (req) => {
+      const answer = inbox(req);
+      if (req.method !== 'GET' || release) return answer;
+      return new Promise<Response>((resolve) => { release = () => resolve(answer); });
+    });
+    await press(getButton(web('account.inbox_more')));
+    await waitFor(() => expect(release).toBeDefined());
+    const one = row(1, { read: false });
+    await act(async () => { rows[ANA.id] = [one, ...rows[ANA.id]!]; listeners.forEach((tell) => tell(one)); });
+    await waitFor(() => expect(titles()).toHaveLength(40));
+    expect(titles()[0]).toBe('Aviso 1');
+    await act(async () => { release!(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(titles()[0]).toBe('Aviso 1');
+    expect(titles()).toHaveLength(40);
   });
 
   it('with exactly one page has nothing older to offer', async () => {
