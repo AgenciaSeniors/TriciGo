@@ -60,7 +60,8 @@ interface DriverPaymentLineProps {
  */
 const TONES = {
   dark: {
-    label: midnightEmber.map.text.tertiary,
+    // The tertiary gray is 3.9:1 on the raised navy; the secondary is 9:1.
+    label: midnightEmber.map.text.secondary,
     value: midnightEmber.map.text.primary,
     lead: midnightEmber.accent.warm,
     note: midnightEmber.map.text.secondary,
