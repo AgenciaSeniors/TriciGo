@@ -13,9 +13,9 @@ import Svg, { Circle, Polyline } from 'react-native-svg';
 import { Text } from '@tricigo/ui/Text';
 import { StopMarker, type StopStatus } from '@tricigo/ui';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_THEME, type GeoPoint, type MapThemeName } from '@tricigo/utils';
-import { DropoffPin, PickupMarker } from './MapMarkers';
-import { DROPOFF_PIN, routeLayers } from './mapLayers';
+import { MAP_THEME, VEHICLE_MARKER_LENGTH, type GeoPoint, type MapThemeName } from '@tricigo/utils';
+import { DropoffPin, PickupMarker, VehicleMarker } from './MapMarkers';
+import { DROPOFF_PIN, routeLayers, vehicleIcon } from './mapLayers';
 import type { CameraPadding } from './mapCamera';
 import { pointAlong, type MeasuredRoute } from './routeGeometry';
 
@@ -42,7 +42,8 @@ export interface MapPicture {
   pickup: GeoPoint | null;
   dropoff: GeoPoint | null;
   stops: MapStop[];
-  vehicle: GeoPoint | null;
+  vehicle: { coordinate: GeoPoint; heading: number | null } | null;
+  vehicleType: string | null | undefined;
 }
 
 interface MapCoverProps {
@@ -157,7 +158,10 @@ const CLOSEST = 1;
 
 /** The route on nothing, drawn like on the map. North is up. */
 function RouteSketch({ theme, picture, width, height }: { theme: MapThemeName; picture: MapPicture; width: number; height: number }) {
-  const { route, drivenM, pickup, dropoff, stops, vehicle } = picture;
+  const { route, drivenM, pickup, dropoff, stops, vehicleType } = picture;
+  const vehicle = picture.vehicle?.coordinate ?? null;
+  // North is up here, so the heading is the angle. A dot while the type is not known, as on the map.
+  const drawing = vehicle && vehicleIcon(vehicleType, VEHICLE_MARKER_LENGTH.trip, picture.vehicle?.heading ?? 0);
   const { self, halo } = MAP_THEME[theme];
   const line = route ? [pointAlong(route, drivenM), ...route.points.filter((_, i) => route.atM[i]! > drivenM)] : [];
   const places = [...line, ...stops.map((stop) => stop.at), pickup, dropoff, vehicle].filter((place): place is GeoPoint => place !== null);
@@ -208,7 +212,7 @@ function RouteSketch({ theme, picture, width, height }: { theme: MapThemeName; p
         {vehicle && (
           <>
             <Circle cx={at(vehicle).x} cy={at(vehicle).y} r={34} fill={halo.color} fillOpacity={halo.opacity} />
-            <Circle cx={at(vehicle).x} cy={at(vehicle).y} r={10} fill={self.fill} stroke={self.ring} strokeWidth={3} />
+            {!drawing && <Circle cx={at(vehicle).x} cy={at(vehicle).y} r={10} fill={self.fill} stroke={self.ring} strokeWidth={3} />}
           </>
         )}
       </Svg>
@@ -221,6 +225,9 @@ function RouteSketch({ theme, picture, width, height }: { theme: MapThemeName; p
         </View>
       )}
       {pickup && <View style={box(pickup, 39, 39)}><PickupMarker theme={theme} /></View>}
+      {vehicle && drawing && (
+        <View style={box(vehicle, VEHICLE_MARKER_LENGTH.trip, VEHICLE_MARKER_LENGTH.trip)}><VehicleMarker {...drawing} /></View>
+      )}
     </View>
   );
 }

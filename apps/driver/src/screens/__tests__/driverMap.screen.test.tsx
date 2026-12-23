@@ -564,6 +564,22 @@ describe('demand', () => {
     expect(screenText()).toContain('4');
   });
 
+  it('leaves the middle of the circle to the name of the neighbourhood: the number is on its top edge', async () => {
+    await renderMap({ driverLocation: at(0, 0), demandHotspots: [zone('a', 0.5, 3, 500)] });
+    // The phone centres the picture of a view on its place, so the air under the number lifts it.
+    const above = () => {
+      const count = fakeMap.annotation('demand-a').querySelector<HTMLElement>('[data-testid="map-demand"]')!;
+      const [picture, chip] = [count.parentElement!, count].map((view) => parseFloat(getComputedStyle(view).height));
+      return (picture! - chip!) / 2;
+    };
+    const { circleRadius } = fakeMap.layersOf('CircleLayer').find(({ id }) => id.includes('demand'))!.style;
+    const [, , , , least, , most] = circleRadius as number[];
+    expect(above()).toBe((least! + most!) / 2);
+    // Another demand is another circle, and the phone keeps the first picture it takes.
+    await setProps({ demandHotspots: [zone('a', 1, 3, 500)] });
+    expect(above()).toBe(most);
+  });
+
   it('does not beat, and the halo stops too when the phone asks for less motion', async () => {
     vi.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
     await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', demandHotspots: [zone('a', 0.9, 4, 500)] });
@@ -577,6 +593,7 @@ describe('demand', () => {
 });
 
 describe('without a map', () => {
+  const vehicleOf = () => document.querySelector<HTMLElement>('[data-testid="map-vehicle"]')!;
   const noFakes = () => {
     expect(screenText()).not.toContain('LA HABANA');
     expect(document.querySelector('[data-testid="map"]')).toBeNull();
@@ -598,13 +615,38 @@ describe('without a map', () => {
     await advance(2100);
     for (const key of ['map.no_signal', 'map.no_signal_line', 'trip.step_in_progress']) expect(screenText()).toContain(tr(key, D));
     expect(screenText()).not.toContain('LA HABANA');
-    const vehicleX = () => Number(document.querySelector('circle')!.getAttribute('cx'));
+    const vehicleX = () => parseFloat(vehicleOf().parentElement!.style.left);
     const line = () => document.querySelector('polyline')!.getAttribute('points');
     const before = { x: vehicleX(), line: line() };
     await setProps({ driverLocation: at(700, 400), driverHeading: 90 });
     await advance(4000);
     expect(line(), 'what was driven goes').not.toBe(before.line);
     expect(vehicleX()).not.toBe(before.x);
+  });
+
+  it.each(['trip.step_en_route', 'trip.step_in_progress'])('without signal the driver is the same vehicle as on the map: %s', async (step) => {
+    const toPickup = step === 'trip.step_en_route';
+    await signal(false);
+    // North on the way to the pickup, east on the ride.
+    await renderMap(tripAt(toPickup ? 'driver_en_route' : 'in_progress', toPickup ? at(0, 200) : at(600, 400), { vehicleType: 'triciclo' }));
+    await advance(2100);
+    expect(screenText()).toContain(tr(step, D));
+    const vehicle = vehicleOf();
+    expect(vehicle.innerHTML).toContain('triciclo');
+    // The drawing is as tall as its file: a box of 44 with the whole picture in it draws it 44 long.
+    expect([vehicle.style.width, vehicle.style.height]).toEqual([VEHICLE_MARKER_LENGTH.trip, VEHICLE_MARKER_LENGTH.trip].map((size) => `${size}px`));
+    expect(getComputedStyle(vehicle.firstElementChild!).backgroundSize).toBe('contain');
+    const turn = Number(/rotate\((-?[\d.]+)deg\)/.exec(vehicle.style.transform)![1]);
+    expect(turn).toBeCloseTo(toPickup ? 0 : 90, 0);
+    expect(document.querySelectorAll('circle'), 'the halo, and no dot under the vehicle').toHaveLength(1);
+  });
+
+  it('without signal, a vehicle of an unknown type is a dot, as on the map', async () => {
+    await signal(false);
+    await renderMap(tripAt('in_progress', at(600, 400), { vehicleType: undefined }));
+    await advance(2100);
+    expect(document.querySelector('[data-testid="map-vehicle"]')).toBeNull();
+    expect([...document.querySelectorAll('circle')].at(-1)!.getAttribute('fill')).toBe(MAP_THEME.light.self.fill);
   });
 
   it('comes back by itself with the signal', async () => {

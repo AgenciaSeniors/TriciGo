@@ -7,8 +7,9 @@ import React from 'react';
 import { Image, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
-import { MAP_PICKUP_SIZE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
-import { DROPOFF_PIN } from './mapLayers';
+import { MAP_PICKUP_SIZE, MAP_THEME, VEHICLE_MARKER_LENGTH, type MapThemeName } from '@tricigo/utils';
+import { MAP_MARKER_IMAGES } from '../mapMarkerImages';
+import { DROPOFF_PIN, type VehicleIcon } from './mapLayers';
 
 const round = (size: number) => ({
   width: size,
@@ -52,6 +53,20 @@ export function DropoffPin() {
   return <Image testID="map-dropoff" source={DROPOFF_IMAGE} style={{ width: DROPOFF_PIN.width, height: DROPOFF_PIN.height }} />;
 }
 
+/** The driver's vehicle as `OWN_VEHICLE_LAYER` draws it, for where there is no map. */
+export function VehicleMarker({ icon, heading }: Pick<VehicleIcon, 'icon' | 'heading'>) {
+  // Every drawing is as tall as its file: whole in this box, it is as long as on the map.
+  const length = VEHICLE_MARKER_LENGTH.trip;
+  return (
+    <Image
+      testID="map-vehicle"
+      source={MAP_MARKER_IMAGES[icon]}
+      resizeMode="contain"
+      style={{ width: length, height: length, transform: [{ rotate: `${heading}deg` }] }}
+    />
+  );
+}
+
 const chip = {
   flexDirection: 'row' as const,
   alignItems: 'center' as const,
@@ -63,13 +78,19 @@ const chip = {
 };
 const chipText = { fontSize: 13, lineHeight: 16, fontWeight: '700' as const };
 
-/** How many passengers are asking for a ride in a zone right now. */
-export function DemandCount({ theme, count }: { theme: MapThemeName; count: number }) {
+/**
+ * How many passengers are asking for a ride in a zone right now, on the top edge of its circle:
+ * in the middle it covered the name of the neighbourhood. The map puts the centre of a view on
+ * its place, so the air under the number is what lifts it.
+ */
+export function DemandCount({ theme, count, radius }: { theme: MapThemeName; count: number; radius: number }) {
   const { base, halo } = MAP_THEME[theme];
   return (
-    <View testID="map-demand" style={{ ...chip, backgroundColor: base.labelHalo, borderColor: halo.color }}>
-      <Ionicons name="person" size={12} color={base.labelStrong} />
-      <Text maxFontSizeMultiplier={1.4} style={{ ...chipText, color: base.labelStrong }}>{count > 99 ? '99+' : count}</Text>
+    <View style={{ height: 2 * radius + chip.height }}>
+      <View testID="map-demand" style={{ ...chip, backgroundColor: base.labelHalo, borderColor: halo.color }}>
+        <Ionicons name="person" size={12} color={base.labelStrong} />
+        <Text maxFontSizeMultiplier={1.4} style={{ ...chipText, color: base.labelStrong }}>{count > 99 ? '99+' : count}</Text>
+      </View>
     </View>
   );
 }

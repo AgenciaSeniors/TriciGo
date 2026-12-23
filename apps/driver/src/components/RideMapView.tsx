@@ -40,7 +40,7 @@ import {
   TripPlaces,
 } from './map/NativeLayers';
 import { PAGE_MAP_PADDING, tripViewFor, type CameraPadding } from './map/mapCamera';
-import { DROPOFF_PIN, toPosition } from './map/mapLayers';
+import { DROPOFF_PIN, demandRadius, toPosition } from './map/mapLayers';
 import { isDriven, measureRoute, routeKindFor } from './map/routeGeometry';
 import { useMapLoad } from './map/useMapLoad';
 import { useVehicleFrame, useVehicleTracker, type VehicleTracker } from './map/vehicleTracker';
@@ -257,10 +257,10 @@ function RideMapViewInner(
       view: <PopularPlace theme={theme} type={popular.type} count={popular.ride_count} />,
     })),
     ...(demandHotspots ?? []).filter((zone) => zone.live_rides_count > 0).map((zone) => ({
-      key: `demand-${zone.id}-${zone.live_rides_count}-${theme}`,
+      key: `demand-${zone.id}-${zone.live_rides_count}-${demandRadius(zone)}-${theme}`,
       id: `demand-${zone.id}`,
       at: { latitude: zone.lat, longitude: zone.lng },
-      view: <DemandCount theme={theme} count={zone.live_rides_count} />,
+      view: <DemandCount theme={theme} count={zone.live_rides_count} radius={demandRadius(zone)} />,
     })),
     ...stops.map((stop) => ({
       key: `waypoint-${stop.index}-${stop.status}-${theme}`,
@@ -373,7 +373,8 @@ function RideMapViewInner(
             pickup,
             dropoff,
             stops,
-            vehicle: vehicle?.coordinate ?? null,
+            vehicle,
+            vehicleType,
           }}
           onRetry={load.retry}
         />

@@ -204,6 +204,12 @@ export function haloWaveLayer(theme: MapThemeName, wave: number | null): MapLaye
 // ── Demand ───────────────────────────────────────────────────
 
 const byIntensity = (low: number, high: number) => ['interpolate', ['linear'], ['get', 'intensity'], 0, low, 1, high];
+const intensityOf = ({ intensity }: Pick<DemandHotspot, 'intensity'>) => Math.min(1, Math.max(0, intensity));
+
+const DEMAND_RADIUS = { least: 24, most: 44 };
+/** From the middle of a zone to its edge, in whole points. */
+export const demandRadius = (zone: Pick<DemandHotspot, 'intensity'>) =>
+  Math.round(DEMAND_RADIUS.least + (DEMAND_RADIUS.most - DEMAND_RADIUS.least) * intensityOf(zone));
 
 /**
  * Where passengers are asking for rides. The more demand, the bigger and fuller the circle:
@@ -217,7 +223,7 @@ export function demandLayers(theme: MapThemeName): MapLayer[] {
       type: 'circle',
       underNames: true,
       paint: {
-        'circle-radius': byIntensity(24, 44),
+        'circle-radius': byIntensity(DEMAND_RADIUS.least, DEMAND_RADIUS.most),
         'circle-color': color,
         'circle-opacity': theme === 'dark' ? byIntensity(0.14, 0.34) : byIntensity(0.1, 0.28),
         'circle-stroke-color': color,
@@ -306,8 +312,6 @@ export function nearbyShape(vehicles: readonly NearbyVehicle[], lastHeading: Map
 export function demandShape(zones: readonly DemandHotspot[]) {
   return {
     type: 'FeatureCollection' as const,
-    features: zones.map(({ lat, lng, intensity }) =>
-      pointShape({ latitude: lat, longitude: lng }, { intensity: Math.min(1, Math.max(0, intensity)) }),
-    ),
+    features: zones.map((zone) => pointShape({ latitude: zone.lat, longitude: zone.lng }, { intensity: intensityOf(zone) })),
   };
 }
