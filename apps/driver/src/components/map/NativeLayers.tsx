@@ -39,7 +39,6 @@ import {
 import { shareAlong, type MeasuredRoute } from './routeGeometry';
 import { useVehicleFrame, type VehicleTracker } from './vehicleTracker';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const MapboxGL: any = loadNativeMapbox();
 
 const COMPONENT = {

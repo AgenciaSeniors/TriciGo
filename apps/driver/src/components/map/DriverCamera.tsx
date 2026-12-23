@@ -7,7 +7,6 @@ import { STEP_CHANGE_MS, boundsStop, followStop, type CameraPadding, type Camera
 import { toPosition } from './mapLayers';
 import type { Vehicle } from './vehicleOnRoute';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const MapboxGL: any = loadNativeMapbox();
 
 /** Without a position the driver sees the whole city, not a street that is not theirs. */

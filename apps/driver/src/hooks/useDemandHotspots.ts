@@ -15,7 +15,7 @@ interface UseDemandHotspotsArgs {
 /**
  * Polls `get_demand_hotspots` RPC (migration 00125) and returns
  * the top 8 demand zones around the driver's current position.
- * Intensity (0..1) drives how big and how full its circle is on the map.
+ * Intensity (0..1) drives the pulse color in HotspotPulseMarker.
  * Silent failure — this is a UX nicety, not critical path.
  */
 export function useDemandHotspots({
