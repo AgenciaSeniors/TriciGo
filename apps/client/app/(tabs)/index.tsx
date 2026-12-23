@@ -111,7 +111,7 @@ import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetLayout } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -4549,11 +4549,18 @@ function SelectingView({ openPicker }: {
   const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop }) : 'hold';
   // A delivery's form is long: its sheet may grow, as long as the band for the
   // trip stays (deliverySheetMaxHeight). On the keyboard it is half the screen at most.
+  // TG8-03: on the keyboard the sheet leaves the logo's strip under the address card;
+  // when that leaves too short a sheet, the card steps aside until the keyboard closes.
+  const keyboardLayout = sheetShown && sheetBottom > 0 && mapHeight != null
+    ? keyboardSheetLayout({ mapHeight, raised: sheetBottom, topInset: insets.top, topBarBottom })
+    : null;
+  const topBarHidden = keyboardLayout?.hideTopBar ?? false;
+  const mapTopCover = topBarHidden ? insets.top : topBarBottom;
   const sheetMaxHeight: number | `${number}%` =
-    isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
+    keyboardLayout
+      ? keyboardLayout.maxHeight
+      : isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
       ? deliverySheetMaxHeight(mapHeight, topBarBottom)
-      : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
-      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
@@ -4564,12 +4571,12 @@ function SelectingView({ openPicker }: {
   const [routePillH, setRoutePillH] = useState(28);
   // TG8-03: the label goes only where it leaves the ornaments' strip under the address
   // card (the keyboard can lift the sheet up to it). The camera's framing does not change.
-  const routePillFits = mapHeight == null || sheetTop == null || topBarBottom == null
-    || sheetTop - 8 - routePillH - topBarBottom >= MAP_ORNAMENT_STRIP;
+  const routePillFits = mapHeight == null || sheetTop == null || mapTopCover == null
+    || sheetTop - 8 - routePillH - mapTopCover >= MAP_ORNAMENT_STRIP;
   const showRoutePill = !searchingField && !tooClose && routePillFits && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0;
   const mapOrnamentsBottom = {
     mapHeight,
-    top: topBarBottom,
+    top: mapTopCover,
     bottom: coverFromTops(mapHeight, [sheetShown && sheetTop, !searchingField && pickupMissing && pickupPanelTop, showRoutePill && routePillTop]),
   };
   // "Reintentar" prices the trip again; a request goes through confirmRide.
@@ -4705,7 +4712,7 @@ function SelectingView({ openPicker }: {
 
 
       {/* Floating top bar: [X] + compact address summary */}
-      {!searchingField && (
+      {!searchingField && !topBarHidden && (
         <View
           testID="booking-top-bar"
           onLayout={(e) => setTopBarBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}

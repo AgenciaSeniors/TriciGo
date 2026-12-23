@@ -8,6 +8,8 @@
  * booking screen's coordinates, which the map fills.
  */
 
+import { MAP_ORNAMENT_STRIP } from '@tricigo/utils';
+
 /** The smallest band (after the paddings) worth framing the trip in. */
 export const MAP_BAND_MIN = 120;
 /** Space between the fitted trip and the address card or the sheet. */
@@ -41,9 +43,36 @@ export function deliverySheetMaxHeight(mapHeight: number, topReserved: number): 
 }
 
 /**
- * The tallest a sheet raised `raised` points by the keyboard may be: half the
- * screen, and on a short phone what is left under the status bar (TG-84).
+ * The shortest a sheet on the keyboard may be and still hold its handle, the field
+ * being typed in and the request button (24 + 56 + 56, rounded up). Below it the
+ * address card gives its room instead (TG8-03).
  */
-export function keyboardSheetMaxHeight(mapHeight: number, raised: number, topInset: number): number {
-  return Math.max(0, Math.min(mapHeight / 2, mapHeight - raised - topInset));
+export const KEYBOARD_SHEET_MIN = 160;
+
+export interface KeyboardSheetLayout {
+  /** The tallest the sheet may be. */
+  maxHeight: number;
+  /** The address card steps aside while the keyboard is open (it comes back when it closes). */
+  hideTopBar: boolean;
+}
+
+/**
+ * A sheet raised `raised` points by the keyboard (TG-84, TG8-03): half the screen at
+ * most, and always the Mapbox logo's 44 pt strip (MAP_ORNAMENT_STRIP) between the
+ * sheet and what covers the map's top. That cover is the address card (its bottom,
+ * measured); when keeping it would leave less than KEYBOARD_SHEET_MIN, the card
+ * steps aside and the cover is only the status bar. The form scrolls inside.
+ */
+export function keyboardSheetLayout(m: { mapHeight: number; raised: number; topInset: number; topBarBottom: number | null | undefined }): KeyboardSheetLayout {
+  const half = m.mapHeight / 2;
+  const free = (top: number) => Math.max(0, Math.min(half, m.mapHeight - m.raised - top - MAP_ORNAMENT_STRIP));
+  const card = typeof m.topBarBottom === 'number' && Number.isFinite(m.topBarBottom) ? m.topBarBottom : m.topInset;
+  const withCard = free(card);
+  if (withCard >= KEYBOARD_SHEET_MIN || withCard >= half) return { maxHeight: withCard, hideTopBar: false };
+  return { maxHeight: free(m.topInset), hideTopBar: true };
+}
+
+/** The tallest a sheet on the keyboard may be (see keyboardSheetLayout). */
+export function keyboardSheetMaxHeight(mapHeight: number, raised: number, topInset: number, topBarBottom?: number | null): number {
+  return keyboardSheetLayout({ mapHeight, raised, topInset, topBarBottom: topBarBottom ?? topInset }).maxHeight;
 }

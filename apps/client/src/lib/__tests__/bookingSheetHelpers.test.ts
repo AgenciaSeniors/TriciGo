@@ -220,9 +220,9 @@ describe('bookingMapPadding', () => {
     expect(bookingMapPadding({ mapHeight: 780, topReserved: 175, sheetTop: 780 - max - 1 })).toBe('hold');
   });
 
-  it('a sheet on the Android keyboard: half the screen, and under the status bar on a short phone (TG-84)', () => {
+  it('a sheet on the Android keyboard: half the screen, and the logo strip under the status bar on a short phone (TG-84, TG8-03)', () => {
     expect(keyboardSheetMaxHeight(800, 300, 24)).toBe(400);
-    expect(keyboardSheetMaxHeight(569, 300, 24)).toBe(245);
+    expect(keyboardSheetMaxHeight(569, 300, 24)).toBe(201);
     // Nothing left over the keyboard: never a negative height.
     expect(keyboardSheetMaxHeight(300, 300, 24)).toBe(0);
   });

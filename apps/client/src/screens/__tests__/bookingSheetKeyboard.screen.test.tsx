@@ -22,6 +22,7 @@ import { getButton, getByText, getField, press, renderScreen, waitFor } from '@t
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { MAP_ORNAMENT_STRIP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -68,6 +69,8 @@ let fields: Map<Element, { top: number; height: number }>;
 let scrolled: number;
 let phone: number;
 let closedHeight: number;
+/** Where the address card ends (its height grows with the text size). */
+let topBarBottom: number;
 let scrollTo: ReturnType<typeof vi.fn>;
 let listeners: Map<string, Set<(event: unknown) => void>>;
 const realState = (TextInput as unknown as { State: unknown }).State;
@@ -102,6 +105,7 @@ function fieldBox(field: Element): Box {
 function boxOf(el: HTMLElement): Box {
   const nowhere = { top: 0, bottom: 0 };
   if (el === sheet()?.parentElement) return { top: 0, bottom: phone };
+  if (el.getAttribute('data-testid') === 'booking-top-bar') return { top: STATUS_BAR + 8, bottom: topBarBottom };
   if (!sheet()?.contains(el)) return nowhere;
   if (fields.has(el)) return fieldBox(el);
   const list = sheetList();
@@ -211,6 +215,7 @@ beforeEach(async () => {
   scrolled = 0;
   phone = PHONE;
   closedHeight = PHONE / 2;
+  topBarBottom = STATUS_BAR + 8 + 56;
   scrollTo = vi.fn(({ y }: { y: number }) => { scrolled = y; });
   listeners = new Map();
   vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: (event: unknown) => void) => {
@@ -283,9 +288,32 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
     scrollToTheEndOfTheList(field);
     await focus(field);
     await keyboard('keyboardDidShow');
-    expect(sheetBox()).toEqual({ top: STATUS_BAR, bottom: phone - KEYBOARD_HEIGHT });
+    // TG8-03: the Mapbox logo's strip stays between the status bar and the sheet.
+    expect(sheetBox()).toEqual({ top: STATUS_BAR + MAP_ORNAMENT_STRIP, bottom: phone - KEYBOARD_HEIGHT });
     await expectInView(field);
   });
+
+  // TG8-03: the Mapbox logo's strip stays between the address card and the sheet; when
+  // that leaves too short a sheet, the card steps aside until the keyboard closes.
+  it.each([[PHONE, 88, true], [640, 120, true], [640, 168, false]] as const)(
+    'on a %i point phone with the card to %i pt the logo keeps its strip (card kept: %s)', async (height, cardBottom, kept) => {
+      phone = height;
+      closedHeight = phone / 2;
+      topBarBottom = cardBottom;
+      const field = await openPromoField();
+      const topBar = () => document.querySelector<HTMLElement>('[data-testid="booking-top-bar"]');
+      await act(async () => { tellSize(topBar()!); });
+      await measured();
+      scrollToTheEndOfTheList(field);
+      await focus(field);
+      await keyboard('keyboardDidShow');
+      expect(!!topBar()).toBe(kept);
+      expect(sheetBox().top).toBeGreaterThanOrEqual((kept ? cardBottom : STATUS_BAR) + MAP_ORNAMENT_STRIP);
+      expect(sheetBox().bottom).toBe(phone - KEYBOARD_HEIGHT);
+      await expectInView(field);
+      await keyboard('keyboardDidHide');
+      expect(topBar()).not.toBeNull();
+    });
 
   it('shows the next field whole when the rider taps it behind the fade', async () => {
     await openDelivery();
@@ -300,7 +328,8 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
     await expectInView(next);
   });
 
-  it.each([PHONE, 569])('reveals just the hidden top when switching back on a %i point phone', async height => {
+  // 620: the shortest phone where both fields still fit the sheet with the logo's strip kept (TG8-03).
+  it.each([PHONE, 620])('reveals just the hidden top when switching back on a %i point phone', async height => {
     phone = height;
     await openDelivery();
     const first = getField(DELIVERY_FIELDS[0]!);
@@ -405,7 +434,8 @@ describe('the booking sheet on an iPhone while the keyboard is open', { timeout:
     await act(async () => { listeners.get('keyboardWillShow')?.forEach((l) => l({ duration: 250, ...keyboardEvent() })); });
     await measured();
     expect(sheetBox().bottom).toBe(phone - KEYBOARD_HEIGHT);
-    expect(getComputedStyle(sheet()).maxHeight).toBe('50%');
+    // Half the screen, which on this phone also leaves the logo's strip (TG8-03).
+    expect(getComputedStyle(sheet()).maxHeight).toBe(`${phone / 2}px`);
     expect(document.querySelector('[data-testid="booking-sheet-underlay"]')).toBeNull();
     expect(scrollTo).not.toHaveBeenCalled();
   });
