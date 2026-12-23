@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Review a driver application and cancellation history",
-  "date": "2026-12-19",
+  "title": "Approve a driver and review their cancellations",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-drivers"
@@ -17,10 +17,18 @@
 
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-1. In **Gente**, open **Conductores**. Search by name, phone or license plate. Distinguish **Registro sin terminar** from **En revisión**. If the application is missing, check **Registros incompletos** and choose **Ver ficha del conductor** on the matching row.
-2. In the record, check **Documentos**. Requirements depend on the vehicle type. For first approval, check which items are verified. An uploaded photo may still be pending. If information is missing, reload the section before deciding.
-3. In **Cancelaciones de conductores**, choose 7, 30 or 90 days. Select a reason under **Motivos** or a name under **Conductores que más cancelan**. Check the reason and time for each case in the table.
+1. In **Gente**, open **Conductores**. Search by name, phone or plate. **Registro sin terminar** means the person has not sent the application yet: open their row to see what is missing, or go to **Registros incompletos** to write to them on WhatsApp. **En revisión** means they sent it and it is waiting for your decision.
+2. In the record, open each file under **Documentos**. The required ones depend on the type of vehicle. If a file is right, select **Verificar**. If not, select **Rechazar**, choose the reasons and select **Confirmar rechazo**: the driver gets a notice with what to correct.
+3. **Aprobar** turns on when all the required ones are verified. Until then, the text under the button says how many are done. To reject the whole application, open **Más acciones**, choose **Rechazar** and write the reason.
 
-If the panel cannot read the contract, select **Reintentar**. You can still check the rest of the profile. Wait for the result before concluding that the contract is missing.
+The first approval also pays the driver's bonus. The message you see when you approve says whether it worked: add it by hand only if that message asks for it.
 
-The top figures cover the entire period. Reason and driver filters change the list, which shows up to 200 records. **Marcar revisada** and **Quitar pausa** have different effects. Opening the record is enough to inspect a case.
+If the record says the contract could not be read, select **Reintentar**. You can keep checking the rest of the profile. Wait until it finishes before you conclude that the contract is missing.
+
+## Review cancellations
+
+1. In **Cancelaciones de conductores**, choose 7, 30 or 90 days. Select a reason under **Motivos** or a name under **Conductores que más cancelan**.
+2. Everything about the case is in its row: the reason, what the driver wrote, the moment and the outcome. If you click the name, the driver's record opens, which does not show their cancellations.
+3. **Marcar revisada** only records that someone looked at the case. **Quitar pausa** ends the pause right away, without asking you to confirm, and the driver gets offers again.
+
+The figures at the top cover the whole period. The reason and driver filters change the list, which shows up to 200 records.
