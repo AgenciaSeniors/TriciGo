@@ -76,4 +76,12 @@
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
+  /* A shadow on each side with more to see. The two patches of the page's colour travel with the
+     table and cover it at that end. */
+  --shade: color-mix(in srgb, var(--text-primary) 28%, transparent);
+  background:
+    linear-gradient(to right, var(--bg) 40%, transparent) left / 2.5rem 100% local no-repeat,
+    linear-gradient(to left, var(--bg) 40%, transparent) right / 2.5rem 100% local no-repeat,
+    linear-gradient(to right, var(--shade), transparent) left / 0.9rem 100% scroll no-repeat,
+    linear-gradient(to left, var(--shade), transparent) right / 0.9rem 100% scroll no-repeat;
 }

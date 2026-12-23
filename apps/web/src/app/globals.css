@@ -2613,7 +2613,7 @@ a.bento-tile:hover {
   .footer-stores {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.25rem;
   }
 
@@ -2626,35 +2626,25 @@ a.bento-tile:hover {
   .footer-grid {
     grid-template-columns: 1fr;
     gap: var(--space-xl);
-    text-align: center;
   }
 
-  .footer-brand-desc {
-    max-width: 100%;
-    margin: 0 auto;
-  }
-
-  /* Everything in the footer is centered on a phone, like the columns above
-     (TG-135, V40): the contact icon and the NETOPIA row were left-aligned. */
-  .footer-social {
-    justify-content: center;
-  }
-
+  /* Everything starts at the margin of the page: centered, the two columns of
+     links below looked uneven. */
   .footer-compliance {
     flex-direction: column;
-    justify-content: center;
-    text-align: center;
+    align-items: flex-start;
   }
 
-  .footer-compliance-links {
-    align-items: center;
+  .footer-copy {
+    text-align: left;
   }
 
   /* Two links per row, with room for a finger: a shorter list than one per row
-     of 26 px, where it was easy to open the one next to it. */
+     of 26 px, where it was easy to open the one next to it. auto-fill keeps the
+     same columns in a group of three links and in one of eight. */
   .footer-links {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
     column-gap: var(--space-md);
   }
 
@@ -2662,7 +2652,6 @@ a.bento-tile:hover {
   .footer-compliance-links .footer-link {
     display: flex;
     align-items: center;
-    justify-content: center;
     min-height: 44px;
   }
 

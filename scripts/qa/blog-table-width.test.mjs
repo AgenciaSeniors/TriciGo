@@ -54,6 +54,32 @@ test('authored tables fit the reading column', async (t) => {
       });
     }
   }
+  await t.test('a table with more to the right says so with a shadow, until its end', async () => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    for (const [bg, ink] of [['#ffffff', '#1a1a1a'], ['#0d0d1a', '#f5f5f5']]) {
+      for (const wide of [true, false]) {
+        await page.setContent(`<!doctype html><style>${css}
+          :root { --bg: ${bg}; --text-primary: ${ink}; } body { margin: 0; background: ${bg}; color: ${ink}; }
+          </style><div class="blog-article-body"><table><tr>${wide
+            ? '<td>Recogida</td><td>Referencia</td><td>Observaciones</td><td>Municipio</td><td>Provincia</td>'
+            : '<td>Centro</td>'}</tr></table></div>`);
+        const table = page.locator('table');
+        // Is the right end of the box painted differently with the shadow than without it?
+        const shaded = async () => {
+          const box = await table.boundingBox();
+          const clip = { x: box.x + box.width - 10, y: box.y, width: 10, height: box.height };
+          const withIt = await page.screenshot({ clip });
+          await table.evaluate(el => { el.style.background = 'none'; });
+          const without = await page.screenshot({ clip });
+          await table.evaluate(el => { el.style.background = ''; });
+          return !withIt.equals(without);
+        };
+        assert.equal(await shaded(), wide, `${bg}, ${wide ? 'at the start' : 'a table that fits'}`);
+        await table.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+        assert.equal(await shaded(), false, `${bg}, at the end`);
+      }
+    }
+  });
   await t.test('other tables retain their authored width', async () => {
     await page.setContent(`<style>${css}</style><div style="width:320px">
       <table width="960"><tbody><tr><td>Centro</td></tr></tbody></table></div>`);

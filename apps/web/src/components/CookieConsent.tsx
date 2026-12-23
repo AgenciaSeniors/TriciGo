@@ -96,6 +96,8 @@ const inThePage: CSSProperties = {
 };
 
 const button: CSSProperties = {
+  // The two answers fill the row, or one row each with enlarged text.
+  flex: '1 1 auto',
   minHeight: 44,
   padding: '0.6rem 1.1rem',
   borderRadius: '0.6rem',
