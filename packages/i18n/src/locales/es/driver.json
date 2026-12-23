@@ -1644,6 +1644,7 @@
     "note_mixed_closed": "El resto, {{amount}}, lo pagó con su saldo.",
     "note_corporate": "Paga la empresa: no le cobres.",
     "note_promo": "Incluye {{amount}} que TriciGo pone por el descuento del pasajero.",
+    "note_promo_short": "Incluye {{amount}} que pone TriciGo.",
     "note_tip": "Incluye una propina de {{amount}}.",
     "note_estimate": "Aproximado: el monto final sale al finalizar y puede sumar la espera."
   },

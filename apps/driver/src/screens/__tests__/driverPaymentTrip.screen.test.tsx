@@ -1,10 +1,10 @@
 // ============================================================
-// TG-109: the trip screen says the money in every step, right under the step:
+// TG-109: the trip screen says the money in every step, above the step's action:
 // the cash to collect, the commission and what stays. At the destination the
 // cash leads. "Vas a ganar" (only while accepted, only with the sheet up) is gone.
 //
 // The real DriverTripView with the trip in the store. Stand-ins: the trip actions,
-// the in-app navigation and the sheet (it renders its children as they are).
+// the in-app navigation and the sheet (its content, then its footer, as they are).
 // ============================================================
 
 import type { Ride } from '@tricigo/types';
@@ -51,7 +51,12 @@ vi.mock('@/hooks/useInAppNavigation', async (importOriginal) => {
 vi.mock('@tricigo/ui/DraggableSheet', async () => {
   const { View } = await import('react-native');
   return {
-    DraggableSheet: (props: { children?: unknown }) => <View>{props.children as never}</View>,
+    DraggableSheet: (props: { children?: unknown; footer?: unknown }) => (
+      <View>
+        {props.children as never}
+        {props.footer as never}
+      </View>
+    ),
   };
 });
 
@@ -151,6 +156,6 @@ describe('the money on the trip screen', () => {
     await showTrip({ status: 'in_progress', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' });
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
-    expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
+    expect(screenText()).toContain(tr('trip_payment.note_promo_short', { ...D, amount: `~${formatTRC(553)}` }));
   });
 });

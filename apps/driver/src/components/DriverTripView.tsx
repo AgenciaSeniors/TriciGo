@@ -106,7 +106,8 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
+import { fitsPinnedMoney, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
+import { driverPaymentView } from '@/utils/driverPayment';
 import { TripSheetViewport } from './trip/TripSheetViewport';
 import type { RideStatus } from '@tricigo/types';
 
@@ -148,6 +149,10 @@ function useActionLabels(): Partial<Record<RideStatus, string>> {
     arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar viaje' }),
   };
 }
+
+/** The money line in the sheet's footer (TG-109): whole, or its main figure when that is what fits. */
+type PinnedMoneyPart = 'pinned' | 'pinned-min';
+const PINNED_MONEY_PARTS: readonly PinnedMoneyPart[] = ['pinned', 'pinned-min'];
 
 // ─── Map data hook (exported, used by the parent for map rendering) ──
 
@@ -798,13 +803,24 @@ export function DriverTripView() {
   // The sheet stops under the floating header (TG-96 point 12), and its lowest height still
   // holds the handle and the pinned step action (tripSheetSnapPoints).
   const insets = useSafeAreaInsets();
-  const { height: windowH } = useWindowDimensions();
+  const { height: windowH, width: windowW, fontScale } = useWindowDimensions();
   const sheetTopInset = tripSheetTopInset(insets.top);
   const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
   // The footer holds the arrival wait above the step action (TG-160): its measured height sizes the
   // lowest snap point, so nothing pinned is cut off with 3-button navigation or larger text.
   const [sheetFooterH, setSheetFooterH] = useState(0);
-  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
+  // TG-109: the money line is pinned there too, above both: at the destination the driver sees how
+  // much to collect without opening the sheet, and the system bar is never over the commission. Its
+  // height counts in the three snap points. Where it would leave no room for what scrolls
+  // (fitsPinnedMoney) only its main figure is pinned, and if not even that fits it goes back to the
+  // content. The key makes heights measured for another step, amount or text size count as not
+  // measured (0), so the line is tried in the footer again.
+  const moneyKey = [
+    activeTrip?.id, activeTripStatus, activeTrip?.payment_method, activeTrip?.estimated_fare_cup,
+    activeTrip?.discount_amount_cup, windowW, fontScale,
+  ].join('|');
+  const [moneyHeights, setMoneyHeights] = useState<{ key: string } & Partial<Record<PinnedMoneyPart, number>>>({ key: '' });
+  const [pinnedStepH, setPinnedStepH] = useState(0);
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
@@ -1108,7 +1124,41 @@ export function DriverTripView() {
           </View>
         );
       })();
-  const sheetFooter = arrivalPanel || stepAction ? <>{arrivalPanel || null}{stepAction}</> : null;
+  const hasPinnedStep = !!(arrivalPanel || stepAction);
+  const hasMoney = driverPaymentView(activeTrip, commissionRate) != null;
+  const moneyHeight = (part: PinnedMoneyPart) => (moneyHeights.key === moneyKey ? moneyHeights[part] ?? 0 : 0);
+  const pinnedPart = hasMoney
+    ? PINNED_MONEY_PARTS.find((part) => fitsPinnedMoney({
+      windowH, topInset: sheetTopInset, bottomInset: insets.bottom, stepH: hasPinnedStep ? pinnedStepH : 0, moneyH: moneyHeight(part),
+    }))
+    : undefined;
+  const atDestination = activeTrip.status === 'arrived_at_destination';
+  const moneyLead = atDestination ? 'auto' : undefined;
+  const sheetFooter = pinnedPart || hasPinnedStep ? (
+    <>
+      {pinnedPart && (
+        <View
+          key={pinnedPart}
+          testID="trip-money-pinned"
+          onLayout={(e) => {
+            const { height } = e.nativeEvent.layout;
+            setMoneyHeights((was) => ({ ...(was.key === moneyKey ? was : null), key: moneyKey, [pinnedPart]: height }));
+          }}
+        >
+          <DriverPaymentLine ride={activeTrip} commissionRate={commissionRate} lead={moneyLead} part={pinnedPart} />
+        </View>
+      )}
+      {hasPinnedStep && (
+        <View testID="trip-step-pinned" onLayout={(e) => setPinnedStepH(e.nativeEvent.layout.height)}>
+          {arrivalPanel || null}
+          {stepAction}
+        </View>
+      )}
+    </>
+  ) : null;
+  const sheetSnapPoints = tripSheetSnapPoints({
+    windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH, moneyH: pinnedPart ? moneyHeight(pinnedPart) : 0,
+  });
 
   return (
     <DraggableSheet
@@ -1381,18 +1431,16 @@ export function DriverTripView() {
         />
       )}
 
-      {/* TG-109: the money, in every step, after all of the step's actions (the main button, a
-          stop's arrive and depart, the delivery photos), so it never pushes an action out of the
-          sheet's opening height: the cash to collect, the commission and what stays. At the
-          destination, where the money changes hands, the cash leads and the notes say where it
-          goes; on the way the figures alone (and the promo cover, without which they do not add
-          up). */}
+      {/* TG-109: the money line is pinned in the footer (sheetFooter); at the destination, where the
+          money changes hands, the notes that say where it goes are here. When the line does not fit
+          whole in the footer, all of it is here, after the step's own actions. */}
       <DriverPaymentLine
         ride={activeTrip}
         commissionRate={commissionRate}
-        lead={activeTrip.status === 'arrived_at_destination' ? 'auto' : undefined}
-        notes={activeTrip.status === 'arrived_at_destination'}
+        lead={moneyLead}
+        notes={atDestination}
         size="compact"
+        part={pinnedPart === 'pinned' ? 'notes' : 'all'}
       />
 
       {/* Cancel — lower visual hierarchy than the primary action */}

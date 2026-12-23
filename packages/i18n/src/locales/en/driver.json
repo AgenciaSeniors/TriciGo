@@ -1644,6 +1644,7 @@
     "note_mixed_closed": "The rest, {{amount}}, came from their balance.",
     "note_corporate": "The company pays: don't charge them.",
     "note_promo": "Includes {{amount}} that TriciGo adds for the rider's discount.",
+    "note_promo_short": "Includes {{amount}} from TriciGo.",
     "note_tip": "Includes a tip of {{amount}}.",
     "note_estimate": "Approximate: the final amount comes when you finish and can add the wait."
   },

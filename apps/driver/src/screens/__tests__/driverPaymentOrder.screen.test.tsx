@@ -1,9 +1,8 @@
 // ============================================================
-// TG-109: on the trip sheet the payment line never pushes an action of the
-// step out of the sheet's opening height. Since TG-108 the main button and a
-// stop's "Llegué a Parada N" sit in the sheet's fixed footer, so the line must
-// stay in the scrolling content, out of the footer; a delivery's photo, in the
-// content, still comes before it.
+// TG-109: on the trip sheet the payment line sits in the fixed footer, right
+// above the step's action (the main button, or a stop's "Llegué a Parada N"),
+// and never after it. A delivery's photo keeps its own place in the content.
+// Its heights are in driverPaymentPanel.screen.test.tsx.
 //
 // The real DriverTripView against the fake backend; the order is the DOM order.
 // ============================================================
@@ -123,7 +122,7 @@ async function showTrip(over: Partial<Ride>): Promise<Element> {
   });
 }
 
-describe('the payment line never pushes an action of the step (TG-109)', () => {
+describe('the payment line goes right above the action of the step (TG-109)', () => {
   it('the main step button', async () => {
     const line = await showTrip({ status: 'driver_en_route' });
     const action = await waitFor(() => {
@@ -132,7 +131,8 @@ describe('the payment line never pushes an action of the step (TG-109)', () => {
       return el!;
     });
     expect(inFooter(action)).toBe(true);
-    expect(inFooter(line)).toBe(false);
+    expect(inFooter(line)).toBe(true);
+    expect(before(line, action)).toBe(true);
   }, 30000);
 
   it("a stop's \"Llegué a Parada 1\"", async () => {
@@ -147,7 +147,8 @@ describe('the payment line never pushes an action of the step (TG-109)', () => {
       return el!;
     });
     expect(inFooter(action)).toBe(true);
-    expect(inFooter(line)).toBe(false);
+    expect(inFooter(line)).toBe(true);
+    expect(before(line, action)).toBe(true);
   }, 30000);
 
   it("a delivery's pickup photo", async () => {
@@ -157,7 +158,7 @@ describe('the payment line never pushes an action of the step (TG-109)', () => {
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(before(photo, line)).toBe(true);
-    expect(inFooter(line)).toBe(false);
+    expect(inFooter(photo)).toBe(false);
+    expect(inFooter(line)).toBe(true);
   }, 30000);
 });

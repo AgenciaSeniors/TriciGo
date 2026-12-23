@@ -43,6 +43,13 @@ interface DriverPaymentLineProps {
    * of the trip detail, TG332-R1-01).
    */
   confirmedOnly?: boolean;
+  /**
+   * 'pinned' for the footer of the trip panel, above the step action: as short as it can be, with no
+   * notes but what TriciGo adds for a discount. 'pinned-min', when that does not fit: only the big
+   * figure (the cash to collect, at the destination), or the three without the note. 'notes' is what
+   * 'pinned' leaves out, for the panel's content.
+   */
+  part?: 'all' | 'pinned' | 'pinned-min' | 'notes';
   testID?: string;
 }
 
@@ -79,7 +86,8 @@ export function DriverPaymentLine({
   size = 'hero',
   tone = 'dark',
   confirmedOnly = false,
-  testID = 'driver-payment-line',
+  part = 'all',
+  testID = part === 'notes' ? 'driver-payment-notes' : 'driver-payment-line',
 }: DriverPaymentLineProps) {
   const { t } = useTranslation('driver');
   const colors = TONES[tone];
@@ -125,8 +133,9 @@ export function DriverPaymentLine({
   const leadFigure = wanted && !order.includes(wanted) ? (order[0] ?? null) : wanted;
   const rest = leadFigure ? order.filter((f) => f !== leadFigure) : order;
 
+  const pinned = part === 'pinned' || part === 'pinned-min';
   const noteLines: string[] = [];
-  if (notes) {
+  if (notes && !pinned) {
     if (view.kind === 'cash') {
       noteLines.push(t('trip_payment.note_cash', { defaultValue: 'La comisión sale de tu crédito TriciCoin.' }));
     } else if (view.kind === 'tricicoin') {
@@ -148,18 +157,23 @@ export function DriverPaymentLine({
       noteLines.push(t('trip_payment.note_estimate', { defaultValue: 'Aproximado: el monto final sale al finalizar y puede sumar la espera.' }));
     }
   }
-  if (view.promoCup > 0 && order.includes('net')) {
-    noteLines.push(t('trip_payment.note_promo', {
-      amount: `${view.coverExact ? '' : '~'}${formatTRC(view.promoCup)}`,
-      defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
-    }));
+  if (view.promoCup > 0 && order.includes('net') && part !== 'notes' && part !== 'pinned-min') {
+    const amount = `${view.coverExact ? '' : '~'}${formatTRC(view.promoCup)}`;
+    noteLines.push(part === 'pinned'
+      ? t('trip_payment.note_promo_short', { amount, defaultValue: 'Incluye {{amount}} que pone TriciGo.' })
+      : t('trip_payment.note_promo', {
+        amount,
+        defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
+      }));
   }
 
   // The label replaces what is inside for a screen reader, so it carries the notes too ("no le cobres").
-  const a11y = [...order.map((f) => `${labels[f]}: ${spoken(f)}`), ...noteLines.map((l) => l.replace(/\.$/, ''))].join('. ');
+  const said = part === 'notes' ? [] : part === 'pinned-min' && leadFigure ? [leadFigure] : order;
+  const a11y = [...said.map((f) => `${labels[f]}: ${spoken(f)}`), ...noteLines.map((l) => l.replace(/\.$/, ''))].join('. ');
 
   const cell = (figure: Figure) => (
-    <View key={figure} style={{ flex: 1, minWidth: 0 }} testID={`driver-payment-${figure}`}>
+    // Pinned, each figure takes the width it needs: at 320 dp three equal thirds cut the names in two.
+    <View key={figure} style={pinned ? { flexShrink: 1 } : { flex: 1, minWidth: 0 }} testID={`driver-payment-${figure}`}>
       <Text variant="caption" style={{ color: colors.label }}>
         {labels[figure]}
       </Text>
@@ -171,6 +185,44 @@ export function DriverPaymentLine({
       </Text>
     </View>
   );
+
+  if (part === 'notes') {
+    if (noteLines.length === 0) return null;
+    return (
+      <View testID={testID} accessible accessibilityLabel={a11y} style={{ marginBottom: 12, gap: 6 }}>
+        {noteLines.map((line) => (
+          <Text key={line} variant="caption" style={{ color: colors.note }}>{line}</Text>
+        ))}
+      </View>
+    );
+  }
+
+  if (pinned) {
+    return (
+      <View testID={testID} accessible accessibilityLabel={a11y} style={{ paddingBottom: 8, gap: 4 }}>
+        {leadFigure && (
+          <View
+            testID={`driver-payment-${leadFigure}`}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 }}
+          >
+            {/* Tighter than the meta text: the name and a four-digit amount share the row at 320 dp. */}
+            <RNText style={{ ...midnightEmber.text.meta, letterSpacing: 1, color: colors.label }}>{labels[leadFigure].toUpperCase()}</RNText>
+            <RNText style={{ ...midnightEmber.text.hero, fontSize: 24, lineHeight: 28, color: colors.lead }}>
+              {shown(leadFigure)}
+            </RNText>
+          </View>
+        )}
+        {!(part === 'pinned-min' && leadFigure) && (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', columnGap: 8 }}>
+            {rest.map(cell)}
+          </View>
+        )}
+        {noteLines.map((line) => (
+          <Text key={line} variant="caption" style={{ color: colors.note }}>{line}</Text>
+        ))}
+      </View>
+    );
+  }
 
   return (
     <View testID={testID} accessible accessibilityLabel={a11y} style={{ marginBottom: 12 }}>
