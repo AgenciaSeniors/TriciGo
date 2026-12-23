@@ -73,29 +73,44 @@ describe('buildSosSmsBody', () => {
   });
 
   it('falls back to a generic name, in the language of the text', () => {
-    expect(buildSosSmsBody(base, 'es')).toMatch(/^EMERGENCIA TriciGo: Un contacto tuyo pidió ayuda\./);
-    expect(buildSosSmsBody(base, 'en')).toMatch(/^EMERGENCY TriciGo: Someone you know asked for help\./);
-    expect(buildSosSmsBody(base, 'pt')).toMatch(/^EMERGÊNCIA TriciGo: Um contato seu pediu ajuda\./);
+    expect(buildSosSmsBody(base, 'es')).toMatch(/^EMERGENCIA TriciGo: Un contacto tuyo necesita ayuda\./);
+    expect(buildSosSmsBody(base, 'en')).toMatch(/^EMERGENCY TriciGo: Someone you know needs help\./);
+    expect(buildSosSmsBody(base, 'pt')).toMatch(/^EMERGÊNCIA TriciGo: Um contato seu pede ajuda\./);
   });
 
   const onRide = { ...base, riderName: 'Ana M.', driverName: 'Carlos L.', vehiclePlate: 'P123456' };
   it('says who is driving and the plate, in the language of the text', () => {
     const map = 'https://maps.google.com/?q=23.13571,-82.36661';
     expect(buildSosSmsBody(onRide, 'es')).toBe(
-      `EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: ${map} Conductor: Carlos L. / P123456.`,
+      `EMERGENCIA TriciGo: Ana M. necesita ayuda. Mapa: ${map} Conductor: Carlos L. / P123456`,
     );
     expect(buildSosSmsBody(onRide, 'en')).toBe(
-      `EMERGENCY TriciGo: Ana M. asked for help. Location: ${map} Driver: Carlos L. / P123456.`,
+      `EMERGENCY TriciGo: Ana M. needs help. Map: ${map} Driver: Carlos L. / P123456`,
     );
     expect(buildSosSmsBody(onRide, 'pt')).toBe(
-      `EMERGÊNCIA TriciGo: Ana M. pediu ajuda. Local: ${map} Motorista: Carlos L. / P123456.`,
+      `EMERGÊNCIA TriciGo: Ana M. pede ajuda. Mapa: ${map} Motorista: Carlos L. / P123456`,
     );
   });
 
   // UCS-2: 70 characters in one part, 67 per part when split. A part lost on the way loses the text.
-  it.each(['es', 'en', 'pt'] as const)('fits in two parts with everything in it (%s)', (locale) => {
-    const full = buildSosSmsBody({ ...onRide, riderName: 'Alejandro P.' }, locale);
+  it.each(['es', 'en', 'pt'] as const)('fits in two parts with two long names and the plate (%s)', (locale) => {
+    const full = buildSosSmsBody({ ...onRide, riderName: 'Alejandro P.', driverName: 'Guadalupe M.' }, locale);
     expect(full.length).toBeLessThanOrEqual(134);
+  });
+
+  it('leaves out the plate of a vehicle that has none (00745 stores "Sin chapa")', () => {
+    for (const locale of ['es', 'en', 'pt'] as const) {
+      expect(buildSosSmsBody({ ...onRide, vehiclePlate: 'Sin chapa' }, locale)).toMatch(/: Carlos L\.$/);
+    }
+    expect(buildSosSmsBody({ ...onRide, driverName: null, vehiclePlate: 'Sin chapa' }, 'es')).not.toContain('Conductor');
+  });
+
+  it('does not end in two periods when the plate is not known', () => {
+    expect(buildSosSmsBody({ ...onRide, vehiclePlate: null }, 'es')).toMatch(/Conductor: Carlos L\.$/);
+  });
+
+  it('writes in Spanish for a language it does not know', () => {
+    expect(buildSosSmsBody(onRide, 'gn' as unknown as 'es')).toBe(buildSosSmsBody(onRide, 'es'));
   });
 
   it('uses the requested locale', () => {
@@ -110,13 +125,13 @@ describe('buildSosSmsBody', () => {
   it('without a position, says it is not known and links to no place', () => {
     const unknown = { ...base, latitude: null, longitude: null, vehiclePlate: 'P123456' };
     expect(buildSosSmsBody(unknown, 'es')).toBe(
-      'EMERGENCIA TriciGo: Un contacto tuyo pidió ayuda. Ubicación: no disponible. Conductor: P123456.',
+      'EMERGENCIA TriciGo: Un contacto tuyo necesita ayuda. Ubicación no disponible. Conductor: P123456',
     );
     expect(buildSosSmsBody(unknown, 'en')).toBe(
-      'EMERGENCY TriciGo: Someone you know asked for help. Location: unavailable. Driver: P123456.',
+      'EMERGENCY TriciGo: Someone you know needs help. Location unavailable. Driver: P123456',
     );
     expect(buildSosSmsBody(unknown, 'pt')).toBe(
-      'EMERGÊNCIA TriciGo: Um contato seu pediu ajuda. Local: indisponível. Motorista: P123456.',
+      'EMERGÊNCIA TriciGo: Um contato seu pede ajuda. Localização indisponível. Motorista: P123456',
     );
     for (const locale of ['es', 'en', 'pt'] as const) {
       expect(buildSosSmsBody(unknown, locale)).not.toContain('maps.google.com');

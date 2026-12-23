@@ -205,11 +205,11 @@ function fmtUsd(n: number): string {
 function fmtTrc(n: number): string {
   // RECARGA V2: 1 TC = 1 CUP integer. Format with thousands separator and
   // no decimals so a 10500-TC recharge reads "10.500 TriciCoin".
-  return `${Math.round(n).toLocaleString('es')} TriciCoin`;
+  return `${Math.round(n).toLocaleString('es-CU')} TriciCoin`;
 }
 
 function fmtCup(n: number): string {
   // CUP is integer-only in the wallet model. Round to integer and
   // group thousands with the cu-style narrow space.
-  return `${Math.round(n).toLocaleString('es')} CUP`;
+  return `${Math.round(n).toLocaleString('es-CU')} CUP`;
 }

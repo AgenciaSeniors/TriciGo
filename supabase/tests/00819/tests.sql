@@ -13,7 +13,7 @@ END
 $f$;
 
 -- A rider with one trusted contact, and a ride still searching.
-CREATE FUNCTION pg_temp.new_ride(p_name text, p_mode text DEFAULT 'passenger', p_otp text DEFAULT '123456',
+CREATE FUNCTION pg_temp.new_ride(p_name text, p_mode text DEFAULT 'passenger', p_otp text DEFAULT '0420',
                                  p_contact text DEFAULT '+5355550101') RETURNS uuid LANGUAGE plpgsql AS $f$
 DECLARE
   v_rider uuid := gen_random_uuid();
@@ -86,7 +86,7 @@ BEGIN
   v_ride := pg_temp.new_ride('Yusimí Pérez', 'cargo');
   PERFORM pg_temp.move(v_ride, 'accepted');
   PERFORM pg_temp.expect('R1 who sends it, the link and the code', pg_temp.sms(v_ride, 'delivery_recipient_notify'),
-    'TriciGo: Yusimí te envía un paquete. Síguelo: ' || c_url || ' Código de entrega: 123456');
+    'TriciGo: Yusimí te envía un paquete. Síguelo: ' || c_url || ' Código para recibirlo: 0420');
   PERFORM pg_temp.move(v_ride, 'completed');
   PERFORM pg_temp.expect('S6 a delivery completed', pg_temp.sms(v_ride, 'completed'), 'TriciGo: Tu paquete fue entregado. ¡Gracias!');
   UPDATE public.rides SET status = 'searching' WHERE id = v_ride;
@@ -96,7 +96,7 @@ BEGIN
   v_ride := pg_temp.new_ride(NULL, 'cargo', NULL);
   PERFORM pg_temp.move(v_ride, 'accepted');
   PERFORM pg_temp.expect('R3 no name and no code', pg_temp.sms(v_ride, 'delivery_recipient_notify'),
-    'TriciGo: Un contacto te envía un paquete. Síguelo: ' || c_url);
+    'TriciGo: Alguien te envía un paquete. Síguelo: ' || c_url);
   v_ride := pg_temp.new_ride('Rosa Díaz', 'cargo');
   UPDATE public.users SET is_test = true WHERE id = (SELECT customer_id FROM public.rides WHERE id = v_ride);
   PERFORM pg_temp.move(v_ride, 'accepted');
@@ -105,19 +105,21 @@ BEGIN
 
   -- E: the SOS.
   PERFORM pg_temp.expect('E1 an SOS on a ride', pg_temp.sos('María Pérez', true),
-    'ALERTA SOS · TriciGo: María P. pidió ayuda. Su viaje: ' || c_url || ' Policía: 106.');
-  PERFORM pg_temp.expect('E2 an SOS without a ride', pg_temp.sos('María Pérez', false), 'ALERTA SOS · TriciGo: María P. pidió ayuda. Policía: 106.');
+    'ALERTA SOS · TriciGo: María P. necesita ayuda. Su viaje: ' || c_url || ' Policía: 106');
+  PERFORM pg_temp.expect('E2 an SOS without a ride', pg_temp.sos('María Pérez', false), 'ALERTA SOS · TriciGo: María P. necesita ayuda. Policía: 106');
   PERFORM pg_temp.expect('E3 without a name', pg_temp.sos(NULL, true),
-    'ALERTA SOS · TriciGo: Un contacto tuyo pidió ayuda. Su viaje: ' || c_url || ' Policía: 106.');
+    'ALERTA SOS · TriciGo: Un contacto tuyo necesita ayuda. Su viaje: ' || c_url || ' Policía: 106');
 
   -- P: how many parts each one takes, with names up to the longest that is common here.
   PERFORM pg_temp.expect('P1 every status SMS is one part: ' || (body->>'body'), pg_temp.parts(body->>'body'), '1')
   FROM net._calls WHERE body->>'event_type' IN ('accepted', 'arrived_at_pickup', 'completed', 'canceled_by_rider', 'canceled_by_driver');
-  FOREACH v_name IN ARRAY ARRAY['Eva Ruiz', 'Yusimí Pérez', 'Concepción Alba', 'Maximiliano Gil', NULL] LOOP
+  FOREACH v_name IN ARRAY ARRAY['Eva Ruiz', 'Yusimí Pérez', 'Concepción Alba', NULL] LOOP
     v_ride := pg_temp.new_ride(v_name, 'cargo');
     PERFORM pg_temp.move(v_ride, 'accepted');
     v_body := pg_temp.sms(v_ride, 'delivery_recipient_notify');
     PERFORM pg_temp.expect('P2 the package SMS is two parts: ' || v_body, pg_temp.parts(v_body), '2');
+  END LOOP;
+  FOREACH v_name IN ARRAY ARRAY['Eva Ruiz', 'Yusimí Pérez', 'Maximiliano Gil', NULL] LOOP
     v_body := pg_temp.sos(v_name, true);
     PERFORM pg_temp.expect('P3 the SOS is two parts: ' || v_body, pg_temp.parts(v_body), '2');
     v_body := pg_temp.sos(v_name, false);

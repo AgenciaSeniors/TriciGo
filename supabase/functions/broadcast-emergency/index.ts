@@ -8,7 +8,7 @@
 //   3. Por cada contacto, llama internamente a `send-sms` (que es
 //      service-role only) con un mensaje preformateado que incluye:
 //        · Nombre e inicial del que pidió ayuda (de users, no del request)
-//        · Maps URL con la ubicación reportada, o «Ubicación: no disponible»
+//        · Maps URL con la ubicación reportada, o «Ubicación no disponible»
 //          si la app no tenía posición (o mandó 0,0, donde cae una posición
 //          que falta)
 //        · Conductor y placa, solo si el que pide ayuda es el pasajero del

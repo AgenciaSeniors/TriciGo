@@ -63,30 +63,32 @@ export function validCoordinates(latitude: unknown, longitude: unknown): boolean
 }
 
 /** The words of the SMS in each language. `someone` stands in for a caller without a name. */
-const SOS_WORDS: Record<SosLocale, {
-  alert: string; someone: string; asked: string; place: string; unknown: string; driver: string;
-}> = {
-  es: { alert: 'EMERGENCIA', someone: 'Un contacto tuyo', asked: 'pidió ayuda', place: 'Ubicación', unknown: 'no disponible.', driver: 'Conductor' },
-  en: { alert: 'EMERGENCY', someone: 'Someone you know', asked: 'asked for help', place: 'Location', unknown: 'unavailable.', driver: 'Driver' },
-  pt: { alert: 'EMERGÊNCIA', someone: 'Um contato seu', asked: 'pediu ajuda', place: 'Local', unknown: 'indisponível.', driver: 'Motorista' },
+const SOS_WORDS: Record<SosLocale, { alert: string; someone: string; help: string; map: string; noPlace: string; driver: string }> = {
+  es: { alert: 'EMERGENCIA', someone: 'Un contacto tuyo', help: 'necesita ayuda', map: 'Mapa', noPlace: 'Ubicación no disponible.', driver: 'Conductor' },
+  en: { alert: 'EMERGENCY', someone: 'Someone you know', help: 'needs help', map: 'Map', noPlace: 'Location unavailable.', driver: 'Driver' },
+  pt: { alert: 'EMERGÊNCIA', someone: 'Um contato seu', help: 'pede ajuda', map: 'Mapa', noPlace: 'Localização indisponível.', driver: 'Motorista' },
 };
+
+/** What vehicles.plate_number holds for a moto or triciclo without a plate (00745). */
+const NO_PLATE = /^sin chapa$/i;
 
 /**
  * The text of the SOS SMS. It goes out in UCS-2 (70 characters in one part, 67 per part when it is
- * split) and is written to fit in two with the driver and the plate in it (TG-3): every part that
- * gets lost on the way loses the message.
+ * split) and is written to fit in two with the driver and the plate in it (TG-3): a part that gets
+ * lost on the way loses the message. "Necesita ayuda" and not "pidió ayuda", which reads as if
+ * TriciGo were already dealing with it.
  */
 export function buildSosSmsBody(f: SosFields, locale: SosLocale): string {
-  const w = SOS_WORDS[locale];
+  const w = SOS_WORDS[locale] ?? SOS_WORDS.es;
   // Without a position the SMS still goes out (the contacts have to know), and says the
   // position is not known instead of pointing at a place. Five decimals are one meter.
   const place = validCoordinates(f.latitude, f.longitude)
-    ? `https://maps.google.com/?q=${(f.latitude as number).toFixed(5)},${(f.longitude as number).toFixed(5)}`
-    : w.unknown;
-  const driver = [f.driverName, f.vehiclePlate].filter(Boolean).join(' / ');
+    ? `${w.map}: https://maps.google.com/?q=${(f.latitude as number).toFixed(5)},${(f.longitude as number).toFixed(5)}`
+    : w.noPlace;
+  const plate = f.vehiclePlate && !NO_PLATE.test(f.vehiclePlate) ? f.vehiclePlate : null;
+  const driver = [f.driverName, plate].filter(Boolean).join(' / ');
 
   // No leading emoji: carriers silently filter 🚨-led alert SMS even with a
   // 'delivered' DLR (A/B verified 2026-07-02; see migration 00475).
-  return `${w.alert} TriciGo: ${f.riderName || w.someone} ${w.asked}. ${w.place}: ${place}`
-    + (driver ? ` ${w.driver}: ${driver}.` : '');
+  return `${w.alert} TriciGo: ${f.riderName || w.someone} ${w.help}. ${place}${driver ? ` ${w.driver}: ${driver}` : ''}`;
 }

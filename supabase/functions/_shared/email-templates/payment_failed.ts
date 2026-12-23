@@ -2,8 +2,12 @@
 // TriciGo — Payment failed email template
 //
 // Sent by trg_send_payment_failed_email (DB trigger on
-// `payment_intents` AFTER UPDATE status='failed'). Tells the user
-// we couldn't process their payment and to retry from the app.
+// `payment_intents` AFTER UPDATE status='failed'): a wallet top-up.
+//
+// The provider can confirm a payment after a first failed notice (seen
+// on 2026-05-23, 20 seconds later), so the text never says that nothing
+// was charged nor asks to pay again at once. And payment_intents.user_id
+// is who gets the balance: in a top-up from abroad, somebody else paid.
 //
 // Before this template existed the trigger posted
 // `template: 'payment_failed'` which fell through to the legacy
@@ -42,21 +46,22 @@ export function paymentFailedHtml(data: PaymentFailedData): string {
       ${greeting(data.full_name)}
     </p>
     <p style="margin: 0 0 20px;">
-      No pudimos procesar tu pago. No te preocupes: no se realizó ningún cargo.
-      Puedes volver a intentarlo desde la app en unos minutos.
+      El pago de tu recarga no se completó, así que todavía no sumamos saldo a tu
+      billetera. Si el pago se confirma después, el saldo se acredita solo.
     </p>
     ${detailTable}
     <p style="margin: 20px 0 0; font-family: ${FONT_STACK}; font-size: 14px; color: ${COLORS.text}; line-height: 1.6;">
-      Si el problema continúa, verifica los datos de tu tarjeta o prueba con otro
-      método de pago.
+      Antes de pagar otra vez, mira si el saldo ya llegó a tu billetera. Si la paga
+      otra persona por ti, avísale. Si el banco muestra el cobro y el saldo no
+      aparece, escríbenos.
     </p>
   `;
 
   return wrapHtml({
-    preheader: 'No pudimos procesar tu pago — puedes reintentar desde la app.',
+    preheader: 'El pago de tu recarga no se completó.',
     hero: {
-      title: 'Pago no procesado',
-      subtitle: 'No se realizó ningún cargo. Puedes reintentar.',
+      title: 'Recarga sin completar',
+      subtitle: 'Todavía no sumamos saldo a tu billetera.',
     },
     body,
     footerNote:
@@ -67,5 +72,5 @@ export function paymentFailedHtml(data: PaymentFailedData): string {
 // ── Helpers (local so the template stays self-contained) ─────────
 
 function fmtCup(n: number): string {
-  return `${Math.round(n).toLocaleString('es')} CUP`;
+  return `${Math.round(n).toLocaleString('es-CU')} CUP`;
 }

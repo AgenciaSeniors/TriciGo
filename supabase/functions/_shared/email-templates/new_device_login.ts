@@ -57,6 +57,6 @@ export function newDeviceLoginHtml(data: NewDeviceLoginData): string {
       subtitle: 'Detectamos un acceso desde un dispositivo nuevo a tu cuenta.',
     },
     body,
-    footerNote: 'Este es un correo automático de seguridad. No respondas a esta dirección.',
+    footerNote: 'Este es un correo automático de seguridad. ¿Dudas? Escríbenos a soporte@tricigo.com.',
   });
 }

@@ -290,7 +290,7 @@ describe('broadcast-emergency handler', () => {
         user_id: USER,
         phone: '+5355550101',
         event_type: 'emergency_broadcast',
-        body: 'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: https://maps.google.com/?q=23.10000,-82.30000',
+        body: 'EMERGENCIA TriciGo: Ana M. necesita ayuda. Mapa: https://maps.google.com/?q=23.10000,-82.30000',
       },
     ]);
   });
@@ -309,7 +309,7 @@ describe('broadcast-emergency handler', () => {
         phone: '+5355550101',
         ride_id: RIDE,
         event_type: 'emergency_broadcast',
-        body: 'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: https://maps.google.com/?q=23.10000,-82.30000 Conductor: Carlos L. / P123456.',
+        body: 'EMERGENCIA TriciGo: Ana M. necesita ayuda. Mapa: https://maps.google.com/?q=23.10000,-82.30000 Conductor: Carlos L. / P123456',
       },
     ]);
     expect(sent[0].init.headers).toMatchObject({
@@ -317,6 +317,11 @@ describe('broadcast-emergency handler', () => {
       Authorization: `Bearer ${SERVICE}`,
     });
     expect(JSON.stringify(sent)).not.toContain('REQUEST ATTACK');
+  });
+  it('goes out in Spanish for a language it does not know', async () => {
+    const response = await sos({ locale: 'gn' } as Row);
+    expect(response.status).toBe(200);
+    expect(sent.map((s) => s.body.body)).toEqual([expect.stringMatching(/^EMERGENCIA TriciGo: Ana M\. necesita ayuda\./)]);
   });
   it('texts an emergency contact who does not get the rides (TG-93)', async () => {
     db.rows.trusted_contacts.push(
@@ -339,7 +344,7 @@ describe('broadcast-emergency handler', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ success: true, contacts_notified: 1 });
     expect(sent.map((s) => s.body.body)).toEqual([
-      'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: no disponible.',
+      'EMERGENCIA TriciGo: Ana M. necesita ayuda. Ubicación no disponible.',
     ]);
   });
 
@@ -350,7 +355,7 @@ describe('broadcast-emergency handler', () => {
     expect(response.status).toBe(200);
     expect(sent[0].body.ride_id).toBe(RIDE);
     expect(sent[0].body.body).toBe(
-      'EMERGENCIA TriciGo: Ana M. pidió ayuda. Ubicación: https://maps.google.com/?q=23.10000,-82.30000',
+      'EMERGENCIA TriciGo: Ana M. necesita ayuda. Mapa: https://maps.google.com/?q=23.10000,-82.30000',
     );
   });
 });
