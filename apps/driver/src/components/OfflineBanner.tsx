@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable } from 'react-native';
 import { Text } from '@tricigo/ui';
+import { colors, midnightEmber } from '@tricigo/theme';
 import {
   onQueueChange,
   getPendingMutations,
@@ -69,8 +70,10 @@ export function OfflineBanner() {
     ? Math.round((processing.currentIndex / processing.total) * 100)
     : 0;
 
-  return (
-    <View className="bg-yellow-600" style={{ paddingTop: insets.top }}>
+  const { bg, text } = midnightEmber.map;
+  const accent = midnightEmber.accent[500];
+  const notice = (
+    <View style={{ backgroundColor: bg.surface }}>
       {/* Header */}
       <Pressable
         onPress={() => pending > 0 && setExpanded(!expanded)}
@@ -80,9 +83,9 @@ export function OfflineBanner() {
           <Ionicons
             name={!isOnline ? 'cloud-offline-outline' : isReconnecting ? 'reload-outline' : 'sync-outline'}
             size={14}
-            color="#1a1a1a"
+            color={accent}
           />
-          <Text variant="caption" className="font-semibold text-neutral-900 flex-1" numberOfLines={1}>
+          <Text variant="caption" className="font-semibold flex-1" style={{ color: text.primary }} numberOfLines={1}>
             {processing.isProcessing && processing.currentAction
               ? t('offline_banner.syncing_action', {
                   defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
@@ -109,17 +112,21 @@ export function OfflineBanner() {
           <Ionicons
             name={expanded ? 'chevron-up' : 'chevron-down'}
             size={14}
-            color="#1a1a1a"
+            color={accent}
           />
         )}
       </Pressable>
 
       {/* Progress bar */}
       {processing.isProcessing && (
-        <View className="h-0.5 bg-yellow-700">
+        <View className="h-0.5" style={{ backgroundColor: bg.elevated }}>
           <View
-            className="h-full bg-green-600"
-            style={{ width: `${progressPct}%` }}
+            className="h-full"
+            accessibilityRole="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPct}
+            style={{ width: `${progressPct}%`, backgroundColor: accent }}
           />
         </View>
       )}
@@ -132,16 +139,16 @@ export function OfflineBanner() {
               <Ionicons
                 name={getOfflineActionIcon(m.action) as any}
                 size={14}
-                color="#44403c"
+                color={text.secondary}
               />
-              <Text variant="caption" className="text-neutral-800 flex-1">
+              <Text variant="caption" className="flex-1" style={{ color: text.primary }}>
                 {actionLabel(m.action)}
               </Text>
-              <Text variant="caption" className="text-neutral-700 opacity-70">
+              <Text variant="caption" style={{ color: text.secondary }}>
                 {queuedAgo(m.timestamp)}
               </Text>
               {m.retries > 0 && (
-                <Text variant="caption" className="text-red-800 font-medium">
+                <Text variant="caption" className="font-medium" style={{ color: accent }}>
                   {m.retries}/3
                 </Text>
               )}
@@ -149,6 +156,15 @@ export function OfflineBanner() {
           ))}
         </View>
       )}
+    </View>
+  );
+
+  // The active screen owns the status icons. White at 42% over brand
+  // black gives the clock a neutral backdrop readable with either ink.
+  return (
+    <View style={{ backgroundColor: colors.brand.black }}>
+      <View style={{ height: insets.top, backgroundColor: colors.brand.white, opacity: 0.42 }} />
+      {notice}
     </View>
   );
 }
