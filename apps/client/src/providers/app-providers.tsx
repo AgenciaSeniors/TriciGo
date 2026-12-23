@@ -19,6 +19,7 @@ import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useDeepLinkHandler } from '@/hooks/useDeepLinkHandler';
 import { useAuthStore } from '@/stores/auth.store';
 import { OfflineBanner } from '@/components/OfflineBanner';
+import { resumeProfileLanguage } from '@/lib/profilePreferences';
 import { applyStartupLanguage, bootI18n } from '@/lib/i18nStartup';
 import { isOnlineFromNetInfo, netInfoReachabilityConfig } from '@/lib/connectivity';
 
@@ -102,6 +103,10 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       await applyStartupLanguage(savedLang, deviceLang);
     })();
   }, []);
+
+  useEffect(() => {
+    if (user?.id) void resumeProfileLanguage(user.id);
+  }, [user?.id]);
 
   // Subscribe to network state changes
   useEffect(() => {
