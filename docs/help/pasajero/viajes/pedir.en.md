@@ -19,9 +19,9 @@
 2. If the map opens to confirm an address, move the map until the pin is in the right place and tap **Confirm location**. You can add a note to help the driver find the entrance.
 3. Choose a vehicle, review the price and check **Payment method**. The **Request ride** button includes the vehicle you selected. Tap it once when you are ready to look for a driver.
 
-If the search says **We couldn't search**, check your connection and tap **Retry**. Meanwhile you can choose one of the saved results, if any appear, or **Pick on the map**.
-
 If the price is missing, check both locations and your connection. **Retry** recalculates the fare. Wait for the price before requesting the ride. If the trip is over 50 km, the app says so and the button shows **The trip is too long**: change the pickup or the destination.
+
+If the search says **We couldn't search**, check your connection and tap **Retry**. Meanwhile you can choose one of the saved results, if any appear, or **Pick on the map**.
 
 ## On the website
 
