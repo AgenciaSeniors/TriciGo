@@ -113,7 +113,7 @@ describe('web /book, a trip over 50 km (TG-357)', () => {
       { address: 'Avenida 1ra y Calle 56, Varadero', place_name: 'Parque Josone', latitude: 23.1477, longitude: -81.2530 },
     ]));
     await renderScreen(BookPage);
-    await waitFor(() => expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false), WAIT);
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT);
 
     await press(getButton(/Agregar parada/));
     const stop = Array.from(document.querySelectorAll('input')).find((i) => i.value === '' && /parada/i.test(i.placeholder))!;
@@ -122,12 +122,12 @@ describe('web /book, a trip over 50 km (TG-357)', () => {
     const NOTICE_STOPS = 'Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.';
     await waitFor(() => expect(screenText()).toContain(NOTICE_STOPS), WAIT);
     expect(screenText()).not.toContain(NOTICE.es);
-    expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(true);
+    expect(isDisabled(getRequestButton())).toBe(true);
 
     await press(getButton(/parada 1$/));
     await waitFor(() => {
       expect(screenText()).not.toContain(NOTICE_STOPS);
-      expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false);
+      expect(isDisabled(getRequestButton())).toBe(false);
     }, WAIT);
   }, 60_000);
 
