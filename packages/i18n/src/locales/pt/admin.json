@@ -299,6 +299,7 @@
     "amounts_load_error": "Não foi possível carregar os valores.",
     "amounts_retry": "Tentar de novo",
     "amounts_invalid": "Os valores precisam ser números inteiros, 0 ou mais.",
+    "amounts_saved_unavailable": "Os valores foram salvos. Recarregue os dados para vê-los.",
     "amounts_saved": "Valores salvos. Valem para as próximas indicações pagas.",
     "amounts_discard": "Descartar alterações",
     "amounts_saving": "Salvando…",
@@ -1444,6 +1445,7 @@
     "action_approve": "Aprovar e ativar",
     "pending_strip": "Promoções aguardando aprovação: {{count}}",
     "pending_dot": "Há promoções aguardando aprovação",
+    "edit_conflict": "A promoção mudou ou não existe mais. Confira a lista antes de editar novamente.",
     "changed_since_loaded": "A promoção mudou enquanto você a revisava. Confira a nova versão antes de ativá-la.",
     "toast_saved_inactive": "Promoção salva, mas ficou desativada. Um administrador precisa ativá-la.",
     "field_grant_only": "Cupom de desculpas",
@@ -2515,6 +2517,7 @@
     "auto_close_incident": "Incidente fechado automaticamente"
   },
   "reviews": {
+    "summary_incomplete": "Não foi possível carregar todos os dados do resumo.",
     "title": "Avaliações",
     "stat_total": "Total de avaliações",
     "stat_average": "Avaliação média",
@@ -2631,6 +2634,9 @@
     "export_error": "Não foi possível exportar: {{message}}"
   },
   "campaigns": {
+    "discard_title": "Descartar o rascunho?",
+    "discard_body": "Você perderá o conteúdo e as opções desta campanha não salva.",
+    "discard_submit": "Descartar rascunho",
     "title": "Campanhas",
     "new_campaign": "Nova campanha",
     "no_campaigns": "Não há campanhas",

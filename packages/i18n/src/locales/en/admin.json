@@ -299,6 +299,7 @@
     "amounts_load_error": "We couldn't load the amounts.",
     "amounts_retry": "Retry",
     "amounts_invalid": "Amounts must be whole numbers, 0 or more.",
+    "amounts_saved_unavailable": "The amounts were saved. Reload the data to see them.",
     "amounts_saved": "Amounts saved. They apply to the next referrals that get paid.",
     "amounts_discard": "Discard changes",
     "amounts_saving": "Saving…",
@@ -1444,6 +1445,7 @@
     "action_approve": "Approve and activate",
     "pending_strip": "Promotions awaiting approval: {{count}}",
     "pending_dot": "Some promotions are awaiting approval",
+    "edit_conflict": "The promotion changed or no longer exists. Check the list before editing it again.",
     "changed_since_loaded": "The promotion changed while you were reviewing it. Check the new version before activating it.",
     "toast_saved_inactive": "Promotion saved, but it stayed off. An administrator has to turn it on.",
     "field_grant_only": "Apology coupon",
@@ -2515,6 +2517,7 @@
     "auto_close_incident": "Incident auto-closed"
   },
   "reviews": {
+    "summary_incomplete": "Some review statistics could not be loaded.",
     "title": "Reviews",
     "stat_total": "Total reviews",
     "stat_average": "Average rating",
@@ -2631,6 +2634,9 @@
     "export_error": "Could not export: {{message}}"
   },
   "campaigns": {
+    "discard_title": "Discard this draft?",
+    "discard_body": "The content and settings of this unsaved campaign will be lost.",
+    "discard_submit": "Discard draft",
     "title": "Campaigns",
     "new_campaign": "New campaign",
     "no_campaigns": "No campaigns",
