@@ -78,6 +78,11 @@ export function usePhoneScheme(): Scheme {
 
 /** A phone in the other theme says so within a frame or two; a busy one needs longer. */
 const PHONE_ANSWER_MS = 1000;
+/**
+ * A phone that goes dark at sunset does it with the app open, and says nothing. A map that
+ * changes some minutes after the phone is fine; asking all the time is not.
+ */
+const PHONE_SCHEDULE_MS = 5 * 60_000;
 
 /**
  * Keeps `usePhoneScheme` up to date. Call this once in the root layout.
@@ -86,8 +91,9 @@ const PHONE_ANSWER_MS = 1000;
  * change and React Native answers the forced one. To know the phone's again it has to be
  * released for a moment: a phone in the other theme answers with its own, and the app's is
  * forced back in the same turn, so no screen is drawn with it. Asked when the driver can
- * have changed it, or the phone's schedule can have: on coming back to the app and, on
- * Android, when the notification shade closes over it.
+ * have changed it (on coming back to the app and, on Android, when the notification shade
+ * closes over it) and, for the phone's own schedule, every few minutes while the app is in
+ * front: a trip at dusk goes on for a long time without either of the two.
  */
 export function useSystemThemeSync() {
   useEffect(() => {
@@ -126,10 +132,12 @@ export function useSystemThemeSync() {
       if ((colorScheme === 'light' || colorScheme === 'dark') && colorScheme !== appScheme()) answered(colorScheme);
     });
     const cameBack = AppState.addEventListener('change', (state) => { if (state === 'active') ask(); });
+    const schedule = setInterval(() => { if (AppState.currentState === 'active') ask(); }, PHONE_SCHEDULE_MS);
     const shadeClosed = Platform.OS === 'android' ? AppState.addEventListener('focus', ask) : null;
     return () => {
       heard.remove();
       cameBack.remove();
+      clearInterval(schedule);
       shadeClosed?.remove();
       if (waiting !== null) {
         clearTimeout(waiting);
