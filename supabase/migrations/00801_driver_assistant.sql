@@ -501,7 +501,8 @@ BEGIN
   ELSE
     INSERT INTO public.support_tickets (user_id, category, subject, description, status, priority)
     VALUES (v_uid, 'account_issue', 'Pide que revisen su solicitud de conductor',
-            'El conductor lo pidió desde La Piquera. Tiene todos los documentos subidos y ninguno rechazado.', 'open', 'normal')
+            'El conductor lo pidió desde La Piquera. Tiene todos los documentos subidos y ninguno rechazado. Mientras su cuenta '
+            || 'no esté aprobada no puede abrir este ticket en la app: decide en su ficha o escríbele por WhatsApp.', 'open', 'normal')
     RETURNING id INTO v_ticket;
     UPDATE public.assistant_review_requests SET ticket_id = v_ticket WHERE driver_profile_id = v_driver;
   END IF;
@@ -616,7 +617,8 @@ BEGIN
 END
 $function$;
 
--- Closes a turn once. status: ok | late (somebody closed it before: nothing changes)
+-- Closes a turn once. status: ok (also the same answer again: the first reply was lost) | late
+-- (somebody closed it before: nothing changes)
 CREATE OR REPLACE FUNCTION public.assistant_finish_turn(
   p_turn_id uuid, p_outcome text, p_answer jsonb, p_used_tools text[], p_model text,
   p_input_tokens integer, p_output_tokens integer, p_cost_micro_usd bigint)
@@ -637,7 +639,8 @@ BEGIN
          input_tokens = p_input_tokens, output_tokens = p_output_tokens, cost_micro_usd = v_cost
    WHERE id = p_turn_id AND state = 'open';
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('status', 'late');
+    RETURN jsonb_build_object('status', CASE WHEN EXISTS (SELECT 1 FROM public.assistant_turns t
+      WHERE t.id = p_turn_id AND t.state = 'answered' AND t.answer = p_answer) THEN 'ok' ELSE 'late' END);
   END IF;
   UPDATE public.assistant_spend SET micro_usd = GREATEST(micro_usd - v_turn.reserved_micro_usd + v_cost, 0)
    WHERE month = public._assistant_month(v_turn.started_at);

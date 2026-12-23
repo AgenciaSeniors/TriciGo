@@ -87,12 +87,23 @@ describe('what a driver never reads', () => {
     ['Você pode ver os documentos da sua conta no perfil.', 'es', 'language'],
     ['Puedes ver los documentos de tu cuenta en el perfil.', 'en', 'language'],
     ['Puedes ver los documentos de tu cuenta en el perfil.', 'pt', 'language'],
+    // nor another alphabet, that some models slip into, nor a language that is none of the three
+    ['你的余额不足以支付佣金。', 'es', 'language'],
+    ['Tu saldo 不足 para aceptar ofertas.', 'es', 'language'],
+    ['Вашего баланса недостаточно для комиссии.', 'pt', 'language'],
+    ['Votre solde ne suffit pas pour payer la commission du voyage, alors rechargez votre compte.', 'es', 'language'],
+    ['Il tuo saldo non basta per pagare la commissione della corsa, quindi ricarica il conto.', 'en', 'language'],
     // where nobody should go
     ['Entra en tricigo punto com.', 'es', 'link'],
     ['Escribe a soporte@example.com.', 'es', 'link'],
     ['Entra en https://tricigo.example.com para cobrar.', 'es', 'link'],
     ['Mira tricigo.com.ofertas.info para más.', 'es', 'link'],
     ['Recarga en bit.ly/abc.', 'es', 'link'],
+    ['Entra en tricigo-recargas.xyz para cobrar.', 'es', 'link'],
+    ['Top up at tricigo.online today.', 'en', 'link'],
+    // what is hidden inside a word does not hide it
+    ['Te van a apro\u200Bbar.', 'es', 'promise'],
+    ['Te van a de\u00ADvolver el dinero.', 'es', 'promise'],
   ];
   it.each(cases)('%s', (text, locale, expected) => {
     expect(rule(text, locale)).toBe(expected);

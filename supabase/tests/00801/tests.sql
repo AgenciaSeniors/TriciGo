@@ -121,6 +121,8 @@ SELECT rehearsal.fail('O4 the same question again is the stored answer',
 SELECT rehearsal.fail('O5 closing it twice changes nothing',
     rehearsal.done(v, 'Pisar', 900) = '{"status": "late"}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b;
 SELECT rehearsal.fail('O5 nor its words', answer ->> 'text' = 'Mira tu saldo') FROM public.assistant_turns WHERE user_id = rehearsal.id(101);
+SELECT rehearsal.fail('O5 the same answer again was stored: the first reply was lost', rehearsal.done(v, 'Mira tu saldo') = '{"status": "ok"}') FROM rehearsal.b;
+SELECT rehearsal.fail('O5 and is not paid twice', rehearsal.spent() = 1200, rehearsal.spent()::text);
 SELECT rehearsal.fail('O6 a failed one stays closed', public.assistant_finish_turn((r ->> 'turnId')::uuid, 'provider_down', NULL, NULL, NULL, NULL, NULL, NULL) = '{"status": "ok"}')
   FROM rehearsal.start(101, 'falla') r;
 SELECT rehearsal.fail('O7 and is not asked again', rehearsal.start(101, 'falla') = '{"status": "closed"}' AND rehearsal.start(101, 'falla') = '{"status": "closed"}');

@@ -5,11 +5,15 @@ import { clean, explain, refuse, type ReadData } from './check.ts';
 import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
 import { systemPrompt, TOOLS } from './prompt.ts';
-import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MODELS, ProviderError, type ChatMessage, type Complete, type Completion } from './provider.ts';
+import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, type ChatMessage, type Complete, type Completion } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
 
 const MAX_FACTS = 4;
 const MAX_GUIDES = 2;
+/** What the functions can bring to the conversation: the four readings, two guides and one correction. */
+const ROOM_FOR_READING = 14_000;
+/** Of published questions, in the order of the panel: some fifty like the first twelve. */
+const MAX_FAQ_CHARS = 18_000;
 /** With less than this left, a call would not come back in time. */
 const MIN_CALL_MS = 1500;
 
@@ -63,8 +67,15 @@ const isAccountTool = (name: string): name is AccountTool => (ACCOUNT_TOOLS as r
 const size = (messages: ChatMessage[]): number =>
   messages.reduce((total, message) => total + message.content.length + ('toolCalls' in message ? JSON.stringify(message.toolCalls ?? []).length : 0), 0) + JSON.stringify(TOOLS).length;
 
+/** The first ones that fit. The panel has no limit of questions, and a request does. */
+function thatFit(faqs: readonly PublishedQuestion[]): PublishedQuestion[] {
+  let room = MAX_FAQ_CHARS;
+  return faqs.filter((faq) => (room -= faq.topic.length + faq.question.length + faq.answer.length + 5) >= 0);
+}
+
 export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnResult> {
-  const { locale, faqs } = input;
+  const { locale } = input;
+  const faqs = thatFit(input.faqs);
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
   const data: ReadData = {};
@@ -73,15 +84,21 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const result = (answer: Answer | null, outcome: string): TurnResult => ({ answer, outcome, usedTools: [...readings.keys()], ...used });
   if (!model) return result(null, 'unknown_model');
 
-  const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt({ ...input, guides: GUIDES }) }];
+  const spend = (inputTokens: number, outputTokens: number): void => {
+    used.inputTokens += inputTokens;
+    used.outputTokens += outputTokens;
+    used.costMicroUsd += costMicroUsd(model, inputTokens, outputTokens);
+  };
+
+  const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt({ ...input, faqs, guides: GUIDES }) }];
   const same = input.history.filter((turn) => turn.sameConversation);
   const past: ChatMessage[] = same.flatMap((turn) => [
     { role: 'user', content: turn.question },
     { role: 'assistant', content: turn.facts.length ? `${turn.text}\n(La app mostró: ${turn.facts.join(', ')})` : turn.text },
   ]);
   const question: ChatMessage = { role: 'user', content: input.question };
-  // Room for what the functions will bring. The oldest turns are the first to go.
-  while (past.length && size([...messages, ...past, question]) > MAX_INPUT_CHARS - 12_000) past.splice(0, 2);
+  // The oldest turns are the first to go.
+  while (past.length && size([...messages, ...past, question]) > MAX_INPUT_CHARS - ROOM_FOR_READING) past.splice(0, 2);
   messages.push(...past, question);
 
   let refused = 0;
@@ -95,15 +112,15 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     try {
       completion = await deps.complete({ messages, tools: TOOLS, force: last ? 'responder' : undefined, timeoutMs: left });
     } catch (error) {
+      // Only an error of theirs says that nothing was written. Any other may be billed: the dearest one.
+      if (!(error instanceof ProviderError && error.code === 'http')) spend(Math.ceil(size(messages) / 3), MAX_OUTPUT_TOKENS);
       if (error instanceof ProviderError && error.retryable && failures === 0) {
         failures += 1;
         continue;
       }
       return result(null, error instanceof ProviderError ? `provider_${error.code}` : 'provider_error');
     }
-    used.inputTokens += completion.inputTokens;
-    used.outputTokens += completion.outputTokens;
-    used.costMicroUsd += costMicroUsd(model, completion.inputTokens, completion.outputTokens);
+    spend(completion.inputTokens, completion.outputTokens);
 
     const reads = completion.toolCalls.filter((call) => isAccountTool(call.name) || call.name === 'leer_guia');
     if (reads.length && !last) {

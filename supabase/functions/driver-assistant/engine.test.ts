@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cases } from '../../../scripts/qa/driver-assistant-cases.mjs';
 import { runTurn, type TurnInput } from './engine.ts';
 import { GUIDES } from './guides.ts';
-import { MAX_CALLS, MAX_INPUT_CHARS, ProviderError, type Completion, type CompletionRequest } from './provider.ts';
+import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, RESERVE_MICRO_USD, type Completion, type CompletionRequest } from './provider.ts';
 import { TOOLS } from './prompt.ts';
 import type { AccountTool, Action, Locale } from './types.ts';
 
@@ -254,6 +254,48 @@ describe('limits', () => {
     expect((await run([new ProviderError('http', 401)])).result).toMatchObject({ outcome: 'provider_http', calls: 1 });
     expect((await run([new ProviderError('timeout')])).result.outcome).toBe('provider_timeout');
     expect((await run([new Error('boom')])).result.outcome).toBe('provider_error');
+  });
+  it('counts as the dearest call one that may have been billed and never arrived, and not one that was turned away', async () => {
+    const model = MODELS['mistral-small-3.2-24b-instruct-2506'];
+    for (const lost of [new ProviderError('timeout'), new ProviderError('invalid'), new Error('boom')]) {
+      const { result } = await run([lost]);
+      expect(result.outputTokens).toBe(MAX_OUTPUT_TOKENS);
+      expect(result.inputTokens).toBeGreaterThan(1000);
+      expect(result.costMicroUsd).toBe(costMicroUsd(model, result.inputTokens, result.outputTokens));
+    }
+    const { result: again } = await run([new ProviderError('network'), answer({ texto: 'Listo.' })]);
+    expect(again).toMatchObject({ outcome: 'ok', outputTokens: MAX_OUTPUT_TOKENS + 100 });
+    for (const status of [401, 429, 503]) expect((await run([new ProviderError('http', status), new ProviderError('http', status)])).result).toMatchObject({ costMicroUsd: 0 });
+  });
+  it('the biggest question there can be stays under what was reserved', async () => {
+    const long = (length: number) => 'ñ'.repeat(length);
+    const guides = [...GUIDES].sort((a, b) => b.text.es.length - a.text.es.length).slice(0, 2);
+    const documents = ['national_id', 'drivers_license', 'vehicle_registration', 'vehicle_photo', 'selfie', 'operating_license'];
+    const at = '2026-12-23T12:00:00Z';
+    const account: Record<AccountTool, unknown> = {
+      mi_aprobacion: { status: 'under_review', reason: long(300), submittedAt: at, missing: documents, inReview: documents, rejected: Object.fromEntries(documents.map((key) => [key, long(300)])),
+        vehicle: { type: 'triciclo', review: 'rejected', reason: long(300) }, lastRequestHoursAgo: 2 },
+      mi_saldo: { balanceTriciCoin: 1_234_567, commissionPercent: 15, commissionTriciCoin: 12_345, sufficient: false, frozen: true, movements: Array(10).fill({ type: 'ride_payment', amountTriciCoin: -123_456, at }) },
+      mis_viajes_y_ofertas: { online: true, lastSignalMinutesAgo: 99, today: { onlineMinutes: 999, offers: 99 }, yesterday: { onlineMinutes: 0, offers: 0 }, offersLastSevenDays: 999, requestsLast24h: 1,
+        lastRequest: { distanceKm: 999, outsideRadius: true }, blockers: ['not_approved', 'vehicle', 'no_signal', 'break', 'location', 'paused', 'balance', 'on_trip', 'alerts'],
+        rides: Array(5).fill({ id: 'r', status: 'canceled', canceledBy: 'passenger', fareTriciCoin: 123_456, commissionTriciCoin: 12_345, at }), offers: Array(5).fill({ status: 'superseded', at, pickupKm: 12.3 }) },
+      mi_reputacion: { stars: 4.7, reviews: 999, acceptancePercent: 88, countedCancellations: 9, windowDays: 30, pauseMinutesLeft: 1440 },
+    };
+    const refused = { ...(answer({ texto: `Son 4. ${long(1500)}` }) as Completion) };
+    const { result, requests } = await run([
+      { toolCalls: (Object.keys(account) as AccountTool[]).map((tool) => call(tool)) }, { toolCalls: guides.map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`)) }, refused, refused,
+    ], account as Record<AccountTool, unknown>, {
+      question: long(500),
+      faqs: Array.from({ length: 200 }, (_, index) => ({ topic: `tema_${index}`, question: long(160), answer: long(900) })),
+      history: Array.from({ length: 16 }, (_, index) => ({ question: long(500), text: long(700), facts: ['saldo', 'M1', 'M2', 'M3'], sameConversation: index < 10 })),
+    });
+    expect(result.calls).toBe(MAX_CALLS);
+    const sizes = requests.map((request) => request.messages.reduce((total, message) => total + message.content.length + JSON.stringify('toolCalls' in message ? message.toolCalls ?? [] : []).length, 0) + JSON.stringify(TOOLS).length);
+    expect(Math.max(...sizes)).toBeLessThan(MAX_INPUT_CHARS);
+    expect(RESERVE_MICRO_USD).toBeGreaterThanOrEqual(MAX_CALLS * costMicroUsd(MODELS['deepseek-v4.1-flash-1214'], Math.max(...sizes) / 3, MAX_OUTPUT_TOKENS));
+    // The first ones of the panel are the ones that stay.
+    expect(requests[0]!.messages[0]!.content).toContain('[tema_0]');
+    expect(requests[0]!.messages[0]!.content).not.toContain('[tema_199]');
   });
   it('asks nothing of a model that is not in the list', async () => {
     expect((await run([], {}, { model: 'gpt-9' })).result).toMatchObject({ outcome: 'unknown_model', calls: 0 });

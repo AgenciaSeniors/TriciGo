@@ -8,7 +8,7 @@
 //
 // The rules are per language, because "dos", "ten" and "once" mean different things in each one. An
 // answer in another language is refused too: none of the rules would see it.
-import type { AccountTool, Locale } from './types.ts';
+import { LOCALES, type AccountTool, type Locale } from './types.ts';
 
 export const MAX_TEXT = 700;
 
@@ -138,8 +138,14 @@ const FORBIDS: Record<Locale, [RegExp, RegExp]> = {
 /** Words that only that language uses a lot. Spanish and Portuguese share too many of the others. */
 const COMMON: Record<Locale, RegExp> = {
   es: words('el|los|las|una|tu|tus|del|al|en|y|es|puedes|tienes|esta|con|su|cuando|desde|hasta'),
-  en: words('the|you|your|is|are|to|and|of|for|it|can|with|this|that|have|if|in'),
-  pt: words('voce|os|uma|seu|sua|seus|suas|nao|em|do|da|dos|das|na|nas|ao|pode|tem|com|pelo|pela|ou'),
+  en: words('the|you|your|is|are|to|and|of|for|it|can|with|this|that|have|if'),
+  pt: words('voce|os|uma|seu|sua|seus|suas|nao|em|do|da|dos|na|nas|ao|pode|tem|com|pelo|pela|ou'),
+};
+/** And the ones that tell it from French or Italian, although another of ours has them too. */
+const ALSO: Record<Locale, RegExp> = {
+  es: words('no|para|por|pero|sin|ya|hay|muy|mas|como|viajes?'),
+  en: words('no|not|be|we|as|or|by|from|will|do|at'),
+  pt: words('o|as|para|por|mais|sem|foi|esta|quando|ate|qual|como|antes'),
 };
 
 // 5. Claims about the account: what they say, and the field that has to agree.
@@ -259,10 +265,11 @@ export type Refusal =
   | { rule: 'number' | 'deadline' | Said; found: string }
   | { rule: 'claim'; found: string; read: boolean };
 
-/** The model likes to decorate: that is taken away, not refused. */
+/** The model likes to decorate: that is taken away, not refused. So is what cannot be seen inside a word. */
 export function clean(value: string): string {
   return value
     .normalize('NFC')
+    .replace(/\p{Cf}/gu, '')
     .replace(/<[^>]*>/g, ' ')
     .replace(/\*\*|__|[*_`#]/g, '')
     .replace(/^[\s>-]*[-•]\s+/gm, '')
@@ -284,11 +291,11 @@ export function refuse(value: string, locale: Locale, read: ReadData): Refusal |
   const rest = value.replace(/(?<![\w.@/])(?:www\.)?tricigo\.com(?:\/(?:recargar|support|terms|privacy|refunds|aml|cookies|blog|conductores|wallet\/receipts))?(?![\w/@-])/gi,
     (link) => ' '.repeat(link.length));
   if (/https?:|www\.|@|[\p{L}\d-]+\.(?:com|net|org|cu|ro|info|io|app|me|ly)(?!\p{L})/iu.test(rest)) return { rule: 'link' };
-  if (/(?<!\p{L})(?:punto|ponto|dot) (?:com|net|org|cu|info|app)(?!\p{L})/iu.test(rest)) return { rule: 'link' };
+  if (/[\p{L}\p{N}-]\.\p{Ll}{2,}/u.test(rest) || /(?<!\p{L})(?:punto|ponto|dot) (?:com|net|org|cu|info|app)(?!\p{L})/iu.test(rest)) return { rule: 'link' };
 
   // Accents go one for one, so a position in the plain text is the same one in the original.
   const plain = strip(rest).replace(/’/g, "'");
-  if (language(plain, locale) !== locale) return { rule: 'language', locale };
+  if (!speaks(plain, locale)) return { rule: 'language', locale };
   const digit = /[\p{N}%$€£]+|(?<![\p{L}\p{N}])[IVX]{2,}(?![\p{L}\p{N}])/u.exec(rest)?.[0];
   if (digit) return { rule: 'number', found: digit };
   const number = first(plain, NUMBERS[locale]);
@@ -327,12 +334,13 @@ export function refuse(value: string, locale: Locale, read: ReadData): Refusal |
   return null;
 }
 
-/** The language of the text when there is no doubt, and the one expected when there is. */
-function language(plain: string, expected: Locale): Locale {
-  const count = (locale: Locale) => [...plain.matchAll(COMMON[locale])].length;
-  const mine = count(expected);
-  const other = (Object.keys(COMMON) as Locale[]).filter((locale) => locale !== expected).find((locale) => count(locale) >= 3 && count(locale) > mine * 2);
-  return other ?? expected;
+/** Not when it is clearly another one: another alphabet, another of ours, or a long text without one word of it. */
+function speaks(plain: string, locale: Locale): boolean {
+  if (/(?=\p{L})\P{Script=Latin}/u.test(plain)) return false;
+  const count = (one: Locale) => [...plain.matchAll(COMMON[one])].length;
+  const mine = count(locale);
+  if (mine === 0 && first(plain, ALSO[locale]) === null && (plain.match(/\p{L}+/gu) ?? []).length >= 12) return false;
+  return !LOCALES.some((other) => other !== locale && count(other) >= 3 && count(other) > mine * 2);
 }
 /** From a match to the end of its sentence. */
 const ending = (value: string, index: number): string => value.slice(index).split(/[.!?\n]/)[0] ?? '';
