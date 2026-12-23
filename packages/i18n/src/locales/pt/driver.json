@@ -60,7 +60,7 @@
     "incoming_rides": "Solicitações disponíveis",
     "no_rides_available": "Não há solicitações no momento",
     "accept_failed": "Outro motorista aceitou esta viagem",
-    "ineligible_banner": "Sua conta está suspensa por saldo negativo. Recarregue seu saldo TriciCoin neste app de motorista para poder aceitar viagens: uma recarga no app de passageiro não conta.",
+    "ineligible_banner": "Sua conta está suspensa por saldo negativo. Recarregue seu saldo TriciCoin de motorista para poder aceitar viagens: uma recarga no app de passageiro não conta.",
     "notifications_blocked_title": "Você não vai receber avisos de viagem",
     "notifications_blocked_subtitle": "As notificações do TriciGo estão desativadas no seu telefone.",
     "notifications_blocked_action": "Abrir Ajustes",

@@ -11,9 +11,11 @@
 // ============================================================
 
 import { act } from 'react';
+import { Alert, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { getButton, getField, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -83,6 +85,7 @@ function showsNoCredit() {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   resetServerClock();
 });
@@ -243,5 +246,54 @@ describe('driver recharge: no CUP without a usable rate', () => {
     await typeInto(getField(AMOUNT_FIELD), '50');
 
     showsNoCredit();
+  });
+});
+
+// TG-120 (cross-review R1-01): the payment functions refuse a card paid from Cuba, with a detail in
+// English, and a toast shows one line. The rider's top-up already warned before paying (TG-102).
+describe('driver recharge: from Cuba', () => {
+  const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.';
+
+  it('says before paying who can pay, and explains the refusal in a dialog', async () => {
+    vi.mocked(Alert.alert).mockClear();
+    const toast = vi.spyOn(Toast, 'show').mockImplementation(() => {});
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    // create-netopia-payment-intent for a card paid from Cuba, as it answers.
+    backend.onFunction('create-netopia-payment-intent', () => json({
+      ok: false,
+      error: 'region_unsupported',
+      detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
+    }, { status: 451 }));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+
+    expect(screenText()).toContain(NOTICE);
+    expect(screenText().indexOf(NOTICE)).toBeLessThan(screenText().lastIndexOf('Pagar con tarjeta'));
+    const relatives = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]'))
+      .find((el) => el.textContent === 'Abrir la página para familiares');
+    await press(relatives!);
+    expect(openURL).toHaveBeenCalledWith('https://tricigo.com/recargar');
+
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+      'El pago no se completó',
+      'No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.',
+    ), WAIT);
+    expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('any other failure still says so in a toast', async () => {
+    vi.mocked(Alert.alert).mockClear();
+    const toast = vi.spyOn(Toast, 'show').mockImplementation(() => {});
+    backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'internal' }, { status: 500 }));
+    await renderScreen(RechargeScreen);
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await press(getButton('Pagar con tarjeta'));
+
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })), WAIT);
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 });

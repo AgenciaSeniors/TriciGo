@@ -15,6 +15,7 @@ import { Animated, AppState } from 'react-native';
 import { advance, renderScreen, screenText, waitFor, isDisabled, press } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import NetInfo from '@react-native-community/netinfo';
 
 const network = vi.hoisted(() => ({ config: null as null | { reachabilityUrl: string; reachabilityMethod: string; useNativeReachability: boolean; reachabilityTest: (r: Response) => Promise<boolean> }, failure: null as null | (() => void), listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean | null }) => void>() }));
@@ -125,11 +126,23 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
   });
 
   // TG-120: the rider app's "Comprar TriciCoin" credits the rider balance, not the driver's,
-  // so it does not lift the suspension. The banner says where to recharge.
-  it('the balance notice says to recharge from the driver app', async () => {
-    await renderScreen(Sheet, { ...props, isIneligible: true });
-    expect(notices()[0]!.textContent).toMatch(/desde esta app de conductor/);
-    expect(notices()[0]!.textContent).toMatch(/app de pasajero no cuenta/);
+  // so it does not lift the suspension. And a card is refused from Cuba (451 region_unsupported),
+  // so the notice also says who can pay: tricigo.com/recargar credits a driver's work balance.
+  it.each([
+    ['es', /saldo TriciCoin de conductor/, /app de pasajero no cuenta/, /solo funciona desde fuera de Cuba.*familiar en el exterior.*tricigo\.com\/recargar/],
+    ['en', /driver TriciCoin balance/, /rider app does not count/, /only work from outside Cuba.*relative abroad.*tricigo\.com\/recargar/],
+    ['pt', /saldo TriciCoin de motorista/, /app de passageiro não conta/, /só funciona fora de Cuba.*familiar no exterior.*tricigo\.com\/recargar/],
+  ])('the balance notice says which balance to top up and how from Cuba (%s)', async (language, balance, notRider, fromCuba) => {
+    await act(async () => { await i18n.changeLanguage(language); });
+    try {
+      await renderScreen(Sheet, { ...props, isIneligible: true });
+      const notice = notices()[0]!.textContent ?? '';
+      expect(notice).toMatch(balance);
+      expect(notice).toMatch(notRider);
+      expect(notice).toMatch(fromCuba);
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
   });
 });
 
