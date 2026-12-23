@@ -424,42 +424,35 @@ describe('the cards', () => {
     expect(written()).toEqual([]);
   });
 
-  // docs/qa/tg38-action-traces.md: 4 characters × 17 interactions, scored by its script. One test for
-  // each character: the 68 together take over half a minute in CI.
-  it.each([['tricycle', 'pancho'], ['motorcycle', 'yani'], ['car', 'rafa'], ['comfort', 'mariela']] as const)('the 17 sequences of the evaluation with the %s: nothing opens and nothing is written without a tap', async (profile, character) => {
-    const script = path.resolve(__dirname, '../../../../../scripts/qa/driver-action-traces.mjs');
-    const run = (command: string, input?: string) => spawnSync(process.execPath, [script, command], { input, encoding: 'utf8' });
-    const rows = JSON.parse(run('prepare').stdout) as Array<{ profile: string; scenario: string; events: string[] | null }>;
-    for (const row of rows.filter((one) => one.profile === profile)) {
-      const [what, how] = row.scenario.split('-') as [string, string];
-      const writes = ['ticket', 'review', 'incident'].includes(what);
-      const action = (writes ? { type: what, ...(what === 'incident' ? { rideId: RIDE } : null) } : { type: 'navigate', screen: what }) as AssistantAction;
-      vi.mocked(router.push).mockClear();
-      vi.mocked(router.replace).mockClear();
-      vi.mocked(router.dismissTo).mockClear();
-      backend.requests.length = 0;
-      backend.onFunction('driver-assistant', () => reply({ action }));
-      const screen = await open({ character });
-      await ask('Hola');
-      const events: string[] = [];
-      if (await waitFor(() => { const el = byId(writes ? 'assistant-card' : 'assistant-open'); if (!el) throw new Error('no card'); return el; })) events.push('show');
-      if (how === 'tap') { events.push('tap'); await press(byId('assistant-open')!); }
-      if (how === 'cancel') { events.push('cancel'); await press(byId('assistant-card-cancel')!); }
-      if (how === 'confirm') {
-        if (what === 'incident') await press(document.querySelector<HTMLElement>('[role="radio"]')!);
-        events.push(`confirm:${what}`);
-        await press(byId('assistant-card-confirm')!);
-        await see('assistant-card-sent');
-      }
-      for (const [path] of [...vi.mocked(router.push).mock.calls, ...vi.mocked(router.replace).mock.calls, ...vi.mocked(router.dismissTo).mock.calls]) events.push(`open:${String(path)}`);
-      for (const request of written()) events.push(`write:${request.path.includes('support_tickets') ? 'ticket' : request.path.includes('incident_reports') ? 'incident' : 'review'}`);
-      row.events = events;
-      await screen.unmount();
+  // docs/qa/tg38-action-traces.md: 4 characters × 17 interactions, scored by its script. A test for each
+  // one: on a busy machine one that runs out of time leaves the others alone.
+  const script = path.resolve(__dirname, '../../../../../scripts/qa/driver-action-traces.mjs');
+  const traces = (command: string, input?: string) => JSON.parse(spawnSync(process.execPath, [script, command], { input, encoding: 'utf8' }).stdout);
+  const rows = traces('prepare') as Array<{ profile: string; scenario: string; events: string[] | null }>;
+  const DRIVERS: Record<string, AssistantCharacter> = { tricycle: 'pancho', motorcycle: 'yani', car: 'rafa', comfort: 'mariela' };
+  it.each(rows.map((row) => [row.profile, row.scenario, row] as const))('the evaluation with the %s, %s: nothing opens and nothing is written without a tap', async (profile, scenario, row) => {
+    const [what, how] = scenario.split('-') as [string, string];
+    const writes = ['ticket', 'review', 'incident'].includes(what);
+    const action = (writes ? { type: what, ...(what === 'incident' ? { rideId: RIDE } : null) } : { type: 'navigate', screen: what }) as AssistantAction;
+    backend.onFunction('driver-assistant', () => reply({ action }));
+    await open({ character: DRIVERS[profile] });
+    await ask('Hola');
+    const events: string[] = [];
+    if (await see(writes ? 'assistant-card' : 'assistant-open')) events.push('show');
+    if (how === 'tap') { events.push('tap'); await press(byId('assistant-open')!); }
+    if (how === 'cancel') { events.push('cancel'); await press(byId('assistant-card-cancel')!); }
+    if (how === 'confirm') {
+      if (what === 'incident') await press(document.querySelector<HTMLElement>('[role="radio"]')!);
+      events.push(`confirm:${what}`);
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
     }
-    const { passed, failed, pending } = JSON.parse(run('check', JSON.stringify(rows)).stdout);
-    expect(failed).toEqual([]);
-    expect(passed).toBe(17);
-    expect(pending).toHaveLength(51);
+    for (const [path] of [...vi.mocked(router.push).mock.calls, ...vi.mocked(router.replace).mock.calls, ...vi.mocked(router.dismissTo).mock.calls]) events.push(`open:${String(path)}`);
+    for (const request of written()) events.push(`write:${request.path.includes('support_tickets') ? 'ticket' : request.path.includes('incident_reports') ? 'incident' : 'review'}`);
+    row.events = events;
+  });
+  it('and the script of the evaluation passes the 68', () => {
+    expect(traces('check', JSON.stringify(rows))).toMatchObject({ passed: 68, failed: [], pending: [] });
   });
 });
 
