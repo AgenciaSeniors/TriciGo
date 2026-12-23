@@ -30,6 +30,8 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
+const corner = vi.hoisted(() => ({ follow: vi.fn(() => () => undefined) }));
+vi.mock('@/lib/siteTopCorner', () => ({ keepCornerUnderSiteTop: corner.follow }));
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
@@ -187,6 +189,18 @@ it('routes already drawn stay after the change', async () => {
 });
 
 describe('the tracking map shows the Mapbox logo and attribution (TG-8)', () => {
+  // TG-8 sweep: in a page's flow (/rides/[id]) the corner follows the sticky header;
+  // inside .track-map-hero track.css places it.
+  it('follows the sticky header only outside the tracking pages', async () => {
+    corner.follow.mockClear();
+    await openTrip('in_progress');
+    expect(corner.follow).toHaveBeenCalledTimes(1);
+    corner.follow.mockClear();
+    await renderScreen(() => <div className="track-map-hero"><Trip status="in_progress" /></div>);
+    await fire('load');
+    expect(corner.follow).not.toHaveBeenCalled();
+  });
+
   it('puts the logo and one compact attribution top-left, clear of the panel and the trip bar', async () => {
     fake.controls = [];
     await openTrip('in_progress');

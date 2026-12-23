@@ -24,6 +24,7 @@ import {
 import { useTranslation } from '@tricigo/i18n/web';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import { createWebMap } from '@/lib/createWebMap';
+import { keepCornerUnderSiteTop } from '@/lib/siteTopCorner';
 import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
@@ -288,8 +289,13 @@ export default function TrackingMap({
     appearanceRef.current = appearance;
     mapRef.current = map;
 
+    // TG-8 sweep: track.css places the corner on the tracking pages (.track-map-hero); a map in
+    // a page's flow (/rides/[id]) scrolls under the sticky header and its corner follows it.
+    const stopCorner = container.closest('.track-map-hero') ? () => {} : keepCornerUnderSiteTop(map);
+
     return () => {
       stopWatching();
+      stopCorner();
       appearance.stop();
       appearanceRef.current = null;
       map.remove();
