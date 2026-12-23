@@ -16,7 +16,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { PartnerPlacesCarousel } from './PartnerPlacesCarousel';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, darkColors, subtleText } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
@@ -1070,7 +1070,9 @@ function AddressSearchInputInner({
           ref={inputRef}
           className="flex-1 text-base text-neutral-900 dark:text-neutral-100 ml-2 py-1"
           placeholder={placeholder ?? t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
-          placeholderTextColor={isDark ? darkColors.text.tertiary : colors.text.tertiary}
+          // TG-100 B3: on the field's dark:bg-neutral-800 (#262626) darkColors.text.tertiary was 4.38:1;
+          // subtleText.dark is 5.25:1. Light stays #666666 on neutral-100 (5.0:1).
+          placeholderTextColor={isDark ? subtleText.dark : colors.text.tertiary}
           value={query}
           onChangeText={handleTextChange}
           onFocus={handleFocus}
