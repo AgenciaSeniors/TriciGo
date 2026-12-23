@@ -11,8 +11,11 @@
 //   - No `new ….Map(…)` (mapbox-gl) outside the helper: every web map is built by
 //     createMapboxWebMap(), which adds the attribution in the same call.
 //   - No CSS (a .css file, or a string or template literal of a .ts/.tsx file)
-//     hides a Mapbox control: display none, visibility hidden or collapse, or an
-//     opacity of zero in any spelling.
+//     hides a Mapbox control: display none, visibility hidden or collapse, an
+//     opacity of zero in any spelling, a width or height of zero, or a scale to
+//     nothing; a `var(--x, 0)` counts as its fallback (TG8-C3-09).
+//   - A computed key that is a literal (`['attributionControl']`) counts as the key,
+//     and mapbox-gl's Map imported or destructured under another name counts as Map.
 // ============================================================
 
 import ts from 'typescript';
@@ -50,6 +53,11 @@ function isOff(e: ts.Expression | undefined): boolean {
 
 function propName(name: ts.PropertyName | ts.JsxAttributeName): string | null {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text;
+  // TG8-C3-09: `['attributionControl']: false`, a computed key that is a literal.
+  if (ts.isComputedPropertyName(name)) {
+    const e = unwrap(name.expression);
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
+  }
   if (ts.isJsxNamespacedName?.(name)) return null;
   return null;
 }
@@ -75,6 +83,22 @@ export function checkCode(file: string, text: string): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const isHelper = file === HELPER_FILE;
   const flag = (node: ts.Node, why: string) => out.push(`${file}:${lineOf(sf, node)}: ${why}`);
+  // TG8-C3-09: mapbox-gl's Map under another name (`import { Map as GlMap }`, `const { Map: GlMap } = …`).
+  const mapAliases = new Set<string>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === 'mapbox-gl') {
+      const named = node.importClause?.namedBindings;
+      if (named && ts.isNamedImports(named)) {
+        for (const el of named.elements) if ((el.propertyName ?? el.name).text === 'Map') mapAliases.add(el.name.text);
+      }
+    }
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && ts.isIdentifier(node.name)) {
+      const key = node.propertyName && (ts.isIdentifier(node.propertyName) || ts.isStringLiteral(node.propertyName)) ? node.propertyName.text : null;
+      if (key === 'Map') mapAliases.add(node.name.text);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(sf);
 
   const visit = (node: ts.Node): void => {
     // Native MapView.
@@ -124,7 +148,8 @@ export function checkCode(file: string, text: string): string[] {
     if (!isHelper && ts.isNewExpression(node)) {
       const callee = unwrap(node.expression);
       if ((ts.isPropertyAccessExpression(callee) && callee.name.text === 'Map')
-        || (ts.isElementAccessExpression(callee) && ts.isStringLiteral(callee.argumentExpression) && callee.argumentExpression.text === 'Map')) {
+        || (ts.isElementAccessExpression(callee) && ts.isStringLiteral(callee.argumentExpression) && callee.argumentExpression.text === 'Map')
+        || (ts.isIdentifier(callee) && mapAliases.has(callee.text))) {
         flag(node, 'a web map built without createMapboxWebMap()');
       }
     }
@@ -166,11 +191,15 @@ export function checkCssText(cssIn: string): string[] {
     const i = text.indexOf(':');
     if (i < 0) return;
     const prop = text.slice(0, i).trim().toLowerCase();
-    const value = text.slice(i + 1).replace(/!\s*important/i, '').trim().toLowerCase();
+    // A custom property's fallback is the value a page without it gets: `var(--x, 0)` is 0.
+    const value = withFallbacks(text.slice(i + 1).replace(/!\s*important/i, '').trim().toLowerCase());
     const hides =
       (prop === 'display' && value === 'none')
       || (prop === 'visibility' && (value === 'hidden' || value === 'collapse'))
-      || (prop === 'opacity' && isZero(value));
+      || (prop === 'opacity' && isZero(value))
+      // TG8-C3-09: a box of no size, or scaled to nothing.
+      || (['width', 'height', 'max-width', 'max-height'].includes(prop) && isZero(value))
+      || (prop === 'transform' && scalesToNothing(value));
     if (hides) out.push(`CSS hides a Mapbox control: ${selector} { ${prop}: ${value} }`);
   };
   for (const ch of css) {
@@ -195,8 +224,31 @@ export function checkCssText(cssIn: string): string[] {
 }
 
 function isZero(value: string): boolean {
-  const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*%?$/.exec(value);
+  const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(%|px|em|rem|vw|vh|pt)?$/.exec(value.trim());
   return m != null && Number(m[1]) === 0;
+}
+
+/** `var(--x, fallback)` read as its fallback (innermost first); without one it stays as written. */
+function withFallbacks(value: string): string {
+  let v = value;
+  for (let i = 0; i < 5; i++) {
+    const next = v.replace(/var\(\s*--[\w-]+\s*,\s*([^()]*)\)/g, '$1');
+    if (next === v) break;
+    v = next;
+  }
+  return v.trim();
+}
+
+/** A transform with a scale that flattens the box on x or y. */
+function scalesToNothing(value: string): boolean {
+  for (const m of value.matchAll(/scale(3d|x|y|z)?\(([^)]*)\)/g)) {
+    const axis = m[1] ?? '';
+    const args = (m[2] ?? '').split(/[\s,]+/).filter(Boolean);
+    if (axis === 'z') continue;
+    const xy = axis === '3d' ? args.slice(0, 2) : args.length > 0 ? args : [];
+    if (xy.some((a) => isZero(a))) return true;
+  }
+  return false;
 }
 
 /** CSS violations of a .css file, as `file: why`. */
@@ -208,7 +260,7 @@ export function checkCss(file: string, text: string): string[] {
  * Text any rule could match. A file without it is skipped unparsed (the guard
  * reads every source file of the apps); the filter only has to be wide enough.
  */
-const MAY_MATTER = /MapView|logoEnabled|attributionEnabled|attributionControl|\.\s*Map\b|\[\s*['"`]Map['"`]\s*\]|mapboxgl-ctrl/;
+const MAY_MATTER = /MapView|logoEnabled|attributionEnabled|attributionControl|\.\s*Map\b|\[\s*['"`]Map['"`]\s*\]|mapboxgl-ctrl|mapbox-gl|\bMap\s*(?:as\b|:)/;
 
 /** Every violation of one file. */
 export function checkFile(file: string, text: string): string[] {

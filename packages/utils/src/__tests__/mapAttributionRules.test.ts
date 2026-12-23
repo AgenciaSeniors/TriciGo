@@ -147,3 +147,45 @@ describe('TG8-09: overrides and nested CSS', () => {
     expect(checkFile('apps/x/A.tsx', 'const css = `.mapboxgl-ctrl-logo { opacity: 1 } .x { top: ${h}px }`;')).toEqual([]);
   });
 });
+
+// TG8-C3-09 (cross-review tg8-map-attribution-c3): the reviewer's mutations, each next to a
+// valid map or rule that must still pass.
+describe('TG8-C3-09: sizes, transforms, fallbacks, computed keys and aliases', () => {
+  it.each([
+    '.mapboxgl-ctrl-logo { width: 0 !important; }',
+    '.mapboxgl-ctrl-logo { height: 0px; }',
+    '.mapboxgl-ctrl-attrib { max-width: 0; }',
+    '.mapboxgl-ctrl-attrib { max-height: 0 }',
+    '.mapboxgl-ctrl-attrib { transform: scale(0); }',
+    '.mapboxgl-ctrl-logo { transform: translateX(4px) scaleX(0); }',
+    '.mapboxgl-ctrl-logo { transform: scale3d(0, 0, 1); }',
+    '.mapboxgl-ctrl-logo { opacity: var(--logo-opacity, 0); }',
+    '.mapboxgl-ctrl-logo { width: var(--w, 0px); }',
+  ])('fail on %s', (css) => {
+    expect(checkFile('apps/x/a.css', css)).not.toEqual([]);
+  });
+
+  it.each([
+    '.mapboxgl-ctrl-logo { width: 88px; }',
+    '.mapboxgl-ctrl-attrib { transform: scale(1); }',
+    '.mapboxgl-ctrl-logo { transform: translateY(0); }',
+    '.mapboxgl-ctrl-logo { opacity: var(--logo-opacity, 1); }',
+    '.mapboxgl-ctrl-top-left { top: 0; bottom: auto; }',
+  ])('pass %s', (css) => {
+    expect(checkFile('apps/x/a.css', css)).toEqual([]);
+  });
+
+  it('fail on a computed literal key', () => {
+    expect(checkFile('apps/x/A.ts', "const o = { ['attributionControl']: false };")).not.toEqual([]);
+    expect(checkFile('apps/x/A.ts', 'const o = { [`logoEnabled`]: 0 };')).not.toEqual([]);
+    expect(checkFile('apps/x/A.ts', "const o = { ['attributionControl']: true };")).toEqual([]);
+  });
+
+  it('fail on mapbox-gl’s Map imported under another name', () => {
+    expect(checkFile('apps/x/A.ts', "import { Map as GlMap } from 'mapbox-gl';\nconst m = new GlMap({ container });")).not.toEqual([]);
+    expect(checkFile('apps/x/A.ts', "import mapboxgl from 'mapbox-gl';\nconst { Map: GlMap } = mapboxgl;\nconst m = new GlMap({ container });")).not.toEqual([]);
+    expect(checkFile('apps/x/A.ts', "const { Map: GlMap } = await import('mapbox-gl');\nconst m = new GlMap({ container });")).not.toEqual([]);
+    // A valid map next to it, and the built-in Map.
+    expect(checkFile('apps/x/A.ts', "import mapboxgl from 'mapbox-gl';\nconst m = createMapboxWebMap(mapboxgl, { container }, 'top-left');\nconst seen = new Map<string, number>();")).toEqual([]);
+  });
+});
