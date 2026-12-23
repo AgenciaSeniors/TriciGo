@@ -1,7 +1,7 @@
 ---
 {
   "title": "Entender cuánto te queda de los viajes",
-  "date": "2026-12-19",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "earnings"
@@ -23,7 +23,7 @@ Si faltan viajes o aparece un error, revisa el período y desliza hacia abajo pa
 ## Definir o cambiar la meta diaria
 
 1. En **Hoy**, toca **Establecer meta del día**. Si ya tienes una meta, toca **Cambiar meta**.
-2. Escribe un importe de 1 a 999999 CUP usando solo dígitos. Por ejemplo, para una meta de 750 CUP, escribe **750**.
+2. Escribe un importe de 1 a 999999 CUP usando solo dígitos. Por ejemplo, para una meta de 750 CUP, escribe 750.
 3. Toca **Guardar** y comprueba el importe en **Meta del día**.
 
-Si aparece un aviso, la meta anterior se conserva. Corrige el importe en el mismo campo, sin signos, puntos ni comas, y vuelve a guardarlo. Para salir sin guardar, toca **✕** (**Cancelar**).
+Si aparece un aviso, la meta anterior se conserva. Corrige el importe en el mismo campo, sin signos, puntos ni comas, y vuelve a guardarlo. Para salir sin guardar, toca la ✕ que está junto a **Guardar**.

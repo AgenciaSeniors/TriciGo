@@ -1,7 +1,7 @@
 ---
 {
   "title": "Confirm pickup or arrival at your destination",
-  "date": "2026-12-20",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "arrival-confirmation"
@@ -13,14 +13,18 @@
 }
 ---
 
-If a question appears in your active ride in the app or on the web tracking page, check what it asks before answering. GPS distance alone cannot tell you whether your driver is with you.
+If the GPS places the driver away from the meeting point, TriciGo asks you before letting them mark their arrival. The question appears in the active ride in the app or on the tracking page on the website. Read it carefully before you answer.
 
-- At pickup, tap **Yes, I see them** only if you can see the driver. If you are still looking for them, tap **I don't see them**.
-- At your destination, tap **Yes, I arrived** only once you are there. If you are still on the way, tap **Not yet**.
-- If you booked for someone else, ask them first. If you cannot verify the arrival, choose **I cannot confirm**.
+- **Is your driver here?** Tap **Yes, I see them** only if you see the driver. If not, tap **I don't see them**. If this question appears at the end of the ride, answer yes only if you have reached your destination.
+- **Have you reached your destination?** Tap **Yes, I arrived** only once you are there. If you are still on the way, tap **Not yet**.
+- **Did you reach your destination?** This question shows the price. If you tap **Yes, I'm here**, the ride closes and that price is charged. If you have not arrived yet, tap **No, not yet**.
+
+If you sent a package, ask the person receiving it first.
 
 ## If you answered no
 
-If the screen says we told your driver, you do not need to repeat your answer. Once you see the driver or reach your destination, you can confirm if the question is still on screen.
+Call the driver or write to them in the [chat](chat.en.md). If the screen says **We told your driver you cannot see them yet**, you do not need to answer again. If it says we could not tell them, your answer did not reach them. You can confirm later if the question is still on the screen.
 
-If you see “We could not tell your driver”, call them or use the ride chat. If the request changed, read the new question before answering.
+## If the driver lost GPS
+
+In the app you will see **Driver without GPS**. Tap **Continue anyway** to go on and agree by chat or by phone, or **Cancel ride** to cancel at no charge. On the website, that button says **Cancel at no charge**.

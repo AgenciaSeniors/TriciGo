@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check how much you keep from your rides",
-  "date": "2026-12-19",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "earnings"
@@ -23,7 +23,7 @@ If rides are missing or an error appears, check the period and pull down to refr
 ## Set or change your daily goal
 
 1. Under **Today**, tap **Set today's goal**. If you already have one, tap **Change goal**.
-2. Enter an amount from 1 to 999999 CUP using digits only. For a goal of 750 CUP, enter **750**.
+2. Enter an amount from 1 to 999999 CUP using digits only. For a goal of 750 CUP, enter 750.
 3. Tap **Save** and check the amount under **Today's goal**.
 
-If a warning appears, your previous goal stays in place. Correct the amount in the same field without signs, periods or commas, then save again. To leave without saving, tap **✕** (**Cancel**).
+If a warning appears, your previous goal stays in place. Correct the amount in the same field without signs, periods or commas, then save again. To leave without saving, tap the ✕ next to **Save**.

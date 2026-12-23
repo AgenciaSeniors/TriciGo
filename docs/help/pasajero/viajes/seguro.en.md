@@ -1,7 +1,7 @@
 ---
 {
   "title": "Can I add insurance to my ride?",
-  "date": "2026-12-21",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "trip-insurance"
@@ -12,6 +12,6 @@
 }
 ---
 
-In TriciGo 2.0.0, you cannot add insurance when requesting a ride in the app or on the website. The fare alone does not confirm that you have coverage.
+For now you cannot add insurance when requesting a ride, in the app or on the website. The fare alone does not confirm that you have coverage.
 
-If you have questions about coverage or the fare, open **Profile → Support** in the app before confirming your ride.
+If you have questions about the coverage or the amount of a ride, [write to support](../ayuda/contacto.en.md) before confirming your request.

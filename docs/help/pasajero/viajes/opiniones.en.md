@@ -1,7 +1,7 @@
 ---
 {
   "title": "Rate your driver and read their reviews",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "reviews"
@@ -16,11 +16,13 @@
 }
 ---
 
-1. When the ride ends, choose one to five stars. To rate later, tap **Done** without selecting any stars.
-2. If tags appear, check which ones are selected. The app may select the first tag when you choose a rating. Tap it to remove it if it doesn’t describe your ride.
-3. You can add a comment. Leave out phone numbers, addresses and other private details. Other signed-in users can read your review on the driver’s profile.
-4. Tap **Submit rating**. You can rate each ride once.
+1. When the ride ends, choose one to five stars. If you prefer to do it later, tap **Done** in the app without choosing stars. On the website, you can leave the page without rating.
+2. If tags appear, check which ones are selected. The app may select the first one when you choose the stars. Tap it to remove it if it does not describe your ride.
+3. You can add a comment. Leave out phone numbers, addresses and private details: other signed-in people can read your review on the driver's profile.
+4. Tap **Submit rating**. You can rate each ride only once.
 
-To rate later, open **My rides** in the app or **Ride history** on the web and select the completed ride. If the app can’t check whether you’ve already rated it, tap **Retry**.
+If you already chose stars and prefer not to rate, tap **Skip** in the app and then the **Skip rating?** notice.
 
-In the app, open the ride details and tap **View driver profile** when available to read recent reviews.
+To do it later, open **My rides** in the app or **Rides** in the website menu and choose the completed ride. If the app cannot check whether you already rated it, tap **Retry**.
+
+To read the driver's reviews, see how to [check their profile](perfil-del-conductor.en.md).

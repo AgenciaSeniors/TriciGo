@@ -1,7 +1,7 @@
 ---
 {
   "title": "Qué hacer si la app espera confirmación de llegada",
-  "date": "2026-12-20",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "arrival-confirmation"
@@ -12,13 +12,18 @@
 }
 ---
 
-Si ves **Esperando confirmación** después de tocar **Llegué al pasajero** o **Llegué al destino**, revisa dónde estás con el vehículo detenido. La distancia que aparece junto al aviso no es una respuesta del pasajero.
+Cuando el GPS te ubica a más de unos 100 metros del punto marcado, la app le pregunta al pasajero antes de marcar tu llegada y ves **Esperando confirmación**. Detente en un lugar seguro y revisa dónde estás. La distancia que aparece junto al aviso no es una respuesta del pasajero.
 
-- Si el pasajero indica que no te ve o que aún no llegaron al destino, llámalo para aclarar el punto o pide ayuda a soporte.
-- Si ves **Pasajero confirmó**, revisa el paso actual. Si la app aún te pide marcar la llegada, toca el botón de ese paso y comprueba que el viaje avance.
+- Lo más rápido es acercarte al punto marcado y tocar otra vez **Llegué al pasajero** o **Llegué al destino**. Cerca del punto no hace falta que el pasajero responda.
+- Si ves **Pasajero confirmó**, o si **Esperando confirmación** desaparece, toca otra vez el botón de ese paso. La confirmación vale 5 minutos.
+- Si el pasajero no responde o te dice que no te ve, llámalo para aclarar el punto. Si no se ponen de acuerdo, [pide ayuda a soporte](../ayuda/contacto.es.md).
 
-## Si ya llegaron al destino y no hay respuesta
+## Si el destino marcado está lejos de donde van
 
-Si ves **El pasajero ya llegó**, tócalo solo si el pasajero ya está en su destino. Lee el aviso antes de elegir **Sí, confirmar**. Se guardará tu ubicación. Esta opción puede no estar disponible.
+Si estás a más de unos 500 metros del destino marcado, al tocar **Llegué al destino** aparece **Estás lejos del destino marcado**. Si el pasajero ya está donde quería ir, toca **El pasajero ya llegó — Finalizar aquí**. Se guarda tu ubicación.
 
-Si falla la confirmación, comprueba la conexión, el GPS y el estado del viaje antes de volver a intentarlo. Marcar la llegada y finalizar el viaje son pasos distintos.
+Marcar la llegada no cobra el viaje. Después toca **Finalizar viaje**.
+
+## Si tu teléfono no da la ubicación
+
+Si aparece **GPS no disponible**, activa la ubicación del teléfono. Si sigue sin funcionar, toca **Avisarle al pasajero** y espera su respuesta. Si acepta seguir, puedes marcar la llegada sin GPS.

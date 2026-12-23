@@ -1,7 +1,7 @@
 ---
 {
   "title": "Find routes by province or from Havana airport",
-  "date": "2026-12-19",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "transport"
@@ -16,10 +16,10 @@
 }
 ---
 
-Open [Transport in Cuba](https://tricigo.com/transporte) on the website. The directory is in Spanish.
+Open [Transport in Cuba](https://tricigo.com/transporte) on the website. These pages are in Spanish.
 
-- Under **Elige tu provincia**, open the page for your area. Select **Dónde funcionamos** to check coverage.
-- Under **Municipios**, only linked names open a city page. If your municipality appears without a link, select **Pedir un viaje** from the province page. City pages have the same button.
-- Leaving José Martí airport? Follow the airport link and choose your destination if listed. Select **Pedir mi viaje** on the airport or route page.
+- Under **Elige tu provincia**, open the page for your area. Look at **Dónde funcionamos** to check the coverage.
+- On your province's page, scroll down to the list of municipalities. Only the names with a link open a city page. If yours has no link, select **Pedir un viaje** on that same page.
+- If you are leaving José Martí airport, follow the airport link and choose your destination if it is listed. Select **Pedir mi viaje** on the airport page or on the route page.
 
-Enter the exact pickup point and destination in the form. Check the price before confirming. The directory shows examples. Opening a page does not request a ride or guarantee a driver.
+In the form, enter the exact pickup point and the destination. Check the price before confirming. The list of routes is only a guide. Opening a page does not request a ride or guarantee that a driver is available.

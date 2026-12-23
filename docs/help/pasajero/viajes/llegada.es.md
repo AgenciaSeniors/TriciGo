@@ -1,7 +1,7 @@
 ---
 {
   "title": "Confirmar la recogida o la llegada al destino",
-  "date": "2026-12-20",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "arrival-confirmation"
@@ -13,14 +13,18 @@
 }
 ---
 
-Si aparece una pregunta en el viaje activo de la app o en el seguimiento de la web, comprueba qué te pide antes de responder. La distancia del GPS por sí sola no confirma que el conductor esté contigo.
+Si el GPS ubica al conductor lejos del punto, TriciGo te pregunta a ti antes de dejarle marcar la llegada. La pregunta sale en el viaje activo de la app o en el seguimiento de la web. Léela bien antes de responder.
 
-- En la recogida, toca **Sí, lo veo** solo si ves al conductor. Si todavía no lo encuentras, toca **No lo veo**.
-- En el destino, toca **Sí, ya llegué** solo cuando hayas llegado. Si sigues en camino, toca **Todavía no**.
-- Si pediste el viaje para otra persona, pregúntale primero. Si no puedes comprobar la llegada, elige **No puedo confirmarlo**.
+- **¿Tu conductor está aquí?** Toca **Sí, lo veo** solo si lo ves. Si no, toca **No lo veo**. Si esta pregunta sale al final del viaje, responde que sí solo si ya llegaste a tu destino.
+- **¿Ya llegaste a tu destino?** Toca **Sí, ya llegué** solo cuando hayas llegado. Si sigues en camino, toca **Todavía no**.
+- **¿Llegaste a tu destino?** Esta pregunta muestra el precio. Si tocas **Sí, llegué**, el viaje se cierra y se cobra ese precio. Si todavía no llegaste, toca **No, todavía no**.
+
+Si enviaste un paquete, pregúntale primero a quien lo recibe.
 
 ## Si respondiste que no
 
-Si la pantalla indica que le avisamos al conductor, no tienes que repetir la respuesta. Cuando lo veas o llegues al destino, puedes confirmar si la pregunta sigue en pantalla.
+Llama al conductor o escríbele por el [chat](chat.es.md). Si la pantalla dice **Le avisamos a tu conductor que todavía no lo ves**, no tienes que repetir la respuesta. Si dice que no pudimos avisarle, tu respuesta no le llegó. Puedes confirmar después si la pregunta sigue en pantalla.
 
-Si aparece «No pudimos avisarle a tu conductor», llámalo o escríbele por el chat. Si la solicitud cambió, lee la nueva pregunta antes de responder.
+## Si el conductor se quedó sin GPS
+
+En la app verás **Conductor sin GPS**. Toca **Continuar igual** para seguir y ponerse de acuerdo por chat o por llamada, o **Cancelar viaje** para cancelarlo sin cargo. En la web, ese botón dice **Cancelar sin cargo**.
