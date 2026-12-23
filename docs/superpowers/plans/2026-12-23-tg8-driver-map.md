@@ -75,6 +75,16 @@ and the home and the trip stay dark, so there is no half state on screen.
   under `road-label-simple`, which `light-v11` and `dark-v11` both have
   (`mapbox-v11-layers.json`). Another style needs that checked first.
 
+## The header of the home (2053)
+
+On a phone of 360 points the role was cut ("Condu…"), and with the bell and "Fuera de línea"
+the language covered half of the logo. The four parts asked for 385 points and there are 328.
+
+- The role goes under the wordmark. The card is as wide as the wordmark and does not give way.
+- The language is a round button of 44, like the bell. Its menu is solid.
+- Only the state gives way: "Fuera de línea" goes in two lines at 320 points.
+- Everything is 44 high, so `TRIP_HEADER_H` and what hangs from it stay as they were.
+
 ## Traps for whoever touches this next
 
 - A colour or a size of the map goes in `mapBrand.ts`, not here. A guard in

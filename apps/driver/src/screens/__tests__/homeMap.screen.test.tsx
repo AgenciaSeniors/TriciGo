@@ -15,6 +15,7 @@ import { getButton, getByText, press, renderScreen, screenText, waitFor } from '
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { i18n } from '@tricigo/i18n';
 import { MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -85,11 +86,12 @@ afterEach(() => {
   act(() => heard.forEach((listener) => listener({ isConnected: true, isInternetReachable: true })));
 });
 
-async function showHome(theme: MapThemeName, { online = true } = {}) {
+async function showHome(theme: MapThemeName, { online = true, bell = false } = {}) {
   phoneSchemeStore.setState({ scheme: theme });
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [{ ...PROFILE, is_online: online }]));
+  if (bell) backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ key: 'notification_center_enabled', value: true }]));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_demand_hotspots', () => json([
     { id: 'h1', lat: 23.14, lng: -82.36, intensity: 0.8, live_rides_count: 2, historical_rides_count: 9 },
@@ -181,8 +183,58 @@ describe('the home over the map', () => {
   it.each(THEMES)('the header reads over the map, in %s', async (theme) => {
     await showHome(theme);
     expect(reads(getByText(tr('home.online', D)), theme)).toBeGreaterThanOrEqual(4.5);
-    expect(reads(getByText(tr('common.driver_label', D)), theme)).toBeGreaterThanOrEqual(3);
+    expect(reads(getByText(tr('common.driver_label', D)), theme)).toBeGreaterThanOrEqual(4.5);
     expect(reads(getByText('ES'), theme)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // jsdom gives nothing a size, so this adds up what the styles say. The widths of the words are
+  // Inter's at 13 points, measured in a browser: "En línea" whole, and "Fuera de" over "línea".
+  it.each([
+    ['En línea', true, 360, 50], ['Fuera de línea', false, 360, 55], ['En línea', true, 320, 50], ['Fuera de línea', false, 320, 55],
+  ] as const)('the logo, "Conductor", the language, the bell and "%s" fit side by side (online: %s, %i points wide)', async (state, online, width, longestLine) => {
+    await showHome('light', { online, bell: true });
+    const style = (element: Element) => getComputedStyle(element);
+    const px = (value: string) => parseFloat(value) || 0;
+    // jsdom does not split `gap` into columnGap: read as such, it counted as 0.
+    const gap = (element: Element) => px(style(element).gap);
+    /** Padding and border on both sides. */
+    const sides = (element: Element) => ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, side) => sum + px(style(element)[side as 'paddingLeft']), 0);
+    const bell = await waitFor(() => getButton(tr('notifications.title', D)));
+    const actions = bell.parentElement!;
+    const row = actions.parentElement!;
+    const [card] = [...row.children];
+    const role = getByText(tr('common.driver_label', D));
+    // The role goes under the wordmark, so the card is as wide as the wordmark, and it does not give way.
+    expect(style(role.parentElement!).flexDirection).toBe('column');
+    expect(style(card!).flexShrink).toBe('0');
+    const logo = role.previousElementSibling!;
+    expect(px(style(logo).width)).toBeGreaterThanOrEqual(76);
+    const words = getByText(state);
+    const pill = words.parentElement!;
+    const [dot] = [...pill.children];
+    expect([style(actions).flexShrink, style(pill).flexShrink, style(words).flexShrink], 'only the state gives way').toEqual(['1', '1', '1']);
+    expect(style(words).getPropertyValue('-webkit-line-clamp')).toBe('2');
+    const round = [...actions.children].slice(0, 2).map((child) => px(style(child.matches('[role="button"]') ? child : child.querySelector('[role="button"]')!).width));
+    expect(round).toEqual([44, 44]);
+    const needs = px(style(logo).width) + sides(card!) + gap(row) + round[0]! + round[1]! + 2 * gap(actions)
+      + sides(pill) + px(style(dot!).width) + gap(pill) + longestLine;
+    expect([gap(row), gap(actions), gap(pill), sides(card!), sides(pill)].every((space) => space > 0), 'every space was read').toBe(true);
+    expect(needs).toBeLessThanOrEqual(width - 2 * 16);
+  });
+
+  it('the language is a round button like the bell: it says its name and opens the three languages', async () => {
+    await showHome('light');
+    const button = getButton(`${tr('onboarding.language', D)}, ES`);
+    expect(screenText()).not.toContain(tr('onboarding.lang_en', D));
+    await press(button);
+    for (const code of ['es', 'en', 'pt']) getByText(tr(`onboarding.lang_${code}`, D));
+    try {
+      await press(getByText(tr('onboarding.lang_en', D)));
+      await waitFor(() => getButton('Language, EN'));
+      getByText('Driver');
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
   });
 
   it.each(THEMES)('its round buttons read on and off and stand in one column, in %s', async (theme) => {

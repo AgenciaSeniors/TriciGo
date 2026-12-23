@@ -12,8 +12,8 @@ const LANGUAGES = [
 ] as const;
 
 interface LanguageSwitcherProps {
-  /** 'pill' = glassmorphism for floating header, 'compact' = onboarding header */
-  variant?: 'pill' | 'compact';
+  /** 'pill' = login, 'compact' = onboarding header, 'round' = over the map, next to the bell */
+  variant?: 'pill' | 'compact' | 'round';
 }
 
 export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps) {
@@ -30,26 +30,31 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
     [i18n],
   );
 
-  const isPill = variant === 'pill';
+  const isPill = variant !== 'compact';
+  const isRound = variant === 'round';
 
   return (
     <View style={s.wrapper}>
       <Pressable
         onPress={() => setShowPicker(!showPicker)}
-        style={[s.trigger, isPill ? s.triggerPill : s.triggerCompact]}
+        style={[s.trigger, isPill ? s.triggerPill : s.triggerCompact, isRound && s.triggerRound]}
+        accessibilityRole="button"
+        accessibilityLabel={`${t('onboarding.language')}, ${currentLang.toUpperCase()}`}
+        accessibilityState={{ expanded: showPicker }}
       >
         <Ionicons name="globe-outline" size={isPill ? 15 : 14} color="#FF4D00" />
         <Text
           variant="caption"
-          style={{ color: '#FF4D00', fontWeight: '700', fontSize: isPill ? 12 : 11 }}
+          maxFontSizeMultiplier={isRound ? 1.2 : undefined}
+          style={[{ color: '#FF4D00', fontWeight: '700', fontSize: isPill ? 12 : 11 }, isRound && s.roundText]}
         >
           {currentLang.toUpperCase()}
         </Text>
-        <Ionicons name="chevron-down" size={12} color="rgba(255,255,255,0.7)" />
+        {!isRound && <Ionicons name="chevron-down" size={12} color="rgba(255,255,255,0.7)" />}
       </Pressable>
 
       {showPicker && (
-        <View style={[s.dropdown, isPill ? s.dropdownPill : s.dropdownCompact]}>
+        <View style={[s.dropdown, isPill ? s.dropdownPill : s.dropdownCompact, isRound && s.dropdownRound]}>
           {LANGUAGES.map((lang) => {
             const isActive = currentLang === lang.code;
             return (
@@ -99,6 +104,21 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },
+  // The bell's shape and size. As a pill of 77 it covered the logo at 360 points of width.
+  triggerRound: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 0,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+  },
+  roundText: {
+    fontSize: 11,
+    lineHeight: 13,
+  },
   triggerCompact: {
     backgroundColor: '#1a1a2e',
     borderRadius: 20,
@@ -118,6 +138,11 @@ const s = StyleSheet.create({
   dropdownPill: {
     backgroundColor: 'rgba(20,20,20,0.95)',
     borderColor: 'rgba(255,255,255,0.1)',
+  },
+  // Solid: the demand notice right below the header was read through it.
+  dropdownRound: {
+    top: 50,
+    backgroundColor: '#11172a',
   },
   dropdownCompact: {
     backgroundColor: '#1a1a2e',

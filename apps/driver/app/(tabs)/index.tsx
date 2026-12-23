@@ -1620,17 +1620,16 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
       <View style={[styles.logoCard, Platform.OS === 'web' && { backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' } as any]}>
         <Image
           source={require('../../assets/logo-wordmark-white.png')}
-          style={{ width: 76, height: 24 }}
+          style={{ width: 76, height: 19 }}
           resizeMode="contain"
         />
-        <View style={styles.logoDivider} />
-        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
+        <RNText numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
       </View>
 
       {/* Right actions */}
       <View style={styles.headerActions}>
         {/* Language Switcher */}
-        <LanguageSwitcher variant="pill" />
+        <LanguageSwitcher variant="round" />
 
         {notifEnabled && (
           <NotificationBell />
@@ -1644,7 +1643,7 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
         ) : (
           <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
             <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-            <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
+            <RNText numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
               {isOnline ? t('home.online') : t('home.offline')}
             </RNText>
           </View>
@@ -1678,18 +1677,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 5,
     marginBottom: 8,
   },
+  // The wordmark with the role under it: side by side, the bell and "Fuera de línea" left 60 of
+  // the 174 points they need on a phone of 360, and the language covered the logo.
   logoCard: {
-    flexDirection: 'row',
-    flexShrink: 1,
-    minWidth: 0,
-    alignItems: 'center',
+    flexDirection: 'column',
+    flexShrink: 0,
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: 'rgba(17,23,42,0.92)',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 12,
-    gap: 0,
     borderWidth: 1,
     borderColor: 'rgba(244,240,234,0.08)',
   },
@@ -1708,35 +1709,31 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     marginRight: 6,
   },
-  logoDivider: {
-    width: 1,
-    height: 14,
-    backgroundColor: 'rgba(244,240,234,0.12)',
-    marginHorizontal: 6,
-    alignSelf: 'center',
-  },
   logoSub: {
     fontSize: 11,
+    lineHeight: 13,
     fontWeight: '500',
-    color: 'rgba(244,240,234,0.5)',
+    color: 'rgba(244,240,234,0.72)',
     fontFamily: 'Inter',
-    alignSelf: 'flex-end',
-    marginBottom: 1,
-    flexShrink: 1,
   },
   headerActions: {
     flexDirection: 'row',
-    flexShrink: 0,
+    flexShrink: 1,
     alignItems: 'center',
-    gap: 10,
+    gap: 5,
   },
+  // The only part of the header that gives way: "Fuera de línea" goes in two lines on a narrow phone.
   statusPill: {
     flexDirection: 'row',
+    flexShrink: 1,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 22,
   },
   statusPillOnline: {
     // Solid: over the light map, the green text on a green tint was 1.6:1.
@@ -1754,12 +1751,14 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.06)',
   },
   statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   statusPillText: {
+    flexShrink: 1,
     fontSize: 13,
+    lineHeight: 16,
     fontWeight: '600',
     fontFamily: 'Inter',
   },
