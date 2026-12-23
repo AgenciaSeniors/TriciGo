@@ -16,7 +16,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
-import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
+import { AppError, rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import type { DeliveryDetails } from '@tricigo/api';
 import { colors, darkColors } from '@tricigo/theme';
@@ -90,6 +90,12 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
       </Animated.View>
     </Pressable>
   );
+}
+
+/** What the server had already charged when it refuses a second tip for the same attempt (00818). */
+function tipAlreadySent(err: unknown): number | null {
+  const amount = err instanceof AppError && err.code === 'TIP_ALREADY_SENT' ? Number(err.details?.amount) : 0;
+  return amount > 0 ? amount : null;
 }
 
 export function RideCompleteView() {
@@ -354,6 +360,14 @@ export function RideCompleteView() {
       ]).start();
       Toast.show({ type: 'success', text1: t('ride.tip_sent_confirmation') });
     } catch (err) {
+      const sent = tipAlreadySent(err);
+      if (sent) {
+        // The one before went through, with another amount: this one was not charged.
+        addConfirmedTip(activeRide.id, sent);
+        setTipSent(true);
+        Toast.show({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: formatTRC(sent) }) });
+        return;
+      }
       Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(err) });
     } finally {
       setSendingTip(false);

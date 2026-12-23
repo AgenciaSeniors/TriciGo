@@ -1,0 +1,121 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
+
+// addTip against a real supabase-js client, with a server that charges as add_tip_once does (00818):
+// an attempt id once per ride. What matters is what the wallet ends up paying.
+type Body = { p_ride_id: string; p_from_user_id: string; p_amount: number; p_attempt_id?: string };
+const server = {
+  /** Before 00818 is applied, PostgREST does not know add_tip_once. */
+  keyed: true,
+  charged: [] as Body[],
+  calls: [] as Array<{ name: string; body: Body }>,
+  /** What happens to the next calls: the answer is lost after (or before) charging, or the tip is refused. */
+  next: [] as Array<'lost-after' | 'lost-before' | 'no-balance'>,
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+async function answer(url: string, init: RequestInit): Promise<Response> {
+  const name = url.split('/rpc/')[1]!;
+  const body = JSON.parse(String(init.body)) as Body;
+  server.calls.push({ name, body });
+  if (name === 'add_tip_once' && !server.keyed) {
+    return json({ code: 'PGRST202', message: 'Could not find the function public.add_tip_once in the schema cache', details: null, hint: null }, 404);
+  }
+  const what = server.next.shift();
+  if (what === 'lost-before') throw new TypeError('Failed to fetch');
+  if (what === 'no-balance') return json({ code: 'P0001', message: 'Insufficient balance for tip', details: null, hint: null }, 400);
+  const known = name === 'add_tip_once'
+    ? server.charged.findIndex((t) => t.p_ride_id === body.p_ride_id && t.p_attempt_id === body.p_attempt_id) : -1;
+  if (known >= 0 && server.charged[known]!.p_amount !== body.p_amount) {
+    return json({ code: 'P0001', message: 'Tu propina anterior ya se había enviado. No te cobramos otra.', details: 'tip_attempt_conflict', hint: String(server.charged[known]!.p_amount) }, 400);
+  }
+  if (known < 0) server.charged.push(body);
+  if (what === 'lost-after') throw new TypeError('Failed to fetch');
+  return json(`tip-${known < 0 ? server.charged.length : known + 1}`);
+}
+
+const client = createClient('https://example.supabase.co', 'sb_publishable_test', {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: (input, init) => answer(String(input), init ?? {}) },
+});
+vi.mock('../../client', () => ({ getSupabaseClient: () => client }));
+
+import { rideService } from '../ride.service';
+
+const ANA = '00000000-0000-4000-8000-00000000000a';
+const EVA = '00000000-0000-4000-8000-00000000000e';
+let rides = 0;
+/** A ride of its own per test: the service remembers the open attempts for as long as it lives. */
+const newRide = () => `00000000-0000-4000-8000-1000000000${String(++rides).padStart(2, '0')}`;
+const amounts = () => server.charged.map((t) => t.p_amount);
+
+beforeEach(() => {
+  Object.assign(server, { keyed: true, charged: [], calls: [], next: [] });
+});
+
+describe('rideService.addTip', () => {
+  it('sent again after a lost answer, it is charged once', async () => {
+    const ride = newRide();
+    server.next = ['lost-after'];
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+    await expect(rideService.addTip(ride, ANA, 100)).resolves.toBe('tip-1');
+    expect(amounts()).toEqual([100]);
+  });
+
+  it('sent again when the first one never arrived, it is charged', async () => {
+    const ride = newRide();
+    server.next = ['lost-before', 'lost-before'];
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+    await rideService.addTip(ride, ANA, 100);
+    expect(amounts()).toEqual([100]);
+  });
+
+  it('two taps at once are one tip', async () => {
+    const ride = newRide();
+    await Promise.all([rideService.addTip(ride, ANA, 100), rideService.addTip(ride, ANA, 100)]);
+    expect(amounts()).toEqual([100]);
+  });
+
+  it('with another amount after a lost answer, it says what was charged and charges nothing', async () => {
+    const ride = newRide();
+    server.next = ['lost-after'];
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+    await expect(rideService.addTip(ride, ANA, 250)).rejects.toMatchObject({ code: 'TIP_ALREADY_SENT', details: { amount: 100 } });
+    expect(amounts()).toEqual([100]);
+    // That settles the first one: another tip from here is one the person asks for.
+    await rideService.addTip(ride, ANA, 50);
+    expect(amounts()).toEqual([100, 50]);
+  });
+
+  it('a second tip on purpose, on another ride or by another person is its own', async () => {
+    const ride = newRide();
+    const other = newRide();
+    await rideService.addTip(ride, ANA, 100);
+    await rideService.addTip(ride, ANA, 100);
+    server.next = ['lost-after'];
+    await expect(rideService.addTip(ride, ANA, 30)).rejects.toBeTruthy();
+    await rideService.addTip(other, ANA, 40);
+    await rideService.addTip(ride, EVA, 60);
+    expect(amounts()).toEqual([100, 100, 30, 40, 60]);
+    expect(new Set(server.charged.map((t) => t.p_attempt_id)).size).toBe(5);
+  });
+
+  it('after a refusal, the tip works once there is balance', async () => {
+    const ride = newRide();
+    server.next = ['no-balance'];
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toMatchObject({ message: 'Insufficient balance for tip' });
+    await rideService.addTip(ride, ANA, 100);
+    expect(amounts()).toEqual([100]);
+  });
+
+  it('works as before while 00818 is not applied', async () => {
+    const ride = newRide();
+    server.keyed = false;
+    await expect(rideService.addTip(ride, ANA, 100)).resolves.toBe('tip-1');
+    expect(server.calls.map((c) => c.name)).toEqual(['add_tip_once', 'add_tip']);
+    expect(server.calls[1]!.body).toEqual({ p_ride_id: ride, p_from_user_id: ANA, p_amount: 100 });
+    server.next = ['no-balance'];
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toMatchObject({ message: 'Insufficient balance for tip' });
+  });
+});

@@ -103,6 +103,10 @@ const pendingBookings = new Map<string, {
   atomic?: boolean;
 }>();
 
+// The tip whose answer never came, by rider and ride: sending it again repeats the attempt, so
+// add_tip_once (00818) charges it once. Closing the app forgets it.
+const openTipAttempts = new Map<string, string>();
+
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
 function bookingDraftText(value: unknown): string {
   if (value instanceof Date) return JSON.stringify(value.toISOString());
@@ -3336,15 +3340,29 @@ export const rideService = {
 
   /**
    * Add a tip to a completed ride (100% to driver, no commission).
+   *
+   * Calling it again after a lost answer repeats the same attempt, and add_tip_once (00818) charges an
+   * attempt once: the wallet is never charged twice for one tip. If that tip had gone through with
+   * another amount, it throws `TIP_ALREADY_SENT` with `details.amount`, what was charged.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('add_tip', {
-      p_ride_id: rideId,
-      p_from_user_id: fromUserId,
-      p_amount: amount,
-    });
+    const key = `${fromUserId}:${rideId}`;
+    const attempt = openTipAttempts.get(key) ?? newBookingId();
+    openTipAttempts.set(key, attempt);
+    const settle = () => {
+      if (openTipAttempts.get(key) === attempt) openTipAttempts.delete(key);
+    };
+    const args = { p_ride_id: rideId, p_from_user_id: fromUserId, p_amount: amount };
+    let { data, error } = await supabase.rpc('add_tip_once', { ...args, p_attempt_id: attempt });
+    // Without 00818 the server cannot tell a repeat apart, as before.
+    if (isMissingRpc(error)) ({ data, error } = await supabase.rpc('add_tip', args));
+    if (error?.details === 'tip_attempt_conflict') {
+      settle();
+      throw new AppError(error.message, 'TIP_ALREADY_SENT', 409, { amount: Number(error.hint) });
+    }
     if (error) throw error;
+    settle();
     return data as string;
   },
 

@@ -549,6 +549,8 @@
     "download_receipt": "Descargar recibo",
     "not_found": "Viaje no encontrado",
     "tip_sent_confirmation": "Propina enviada",
+    "tip_already_sent": "Esa propina ya se había enviado",
+    "tip_already_sent_detail": "Fueron {{amount}}. No te cobramos otra.",
     "receipt_sent": "Recibo enviado",
     "status_accepted": "Aceptado",
     "status_driver_en_route": "En camino",
