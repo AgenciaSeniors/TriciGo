@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
-import { colors, cubanDark, cubanLight, spacing } from '@tricigo/theme';
+import { borderRadius, colors, cubanDark, cubanLight, spacing } from '@tricigo/theme';
 import { Link, useIsFocused } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
@@ -28,12 +28,17 @@ export default function NotFoundScreen() {
         >
           {t('not_found.title', { defaultValue: 'Página no encontrada' })}
         </Text>
+        {/* The only way out of this page: the app's main button, as in the driver app. */}
         <Link href="/(tabs)" asChild>
           <Pressable
             accessibilityRole="link"
-            style={{ alignSelf: 'center', maxWidth: '100%', minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing[3] }}
+            style={{
+              alignSelf: 'center', maxWidth: '100%', minHeight: 48, justifyContent: 'center', marginTop: spacing[2],
+              paddingVertical: spacing[3], paddingHorizontal: spacing[6],
+              borderRadius: borderRadius.lg, backgroundColor: colors.brand.orange,
+            }}
           >
-            <Text style={{ color: colors.primary[dark ? 500 : 700], textAlign: 'center' }}>
+            <Text style={{ color: colors.brand.black, fontWeight: '700', textAlign: 'center' }}>
               {t('auth.back_to_home', { defaultValue: 'Volver al inicio' })}
             </Text>
           </Pressable>

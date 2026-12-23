@@ -34,7 +34,6 @@ export function GuestRideForm({ value, onChange, required = false }: {
   const tokens = useTokens();
   const isDark = useThemeStore((state) => state.resolvedScheme === 'dark');
   const selectedColor = isDark ? tokens.accent.orange : colors.link.onLight;
-  const placeholderColor = isDark ? tokens.ink.secondary : tokens.ink.subtle;
   const box = {
     minHeight: 44, borderRadius: 8, borderWidth: 1, padding: 10,
     borderColor: tokens.line, backgroundColor: tokens.bg.elev1,
@@ -48,7 +47,12 @@ export function GuestRideForm({ value, onChange, required = false }: {
       <Text color="secondary" style={[{ flexShrink: 1 }, selected && { color: selectedColor }]}>{label}</Text>
     </Pressable>
   );
-  const field = { style: { ...box, color: tokens.ink.primary }, placeholderTextColor: placeholderColor };
+  // The border of the delivery fields: without a placeholder inside, an empty
+  // field on the light sheet is only its outline.
+  const field = {
+    style: { ...box, borderColor: isDark ? tokens.line : colors.neutral[200], color: tokens.ink.primary },
+    nameColor: tokens.ink.secondary,
+  };
   return (
     <View style={{ paddingVertical: 10, gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -67,16 +71,17 @@ export function GuestRideForm({ value, onChange, required = false }: {
 }
 
 /**
- * A field whose placeholder is its name. Android reads the text of a filled
- * field instead of its label, so the name is linked as hidden text (TG-315).
+ * A field with its name above, as in the delivery form of the same sheet. As a
+ * placeholder the name was cut with large text and gone once the rider typed.
+ * Android reads the text of a filled field instead of its label, so the field
+ * is linked to the name (TG-315).
  */
-function NamedField({ name, ...props }: TextInputProps & { name: string }) {
+function NamedField({ name, nameColor, ...props }: TextInputProps & { name: string; nameColor: string }) {
   const nameId = useId();
   return (
     <View>
-      <Text nativeID={nameId} importantForAccessibility="no" accessibilityElementsHidden
-        style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }}>{name}</Text>
-      <TextInput accessibilityLabel={name} accessibilityLabelledBy={nameId} placeholder={name} {...props} />
+      <Text nativeID={nameId} variant="caption" style={{ color: nameColor, marginBottom: 2 }}>{name}</Text>
+      <TextInput accessibilityLabel={name} accessibilityLabelledBy={nameId} {...props} />
     </View>
   );
 }

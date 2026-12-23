@@ -1,5 +1,5 @@
 import { act } from 'react';
-import type { FlatListProps } from 'react-native';
+import type { FlatListProps, ScrollViewProps } from 'react-native';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
@@ -8,7 +8,7 @@ import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import BlogScreen from '../../../app/profile/blog';
 
-const list = vi.hoisted(() => ({ props: null as FlatListProps<unknown> | null }));
+const list = vi.hoisted(() => ({ props: null as FlatListProps<unknown> | null, scrolls: [] as string[] }));
 // jsdom has no native scroll gestures. Drive the list callbacks and keep the real rows.
 vi.mock('react-native', async original => {
   const native = await original<typeof import('react-native')>();
@@ -17,6 +17,11 @@ vi.mock('react-native', async original => {
     FlatList: (props: FlatListProps<unknown>) => {
       list.props = props;
       return <native.FlatList {...props} onEndReached={undefined} initialNumToRender={30} />;
+    },
+    // react-native-web drops className: keep what the article asks for.
+    ScrollView: (props: ScrollViewProps & { className?: string }) => {
+      list.scrolls.push(props.className ?? '');
+      return <native.ScrollView {...props} />;
     },
   };
 });
@@ -37,6 +42,7 @@ let reads: URLSearchParams[];
 
 beforeEach(() => {
   list.props = null;
+  list.scrolls = [];
   replies = [];
   reads = [];
   const backend = installFakeSupabase();
@@ -300,4 +306,14 @@ it('leaves no blank line for a missing summary and announces the open title as a
   await press(getByText(bare.title_es));
   const headings = Array.from(document.querySelectorAll('[role="heading"]'), heading => heading.textContent);
   expect(headings).toContain(bare.title_es);
+});
+
+it('opens the article with the one margin of its sheet', async () => {
+  replies.push(json([post(1)]));
+  await openBlog();
+  list.scrolls = [];
+  await press(getByText(post(1).title_es));
+  // BottomSheet already gives its content the side margin; the article added a second one.
+  expect(list.scrolls.length).toBeGreaterThan(0);
+  for (const className of list.scrolls) expect(className).not.toMatch(/\b-?[mp][xlr]-/);
 });

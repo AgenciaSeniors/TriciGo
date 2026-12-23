@@ -8,7 +8,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { colors, cubanDark } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { getButton, getByText, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
@@ -116,6 +116,19 @@ describe.each(['light', 'dark'] as const)('the tour in %s', (mode) => {
     expect(new Set(circles).size).toBe(1);
     expect(sameColour(circles[0]!, mode === 'dark' ? cubanDark.bg.elev2 : colors.primary[50])).toBe(true);
     expect(contrast(over(colors.brand.orange, circles[0]!), circles[0]!)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows how many steps are left, in dots that stand out from the card', async () => {
+    themeStore.getState().setMode(mode);
+    await renderScreen(() => <OnboardingOverlay onComplete={vi.fn()} />);
+    const palette = mode === 'dark' ? cubanDark : cubanLight;
+    const dots = Array.from(document.querySelector('[aria-label="Paso 1 de 4"]')!.children);
+    expect(dots).toHaveLength(4);
+    for (const dot of dots) {
+      expect(contrast(getComputedStyle(dot).backgroundColor, palette.bg.elev1)).toBeGreaterThanOrEqual(3);
+    }
+    // The palette's cool blue is for dividers; a pending step is a neutral.
+    expect(sameColour(getComputedStyle(dots[1]!).backgroundColor, palette.ink.subtle)).toBe(true);
   });
 });
 

@@ -161,7 +161,7 @@ export default function BlogScreen() {
         onClose={() => setSelectedPost(null)}
       >
         {selectedPost && (
-          <ScrollView className="px-4 pb-6" style={{ maxHeight: 500 }}>
+          <ScrollView className="pb-6" style={{ maxHeight: 500 }}>
             <Text variant="h3" accessibilityRole="header" className="mb-2">
               {getTitle(selectedPost)}
             </Text>

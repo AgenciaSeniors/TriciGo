@@ -228,7 +228,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
                   styles.dot,
                   {
                     width: dotWidths[i],
-                    backgroundColor: i === currentStep ? tokens.accent.orange : tokens.accent.dusk,
+                    backgroundColor: i === currentStep ? tokens.accent.orange : tokens.ink.subtle,
                   },
                 ]}
               />

@@ -1081,7 +1081,7 @@ function AddressSearchInputInner({
   if (selectedAddress && !isExpanded) {
     return (
       <Pressable
-        className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-4 py-3 mb-2 flex-row items-center"
+        className="bg-neutral-100 dark:bg-cuban-dark-elev2 rounded-xl px-4 py-3 mb-2 flex-row items-center"
         onPress={() => { pickedRef.current = false; setIsExpanded(true); }}
         accessibilityRole="button"
       >
@@ -1097,7 +1097,7 @@ function AddressSearchInputInner({
   return (
     <View className="mb-2">
       {/* Search input */}
-      <View className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-3 py-2 flex-row items-center" accessibilityRole="search">
+      <View className="bg-neutral-100 dark:bg-cuban-dark-elev2 rounded-xl px-3 py-2 flex-row items-center" accessibilityRole="search">
         <Ionicons name="search-outline" size={18} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
         <TextInput
           ref={inputRef}
@@ -1147,18 +1147,19 @@ function AddressSearchInputInner({
 
       {/* Merged ranked results (query >= 2 chars) — max 5 */}
       {isExpanded && hasActiveQuery && (mergedResults.length > 0 || isSearching || !searchFailed || !!didYouMean || !!onPickOnMap) && (
-        <View className="bg-white dark:bg-neutral-900 rounded-xl mt-1 border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+        <View className="bg-white dark:bg-cuban-dark-elev1 rounded-xl mt-1 border border-neutral-200 dark:border-cuban-dark-border overflow-hidden">
           <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
             {mergedResults.map((item, index) => (
               <Pressable
                 key={rowKeys[index]}
-                className={`px-4 flex-row items-center border-b border-neutral-100 dark:border-neutral-800 ${index === 0 ? 'py-4' : 'py-3'}`}
+                className={`px-4 flex-row items-center border-b border-neutral-100 dark:border-cuban-dark-border ${index === 0 ? 'py-4' : 'py-3'}`}
                 onPress={() => handleSelectMerged(item)}
                 accessibilityRole="button"
                 accessibilityLabel={searchResultA11yLabel(shownName(item.displayName) || undefined, shownAddress(item.address))}
               >
                 {item.emoji ? (
-                  <Text style={{ fontSize: index === 0 ? 20 : 18, width: 22, textAlign: 'center' }}>
+                  // An icon: with large text it grew out of its column, over the name.
+                  <Text allowFontScaling={false} style={{ fontSize: index === 0 ? 20 : 18, width: 22, textAlign: 'center' }}>
                     {item.emoji}
                   </Text>
                 ) : (
@@ -1217,7 +1218,7 @@ function AddressSearchInputInner({
 
             {/* PR 4 of POI parity — TOS attribution for external search providers */}
             {attribution && mergedResults.length > 0 && (
-              <SourceAttribution source={attribution} />
+              <SourceAttribution source={attribution} isDark={isDark} />
             )}
 
             {/* Skeleton loading while API is searching and no local results */}
@@ -1288,7 +1289,7 @@ function AddressSearchInputInner({
           {/* Pick on map */}
           {onPickOnMap && (
             <Pressable
-              className="flex-row items-center px-3 py-3 mb-1 rounded-lg bg-neutral-50 dark:bg-neutral-800"
+              className="flex-row items-center px-3 py-3 mb-1 rounded-lg bg-neutral-50 dark:bg-cuban-dark-elev2"
               onPress={() => { setIsExpanded(false); onPickOnMap(); }}
               accessibilityRole="button"
             >
@@ -1303,7 +1304,7 @@ function AddressSearchInputInner({
           {/* Use my location */}
           {showUseMyLocation && (
             <Pressable
-              className="flex-row items-center px-3 py-3 mb-1 rounded-lg bg-neutral-50 dark:bg-neutral-800"
+              className="flex-row items-center px-3 py-3 mb-1 rounded-lg bg-neutral-50 dark:bg-cuban-dark-elev2"
               onPress={handleUseMyLocation}
               disabled={isLocating}
               accessibilityRole="button"
@@ -1377,7 +1378,7 @@ function AddressSearchInputInner({
                 <Pressable
                   key={`saved-${i}`}
                   className="flex-row items-center px-3 py-3 rounded-lg"
-                  style={{ borderBottomWidth: i < fixedPlaces.others.length - 1 ? 1 : 0, borderBottomColor: isDark ? '#333' : '#f0f0f0' }}
+                  style={{ borderBottomWidth: i < fixedPlaces.others.length - 1 ? 1 : 0, borderBottomColor: tokens.line }}
                   onPress={() => handleSelectMerged({ address: loc.address, latitude: loc.latitude, longitude: loc.longitude, priority: 0, source: 'saved', icon: 'star', distanceKm: null, notes: loc.details ?? null })}
                   accessibilityRole="button"
                 >
@@ -1529,7 +1530,7 @@ function AddressSearchInputInner({
                       className={`px-3 py-1.5 rounded-full ${
                         selectedAddress === presetAddress(p)
                           ? 'bg-primary-500'
-                          : 'bg-neutral-100 dark:bg-neutral-800'
+                          : 'bg-neutral-100 dark:bg-cuban-dark-elev2'
                       }`}
                     >
                       <Text

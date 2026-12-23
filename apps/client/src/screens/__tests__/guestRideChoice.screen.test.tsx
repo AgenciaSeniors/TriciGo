@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { getButton, getField, press, queryAllButtons, renderScreen, typeInto } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, queryAllButtons, renderScreen, typeInto } from '@tricigo/screen-test/dom';
 import type { GuestRideContact } from '@tricigo/utils';
 import { GuestRideForm } from '@/components/GuestRideForm';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
@@ -82,7 +82,7 @@ describe.each(['light', 'dark'] as const)('guest choice cue in %s mode', mode =>
       await typeInto(field, '50000100');
       // Android reads "50000100" and then the text this points to (TG-315).
       const linked = document.getElementById(field.getAttribute('aria-labelledby') ?? '');
-      expect(linked?.textContent).toBe(label(key));
+      expect(linked).toBe(getByText(label(key)));
       expect(parseFloat(getComputedStyle(field).minHeight)).toBeGreaterThanOrEqual(44);
     }
     for (const key of ['self', 'guest']) {

@@ -2,7 +2,7 @@ import { act, cloneElement, useState, type ReactElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
-import { cubanDark, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { onlyVerticalScrollView, screenSafeAreaPadding } from '@tricigo/screen-test/layout';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -57,9 +57,14 @@ it.each(['light', 'dark'] as const)('keeps the %s page readable with space for l
   expect(screenSafeAreaPadding()).toMatchObject({ top: 24, bottom: 34 });
   const page = container.querySelector<HTMLElement>('[data-testid="safe-area-view"]')!;
   expect(toHex(getComputedStyle(page).backgroundColor)).toBe(paper.toLowerCase());
-  for (const text of [heading, getByText('404'), getByText(tr('auth.back_to_home'))]) {
+  for (const text of [heading, getByText('404')]) {
     expect(contrast(toHex(getComputedStyle(text).color), paper)).toBeGreaterThanOrEqual(4.5);
   }
+  // The only way out is the main button of the page, as in the driver app.
+  const exit = getByText(tr('auth.back_to_home'));
+  const button = toHex(getComputedStyle(exit.closest('[role="link"]')!).backgroundColor);
+  expect(button).toBe(colors.brand.orange.toLowerCase());
+  expect(contrast(toHex(getComputedStyle(exit).color), button)).toBeGreaterThanOrEqual(4.5);
 });
 
 it('changes icon contrast with the theme and releases the status bar on blur', async () => {
