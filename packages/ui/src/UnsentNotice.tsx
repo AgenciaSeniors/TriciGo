@@ -42,6 +42,8 @@ export interface UnsentNoticeProps {
 export function UnsentNotice({ topInset = 0, insetColor = ANY_INK }: UnsentNoticeProps) {
   const { t } = useTranslation('common');
   const [failed, setFailed] = useState<QueuedMutation[]>(getFailedMutations);
+  // The phone could not take this one out: the notice stays, and says it.
+  const [kept, setKept] = useState<string | null>(null);
 
   useEffect(() => {
     // The stored queue can load between the first draw and this effect.
@@ -67,9 +69,14 @@ export function UnsentNotice({ topInset = 0, insetColor = ANY_INK }: UnsentNotic
               {t(getOfflineUnsentKey(mutation.action))}
             </Text>
           </View>
+          {kept === mutation.id && (
+            <Text variant="bodySmall" style={{ color: QUIET, marginLeft: 26 }}>{t('offline_banner.discard_failed')}</Text>
+          )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 24 }}>
             <Pressable
-              onPress={() => { void discardFailedMutation(mutation.id); }}
+              onPress={() => {
+                void discardFailedMutation(mutation.id).then((discarded) => setKept(discarded ? null : mutation.id));
+              }}
               accessibilityRole="button"
               style={{ minHeight: 44, justifyContent: 'center' }}
             >

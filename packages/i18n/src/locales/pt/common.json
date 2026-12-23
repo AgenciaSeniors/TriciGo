@@ -1299,7 +1299,8 @@
     "unsent_ticket": "Não conseguimos enviar seu ticket de suporte",
     "unsent_review": "Não conseguimos enviar sua avaliação da viagem",
     "unsent_other": "Há algo que não conseguimos enviar",
-    "discard": "Descartar"
+    "discard": "Descartar",
+    "discard_failed": "Não foi possível descartar. Tente de novo."
   },
   "checkout": {
     "cancel_title": "Cancelar o pagamento",

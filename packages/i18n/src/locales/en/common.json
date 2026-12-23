@@ -1299,7 +1299,8 @@
     "unsent_ticket": "We could not send your support ticket",
     "unsent_review": "We could not send your ride rating",
     "unsent_other": "There is something we could not send",
-    "discard": "Discard"
+    "discard": "Discard",
+    "discard_failed": "We could not discard it. Try again."
   },
   "checkout": {
     "cancel_title": "Cancel the payment",
