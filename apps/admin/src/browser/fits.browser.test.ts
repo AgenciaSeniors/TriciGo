@@ -1,8 +1,12 @@
 // The shared pieces of the panel with text at 200 % on the narrowest phones: nothing is cut, nothing
 // leaves the screen (TG-15, TG-407, TG-415, TG-441). In a real Chromium, inside the real shell.
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect } from 'vitest';
 import type { Page } from '@playwright/test';
+import es from '@tricigo/i18n/locales/es/admin.json';
 import { canOpenPanelPath, type PanelRole } from '@tricigo/utils/adminPanelAccess';
+import { panelPageName } from '../components/layout/panelNav';
 import { brokenWords, coveredText, cutText, it, lostControls, smallControls, waitingRides } from './panelPage';
 
 async function expectEverythingFits(page: Page) {
@@ -87,6 +91,44 @@ describe.concurrent.each(SIZES)('at $width px with text x$text', ({ width, text 
     expect(menu.x + menu.width).toBeLessThanOrEqual(width);
     await expectEverythingFits(page);
   });
+});
+
+/** Every name the header can show, from the pages that exist. */
+const TITLES = [...new Set(readdirSync(fileURLToPath(new URL('../app', import.meta.url)), { recursive: true, encoding: 'utf-8' })
+  .filter((file) => /(^|[\\/])page\.tsx$/.test(file))
+  .map((file) => panelPageName(`/${file.split(/[\\/]/).slice(0, -1).join('/')}`).title.labelKey)
+  .map((key) => key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], es) as string))];
+
+describe.concurrent('the name of the page', () => {
+  // The panel's fonts come from Google. Until they arrive, or without them, the system's are used,
+  // and some are much wider: the extra space between letters stands for them (WCAG 1.4.12 asks for
+  // the same 0.12em).
+  it.for([320, 360, 768, 1024, 1366].flatMap((width) => [{ width, text: 1 }, { width, text: 2 }]))(
+    'no word of any page name is broken while it fits in the header, at $width px with text x$text', async ({ width, text }, { open }) => {
+      expect(TITLES.length).toBeGreaterThan(30);
+      const page = await open({ width, text });
+      const broken = await page.evaluate((titles) => {
+        const header = document.querySelector('header')!;
+        const title = header.querySelector('h1')!;
+        const { paddingLeft, paddingRight } = getComputedStyle(header);
+        const room = header.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+        title.style.letterSpacing = '0.12em';
+        const linesOf = () => { const words = document.createRange(); words.selectNodeContents(title); return new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size; };
+        const found: string[] = [];
+        for (const word of new Set(titles.flatMap((name) => name.split(' ')))) {
+          title.textContent = word;
+          title.style.whiteSpace = 'nowrap';
+          const words = document.createRange();
+          words.selectNodeContents(title);
+          const wide = words.getBoundingClientRect().width;
+          title.style.whiteSpace = '';
+          if (wide <= room && linesOf() > 1) found.push(`${word}: ${Math.round(wide)} of ${Math.round(room)} px`);
+          if (header.scrollWidth > header.clientWidth + 1) found.push(`${word}: the header scrolls sideways`);
+        }
+        return found;
+      }, TITLES);
+      expect(broken).toEqual([]);
+    });
 });
 
 describe.concurrent('the red banner of rides without a driver', () => {

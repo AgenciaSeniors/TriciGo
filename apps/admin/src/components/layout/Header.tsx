@@ -147,8 +147,9 @@ export function Header() {
         <Menu className="h-[20px] w-[20px]" aria-hidden="true" />
       </button>
 
-      {/* Where you are: the menu group and the pages above, then the page's name */}
-      <div className="min-w-0 flex-[1_1_160px]">
+      {/* Where you are: the menu group and the pages above, then the page's name. With no min-width
+          of its own the box is never narrower than its longest word, so it is the actions that move. */}
+      <div className="max-w-full flex-[1_1_160px]">
         {trail.length > 0 && (
           <p className="hidden flex-wrap items-center gap-x-1.5 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-ink-subtle lg:flex">
             {trail.map((c, i) => (
@@ -159,7 +160,7 @@ export function Header() {
             ))}
           </p>
         )}
-        <h1 className="font-display text-[0.9375rem] font-semibold leading-tight text-ink [overflow-wrap:anywhere] lg:text-[1.0625rem] lg:tracking-[-0.02em]">
+        <h1 className="font-display text-[0.9375rem] font-semibold break-words leading-tight text-ink lg:text-[1.0625rem] lg:tracking-[-0.02em]">
           {t(page.title.labelKey)}
         </h1>
       </div>
