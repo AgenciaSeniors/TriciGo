@@ -12,7 +12,7 @@ import { colors } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { formatCUP, rideAmountFormatter, getErrorMessage, formatTimestamp, rideCharge } from '@tricigo/utils';
+import { formatCUP, formatTRC, rideAmountFormatter, rideAmountsInTriciCoin, getErrorMessage, formatTimestamp, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
@@ -217,7 +217,12 @@ export default function TripDetailScreen() {
     if (commissionConfirmed) moneyRows.push({
       key: 'commission',
       label: t('trip.platform_commission_pct', { pct: Math.round(commissionRate * 100) }),
-      value: `-${formatCUP(commissionAmount)} ${t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}`,
+      // The commission comes off the driver's TriciCoin balance. On a trip
+      // whose amounts are in TriciCoin it is written in TriciCoin alone; on
+      // the others, in CUP with its TriciCoin equivalent (Eduardo, 23/12).
+      value: rideAmountsInTriciCoin(ride)
+        ? `-${formatTRC(commissionAmount)}`
+        : `-${formatCUP(commissionAmount)} ${t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}`,
       tone: 'minus',
     });
     if (tipAmount > 0) moneyRows.push({ key: 'tip', label: t('trip.tip', { defaultValue: 'Propina' }), value: `+${fmtAmount(tipAmount)}`, tone: 'plus' });

@@ -8,8 +8,9 @@
 // The rule (formatRideAmount, @tricigo/utils): a trip paid in full with
 // TriciCoin and not split shows its fare, its breakdown, the tip and the totals
 // in TriciCoin; cash, mixed, corporate and split in CUP. The number always comes
-// from the CUP fields. The commission line stays "-X CUP (= X TriciCoin)" on
-// every screen: it comes off the driver's TriciCoin balance whatever the method.
+// from the CUP fields. The commission comes off the driver's TriciCoin balance
+// whatever the method: on a TriciCoin trip it reads "-X TriciCoin", on the
+// others "-X CUP (= X TriciCoin)" (Eduardo, 23/12).
 //
 // The reviewer's trip: estimated 4,568, discount 300, final 4,268, tip 40,
 // charged to the rider 4,308. (The active trip's "Vas a ganar" is checked in
@@ -59,6 +60,9 @@ const CASES = [
 const OTHER = (unit: string) => (unit === 'CUP' ? 'TriciCoin' : 'CUP');
 /** The commission line names both units on every trip: take it out before checking the rest. */
 const withoutCommission = (text: string) => text.replace(/-[\d,]+ CUP \(= [\d,]+ TriciCoin\)/g, '').replace(/1 CUP = 1 TriciCoin/g, '');
+/** What the commission line says on a trip in `unit`. */
+const commissionText = (unit: string, amount: string) =>
+  (unit === 'TriciCoin' ? `-${amount} TriciCoin` : `-${amount} CUP (= ${amount} TriciCoin)`);
 const LEGACY_NUMBERS = /\b(?:435|466|475|506|396)\b/;
 
 let backend: FakeSupabase;
@@ -84,6 +88,8 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     await renderScreen(TripCompleteView);
     await waitFor(() => expect(screenText()).toContain(`Tarifa total4,268 ${unit}`));
     expect(screenText()).toContain(`+40 ${unit}`);
+    expect(screenText()).toContain(commissionText(unit, '640'));
+    if (unit === 'TriciCoin') expect(screenText()).not.toContain('(= 640 TriciCoin)');
     expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(amounts()).not.toMatch(LEGACY_NUMBERS);
   }, 30000);
@@ -99,7 +105,8 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     expect(screenText()).toContain(`Propina+40 ${unit}`);
     expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(amounts()).not.toMatch(LEGACY_NUMBERS);
-    expect(screenText()).toContain('-640 CUP (= 640 TriciCoin)');
+    expect(screenText()).toContain(commissionText(unit, '640'));
+    if (unit === 'TriciCoin') expect(screenText()).not.toContain('(= 640 TriciCoin)');
   }, 30000);
 
   it('the trips list: earned, charged to the rider and tip in one unit, the method named', async () => {

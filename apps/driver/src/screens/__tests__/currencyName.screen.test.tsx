@@ -129,7 +129,9 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
   it('a finished TriciCoin trip: the commission in TriciCoin', async () => {
     useDriverRideStore.setState({ activeTrip: RIDE as never });
     await renderScreen(TripCompleteView);
-    await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
+    // A TriciCoin trip writes its commission in TriciCoin alone (Eduardo, 23/12).
+    await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));
+    expect(screenText()).not.toContain('(= 300 TriciCoin)');
     expect(screenText()).toContain('1 CUP = 1 TriciCoin');
     expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
@@ -141,7 +143,9 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
       restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
     );
     await renderScreen(TripDetailScreen);
-    await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
+    // A TriciCoin trip writes its commission in TriciCoin alone (Eduardo, 23/12).
+    await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));
+    expect(screenText()).not.toContain('(= 300 TriciCoin)');
     expect(screenText()).toContain('1 CUP = 1 TriciCoin');
   }, 30000);
 });

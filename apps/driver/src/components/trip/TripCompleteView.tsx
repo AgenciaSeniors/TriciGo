@@ -28,7 +28,7 @@ import * as Sharing from 'expo-sharing';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { formatCUP, rideAmountFormatter, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, formatTRC, rideAmountFormatter, rideAmountsInTriciCoin, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
@@ -387,10 +387,13 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
               })}
             </Text>
             <Text variant="bodySmall" style={{ color: midnightEmber.state.danger }}>
-              {/* BUG-fare-driver-hero-gross: agregar `(= X TC)` para aclarar
-                 que la comisión se descuenta del saldo TriciCoin del driver
-                 (peg 1:1 con CUP, mismo valor numérico). */}
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
+              {/* The commission comes off the driver's TriciCoin balance
+                 (1 CUP = 1 TriciCoin). On a trip whose amounts are in
+                 TriciCoin it is written in TriciCoin alone; on the others,
+                 in CUP with "(= X TriciCoin)" (Eduardo, 23/12). */}
+              {rideAmountsInTriciCoin(activeTrip)
+                ? `-${formatTRC(commissionAmount)}`
+                : `-${formatCUP(commissionAmount)} ${t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}`}
             </Text>
           </View>
           {tipAmount > 0 && (
