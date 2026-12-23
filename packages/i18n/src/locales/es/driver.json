@@ -187,7 +187,6 @@
     "wait_charge": "Cargo por espera",
     "distance_time": "Distancia · Tiempo",
     "distance_time_value": "{{km}} km · {{min}} min",
-    "promo_subsidy": "Subsidio de la promoción",
     "you_keep": "Te quedan",
     "otp_wait_to_retry": "Espera a que termine la cuenta regresiva para volver a intentar.",
     "moto_deportiva_badge": "Moto Deportiva",
@@ -1643,8 +1642,8 @@
     "note_mixed": "El resto, {{amount}}, lo paga con su saldo.",
     "note_mixed_closed": "El resto, {{amount}}, lo pagó con su saldo.",
     "note_corporate": "Paga la empresa: no le cobres.",
-    "note_promo": "Incluye {{amount}} que TriciGo pone por el descuento del pasajero.",
-    "note_promo_short": "Incluye {{amount}} que pone TriciGo.",
+    "note_promo": "Incluye {{amount}} de aporte de TriciGo por el descuento del pasajero.",
+    "note_promo_short": "Incluye {{amount}} de aporte de TriciGo.",
     "note_tip": "Incluye una propina de {{amount}}.",
     "note_estimate": "Aproximado: el monto final sale al finalizar y puede sumar la espera."
   },

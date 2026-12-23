@@ -104,7 +104,7 @@ describe("the driver's receipt: TriciGo's cover for the rider's discount (TG-109
   it('lists the cover between the commission and the net, so the figures add up', () => {
     const html = generateReceiptHTML(driver);
     const commission = html.indexOf('Comisión TriciGo');
-    const cover = html.indexOf('Aporte de TriciGo por el descuento del pasajero');
+    const cover = html.indexOf('Aporte de TriciGo por descuentos');
     const net = html.indexOf('Pago neto');
     expect(commission).toBeGreaterThan(-1);
     expect(cover).toBeGreaterThan(commission);
@@ -114,7 +114,7 @@ describe("the driver's receipt: TriciGo's cover for the rider's discount (TG-109
   });
 
   it('says it in English too', () => {
-    expect(generateReceiptHTML(driver, 'en')).toContain("TriciGo&#39;s cover for the rider&#39;s discount");
+    expect(generateReceiptHTML(driver, 'en')).toContain("TriciGo&#39;s contribution for discounts");
   });
 
   it('shows no cover row on a ride without one', () => {

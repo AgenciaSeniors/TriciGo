@@ -226,7 +226,7 @@ export default function TripDetailScreen() {
       tone: 'minus',
     });
     if (tipAmount > 0) moneyRows.push({ key: 'tip', label: t('trip.tip', { defaultValue: 'Propina' }), value: `+${formatCUP(tipAmount)}`, tone: 'plus' });
-    if (subsidyAmount > 0) moneyRows.push({ key: 'subsidy', label: t('trip.promo_subsidy'), value: `+${formatCUP(subsidyAmount)}`, tone: 'plus' });
+    if (subsidyAmount > 0) moneyRows.push({ key: 'subsidy', label: t('earnings.breakdown_discount_cover'), value: `+${formatCUP(subsidyAmount)}`, tone: 'plus' });
   }
   const heading = paid
     ? formatCUP(fare)
@@ -349,10 +349,26 @@ export default function TripDetailScreen() {
               {moneyRows.map((r) => {
                 const tone = r.tone === 'main' ? toneText.total : toneText[r.tone];
                 const isPlus = r.tone === 'plus';
+                // An added amount never breaks: its name ("Aporte de TriciGo por descuentos") takes a
+                // second line, and with large text the whole amount goes below, as in Earnings.
                 return (
-                  <View key={r.key} className="flex-row justify-between mb-2">
-                    <Text variant="bodySmall" color={isPlus ? undefined : 'primary'} className={isPlus ? tone.className : 'opacity-60'}>{r.label}</Text>
-                    <Text variant="bodySmall" color={tone.color} className={tone.className}>{r.value}</Text>
+                  <View key={r.key} className="flex-row justify-between mb-2" style={isPlus ? { flexWrap: 'wrap', columnGap: 8 } : undefined}>
+                    <Text
+                      variant="bodySmall"
+                      color={isPlus ? undefined : 'primary'}
+                      className={isPlus ? tone.className : 'opacity-60'}
+                      style={isPlus ? { flexGrow: 1, flexShrink: 1, flexBasis: r.label.includes(' ') ? '45%' : 'auto' } : undefined}
+                    >
+                      {r.label}
+                    </Text>
+                    <Text
+                      variant="bodySmall"
+                      color={tone.color}
+                      className={tone.className}
+                      style={isPlus ? { flexShrink: 0, marginLeft: 'auto', textAlign: 'right' } : undefined}
+                    >
+                      {r.value}
+                    </Text>
                   </View>
                 );
               })}

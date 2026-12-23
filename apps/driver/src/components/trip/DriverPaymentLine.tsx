@@ -171,10 +171,10 @@ export function DriverPaymentLine({
   if (view.promoCup > 0 && order.includes('net') && part !== 'notes' && part !== 'pinned-min') {
     const amount = `${view.coverExact ? '' : '~'}${formatTRC(view.promoCup)}`;
     noteLines.push(part === 'pinned'
-      ? t('trip_payment.note_promo_short', { amount, defaultValue: 'Incluye {{amount}} que pone TriciGo.' })
+      ? t('trip_payment.note_promo_short', { amount, defaultValue: 'Incluye {{amount}} de aporte de TriciGo.' })
       : t('trip_payment.note_promo', {
         amount,
-        defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
+        defaultValue: 'Incluye {{amount}} de aporte de TriciGo por el descuento del pasajero.',
       }));
   }
 
