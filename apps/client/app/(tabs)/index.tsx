@@ -763,6 +763,12 @@ function WebHomeScreen() {
   const [allEstimates, setAllEstimates] = useState<Record<string, any>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
   const estimateGeneration = useRef(0);
+  // B1 (cross-review of #1578): the quote in flight belongs to one request. A newer request, or a
+  // route that changed meanwhile, retires it: its answer is dropped and its `finally` leaves the
+  // loading flag of the request that replaced it alone.
+  const estimateRequestRef = useRef(0);
+  const estimateInFlightKeyRef = useRef<string | null>(null);
+  const routeKeyRef = useRef('');
   const [fallbackStops, setFallbackStops] = useState<Waypoint[]>([]);
   const fallbackStopPoints = useMemo(() => fallbackStops.length > 0
     ? fallbackStops.map(({ location }) => ({ lat: location.latitude, lng: location.longitude }))
@@ -855,8 +861,14 @@ function WebHomeScreen() {
 
   // Derived
   // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
-  const selectedEstimate = serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
+  // B1: no price without both points of the route on screen.
   const hasBothLocations = !!(pickup && dropoff);
+  const selectedEstimate = !hasBothLocations ? undefined
+    : serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
+  const routeKey = pickup && dropoff
+    ? `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`
+    : '';
+  routeKeyRef.current = routeKey;
 
   // Another price for any other reason (the route, the delivery vehicle, a new
   // tariff) drops it too. No price while it is asked again is not another price.
@@ -992,8 +1004,14 @@ function WebHomeScreen() {
 
   // Auto-fetch estimates when both locations set
   const handleEstimateAll = useCallback(async () => {
-    if (!pickup || !dropoff || estimateLoading) return;
+    if (!pickup || !dropoff) return;
     const generation = estimateGeneration.current;
+    const routeAtStart = `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`;
+    // The same route, hour and form already asking: wait for that answer. Anything else asks now.
+    const requestKey = `${routeAtStart}#${generation}#${scheduleKey}`;
+    if (estimateInFlightKeyRef.current === requestKey) return;
+    const request = ++estimateRequestRef.current;
+    estimateInFlightKeyRef.current = requestKey;
     setEstimateLoading(true);
     setAllEstimates({});
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
@@ -1024,14 +1042,28 @@ function WebHomeScreen() {
       });
       // Another hour was chosen meanwhile, or another booking took the form: these are
       // the prices of the old one. An empty set asks again (the effect on allEstimates below).
+      // A newer request, or another route on screen (cleared, replaced, swapped, picked on the map):
+      // these are the prices of a route that is gone (B1).
+      if (estimateRequestRef.current !== request || routeKeyRef.current !== routeAtStart) return;
       if (estimateGeneration.current === generation) setAllEstimates(scheduleKeyRef.current === scheduleKey ? estimates : {});
     } catch { /* silent */ } finally {
-      setEstimateLoading(false);
+      if (estimateRequestRef.current === request) {
+        estimateInFlightKeyRef.current = null;
+        setEstimateLoading(false);
+      }
     }
-  }, [pickup, dropoff, estimateLoading, scheduledIso, scheduleKey, fallbackStopPoints]);
+  }, [pickup, dropoff, scheduledIso, scheduleKey, fallbackStopPoints]);
+
+  // No route on screen: nothing is loading, and the request in flight is retired.
+  useEffect(() => {
+    if (routeKey) return;
+    estimateRequestRef.current += 1;
+    estimateInFlightKeyRef.current = null;
+    setEstimateLoading(false);
+  }, [routeKey]);
 
   useEffect(() => {
-    if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
+    if (pickup && dropoff && Object.keys(allEstimates).length === 0) {
       void handleEstimateAll();
     }
   }, [pickup, dropoff, allEstimates, estimateLoading, handleEstimateAll]);
@@ -1804,20 +1836,23 @@ function WebHomeScreen() {
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
                   const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
-                  const isLoadingEst = estimateLoading && !est;
+                  // B1/B2: a price shows, and a card can be chosen, only with both points of the
+                  // route on screen and an estimate for it. While it loads the card keeps its bar.
+                  const isLoadingEst = hasBothLocations && estimateLoading && !est;
                   // TG-100 (Eduardo, #1578): a card that cannot be chosen (no
                   // route yet, no estimate for the route, or a Moto Deportiva
                   // that cannot be asked for) says so next to its name, ignores
                   // a click and has no link cursor. Not `disabled`: a disabled
                   // button swallows the click of the "Avísame" inside it.
-                  const unavailable = motoLocked || (!est && !isLoadingEst);
+                  const unavailable = motoLocked || !hasBothLocations || (!est && !isLoadingEst);
+                  const cannotChoose = unavailable || isLoadingEst;
 
                   return (
                     <button
                       key={svc.slug}
                       type="button"
-                      onClick={() => { if (!unavailable) setServiceType(svc.slug); }}
-                      aria-disabled={unavailable}
+                      onClick={() => { if (!cannotChoose) setServiceType(svc.slug); }}
+                      aria-disabled={cannotChoose}
                       title={unavailable && hasBothLocations && !motoLocked
                         ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
                         : undefined}
@@ -1826,7 +1861,7 @@ function WebHomeScreen() {
                         padding: '12px 14px', borderRadius: 12,
                         border: isSelected ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
                         background: isSelected ? c.cardSel : c.panel,
-                        cursor: unavailable ? 'default' : 'pointer', textAlign: 'left', transition: 'all 0.15s',
+                        cursor: cannotChoose ? 'default' : 'pointer', textAlign: 'left', transition: 'all 0.15s',
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -1874,7 +1909,7 @@ function WebHomeScreen() {
                           </>
                         ) : isLoadingEst ? (
                           <div style={{ width: 60, height: 14, borderRadius: 4, background: c.surfaceAlt, animation: 'pulse 1.5s ease-in-out infinite' }} />
-                        ) : est ? (
+                        ) : est && hasBothLocations ? (
                           <>
                             <div style={{ fontWeight: 700, fontSize: 15, color: isSelected ? colors.brand.orange : c.text }}>
                               {fmtPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
