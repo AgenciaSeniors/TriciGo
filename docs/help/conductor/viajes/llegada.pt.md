@@ -15,7 +15,7 @@
 Quando o GPS coloca você a mais de uns 100 metros do ponto marcado, o app pergunta ao passageiro antes de marcar sua chegada e aparece **Aguardando confirmação**. Pare em um lugar seguro e confira onde você está. A distância ao lado do aviso não é uma resposta do passageiro.
 
 - O mais rápido é chegar mais perto do ponto marcado e tocar de novo em **Cheguei no passageiro** ou **Cheguei ao destino**. Perto do ponto, o passageiro não precisa responder.
-- Se aparecer **O passageiro confirmou**, ou se **Aguardando confirmação** sumir, toque de novo no botão dessa etapa. A confirmação vale 5 minutos.
+- Se aparecer **O passageiro confirmou a chegada**, ou se **Aguardando confirmação** sumir, toque de novo no botão dessa etapa. A confirmação vale 5 minutos.
 - Se o passageiro não responder ou disser que não está vendo você, ligue para combinar o ponto. Se não chegarem a um acordo, [peça ajuda ao suporte](../ayuda/contacto.pt.md).
 
 ## Se o destino marcado está longe de onde vocês vão
