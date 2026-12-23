@@ -15,6 +15,7 @@ import { Fields, TextField } from '@/components/ui/Field';
 import { Card, Figures, Group, List, Row, Steps } from '@/components/ui/Group';
 import { CardMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
+import { useReadAgain } from '@/hooks/useReadAgain';
 import { formatProfileDate } from '@/lib/profileDate';
 import { useRead } from '@/lib/useRead';
 import { useSessionUserId } from '@/lib/useSessionUserId';
@@ -60,6 +61,7 @@ function Referrals({ userId }: { userId: string | null }) {
   const read = useRead(userId, readReferrals);
   const [applied, setApplied] = useState(false);
   const data = read.data;
+  useReadAgain(() => { void read.reload(); }, data?.referred === null);
   return (
     <AccountPage
       title={t('web.referral_title')}

@@ -81,7 +81,7 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
       </section>
       <PolicyGroup account={account} isAdmin={isAdmin} onSaved={onPolicies} />
       <Employees account={account} userId={userId} isAdmin={isAdmin} />
-      {isAdmin && <Month accountId={account.id} since={account.created_at} />}
+      {isAdmin && <Month accountId={account.id} userId={userId} since={account.created_at} />}
       {isAdmin && <RecentRides accountId={account.id} />}
     </>
   );
@@ -454,7 +454,7 @@ function monthsSince(created: string): string[] {
   return months;
 }
 
-function Month({ accountId, since }: { accountId: string; since: string }) {
+function Month({ accountId, userId, since }: { accountId: string; userId: string; since: string }) {
   const { t, i18n } = useTranslation('web');
   const [months] = useState(() => monthsSince(since));
   const [month, setMonth] = useState(months[0]!);
@@ -470,7 +470,7 @@ function Month({ accountId, since }: { accountId: string; since: string }) {
     sending.current = true;
     setInvoice('busy');
     try {
-      await downloadInvoice(accountId, month);
+      await downloadInvoice(accountId, month, userId);
       setInvoice('idle');
     } catch (err) {
       console.error('Invoice not made:', err);

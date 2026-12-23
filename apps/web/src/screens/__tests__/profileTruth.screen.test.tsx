@@ -182,6 +182,17 @@ describe('web /profile/edit', () => {
       await waitFor(() => getByText(tr('web.saved')));
     });
 
+    it('says where the link went, also when the address is another one by then', async () => {
+      backend.onFunction('add-email-with-verification', () => json({ success: true }));
+      await openEdit();
+      await typeInto(emailField(), 'ana@example.com');
+      await press(getButton(tr('web.save_changes')));
+      await waitFor(() => expect(release).toBeDefined());
+      await typeInto(emailField(), 'otra@example.com');
+      await answer();
+      await waitFor(() => expect(alerts()).toEqual([`${tr('web.email_confirm_sent', { email: 'ana@example.com' })} ${tr('web:account.profile_changed_while_saving')}`]));
+    });
+
     it('an address that was refused is not blamed on the one typed after it', async () => {
       backend.onFunction('add-email-with-verification', () => json({ error: 'email_already_taken' }, { status: 409 }));
       await openEdit();

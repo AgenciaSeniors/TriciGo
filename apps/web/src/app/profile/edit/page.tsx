@@ -142,10 +142,11 @@ function ProfileForm({ userId, profile }: { userId: string; profile: Profile }) 
         setSavedEmail(emailPlan.send.toLowerCase());
         void loadEmailStatus();
       }
+      const linkSent = emailPlan.send ? t('web.email_confirm_sent', { email: emailPlan.send }) : null;
       setMessage(same(sent, now.current)
-        ? { tone: 'success', text: emailPlan.send ? t('web.email_confirm_sent', { email: emailPlan.send }) : t('web.saved') }
+        ? { tone: 'success', text: linkSent ?? t('web.saved') }
         // Never "Guardado" over something that was not sent.
-        : { tone: 'error', text: t('web:account.profile_changed_while_saving') });
+        : { tone: 'error', text: [linkSent, t('web:account.profile_changed_while_saving')].filter(Boolean).join(' ') });
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'email_already_taken' || code === 'invalid_email') {

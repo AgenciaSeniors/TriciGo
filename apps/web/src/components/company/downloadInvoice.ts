@@ -1,8 +1,13 @@
 import { invoiceService } from '@tricigo/api';
 import { cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
+import { stillSignedIn } from '@/lib/useSession';
 
-/** Reads the rides of one month ("2026-12") and saves the company's invoice as a PDF. */
-export async function downloadInvoice(accountId: string, monthKey: string): Promise<void> {
+/**
+ * Reads the rides of one month ("2026-12") and saves the company's invoice as a
+ * PDF. It has the names and phones of its people: it is not saved once `userId`
+ * is no longer the account signed in.
+ */
+export async function downloadInvoice(accountId: string, monthKey: string, userId: string): Promise<void> {
   const [y, m] = monthKey.split('-').map(Number);
   const data = await invoiceService.generateMonthlyInvoice(accountId, y, m);
 
@@ -68,5 +73,6 @@ export async function downloadInvoice(accountId: string, monthKey: string): Prom
     doc.text(`Presupuesto mensual: ${Math.round(data.budget_trc).toLocaleString('es-CU')} TriciCoin`, 14, rowY);
   }
 
+  await stillSignedIn(userId);
   doc.save(`factura-${data.account_name.replace(/\s/g, '_')}-${data.period.replace(/\s/g, '_')}.pdf`);
 }

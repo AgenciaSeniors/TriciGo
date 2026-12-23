@@ -11,6 +11,7 @@ import { RechargePending } from '@/components/RechargePending';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
 import { CompanyAccount, type CompanyWithRole } from '@/components/company/CompanyAccount';
+import { draftSession } from '@/components/company/CompanyRequestForm';
 import { RequestResult } from '@/components/company/RequestResult';
 import { useCompanyRecharge } from '@/components/company/useCompanyRecharge';
 import { AccountPage } from '@/components/ui/AccountPage';
@@ -69,9 +70,9 @@ export default function CorporatePage() {
   // shown, and they come back if it signs in again (TG-273 B1).
   const pageLive = !!userId && userId === sessionUserId;
   // What the page showed while its account was live. After the session
-  // changes only a request form stays mounted, with nothing on the page: it
-  // keeps what its owner typed for when they sign in again (the service
-  // refuses to send it meanwhile). Everything read for the account is hidden.
+  // changes only a request form stays mounted, without its fields: it keeps
+  // what its owner typed for when they sign in again (the service refuses to
+  // send it meanwhile). Everything read for the account is hidden.
   const lastLiveBranch = useRef<RequestBranch>('loading');
   // Each read keeps the account it was read for, so a late answer of a
   // previous account is never shown as the current one's.
@@ -224,7 +225,7 @@ export default function CorporatePage() {
   return (
     <AccountPage title={t('corporate_title')} lead={pageLive && branch === 'form' && t('corporate_form.intro')}>
       {/* No new link while the last payment can still be charged (TG-133). */}
-      {(recharge.pending || recharge.unprocessed) && (
+      {pageLive && (recharge.pending || recharge.unprocessed) && (
         <div role="status" className={styles.pageNotice}>
           <Card padded>
             <p className={styles.text}>{t(recharge.unprocessed ? 'recharge_check.not_started' : `recharge.${returnResult}`)}</p>
@@ -232,11 +233,12 @@ export default function CorporatePage() {
           </Card>
         </div>
       )}
-      {notCharged && <div className={styles.pageNotice}><FormMessage tone="error">{t(`recharge.${returnResult}`)}</FormMessage></div>}
+      {pageLive && notCharged && <div className={styles.pageNotice}><FormMessage tone="error">{t(`recharge.${returnResult}`)}</FormMessage></div>}
 
-      {creditedSomewhere && <div className={styles.pageNotice}><FormMessage tone="success">{t('corporate_recharge_success')}</FormMessage></div>}
+      {pageLive && creditedSomewhere && <div className={styles.pageNotice}><FormMessage tone="success">{t('corporate_recharge_success')}</FormMessage></div>}
 
-      {!pageLive && !authLoading && (
+      {/* A form says it itself: what it holds is not lost. */}
+      {!pageLive && !authLoading && branch === 'hidden' && (
         <div role="status" className={styles.pageNotice}>
           <Card padded><p className={styles.text}>{t('corporate_request.page_session_changed')}</p></Card>
         </div>
@@ -287,7 +289,7 @@ export default function CorporatePage() {
               description={<>{reason && <>{t('corporate_request_reason')}: {reason}. </>}{t('corporate_request_resubmit')}</>}
             />
           )}
-          <CorporateRequestForm userId={userId} hidden={!pageLive} onSubmitted={onRequestSubmitted} shownAccountId={requestRead?.row?.id ?? null} />
+          <CorporateRequestForm userId={userId} session={draftSession(userId, sessionUserId)} onSubmitted={onRequestSubmitted} shownAccountId={requestRead?.row?.id ?? null} />
         </>
       ) : branch === 'list' ? (
         accounts.map((account) => (
@@ -304,7 +306,7 @@ export default function CorporatePage() {
           </div>
         ))
       ) : (
-        <CorporateRequestForm userId={userId} hidden={!pageLive} onSubmitted={onRequestSubmitted} />
+        <CorporateRequestForm userId={userId} session={draftSession(userId, sessionUserId)} onSubmitted={onRequestSubmitted} />
       )}
     </AccountPage>
   );

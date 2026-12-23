@@ -11,11 +11,15 @@ export interface CompanyRecharge {
   pay: (accountId: string, amountUsd: number) => Promise<void>;
 }
 
+/** The browser was told to go and is still here: "Detener", or a page that never came. */
+export const STILL_HERE_MS = 30_000;
+
 /**
  * The recharges of /profile/corporate: one at a time, for all the companies of
  * the page. With one per company, two of them raced and the browser went to
- * the payment that answered last. An answer that arrives when the person has
- * left the page, or with another account signed in, takes nobody anywhere.
+ * the payment that answered last. Only the newest press counts: an answer that
+ * arrives after leaving the page and coming back to it, or with another account
+ * signed in, takes nobody anywhere and frees nothing.
  *
  * `payer` is the account that pays while it is the one signed in, or null.
  */
@@ -23,6 +27,8 @@ export function useCompanyRecharge(payer: string | null): CompanyRecharge {
   const { t } = useTranslation('web');
   const [sending, setSending] = useState<string | null>(null);
   const lock = useRef(false);
+  /** Each press has its number. */
+  const attempt = useRef(0);
   /** Who can pay now; null once the page is gone too. */
   const live = useRef<string | null>(null);
   useEffect(() => {
@@ -30,7 +36,9 @@ export function useCompanyRecharge(payer: string | null): CompanyRecharge {
     return () => { live.current = null; };
   }, [payer]);
 
+  /** Whatever was on its way no longer counts, and another payment can start. */
   const free = useCallback(() => {
+    attempt.current++;
     lock.current = false;
     setSending(null);
   }, []);
@@ -47,6 +55,7 @@ export function useCompanyRecharge(payer: string | null): CompanyRecharge {
     const userId = live.current;
     if (!userId || lock.current) return;
     lock.current = true;
+    const mine = ++attempt.current;
     setSending(accountId);
     try {
       const { redirectUrl } = await paymentService.createRechargeIntent({
@@ -56,11 +65,14 @@ export function useCompanyRecharge(payer: string | null): CompanyRecharge {
         corporateAccountId: accountId,
         returnUrl: `${window.location.origin}/profile/corporate`,
       });
+      if (mine !== attempt.current) return;
       if (live.current !== userId) { free(); return; }
       if (!redirectUrl) throw new AppError(t('corporate_recharge_no_url'), 'NO_REDIRECT', 502);
       // Still locked: the browser is on its way out.
       window.location.href = redirectUrl;
+      window.setTimeout(() => { if (mine === attempt.current) free(); }, STILL_HERE_MS);
     } catch (err) {
+      if (mine !== attempt.current) return;
       free();
       throw err;
     }

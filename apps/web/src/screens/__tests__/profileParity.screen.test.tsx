@@ -8,7 +8,7 @@
 // - /profile/about: no invented version.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getButton, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -141,8 +141,11 @@ describe('web /profile/referral', () => {
 
     // It says so where the form would be, and offers it once the answer is known (#2063, R6).
     expect(screenText()).toContain(tr('web:account.referral_applied_error'));
-    backend.onPath('/rest/v1/referrals', () => json([]));
     await press(getButton(tr('retry')));
+    await waitFor(() => expect(getButton(tr('retry'))).toBeDefined());
+    // It asks again by itself when the connection comes back.
+    backend.onPath('/rest/v1/referrals', () => json([]));
+    await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(document.querySelector('input')).not.toBeNull());
     expect(screenText()).not.toContain(tr('web:account.referral_applied_error'));
   });

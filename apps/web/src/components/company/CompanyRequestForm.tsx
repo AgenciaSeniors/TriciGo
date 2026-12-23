@@ -29,14 +29,19 @@ const EMPTY = {
   payment: null as (typeof PAYMENTS)[number] | null, invoice: false, comments: '',
 };
 
-export function CompanyRequestForm({ draft, hidden, onSubmitted, children }: {
+/** Who is signed in now, for the account that was filling the form. */
+export type DraftSession = 'own' | 'other' | 'none';
+export const draftSession = (owner: string | null, userId: string | null): DraftSession =>
+  (userId === owner ? 'own' : userId ? 'other' : 'none');
+
+export function CompanyRequestForm({ draft, session, onSubmitted, children }: {
   draft: ReturnType<typeof useCorporateRequestDraft>;
   /**
-   * The account that was filling it is not the one signed in now: nothing of
-   * what it typed is on the page (its tax number, its phone, its e-mail). It
-   * is kept here for when that account signs in again.
+   * Unless it is 'own', nothing of what was typed is on the page (a tax
+   * number, a phone, an e-mail). It is kept here, and shown again when the
+   * account that typed it signs in.
    */
-  hidden: boolean;
+  session: DraftSession;
   /** The request the server has. Not called when the page was left or the account changed while it was in flight. */
   onSubmitted: (outcome: CorporateRequestOutcome) => void;
   /** Under the button. */
@@ -110,7 +115,13 @@ export function CompanyRequestForm({ draft, hidden, onSubmitted, children }: {
     }
   };
 
-  if (hidden) return null;
+  if (session !== 'own') {
+    return (
+      <div role="status" className={styles.pageNotice}>
+        <Card padded><p className={styles.text}>{t(session === 'other' ? 'corporate_request.draft_other_account' : 'corporate_request.draft_signed_out')}</p></Card>
+      </div>
+    );
+  }
 
   // Not offered before the stored request was looked up (TG-273).
   if (draft.checking) {

@@ -43,6 +43,7 @@ vi.mock('jspdf', () => ({
 }));
 
 import CorporatePage from '@/app/profile/corporate/page';
+import { STILL_HERE_MS } from '@/components/company/useCompanyRecharge';
 import styles from '@/components/ui/ui.module.css';
 
 const ANA = { id: '11111111-1111-4111-8111-111111111111', phone: '+5355550101' };
@@ -134,6 +135,16 @@ describe('back from a recharge that was credited', () => {
     await credit();
     await waitFor(() => expect(alerts().join()).toContain(web('corporate_balance_load_error')));
     expect(screenText()).not.toContain('1,000 TriciCoin');
+  });
+
+  it('says nothing of it to another account that signs in', async () => {
+    backend.onPath('/rest/v1/payment_intents', failed);
+    result = 'credited';
+    await open();
+    await waitFor(() => expect(screenText()).toContain(web('corporate_recharge_success')));
+    await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });
+    await waitFor(() => expect(screenText()).toContain(web('corporate_request.page_session_changed')));
+    expect(screenText()).not.toContain(web('corporate_recharge_success'));
   });
 
   it('starts no other payment while this one can still be charged', async () => {
@@ -254,13 +265,63 @@ describe('two companies, one browser', () => {
     expect(window.location.hash).toBe('');
   });
 
+  const comeBack = () => act(async () => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+
+  it('after leaving while it was being opened and coming back, the old answer moves nobody and frees nothing', async () => {
+    const first: ((response: Response) => Promise<void>)[] = [];
+    await submit(COMPANY.id);
+    await waitFor(() => expect(answers.has(COMPANY.id)).toBe(true));
+    first.push(answers.get(COMPANY.id)!);
+    await comeBack();
+    expect(isDisabled(payOf(OTHER.id))).toBe(false);
+    await submit(OTHER.id);
+    await waitFor(() => expect(answers.has(OTHER.id)).toBe(true));
+
+    await first[0]!(json({ ok: true, intentId: INTENT, redirectUrl: paymentOf(COMPANY.id) }));
+    await flush();
+    expect(window.location.hash).toBe('');
+    // The payment on its way is still the only one.
+    expect(isDisabled(payOf(COMPANY.id))).toBe(true);
+    await submit(COMPANY.id);
+    await flush();
+    expect(payments()).toHaveLength(2);
+    await paid(OTHER.id);
+    await waitFor(() => expect(window.location.hash).toBe(`#pay-${OTHER.id}`));
+  });
+
+  it('nor does an old one that failed', async () => {
+    await submit(COMPANY.id);
+    await waitFor(() => expect(answers.has(COMPANY.id)).toBe(true));
+    await comeBack();
+    await submit(OTHER.id);
+    await waitFor(() => expect(answers.has(OTHER.id)).toBe(true));
+    await answers.get(COMPANY.id)!(json({ error: 'provider_unavailable' }, { status: 502 }));
+    await flush();
+    expect(alerts()).toEqual([]);
+    expect(isDisabled(payOf(COMPANY.id))).toBe(true);
+  });
+
+  it('a payment page that never came does not lock the companies for ever', async () => {
+    const later = vi.spyOn(window, 'setTimeout');
+    await submit(COMPANY.id);
+    await waitFor(() => expect(answers.has(COMPANY.id)).toBe(true));
+    await paid(COMPANY.id);
+    await waitFor(() => expect(window.location.hash).not.toBe(''));
+    expect(isDisabled(payOf(OTHER.id))).toBe(true);
+    // The last one: a request has a limit of its own before it.
+    const [giveUp] = later.mock.calls.filter(([, ms]) => ms === STILL_HERE_MS).at(-1)!;
+    later.mockRestore();
+    await act(async () => { (giveUp as () => void)(); });
+    expect(isDisabled(payOf(OTHER.id))).toBe(false);
+  });
+
   it('back from the payment page, the page as it was left can pay again', async () => {
     await submit(COMPANY.id);
     await waitFor(() => expect(answers.has(COMPANY.id)).toBe(true));
     await paid(COMPANY.id);
     await waitFor(() => expect(window.location.hash).not.toBe(''));
     expect(isDisabled(payOf(OTHER.id))).toBe(true);
-    await act(async () => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+    await comeBack();
     expect(isDisabled(payOf(OTHER.id))).toBe(false);
   });
 });
@@ -362,6 +423,24 @@ describe('the month and its invoice', () => {
     expect(pdf.texts).toContain('+53 5555 0144');
     expect(pdf.texts).toContain('Total: 2,700 TriciCoin');
     expect(pdf.texts).toContain('Total viajes: 3');
+  });
+
+  it('is not saved for whoever is signed in when it is ready', async () => {
+    rides = [ride(1, LUIS, 1_500)];
+    pdf.file = '';
+    await open();
+    await waitFor(() => expect(screenText()).toContain(web('account.company_invoice')));
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/corporate_rides', (req) => new Promise<Response>((resolve) => { release = () => resolve(restRowsResponse(req, rides)); }));
+    await press(getButton(web('account.company_invoice')));
+    await waitFor(() => expect(release).toBeDefined());
+    await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });
+    pdf.texts = [];
+    await act(async () => { release!(); });
+    // Everything it needs to read is read, and it is not saved.
+    await waitFor(() => expect(pdf.texts).toContain('Factura Corporativa'));
+    await flush();
+    expect(pdf.file).toBe('');
   });
 
   it('go back to the month the company started', async () => {

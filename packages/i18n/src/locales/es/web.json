@@ -1414,6 +1414,8 @@
     "rides_invalid": "Escribe los viajes por mes en números enteros.",
     "session_changed": "Tu sesión cambió mientras llenabas la solicitud. No enviamos nada. Recarga la página para empezar de nuevo con tu cuenta actual.",
     "page_session_changed": "Tu sesión cambió. Ya no mostramos los datos de la cuenta anterior. Recarga la página para ver los de tu cuenta actual.",
+    "draft_other_account": "Entró otra cuenta en este navegador y ocultamos lo que escribiste. Para recuperarlo, entra con tu cuenta en otra pestaña, sin recargar esta. Para seguir con la cuenta actual, recarga la página.",
+    "draft_signed_out": "Tu sesión terminó y ocultamos lo que escribiste. Para recuperarlo, entra con la misma cuenta en otra pestaña, sin recargar esta.",
     "storage_failed": "No pudimos guardar tu solicitud en este navegador, así que no la enviamos. Revisa que el navegador permita guardar datos y vuelve a intentarlo.",
     "request_changed": "Ya recibimos esta solicitud con otros datos. Recarga la página para ver su estado.",
     "comment_too_long": "El comentario puede tener hasta {{max}} caracteres.",

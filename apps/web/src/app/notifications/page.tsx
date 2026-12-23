@@ -121,9 +121,10 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
   // page never brings back what was marked as read meanwhile. Each time opens
   // twice as many, so that reading them again costs less than having read them.
   const size = useRef(PAGE);
+  /** How many "Ver más" asked for. Until they are here, a failure of whichever read brings them is said. */
+  const [wanted, setWanted] = useState(0);
   const inbox = useRead(userId, (id) => readInbox(id, filter, size.current), { refresh: true });
   const { reload, change } = inbox;
-  const [older, setOlder] = useState<'idle' | 'busy' | 'failed'>('idle');
 
   useEffect(() => (userId ? onNotification(userId, () => { void reload(); }) : undefined), [userId, reload]);
 
@@ -135,13 +136,10 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
     change((now) => (filter === 'unread' ? { rows: [], more: false } : { ...now, rows: now.rows.map((row) => ({ ...row, read: true })) }));
   }, [marked, filter, change]);
 
-  async function showOlder(shown: number) {
-    setOlder('busy');
+  function showOlder(shown: number) {
     size.current = Math.max(PAGE, shown) * 2;
-    const came = await reload();
-    // What it could not bring is not asked for by the next quiet read either.
-    if (came === 'failed') size.current = Math.max(PAGE, shown);
-    setOlder(came === 'failed' ? 'failed' : 'idle');
+    setWanted(size.current);
+    void reload();
   }
 
   if (inbox.failed) {
@@ -154,13 +152,14 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
       ? <WebEmptyState icon="bell" title={t('account.inbox_unread_empty')} description={t('account.inbox_unread_empty_desc')} />
       : <WebEmptyState icon="bell" title={t('notifications.empty_title')} description={t('notifications.empty_description')} />;
   }
+  const missing = wanted > rows.length;
   return (
     <>
       <InboxDays rows={rows} />
       {more && (
         <div className={styles.after}>
-          {older === 'failed' && <FormMessage tone="error">{t('account.inbox_more_error')}</FormMessage>}
-          <Button wide busy={older === 'busy'} onClick={() => { void showOlder(rows.length); }}>{t('account.inbox_more')}</Button>
+          {missing && inbox.stale && !inbox.busy && <FormMessage tone="error">{t('account.inbox_more_error')}</FormMessage>}
+          <Button wide busy={missing && inbox.busy} onClick={() => showOlder(rows.length)}>{t('account.inbox_more')}</Button>
         </div>
       )}
     </>

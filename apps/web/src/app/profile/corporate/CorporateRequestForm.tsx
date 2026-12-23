@@ -5,13 +5,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { CorporateRequestOutcome } from '@tricigo/api';
-import { CompanyRequestForm } from '@/components/company/CompanyRequestForm';
+import { CompanyRequestForm, type DraftSession } from '@/components/company/CompanyRequestForm';
 import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
 
 interface Props {
   userId: string;
-  /** Another account is signed in, or none: see CompanyRequestForm. */
-  hidden: boolean;
+  /** See CompanyRequestForm. */
+  session: DraftSession;
   /**
    * The request the server has, sent now or recovered after a lost response.
    * The page shows it and drops the stored pointer once its status card shows
@@ -22,11 +22,11 @@ interface Props {
   shownAccountId?: string | null;
 }
 
-export default function CorporateRequestForm({ userId, hidden, onSubmitted, shownAccountId }: Props) {
+export default function CorporateRequestForm({ userId, session, onSubmitted, shownAccountId }: Props) {
   // The draft belongs to the account that opened the form. The service
   // refuses to send it if the session is now another account or none.
   const [draftOwner] = useState(userId);
-  const draft = useCorporateRequestDraft(draftOwner, shownAccountId);
+  const draft = useCorporateRequestDraft(draftOwner, { shownAccountId, live: session === 'own' });
   const onSubmittedRef = useRef(onSubmitted);
   onSubmittedRef.current = onSubmitted;
 
@@ -36,5 +36,5 @@ export default function CorporateRequestForm({ userId, hidden, onSubmitted, show
     if (draft.recovered) onSubmittedRef.current(draft.recovered);
   }, [draft.recovered]);
 
-  return <CompanyRequestForm draft={draft} hidden={hidden} onSubmitted={onSubmitted} />;
+  return <CompanyRequestForm draft={draft} session={session} onSubmitted={onSubmitted} />;
 }

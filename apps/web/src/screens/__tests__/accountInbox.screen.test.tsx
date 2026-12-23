@@ -206,6 +206,29 @@ describe('the inbox', () => {
     expect(screenText()).toContain(web('account.inbox_unread_empty_desc'));
   });
 
+  it('says that it could not bring them also when it was another read that failed', async () => {
+    rows[ANA.id] = Array.from({ length: 45 }, (_, i) => row(i + 1));
+    await open();
+    await waitFor(() => expect(titles()).toHaveLength(20));
+    const held: (() => void)[] = [];
+    backend.onPath('/rest/v1/notifications', (req) => (req.method !== 'GET' ? inbox(req)
+      : new Promise<Response>((resolve) => { held.push(() => resolve(json({ code: 'XX000', message: 'read failed' }, { status: 400 }))); })));
+    await press(getButton(web('account.inbox_more')));
+    await waitFor(() => expect(held).toHaveLength(1));
+    // The person looks at the tab again: this read takes the place of the first one.
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => { held.forEach((answer) => answer()); });
+    await waitFor(() => expect(screenText()).toContain(web('account.inbox_more_error')));
+    expect(titles()).toHaveLength(20);
+
+    // What was asked for comes with the next read that works, whichever it is.
+    backend.onPath('/rest/v1/notifications', inbox);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(titles()).toHaveLength(40));
+    expect(screenText()).not.toContain(web('account.inbox_more_error'));
+  });
+
   it('one that arrives while the older ones are read does not lose them', async () => {
     rows[ANA.id] = Array.from({ length: 45 }, (_, i) => row(i + 2));
     await open();
