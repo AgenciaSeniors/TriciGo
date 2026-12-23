@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useSupportPhones } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
-import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
+import { CONTACT_PHONE, CONTACT_PHONE_TEXT, SUPPORT_EMAIL } from '@/lib/contact';
 import { useSupportPhone } from '@/lib/useSupportPhone';
 import { Group, List, Row } from './ui/Group';
 
@@ -53,8 +53,7 @@ export function SupportContact({ id, title, note, rows, phone, more }: {
           <Row
             icon="phoneCall"
             title={t('support.contact_phone_label')}
-            // Enlarged text wraps between the area code and the number.
-            detail={<>{CONTACT_PHONE.slice(0, 5)}<wbr />{CONTACT_PHONE.slice(5)}</>}
+            detail={CONTACT_PHONE_TEXT}
             href={`tel:${CONTACT_PHONE}`}
           />
         )}

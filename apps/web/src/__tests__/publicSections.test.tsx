@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import ContactPage from '../app/contact/page';
 import EmpresasPage from '../app/empresas/page';
+import styles from '../components/ui/ui.module.css';
 import { CONTACT_PHONE, SUPPORT_EMAIL } from '../lib/contact';
 
 const css = readFileSync(join(__dirname, '../app/globals.css'), 'utf8');
@@ -97,7 +98,7 @@ describe('business page with enlarged text', () => {
     const cards = main.querySelectorAll('section:first-of-type h3');
     expect(cards).toHaveLength(6);
     const grid = cards[0]!.parentElement!.parentElement!;
-    expect(grid.getAttribute('style')).toContain('minmax(min(100%, 13.75rem), 1fr)');
+    expect(grid.className).toBe(styles.features);
   });
 
   it('leaves space for both registration labels when text grows', () => {

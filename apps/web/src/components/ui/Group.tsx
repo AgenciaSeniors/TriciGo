@@ -33,6 +33,11 @@ export function Card({ padded, children }: { padded?: boolean; children: ReactNo
   return <div className={padded ? `${styles.card} ${styles.padded}` : styles.card}>{children}</div>;
 }
 
+/** The cards of what a service offers, side by side and all of one height when they fit. */
+export function FeatureGrid({ children }: { children: ReactNode }) {
+  return <div className={styles.features}>{children}</div>;
+}
+
 /** One thing a service offers: an icon, its name and one sentence, in a card of its own. */
 export function Feature({ icon, title, description }: { icon: IconName; title: string; description: string }) {
   return (

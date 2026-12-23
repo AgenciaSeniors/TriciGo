@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Section } from '@/components/ui/Section';
 import { pageShareMetadata } from '@/lib/siteMetadata';
-import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
+import { CONTACT_PHONE, CONTACT_PHONE_TEXT, SUPPORT_EMAIL } from '@/lib/contact';
 
 export const metadata: Metadata = {
   title: 'Contacto',
@@ -54,7 +54,7 @@ export default function ContactPage() {
           <p>
             También puedes comunicarte con nosotros por teléfono al{' '}
             <a href={`tel:${CONTACT_PHONE}`} style={contactLinkStyle}>
-              {CONTACT_PHONE}
+              {CONTACT_PHONE_TEXT}
             </a>
             .
           </p>

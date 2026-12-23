@@ -166,6 +166,23 @@ describe('a list that could not be read', () => {
   });
 });
 
+describe('the groups of a page', () => {
+  it('gives the tickets of /support the title of the other groups', () => {
+    const { margin: _margin, 'font-weight': weight, ...title } = rule('.groupTitle');
+    const tickets = Object.fromEntries(
+      Object.entries(rule(".page [id='support-tickets-title']")).map(([name, value]) => [name, value.replace(' !important', '')]),
+    );
+    // Its margin and its weight, 700 too, are inline in SupportTickets.
+    expect(weight).toBe('700');
+    expect(tickets).toEqual(title);
+  });
+
+  it('draws the features of a row at one height, in as many columns as fit', () => {
+    expect(rule('.features')['grid-template-columns']).toBe('repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr))');
+    expect(MODULE).toMatch(/@media \(min-width: 500px\) \{\s*\.features \{\s*grid-auto-rows: 1fr;/);
+  });
+});
+
 describe('waiting', () => {
   it.each([
     ['a list of cards', () => <WebSkeletonList />],

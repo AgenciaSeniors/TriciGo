@@ -15,7 +15,7 @@ import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { corporateServiceJsonLd } from '@/lib/siteJsonLd';
 import { ButtonLink } from '@/components/ui/Button';
-import { Feature } from '@/components/ui/Group';
+import { Feature, FeatureGrid } from '@/components/ui/Group';
 import type { IconName } from '@/components/ui/Icon';
 import { Section } from '@/components/ui/Section';
 import { pageShareMetadata } from '@/lib/siteMetadata';
@@ -112,16 +112,9 @@ export default function EmpresasPage() {
       </div>
 
       <Section size="large" title="Por qué TriciGo Empresas">
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr))',
-            gap: '12px',
-            marginTop: '1rem',
-          }}
-        >
+        <FeatureGrid>
           {FEATURES.map((feature) => <Feature key={feature.title} {...feature} />)}
-        </div>
+        </FeatureGrid>
       </Section>
 
       <Section size="large" title="Para qué tipo de empresa">

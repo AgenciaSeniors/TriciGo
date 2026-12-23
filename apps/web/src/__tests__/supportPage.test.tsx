@@ -78,6 +78,7 @@ const EXPECTED_FAQS = [
 
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
 const CONTACT_PHONE = '+5545998622511';
+const CONTACT_PHONE_TEXT = '+55 45 99862 2511';
 
 /** The server HTML, parsed, to read text without HTML escaping. */
 function serverDom(): HTMLElement {
@@ -123,12 +124,18 @@ describe('/support renders its help on the server', () => {
     }
   });
 
-  it('ends the questions with the way to write to a person, also without a session', () => {
+  it('gives the contact once and before the questions, also without a session', () => {
     const root = serverDom();
-    const write = [...root.querySelectorAll('a')].find((a) => a.textContent === 'Escribir a soporte')!;
-    const target = root.querySelector(write.getAttribute('href')!)!;
-    expect(target.textContent).toContain('WhatsApp');
-    expect(target.textContent).toContain(SUPPORT_EMAIL);
+    const contact = root.querySelector('#contacto')!;
+    expect(contact.textContent).toContain('WhatsApp');
+    expect(contact.textContent).toContain(SUPPORT_EMAIL);
+    expect(contact.compareDocumentPosition(root.querySelector('details')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // Nothing loose after the last question. A search without an answer leads to the contact (helpTopics.screen.test.tsx).
+    const last = [...root.querySelectorAll('details')].at(-1)!;
+    const after = [...root.querySelectorAll('a, button')].filter(
+      (el) => !last.contains(el) && (last.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    );
+    expect(after).toEqual([]);
   });
 
   it('says how to write to support: the e-mail and phone of /contact, and a link to /contact', () => {
@@ -138,7 +145,7 @@ describe('/support renders its help on the server', () => {
     expect(hrefs).toContain(`tel:${CONTACT_PHONE}`);
     expect(hrefs).toContain('/contact');
     expect(root.textContent).toContain(SUPPORT_EMAIL);
-    expect(root.textContent).toContain(CONTACT_PHONE);
+    expect(root.textContent).toContain(CONTACT_PHONE_TEXT);
   });
 
   it('is not a loading screen', () => {
@@ -281,7 +288,7 @@ describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
     expect(text).not.toContain('Ver la página de contacto');
     // The e-mail and the phone are the same in every language.
     expect(text).toContain(SUPPORT_EMAIL);
-    expect(text).toContain(CONTACT_PHONE);
+    expect(text).toContain(CONTACT_PHONE_TEXT);
   });
 
   it('translates the questions and their answers, in order', async () => {

@@ -93,6 +93,24 @@
   text-transform: uppercase;
 }
 
+/* SupportTickets still draws its own title and margins, inline: this gives it the
+   title of the other groups of /support. It goes away when it uses Group. */
+.page > section[aria-labelledby='support-tickets-title'] {
+  margin-bottom: 0 !important;
+}
+
+.page > section[aria-labelledby='support-tickets-title'] > div:first-child {
+  margin-bottom: 10px !important;
+}
+
+.page [id='support-tickets-title'] {
+  color: var(--text-secondary) !important;
+  font-size: 0.8125rem !important;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
 .groupNote {
   margin-top: 12px;
   color: var(--text-secondary);
@@ -210,6 +228,21 @@
 @container rows (width < 11rem) {
   .rowIcon {
     display: none;
+  }
+}
+
+/* As many columns as fit. The rows share the height of the tallest card, except
+   on a phone, where the cards are one under another and each takes its own. */
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (min-width: 500px) {
+  .features {
+    grid-auto-rows: 1fr;
   }
 }
 

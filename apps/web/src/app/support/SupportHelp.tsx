@@ -11,7 +11,6 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { HelpTopics } from '@/components/HelpTopics';
 import { SupportContact } from '@/components/SupportContact';
 import { AccountPage } from '@/components/ui/AccountPage';
-import { ButtonLink } from '@/components/ui/Button';
 import { Group, Row } from '@/components/ui/Group';
 import { useSupportTopics } from '@/lib/support-faq';
 import SupportTickets from './SupportTickets';
@@ -20,7 +19,8 @@ export default function SupportHelp() {
   const { t } = useTranslation('web');
   const topics = useSupportTopics();
   return (
-    // Public page: no way back to a profile the visitor may not have.
+    // Public page: no way back to a profile the visitor may not have. The contact
+    // goes first and once; a search without an answer leads back to it.
     <AccountPage title={t('support.title')} lead={t('support.subtitle')} back={null}>
       <SupportContact
         id="contacto"
@@ -30,7 +30,7 @@ export default function SupportHelp() {
         more={<Row icon="info" title={t('support.contact_page_link')} href="/contact" />}
       />
       <SupportTickets />
-      <Group title={t('support.faq_title')} note={<ButtonLink href="#contacto">{t('help.write_support')}</ButtonLink>}>
+      <Group title={t('support.faq_title')}>
         <HelpTopics topics={topics} contactHref="#contacto" native />
       </Group>
     </AccountPage>
