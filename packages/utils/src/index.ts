@@ -133,7 +133,7 @@ export {
   nearText,
   withoutNearText,
 } from './addressText';
-export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
+export { addChatMessage, isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
