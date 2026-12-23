@@ -73,9 +73,10 @@ export function ChatOutbox() {
     window.addEventListener('online', online);
     document.addEventListener('visibilitychange', send);
     const stopObserving = chatQueue.observe((item, message, reason) => {
-      if (message || chatQueue.isWatched(item.rideId)) return;
+      // Never quote another account's message.
+      if (message || item.senderId !== userId || chatQueue.isWatched(item.rideId)) return;
       const closed = reason instanceof AppError && reason.code === 'CHAT_CLOSED';
-      setNotSent((prev) => ({ items: [...(prev?.items ?? []).filter((m) => m.rideId === item.rideId), item], closed }));
+      setNotSent((prev) => ({ items: [...(prev?.items ?? []), item], closed }));
     });
     return () => {
       stop();

@@ -447,6 +447,46 @@ describe('chat queue: it goes on whatever the screen (TG-471)', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('a listing that fails is not an empty queue: it tries again by itself', async () => {
+    vi.useFakeTimers();
+    const d = device(item('first'));
+    d.fail.keys = 2; // the drain's and the timer's
+    stop = queueOn(d).start(ME);
+    expect(await tries(1)).toBe(0);
+    expect(await tries(5)).toBe(1);
+    expect(d.ids()).toEqual([]);
+  });
+
+  it('while the account changes, the next one\'s messages wait for its own start', async () => {
+    const d = device(item('mine'), item('theirs', OTHER));
+    const queue = queueOn(d);
+    send.mockImplementationOnce(async () => { session.userId = OTHER; return { id: 'row' } as ChatMessage; });
+    const leave = queue.start(ME);
+    await vi.waitFor(() => expect(d.ids()).toEqual(['theirs']));
+    await queue.drain();
+    expect(sentKeys()).toEqual(['mine']);
+    leave();
+    stop = queue.start(OTHER);
+    await vi.waitFor(() => expect(sentKeys()).toEqual(['mine', 'theirs']));
+  });
+
+  it('a refused message gets one more try when the app did something about it', async () => {
+    const closed = () => new AppError('closed', 'CHAT_CLOSED');
+    const d = device();
+    const asked: string[] = [];
+    const queue = createChatQueue(NAME, d.storage, async (m) => { asked.push(m.localId); if (m.body === 'no') throw new Error('x'); return true; });
+    send.mockRejectedValueOnce(closed());
+    expect(await queue.send(item('again'))).toBe('sent');
+    send.mockRejectedValueOnce(closed()).mockRejectedValueOnce(closed());
+    expect(await queue.send(item('really-closed'))).toBe('rejected');
+    send.mockRejectedValueOnce(closed());
+    expect(await queue.send(item('no'))).toBe('rejected');
+    send.mockRejectedValueOnce(new Error('offline'));
+    expect(await queue.send(item('offline'))).toBe('waiting');
+    expect(asked).toEqual(['again', 'really-closed', 'no']);
+    expect(send).toHaveBeenCalledTimes(6);
+  });
+
   it('the open chat hears only about its ride and its account', async () => {
     const d = device({ ...item('mine'), queuedAt: 2 }, item('older'), { ...item('other-ride'), rideId: 'ride-2' }, item('theirs', OTHER));
     const queue = queueOn(d);

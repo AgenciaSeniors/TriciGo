@@ -124,6 +124,7 @@ function markOf(row: HTMLElement): string | null {
 }
 
 async function sendFromTheComposer(body: string) {
+  await renderScreen(Outbox);
   await renderScreen(ChatScreen);
   await typeInto(getField(tr('chat.placeholder', R)), body);
   await press(getButton(tr('chat.send', R)));
@@ -142,7 +143,6 @@ describe('rider chat: the state of my message', () => {
   });
 
   it('when the network comes back and the queue drains, the clock turns into the "sent" check', async () => {
-    await renderScreen(Outbox);
     await sendFromTheComposer('Estoy en la esquina');
     await waitFor(() => expect(markOf(myMessageRow('Estoy en la esquina'))).toBe('Ionicons:time-outline'));
 

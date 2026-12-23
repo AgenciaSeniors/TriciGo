@@ -33,7 +33,24 @@ The open chat owned the queue. Seen on the emulator:
 - Driver chat at 360 wide: no microphone, quick replies 44 high in a row that
   measures its content, header and write bar from side to side.
 
+## After the access review
+
+- A message that was saved but could not be read back keeps its bubble until the
+  row comes; it disappeared.
+- Driver: after 12 minutes without data the server releases the ride, its chat
+  answers "closed", and the next heartbeat gives the ride back (00686). With
+  that ride still on the phone, the app sends the heartbeat and tries once more
+  before dropping the message.
+- While the account changes, the next one's messages wait for its own start,
+  and a notice never quotes another account's message.
+- A listing that failed is not an empty queue: the timer stays.
+- Messages of two rides refused together are both counted in the notice.
+- A message saved while an older copy of the thread was loading stays on screen.
+
 ## Limits
+
+- One request at a time, oldest first, so messages arrive in order. A new one
+  waits for the request that is on its way (30 s at most each).
 
 - Without a sign of life the app cannot send: Android stops its timers in the
   background. It goes out on coming back.

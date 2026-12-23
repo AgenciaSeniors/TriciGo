@@ -116,6 +116,7 @@ function deliveryMark(label: string): string | null {
 }
 
 async function sendFromTheComposer(body: string) {
+  await renderScreen(Outbox);
   await renderScreen(ChatScreen);
   await typeInto(getField(tr('chat.input_placeholder', D)), body);
   await press(getButton('Enviar mensaje'));
@@ -130,7 +131,6 @@ describe('driver chat: the state of my message', () => {
   });
 
   it('when the network comes back and the queue drains, the clock turns into the "sent" check', async () => {
-    await renderScreen(Outbox);
     await sendFromTheComposer('Estoy llegando');
     await waitFor(() => expect(deliveryMark(tr('chat.message_queued', D))).toBe('Ionicons:time-outline'));
 

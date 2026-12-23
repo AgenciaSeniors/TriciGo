@@ -13,7 +13,7 @@ let unseen: QueuedChatMessage[] = [];
 
 /** A message the server will never take, with its chat closed: say it, and lead there. */
 function tellNotSent(item: QueuedChatMessage, reason: unknown): void {
-  unseen = [...unseen.filter((m) => m.rideId === item.rideId), item];
+  unseen = [...unseen, item];
   const closed = reason instanceof AppError && reason.code === 'CHAT_CLOSED';
   Toast.show({
     type: 'error',
@@ -48,8 +48,8 @@ export function useChatOutbox(): void {
       if (state === 'active' && getDriverOnlineStatus()) void chatQueue.drain();
     });
     const stopObserving = chatQueue.observe((item, message, reason) => {
-      // With its chat open, the chat says it.
-      if (!message && !chatQueue.isWatched(item.rideId)) tellNotSent(item, reason);
+      // With its chat open, the chat says it. Never quote another account's message.
+      if (!message && item.senderId === userId && !chatQueue.isWatched(item.rideId)) tellNotSent(item, reason);
     });
     return () => {
       stop();

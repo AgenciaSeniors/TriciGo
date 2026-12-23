@@ -50,12 +50,20 @@ describe('the bubbles of messages that wait (TG-471)', () => {
     expect(settlePendingBubble<{ id: string; sender_id: string }>([waits, noKey], 'local-1', noKey)).toEqual([noKey]);
     expect(settlePendingBubble<{ id: string; sender_id: string }>([other], 'local-1', noKey)).toEqual([other, noKey]);
   });
+  it('a message saved but not read back keeps its place until the row comes', () => {
+    const standIn = { id: 'local-1', sender_id: 'me', client_key: 'local-1' };
+    const shown = settlePendingBubble<Row>([waits, other], 'local-1', standIn);
+    expect(shown).toEqual([standIn, other]);
+    expect(addChatMessage(shown, row)).toEqual([row, other]);
+  });
   it('loading the thread keeps the bubbles of this ride and this account', () => {
     const theirs = { ...waits, id: 'local-2', client_key: 'local-2', sender_id: 'them' };
     const elsewhere = { ...waits, id: 'local-3', client_key: 'local-3', ride_id: 'ride-2' };
     const first = { id: 'row-0', sender_id: 'them', ride_id: 'ride' };
     type T = { id: string; sender_id: string; ride_id: string };
     expect(withPendingBubbles<T>([first], [waits, theirs, elsewhere], 'ride', 'me')).toEqual([first, waits]);
+    // Saved while an older copy of the thread was on its way.
+    expect(withPendingBubbles<T>([first], [saved], 'ride', 'me')).toEqual([first, saved]);
     // The server already has it: the row, once.
     expect(withPendingBubbles<T>([first, saved], [waits], 'ride', 'me')).toEqual([first, saved]);
   });

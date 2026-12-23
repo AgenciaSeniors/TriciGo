@@ -204,7 +204,7 @@ describe('Rider app: a message the server will never take', () => {
 
   it('several of them are one notice, which goes away with the account', async () => {
     answer = chatClosed;
-    await store(waiting('a', 'Ya llego'), waiting('b', 'Espérame', 2));
+    await store(waiting('a', 'Ya llego'), waiting('b', 'Espérame', 2, ME.id, '44444444-4444-4444-8444-444444444471'));
     await renderScreen(App);
     await vi.waitFor(() => expect(Toast.show).toHaveBeenCalledTimes(2));
     expect(vi.mocked(Toast.show).mock.calls[1]![0].text1).toBe('No se enviaron 2 mensajes');

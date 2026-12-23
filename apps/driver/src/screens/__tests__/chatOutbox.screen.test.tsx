@@ -22,6 +22,8 @@ import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { useDriverRideStore } from '@/stores/ride.store';
 import { useChatOutbox } from '@/hooks/useChatOutbox';
 import ChatScreen from '../../../app/chat/[rideId]';
 
@@ -204,7 +206,7 @@ describe('Driver app: a message the server will never take', () => {
 
   it('several of them are one notice, which goes away with the account', async () => {
     answer = chatClosed;
-    await store(waiting('a', 'Ya llego'), waiting('b', 'Espérame', 2));
+    await store(waiting('a', 'Ya llego'), waiting('b', 'Espérame', 2, ME.id, '44444444-4444-4444-8444-444444444471'));
     await renderScreen(App);
     await vi.waitFor(() => expect(Toast.show).toHaveBeenCalledTimes(2));
     expect(vi.mocked(Toast.show).mock.calls[1]![0].text1).toBe('No se enviaron 2 mensajes');
@@ -226,5 +228,25 @@ describe('Driver app: a message the server will never take', () => {
     network(true);
     await waitFor(() => expect(screenText()).not.toContain('Ya llego'));
     expect(vi.mocked(Toast.show).mock.calls.map(([t]) => t.text1)).toEqual(['El chat de este viaje ya se cerró.']);
+  });
+
+  it('back after a long time without data, the ride returns with a heartbeat and the message goes out', async () => {
+    // 00686: released by silence, the chat answers "closed" until the next heartbeat.
+    const beats: unknown[] = [];
+    backend.onPath('/rest/v1/rpc/driver_heartbeat', (req) => { beats.push(req.body); answer = saved; return json(null); });
+    answer = chatClosed;
+    useDriverStore.setState({ profile: { id: 'driver-1' } as never });
+    useDriverRideStore.setState({ activeTrip: { id: RIDE_ID } as never });
+    try {
+      await store(waiting('a', 'Ya llego'));
+      await renderScreen(App);
+      await vi.waitFor(async () => expect(await stored()).toEqual([]));
+      expect(beats).toEqual([{ p_driver_id: 'driver-1' }]);
+      expect(sent).toEqual(['Ya llego', 'Ya llego']);
+      expect(Toast.show).not.toHaveBeenCalled();
+    } finally {
+      useDriverStore.setState(useDriverStore.getInitialState());
+      useDriverRideStore.setState(useDriverRideStore.getInitialState());
+    }
   });
 });

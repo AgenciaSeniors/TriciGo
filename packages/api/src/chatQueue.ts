@@ -92,7 +92,15 @@ const inOrder = (a: QueuedChatMessage, b: QueuedChatMessage) =>
  * two browser tabs never overwrite each other, and a failed read loses nothing
  * (TG-461). Never rewrite an entry: another tab may have just sent and removed it.
  */
-export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQueue {
+export function createChatQueue(
+  name: string,
+  storage: ChatQueueStorage,
+  /**
+   * Before a refused message is dropped: whether something was just done that
+   * may change the answer, and it deserves one more try.
+   */
+  secondChance?: (item: QueuedChatMessage, reason: unknown) => Promise<boolean>,
+): ChatQueue {
   const entryKey = (m: QueuedChatMessage) => `${name}:${m.senderId}:${m.rideId}:${m.localId}`;
 
   // Messages whose entry could not be written yet: sent from here, and written
@@ -173,10 +181,13 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
     });
   }
 
+  // The last listing failed: something may be waiting that nobody saw.
+  let unlisted = false;
+
   /** What `userId` has waiting. An entry that cannot be read now stays for the next notice. */
   async function pendingItems(userId: string): Promise<QueuedChatMessage[]> {
     const found = new Map([...unsaved].filter(([, m]) => m.senderId === userId));
-    await attempt('list', async () => {
+    unlisted = !(await attempt('list', async () => {
       const prefix = `${name}:${userId}:`;
       for (const key of await storage.keys()) {
         if (!key.startsWith(prefix)) continue;
@@ -189,7 +200,7 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
           else found.set(item.localId, item);
         });
       }
-    });
+    }));
     return [...found.values()].sort(inOrder);
   }
 
@@ -231,7 +242,10 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
         drainRequested = false;
         await moveOldList();
         for (const item of [...unsaved.values()]) await persist(item);
-        const userId = await currentCallerId();
+        const session = await currentCallerId();
+        // While the account changes, the next one's messages wait for its own
+        // start: before that nobody would hear what happened to them.
+        const userId = started !== undefined && started?.userId !== session ? null : session;
         const batch = (userId ? await pendingItems(userId) : [])
           .filter((m) => attempted.get(m.localId) !== connectionGeneration);
         if (batch.length === 0) {
@@ -245,7 +259,11 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
           if (await isGone(item)) continue;
           if (!(await isSignedIn(item.senderId))) break;
           try {
-            const message = await chatService.sendMessage(item.rideId, item.senderId, item.body, item.localId);
+            const post = () => chatService.sendMessage(item.rideId, item.senderId, item.body, item.localId);
+            const message = await post().catch(async (err: unknown) => {
+              if (isFinalChatSendError(err) && (await secondChance?.(item, err).catch(() => false))) return post();
+              throw err;
+            });
             await settle(item);
             notify(item, message);
           } catch (err) {
@@ -269,14 +287,15 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
   // A lost answer with the connection up brings no notice of any kind, so what
   // waits is also tried on a timer. It runs when the phone says it is offline
   // too: that answer can be old or wrong, and a try costs nothing.
-  let started: { userId: string } | null = null;
+  // Undefined until the first start.
+  let started: { userId: string } | null | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let retries = 0;
 
   async function retryLater(): Promise<void> {
     clearTimeout(retryTimer);
     const run = started;
-    if (!run || (await pendingItems(run.userId)).length === 0) return;
+    if (!run || ((await pendingItems(run.userId)).length === 0 && !unlisted)) return;
     if (draining || started !== run) return;
     clearTimeout(retryTimer);
     const delay = CHAT_QUEUE_RETRY_DELAYS[Math.min(retries, CHAT_QUEUE_RETRY_DELAYS.length - 1)];
