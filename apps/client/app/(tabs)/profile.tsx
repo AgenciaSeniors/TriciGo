@@ -116,15 +116,14 @@ function WebProfileScreen() {
               background: 'linear-gradient(135deg, #FF4D00, #FF8A5C)',
               borderRadius: 32, padding: 3,
             } as any}>
-              <View style={{ borderRadius: 29, overflow: 'hidden' }}>
-                <Avatar
-                  uri={user?.avatar_url}
-                  name={user?.full_name ?? 'U'}
-                  size={56}
-                  onPress={() => router.push('/profile/edit')}
-                  showEditBadge
-                />
-              </View>
+              {/* The avatar is round by itself: a round box around it cut its camera. */}
+              <Avatar
+                uri={user?.avatar_url}
+                name={user?.full_name ?? 'U'}
+                size={56}
+                onPress={() => router.push('/profile/edit')}
+                showEditBadge
+              />
             </View>
           </View>
           <View className="flex-1">
@@ -383,15 +382,14 @@ function NativeProfileScreen() {
                       end={{ x: 1, y: 1 }}
                       style={{ borderRadius: 35.5, padding: 2.5 }}
                     >
-                      <View style={{ borderRadius: 33, overflow: 'hidden' }}>
-                        <Avatar
-                          uri={user?.avatar_url}
-                          name={user?.full_name ?? 'U'}
-                          size={62}
-                          onPress={() => router.push('/profile/edit')}
-                          showEditBadge
-                        />
-                      </View>
+                      {/* The avatar is round by itself: a round box around it cut its camera. */}
+                      <Avatar
+                        uri={user?.avatar_url}
+                        name={user?.full_name ?? 'U'}
+                        size={62}
+                        onPress={() => router.push('/profile/edit')}
+                        showEditBadge
+                      />
                     </LinearGradient>
                   </View>
                   <View style={{ flex: 1 }}>
