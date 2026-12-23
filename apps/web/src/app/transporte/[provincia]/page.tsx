@@ -7,6 +7,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { CoverageNote } from '@/components/CoverageNote';
 import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
 import { TransportFares } from '@/components/TransportFares';
@@ -95,13 +96,7 @@ export default async function ProvincePage({
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte en Cuba</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>{p.name}</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: p.name }]} />
 
       {/* Hero */}
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
@@ -144,15 +139,13 @@ export default async function ProvincePage({
         Municipios de la provincia. Antes de pedir, mira en la app si hay conductores cerca de ti:
       </p>
       {/* Only a municipality with its own page is a link; the rest is plain text (TG-129). */}
-      <ul data-municipios style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexWrap: 'wrap', gap: '0.35rem 0.9rem', fontSize: '0.92rem', lineHeight: 1.6 }}>
+      <ul data-municipios className="link-list link-list--inline" style={{ fontSize: '0.92rem' }}>
         {p.municipios.map((m) => {
           const city = cities.find((c) => c.cityValue === m.value);
           return (
             <li key={m.value} style={{ color: 'var(--text-secondary)' }}>
               {city ? (
-                <Link href={`/transporte/${city.provinceSlug}/${city.citySlug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
-                  {m.label}
-                </Link>
+                <Link href={`/transporte/${city.provinceSlug}/${city.citySlug}`}>{m.label}</Link>
               ) : (
                 m.label
               )}
@@ -167,7 +160,7 @@ export default async function ProvincePage({
           <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.25rem 0 1rem', color: 'var(--text-primary)' }}>
             Ciudades principales de {p.name}
           </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 17rem), 1fr))', gap: '0.75rem' }}>
             {cities.map((c) => (
               <Link
                 key={c.cityValue}
