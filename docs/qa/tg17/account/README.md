@@ -2,7 +2,7 @@
 
 Each sheet shows a page before (`7eba0610`) and after, in the light and dark
 theme, with the same made-up account. `-360` is a phone, `-1366` a laptop at
-60 % scale.
+60 % scale (45 % in `soporte-sin-sesion`, `contacto` and `empresas`).
 
 | Sheet | Page or state |
 | --- | --- |
@@ -11,6 +11,7 @@ theme, with the same made-up account. `-360` is a phone, `-1366` a laptop at
 | `ayuda-sin-resultados` | Help after a search that finds nothing |
 | `ayuda-sin-sesion` | Help without a session (it asked for the login) |
 | `soporte-sin-sesion` | /support without a session |
+| `contacto` | /contact |
 | `acerca-de` | Profile → Acerca de |
 | `empresas` | /empresas |
 | `cuenta-cargando` | Any account page while the session is read |

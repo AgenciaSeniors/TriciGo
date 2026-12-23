@@ -45,7 +45,7 @@ import {
   navigationLegFor,
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
-  riderExpectedFareCup,
+  driverExpectedFare,
   waitStartsAt,
   logger,
   usablePosition,
@@ -875,6 +875,10 @@ export function DriverTripView() {
 
   if (!activeTrip) return null;
 
+  // TG-36: what the passenger pays with the discount taken off, and what should be left. The
+  // estimate alone promised the shared-ride discount too, which the driver does not get back.
+  const expected = driverExpectedFare(activeTrip, commissionRate);
+
   // Completed state
   if (activeTrip.status === 'completed') {
     // The summary sheet replaces the trip sheet: it is the one the map measures now (R3).
@@ -1592,11 +1596,11 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate))) })}
+          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${formatCUP(expected.keepsCup)}`}
         >
           <Text
             variant="bodySmall"
-            style={{ color: midnightEmber.map.text.tertiary }}
+            style={{ color: midnightEmber.map.text.secondary }}
           >
             {t('trip.earned', { defaultValue: 'Vas a ganar' })}
           </Text>
@@ -1605,14 +1609,14 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate)))}
+              {formatCUP(expected.keepsCup)}
             </Text>
             {activeTrip.estimated_fare_trc != null && (
               <Text
                 variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
+                style={{ color: midnightEmber.map.text.secondary }}
               >
-                ~{formatTRC(Math.round(activeTrip.estimated_fare_trc * (1 - commissionRate)))}
+                ~{formatTRC(expected.keepsCup)}
               </Text>
             )}
           </View>
@@ -1712,7 +1716,7 @@ export function DriverTripView() {
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
-        fareCup={riderExpectedFareCup(activeTrip)}
+        fareCup={expected.fareCup}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}

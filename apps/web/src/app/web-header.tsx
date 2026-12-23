@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react';
+import { useState, useEffect, useRef, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -85,6 +85,15 @@ export function WebHeader() {
     e.preventDefault();
     setMenuOpen(false);
     menuButtonRef.current?.focus();
+  };
+
+  /**
+   * Tab past the last link of the open menu closes it (TG-14): it stays over the page and, with
+   * enlarged text, fills the screen. Without a new target (a tap on the text, another window)
+   * nothing else has the focus, and the menu stays.
+   */
+  const onHeaderBlur = (e: FocusEvent<HTMLElement>) => {
+    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false);
   };
 
   // Follows the system theme and the other tabs while a page is open. What
@@ -385,6 +394,7 @@ export function WebHeader() {
       className={isAuthenticated ? 'header-glass header-signed-in' : 'header-glass'}
       style={{ position: 'sticky', top: 0, zIndex: 50 }}
       onKeyDown={onHeaderKeyDown}
+      onBlur={onHeaderBlur}
     >
       <div className="header-bar" style={{
         display: 'flex',

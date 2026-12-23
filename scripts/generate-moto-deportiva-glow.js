@@ -11,11 +11,15 @@
 // Geometry, taken from the mockup's CSS: a box 1.4 times the moto image,
 // `radial-gradient(circle, rgba(255,77,0,0.42) 0%, rgba(255,77,0,0.16) 48%,
 // rgba(255,77,0,0) 70%)`. A `circle` gradient with no size runs to the
-// farthest corner of the box, so the ray is box / sqrt(2). Everything is
-// measured against the moto marker's canvas, so the maps draw the glow with
-// the SAME icon size as the moto and the proportion holds.
+// farthest corner of the box, so the ray is box / sqrt(2). The mockup's image
+// was the old marker, where the moto filled 37 of the 48 px and the rest was
+// empty; the marker has no margin since TG-8, so the box is kept in proportion
+// to the moto itself. Everything is measured against the moto marker, so the
+// maps draw the glow with the SAME icon size as the moto and the proportion
+// holds.
 //
-// Run: node scripts/generate-moto-deportiva-glow.js
+// Run: node scripts/generate-vehicle-markers.mjs (it runs this one last, after
+// redrawing the moto), or this file alone.
 
 const sharp = require('sharp');
 const path = require('path');
@@ -24,7 +28,8 @@ const ROOT = path.resolve(__dirname, '..');
 const MOTO_MARKER = path.join(ROOT, 'apps/client/assets/vehicles/markers/moto.png');
 
 const COLOR = { r: 0xff, g: 0x4d, b: 0x00 };
-const BOX_TO_MOTO = 1.4;
+/** Side of the glow's box over the length of the moto it sits under. */
+const BOX_TO_MOTO_LENGTH = 1.4 / (37 / 48);
 const STOPS = [
   { at: 0, alpha: 0.42 },
   { at: 0.48, alpha: 0.16 },
@@ -36,8 +41,8 @@ const OUTPUTS = [
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow.png', scale: 1 },
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow@2x.png', scale: 2 },
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow@3x.png', scale: 3 },
-  // The web only ships @2x markers (apps/web/public/images/vehicles/markers).
-  { file: 'apps/web/public/images/vehicles/markers/moto_deportiva_glow@2x.png', scale: 2 },
+  // The web's glow is not here yet: its moto is still the one drawn before TG-8,
+  // and the glow is measured against the moto it sits under.
 ];
 
 function alphaAt(t) {
@@ -51,10 +56,10 @@ function alphaAt(t) {
 }
 
 async function main() {
-  const { width: motoSize, height } = await sharp(MOTO_MARKER).metadata();
-  if (!motoSize || motoSize !== height) throw new Error(`moto.png should be square, got ${motoSize}x${height}`);
+  const { height: motoLength } = await sharp(MOTO_MARKER).metadata();
+  if (!motoLength) throw new Error('moto.png has no height');
 
-  const rayAt1x = (BOX_TO_MOTO * motoSize) / Math.SQRT2;
+  const rayAt1x = (BOX_TO_MOTO_LENGTH * motoLength) / Math.SQRT2;
   const visibleRadiusAt1x = STOPS[STOPS.length - 1].at * rayAt1x;
   // Even logical size, so the centre falls between pixels at every density.
   const sizeAt1x = 2 * Math.ceil(visibleRadiusAt1x + 1);

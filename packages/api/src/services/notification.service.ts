@@ -731,6 +731,7 @@ export const notificationService = {
    * mail this ride's receipt to the signed-in user's proven address. An optional
    * role selects the rider receipt or driver income statement; the server checks it. The function
    * checks that the caller is the rider or the driver of a completed ride.
+   * `language` is the app's: the e-mail is written in it (Spanish when it has no such version).
    *
    * Resolves only when the receipt went out. Otherwise throws an AppError whose
    * code is the function's error code (`no_proven_email`, `rate_limited`,
@@ -738,12 +739,12 @@ export const notificationService = {
    * `internal`), or `network` when the function could not be reached.
    * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider'): Promise<void> {
+  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider', language?: string): Promise<void> {
     const supabase = getSupabaseClient();
     let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
       result = await supabase.functions.invoke('send-ride-receipt', {
-        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}) },
+        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}), ...(language ? { locale: language } : {}) },
       });
     } catch {
       // supabase-js can reject with the fetch error itself when nothing answered.

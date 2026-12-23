@@ -26,7 +26,6 @@ export default function SupportHelp() {
         id="contacto"
         title={t('support.contact_title')}
         note={t('support.contact_intro')}
-        phone
         more={<Row icon="info" title={t('support.contact_page_link')} href="/contact" />}
       />
       <SupportTickets />

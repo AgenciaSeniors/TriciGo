@@ -7,8 +7,8 @@
 // support, so whoever could not sign in (a login code that never arrives)
 // had nowhere to ask, and Google saw an almost empty page.
 //
-// Now the help is a Server Component: H1, how to reach support (the e-mail and
-// phone of /contact) and the frequently asked questions: the approved ones,
+// Now the help is a Server Component: H1, how to reach support (WhatsApp and the
+// e-mail) and the frequently asked questions: the approved ones,
 // reused word for word from the rider app's help screen and the home FAQ, and
 // then the ones the web's own Help had and /support did not (TG-18). The
 // tickets stay a client component, shown when there is a session.
@@ -77,8 +77,6 @@ const EXPECTED_FAQS = [
 ];
 
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
-const CONTACT_PHONE = '+5545998622511';
-const CONTACT_PHONE_TEXT = '+55 45 99862 2511';
 
 /** The server HTML, parsed, to read text without HTML escaping. */
 function serverDom(): HTMLElement {
@@ -138,14 +136,14 @@ describe('/support renders its help on the server', () => {
     expect(after).toEqual([]);
   });
 
-  it('says how to write to support: the e-mail and phone of /contact, and a link to /contact', () => {
+  it('says how to write to support: WhatsApp, the e-mail and a link to /contact, and no phone line', () => {
     const root = serverDom();
     const hrefs = [...root.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(hrefs.some((h) => h?.startsWith(`mailto:${SUPPORT_EMAIL}`))).toBe(true);
-    expect(hrefs).toContain(`tel:${CONTACT_PHONE}`);
+    expect(hrefs.some((h) => h?.startsWith('https://wa.me/53'))).toBe(true);
+    expect(hrefs.filter((h) => h?.startsWith('tel:'))).toEqual([]);
     expect(hrefs).toContain('/contact');
     expect(root.textContent).toContain(SUPPORT_EMAIL);
-    expect(root.textContent).toContain(CONTACT_PHONE_TEXT);
   });
 
   it('is not a loading screen', () => {
@@ -217,7 +215,6 @@ const TRANSLATED = {
     title: 'Support',
     contact: 'Contact',
     emailLabel: 'Support email',
-    phoneLabel: 'Phone',
     contactLink: 'See the contact page',
     faqTitle: 'Frequently asked questions',
     home: [
@@ -235,7 +232,6 @@ const TRANSLATED = {
     title: 'Suporte',
     contact: 'Contato',
     emailLabel: 'E-mail de suporte',
-    phoneLabel: 'Telefone',
     contactLink: 'Ver a página de contato',
     faqTitle: 'Perguntas frequentes',
     home: [
@@ -284,14 +280,13 @@ describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
   it('translates the title and the contact labels in the browser', async () => {
     const root = await browserPage();
     const text = root.textContent ?? '';
-    for (const word of [words.contact, words.emailLabel, words.phoneLabel, words.contactLink, words.faqTitle]) {
+    for (const word of [words.contact, words.emailLabel, 'WhatsApp', words.contactLink, words.faqTitle]) {
       expect(text).toContain(word);
     }
     expect(text).not.toContain('Correo de soporte');
     expect(text).not.toContain('Ver la página de contacto');
-    // The e-mail and the phone are the same in every language.
+    // The e-mail is the same in every language.
     expect(text).toContain(SUPPORT_EMAIL);
-    expect(text).toContain(CONTACT_PHONE_TEXT);
   });
 
   it('translates the questions and their answers, in order', async () => {

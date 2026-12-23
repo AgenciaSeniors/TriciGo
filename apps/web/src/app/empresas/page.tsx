@@ -144,12 +144,12 @@ export default function EmpresasPage() {
             uso) y te contactamos en 1 a 2 días hábiles.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Recargas tu billetera</strong> vía NETOPIA desde el panel
-            corporativo del cliente o desde la web.
+            <strong>Recargas tu billetera</strong> vía NETOPIA desde la cuenta
+            de tu empresa, en la app o en la web.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Agregas empleados</strong> desde tu cuenta corporativa, con
-            el teléfono de su cuenta de TriciGo.
+            <strong>Agregas a tus empleados</strong> con el teléfono de su
+            cuenta TriciGo.
           </li>
           <li>
             <strong>Tus empleados viajan</strong> con «Corporativo» como método
@@ -165,12 +165,11 @@ export default function EmpresasPage() {
           cuáles están habilitados para tu cuenta.
         </Question>
         <Question title="¿Cobran una mensualidad?">
-          No. Solo pagas por los viajes que tu empresa consume. Sin
-          mensualidad ni mínimos.
+          No. Solo pagas los viajes que hace tu empresa, sin mínimos.
         </Question>
         <Question title="¿Qué pasa con el saldo no consumido?">
-          Tu saldo no expira y se acumula entre meses. Las condiciones de
-          devolución están en la{' '}
+          Tu saldo no expira y se acumula entre meses. TriciCoin no se
+          reembolsa; las dos excepciones están en la{' '}
           <Link href="/refunds" style={{ color: 'var(--primary-text)' }}>
             política de reembolsos
           </Link>
@@ -181,8 +180,8 @@ export default function EmpresasPage() {
           <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
             soporte
           </Link>{' '}
-          y evaluamos el caso. Una vez aprobada como operador de flota, los
-          viajes corporativos van exclusivamente a tus conductores.
+          y evaluamos el caso. Cuando aprobemos tu flota, los viajes de tu
+          empresa irán solo a tus conductores.
         </Question>
       </Section>
 
