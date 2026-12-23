@@ -91,6 +91,8 @@ export interface TripViewInput {
   rideKey: string;
   driver: GeoPoint | null | undefined;
   heading: number | null | undefined;
+  /** The position is the one kept on the phone. */
+  cached: boolean;
   /** The trip, and the driver's way to the pickup. */
   trip: RoutePath | null;
   approach: RoutePath | null;
@@ -152,7 +154,7 @@ const sameOffsets = (a: TripView['offsets'], b: TripView['offsets']) => {
 };
 
 export function useTripView(input: TripViewInput): TripView {
-  const { phase, rideKey, driver, heading, trip, approach, progress, pins, done, vehicleRadius, label, size, cover, accepted, seenZoom, paused, settled, reducedMotion } = input;
+  const { phase, rideKey, driver, heading, cached, trip, approach, progress, pins, done, vehicleRadius, label, size, cover, accepted, seenZoom, paused, settled, reducedMotion } = input;
   const memory = useRef<Memory>(fresh(rideKey));
 
   // At the pickup the vehicle waits off the lines: snapping it to the trip would turn it to where it goes later.
@@ -161,13 +163,13 @@ export function useTripView(input: TripViewInput): TripView {
   const [asked, askAgain] = useState(0);
   const track = useMemo(() => {
     const m = recall(memory, rideKey);
-    const next = trackVehicle(m.track, driver ? { position: driver, heading, at: Date.now() } : null, path, hint);
+    const next = trackVehicle(m.track, driver ? { position: driver, heading, at: Date.now(), cached } : null, path, hint);
     if (!sameTrack(m.track, next)) m.track = next;
-    else if (m.track && next) m.track.doubt = next.doubt;
+    else if (m.track && next) Object.assign(m.track, { doubt: next.doubt, cached: next.cached, guessed: next.guessed });
     return m.track;
     // `asked`: the same position again, some seconds later.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driver, heading, path, hint, rideKey, asked]);
+  }, [driver, heading, cached, path, hint, rideKey, asked]);
   // A position too far to be true may be the last one for a while (the same one is not sent twice).
   const doubted = track?.doubt?.at ?? null;
   useEffect(() => {

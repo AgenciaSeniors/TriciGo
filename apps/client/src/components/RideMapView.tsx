@@ -57,7 +57,7 @@ interface RideMapViewProps {
   /** Status per waypoint, in the order of waypointLocations. */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
   nearbyVehicles?: NearbyVehicleMarker[];
-  /** Opacity for the driver marker (0-1). Use < 1 when showing cached position. */
+  /** Opacity for the driver marker (0-1). Under 1, the position is the one kept on the phone. */
   driverMarkerOpacity?: number;
   /** Drivers currently reviewing the ride request (searching phase) */
   searchingDrivers?: SearchingDriverPresence[];
@@ -102,6 +102,9 @@ interface RideMapViewProps {
   /** Minutes until the driver arrives, on a label next to the vehicle.
    *  Omit (or pass null) to draw none. */
   driverEtaMinutes?: number | null;
+  /** False for who is not in the vehicle (they sent a package, or asked the ride
+   *  for somebody else): their own dot stays on the map during the trip. */
+  riderAboard?: boolean;
   /** How much of the drawn route is behind the driver, 0-1, according to the
    *  trip bar. On a road driven out and back it says which pass this is. */
   routeProgress?: number | null;
@@ -214,6 +217,7 @@ function RideMapViewInner({
   onPickupDragEnd,
   onDropoffDragEnd,
   driverEtaMinutes,
+  riderAboard = true,
   routeProgress,
   showPlaces = false,
   onPlacePress,
@@ -321,7 +325,7 @@ function RideMapViewInner({
   // The immutable identity of the ride: the live route changes all the time and does not move a fixed map (BUG-286).
   const rideKey = `${pointKey(pickup)}|${pointKey(dropoff)}`;
   const view = useTripView({
-    phase, rideKey, driver: isFinitePoint(driverLocation) ? driverLocation : null, heading: driverHeading, trip, approach, progress: routeProgress,
+    phase, rideKey, driver: isFinitePoint(driverLocation) ? driverLocation : null, heading: driverHeading, cached: driverMarkerOpacity < 1, trip, approach, progress: routeProgress,
     pins, done, vehicleRadius: marker.radius, label: labelSize, size, cover, accepted: acceptedAt, seenZoom, paused,
     settled: map.ready, reducedMotion,
   });
@@ -561,7 +565,7 @@ function RideMapViewInner({
             )}
             {/* The rider on their own map. Draws nothing when location permission is denied. Inside the
                 vehicle the vehicle is where they are: two GPS never agree, and the dot danced over it. */}
-            {!travelling && <MapboxGL.LocationPuck visible puckBearing="heading" puckBearingEnabled {...selfPuck(theme)} />}
+            {!(travelling && riderAboard) && <MapboxGL.LocationPuck visible puckBearing="heading" puckBearingEnabled {...selfPuck(theme)} />}
             <TripLayers
               tokens={tokens}
               track={view.track}

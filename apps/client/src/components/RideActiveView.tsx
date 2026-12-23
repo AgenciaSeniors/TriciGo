@@ -372,6 +372,8 @@ export function RideActiveView() {
   });
 
   const [bannerHeight, setBannerHeight] = useState(PROXIMITY_BANNER_HEIGHT);
+  /** The panel under "Mensaje, Llamar, Seguridad": the arrival card stays inside it. */
+  const [panelHeight, setPanelHeight] = useState<number | null>(null);
 
   // X3.2: Dynamic map height — 40% of screen
   const mapHeight = Math.round(Dimensions.get('window').height * 0.4);
@@ -1105,6 +1107,9 @@ export function RideActiveView() {
 
   return (
     <View className="flex-1 pt-4">
+      {/* The screen does not scroll, so what goes over the map cannot push it down: SOS, "Llamar" and
+          "Mensaje" would leave a small phone. These cards take what is left and scroll in it (TG-8). */}
+      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} persistentScrollbar keyboardShouldPersistTaps="handled">
       {/* BUG-246: driver-GPS-unavailable consent modal. Driver reported
           their GPS as broken; rider decides whether to continue without
           GPS validation OR cancel the ride without penalty. */}
@@ -1184,9 +1189,10 @@ export function RideActiveView() {
         driverName={rideWithDriver?.driver_name}
         isDark={isDark}
       />
+      </ScrollView>
 
       {/* Live map with route polyline */}
-      <View style={{ position: 'relative' }}>
+      <View style={{ position: 'relative', flexShrink: 0 }}>
         <RideMapView
           bottomOverlay={proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner ? bannerHeight : 0}
           cornerOverlay={SOS_CORNER}
@@ -1195,6 +1201,7 @@ export function RideActiveView() {
           driverLocation={driverPosition}
           driverHeading={driverPosition?.heading ?? null}
           driverMarkerOpacity={driverPosState.isCached ? 0.6 : 1}
+          riderAboard={!isDelivery && activeRide.requester_rides_along !== false}
           // Only while the driver is still coming to you. Once the trip is
           // under way you ARE in that vehicle, and a bubble over it saying
           // "arrives in 12 min" is nonsense — which is why the ETA card
@@ -1301,7 +1308,9 @@ export function RideActiveView() {
            ScrollView so the map above keeps full pan/zoom gestures.
            Outer Screen has scroll disabled for the 'active' flow. */}
       <ScrollView
+        testID="ride-panel"
         style={{ flex: 1 }}
+        onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}
         // The screen no longer reserves the home indicator (TG-71): the list
         // runs to the bottom edge and ends with that inset plus a margin.
         contentContainerStyle={{ paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
@@ -1925,6 +1934,7 @@ export function RideActiveView() {
                 .filter(Boolean)
                 .join(' ')
             }
+            room={panelHeight}
             onDismiss={() => setArrivalCardDismissed(true)}
           />
         </>

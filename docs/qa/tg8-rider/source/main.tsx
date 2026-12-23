@@ -53,7 +53,8 @@ async function start() {
   setSafeAreaInsets({ top: 28, bottom: 24 });
   (window as never as { __self: unknown }).__self = SELF;
 
-  const ride = rideOf(state);
+  // ?ride={"driver_gps_status":"unavailable"} looks at a ride with something else going on.
+  const ride = { ...rideOf(state), ...JSON.parse(params.get('ride') ?? '{}') };
   scene.now = sceneOf(state);
   const rider = { id: ride.customer_id, phone: '+5350000001', full_name: 'Pasajera Prueba', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null };
   const backend = installFakeSupabase();

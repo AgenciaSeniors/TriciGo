@@ -21,6 +21,7 @@ vi.mock('@/lib/mapbox', async (original) =>
   (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
 
 import { RideMapView } from '@/components/RideMapView';
+import { useTripProgress } from '@/hooks/useTripProgress';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
@@ -180,7 +181,52 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a stop added behind the driver', () => {
+  // Up a street, a stop half a kilometre back: the new line goes back and passes here again.
+  const north = (m: number): GeoPoint => ({ latitude: CAPITOLIO.latitude + m / 111_320, longitude: CAPITOLIO.longitude });
+  const FIRST = [north(0), north(1_200), north(2_800)];
+  const WITH_STOP = [north(1_200), north(700), north(2_800)];
+  const TRIP = { pickupLocation: north(0), dropoffLocation: north(2_800), rideStatus: 'in_progress' };
+
+  /** The map with the share the real trip bar gives it, as in RideActiveView. */
+  async function drive() {
+    let set: (state: { route: GeoPoint[]; at: GeoPoint }) => void = () => undefined;
+    function Ride() {
+      const [{ route, at }, setState] = useState({ route: FIRST, at: north(1_190) });
+      set = setState;
+      const bar = useTripProgress({
+        driverLocation: at, routeCoordinates: route, totalDistanceM: 2_800, etaMinutes: 8, rideStatus: 'in_progress', dropoffLocation: north(2_800),
+      });
+      return createElement(RideMapView, { ...base, ...TRIP, routeCoordinates: route, driverLocation: at, routeProgress: bar.routeTravelledFraction } as never);
+    }
+    await renderScreen(Ride);
+    await layOut(map(), SIZE);
+    await finishStyle();
+    await settle();
+    return (route: GeoPoint[], m: number) => act(async () => set({ route, at: north(m) }));
+  }
+
+  it('is drawn: the vehicle turns to it and the way there is not taken for travelled', async () => {
+    const move = await drive();
+    await move(WITH_STOP, 1_200);
+    await settle(3000);
+    await move(WITH_STOP, 1_100);
+    await settle();
+    const [from] = styleOf('routeLine').lineTrimOffset as [number, number] | number[];
+    expect(from).toBe(0);
+    // 100 m of 2,600: the way to the stop is still ahead.
+    expect((styleOf('routeLine').lineTrimOffset as number[])[1]).toBeCloseTo(100 / 2_600, 1);
+    expect((shapeOf('driver-marker-src').properties as { heading: number }).heading).toBeCloseTo(180, 0);
+  });
+});
+
 describe('the rider\'s own dot', () => {
+  it('stays for who is not in the vehicle: they sent a package, or asked the ride for somebody else', async () => {
+    await renderMap({ ...base, ...travelling(0.1).props, riderAboard: false });
+    await finishStyle();
+    expect(mapStandIn.puck).not.toBeNull();
+  });
+
   it('goes away inside the vehicle: two GPS that never agree drew it over the vehicle, now here and now there', async () => {
     await renderMap({ ...base, ...approaching(0.3).props });
     await finishStyle();
@@ -455,6 +501,16 @@ describe('between two positions', () => {
     expect(new Set(seen.map((p) => `${p.latitude},${p.longitude}`)).size).toBeGreaterThan(8);
     await settle();
     expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.2))).toBeLessThan(3);
+  });
+
+  it('opening the ride again, the position kept on the phone gives way to the first live one', async () => {
+    await renderMap({ ...base, ...travelling(0.1).props, driverMarkerOpacity: 0.6 });
+    await finishStyle();
+    await settle(3000);
+    await setProps({ ...travelling(0.7).props, driverMarkerOpacity: 1 });
+    // It was drawn solid at the old place for five seconds: "here it is", and it was not.
+    await settle(3000);
+    expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.7))).toBeLessThan(5);
   });
 
   it('the first position is where the vehicle appears: it does not fly in from somewhere', async () => {

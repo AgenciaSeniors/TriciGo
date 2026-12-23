@@ -18,6 +18,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { rideService } from '@tricigo/api';
 import { MAP_THEME, type GeoPoint, type MapThemeName } from '@tricigo/utils';
 import { contrast, over, parseColour } from './colour';
+import { layOut } from './mapStandIn';
 
 const driver = vi.hoisted(() => ({ current: null as unknown }));
 const map = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
@@ -103,6 +104,21 @@ describe('the SOS button', () => {
     expect(sos().closest('[data-testid="ride-map"]') ?? sos().parentElement).toBe(theMap().parentElement);
   });
 
+  // On a phone of 640 points with letters at 200 % that card alone is taller than what the map leaves:
+  // it pushed the map, SOS with it, under the edge of a screen that does not scroll.
+  it('cannot be pushed off the screen by the cards over the map: they scroll in what is left', async () => {
+    await open({ driver_gps_status: 'unavailable' });
+    const title = Array.from(document.querySelectorAll<HTMLElement>('*'))
+      .find((el) => el.children.length === 0 && el.textContent === tr('ride.driver_no_gps_title', { ns: 'rider' }))!;
+    let cards = title.parentElement!;
+    while (!/auto|scroll/.test(css(cards).overflowY)) cards = cards.parentElement!;
+    const box = theMap().parentElement!;
+    // Side by side in the column of the screen: the cards give way, the map never does.
+    expect(cards.parentElement).toBe(box.parentElement);
+    expect(css(cards)).toMatchObject({ flexShrink: '1', flexGrow: '0' });
+    expect(css(box).flexShrink).toBe('0');
+  });
+
   it('is over the banners', async () => {
     await open();
     await waitFor(() => expect(document.querySelector('[role="alert"]')).not.toBeNull(), 3000);
@@ -123,25 +139,50 @@ describe('the arrival time under the map', () => {
 describe('"¡Tu conductor ha llegado!"', () => {
   const title = () => Array.from(document.querySelectorAll<HTMLElement>('*'))
     .find((el) => el.children.length === 0 && el.textContent === tr('ride.driver_here_title', { ns: 'rider' }))!;
+  const box = () => title().closest<HTMLElement>('[data-testid="arrival-card"]')!;
 
   it('is whole: it was drawn inside the panel, which cut all of it but its last line', async () => {
     await open({ status: 'arrived_at_pickup' });
-    const card = title().parentElement!.parentElement!;
+    const card = box().parentElement!;
     expect(css(card)).toMatchObject({ position: 'absolute', bottom: '0px' });
     for (let el = card.parentElement; el; el = el.parentElement) expect(css(el).overflowY).not.toMatch(/auto|scroll|hidden/);
   });
 
+  // The panel under "Mensaje, Llamar, Seguridad" is 236 points on a phone of 640, and the card was 349.
+  it('leaves "Mensaje", "Llamar" and "Seguridad" free on a small phone', async () => {
+    await open({ status: 'arrived_at_pickup' });
+    const panel = document.querySelector('[data-testid="ride-panel"]');
+    await layOut(panel, { width: 360, height: 376, x: 0, y: 396 });
+    expect(css(box()).paddingTop).toBe('24px');
+    await layOut(panel, { width: 360, height: 236, x: 0, y: 332 });
+    expect(css(box()).paddingTop).toBe('16px');
+    // Everything it said is still there.
+    for (const text of [tr('ride.driver_here_title', { ns: 'rider' }), tr('ride.driver_here_subtitle', { ns: 'rider' }), 'QA Moto', tr('ride.tap_to_dismiss', { ns: 'rider' })]) {
+      expect(box().textContent).toContain(text);
+    }
+  });
+
   it('every letter of it can be read', async () => {
     await open({ status: 'arrived_at_pickup' });
-    const box = title().parentElement!;
-    const paper = css(box).backgroundColor;
-    const letters = Array.from(box.querySelectorAll<HTMLElement>('*'))
+    const paper = css(box()).backgroundColor;
+    const letters = Array.from(box().querySelectorAll<HTMLElement>('*'))
       // The avatar brings its own colours.
       .filter((el) => el.children.length === 0 && el.textContent && el.textContent !== 'QM');
     expect(letters.length).toBeGreaterThanOrEqual(4);
     for (const el of letters) {
       expect({ text: el.textContent, readable: contrast(over(css(el).color, paper), paper) >= 4.5 }).toEqual({ text: el.textContent, readable: true });
     }
+  });
+});
+
+describe('the rider\'s own dot', () => {
+  it.each([
+    ['a ride of their own', {}, true],
+    ['a ride asked for somebody else', { requester_rides_along: false }, false],
+    ['a package they sent', { ride_mode: 'cargo' }, false],
+  ])('%s', async (_, over, aboard) => {
+    await open({ status: 'in_progress', ...over });
+    expect(map.props.riderAboard).toBe(aboard);
   });
 });
 

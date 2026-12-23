@@ -78,6 +78,20 @@ describe('on the line', () => {
     expect(back.heading).toBeCloseTo(180, 0);
   });
 
+  it('the pass that the trip bar says one moment after the line is the good one', () => {
+    // The bar measures a new line after it is drawn: the first look at it is a guess.
+    const TURN = north(START, 600);
+    const outAndBack = routePath([START, TURN, START, east(START, 400)])!;
+    const here = { position: north(START, 200), heading: null };
+    const guess = trackVehicle(null, { ...here, at: 0 }, outAndBack, null)!;
+    const told = trackVehicle(guess, { ...here, at: 100 }, outAndBack, 1_000 / outAndBack.lengthM)!;
+    expect(told.behindM).toBeCloseTo(1_000, -1);
+    expect(told.heading).toBeCloseTo(180, 0);
+    // From there on the vehicle counts by itself: the bar rounds, and goes one position behind.
+    const later = trackVehicle(told, { position: north(START, 150), heading: null, at: 3_000 }, outAndBack, 1_000 / outAndBack.lengthM)!;
+    expect(later.behindM).toBeCloseTo(1_050, -1);
+  });
+
   it('a new line for the same place starts at the vehicle', () => {
     const before = drive([{ position: pointAt(PATH, 300) }]);
     const live = routePath([pointAt(PATH, 290), CORNER, END])!;
@@ -87,6 +101,23 @@ describe('on the line', () => {
     // Also when the line changes and there is no new sample.
     const same = trackVehicle(before, null, live)!;
     expect(same.behindM).toBeCloseTo(10, 0);
+  });
+});
+
+describe('the position kept on the phone', () => {
+  it('gives way at once to the first one that arrives, however far it is', () => {
+    const kept = trackVehicle(null, { position: START, heading: null, at: 0, cached: true }, null)!;
+    const live = trackVehicle(kept, { position: north(START, 2_500), heading: null, at: 1_000 }, null)!;
+    expect(haversineDistance(live.position, START)).toBeGreaterThan(2_400);
+    expect(live.doubt).toBeNull();
+  });
+
+  it('and one that says the same place counts as live from then on', () => {
+    const kept = trackVehicle(null, { position: START, heading: null, at: 0, cached: true }, null)!;
+    const live = trackVehicle(kept, { position: START, heading: null, at: 1_000 }, null)!;
+    const jump = trackVehicle(live, { position: north(START, 2_500), heading: null, at: 2_000 }, null)!;
+    expect(haversineDistance(jump.position, START)).toBeLessThan(1);
+    expect(jump.doubt).not.toBeNull();
   });
 });
 

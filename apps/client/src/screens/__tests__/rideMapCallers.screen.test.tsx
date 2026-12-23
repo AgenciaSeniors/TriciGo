@@ -79,6 +79,19 @@ describe('while a driver is looked for', () => {
     }, 5000);
   }, 30_000);
 
+  it('once a driver accepted, the vehicles around are not asked for any more', async () => {
+    let asked = 0;
+    backend.onPath('/rest/v1/rpc/find_nearby_vehicles', () => { asked += 1; return json([VEHICLE]); });
+    useRideStore.setState({
+      activeRide: { ...RIDE, created_at: new Date().toISOString() } as never, flowStep: 'searching',
+      acceptedDriverBroadcast: { driver_id: 'd1', name: 'Yoel M.', avatar_url: null, rating: 4.9, vehicle_type: 'moto', location: PICKUP } as never,
+    });
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(map.props?.rideStatus).toBe('searching'), 5000);
+    await act(async () => { await new Promise((done) => setTimeout(done, 300)); });
+    expect({ asked, drawn: map.props!.nearbyVehicles }).toEqual({ asked: 0, drawn: undefined });
+  }, 30_000);
+
   it('a delivery by bicycle shows the bicycles', async () => {
     let asked: unknown;
     backend.onPath('/rest/v1/rpc/find_nearby_vehicles', (req) => { asked = (req.body as { p_vehicle_type?: string }).p_vehicle_type; return json([]); });

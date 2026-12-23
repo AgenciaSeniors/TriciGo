@@ -66,6 +66,8 @@ export interface VehicleSample {
   heading: number | null | undefined;
   /** When this phone read it, in ms. */
   at: number;
+  /** It is the last one kept on the phone, from before the app was opened. */
+  cached?: boolean;
 }
 
 export interface VehicleTrack {
@@ -83,6 +85,10 @@ export interface VehicleTrack {
   at: number;
   /** A sample too far to be true, waiting for another one that says the same. */
   doubt: { position: GeoPoint; at: number } | null;
+  /** The sample was the one kept on the phone: nothing is too far from it. */
+  cached: boolean;
+  /** The place along `path` was chosen without the trip bar: its first word on this line counts. */
+  guessed: boolean;
 }
 
 /** The driver is on the line up to here, and off it once further than the second number. */
@@ -103,6 +109,7 @@ const knownHeading = (heading: number | null | undefined): number | null =>
 
 /** The sample is further than any vehicle gets in that time. */
 function isJump(prev: VehicleTrack, sample: VehicleSample): boolean {
+  if (prev.cached) return false;
   const seconds = Math.max(0, sample.at - prev.at) / 1000;
   return haversineDistance(prev.fix, sample.position) > Math.max(FIX_ERROR_M, MAX_SPEED_MS * seconds);
 }
@@ -142,8 +149,11 @@ export function trackVehicle(
     }
   }
 
-  const samePath = !!prev && prev.path === path;
   const hintM = path && hint != null && Number.isFinite(hint) ? clampToPath(path, hint * path.lengthM) : null;
+  // The bar measures a line once it is drawn, one render later: until then the pass is a guess.
+  const samePath = !!prev && prev.path === path && !(prev.guessed && hintM !== null);
+  const guessed = samePath ? prev!.guessed : hintM === null;
+  const cached = sample.cached ?? false;
   if (path) {
     const lastM = samePath ? prev!.behindM : hintM;
     const { alongM: rawM, offM } = placeOnPath(path, sample.position, lastM);
@@ -154,22 +164,22 @@ export function trackVehicle(
       return {
         position: pointAt(path, alongM),
         heading: headingAt(path, alongM),
-        path, alongM, behindM: alongM,
-        fix: sample.position, at: sample.at, doubt: null,
+        path, alongM, behindM: alongM, guessed,
+        fix: sample.position, at: sample.at, cached, doubt: null,
       };
     }
     // Off the line: the vehicle is where the phone says, and the line stays as it was.
     return {
       ...offLine(prev, sample),
-      path, alongM: null, behindM: samePath ? prev!.behindM : hintM ?? rawM,
+      path, alongM: null, behindM: samePath ? prev!.behindM : hintM ?? rawM, guessed,
     };
   }
-  return { ...offLine(prev, sample), path: null, alongM: null, behindM: 0 };
+  return { ...offLine(prev, sample), path: null, alongM: null, behindM: 0, guessed };
 }
 
-function offLine(prev: VehicleTrack | null, sample: VehicleSample): Pick<VehicleTrack, 'position' | 'heading' | 'fix' | 'at' | 'doubt'> {
+function offLine(prev: VehicleTrack | null, sample: VehicleSample): Pick<VehicleTrack, 'position' | 'heading' | 'fix' | 'at' | 'cached' | 'doubt'> {
   const said = knownHeading(sample.heading);
-  const rest = { fix: sample.position, at: sample.at, doubt: null };
+  const rest = { fix: sample.position, at: sample.at, cached: sample.cached ?? false, doubt: null };
   if (!prev) return { position: sample.position, heading: said, ...rest };
   // A vehicle that waits is drawn still: its GPS walks some metres around it all the time.
   if (haversineDistance(prev.position, sample.position) < MOVED_M) {
@@ -181,8 +191,8 @@ function offLine(prev: VehicleTrack | null, sample: VehicleSample): Pick<Vehicle
 
 /** The same place of the driver, on another line (or on none). */
 function rebase(prev: VehicleTrack, path: RoutePath | null, hint: number | null): VehicleTrack {
-  if (prev.path === path) return prev;
-  const next = trackVehicle({ ...prev, path: null, alongM: null, behindM: 0 }, { position: prev.fix, heading: null, at: prev.at }, path, hint);
+  if (prev.path === path && !(prev.guessed && hint !== null)) return prev;
+  const next = trackVehicle({ ...prev, path: null, alongM: null, behindM: 0 }, { position: prev.fix, heading: null, at: prev.at, cached: prev.cached }, path, hint);
   return next ? { ...next, heading: next.alongM === null ? prev.heading : next.heading, doubt: prev.doubt } : prev;
 }
 

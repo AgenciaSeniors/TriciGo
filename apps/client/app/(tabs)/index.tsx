@@ -6374,12 +6374,6 @@ function SearchingView() {
     activeRide?.dropoff_location ?? null,
     waypointLocations,
   );
-  // The same vehicles as on the booking map, so the search does not empty the street.
-  const nearbyVehicles = useNearbyVehicles(
-    activeRide?.pickup_location?.latitude ?? null,
-    activeRide?.pickup_location?.longitude ?? null,
-    activeRide && serviceTypeToVehicleType(activeRide.service_type) === 'bicicleta' ? 'bicicleta' : null,
-  );
   // TG-107: a delivery searched like a ride ("Buscando conductor cercano…", last step
   // "En viaje", "Cancelar viaje") and never showed what goes or to whom.
   const isDelivery = isDeliveryRide(activeRide);
@@ -6391,6 +6385,15 @@ function SearchingView() {
     acceptedDriver,
     isAcceptAnimating,
   } = useSearchingDrivers(activeRide?.id ?? null);
+
+  // The same vehicles as on the booking map, so the search does not empty the street.
+  // Once one accepted, that one is the only vehicle that matters: nobody else is asked for.
+  const lookAround = acceptedDriver ? null : activeRide?.pickup_location;
+  const nearbyVehicles = useNearbyVehicles(
+    lookAround?.latitude ?? null,
+    lookAround?.longitude ?? null,
+    activeRide && serviceTypeToVehicleType(activeRide.service_type) === 'bicicleta' ? 'bicicleta' : null,
+  );
 
   // ── Ride-offer stats (pending count + countdown + dispatch round) ──
   // Migration 00127 via useRideOfferStats. Polls every 3s.
@@ -6650,7 +6653,6 @@ function SearchingView() {
             routeCoordinates={routeCoordinates}
             waypointLocations={waypointLocations}
             rideStatus={activeRide.status}
-            // Once one accepted, that one is the only vehicle that matters.
             nearbyVehicles={acceptedDriver ? undefined : nearbyVehicles}
             searchingDrivers={searchingDrivers}
             acceptedDriverId={acceptedDriver?.driverId ?? null}
