@@ -9,7 +9,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
   businessEmail: null as unknown,
-  entry: { amount: 500, balance_after: 1500, account: 'tricicoin' },
+  entry: { amount: 500, balance_after: 1500, account: 'tricicoin' } as { amount: number; balance_after: number; account: string } | null,
 }));
 
 const ADMIN_TX = {
@@ -29,11 +29,13 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       q.select = () => q;
       q.eq = () => q;
       q.limit = async () => ({
-        data: [{
-          amount: db.entry.amount,
-          balance_after: db.entry.balance_after,
-          wallet_accounts: { user_id: 'u-1', account_type: db.entry.account },
-        }],
+        data: db.entry
+          ? [{
+              amount: db.entry.amount,
+              balance_after: db.entry.balance_after,
+              wallet_accounts: { user_id: 'u-1', account_type: db.entry.account },
+            }]
+          : [],
         error: null,
       });
       q.single = async () => {
@@ -104,12 +106,12 @@ beforeEach(() => {
   db.entry = { amount: 500, balance_after: 1500, account: 'tricicoin' };
 });
 
-const notify = () =>
+const notify = (event_type = 'admin_adjustment') =>
   handler(
     new Request('https://example.supabase.co/functions/v1/notify-business-movement', {
       method: 'POST',
       headers: { apikey: SERVICE_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transaction_id: 'tx-1', event_type: 'admin_adjustment' }),
+      body: JSON.stringify({ transaction_id: 'tx-1', event_type }),
     }),
   );
 
@@ -217,6 +219,21 @@ describe('notify-business-movement', () => {
       await notify();
       expect(resendCalls[0].subject).toContain(': -500 TriciCoin — ');
       expect(row('Monto')).toBe('-500 TriciCoin');
+    });
+
+    it('an approved top-up says TriciCoin too', async () => {
+      db.entry = { amount: 12500, balance_after: 30000, account: 'customer_cash' };
+      await notify('recharge_approved');
+      expect(resendCalls[0].subject).toBe('[TriciGo] Recarga aprobada: +12,500 TriciCoin — Persona de prueba');
+      expect(row('Monto')).toBe('+12,500 TriciCoin');
+      expect(row('Balance nuevo')).toBe('30,000 TriciCoin');
+    });
+
+    it('a transaction whose account is not known stays in CUP', async () => {
+      db.entry = null;
+      await notify();
+      expect(resendCalls[0].subject).toBe('[TriciGo] Ajuste manual admin: +0 CUP — desconocido');
+      expect(row('Monto')).toBe('+0 CUP');
     });
 
     it('a movement of the platform account stays in CUP', async () => {
