@@ -97,8 +97,16 @@ export default function BlogScreen() {
   const getBody = (post: BlogPost) => localized(post.body_es, post.body_en);
 
   const renderPost = ({ item }: { item: BlogPost }) => (
-    <Pressable onPress={() => setSelectedPost(item)}>
-      <Card variant="outlined" padding="md" className="mb-3">
+    <Pressable accessibilityRole="button" onPress={() => setSelectedPost(item)}>
+      {/* The row owns focus. Keep the article text available to its accessible name. */}
+      <Card
+        accessible={false}
+        focusable={false}
+        accessibilityRole={undefined}
+        variant="outlined"
+        padding="md"
+        className="mb-3"
+      >
         <Text variant="body" className="font-semibold mb-1">
           {getTitle(item)}
         </Text>

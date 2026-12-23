@@ -5,6 +5,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
 import { pageShareMetadata } from '@/lib/siteMetadata';
@@ -53,13 +54,7 @@ export default async function AirportHubPage() {
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte en Cuba</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <span style={{ color: 'var(--text-secondary)' }}>Aeropuerto de La Habana</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: 'Aeropuerto de La Habana' }]} />
 
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Taxi del aeropuerto de La Habana

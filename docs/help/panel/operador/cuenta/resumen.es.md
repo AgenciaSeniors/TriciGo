@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar viajes y pendientes en el resumen diario",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/operador",
   "features": [
     "digest"
@@ -20,4 +20,4 @@ Si el envío está activo, el resumen puede llegarte por la mañana al correo ve
 
 Si no te llega el correo, revisa la carpeta de correo no deseado y pide a un administrador que compruebe si el envío está activo o limitado a una sola cuenta.
 
-Para darte de baja, abre **Dejar de recibir este resumen** al pie del correo y pulsa el botón del mismo nombre en la página. Espera la confirmación. Para reactivarlo, pulsa **Volver a recibirlo**. Si el enlace falla, vuelve a abrirlo desde el último correo. No compartas el enlace personal.
+Para darte de baja, abre **Dejar de recibir este resumen** al pie del correo y pulsa el botón del mismo nombre en la página. Espera la confirmación. Para reactivarlo enseguida, pulsa **Volver a recibirlo**. Si lo decides otro día, abre el enlace de un correo anterior, pulsa otra vez **Dejar de recibir este resumen** y después **Volver a recibirlo**. Si el enlace falla, vuelve a abrirlo desde el último correo. No compartas el enlace personal.

@@ -38,7 +38,7 @@ import BookPage from '@/app/book/page';
 const WAIT = 15_000;
 // 300 + 18 km x 120 + 25 min x 10, on the neutral route above.
 const OWN = '2,710';
-const NOTE = tr('book.zone_min_fare_note', { ns: 'web', zone: 'Aeropuerto José Martí' });
+const NOTE = tr('fare_detail.zone', { ns: 'common', zone: 'Aeropuerto José Martí' });
 const card = () => document.querySelector('.booking-estimate-card')!.textContent!;
 let backend: FakeSupabase;
 
