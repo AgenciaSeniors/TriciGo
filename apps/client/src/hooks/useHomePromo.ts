@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { promotionService, rideService, type ActivePromotion } from '@tricigo/api';
 import type { Ride } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
-import { useRideStore } from '@/stores/ride.store';
+import { promoResultOf, useRideStore } from '@/stores/ride.store';
 
 export function useHomeBookingData(userId: string | undefined, onHome: boolean) {
   const [activePromos, setActivePromos] = useState<ActivePromotion[]>([]);
@@ -73,7 +73,7 @@ export function useHomePromo({
   validatePromo: (opts?: { auto?: boolean }) => Promise<void>;
 }) {
   const prefill = useRideStore((s) => s.homePromoPrefill);
-  const hasResult = useRideStore((s) => s.promoResult !== null);
+  const hasResult = useRideStore((s) => promoResultOf(s) !== null);
 
   useEffect(() => {
     if (code && eligible && readyToPrefill) useRideStore.getState().prefillHomePromo(code);

@@ -19,7 +19,7 @@ import type {
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
-import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
+import { logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
@@ -212,6 +212,32 @@ interface PromoResult {
   discountAmount: number;
   promotionId?: string;
   error?: string;
+  /** The fare the discount was computed from (promoFareOf). Read the result with promoResultOf. */
+  fareCup?: number;
+}
+
+/**
+ * The fare a promo code is validated against and its result belongs to: the one
+ * of the vehicle on screen, without the stops (00633). 0 when there is none.
+ */
+export function promoFareOf(s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate'>): number {
+  // TG-106: a delivery is priced on its vehicle. Without one there is no price
+  // to put a code on; the flat mensajería fare is no vehicle's.
+  if (s.draft.serviceType === 'mensajeria' && !s.draft.delivery.deliveryVehicleType) return 0;
+  return discountBaseCup(selectedFareOf(s) ?? s.fareEstimate);
+}
+
+/**
+ * The answer about the code in the field that counts now, for the screen and the
+ * request. A discount counts only on the fare it was computed from (TG-84): the
+ * trip is priced again every 60 s. A rejection is about the code and the rider,
+ * so it holds at any fare. The code and the booking need no check here: another
+ * code or another booking clears the result.
+ */
+export function promoResultOf(
+  s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult'>,
+): PromoResult | null {
+  return s.promoResult?.valid && s.promoResult.fareCup !== promoFareOf(s) ? null : s.promoResult;
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {
@@ -330,7 +356,10 @@ interface RideState {
 
   // Promo state
   promoCode: string;
+  /** The last answer about the code in the field. What counts now is promoResultOf. */
   promoResult: PromoResult | null;
+  /** Changes with each new booking: an answer asked for in an earlier one is not this one's. */
+  promoBooking: number;
   /** Owned by the pending validation, across mounts and draft resets. */
   promoValidating: boolean;
   /** A rider edit or a rejected prefill prevents another prefill in this draft. */
@@ -466,6 +495,7 @@ export const useRideStore = create<RideState>((set, get) => {
   defaultPaymentMethod: 'cash',
   promoCode: '',
   promoResult: null,
+  promoBooking: 0,
   promoValidating: false,
   homePromoPrefill: null,
   signupPromo: null,
@@ -894,6 +924,7 @@ export const useRideStore = create<RideState>((set, get) => {
         promoCode: '',
         carriedPromoCode: null,
         promoResult: null,
+        promoBooking: s.promoBooking + 1,
         homePromoPrefill: null,
 
         partnerDiscount: null,
@@ -1063,6 +1094,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoCode: '',
       carriedPromoCode: null,
       promoResult: null,
+      promoBooking: s.promoBooking + 1,
       homePromoPrefill: null,
 
       partnerDiscount: null,
@@ -1099,6 +1131,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoCode: '',
       carriedPromoCode: null,
       promoResult: null,
+      promoBooking: s.promoBooking + 1,
       homePromoPrefill: null,
       signupPromo: null,
 

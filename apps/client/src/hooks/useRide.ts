@@ -14,7 +14,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoFareOf, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -25,18 +25,17 @@ import { scheduleProblem, SCHEDULE_PROBLEM_TEXT, formatScheduledAt } from '@tric
 import { getOnlineStatus, serverNowMs } from '@tricigo/api';
 const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
 
-/**
- * The estimate a promo is validated against: the one shown for the selected
- * service (mensajería: the chosen vehicle's, BUG-213), else the primary one.
- * Compared by reference to drop a result that arrives after it was replaced:
- * a new estimate is always a new object (getLocalFareEstimate), and the store
- * keeps each slug's object when it copies `allFareEstimates` or picks a service.
- */
-function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
-  // TG-106: a delivery is priced on its vehicle. Without one there is no price
-  // to put a code on; the flat mensajería fare is no vehicle's.
-  if (state.draft.serviceType === 'mensajeria' && !state.draft.delivery.deliveryVehicleType) return null;
-  return selectedFareOf(state) ?? state.fareEstimate;
+/** Resolves when the selected fare is no longer on its way, or as soon as `wanted` says nobody waits for it. */
+function selectedFareLanded(wanted: () => boolean): Promise<void> {
+  const done = () => !wanted() || !isSelectedFarePending(useRideStore.getState());
+  if (done()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useRideStore.subscribe(() => {
+      if (!done()) return;
+      stop();
+      resolve();
+    });
+  });
 }
 
 /**
@@ -384,7 +383,7 @@ export function useRideActions() {
    */
   const validatePromo = useCallback(async (opts?: { auto?: boolean }) => {
     const state = useRideStore.getState();
-    const { promoCode, homePromoPrefill } = state;
+    const { promoCode, homePromoPrefill, promoBooking } = state;
     const code = promoCode.trim().toUpperCase();
     if (!code || !user || state.promoValidating) return;
     const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' &&
@@ -396,17 +395,13 @@ export function useRideActions() {
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
     // renders `allFareEstimates[serviceType]`, so validating against
     // `fareEstimate` computed the percentage off a different service's fare
-    // and previewed a discount the server would never apply.
-    // Mensajería is priced by the chosen VEHICLE, same rule as
-    // ride.store.setServiceType (BUG-213).
-    const estimate = promoEstimateOf(state);
-    // The fare the server applies the promo to: without the stops (00633).
-    const fareAmount = discountBaseCup(estimate);
+    // and previewed a discount the server would never apply (promoFareOf).
+    let fareCup = promoFareOf(state);
 
     // With no estimate the RPC returns `valid: true, discount_amount: 0`
     // (fare × pct = 0) and the UI cheerfully announced "¡Descuento de 0
     // aplicado!". Ask for a destination first instead.
-    if (fareAmount <= 0) {
+    if (fareCup <= 0) {
       if (autoHome) return;
       setPromoResult({
         valid: false,
@@ -418,42 +413,34 @@ export function useRideActions() {
       return;
     }
 
-    // A result is only for the code and estimate it was asked for. If either
-    // changed during the request (new route, refresh, another service, another
-    // code), it is dropped: the signup code's auto-validation then runs again
-    // against the current estimate, and a typed code needs another tap. That
-    // second request compares against the estimate current at its own start,
-    // so it only drops if the estimate changes again.
-    // The shown estimate alone is not enough: pricing the same trip again keeps
-    // the old one until the new one lands, so an estimate in flight, or a
-    // primary estimate replaced or cleared, also makes the result stale.
-    const primary = state.fareEstimate;
-    const isStale = () => {
+    // The answer belongs to the code, the booking and the account it was asked for.
+    // For the home code its prefill is all three, and a rider edit too.
+    const isMine = () => {
       const now = useRideStore.getState();
-      return (
-        promoEstimateOf(now) !== estimate ||
-        now.fareEstimate !== primary ||
-        isSelectedFarePending(now) ||
-        now.promoCode.trim().toUpperCase() !== code ||
-        (fromHome && (
-          now.homePromoPrefill !== homePromoPrefill ||
-          now.flowStep !== 'selecting' ||
-          now.draft.serviceType === 'mensajeria' ||
-          !!now.draft.corporateAccountId ||
-          useAuthStore.getState().user?.id !== user.id
-        ))
-      );
+      return now.promoBooking === promoBooking &&
+        now.promoCode.trim().toUpperCase() === code &&
+        useAuthStore.getState().user?.id === user.id &&
+        (!fromHome || now.homePromoPrefill === homePromoPrefill);
     };
 
     useRideStore.getState().setPromoValidating(true);
     try {
-      const result = await rideService.validatePromoCode({
-        code: promoCode.trim(),
-        userId: user.id,
-        fareAmount,
-      });
-      if (isStale()) return;
-      if (autoHome && result.valid === false) {
+      let result: Awaited<ReturnType<typeof rideService.validatePromoCode>>;
+      for (;;) {
+        result = await rideService.validatePromoCode({ code: promoCode.trim(), userId: user.id, fareAmount: fareCup });
+        // A discount counts only on its own fare, and that one may be on its way
+        // (the 60 s refresh, the map, another hour). A rejection holds at any fare.
+        if (result.valid) await selectedFareLanded(isMine);
+        if (!isMine()) return;
+        const fareNow = promoFareOf(useRideStore.getState());
+        if (!result.valid || fareNow === fareCup) break;
+        // Accepted for a price that is gone. The codes the sheet checks by itself (sign-up, home,
+        // carried) are checked again once the lock opens. A tap is answered here, on the price
+        // there is now: one more request for each price that changed under the previous one.
+        if (opts?.auto === true || fareNow <= 0) return;
+        fareCup = fareNow;
+      }
+      if (autoHome && !result.valid) {
         state.setPromoCode('');
         return;
       }
@@ -474,6 +461,7 @@ export function useRideActions() {
         valid: result.valid,
         discountAmount: result.discountAmount,
         promotionId: result.promotion?.id,
+        fareCup,
         error: result.error ? (errorMsgs[result.error] ?? i18next.t('rider:ride.promo_invalid')) : undefined,
       });
       if (result.valid && opts?.auto !== true) {
@@ -499,7 +487,8 @@ export function useRideActions() {
         });
         return;
       }
-      if (isStale()) return;
+      // A code the sheet checks by itself is checked again on the new price: the old one's failure says nothing.
+      if (!isMine() || (opts?.auto === true && (isSelectedFarePending(now) || promoFareOf(now) !== fareCup))) return;
       setPromoResult(failed);
     } finally {
       useRideStore.getState().setPromoValidating(false);
@@ -509,16 +498,17 @@ export function useRideActions() {
   /**
    * The 60 s re-price of the booking screen (BUG-223). Unlike requestEstimate
    * it keeps the promo code's result, and validates the code again only when
-   * the fare its discount is computed from changed (QA R5-08).
+   * the fare its discount is computed from changed (QA R5-08). While a
+   * validation is pending, that one answers for the new fare.
    */
   const refreshEstimate = useCallback(async () => {
-    const baseBefore = discountBaseCup(promoEstimateOf(useRideStore.getState()));
+    const baseBefore = promoFareOf(useRideStore.getState());
     await requestEstimate({ keepPromo: true });
     const after = useRideStore.getState();
     if (promoNeedsRevalidation({
       hasResult: after.promoResult != null,
       baseBefore,
-      baseAfter: discountBaseCup(promoEstimateOf(after)),
+      baseAfter: promoFareOf(after),
     })) {
       void validatePromo({ auto: true });
     }
@@ -554,7 +544,11 @@ export function useRideActions() {
     // BUG-213: the ride must carry the price of the vehicle it is for. The store
     // keeps `fareEstimate` as the selected vehicle's price for this trip, or null,
     // and a null one has no `fareEstimatedAt`, so it was refused above (TG-79).
-    const { draft: d, fareEstimate: selectedFare, promoResult, motoReplacement, guestRidesEnabled: dual } = useRideStore.getState();
+    const { draft: d, fareEstimate: selectedFare, promoResult: lastPromoResult, motoReplacement, guestRidesEnabled: dual } = useRideStore.getState();
+    // TG-84: the ride goes with the discount of the fare it carries, or with none. The store keeps
+    // what is sent: a canceled ride carries its code to the next booking only if it had one.
+    const promoResult = promoResultOf(useRideStore.getState());
+    if (promoResult !== lastPromoResult) setPromoResult(promoResult);
     const guestRequired = !!motoReplacement?.guestRequired;
     const guestOptionsAllowed = allowsGuestRide({
       cargo: d.serviceType === 'mensajeria' || d.serviceType === 'triciclo_cargo',
@@ -1157,7 +1151,7 @@ export function useRideActions() {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
     }
-  }, [setActiveRide, setFlowStep, setLoading, setError, user?.id, clearFares, refreshEstimate]);
+  }, [setActiveRide, setFlowStep, setLoading, setError, setPromoResult, user?.id, clearFares, refreshEstimate]);
 
   const cancelRideWithOutcome = useCallback(async (reason?: string, displayed?: RideCancelExpectation, displayedRideId?: string) => {
     const state = useRideStore.getState();
