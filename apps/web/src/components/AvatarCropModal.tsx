@@ -169,8 +169,6 @@ export function AvatarCropModal({ imageUrl, onCancel, onUnreadable, onConfirm }:
           onPointerCancel={onPointerEnd}
           onKeyDown={onKeyDown}
         >
-          {/* A picked file, not one next/image could optimise. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             ref={imgRef}
             src={imageUrl}
