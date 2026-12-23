@@ -9,7 +9,8 @@ They differ in how they speak and look, not in what they know. The design and it
 
 Only when `get_my_assistant` answers `available`: `platform_config.driver_assistant_mode` is `on`, or
 `test` and the account is a test account; the caller is a driver (or registering as one) and is not
-blocked; and the month's spending cap is not reached. Otherwise no screen offers it.
+blocked; the month's spending cap is not reached; and the function said in the last half hour that its
+provider would answer (it is asked every ten minutes). Otherwise no screen offers it.
 
 It is offered in Help, on the home screen while there is no trip or offer, in the wallet, in Documents
 when one was rejected, and in the registration. Never during a trip. Inside the registration tickets
@@ -18,9 +19,10 @@ cannot be read yet, so a person is reached by WhatsApp with the question written
 ## What it can do
 
 The opening line comes from the account, not from the model (`assistantHeadline`, `@tricigo/utils`). An
-answer has a short sentence written by the model, the facts drawn by the app with their label, the
-official text of a published question or guide, and at most one action. The model cannot write a figure;
-`supabase/functions/driver-assistant/check.ts` refuses what the account contradicts.
+answer has from one to five sentences, the facts drawn by the app with their label, the official text of
+a published question or guide, and at most one action. The model does not write any of it: it chooses, by
+id, sentences of the published questions, of a guide, of `facts.ts` about the account it read, and of
+`supabase/functions/driver-assistant/phrases.ts`. An id that does not exist is dropped.
 
 Opening a screen needs no confirmation. A ticket, a review request (once every 24 hours,
 `request_driver_review`) and a trip report wait for the driver's tap on Confirm, and the app writes them

@@ -14,13 +14,17 @@ plan with every decision: `docs/superpowers/plans/2026-12-23-tg38-la-piquera.md`
 
 ## How it answers
 
-The model never writes a figure. It reads the account through four functions that take the driver
-from the session, and then says which facts to show, which official text to quote and which action
-to offer. The code draws the figures with their label and `check.ts` refuses a sentence with a
-figure, a deadline, a link, a promise (money back, an approval, "voy a avisar"), a claim that the
-account contradicts, a way to charge outside the app, "soy una persona" or another language. The model gets one
-correction; after that a fixed sentence goes out with the facts and a ticket. The panel counts those
-as "Respuesta fija".
+The model never writes to a driver. It understands the question, reads the account through four
+functions that take the driver from the session, opens a guide if it needs one, and answers with the
+ids of sentences that are already written: the published questions, the guides, what `facts.ts` says
+about the account and the sentences of `phrases.ts`. The code joins them, draws the figures with their
+label, quotes the official text and turns the action into a card. If it chooses nothing that exists it
+gets one correction; after that, the driver reads that it does not know, with the facts and a ticket.
+The panel counts those questions as "No supo contestar": each one is a published question to write.
+
+To change what it says: a rule, in Preguntas de Ayuda (it works at once); a guide, in
+`docs/help/conductor/`; an opening or a general sentence, in `phrases.ts`, in the three languages and
+with a deploy.
 
 It is given the published questions in the order of the panel, up to 18,000 characters: some fifty
 like the first twelve. Any after that are only in Help, so the ones that matter go first.
@@ -46,7 +50,8 @@ in their page, or write to them on WhatsApp.
 7. **Evaluation.** The 90 questions with the real model (`docs/qa/driver-assistant.md`), with an
    approved amount. A person grades them.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
-   Then `on`.
+   Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
+   then the panel says so on its page.
 
 ## Settings
 
@@ -65,9 +70,10 @@ When the cap is reached the team gets one mail that month (`business_notificatio
 
 | What is seen | What to look at |
 | --- | --- |
-| Nobody sees it | `driver_assistant_mode`; month cap reached; the driver is not a driver or is blocked |
-| "No pude contestar ahora" to everybody | logs of `driver-assistant`; secret `SCALEWAY_API_KEY`; status of Scaleway; a model that is not in `provider.ts` gives `unknown_model` |
-| Many "Respuesta fija" | panel, that filter: usually a question without official text. Write it in Preguntas de Ayuda |
+| Nobody sees it | `driver_assistant_mode`; the provider (below); month cap reached; the driver is not a driver or is blocked |
+| The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission) or `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list). Empty `problem` and an old `ready_at`: their server does not answer |
+| "No pude contestarte" to everybody | logs of `driver-assistant`; status of Scaleway |
+| Many "No supo contestar" | panel, that filter: a question without official text. Write it in Preguntas de Ayuda |
 | It says something wrong about a rule | the official text is wrong: fix it in the panel, it works at once. If it is a guide, fix `docs/help/conductor/`, run `scripts/assistant/guides.mjs` and deploy the function |
 | It costs too much | lower the monthly cap or the daily limit |
 
@@ -77,6 +83,8 @@ SELECT state, outcome, count(*), round(sum(cost_micro_usd) / 1e6, 4) AS usd
 FROM assistant_turns WHERE started_at > now() - interval '1 day' GROUP BY 1, 2 ORDER BY 3 DESC;
 -- this month against the cap
 SELECT month, micro_usd / 1e6 AS usd FROM assistant_spend ORDER BY month DESC LIMIT 3;
+-- whether a question would be answered; checked every 10 minutes while it is on or in test
+SELECT ready_at, problem FROM assistant_provider;
 ```
 
 ## Data

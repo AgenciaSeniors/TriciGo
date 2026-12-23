@@ -128,6 +128,11 @@ SCALEWAY_API_KEY=… node scripts/qa/driver-assistant-run.mjs --faqs ../faqs.jso
 four characters. The key, the approved FAQ and the spending authorization are separate prerequisites.
 No model was measured by the CLI tests.
 
+Every reply is made of sentences that were approved before: the model only chooses them. So there is no
+wording to grade. Look at whether the sentences answer the question, whether one is out of place and
+whether an important one is missing. The four characters differ only in how they open an answer, so one
+voice per model is enough to compare models.
+
 ## Compare a complete set
 
 Use comma-separated model and voice IDs followed by the completed worksheet files.
