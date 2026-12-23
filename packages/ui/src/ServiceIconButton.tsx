@@ -36,6 +36,9 @@ export function ServiceIconButton({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      accessibilityState={{ selected: active }}
       style={({ pressed }) => [
         styles.card,
         dense && styles.cardDense,

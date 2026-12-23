@@ -90,14 +90,17 @@ export function MarketingConsentPrompt() {
         // Exactly null: never asked. Undefined (no column) or an answer: nothing to ask.
         if (profile?.marketing_opt_in !== null) return;
         // A more recently created future booking can hide an ongoing ride in
-        // getActiveRide. Apply isLiveActiveRide's scheduling rule before LIMIT.
+        // getActiveRide. Apply isLiveActiveRide's scheduling rule before LIMIT: a
+        // scheduled ride still searching is live once the server opened its search
+        // (scheduled_notified, 00739; 20 minutes before its hour with 00740), and
+        // only a row without the flag waits for its hour.
         const now = Date.now();
         const { data: ride, error } = await getSupabaseClient()
           .from('rides')
-          .select('id,customer_id,status,is_scheduled,scheduled_at')
+          .select('id,customer_id,status,is_scheduled,scheduled_notified,scheduled_at')
           .eq('customer_id', userId)
           .in('status', ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'])
-          .or(`status.neq.searching,is_scheduled.is.null,is_scheduled.eq.false,scheduled_at.is.null,scheduled_at.lte.${new Date(now).toISOString()}`)
+          .or(`status.neq.searching,is_scheduled.is.null,is_scheduled.eq.false,scheduled_notified.is.true,and(scheduled_notified.is.null,or(scheduled_at.is.null,scheduled_at.lte.${new Date(now).toISOString()}))`)
           .limit(1)
           .maybeSingle();
         if (error) throw error;

@@ -17,6 +17,7 @@ vi.mock('expo-location', () => ({
 }));
 
 import { acquireCurrentPosition, acquirePosition } from '../currentPosition';
+import { __resetSettingsDialogForTests, takeSettingsDialogTurn } from '../locationSettingsDialog';
 
 const CAPITOLIO = { coords: { latitude: 23.1352, longitude: -82.3597, heading: null }, timestamp: 1 };
 const CACHED = { coords: { latitude: 23.14, longitude: -82.36, heading: null }, timestamp: 0 };
@@ -25,6 +26,7 @@ const UNKNOWN = Object.assign(new Error('The operation couldn’t be completed. 
 });
 
 beforeEach(() => {
+  __resetSettingsDialogForTests();
   vi.useFakeTimers();
   getCurrentPositionAsync.mockReset();
   getLastKnownPositionAsync.mockReset();
@@ -35,6 +37,71 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe('location settings dialog during acquisition (TG-161)', () => {
+  it('keeps the dialog off across all three attempts once the turn is used', async () => {
+    takeSettingsDialogTurn();
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+
+    const result = acquirePosition();
+    await vi.runAllTimersAsync();
+
+    expect(await result).toBeNull();
+    expect(getCurrentPositionAsync.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [{ accuracy: 3, mayShowUserSettingsDialog: false }]),
+    );
+  });
+
+  it('gets a GPS fix immediately after a refusal within the only attempt', async () => {
+    getCurrentPositionAsync
+      .mockRejectedValueOnce({ code: 'ERR_LOCATION_SETTINGS_UNSATISFIED' })
+      .mockResolvedValueOnce(CAPITOLIO);
+
+    const result = acquirePosition({ attempts: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getCurrentPositionAsync.mock.calls).toEqual([
+      [{ accuracy: 3, mayShowUserSettingsDialog: true }],
+      [{ accuracy: 3, mayShowUserSettingsDialog: false }],
+    ]);
+    expect(await result).toEqual({ location: CAPITOLIO, source: 'current' });
+    expect(getLastKnownPositionAsync).not.toHaveBeenCalled();
+  });
+
+  it('keeps the GPS fallback within the same attempt timeout', async () => {
+    getCurrentPositionAsync
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => {
+        setTimeout(() => reject({ code: 'ERR_LOCATION_SETTINGS_UNSATISFIED' }), 8_000);
+      }))
+      .mockReturnValueOnce(new Promise(() => {}));
+    getLastKnownPositionAsync.mockResolvedValue(CACHED);
+
+    const result = acquirePosition({ attempts: 1 });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getCurrentPositionAsync).toHaveBeenNthCalledWith(2, {
+      accuracy: 3,
+      mayShowUserSettingsDialog: false,
+    });
+    expect(getLastKnownPositionAsync).toHaveBeenCalledTimes(1);
+    expect(await result).toEqual({ location: CACHED, source: 'last_known' });
+  });
+
+  it('keeps the usual delay before retrying an unrelated location error', async () => {
+    getCurrentPositionAsync.mockRejectedValueOnce(UNKNOWN).mockResolvedValueOnce(CAPITOLIO);
+
+    const result = acquirePosition();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(getCurrentPositionAsync).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getCurrentPositionAsync).toHaveBeenNthCalledWith(2, {
+      accuracy: 3,
+      mayShowUserSettingsDialog: false,
+    });
+    expect(await result).toEqual({ location: CAPITOLIO, source: 'current' });
+  });
 });
 
 describe('acquireCurrentPosition', () => {

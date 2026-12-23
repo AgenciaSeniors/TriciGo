@@ -47,8 +47,8 @@ export default function DeliveryPolicyPage() {
               <p>
                 Cuando recargas TriciCoin con tarjeta, el crédito se acredita en tu billetera{' '}
                 <strong>de forma automática e inmediata</strong> en cuanto el procesador de pagos confirma la
-                transacción — normalmente en menos de un minuto. Verás el saldo actualizado en la app y recibirás un
-                comprobante por correo electrónico.
+                transacción, normalmente en menos de un minuto. Verás el saldo actualizado en la app y, si confirmaste
+                tu correo, te mandamos el comprobante.
               </p>
               <p style={{ marginTop: '0.5rem' }}>
                 Si el pago fue confirmado y el crédito no aparece en 24 horas, escríbenos (ver «Contacto»
@@ -70,10 +70,12 @@ export default function DeliveryPolicyPage() {
                 Los viajes se prestan en el momento en que los solicitas, sujetos a la disponibilidad de conductores en
                 tu zona. La app te muestra antes de confirmar: la tarifa estimada, el tipo de vehículo y el tiempo
                 aproximado de llegada. El servicio se considera entregado cuando el viaje finaliza en el destino
-                acordado; recibirás el recibo con el desglose final por correo y en la app.
+                acordado; recibirás el recibo con el desglose final en la app y, si confirmaste tu correo, por correo.
               </p>
               <p style={{ marginTop: '0.5rem' }}>
-                Si no hay conductores disponibles, la solicitud se cancela sin costo. Las cancelaciones de viajes ya
+                Mientras la app busca conductor, puedes cancelar sin costo. Si cierras la búsqueda o pasan 10 minutos
+                sin que la app la mire, se cancela sola, sin costo, salvo que nuestro equipo de soporte esté ayudándote
+                con ese viaje: entonces sigue abierta mientras te atendemos. Las cancelaciones de viajes ya
                 aceptados se rigen por la política de cancelación descrita en nuestros{' '}
                 <Link href="/terms" style={{ color: 'var(--primary-text)' }}>
                   Términos y Condiciones

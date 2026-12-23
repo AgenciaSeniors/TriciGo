@@ -14,7 +14,8 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { corporateService, paymentService, invoiceService } from '@tricigo/api';
+import { corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
+import { corporateRequests } from '@/lib/corporateRequests';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
 import { corporateStatusBadge } from '@/utils/corporateStatus';
 import { useNetopiaCheckout } from '@/components/NetopiaCheckout';
@@ -29,7 +30,7 @@ import { colors } from '@tricigo/theme';
 import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
 
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
-  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
   triciclo_premium: { labelKey: 'service_type.triciclo_premium', defaultLabel: 'Triciclo Premium' },
   moto_standard: { labelKey: 'service_type.moto_standard', defaultLabel: 'Moto' },
   auto_standard: { labelKey: 'service_type.auto_standard', defaultLabel: 'Auto' },
@@ -56,20 +57,64 @@ export default function CorporateProfileScreen() {
 
   // Pending/rejected request status — only shown when the user has no
   // approved memberships to render the dashboard for.
-  const [requestStatus, setRequestStatus] = useState<CorporateAccount | null>(null);
+  // Each status read keeps the account it was read for. Only the signed-in
+  // account's read is shown: after a sign out or another account signs in,
+  // the previous account's request (approved, pending or rejected) and its
+  // company name are never shown, and they come back if it signs in again
+  // (TG-273 B1).
+  const [requestRead, setRequestRead] = useState<{ ownerId: string; row: CorporateAccount | null; failed: boolean } | null>(null);
+  const requestOwn = userId && requestRead?.ownerId === userId ? requestRead : null;
+  const requestStatus = requestOwn?.row ?? null;
+  const requestReadFailed = requestOwn?.failed ?? false;
   const [requestLoading, setRequestLoading] = useState(true);
   const [requestVersion, setRequestVersion] = useState(0);
+  // A request the form sent or recovered (TG-273). Shown here until the status
+  // read shows that same account, and its stored pointer is dropped only then:
+  // a failed status read never turns it back into an empty form.
+  const [confirmed, setConfirmed] = useState<CorporateRequestOutcome | null>(null);
+  const onRequestSubmitted = useCallback((outcome: CorporateRequestOutcome) => {
+    setConfirmed(outcome);
+    setRequestVersion((v) => v + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     if (!userId) return;
+    const ownerId = userId;
     setRequestLoading(true);
-    corporateService.getRequestStatus(userId)
-      .then((data) => { if (!cancelled) setRequestStatus(data); })
-      .catch(() => { if (!cancelled) setRequestStatus(null); })
+    corporateService.getRequestStatus(ownerId)
+      .then((data) => { if (!cancelled) setRequestRead({ ownerId, row: data, failed: false }); })
+      .catch(() => { if (!cancelled) setRequestRead({ ownerId, row: null, failed: true }); })
       .finally(() => { if (!cancelled) setRequestLoading(false); });
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
+
+  // TG-273. The confirmation is the signed-in account's only: a previous
+  // account's confirmation is never shown to, or confirmed by, the next one.
+  const ownConfirmed = confirmed && confirmed.ownerId === userId ? confirmed : null;
+  // The server's current version of that request, when the status read has it.
+  const confirmedStatus = ownConfirmed && requestStatus?.id === ownConfirmed.accountId ? requestStatus : null;
+  // An approved request shows as its account in the list. Until the list has
+  // it, the confirmation stays (with the approved status) and the pointer
+  // stays: an approved request is never offered as a new empty form.
+  const confirmedInList = !!ownConfirmed && accounts.some((a) => a.id === ownConfirmed.accountId);
+  const confirmedPresented = !!ownConfirmed
+    && (confirmedInList || (!!confirmedStatus && confirmedStatus.status !== 'approved'));
+  useEffect(() => {
+    if (userId && ownConfirmed && confirmedPresented) {
+      void corporateRequests.confirm(userId, ownConfirmed);
+    }
+  }, [userId, ownConfirmed, confirmedPresented]);
+  const showConfirmed = !!ownConfirmed && !confirmedPresented;
+  // Approved but not in the list yet: read the list again.
+  const approvedNotListed = requestStatus?.status === 'approved' && !accounts.some((a) => a.id === requestStatus.id);
+  useEffect(() => {
+    if (userId && approvedNotListed) refetchAccounts();
+  }, [userId, approvedNotListed, requestStatus, refetchAccounts]);
+  const refreshRequest = useCallback(() => {
+    setRequestVersion((v) => v + 1);
+    refetchAccounts();
+  }, [refetchAccounts]);
 
   // Stale-on-mount: on focus / app foreground, re-check the request status (bump
   // the version) and re-fetch the accounts list, so an admin approval/denial
@@ -549,10 +594,27 @@ export default function CorporateProfileScreen() {
         </Text>
       )}
 
-      {!loading && accounts.length === 0 && !requestLoading && (
+      {!loading && accounts.length === 0 && !!userId && requestOwn && !requestLoading && (
         <>
+          {showConfirmed && ownConfirmed && (
+            <ConfirmedRequest
+              outcome={confirmedStatus ? { ...ownConfirmed, status: confirmedStatus.status, name: confirmedStatus.name ?? ownConfirmed.name } : ownConfirmed}
+              statusUnavailable={requestReadFailed || !confirmedStatus}
+              onRefresh={refreshRequest}
+            />
+          )}
+
+          {/* Approved, the account is not in the list yet: never a new form. */}
+          {!showConfirmed && requestStatus?.status === 'approved' && (
+            <ConfirmedRequest
+              outcome={{ ownerId: requestOwn.ownerId, requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
+              statusUnavailable={false}
+              onRefresh={refreshRequest}
+            />
+          )}
+
           {/* Pending review */}
-          {requestStatus?.status === 'pending' && (
+          {!showConfirmed && requestStatus?.status === 'pending' && (
             <Card variant="outlined" padding="lg" className="mt-6">
               <View className="flex-row items-center gap-2 mb-2">
                 <Ionicons name="hourglass-outline" size={20} color={colors.primary[500]} />
@@ -589,7 +651,7 @@ export default function CorporateProfileScreen() {
           )}
 
           {/* Rejected — allow resubmit */}
-          {requestStatus?.status === 'rejected' && (
+          {!showConfirmed && requestStatus?.status === 'rejected' && (
             <View className="mt-6">
               {/* `!` is load-bearing: NativeWind resolves same-specificity classes by
                   CSS order, and Tailwind emits bg-error-* before the filled
@@ -623,15 +685,16 @@ export default function CorporateProfileScreen() {
                 </Text>
               </Card>
               <CorporateRequestForm
-                onSubmitted={() => setRequestVersion((v) => v + 1)}
+                onSubmitted={onRequestSubmitted}
+                shownAccountId={requestStatus.id}
               />
             </View>
           )}
 
           {/* No request yet — show form */}
-          {!requestStatus && (
+          {!showConfirmed && !requestStatus && (
             <CorporateRequestForm
-              onSubmitted={() => setRequestVersion((v) => v + 1)}
+              onSubmitted={onRequestSubmitted}
             />
           )}
         </>
@@ -1232,5 +1295,43 @@ export default function CorporateProfileScreen() {
         </View>
       </BottomSheet>
     </Screen>
+  );
+}
+
+/** A request the server has, shown until the status read catches up (TG-273). */
+function ConfirmedRequest({ outcome, statusUnavailable, onRefresh }: {
+  outcome: CorporateRequestOutcome;
+  statusUnavailable: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useTranslation('rider');
+  const title = outcome.status === 'approved'
+    ? t('corporate.result_title_approved')
+    : outcome.status === 'rejected'
+      ? t('corporate.result_title_rejected')
+      : t('corporate.result_title_pending');
+  const desc = outcome.status === 'approved'
+    ? t('corporate.result_approved_desc')
+    : outcome.status === 'rejected'
+      ? t('corporate.result_rejected_desc')
+      : t('corporate.result_pending_desc');
+  const note = outcome.kind === 'conflict'
+    ? t('corporate.result_conflict_note')
+    : outcome.kind === 'recovered'
+      ? t('corporate.result_recovered_note')
+      : null;
+  return (
+    <Card variant="outlined" padding="lg" className="mt-6">
+      <Text variant="h4" className="mb-2">{title}</Text>
+      {outcome.name && (
+        <Text variant="body" className="mb-2">{t('corporate.result_name', { name: outcome.name })}</Text>
+      )}
+      {note && <Text variant="bodySmall" color="secondary" className="mb-2">{note}</Text>}
+      <Text variant="bodySmall" color="secondary" className="mb-3">{desc}</Text>
+      {statusUnavailable && (
+        <Text variant="bodySmall" color="secondary" className="mb-3">{t('corporate.result_status_unavailable')}</Text>
+      )}
+      <Button title={t('corporate.result_refresh')} variant="outline" size="sm" onPress={onRefresh} />
+    </Card>
   );
 }

@@ -72,7 +72,11 @@ export function useTripProgress({
     // Force 100% when arrived at destination
     if (rideStatus === 'arrived_at_destination') {
       maxProgressRef.current = 100;
-      setProgress({ progressPercent: 100, distanceRemainingM: 0 });
+      // The same state when it already is: since TG-356 the driver's position keeps arriving
+      // here, and a new object on each one re-rendered the page into a loop.
+      setProgress((prev) =>
+        prev.progressPercent === 100 && prev.distanceRemainingM === 0 ? prev : { progressPercent: 100, distanceRemainingM: 0 },
+      );
       return;
     }
 

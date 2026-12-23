@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { rideDriverReceiptHtml, rideDriverReceiptSubject, type RideDriverReceiptData } from './ride_driver_receipt.ts';
+import { rideDriverReceiptHtml, rideDriverReceiptSubject, SERVICE_LABELS as DRIVER_LABELS, type RideDriverReceiptData } from './ride_driver_receipt.ts';
+import { SERVICE_LABELS as RIDER_LABELS } from './ride_receipt.ts';
 import { isTemplateKey, renderTemplate } from './index.ts';
 
 const DATA: RideDriverReceiptData = {
@@ -74,5 +75,12 @@ describe('ride_driver_receipt', () => {
     const body = text(rideDriverReceiptHtml({ ...DATA, payment_method: 'tricicoin' }));
     expect(body).not.toContain('Cobraste');
     expect(body).toContain('Método de pago: Créditos TriciCoin');
+  });
+
+  it('names every service the rider receipt names, the bicycle included', () => {
+    expect(DRIVER_LABELS).toEqual(RIDER_LABELS);
+    const body = text(rideDriverReceiptHtml({ ...DATA, service_type: 'bicicleta_envio' }));
+    expect(body).toContain('Bicicleta');
+    expect(body).not.toContain('bicicleta_envio');
   });
 });

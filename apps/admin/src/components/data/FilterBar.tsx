@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Filter, Search, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { StatusBadge } from './StatusBadge';
@@ -66,6 +66,7 @@ export function FilterBar<TId extends string = string>({
 }: Props<TId>) {
   const { t } = useTranslation('admin');
   const [expanded, setExpanded] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const hasChildren = Boolean(children);
 
   const searchPlaceholder = search?.placeholder ?? t('common.search_placeholder', { defaultValue: 'Buscar…' });
@@ -126,17 +127,21 @@ export function FilterBar<TId extends string = string>({
           <div className="relative min-w-0 flex-1 md:flex-[0_1_14rem]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             <input
+              ref={searchInput}
               type="search"
               value={search.value}
               onChange={(e) => search.onChange(e.target.value)}
               placeholder={searchPlaceholder}
               aria-label={searchAriaLabel}
-              className="h-8 w-full rounded-full border border-line bg-surface pl-8 pr-3 text-[12px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
+              className="h-8 w-full rounded-full border border-line bg-surface px-8 text-[12px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             {search.value && (
               <button
                 type="button"
-                onClick={() => search.onChange('')}
+                onClick={() => {
+                  searchInput.current?.focus();
+                  search.onChange('');
+                }}
                 aria-label={t('common.clear_search', { defaultValue: 'Limpiar búsqueda' })}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-subtle hover:text-ink"
               >

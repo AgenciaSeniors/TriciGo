@@ -28,7 +28,27 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
+
+// What reaches the native radio. The DOM alone does not show every state a
+// screen reader reads (TG-335).
+const native = vi.hoisted(() => new Map<string, { checked?: boolean; selected?: boolean }>());
+vi.mock('react-native', async (original) => {
+  const rn = await original<typeof import('react-native')>();
+  return {
+    ...rn,
+    Pressable: (props: import('react-native').PressableProps) => {
+      if (props.accessibilityRole === 'radio' && props.accessibilityLabel) {
+        native.set(props.accessibilityLabel, {
+          checked: props.accessibilityState?.checked as boolean | undefined,
+          selected: props.accessibilityState?.selected,
+        });
+      }
+      return <rn.Pressable {...props} />;
+    },
+  };
+});
 
 vi.mock('@/hooks/useDriverRide', () => ({
   useDriverRideActions: () => ({ clearCompletedTrip: vi.fn() }),
@@ -102,10 +122,23 @@ function before(a: Element, b: Element): boolean {
   return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
-function star(count: number): HTMLElement {
-  const el = document.querySelector<HTMLElement>(`[role="radio"][aria-label="${count} ${count === 1 ? 'star' : 'stars'}"]`);
-  if (!el) throw new Error(`no star ${count}`);
+/** The rating group, found by its translated name. */
+function ratingGroup(): HTMLElement {
+  const name = i18n.t('ride.rate_rider', { ns: 'driver' });
+  const el = document.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${name}"]`);
+  if (!el) throw new Error(`no rating group named ${name}`);
   return el;
+}
+
+/** The five options, in order, found by role inside the named group. */
+function stars(): HTMLElement[] {
+  const all = Array.from(ratingGroup().querySelectorAll<HTMLElement>('[role="radio"]'));
+  if (all.length !== 5) throw new Error(`expected 5 stars, found ${all.length}`);
+  return all;
+}
+
+function star(count: number): HTMLElement {
+  return stars()[count - 1]!;
 }
 
 beforeEach(() => {
@@ -218,5 +251,45 @@ describe('driver trip complete: the store rating', { timeout: 30_000 }, () => {
     useDriverRideStore.setState({ incomingRequests: [] });
     useDriverStore.setState({ isProfileLoaded: false });
     expect(isDriverCalm()).toBe(false);
+  });
+});
+
+// TG-335: each star said "1 star" in English in every language, and none of
+// them told the screen reader which score was the chosen one.
+describe('driver trip complete: the stars with a screen reader', { timeout: 30_000 }, () => {
+  const EXPECTED: Record<string, string[]> = {
+    es: ['1 estrella', '2 estrellas', '3 estrellas', '4 estrellas', '5 estrellas'],
+    en: ['1 star', '2 stars', '3 stars', '4 stars', '5 stars'],
+    pt: ['1 estrela', '2 estrelas', '3 estrelas', '4 estrelas', '5 estrelas'],
+  };
+  const GROUP: Record<string, string> = {
+    es: 'Califica al pasajero',
+    en: 'Rate the passenger',
+    pt: 'Avalie o passageiro',
+  };
+
+  /** react-native-web does not render `checked` from the Pressable's state, so read the native props. */
+  function nativeChecked(lang: string): (boolean | undefined)[] {
+    return EXPECTED[lang]!.map((name) => native.get(name)?.checked);
+  }
+
+  it.each(['es', 'en', 'pt'])('names each option in %s and checks only the chosen score', async (lang) => {
+    await i18n.changeLanguage(lang);
+    native.clear();
+    await openTripComplete();
+
+    expect(ratingGroup().getAttribute('aria-label')).toBe(GROUP[lang]);
+    expect(stars().map((el) => el.getAttribute('aria-label'))).toEqual(EXPECTED[lang]);
+
+    const none = [false, false, false, false, false];
+    expect(nativeChecked(lang)).toEqual(none);
+
+    for (const pick of [2, 5, 1]) {
+      await press(star(pick));
+      const want = [1, 2, 3, 4, 5].map((n) => n === pick);
+      expect(nativeChecked(lang)).toEqual(want);
+    }
+    // Choosing never sends a review.
+    expect(backend.requests.some((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/reviews'))).toBe(false);
   });
 });

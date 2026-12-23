@@ -6,8 +6,9 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
-import { queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
+import { getButton, press, queryAllButtons, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { HourlyHeatmap } from '../HourlyHeatmap';
 
 const trip = (createdAt: string) => ({ id: createdAt, created_at: createdAt }) as unknown as Ride;
@@ -25,8 +26,9 @@ beforeEach(() => {
   tz = process.env.TZ;
   process.env.TZ = 'America/Sao_Paulo';
 });
-afterEach(() => {
+afterEach(async () => {
   process.env.TZ = tz;
+  await i18n.changeLanguage('es');
 });
 
 describe('HourlyHeatmap', () => {
@@ -39,5 +41,36 @@ describe('HourlyHeatmap', () => {
     expect(queryAllByText('5pm (1)')).toHaveLength(1);
     expect(queryAllByText('3pm (1)')).toHaveLength(0);
     expect(queryAllByText('6pm (1)')).toHaveLength(0);
+  });
+
+  it.each(['es', 'en', 'pt'])('names each hour and exposes only the open detail in %s', async language => {
+    await i18n.changeLanguage(language);
+    const trips = [...TRIPS, trip('2026-12-06T18:45:00Z')];
+    await renderScreen(HourlyHeatmap, { trips });
+    const count = (n: number) => i18n.t('earnings.trips_at_hour', { ns: 'driver', count: n });
+    const empty = `12am: ${count(0)}`;
+    const single = `4pm: ${count(1)}`;
+    const multiple = `2pm: ${count(2)}`;
+
+    function expectOpen(name: string | null) {
+      const buttons = queryAllButtons(/./);
+      expect(buttons).toHaveLength(24);
+      for (const button of buttons) {
+        const label = button.getAttribute('aria-label');
+        expect(label).toBeTruthy();
+        expect(button.getAttribute('aria-expanded')).toBe(String(label === name));
+      }
+      for (const detail of [empty, single, multiple]) {
+        expect(queryAllByText(detail)).toHaveLength(name === detail ? 1 : 0);
+      }
+    }
+
+    expectOpen(null);
+    for (const detail of [empty, single, multiple]) {
+      await press(getButton(detail));
+      expectOpen(detail);
+    }
+    await press(getButton(multiple));
+    expectOpen(null);
   });
 });

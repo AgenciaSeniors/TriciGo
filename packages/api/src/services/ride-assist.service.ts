@@ -116,6 +116,12 @@ export interface RideAssistContext {
     customer_name: string;
     customer_phone: string | null;
     customer_is_test: boolean;
+    /** The hour of a scheduled ride; null for a ride for now. Absent before 00739. */
+    scheduled_at?: string | null;
+    /** The server looks for a driver: always for a ride for now. Absent before 00739. */
+    search_open?: boolean;
+    /** From when support may offer or assign it (scheduled_support_early_min). Absent before 00739. */
+    support_from?: string | null;
   };
   help_requested_at: string | null;
   offers: RideAssistOffer[];
@@ -410,6 +416,25 @@ export const rideAssistService = {
       if (error) return {};
       const rows = (data ?? []) as unknown as { id: string; users: { is_test: boolean | null } | null }[];
       return Object.fromEntries(rows.filter((r) => r.users).map((r) => [r.id, r.users?.is_test === true]));
+    } catch {
+      return {};
+    }
+  },
+
+  /**
+   * Which of these drivers are on "Solo mensajería" (00781): the server refuses to send them a
+   * passenger ride. Empty when the read fails or the migration is not applied; the server decides.
+   */
+  async getCargoOnlyFlags(driverProfileIds: string[]): Promise<Record<string, boolean>> {
+    if (driverProfileIds.length === 0) return {};
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('driver_profiles')
+        .select('id, cargo_only')
+        .in('id', driverProfileIds);
+      if (error) return {};
+      const rows = (data ?? []) as { id: string; cargo_only: boolean | null }[];
+      return Object.fromEntries(rows.map((r) => [r.id, r.cargo_only === true]));
     } catch {
       return {};
     }

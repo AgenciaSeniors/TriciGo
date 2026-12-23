@@ -2,6 +2,7 @@ export * from './currency';
 export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
+export * from './vehicleRequirements';
 export * from './ride-config';
 export * from './cuba-geo';
 export * from './geo';
@@ -85,7 +86,7 @@ export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
-export { resolveFixedPlaces, savedPlaceLabel } from './savedPlaces';
+export { resolveFixedPlaces, savedPlaceLabel, heldFixedSlot, kindAfterEdit } from './savedPlaces';
 export type { FixedPlaceKind, FixedPlaces } from './savedPlaces';
 export type { PinConfidence, ScreenPoint } from './mapPicker';
 export type {
@@ -146,19 +147,28 @@ export {
 } from './announcementCta';
 export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcementCta';
 export { translateNetopiaError } from './netopia-errors';
-export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
+export { deliveryVehicleToSlug, isCargoRide, isDeliveryForCargoOnly, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, BICYCLE_MAX_WEIGHT_KG, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
 export { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from './contactPhone';
 export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuestRideName } from './guestRide';
 export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
-export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
 export { isVersionOutdated } from './version';
 export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from './finishRide';
+export {
+  riderArrivalPrompt,
+  riderArrivalPromptKey,
+  rideWithArrivalAnswer,
+  hasArrivalRequestColumns,
+  isArrivalTarget,
+  ARRIVAL_REQUEST_STATUS,
+} from './arrivalRequest';
+export type { ArrivalTarget, ArrivalRequestRide, RiderArrivalPrompt, ArrivalAnswerResult } from './arrivalRequest';
 export type { FinishRideOfferInput, FinishRideRequestState } from './finishRide';
 export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
@@ -224,6 +234,28 @@ export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutco
 export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
 export {
+  SCHEDULE_MIN_ADVANCE_MIN,
+  SCHEDULE_MAX_ADVANCE_DAYS,
+  SCHEDULE_PROBLEM_TEXT,
+  scheduleProblem,
+  defaultScheduleAt,
+  scheduleLimits,
+  scheduleFromField,
+  scheduleToField,
+  scheduleDayToCalendar,
+  scheduleFromPicker,
+  scheduleToPicker,
+  scheduleWithDay,
+  SCHEDULE_PICKER_TIME_ZONE,
+  formatScheduledAt,
+  isWaitingForItsTime,
+  isScheduledRideLive,
+  scheduledRideMayMove,
+  SCHEDULED_DETAIL_REFRESH_MS,
+  waitStartsAt,
+} from './scheduleRide';
+export type { ScheduleProblem, ScheduledRideLike, WaitStartRideLike } from './scheduleRide';
+export {
   SEARCH_TYPICAL_WAIT_S,
   SEARCH_LONG_WAIT_S,
   searchWaitStage,
@@ -231,6 +263,7 @@ export {
   searchHelpAvailable,
   searchingDriverCount,
   searchElapsedSeconds,
+  searchStartedAtMs,
   searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,
