@@ -291,9 +291,9 @@ describe('TG-100 component surfaces', () => {
 
 // ---------- TG-100: the red of `<Text color="error">` ----------
 
-/** Preset hex of `text-error`, `text-error-dark` or `text-error-light`. */
+/** Preset hex of `text-error`, `text-error-dark`, `text-error-light` or `text-error-on-dark`. */
 function errorClassColor(cls: string): string {
-  const m = /^text-error(?:-(dark|light))?$/.exec(cls);
+  const m = /^text-error(?:-(dark|light|on-dark))?$/.exec(cls);
   if (!m) throw new Error(`Unknown error text class ${cls}`);
   const scale = (presetColors as unknown as { error: Record<string, string> }).error;
   return scale[m[1] ?? 'DEFAULT']!;
@@ -336,16 +336,28 @@ describe('TG-100 error text reaches AA in both themes', () => {
   it.each(Object.entries(dark))('dark ink on %s', (_name, bg) => {
     expect(contrast(ink.dark, bg)).toBeGreaterThanOrEqual(AA);
   });
-  it('uses the inks of the shared Input error, so a form shows one red', () => {
-    expect(ink).toEqual({ light: colors.error.dark, dark: colors.error.light });
+  // Eduardo, 23/12: in dark the error text is #FCA5A5, a red that does not
+  // read as white (#FEE2E2 did). #FEE2E2 stays the light theme's error box.
+  it('draws the dark red ink, not the near-white background red', () => {
+    expect(colors.error.onDark).toBe('#FCA5A5');
+    expect(ink).toEqual({ light: colors.error.dark, dark: '#FCA5A5' });
+    expect(colors.error.light).toBe('#FEE2E2');
   });
   it('the fixed inks read on the fixed surfaces of either theme', () => {
     // Always-dark driver screens (Screen bg="dark") take the light ink.
-    expect(contrast(colors.error.light, '#0d0d1a')).toBeGreaterThanOrEqual(AA);
-    expect(contrast(colors.error.light, cubanDark.bg.elev1)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.error.onDark, '#0d0d1a')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.error.onDark, cubanDark.bg.elev1)).toBeGreaterThanOrEqual(AA);
     // Always-light boxes (bg-red-50, the driver's white ticket bar) take the dark ink.
     expect(contrast(colors.error.dark, '#FEF2F2')).toBeGreaterThanOrEqual(AA);
     expect(contrast(colors.error.dark, midnightEmberScreen.bg.surface)).toBeGreaterThanOrEqual(AA);
+  });
+});
+
+describe('TG-100 the destructive menu row on a forced-dark list', () => {
+  it('draws its label in the dark error ink, not the near-white background red', () => {
+    const src = readFileSync(join(REPO, 'packages/ui/src/MenuRow.tsx'), 'utf8');
+    expect(src).toContain('color: destructive ? colors.error.onDark');
+    expect(src).not.toContain('colors.error.light');
   });
 });
 

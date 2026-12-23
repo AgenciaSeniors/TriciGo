@@ -57,9 +57,12 @@ export const colors = {
   },
 
   error: {
+    /** The light theme's error box. Never a text colour: on dark it reads as white. */
     light: '#FEE2E2',
     DEFAULT: '#EF4444',
     dark: '#991B1B',
+    /** Error text on a dark surface (Eduardo, 23/12; TG-100). */
+    onDark: '#FCA5A5',
   },
 
   info: {

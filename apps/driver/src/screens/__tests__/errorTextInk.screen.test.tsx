@@ -2,7 +2,7 @@
 // TG-100: error texts read at 4.5:1 or more in both themes, on the surface
 // they really sit on. Measured with what NativeWind paints (support/nativewindColors).
 //
-// <Text color="error"> follows the theme (text-error-dark, dark:text-error-light).
+// <Text color="error"> follows the theme (text-error-dark, dark:text-error-on-dark).
 // The login, code and onboarding screens are Screen bg="dark" in either theme,
 // so their errors keep the light red; the failed ticket message sits on a
 // white bar in either theme, so it keeps the dark red.
@@ -90,7 +90,7 @@ describe.each(SCHEMES)('error texts in the %s theme (TG-100)', { timeout: 30_000
     await waitFor(() => expect(screenText()).toContain(tr('errors.generic')));
 
     const m = await measure(tr('errors.generic'), scheme, SCREEN_DARK);
-    expect(m.ink, m.why).toBe(hex(parseColor(colors.error.light)!));
+    expect(m.ink, m.why).toBe(hex(parseColor('#FCA5A5')!));
     expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
   });
 
@@ -112,7 +112,7 @@ describe.each(SCHEMES)('error texts in the %s theme (TG-100)', { timeout: 30_000
     await waitFor(() => expect(screenText()).toContain(message), 2000);
 
     const m = await measure(message, scheme, SCREEN_DARK);
-    expect(m.ink, m.why).toBe(hex(parseColor(colors.error.light)!));
+    expect(m.ink, m.why).toBe(hex(parseColor('#FCA5A5')!));
     expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
   });
 
@@ -139,7 +139,7 @@ describe.each(SCHEMES)('error texts in the %s theme (TG-100)', { timeout: 30_000
     await waitFor(() => expect(screenText()).toContain(tr('errors.generic', { ns: 'driver' })));
 
     const m = await measure(tr('errors.generic', { ns: 'driver' }), scheme, SCREEN_DARK);
-    expect(m.ink, m.why).toBe(hex(parseColor(colors.error.light)!));
+    expect(m.ink, m.why).toBe(hex(parseColor('#FCA5A5')!));
     expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
   });
 

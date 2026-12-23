@@ -53,6 +53,8 @@ module.exports = {
           light: '#FEE2E2',
           DEFAULT: '#EF4444',
           dark: '#991B1B',
+          // Error text on a dark surface (TG-100). `light` is a background.
+          'on-dark': '#FCA5A5',
         },
         info: {
           light: '#DBEAFE',

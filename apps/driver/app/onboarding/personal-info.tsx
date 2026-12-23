@@ -84,7 +84,7 @@ function SelectField({
         />
       </Pressable>
       {error && (
-        <Text variant="caption" color="error" style={{ color: colors.error.light }} className="mt-1">
+        <Text variant="caption" color="error" style={{ color: colors.error.onDark }} className="mt-1">
           {error}
         </Text>
       )}
@@ -937,7 +937,7 @@ export default function PersonalInfoScreen() {
             />
 
             {otpError ? (
-              <Text variant="bodySmall" color="error" style={{ color: colors.error.light }} className="mb-2">{otpError}</Text>
+              <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mb-2">{otpError}</Text>
             ) : null}
 
             <Button

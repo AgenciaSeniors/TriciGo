@@ -27,6 +27,6 @@ describe('error texts on always-dark screens (TG-100)', () => {
   });
   it.each(alwaysDark.map((f) => [relative(ROOT, f).replace(/\\/g, '/'), f]))('%s', (_name, f) => {
     const tags = readFileSync(f, 'utf8').match(/<Text\b[^>]*\bcolor="error"[^>]*>/g) ?? [];
-    for (const tag of tags) expect(tag, tag).toContain('style={{ color: colors.error.light }}');
+    for (const tag of tags) expect(tag, tag).toContain('style={{ color: colors.error.onDark }}');
   });
 });

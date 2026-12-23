@@ -395,7 +395,7 @@ export default function VehicleInfoScreen() {
                 </Text>
               ) : null}
               {shownErrors.type ? (
-                <Text variant="caption" color="error" style={{ color: colors.error.light }} className="mb-3 -mt-2">{shownErrors.type}</Text>
+                <Text variant="caption" color="error" style={{ color: colors.error.onDark }} className="mb-3 -mt-2">{shownErrors.type}</Text>
               ) : null}
             </AnimatedCard>
 
@@ -589,7 +589,7 @@ export default function VehicleInfoScreen() {
                           })}
                         </View>
                         {shownErrors.cargo_categories ? (
-                          <Text variant="caption" color="error" style={{ color: colors.error.light }} className="mt-1">{shownErrors.cargo_categories}</Text>
+                          <Text variant="caption" color="error" style={{ color: colors.error.onDark }} className="mt-1">{shownErrors.cargo_categories}</Text>
                         ) : null}
                       </View>
                     )}

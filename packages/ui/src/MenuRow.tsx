@@ -110,7 +110,7 @@ export function MenuRow({
         <Text
           variant="body"
           color={destructive ? 'error' : 'primary'}
-          style={forceDark ? { color: destructive ? colors.error.light : '#f5f5f5' } : undefined}
+          style={forceDark ? { color: destructive ? colors.error.onDark : '#f5f5f5' } : undefined}
         >
           {label}
         </Text>
