@@ -27,8 +27,11 @@ const REVOKE_URL = 'https://appleid.apple.com/auth/revoke';
 const AUDIENCE = 'https://appleid.apple.com';
 /** The client secret lives as long as the two calls need, not Apple's six months. */
 const SECRET_TTL_S = 300;
-/** Both calls together: the person is waiting for the answer. */
-export const APPLE_BUDGET_MS = 8_000;
+/**
+ * Both calls together. Short: the account is already gone and the phone is
+ * waiting, and a connection lost here would read as "could not delete".
+ */
+export const APPLE_BUDGET_MS = 4_000;
 
 /** A code from an app's own sheet belongs to that app's bundle ID. */
 const CLIENT_IDS = {
@@ -140,8 +143,13 @@ export async function revokeApplePermission(args: {
   if (!key) return { status: 'skipped', reason: 'not_configured' };
 
   const clientId = CLIENT_IDS[authorization.app];
+  let secret: string;
   try {
-    const secret = await appleClientSecret(key, clientId, nowMs);
+    secret = await appleClientSecret(key, clientId, nowMs);
+  } catch {
+    return { status: 'failed', reason: 'bad_key' };
+  }
+  try {
     const signal = AbortSignal.timeout(budgetMs);
     const post = (url: string, fields: Record<string, string>) =>
       fetchImpl(url, {

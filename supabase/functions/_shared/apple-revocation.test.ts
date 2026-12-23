@@ -140,10 +140,17 @@ describe('revoking', () => {
     expect(await run({ fetchImpl: down.fetchImpl })).toEqual({ status: 'failed', reason: 'revoke 503' });
   });
 
-  it('never throws: network down, bad key, and an Apple that does not answer', async () => {
+  it('says when the key itself is the problem', async () => {
+    const { calls, fetchImpl } = apple(tokens());
+    for (const privateKey of ['not a key', `"${key.privateKey}"`]) {
+      expect(await run({ fetchImpl, key: { ...key, privateKey } })).toEqual({ status: 'failed', reason: 'bad_key' });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('never throws: network down, and an Apple that does not answer', async () => {
     const down = (async () => { throw new TypeError('fetch failed c.0.abc'); }) as unknown as typeof fetch;
     expect(await run({ fetchImpl: down })).toEqual({ status: 'failed', reason: 'TypeError' });
-    expect((await run({ key: { ...key, privateKey: 'not a key' } })).status).toBe('failed');
     const hangs = ((_: string, init: RequestInit) =>
       new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as unknown as typeof fetch;
     expect(await run({ fetchImpl: hangs, budgetMs: 20 })).toEqual({ status: 'failed', reason: 'TimeoutError' });

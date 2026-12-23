@@ -34,7 +34,8 @@
 //      (`{ apple: { code, app } }` in the body, _shared/apple-revocation).
 //      Last, so nothing at Apple can block a deletion.
 //
-// Returns: { success: true, anonymized: <stats jsonb> } on success.
+// Returns: { success: true, anonymized: <stats jsonb>, apple } on success.
+//   apple is 'revoked', 'skipped' or 'failed'; the reason stays in the logs.
 // Returns: { error: <code>, message?: <Spanish text> } with HTTP 4xx/5xx on
 // failure. `message` is set only when the person can do something about it.
 //
@@ -190,7 +191,7 @@ Deno.serve(async (req: Request) => {
       console.warn(`[delete-account] Apple permission ${apple.status} for user ${userId}: ${apple.reason}`);
     }
 
-    return jsonResponse(req, { success: true, anonymized, settled }, 200);
+    return jsonResponse(req, { success: true, anonymized, settled, apple: apple.status }, 200);
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'unknown_error';
     console.error('[delete-account] failed for user', userId, ':', msg);

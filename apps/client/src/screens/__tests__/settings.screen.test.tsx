@@ -301,9 +301,9 @@ describe('rider settings: Eliminar cuenta, for an account with Apple', () => {
   type AlertButton = { style?: string; onPress?: () => void };
 
   /** Taps "Eliminar cuenta" and confirms. Does not wait for the deletion: the Apple step can stop it. */
-  async function confirmDeletion() {
+  async function confirmDeletion(apple = 'revoked') {
     backend.onPath('/auth/v1/', () => json({}));
-    backend.onFunction('delete-account', () => json({ success: true }));
+    backend.onFunction('delete-account', () => json({ success: true, apple }));
     await backend.signIn({ id: '11111111-1111-4111-8111-111111111111', providers: ['phone', 'apple'] });
     await renderScreen(SettingsScreen);
     await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
@@ -322,6 +322,14 @@ describe('rider settings: Eliminar cuenta, for an account with Apple', () => {
     await waitFor(() => expect(deletions()).toHaveLength(1), 3000);
     expect(deletions()[0]!.body).toEqual({ apple: { code: 'c.0.abc', app: 'client' } });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('says how to remove TriciGo from Apple when the server could not', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmDeletion('failed');
+    await waitFor(() => expect(Alert.alert).toHaveBeenLastCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_after')), 3000);
+    expect(deletions()).toHaveLength(1);
   });
 
   it('without a code, says how to remove TriciGo from Apple, and deletes only if confirmed', async () => {

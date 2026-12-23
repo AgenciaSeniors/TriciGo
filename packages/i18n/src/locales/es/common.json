@@ -381,6 +381,7 @@
     "delete_account_type": "Escribe ELIMINAR para confirmar",
     "apple_revoke_title": "Quita TriciGo de tu cuenta de Apple",
     "apple_revoke_msg": "TriciGo va a seguir en la lista de apps de tu cuenta de Apple, porque desde aquí no podemos quitarlo. Puedes eliminar tu cuenta ahora y después quitar TriciGo tú. Apple explica cómo en support.apple.com/102571.",
+    "apple_revoke_after": "Tu cuenta de TriciGo ya está eliminada, pero no pudimos quitar TriciGo de la lista de apps de tu cuenta de Apple. Quítalo tú: Apple explica cómo en support.apple.com/102571.",
     "edit_profile": "Editar perfil",
     "name": "Nombre completo",
     "phone": "Teléfono",

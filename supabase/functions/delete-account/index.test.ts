@@ -161,6 +161,7 @@ describe('delete-account', () => {
       success: true,
       anonymized: { rides_customer: 2 },
       settled: { settled_cup: 0 },
+      apple: 'skipped',
     });
     expect(db.rpcs).toEqual(['prepare_account_deletion']);
     expect(db.deleted).toEqual(['u-1']);
@@ -423,6 +424,7 @@ describe('delete-account: the permission at Apple', () => {
   it('revokes it once the account is deleted', async () => {
     const res = await del(body);
     expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ success: true, apple: 'revoked' });
     expect(db.deleted).toEqual(['u-1']);
     expect(db.calls.slice(-3)).toEqual(['auth deleteUser', 'apple token', 'apple revoke']);
   });
@@ -440,11 +442,20 @@ describe('delete-account: the permission at Apple', () => {
     apple.mockRejectedValue(new Error('down c.0.abc'));
     const res = await del(body);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ success: true });
+    expect(await res.json()).toMatchObject({ success: true, apple: 'failed' });
     const logged = JSON.stringify(vi.mocked(console.warn).mock.calls);
     expect(logged).toContain('Apple permission failed');
     expect(logged).not.toContain('c.0.abc');
     expect(logged).not.toContain(SUB);
+  });
+
+  it("signs the driver app's code with the driver app's own key", async () => {
+    env.APPLE_DRIVER_KEY_ID = 'KEY0000002';
+    env.APPLE_DRIVER_PRIVATE_KEY = env.APPLE_PRIVATE_KEY!;
+    await del(JSON.stringify({ apple: { code: 'c.1', app: 'driver' } }));
+    const form = new URLSearchParams(apple.mock.calls[0]![1].body);
+    const [head] = form.get('client_secret')!.split('.');
+    expect(JSON.parse(Buffer.from(head!, 'base64url').toString()).kid).toBe('KEY0000002');
   });
 
   it.each(['{}', '', 'not json', '{"apple":"x"}'])('deletes as before with the body %j', async (raw) => {

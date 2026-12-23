@@ -72,11 +72,13 @@ Cuando se elimina una cuenta que entra con Apple, `delete-account` le avisa a Ap
 | `APPLE_KEY_ID` | 🔑 KEY_ID |
 | `APPLE_PRIVATE_KEY` | 🔑 contenido del `.p8`, con sus líneas BEGIN y END |
 
-Van directo al Dashboard, nunca al repositorio ni a un chat. Sin ellos la cuenta se elimina igual y el log de la función dice `not_configured`.
+Van directo al Dashboard, nunca al repositorio ni a un chat. Sin ellos la cuenta se elimina igual y el log de la función dice `not_configured`. Si dice `bad_key`, la clave quedó mal pegada: sin comillas alrededor y con sus saltos de línea.
 
 **La app del conductor puede necesitar su propia clave.** Apple asocia cada clave a un App ID principal, y su documentación no dice si sirve para otro. Si `app.tricigo.driver` no está agrupado con `app.tricigo.client`, prueba primero con la misma clave. Si el log dice `Apple permission failed … token 400 invalid_client` (o `401`), crea una segunda clave con `app.tricigo.driver` como App ID principal y cárgala en `APPLE_DRIVER_KEY_ID` y `APPLE_DRIVER_PRIVATE_KEY`.
 
-**Cómo comprobarlo:** con una cuenta de prueba creada con Apple en un iPhone, elimínala desde la app. El log de `delete-account` tiene que decir `Apple permission revoked`, y TriciGo tiene que desaparecer de iPhone → Ajustes → tu nombre → Iniciar sesión con Apple.
+**Orden:** primero los secretos, después desplegar `delete-account` (`verify_jwt = false`, ahora con un archivo más, `_shared/apple-revocation.ts`) y al final la actualización de las apps. En otro orden nada se rompe, pero la app le pide a la persona que quite TriciGo a mano.
+
+**Cómo comprobarlo, en las dos apps:** con una cuenta de prueba creada con Apple en un iPhone, elimínala desde la app. El log de `delete-account` tiene que decir `Apple permission revoked`, y TriciGo tiene que desaparecer de iPhone → Ajustes → tu nombre → Iniciar sesión con Apple.
 
 ---
 

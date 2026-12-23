@@ -37,7 +37,8 @@ revokes it after the account is gone (`_shared/apple-revocation.ts`).
   account, and only for the app the code came from.
 - Nothing at Apple blocks or undoes a deletion. The result is one line in
   the function's log: `Apple permission revoked`, or `skipped` or `failed`
-  with a reason.
+  with a reason. The answer carries only the status; when a code was sent
+  and it is not `revoked`, the app says how to remove TriciGo by hand.
 - It needs the secrets of `docs/APPLE_ACTIVATION_RUNBOOK.md`, section
   "Revocar el permiso al eliminar una cuenta". Without them the log says
   `not_configured`.

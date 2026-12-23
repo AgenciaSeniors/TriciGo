@@ -464,11 +464,12 @@ export const authService = {
    *
    * `apple` is a fresh code of Apple's sheet, and the app that showed it: with it the server also revokes
    * TriciGo's permission at Apple, after the deletion. Without it, everything
-   * else is the same.
+   * else is the same. `appleRevoked` is true only when the server says so (an
+   * older function says nothing, and does not revoke).
    */
-  async deleteAccount(apple?: { code: string; app: 'client' | 'driver' }) {
+  async deleteAccount(apple?: { code: string; app: 'client' | 'driver' }): Promise<{ appleRevoked: boolean }> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase.functions.invoke('delete-account', {
+    const { data, error } = await supabase.functions.invoke('delete-account', {
       method: 'POST',
       body: apple ? { apple } : {},
     });
@@ -494,6 +495,7 @@ export const authService = {
     }
     // Sign out locally after server hard-delete succeeds.
     await this.signOut();
+    return { appleRevoked: data?.apple === 'revoked' };
   },
 
   /**

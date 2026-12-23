@@ -905,7 +905,9 @@ describe('authService', () => {
       mockFunctions.invoke.mockResolvedValue({ data: { success: true }, error: null });
       mockAuth.signOut.mockResolvedValue({ error: null });
 
-      await authService.deleteAccount({ code: 'c.0', app: 'driver' });
+      expect(await authService.deleteAccount({ code: 'c.0', app: 'driver' })).toEqual({ appleRevoked: false });
+      mockFunctions.invoke.mockResolvedValue({ data: { success: true, apple: 'revoked' }, error: null });
+      expect(await authService.deleteAccount({ code: 'c.0', app: 'driver' })).toEqual({ appleRevoked: true });
 
       expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', {
         method: 'POST',

@@ -5,7 +5,8 @@
 // server does it (delete-account), and for that it needs a fresh code: on an
 // iPhone, Apple's sheet gives one. Without a code (Android, a cancelled sheet,
 // an error) the person is told how to remove TriciGo from their Apple Account,
-// and can delete the account anyway.
+// and can delete the account anyway. If the server had the code and could not
+// revoke, they are told after the deletion.
 // Mirrored by apps/driver/src/lib/appleDeletion.ts.
 // ============================================================
 
@@ -48,6 +49,9 @@ export async function deleteAccountWithApple(): Promise<boolean> {
     apple = await askApple();
     if (!apple && !(await confirmWithoutApple())) return false;
   }
-  await authService.deleteAccount(apple ?? undefined);
+  const { appleRevoked } = await authService.deleteAccount(apple ?? undefined);
+  if (apple && !appleRevoked) {
+    Alert.alert(i18n.t('profile.apple_revoke_title', { ns: 'common' }), i18n.t('profile.apple_revoke_after', { ns: 'common' }));
+  }
   return true;
 }

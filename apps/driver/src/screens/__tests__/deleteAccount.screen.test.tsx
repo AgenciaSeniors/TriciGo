@@ -110,12 +110,22 @@ describe('deleting a driver account that signs in with Apple', () => {
   };
 
   it('sends the code of the Apple sheet, with no other question', async () => {
+    backend.onFunction('delete-account', () => json({ success: true, apple: 'revoked' }));
     vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
     vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
     await confirmWord();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
     expect(deletions()[0]!.body).toEqual({ apple: { code: 'c.0.abc', app: 'driver' } });
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('says how to remove TriciGo from Apple when the server could not, or does not know how yet', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmWord();
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_after')), 3000);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
+    expect(deletions()).toHaveLength(1);
   });
 
   it('with the Apple sheet closed, says how to remove TriciGo there, and stopping keeps the account', async () => {
