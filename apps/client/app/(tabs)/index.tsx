@@ -889,8 +889,8 @@ function WebHomeScreen() {
     confirmKeyRef.current = confirmKey;
     confirmRevisionRef.current += 1;
   }
-  // B2: the answer brought no price for the chosen service. It is no longer a choice: no card is marked
-  // and nothing can be requested until the rider picks one. The app never picks another price for them.
+  // B2: the answer brought no price for the chosen service. It stays chosen, says «No disponible» and cannot
+  // be requested until the rider picks another (Eduardo, 23/12). The app never picks another price for them.
   const choiceWithoutPrice = hasBothLocations && !estimateLoading && !selectedEstimate;
 
   // Another price for any other reason (the route, the delivery vehicle, a new
@@ -1879,7 +1879,7 @@ function WebHomeScreen() {
                   const isMensajeria = svc.slug === 'mensajeria';
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
                   const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
-                  const isSelected = serviceType === svc.slug && !choiceWithoutPrice;
+                  const isSelected = serviceType === svc.slug;
                   // B1/B2: a price shows, and a card can be chosen, only with both points of the
                   // route on screen and an estimate for it. While it loads the card keeps its bar.
                   const isLoadingEst = hasBothLocations && estimateLoading && !est;
@@ -2112,7 +2112,7 @@ function WebHomeScreen() {
               {!selectedEstimate && (
                 <p style={{ textAlign: 'center', fontSize: 13, color: c.textMuted, margin: 0, padding: '8px 0' }}>
                   {choiceWithoutPrice
-                    ? t('home.web_choose_service', { defaultValue: 'Elige tu servicio' })
+                    ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
                     : t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
               )}

@@ -10,9 +10,10 @@
 // B2: while the prices load a card has no estimate yet and could be chosen,
 // and it stayed chosen after the answer came back without its price.
 // Decision: a card without an estimate cannot be chosen; it keeps its loading
-// bar while loading. When the answer brings no price for the chosen service, no
-// card is marked, the fare line asks to choose one and the request button stays
-// off (round 2). Nothing moves to another price on its own.
+// bar while loading. When the answer brings no price for the chosen service, it
+// stays chosen, its card and the fare line say it is not available and the
+// request button stays off (Eduardo, 23/12). Nothing moves to another price on
+// its own.
 //
 // Round 2 (B1): the confirmation asks the price again before it sends the ride.
 // If the trip on screen changes meanwhile, that answer prices nothing and no
@@ -341,7 +342,7 @@ describe('B2: a card without a price cannot be chosen', () => {
     expect(screenText()).toMatch(/Solicitar Moto · [^\n]*480/);
   }, 30000);
 
-  it('the default service whose price comes back missing is no longer chosen, and the request stays off', async () => {
+  it('the default service whose price comes back missing stays chosen, says so, and cannot be requested (Eduardo, 23/12)', async () => {
     await renderScreen(HomeScreen);
     await waitFor(() => textElement('Auto'), 10000);
     expect(chosen(card('Triciclo')), 'the default is chosen before any price').toBe(true);
@@ -351,14 +352,15 @@ describe('B2: a card without a price cannot be chosen', () => {
     expect(chosen(card('Triciclo')), 'and while they load').toBe(true);
     await answerAll((s) => (s === 'triciclo_basico' ? null : 700));
 
-    for (const name of PRICED) expect(chosen(card(name)), name).toBe(false);
+    for (const name of PRICED) expect(chosen(card(name)), name).toBe(name === 'Triciclo');
     expect(card('Triciclo').textContent).toContain(tr('home.web_not_available', { ns: 'rider' }));
     expect(requestButton().disabled, 'request button off').toBe(true);
-    // The fare line asks to choose, not for the two points it already has.
+    // The fare line says why there is no price, and does not ask for the two points it already has.
+    expect(screenText()).toContain(tr('home.web_service_unavailable_hint', { ns: 'rider' }));
     expect(screenText()).not.toContain(tr('home.web_estimate_hint', { ns: 'rider' }));
   }, 30000);
 
-  it('a service chosen on the previous route loses the mark when the new one has no price for it', async () => {
+  it('a service chosen on the previous route keeps the mark when the new one has no price for it, and nothing else is picked for the rider', async () => {
     await renderScreen(HomeScreen);
     await waitFor(() => textElement('Auto'), 10000);
     await pick('pickup', CAPITOLIO);
@@ -371,7 +373,8 @@ describe('B2: a card without a price cannot be chosen', () => {
     await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
     await answerAll((s) => (s === 'auto_standard' ? null : 333));
 
-    for (const name of PRICED) expect(chosen(card(name)), name).toBe(false);
+    for (const name of PRICED) expect(chosen(card(name)), name).toBe(name === 'Auto');
+    expect(card('Auto').textContent).toContain(tr('home.web_not_available', { ns: 'rider' }));
     expect(requestButton().disabled).toBe(true);
     await press(card('Triciclo'));
     expect(chosen(card('Triciclo'))).toBe(true);
