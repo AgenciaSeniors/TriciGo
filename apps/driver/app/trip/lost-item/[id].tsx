@@ -194,11 +194,11 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     try {
       const updated = await answerLostItem(item, user?.id, found, response);
       if (updated && mounted.current) showWritten(updated);
-    } catch (err: any) {
+    } catch {
       // A failure that arrives after the screen left (another trip, Back)
       // says nothing on the screen now shown.
       if (mounted.current) {
-        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+        Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
       if (mounted.current) setSubmitting(false);
@@ -215,11 +215,11 @@ function LostItemDetail({ rideId }: { rideId: string }) {
         return_notes: returnNotes.trim() || undefined,
       });
       if (mounted.current) showWritten(updated);
-    } catch (err: any) {
+    } catch {
       // A failure that arrives after the screen left (another trip, Back)
       // says nothing on the screen now shown.
       if (mounted.current) {
-        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+        Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
       if (mounted.current) setSubmitting(false);
@@ -232,11 +232,11 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     try {
       const updated = await lostItemService.markReturned(item.id, user.id);
       if (mounted.current) showWritten(updated);
-    } catch (err: any) {
+    } catch {
       // A failure that arrives after the screen left (another trip, Back)
       // says nothing on the screen now shown.
       if (mounted.current) {
-        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+        Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
       if (mounted.current) setSubmitting(false);
@@ -286,6 +286,8 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   const canMarkReturned = item.status === 'return_arranged';
   const isResolved = item.status === 'returned' || item.status === 'closed';
 
+  const category = Object.prototype.hasOwnProperty.call(CATEGORY_ICONS, item.category) ? item.category : 'other';
+
   return (
     <Frame title={t('lost_found.title')} scroll>
 
@@ -294,13 +296,16 @@ function LostItemDetail({ rideId }: { rideId: string }) {
         <View className="flex-row items-center mb-3">
           <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
             <Ionicons
-              name={CATEGORY_ICONS[item.category] ?? 'help-circle-outline'}
+              name={CATEGORY_ICONS[category] ?? 'help-circle-outline'}
               size={20}
               color={colors.warning.DEFAULT}
             />
           </View>
           <View className="flex-1">
-            <Text variant="label" color="primary">{t(`lost_found.item_category`)}</Text>
+            <Text variant="label" color="primary">
+              {t('lost_found.item_category')}{' '}
+              {t(`lost_found.category_${category}`, { ns: 'rider' })}
+            </Text>
             <Text variant="bodySmall" color="secondary">
               {t(`lost_found.status_${item.status}`)}
             </Text>
