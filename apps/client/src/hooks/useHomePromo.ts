@@ -90,10 +90,12 @@ export function useHomePromo({
 }) {
   const prefill = useRideStore((s) => s.homePromoPrefill);
   const hasResult = useRideStore((s) => promoResultOf(s) !== null);
+  // The sign-up promotion goes first: nothing is filled in or checked until it is known.
+  const signupKnown = useRideStore((s) => s.signupPromoKnown);
 
   useEffect(() => {
-    if (code && eligible && readyToPrefill) useRideStore.getState().prefillHomePromo(code);
-  }, [code, eligible, readyToPrefill]);
+    if (code && eligible && readyToPrefill && signupKnown) useRideStore.getState().prefillHomePromo(code);
+  }, [code, eligible, readyToPrefill, signupKnown]);
 
   useEffect(() => {
     if (!prefill || prefill === 'dismissed') return;
@@ -101,8 +103,8 @@ export function useHomePromo({
     if (store.homePromoPrefill !== prefill || store.promoCode !== prefill.code) return;
     if (!eligible) {
       store.setPromoCode('');
-    } else if (fareCup > 0 && !validatingPromo && !hasResult) {
+    } else if (signupKnown && fareCup > 0 && !validatingPromo && !hasResult) {
       void validatePromo({ auto: true });
     }
-  }, [prefill, eligible, fareCup, validatingPromo, hasResult, validatePromo]);
+  }, [prefill, eligible, signupKnown, fareCup, validatingPromo, hasResult, validatePromo]);
 }

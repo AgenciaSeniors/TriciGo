@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { rideService, type SignupPromotion } from '@tricigo/api';
 import { signupPromoPrefill } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -11,30 +11,27 @@ import { useRideStore } from '@/stores/ride.store';
  * ride anyway; this only shows the discount before "Pedir". A code the user
  * typed or opened from a link is never replaced.
  *
- * True once the server answered whether there is one. A read that failed is not
- * an answer: the home's promotion stays out, because a ride booked with a code
- * goes without the sign-up promotion. The next opening of the sheet reads again.
+ * Each opening asks again, and `signupPromoKnown` says whether it has its answer.
+ * A read that failed is not an answer: the home's promotion waits, because a ride
+ * booked with a code goes without the sign-up promotion. The next opening reads again.
  */
-export function useSignupPromotion(): boolean {
+export function useSignupPromotion(): void {
   const userId = useAuthStore((s) => s.user?.id);
-  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
   useEffect(() => {
-    setAnsweredFor(null);
+    useRideStore.setState({ signupPromoKnown: false });
     if (!userId) return;
     let cancelled = false;
     void rideService.readMySignupPromotion().then((promo: SignupPromotion | null) => {
       if (cancelled) return;
       const store = useRideStore.getState();
-      store.setSignupPromo(promo);
       const { promoCode, homePromoPrefill } = store;
       const filledByHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' && homePromoPrefill.code === promoCode;
       const code = signupPromoPrefill(filledByHome ? '' : promoCode, promo?.code ?? null);
       if (code) store.setPromoCode(code);
-      setAnsweredFor(userId);
+      store.setSignupPromo(promo, true);
     }, () => {
-      if (!cancelled) useRideStore.getState().setSignupPromo(null);
+      if (!cancelled) useRideStore.getState().setSignupPromo(null, false);
     });
     return () => { cancelled = true; };
   }, [userId]);
-  return answeredFor === userId;
 }

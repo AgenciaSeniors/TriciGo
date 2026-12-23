@@ -3871,7 +3871,7 @@ function SelectingView({ openPicker, homePromoCode }: {
     prevBicycleAvailableRef.current = bicycleAvailable;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bicycleAvailable]);
-  const signupPromoLoaded = useSignupPromotion();
+  useSignupPromotion();
   const signupPromo = useRideStore((s) => s.signupPromo);
   const setPromoResult = useRideStore((s) => s.setPromoResult);
   const { recentAddresses } = useRecentAddresses();
@@ -4190,7 +4190,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   });
   useHomePromo({
     code: homePromoCode,
-    readyToPrefill: signupPromoLoaded && !!draft.pickup && !!draft.dropoff,
+    readyToPrefill: !!draft.pickup && !!draft.dropoff,
     eligible: signupPromoEligible,
     fareCup: defaultSelection === 'ready' && !isFareEstimating && fareEstimate
       ? discountBaseCup(selectedEstimate)

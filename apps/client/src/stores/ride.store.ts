@@ -212,7 +212,7 @@ interface PromoResult {
   discountAmount: number;
   promotionId?: string;
   error?: string;
-  /** The fare the discount was computed from (promoFareOf). Read the result with promoResultOf. */
+  /** The fare the answer was asked for (promoFareOf). Read the result with promoResultOf. */
   fareCup?: number;
 }
 
@@ -227,17 +227,22 @@ export function promoFareOf(s: Pick<RideState, 'draft' | 'allFareEstimates' | 'f
   return discountBaseCup(selectedFareOf(s) ?? s.fareEstimate);
 }
 
+/** The code in the field is the one the home filled in, and the sign-up promotion that goes before it is not known. */
+export function homePromoOnHold(s: Pick<RideState, 'homePromoPrefill' | 'signupPromoKnown'>): boolean {
+  return !!s.homePromoPrefill && s.homePromoPrefill !== 'dismissed' && !s.signupPromoKnown;
+}
+
 /**
  * The answer about the code in the field that counts now, for the screen and the
  * request. A discount counts only on the fare it was computed from (TG-84): the
  * trip is priced again every 60 s. A rejection is about the code and the rider,
  * so it holds at any fare. The code and the booking need no check here: another
- * code or another booking clears the result.
+ * code or another booking clears the result. A code of the home on hold gives none.
  */
 export function promoResultOf(
-  s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult'>,
+  s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult' | 'homePromoPrefill' | 'signupPromoKnown'>,
 ): PromoResult | null {
-  return s.promoResult?.valid && s.promoResult.fareCup !== promoFareOf(s) ? null : s.promoResult;
+  return s.promoResult?.valid && (s.promoResult.fareCup !== promoFareOf(s) || homePromoOnHold(s)) ? null : s.promoResult;
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {
@@ -371,6 +376,13 @@ interface RideState {
    */
   signupPromo: SignupPromotion | null;
   /**
+   * Whether this opening of the sheet knows if there is one (useSignupPromotion).
+   * While it does not (on its way, or a read that failed), the code the home filled
+   * in stays in the field but neither counts nor is checked (TG-84): a ride with
+   * another code goes without the sign-up promotion.
+   */
+  signupPromoKnown: boolean;
+  /**
    * TG-106: a code that was applied to a ride the rider then canceled. The
    * server returns the code's use on a cancel (00658/00665), so it stays in the
    * field and the next booking validates it without a tap, like the signup code.
@@ -431,7 +443,8 @@ interface RideState {
   prefillHomePromo: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
   setPromoValidating: (validating: boolean) => void;
-  setSignupPromo: (promo: SignupPromotion | null) => void;
+  /** `known`: the server said it. False for a read on its way or that failed. */
+  setSignupPromo: (promo: SignupPromotion | null, known: boolean) => void;
   /** TG-106: keep an applied code for the next booking after the rider cancels. */
   carryPromoCode: (code: string) => void;
   setPartnerDiscount: (discount: PartnerDiscount | null) => void;
@@ -499,6 +512,7 @@ export const useRideStore = create<RideState>((set, get) => {
   promoValidating: false,
   homePromoPrefill: null,
   signupPromo: null,
+  signupPromoKnown: false,
   carriedPromoCode: null,
 
   partnerDiscount: null,
@@ -968,12 +982,12 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => (s.promoCode === promoCode ? s : { promoCode, promoResult: null, homePromoPrefill: 'dismissed' })),
   prefillHomePromo: (code) =>
     set((s) => {
-      if (s.promoCode.trim() || s.homePromoPrefill !== null) return s;
+      if (!s.signupPromoKnown || s.promoCode.trim() || s.homePromoPrefill !== null) return s;
       return { promoCode: code, promoResult: null, homePromoPrefill: { code } };
     }),
   setPromoResult: (promoResult) => set({ promoResult }),
   setPromoValidating: (promoValidating) => set({ promoValidating }),
-  setSignupPromo: (signupPromo) => set({ signupPromo }),
+  setSignupPromo: (signupPromo, signupPromoKnown) => set({ signupPromo, signupPromoKnown }),
   carryPromoCode: (code) =>
     set(() => {
       const c = code.trim();
@@ -1134,6 +1148,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoBooking: s.promoBooking + 1,
       homePromoPrefill: null,
       signupPromo: null,
+      signupPromoKnown: false,
 
       partnerDiscount: null,
       splits: [],

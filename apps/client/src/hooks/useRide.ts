@@ -14,7 +14,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoFareOf, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, homePromoOnHold, isSelectedFarePending, pricedStops, promoFareOf, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -382,10 +382,15 @@ export function useRideActions() {
    * passed as the first argument can never count as one.
    */
   const validatePromo = useCallback(async (opts?: { auto?: boolean }) => {
+    const code = useRideStore.getState().promoCode.trim().toUpperCase();
+    if (!code || !user || useRideStore.getState().promoValidating) return;
+    // The home's code waits for the sign-up answer. A tap without it makes the code the rider's own.
+    if (homePromoOnHold(useRideStore.getState())) {
+      if (opts?.auto === true) return;
+      useRideStore.setState({ homePromoPrefill: 'dismissed' });
+    }
     const state = useRideStore.getState();
     const { promoCode, homePromoPrefill, promoBooking } = state;
-    const code = promoCode.trim().toUpperCase();
-    if (!code || !user || state.promoValidating) return;
     const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' &&
       homePromoPrefill.code.trim().toUpperCase() === code;
     const autoHome = fromHome && opts?.auto === true;
@@ -472,6 +477,8 @@ export function useRideActions() {
       const failed = {
         valid: false,
         discountAmount: 0,
+        // The answer to a tap holds at any fare; a check nobody asked for is repeated on the next one.
+        fareCup: opts?.auto === true ? undefined : fareCup,
         error: i18next.t(opts?.auto === true ? 'rider:ride.promo_invalid' : 'rider:ride.promo_error_generic'),
       };
       if (fromHome) {
@@ -498,15 +505,16 @@ export function useRideActions() {
   /**
    * The 60 s re-price of the booking screen (BUG-223). Unlike requestEstimate
    * it keeps the promo code's result, and validates the code again only when
-   * the fare its discount is computed from changed (QA R5-08). While a
-   * validation is pending, that one answers for the new fare.
+   * the fare its discount is computed from changed (QA R5-08). A rejection
+   * stays as it is (TG-84). While a validation is pending, that one answers
+   * for the new fare.
    */
   const refreshEstimate = useCallback(async () => {
     const baseBefore = promoFareOf(useRideStore.getState());
     await requestEstimate({ keepPromo: true });
     const after = useRideStore.getState();
     if (promoNeedsRevalidation({
-      hasResult: after.promoResult != null,
+      result: after.promoResult,
       baseBefore,
       baseAfter: promoFareOf(after),
     })) {
