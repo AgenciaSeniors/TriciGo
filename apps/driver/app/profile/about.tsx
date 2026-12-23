@@ -50,7 +50,7 @@ export default function AboutScreen() {
         backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
       />
 
-      {/* App info. The texts center themselves: at 200 % the name takes two lines and filled the row. */}
+      {/* App info. The texts center themselves: at 200 % on a narrow phone the name takes two lines. */}
       <View className="items-center mb-8">
         <View className="mb-3 rounded-2xl overflow-hidden" style={{ elevation: 6 }}>
           <Image

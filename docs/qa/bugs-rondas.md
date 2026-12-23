@@ -1064,11 +1064,12 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | Where | What was wrong | Status |
 |---|---|---|
 | Acerca de, Blog | A white strip of 14 dp on each side of the cream page | Fixed, device pending |
-| Acerca de | With large text the app name took two lines aligned to the left | Fixed, device pending |
+| Acerca de | On a 320 dp phone at 200 % text the app name took two lines aligned to the left | Fixed, device pending |
 | Términos, Privacidad | The text started 3.5 dp to the right of the title | Fixed, device pending |
 | Blog | A card without a summary kept an empty line; in the dark theme the title was almost white on white | Fixed, device pending |
 | Missing page (404) | Grey page with a small button, whatever the theme | Fixed, device pending |
 
+Before and after: [pages](driver-round/pages.png), [large text and dark theme](driver-round/large-text-and-dark.png).
 The same white strips are in 12 more driver pages (vehicles, trusted contacts, documents, gift,
 settings, safety, referral, help, edit profile, edit vehicle, devices, cargo settings): not fixed here.
 
