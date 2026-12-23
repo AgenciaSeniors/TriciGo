@@ -8,13 +8,14 @@
 // metadata (vehicle types, zones, hours).
 // ============================================================
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fleetService } from '@tricigo/api';
 import { getSupabaseClient } from '@tricigo/api';
 import { FLEET_MEMBER_REVIEWED_FIELDS } from '@tricigo/types';
 import type { DriverFleet, FleetMember, FleetMemberReviewedField, FleetMemberStatus } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { opsErrorMessage } from '@/lib/opsErrors';
 
 interface Props {
@@ -77,6 +78,8 @@ export function FleetReview({ corporateAccountId, canReview = true }: Props) {
   // The row as it was shown when the admin opened the reject dialog.
   const [rejecting, setRejecting] = useState<FleetMember | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const closeReject = () => { setRejecting(null); setRejectReason(''); };
   // Rows whose decision was refused because they changed, as they were shown then.
   const [changedRows, setChangedRows] = useState<ReadonlyMap<string, FleetMember>>(() => new Map());
 
@@ -288,36 +291,35 @@ export function FleetReview({ corporateAccountId, canReview = true }: Props) {
         )}
       </div>
 
-      {/* Reject modal */}
-      {rejecting && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center overflow-y-auto p-4">
-          <div role="dialog" aria-modal="true" className="bg-surface-elevated rounded-xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-lg font-bold mb-4">Rechazar conductor</h3>
-            <textarea
-              className="w-full border rounded-lg p-3 text-sm mb-4"
-              rows={3}
-              placeholder="Motivo del rechazo"
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-            />
-            <div className="flex gap-2 justify-end">
-              <button
-                className="px-4 py-2 text-sm bg-surface-sunken text-ink rounded-lg"
-                onClick={() => { setRejecting(null); setRejectReason(''); }}
-              >
-                Cancelar
-              </button>
-              <button
-                className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg disabled:opacity-50"
-                onClick={() => reject(rejecting)}
-                disabled={!rejectReason.trim() || busyIds.has(rejecting.id)}
-              >
-                Rechazar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminDialog
+        open={rejecting !== null}
+        title="Rechazar conductor"
+        description={rejecting ? [rejecting.driver_name, rejecting.driver_phone].filter(Boolean).join(' · ') : undefined}
+        onClose={closeReject}
+        initialFocus={reasonRef}
+        actions={
+          <>
+            <DialogButton onClick={closeReject}>{t('common.cancel')}</DialogButton>
+            <DialogButton
+              tone="danger"
+              onClick={() => { if (rejecting) void reject(rejecting); }}
+              disabled={!rejecting || !rejectReason.trim() || busyIds.has(rejecting.id)}
+            >
+              Rechazar
+            </DialogButton>
+          </>
+        }
+      >
+        <textarea
+          ref={reasonRef}
+          className="w-full rounded-lg border border-line-strong bg-surface p-3 text-base text-ink placeholder:text-ink-subtle sm:text-sm"
+          rows={3}
+          placeholder="Motivo del rechazo"
+          aria-label="Motivo del rechazo"
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+        />
+      </AdminDialog>
     </div>
   );
 }

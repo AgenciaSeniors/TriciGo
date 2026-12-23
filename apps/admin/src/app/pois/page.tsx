@@ -421,13 +421,14 @@ export default function PoisAdminPage() {
       {/* Form modal */}
       {canAct && showForm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-neutral-900 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+          {/* The role gives it the keyboard of the panel's windows (ModalFocusGuard). */}
+          <div role="dialog" aria-modal="true" aria-labelledby="poi-form-title" className="bg-white dark:bg-neutral-900 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between p-4 border-b border-neutral-200 dark:border-neutral-800 sticky top-0 bg-white dark:bg-neutral-900">
-              <h2 className="text-lg font-semibold">
+              <h2 id="poi-form-title" className="text-lg font-semibold">
                 {form._editingId ? 'Editar POI' : 'Agregar POI'}
               </h2>
-              <button onClick={resetForm} className="p-1 hover:bg-surface-sunken rounded">
-                <X size={20} />
+              <button onClick={resetForm} aria-label={t('common.close')} className="p-1 hover:bg-surface-sunken rounded">
+                <X size={20} aria-hidden="true" />
               </button>
             </div>
             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">

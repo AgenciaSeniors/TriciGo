@@ -34,6 +34,7 @@ import type {
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { personLabel } from '@/components/data/PersonCell';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
@@ -170,6 +171,8 @@ function AdminDriverDetailPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [showReasonModal, setShowReasonModal] = useState<'reject' | 'suspend' | null>(null);
   const [reason, setReason] = useState('');
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const closeReasonModal = () => { setShowReasonModal(null); setReason(''); };
   const [reapproveOpen, setReapproveOpen] = useState(false);
   const closeReapprove = useCallback(() => setReapproveOpen(false), []);
   const [docUrls, setDocUrls] = useState<Record<string, string>>({});
@@ -291,16 +294,6 @@ function AdminDriverDetailPage() {
       cancelled = true;
     };
   }, [driver?.documents]);
-
-  // Close modal on ESC
-  useEffect(() => {
-    if (!showReasonModal) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setShowReasonModal(null); setReason(''); }
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [showReasonModal]);
 
   // ─── Handlers ──────────────────────────────────────────────
   const refreshDriver = async () => {
@@ -1416,86 +1409,64 @@ function AdminDriverDetailPage() {
       </div>
 
       {/* ─── Reason modal ──────────────────────────────── */}
-      {showReasonModal && (
-        <div
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) { setShowReasonModal(null); setReason(''); }
-          }}
-        >
-          <div className="bg-surface-elevated rounded-xl w-full max-w-lg shadow-xl my-auto max-h-[90dvh] overflow-y-auto">
-            <div className="p-5 border-b border-line">
-              <h3 className="text-lg font-semibold text-ink">
-                {showReasonModal === 'reject'
-                  ? t('drivers.reject_reason_title', { defaultValue: 'Rechazar conductor' })
-                  : t('drivers.suspend_reason_title', { defaultValue: 'Suspender conductor' })}
-              </h3>
-              <p className="text-sm text-neutral-500 mt-1">
-                {showReasonModal === 'reject'
-                  ? t('drivers.reject_helper', { defaultValue: 'Explica al conductor por qué su solicitud fue rechazada.' })
-                  : t('drivers.suspend_helper', { defaultValue: 'Esta acción tiene consecuencias importantes. Revisa antes de continuar.' })}
-              </p>
-            </div>
-
-            <div className="p-5">
-              {showReasonModal === 'suspend' && (
-                <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-lg">
-                  <div className="flex items-center gap-2 mb-2">
-                    <AlertTriangle size={14} className="text-orange-600" />
-                    <p className="text-sm font-semibold text-orange-800">
-                      {t('drivers.suspend_warning_title', { defaultValue: 'Al suspender este conductor' })}
-                    </p>
-                  </div>
-                  <ul className="space-y-1 text-xs text-orange-700 ml-5 list-disc">
-                    {/* What ops_set_driver_status does (00672, 00691), and no more. */}
-                    <li>{t('drivers.suspend_effect_offline')}</li>
-                    <li>{t('drivers.suspend_effect_ride')}</li>
-                    <li>{t('drivers.suspend_effect_wallet')}</li>
-                    <li>{t('drivers.suspend_effect_undo')}</li>
-                  </ul>
-                </div>
-              )}
-              {showReasonModal === 'suspend' && <OpenRidesNotice result={openRides} />}
-
-              <textarea
-                autoFocus
-                className="w-full border border-line bg-surface text-ink rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                rows={4}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder={t('drivers.explain_reason_placeholder', { defaultValue: 'Explica el motivo...' })}
-                aria-label={t('drivers.explain_reason_placeholder')}
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-line bg-surface-sunken/50 rounded-b-xl">
-              <button
-                onClick={() => { setShowReasonModal(null); setReason(''); }}
-                className="px-4 h-9 rounded-md text-sm font-medium text-ink hover:bg-surface-sunken transition-colors"
-              >
-                {t('common.cancel', { defaultValue: 'Cancelar' })}
-              </button>
-              <button
-                onClick={handleRejectOrSuspend}
-                disabled={!isReasonValid(reason) || actionLoading}
-                className={`px-4 h-9 rounded-md text-sm font-medium text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                  showReasonModal === 'reject'
-                    ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-orange-600 hover:bg-orange-700'
-                }`}
-              >
-                {actionLoading
-                  ? t('common.processing', { defaultValue: 'Procesando...' })
-                  : showReasonModal === 'reject'
-                    ? t('drivers.action_reject', { defaultValue: 'Rechazar' })
-                    : t('drivers.action_suspend', { defaultValue: 'Suspender' })}
-              </button>
-            </div>
+      <AdminDialog
+        open={showReasonModal !== null}
+        size="lg"
+        title={showReasonModal === 'reject'
+          ? t('drivers.reject_reason_title', { defaultValue: 'Rechazar conductor' })
+          : t('drivers.suspend_reason_title', { defaultValue: 'Suspender conductor' })}
+        description={showReasonModal === 'reject'
+          ? t('drivers.reject_helper', { defaultValue: 'Explica al conductor por qué su solicitud fue rechazada.' })
+          : t('drivers.suspend_helper', { defaultValue: 'Esta acción tiene consecuencias importantes. Revisa antes de continuar.' })}
+        onClose={closeReasonModal}
+        busy={actionLoading}
+        initialFocus={reasonRef}
+        actions={
+          <>
+            <DialogButton onClick={closeReasonModal} disabled={actionLoading}>
+              {t('common.cancel', { defaultValue: 'Cancelar' })}
+            </DialogButton>
+            <DialogButton
+              tone={showReasonModal === 'reject' ? 'danger' : 'warning'}
+              onClick={handleRejectOrSuspend}
+              disabled={!isReasonValid(reason) || actionLoading}
+            >
+              {actionLoading
+                ? t('common.processing', { defaultValue: 'Procesando...' })
+                : showReasonModal === 'reject'
+                  ? t('drivers.action_reject', { defaultValue: 'Rechazar' })
+                  : t('drivers.action_suspend', { defaultValue: 'Suspender' })}
+            </DialogButton>
+          </>
+        }
+      >
+        {showReasonModal === 'suspend' && (
+          <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-400">
+            <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
+              <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+              {t('drivers.suspend_warning_title', { defaultValue: 'Al suspender este conductor' })}
+            </p>
+            <ul className="ml-5 list-disc space-y-1 text-xs">
+              {/* What ops_set_driver_status does (00672, 00691), and no more. */}
+              <li>{t('drivers.suspend_effect_offline')}</li>
+              <li>{t('drivers.suspend_effect_ride')}</li>
+              <li>{t('drivers.suspend_effect_wallet')}</li>
+              <li>{t('drivers.suspend_effect_undo')}</li>
+            </ul>
           </div>
-        </div>
-      )}
+        )}
+        {showReasonModal === 'suspend' && <OpenRidesNotice result={openRides} />}
+
+        <textarea
+          ref={reasonRef}
+          className="w-full rounded-lg border border-line-strong bg-surface p-3 text-base text-ink placeholder:text-ink-subtle sm:text-sm"
+          rows={4}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder={t('drivers.explain_reason_placeholder', { defaultValue: 'Explica el motivo...' })}
+          aria-label={t('drivers.explain_reason_placeholder')}
+        />
+      </AdminDialog>
 
       <AdminConfirmModal
         open={reapproveOpen}
