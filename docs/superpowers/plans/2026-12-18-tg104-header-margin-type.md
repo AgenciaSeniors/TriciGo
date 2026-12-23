@@ -221,3 +221,31 @@ Through the shared pieces, every screen that already used `ScreenHeader` (24 rid
 - Margin guard: only the back-button guard is in. A guard for outer paddings needs the
   outer container told apart from inner ones; with `sideMargin` it can be done per screen
   in screen tests instead.
+
+## After the Android run of 18/12 and decision D26 (2026-12-23)
+
+Master (7eba0610) is merged in, and the five points of that run are done, each with a
+screen test that failed first:
+
+1. Notifications, both apps: common header height, 20 pt gutter. "Mark all read" moved to
+   the end of the filter row, since it no longer fitted beside the title at 320 dp. The
+   driver's header is `onLight`: its page is fixed light.
+2. Driver: the cream page runs to the edges on 15 profile screens, the gift screen, the
+   fleet panel and every failed-read page (`padded={false}`, the gutter inside the page).
+   Guard: `apps/driver/src/__tests__/creamPage.test.ts`.
+3. Driver Perfil tab: one gutter, the shared title, no cut label.
+4. Driver «Mi desempeño»: common header height in its five states.
+5. D26: one icon box (`IconTile`) in `MenuRow` and in the rider's `ProfileRow`; green, amber
+   and red stay because they say something, any other tone is the brand orange. The rider's
+   Perfil has the shared title, the 20 pt gutter and 14 pt on top.
+
+This closes, from the list above: driver `(tabs)/profile` margins and title, driver
+`notifications`, `profile/penalties` margins and `profile/performance` margins.
+
+Still left, besides the list above:
+- Driver `(tabs)/earnings` and `(tabs)/trips`: 16 pt of their own inside a padded Screen (36 pt,
+  with the white strip). They are the two entries of the new guard's list.
+- Driver Perfil tab, `SettingsRow` and both Safety screens: icon boxes of their own.
+- Rider Settings: its hex tints keep green on the payment method and amber on notifications,
+  which say nothing. Move its rows to `iconBg` once #2025 lands.
+- The two fleet forms and the legal pages: `px-4` / `px-5` (14 and 17.5 pt).
