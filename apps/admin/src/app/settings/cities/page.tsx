@@ -171,7 +171,7 @@ export default function CitiesPage() {
             </tr>
           </thead>
           <tbody>
-            {loading ? (
+            {loading && cities.length === 0 ? (
               <SettingsSkeletonRow colSpan={7} />
             ) : cities.length === 0 ? (
               <tr>

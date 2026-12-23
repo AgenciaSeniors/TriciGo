@@ -180,7 +180,7 @@ export default function PoisSubmissionsPage() {
       cell: (s) =>
         s.status === 'pending' ? (
           canAct ? (
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 onClick={() => { setRejectReason(''); setRejectTarget(s); }}
                 disabled={actingId === s.id}

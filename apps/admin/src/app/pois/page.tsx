@@ -409,12 +409,12 @@ export default function PoisAdminPage() {
         }}
       />
 
-      {/* Pagination */}
-      {!loading && !error && total > PAGE_SIZE && (
+      {/* Pagination. It stays while the next page loads: the button keeps its place and the focus. */}
+      {!error && total > PAGE_SIZE && (
         <div className="flex items-center justify-between mt-4 text-sm">
           <button
             onClick={() => setPage(Math.max(0, page - 1))}
-            disabled={page === 0}
+            disabled={loading || page === 0}
             className="px-3 py-1.5 rounded border border-line disabled:opacity-50"
           >
             Anterior
@@ -422,7 +422,7 @@ export default function PoisAdminPage() {
           <span className="text-ink-muted">Página {page + 1} de {totalPages}</span>
           <button
             onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
-            disabled={page >= totalPages - 1}
+            disabled={loading || page >= totalPages - 1}
             className="px-3 py-1.5 rounded border border-line disabled:opacity-50"
           >
             Siguiente

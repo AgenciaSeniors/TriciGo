@@ -177,7 +177,7 @@ export default function ServiceTypesPage() {
             </tr>
           </thead>
           <tbody>
-            {loading ? (
+            {loading && configs.length === 0 ? (
               <SettingsSkeletonRow colSpan={9} />
             ) : configs.length === 0 ? (
               <tr>
