@@ -8,7 +8,7 @@ import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { initOfflineQueue, setOnlineStatus, type QueuedMutation } from '@tricigo/api';
@@ -48,8 +48,9 @@ const byTestId = (id: string) => {
 const paddingTop = (el: Element) => parseFloat(getComputedStyle(el).paddingTop);
 
 const initialMode = themeStore.getState().mode;
+let backend: FakeSupabase;
 beforeEach(async () => {
-  const backend = installFakeSupabase();
+  backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
@@ -64,13 +65,13 @@ afterEach(() => {
 });
 
 /** The rider with these rides, on the home. */
-async function openHome(count: 1 | 2) {
+async function openHome(count: 1 | 2, shown = 'home-scroll') {
   useRideStore.setState({ guestRidesEnabled: true });
   useRideStore.getState().replaceActiveRides(Object.fromEntries(rides.slice(0, count).map((ride) => [ride.id, ride])) as never);
   // The home, not one of the rides: the bar is what takes the rider to them.
   useRideStore.setState({ flowStep: 'idle' });
   await renderScreen(HomeScreen);
-  await waitFor(() => byTestId('home-scroll'));
+  await waitFor(() => byTestId(shown));
 }
 
 describe.each(['light', 'dark'] as const)('the bar of rides in the %s theme', (mode) => {
@@ -107,6 +108,14 @@ it('takes the space of the clock from the screen under it, and gives it back', a
   await act(async () => { useRideStore.getState().replaceActiveRides({}); useRideStore.setState({ flowStep: 'idle' }); });
   await waitFor(() => expect(document.querySelector('[data-testid="ride-choices"]')).toBeNull());
   expect(paddingTop(byTestId('home-scroll').firstElementChild!)).toBeGreaterThanOrEqual(CLOCK);
+});
+
+it('takes it from the home that is still loading too', async () => {
+  backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => new Promise<Response>(() => undefined));
+  await openHome(2, 'home-loading');
+  expect(paddingTop(byTestId('home-loading'))).toBeLessThan(CLOCK);
+  await act(async () => { useRideStore.getState().replaceActiveRides({}); useRideStore.setState({ flowStep: 'idle' }); });
+  expect(paddingTop(byTestId('home-loading'))).toBeGreaterThanOrEqual(CLOCK);
 });
 
 it('leaves no space for the clock while the offline notice is over it', async () => {

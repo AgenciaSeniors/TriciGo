@@ -2905,7 +2905,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
 
   if (initialLoading) {
     // TG-115: the home itself as placeholders, the same top space as below.
-    return <HomeLoadingState mode={mode} topInset={online ? insets.top : 0} />;
+    return <HomeLoadingState mode={mode} topInset={topEdgeFree ? insets.top : 0} />;
   }
 
   // ── Recent places for the new home ──
