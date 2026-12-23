@@ -22,6 +22,20 @@ The company buttons act on the account. FleetReview handles each pending
 invitation separately. Its heading, driver status and action labels
 remain in Spanish in all locales.
 
+A company request loses its contact data when it is decided (TG-251).
+The trigger corporate_accounts_close_request (00812) erases the row of
+corporate_request_details in the transaction that approves or rejects the
+account, and leaves the decision, its time and its author. An approved
+company keeps the phone and the email of corporate_accounts, because the
+invoice and the company screens use them. A rejected one loses both. Only
+the first decision counts, so a later suspension erases nothing. Fleets
+keep their contact. To erase the contact of approved companies too, change
+the constant c_erase_contact_on of _close_corporate_request.
+approveAccount and rejectAccount only act on a pending account. Otherwise
+they throw account_changed and the page loads the account again.
+get_corporate_request_details answers the form of a pending request or the
+decision of a resolved one, to admins only.
+
 Migration 00672 defines ops_review_fleet_account and ops_review_fleet_member.
 The former checks the linked fleet, expected pending status and reviewer
 relationship to the account. The latter compares the invitation with

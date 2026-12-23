@@ -77,7 +77,7 @@ const CODES = new Set([
 const STALE_CODES = new Set([
   'ticket_changed', 'incident_changed', 'review_changed', 'lost_item_changed', 'dispute_changed',
   'already_assigned', 'already_escalated', 'escalation_closed', 'amount_changed', 'already_resolved',
-  'missed_rider_changed', 'vehicle_changed',
+  'missed_rider_changed', 'vehicle_changed', 'account_changed',
 ]);
 
 /** The admin.json key of an ops refusal, or null for any other error. */

@@ -100,7 +100,7 @@ export default function BusinessesPage() {
     {
       id: 'contact_phone',
       header: t('businesses.col_contact', { defaultValue: 'Contacto' }),
-      cell: (a) => a.contact_phone ?? <span className="text-ink-subtle">—</span>,
+      cell: (a) => a.contact_phone || <span className="font-sans text-ink-muted">{t('businesses.contact_erased_short')}</span>,
       mono: true,
       hideBelow: 'md',
       width: '170px',

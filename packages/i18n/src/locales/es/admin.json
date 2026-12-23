@@ -2354,7 +2354,14 @@
       "other": "Otro",
       "cash": "Efectivo",
       "tricicoin": "TriciCoin",
-      "mixed": "Mixto"
+      "mixed": "Mixto",
+      "erase_hint": "Estos datos se borran al aprobar o rechazar la solicitud.",
+      "approved": "Aprobada el {{date}}.",
+      "approved_by": "Aprobada el {{date}} por {{name}}.",
+      "rejected": "Rechazada el {{date}}.",
+      "rejected_by": "Rechazada el {{date}} por {{name}}.",
+      "erased_form": "Los datos del formulario se borraron al resolverla. El teléfono y el correo quedaron como contacto de la empresa.",
+      "erased_all": "Los datos del formulario, el teléfono y el correo se borraron al resolverla."
     },
     "title": "Empresas aliadas",
     "filter_all": "Todas",
@@ -2392,7 +2399,10 @@
     "commission_reverted": "La comisión volvió a la general",
     "tax_id": "NIT: {{id}}",
     "current_commission": "Comisión actual: {{value}}%. La plataforma absorbe la diferencia de {{diff}} puntos.",
-    "commission_hint": "La comisión general es 15%. Redúcela solo para acuerdos especiales: el pasajero paga menos y el conductor cobra lo mismo. Déjala vacía para usar la general."
+    "commission_hint": "La comisión general es 15%. Redúcela solo para acuerdos especiales: el pasajero paga menos y el conductor cobra lo mismo. Déjala vacía para usar la general.",
+    "contact_erased": "Se borró al resolver la solicitud.",
+    "contact_erased_short": "Borrado",
+    "reject_erases": "Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. No se puede deshacer."
   },
   "disputes": {
     "title": "Disputas de viajes",

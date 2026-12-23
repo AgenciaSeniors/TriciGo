@@ -83,6 +83,16 @@ interface CorporateRequestDetails {
   comments: string | null;
 }
 
+/** What is left of a request once it is approved or rejected: 00812 erases the rest. */
+export interface CorporateRequestDecision {
+  resolution: 'approved' | 'rejected';
+  resolved_at: string;
+  /** null when it was decided outside the panel, or the account of who did is gone. */
+  resolved_by_name: string | null;
+  /** The phone and the email of the account went too (a rejected company). */
+  contact_erased: boolean;
+}
+
 /**
  * Deciding erases what the company sent (00812), so it only counts on a request that is still
  * pending: the button of a tab left open would erase the contact of a company already approved.
@@ -728,13 +738,13 @@ export const corporateService = {
 
   // ─────────────────────────── Client Request Flow (00235) ───────────────────────────
 
-  /** Private details for pending corporate clients only (00796). */
-  async getRequestDetails(accountId: string): Promise<CorporateRequestDetails | null> {
+  /** Corporate clients only: what a pending request says (00796), or how it was decided (00812). */
+  async getRequestDetails(accountId: string): Promise<CorporateRequestDetails | CorporateRequestDecision | null> {
     const { data, error } = await getSupabaseClient().rpc('get_corporate_request_details', {
       p_account_id: accountId,
     });
     if (error) throw error;
-    return data as CorporateRequestDetails | null;
+    return data as CorporateRequestDetails | CorporateRequestDecision | null;
   },
 
   /**

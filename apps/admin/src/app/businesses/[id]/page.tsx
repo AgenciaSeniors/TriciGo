@@ -8,7 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
-import { opsErrorMessage } from '@/lib/opsErrors';
+import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { formatAdminDate } from '@/lib/formatDate';
 import { CORPORATE_ROLE_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
@@ -94,6 +94,10 @@ export default function BusinessDetailPage() {
       showToast('success', t('businesses.approved_success', { defaultValue: 'Empresa aprobada' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
+      if (isOpsStaleError(err)) {
+        setShowRejectModal(false);
+        await fetchData();
+      }
     } finally { setActionLoading(false); }
   }
 
@@ -108,6 +112,10 @@ export default function BusinessDetailPage() {
       showToast('success', t('businesses.rejected_success', { defaultValue: 'Empresa rechazada' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
+      if (isOpsStaleError(err)) {
+        setShowRejectModal(false);
+        await fetchData();
+      }
     } finally { setActionLoading(false); }
   }
 
@@ -229,8 +237,8 @@ export default function BusinessDetailPage() {
       </div>
 
       {ready && adminUserId && can('corporate.clients') && account.id === id &&
-        account.status === 'pending' && !account.is_fleet_owner && !hasFleet && (
-          <BusinessRequestDetails key={`${adminUserId}:${id}`} accountId={id} />
+        !account.is_fleet_owner && !hasFleet && (
+          <BusinessRequestDetails key={`${adminUserId}:${id}:${account.status}`} accountId={id} pending={account.status === 'pending'} />
         )}
 
       {/* Info cards */}
@@ -238,7 +246,9 @@ export default function BusinessDetailPage() {
         {/* Contact */}
         <div className="bg-surface-elevated border-line rounded-xl p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.contact', { defaultValue: 'Contacto' })}</h3>
-          <p className="font-medium">{account.contact_phone}</p>
+          {account.contact_phone || account.contact_email
+            ? <p className="font-medium">{account.contact_phone}</p>
+            : <p className="text-sm text-ink-muted">{t('businesses.contact_erased')}</p>}
           {account.contact_email && <p className="text-sm text-ink-muted">{account.contact_email}</p>}
           {account.tax_id && <p className="text-sm text-ink-muted mt-1">{t('businesses.tax_id', { id: account.tax_id, defaultValue: 'NIT: {{id}}' })}</p>}
           <p className="text-xs text-ink-subtle mt-2">{t('common.created_at', { defaultValue: 'Creado' })}: {formatAdminDate(account.created_at)}</p>
@@ -421,6 +431,9 @@ export default function BusinessDetailPage() {
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
             />
+            {!account.is_fleet_owner && !hasFleet && (
+              <p className="mb-4 text-sm text-ink-muted">{t('businesses.reject_erases')}</p>
+            )}
             <div className="flex gap-2 justify-end">
               <button
                 className="px-4 py-2 text-sm bg-surface-sunken text-ink rounded-lg"
@@ -477,7 +490,7 @@ export default function BusinessDetailPage() {
 
 type RequestDetails = Awaited<ReturnType<typeof corporateService.getRequestDetails>>;
 
-function BusinessRequestDetails({ accountId }: { accountId: string }) {
+function BusinessRequestDetails({ accountId, pending }: { accountId: string; pending: boolean }) {
   const { t } = useTranslation('admin');
   const [details, setDetails] = useState<RequestDetails | 'failed'>();
   const [attempt, setAttempt] = useState(0);
@@ -492,6 +505,24 @@ function BusinessRequestDetails({ accountId }: { accountId: string }) {
   }, [accountId, attempt]);
 
   const unknown = t('businesses.request.unknown');
+  if (details && details !== 'failed' && 'resolution' in details) {
+    const date = formatAdminDate(details.resolved_at);
+    return (
+      <section className="bg-surface-elevated border-line rounded-xl p-5 text-sm">
+        <h3 className="text-base font-medium mb-3">{t('businesses.request.title')}</h3>
+        <p data-testid="request-decision">
+          {details.resolved_by_name
+            ? t(`businesses.request.${details.resolution}_by`, { date, name: details.resolved_by_name })
+            : t(`businesses.request.${details.resolution}`, { date })}
+        </p>
+        <p className="mt-1 text-ink-muted">
+          {t(details.contact_erased ? 'businesses.request.erased_all' : 'businesses.request.erased_form')}
+        </p>
+      </section>
+    );
+  }
+  // A company decided before 00812 is applied has nothing to show here.
+  if (!pending && !details) return null;
   return (
     <section className="bg-surface-elevated border-line rounded-xl p-5">
       <h3 className="font-medium mb-3">{t('businesses.request.title')}</h3>
@@ -508,6 +539,7 @@ function BusinessRequestDetails({ accountId }: { accountId: string }) {
       ) : details === null ? (
         <p>{t('businesses.request.empty')}</p>
       ) : (
+        <>
         <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
           {([
             ['contact', details.contact_name],
@@ -525,6 +557,8 @@ function BusinessRequestDetails({ accountId }: { accountId: string }) {
             </div>
           ))}
         </dl>
+        <p className="mt-4 border-t border-line pt-3 text-xs text-ink-muted">{t('businesses.request.erase_hint')}</p>
+        </>
       )}
     </section>
   );
