@@ -144,7 +144,9 @@
         "^apps/driver/src/lib/rechargeCredit\\.ts$",
         "^apps/client/src/stores/rideSplits\\.ts$",
         "^apps/admin/src/lib/approvalBonus\\.ts$",
-        "^packages/api/src/services/(admin|driver)\\.service\\.ts$"
+        "^packages/api/src/services/(admin|driver)\\.service\\.ts$",
+        "^apps/driver/src/services/homeEarnings\\.ts$",
+        "^packages/api/src/services/_discount-cover\\.ts$"
       ],
       "migrationWords": [
         "wallet", "wallets", "payment", "payments", "pay", "pays", "paid", "recharge", "recharges",
