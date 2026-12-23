@@ -395,11 +395,6 @@
 
 /* ── Questions ────────────────────────────── */
 
-/* The sticky header must not cover a question opened from a link. */
-.topic {
-  scroll-margin-top: 96px;
-}
-
 .topic + .topic {
   border-top: 1px solid var(--line);
 }
