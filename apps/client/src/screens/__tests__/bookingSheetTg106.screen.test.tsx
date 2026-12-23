@@ -1079,6 +1079,104 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     }
   });
 
+  const rideInserts = () => requests('/rest/v1/rides').filter((req) => req.method === 'POST');
+
+  it('a delivery takes the home code out, and it does not come back with the ride', async () => {
+    await showHomePromos('HOLA20');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    const field = await openPromoField();
+    await press(card('Mensajería'));
+    await waitFor(() => expect(field.value).toBe(''));
+    expect(document.querySelector('[data-testid="fare-promo-line"]')).toBeNull();
+    await press(card('Triciclo'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await sleep(50);
+    expect(field.value).toBe('');
+    expect(checks()).toBe(1);
+  });
+
+  // Shown on the home, and no longer good when the rider gets to the booking.
+  it.each(['expired', 'invalid'] as const)('a home promo the server answers %s leaves the full price and is not booked', async (error) => {
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error }));
+    await showHomePromos('HOLA20');
+    await waitFor(() => expect(checks()).toBe(1));
+    const request = await waitFor(() => {
+      const button = getButton('Solicitar viaje Triciclo · 1,250 CUP');
+      expect(isDisabled(button)).toBe(false);
+      return button;
+    });
+    expect(useRideStore.getState()).toMatchObject({ promoCode: '', promoResult: null, homePromoPrefill: 'dismissed' });
+    expect(screenText()).not.toMatch(/Código (HOLA20|expirado|inválido)/);
+    await press(request);
+    await waitFor(() => expect(rideInserts()).toHaveLength(1));
+    expect(rideInserts()[0]?.body).toMatchObject({ estimated_fare_cup: 1250 });
+    expect((rideInserts()[0]?.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
+    expect(checks()).toBe(1);
+  });
+
+  it('a home promo switched off after it was applied goes when the trip is priced again', async () => {
+    await showHomePromos('HOLA20');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error: 'invalid' }));
+    const actions = await actionsFromNewMount();
+    const original = MIN_FARE.triciclo_basico!;
+    try {
+      MIN_FARE.triciclo_basico = 1500;
+      await act(async () => { await actions.refreshEstimate(); });
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,500 CUP'));
+      expect(checks()).toBe(2);
+      expect((await openPromoField()).value).toBe('');
+      expect(document.querySelector('[data-testid="fare-promo-line"]')).toBeNull();
+      expect(screenText()).not.toContain('Código inválido');
+    } finally {
+      MIN_FARE.triciclo_basico = original;
+    }
+  });
+
+  it('a removed home code stays out after the map picker, another destination and a ride for later', async () => {
+    backend.onPath('/rest/v1/feature_flags', (req) =>
+      restRowsResponse(req, req.path.includes('key=eq.scheduled_rides_enabled') ? [{ value: true }] : []));
+    await showHomePromos('HOLA20');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    await typeInto(await openPromoField(), '');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+
+    await reopenBookingThroughMap();
+    await act(async () => { useRideStore.getState().setDropoff('Otro destino', { latitude: 23.1406, longitude: -82.421 }); });
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await press(await waitFor(() => document.querySelector('[role="switch"][aria-label="Programar viaje"]') as HTMLElement));
+    await waitFor(() => getButton('Programar Triciclo · 1,250 CUP'));
+    await sleep(50);
+    expect((await openPromoField()).value).toBe('');
+    expect(checks()).toBe(1);
+  });
+
+  // TG-90: the hour has its own price, so the discount of the price before it does not follow.
+  it('a ride for later checks the home code again on the price of its hour, and books with it', async () => {
+    backend.onPath('/rest/v1/feature_flags', (req) =>
+      restRowsResponse(req, req.path.includes('key=eq.scheduled_rides_enabled') ? [{ value: true }] : []));
+    await showHomePromos('HOLA20');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    const original = MIN_FARE.triciclo_basico!;
+    try {
+      MIN_FARE.triciclo_basico = 2000;
+      await press(await waitFor(() => document.querySelector('[role="switch"][aria-label="Programar viaje"]') as HTMLElement));
+      const book = await waitFor(() => getButton('Programar Triciclo · 1,800 CUP'));
+      expect(requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_fare_amount: number }).p_fare_amount))
+        .toEqual([1250, 2000]);
+      getByText('Código HOLA20: −200 CUP');
+      await press(book);
+      await waitFor(() => expect(rideInserts()).toHaveLength(1));
+      expect(rideInserts()[0]?.body).toMatchObject({
+        estimated_fare_cup: 2000, promo_code_id: '44444444-4444-4444-8444-444444444444', scheduled_at: expect.any(String),
+      });
+      // The next booking starts clean: nothing of this one's code is left in the draft.
+      await waitFor(() => expect(useRideStore.getState()).toMatchObject({ flowStep: 'idle', promoCode: '', homePromoPrefill: null }));
+    } finally {
+      MIN_FARE.triciclo_basico = original;
+    }
+  });
+
   // The discount line is of the price above the button: a trip with no price has none (TG-83, TG-357).
   it.each([
     ['too long', { latitude: 23.1557, longitude: -81.2442 }, 'El viaje es demasiado largo'],
@@ -1094,6 +1192,59 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     await act(async () => { useRideStore.getState().setDropoff(hotel.address, hotel.location); });
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
     getByText('Código HOLA20: −125 CUP');
+  });
+
+  describe('another account signs in on the same phone', () => {
+    const OTHER = { ...RIDER, id: '22222222-2222-4222-8222-222222222222', phone: '+5350000002' } as const;
+
+    /** What SIGNED_OUT does (useAuth), and then the login of the other account. */
+    async function signInAs(user: typeof OTHER) {
+      await act(async () => {
+        useAuthStore.getState().reset();
+        useRideStore.getState().resetAll();
+      });
+      await backend.signIn(user);
+      await AsyncStorage.setItem(`@tricigo/last_service:${user.id}`, 'triciclo_basico');
+      await act(async () => { useAuthStore.getState().setUser(user as never); });
+    }
+    const checkedFor = () => requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_user_id: string }).p_user_id);
+
+    it('with a completed ride: the previous rider\'s code does not reach it', async () => {
+      await showHomePromos('HOLA20');
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, req.path.includes(OTHER.id) ? [{
+        id: RIDE_ID, customer_id: OTHER.id, status: 'completed',
+        pickup_address: 'Origen de prueba', dropoff_address: 'Museo de prueba',
+        pickup_lat: 23.135, pickup_lng: -82.358, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+      }] : []));
+      await signInAs(OTHER);
+      await waitFor(() => getButton(/Volver a Museo de prueba/));
+      await waitFor(() => getByText('HOLA20'));
+      await chooseHotelNacional({ render: false });
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await sleep(50);
+      expect((await openPromoField()).value).toBe('');
+      expect(checkedFor()).toEqual([RIDER.id]);
+    });
+
+    it('on its first booking: its own check, never the answer still on its way for the previous rider', async () => {
+      const first = deferredResponse();
+      backend.onPath('/rest/v1/rpc/validate_promo_code', (req) =>
+        (req.body as { p_user_id: string }).p_user_id === RIDER.id ? first.pending : json({ valid: true, discount_amount: 50 }));
+      try {
+        await showHomePromos('HOLA20');
+        await waitFor(() => expect(checkedFor()).toEqual([RIDER.id]));
+        await signInAs(OTHER);
+        await waitFor(() => getByText('HOLA20'));
+        await chooseHotelNacional({ render: false });
+        expect((await openPromoField()).value).toBe('HOLA20');
+        await act(async () => { first.respond(json({ valid: true, discount_amount: 125 })); });
+        await waitFor(() => getButton('Solicitar viaje Triciclo · 1,200 CUP'));
+        expect(checkedFor()).toEqual([RIDER.id, OTHER.id]);
+      } finally {
+        await act(async () => { first.respond(json({ valid: false, error: 'expired' })); });
+      }
+    });
   });
 });
 
