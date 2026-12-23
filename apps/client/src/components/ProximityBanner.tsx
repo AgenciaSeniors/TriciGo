@@ -4,6 +4,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { colors } from '@tricigo/theme';
 import { MAP_THEME } from '@tricigo/utils';
 import { getDestinationApproachingMessage, getDriverApproachingBannerMessage } from '@/hooks/useProximityAlert';
 import { useThemeStore } from '@/stores/theme.store';
@@ -173,7 +174,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#fff',
+    backgroundColor: colors.brand.white,
     alignItems: 'center',
     justifyContent: 'center',
   },

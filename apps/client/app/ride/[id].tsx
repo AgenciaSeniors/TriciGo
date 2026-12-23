@@ -27,7 +27,7 @@ import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
-import { useRideStops } from '@/hooks/useRideStops';
+import { stopPoints, useRideStops } from '@/hooks/useRideStops';
 import { useConnectivity } from '@/hooks/useConnectivity';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
@@ -354,6 +354,7 @@ export default function RideDetailScreen() {
           pickupLocation={ride.pickup_location}
           dropoffLocation={ride.dropoff_location}
           routeCoordinates={routeCoords}
+          waypointLocations={stopPoints(stops)}
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />

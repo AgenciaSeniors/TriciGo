@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
 import { rideService } from '@tricigo/api';
-import { stopsForSummary } from '@/lib/rideStops';
+import type { GeoPoint } from '@tricigo/utils';
+import { isFinitePoint } from '@/lib/mapGeometry';
+import { stopsForSummary, type RideStop } from '@/lib/rideStops';
 import { useShownAddress } from '@/lib/useShownAddress';
 
-type StopRow = { sort_order: number; address: string | null };
+type StopRow = { sort_order: number; address: string | null; location?: GeoPoint };
+
+/** Where the map draws the stops, in order. */
+export const stopPoints = (stops: readonly RideStop[]): GeoPoint[] => stops.map((stop) => stop.location).filter(isFinitePoint);
 
 /**
  * The stops of a ride, for the finished-ride screen and the ride detail
@@ -15,7 +20,7 @@ type StopRow = { sort_order: number; address: string | null };
 export function useRideStops(
   rideId: string | null | undefined,
   label: (n: number) => string,
-): Array<{ address: string; label: string }> {
+): RideStop[] {
   const { shownAddress } = useShownAddress();
   const [loaded, setLoaded] = useState<{ rideId: string; rows: StopRow[] } | null>(null);
   useEffect(() => {
