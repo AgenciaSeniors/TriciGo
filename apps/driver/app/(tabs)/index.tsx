@@ -1598,7 +1598,8 @@ function NativeDriverHomeScreen() {
       {firstRide && !activeTrip && (
         <View style={styles.incomingOverlay} pointerEvents="box-none">
           <View style={styles.incomingOverlayDim} />
-          <View style={styles.incomingCardContainer}>
+          {/* The same margin on both sides keeps the card centered; a tall one stops at the status bar. */}
+          <View style={[styles.incomingCardContainer, { marginVertical: insets.top }]}>
             <IncomingRideCard
               ride={firstRide}
               onAccept={() => handleAccept(firstRide.id)}
@@ -2099,6 +2100,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.8)',
   },
   incomingCardContainer: {
+    flexShrink: 1,
     position: 'relative',
     zIndex: 101,
   },

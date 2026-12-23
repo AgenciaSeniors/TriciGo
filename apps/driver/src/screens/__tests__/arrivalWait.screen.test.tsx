@@ -22,6 +22,8 @@ import { formatDistance, haversineDistance } from '@tricigo/utils';
 import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { midnightEmber } from '@tricigo/theme';
+import { contrast as contrastOf, toHex } from '../../../../client/src/__tests__/contrast';
 import { allClasses, backgroundBehind, compileNativewind, contrast, hex, over, parseColor, textColor } from './support/nativewindColors';
 
 vi.mock('react-native', async (original) =>
@@ -866,4 +868,13 @@ it('keeps one «Llegué al destino» on the sheet', async () => {
   await open('with 00783');
   await arrive();
   expect(queryAllButtons(text('action_arrived_destination'))).toHaveLength(1);
+});
+
+it.each(['accepted', 'driver_en_route', 'arrived_at_pickup', 'arrived_at_destination'] as const)('%s: the step button reads at 4.5:1 or more on its own color', async (status) => {
+  await open('today', { status, pickup_at: null } as Partial<Ride>, westOf(PICKUP, 60));
+  const button = stepButton();
+  const fill = toHex(window.getComputedStyle(button).backgroundColor);
+  if (status === 'accepted') expect(fill.toUpperCase()).toBe(midnightEmber.accent[500]);
+  const label = Array.from(button.querySelectorAll('*')).find((el) => el.children.length === 0 && el.textContent)!;
+  expect(contrastOf(toHex(window.getComputedStyle(label).color), fill)).toBeGreaterThanOrEqual(4.5);
 });

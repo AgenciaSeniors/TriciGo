@@ -47,6 +47,22 @@ at the pickup. The passenger app of today does not ask in that case, so nobody c
   booked, the only one who can answer in the app. It uses the phones the trip already shows, with their rules.
 - **The sheet and the notice use the same words** (`arrivalWords`).
 
+## Five details of the same screens (added 2026-12-23)
+
+Found on the emulator at 360 dp, on master too. Before and after: `docs/qa/arrival-wait/offer.jpg` and `trip.jpg`.
+
+| What | Before | Now |
+|---|---|---|
+| «Aceptar viaje» | Two lines from text at 112 %, out of its button from 130 %; two lines at 100 % in Portuguese | When the two do not fit in a row it goes on top, full width, with «No me sirve» under it. At 100 % the boxes are where they were |
+| The offer at 200 % | Cut at the top, and nothing scrolled | The offer scrolls; the bar, the two buttons and the time left stay in view |
+| `buttonLg`, `buttonMd` | A line as tall as the letter (16, 14) | 21 and 18. Only the offer card uses them |
+| «No me sirve», «Vence en 58s» | 3.87:1 | 9.0:1 |
+| Stars to choose | 1.11:1 in light; white, as if chosen, in dark | 4.1:1 in both |
+| «Voy en camino» | White on `accent[300]`, 2.02:1 | Dark on `#FF4D00`, 5.7:1 |
+
+The label of the step button is dark in every phase but `in_progress`, where white is 5.6:1: with white on the others
+(2.3 to 4.1:1) «Llegué», on the same orange, would have changed color right after «Voy en camino».
+
 ## Not here
 
 - **On the server of today a yes at the pickup still opens the destination for 5 minutes** (00537, review B2). It is

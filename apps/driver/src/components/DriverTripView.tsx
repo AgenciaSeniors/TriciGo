@@ -748,14 +748,14 @@ export function DriverTripView() {
   }, [riderInfo?.phone]);
 
   // PR-B: action color per phase collapses from a 5-hue rainbow into a
-  // single accent-intensity scale. The progression `accent[300]` →
-  // `[500]` → `[600]` → `[700]` mirrors the trip's mounting urgency,
+  // single accent-intensity scale. The progression `accent[500]` →
+  // `[600]` → `[700]` mirrors the trip's mounting urgency,
   // and `arrived_at_destination` jumps to `state.success` because the
   // driver is one tap from finishing — that's the only justified break
   // out of the accent family.
   const actionButtonColor = (() => {
     switch (activeTrip?.status) {
-      case 'accepted': return midnightEmber.accent[300];
+      case 'accepted': return midnightEmber.accent[500];
       case 'driver_en_route': return midnightEmber.accent[500];
       case 'arrived_at_pickup': return midnightEmber.accent[600];
       case 'in_progress': return midnightEmber.accent[700];
