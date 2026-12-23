@@ -26,7 +26,6 @@ const ALLOWED: Array<{ file: string; match: string; reason: string }> = [
   { file: 'apps/client/src/components/NetopiaCheckout.tsx', match: 'colors.neutral[400]', reason: 'footer on the checkout\'s fixed #0d0d1a' },
   { file: 'apps/driver/src/components/NetopiaCheckout.tsx', match: 'colors.neutral[400]', reason: 'footer on the checkout\'s fixed #0d0d1a' },
   { file: 'apps/driver/app/(tabs)/index.tsx', match: "'#9ca3af'", reason: 'offline pill, omega banner and break button: fixed dark surfaces (7–8:1)' },
-  { file: 'apps/driver/src/components/NavigationOverlay.tsx', match: 'text-neutral-300', reason: 'a comment explaining why this dark strip sets colours inline' },
   { file: 'apps/client/app/profile/recurring-rides.tsx', match: 'text-neutral-400', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
   { file: 'packages/ui/src/StatusBadge.tsx', match: 'text-neutral-400', reason: 'follow-up: the neutral badge on bg-neutral-700/60' },
 ];

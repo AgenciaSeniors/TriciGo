@@ -18,6 +18,17 @@ const CAUGHT: Array<[string, string]> = [
   ['a class', '<Text className="text-sm text-neutral-400">x</Text>'],
   ['a gray class', '<Text className="text-gray-300">x</Text>'],
   ['a placeholder class', '<TextInput className="placeholder:text-neutral-400" />'],
+  // B5 (cross-review of #1578 round 1): an inverted theme condition picks the LIGHT branch,
+  // and a value laid over several lines is still a value.
+  ['the light branch of !isDark', '<Text style={{ color: !isDark ? colors.neutral[400] : colors.neutral[100] }} />'],
+  ["the light branch of mode !== 'dark'", "<Text style={{ color: mode !== 'dark' ? colors.neutral[400] : colors.neutral[100] }} />"],
+  ["the light branch of 'dark' !== mode", "<Text style={{ color: 'dark' !== mode ? '#9ca3af' : '#eee' }} />"],
+  ["the light branch of mode === 'light'", "<Text style={{ color: mode === 'light' ? colors.neutral[400] : '#fff' }} />"],
+  ['the false branch of isDark', '<Text style={{ color: isDark ? colors.neutral[100] : colors.neutral[400] }} />'],
+  ['a value on the next line', '<Text style={{ color:\n  colors.neutral[400] }} />'],
+  ['a conditional over several lines', '<Text style={{\n  color: active\n    ? colors.neutral[900]\n    : colors.neutral[400],\n}} />'],
+  ['a style only for the light sheet', '<Text style={!isDark ? { color: colors.neutral[400] } : undefined} />'],
+  ['a class in the light branch', "const hint = !isDark ? 'text-neutral-400' : 'text-neutral-200';"],
 ];
 
 const PASSED: Array<[string, string]> = [
@@ -32,6 +43,14 @@ const PASSED: Array<[string, string]> = [
   ['the dark branch of a class', "const hint = isDark ? 'text-neutral-400' : 'text-neutral-500';"],
   ['a darker grey', '<Text style={{ color: colors.neutral[500] }} />'],
   ['the readable token', '<Text style={{ color: subtleText.light }} />'],
+  ['the dark branch of !isDark', '<Text style={{ color: !isDark ? colors.neutral[600] : colors.neutral[400] }} />'],
+  ["the dark branch of mode !== 'dark'", "<Text style={{ color: mode !== 'dark' ? subtleText.light : colors.neutral[400] }} />"],
+  ['the dark branch over several lines', '<Text style={{\n  color: isDark\n    ? colors.neutral[400]\n    : subtleText.light,\n}} />'],
+  ['an icon over several lines', '<Ionicons\n  name="x"\n  color={colors.neutral[400]}\n/>'],
+  ['a border over several lines', '<View style={{\n  borderColor:\n    colors.neutral[400],\n}} />'],
+  ['the dark palette compared by name', '<Text style={{ color: tokens === cubanDark ? colors.neutral[400] : colors.neutral[600] }} />'],
+  ['a class named in a comment', '// the strip sets colours inline, not text-neutral-300\nconst x = 1;'],
+  ['a style only for the dark sheet with &&', '<Text style={isDark && { color: colors.neutral[400] }} />'],
 ];
 
 describe('low-contrast greys detector', () => {
