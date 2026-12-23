@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar avaliações por data e nota",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/marketing",
   "features": [
     "panel-reviews"
@@ -14,8 +14,8 @@
 
 O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-1. Em **Reseñas**, escolha a quantidade de estrelas. Selecione o primeiro dia em **Desde** e o último em **Hasta**. Os dois dias entram na busca pelo horário de Cuba.
-2. Em uma tela larga, veja **Comentario** e **Etiquetas**. Depois das três primeiras etiquetas, o número com o sinal de + mostra quantas outras há na avaliação.
-3. Use **Limpiar fechas** para manter só o filtro de estrelas. Escolha **Todas** para retirar esse filtro também.
+1. Em **Reseñas**, escolha quantas estrelas quer consultar. Clique em **Filtros** e marque o primeiro dia em **Desde** e o último em **Hasta**. Os dois dias entram, no horário de Cuba.
+2. Veja **Comentario** e **Etiquetas** em uma tela larga. Se aparecerem três etiquetas e um número com o sinal +, esse número indica quantas outras a avaliação tem.
+3. Dentro de **Filtros**, **Limpiar fechas** mantém só o filtro de estrelas. Escolha **Todas** para retirá-lo também.
 
-**Total de reseñas**, **Promedio** e **Hoy** mostram valores gerais. Os filtros alteram a lista. A equipe de marketing só pode consultar as avaliações.
+Os valores de **Total de reseñas**, **Promedio** e **Hoy** são gerais. Os filtros mudam a lista. O marketing só pode consultar as avaliações.

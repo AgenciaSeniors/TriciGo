@@ -1,7 +1,7 @@
 ---
 {
   "title": "Assess an incident and decide on a reported review",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-incidents"
@@ -15,9 +15,9 @@
 
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-1. In **Incidentes**, filter by **Abiertos** and compare **Severidad** with the case description. Use **Investigar** to start investigating.
-2. If you have the detail link, open it to check the ride and any attachments. For a reported review, look for **Reseña reportada** before resolving the case.
-3. If the review is still visible, **Ocultar reseña** hides it and resolves the incident in one action. **Mantener** dismisses the report and preserves the review’s current visibility.
-4. To finish an investigation without changing review visibility, choose **Resolver**. Look for the case under **Resueltos**. Dismissed reports fall outside that filter.
+1. In **Incidentes**, filter by **Abiertos** and look at **Tipo** and **Severidad**. The description is cut short in the list. Use **Investigar** to start the investigation.
+2. The list does not open the details of each case. To reach them, open **Auditoría** after you select **Investigar** and click the incident in the **Sobre** column. There you find the ride, the attachments and, for a reported review, **Reseña reportada**.
+3. If the review is still visible, **Ocultar reseña** hides it and resolves the incident in a single action. **Mantener** dismisses the report and leaves the review as visible as it is now.
+4. To finish an investigation without changing whether a review is visible, choose **Resolver**. Look for the case under **Resueltos**. Dismissed reports are not in that filter.
 
-If you were involved in the case or the review, ask a teammate to decide.
+If you took part in the case or in the review, ask another member of the team to decide.
