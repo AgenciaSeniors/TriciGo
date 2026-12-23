@@ -14,6 +14,10 @@ is separate from reading a balance or a receipt.
   `get_my_wallet_transactions` (00729). Rider category tabs filter the loaded
   transactions. A ride link depends on a matching ride. The passenger's share
   can differ from the fare, and a cash ride can still debit driver commission.
+- A gift opened from its notice (`/wallet?gift=<transfer id>`) is read on its
+  own (`OpenedGift.tsx`), above the history of the rider app and of its web
+  version. When it cannot be read the tab says so and offers a retry, and
+  asks again on return and when the connection comes back.
 - The driver app calls `getSummary` for the driver account. The list and the
   CSV read the net movement per account (`driverMovements.ts`, TG-122). The
   CSV has up to 1,000 of the latest movements.
