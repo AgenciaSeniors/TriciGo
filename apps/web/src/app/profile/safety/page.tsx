@@ -104,7 +104,9 @@ function ShareGroup({ rides, ride, onChoose }: { rides: Read<Ride[]>; ride: Ride
   const { t } = useTranslation();
   const { shownAddress } = useShownAddress();
   const [sharing, setSharing] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
+  // Of one ride: when that one ends and another takes its place, "Enlace copiado" is not about it.
+  const [message, setMessage] = useState<{ rideId: string; tone: 'error' | 'success'; text: string } | null>(null);
+  const nameOf = (ride: Ride) => `${t(ride.requester_rides_along === false ? 'web:guest_ride.guest_ride' : 'web:guest_ride.own_ride')} · ${shownAddress(ride.dropoff_address)}`;
 
   async function share(rideId: string) {
     setSharing(true);
@@ -116,7 +118,7 @@ function ShareGroup({ rides, ride, onChoose }: { rides: Read<Ride[]>; ride: Ride
         await navigator.share({ title: 'TriciGo', text: t('web.share_trip_message', { url }), url });
       } else {
         await navigator.clipboard.writeText(url);
-        setMessage({ tone: 'success', text: t('web.share_trip_copied') });
+        setMessage({ rideId, tone: 'success', text: t('web.share_trip_copied') });
       }
       // The ride screen offers "Dejar de compartir" once the rider shared (TG-18, point 7).
       rememberRideShared(rideId);
@@ -124,7 +126,7 @@ function ShareGroup({ rides, ride, onChoose }: { rides: Read<Ride[]>; ride: Ride
       // Closing the share sheet is not a failure.
       if ((err as { name?: string } | null)?.name === 'AbortError') return;
       console.error('Error sharing the ride:', err);
-      setMessage({ tone: 'error', text: t('web:account.share_error') });
+      setMessage({ rideId, tone: 'error', text: t('web:account.share_error') });
     } finally {
       setSharing(false);
     }
@@ -141,6 +143,8 @@ function ShareGroup({ rides, ride, onChoose }: { rides: Read<Ride[]>; ride: Ride
               {t('web.share_trip_desc')}
               {rides.data && !ride && <> {t('web.share_trip_inactive')}</>}
             </p>
+            {/* Which one: the list is read again on its own, and the one that was here can have ended. */}
+            {ride && rides.data!.length === 1 && <p className={styles.textStrong}>{nameOf(ride)}</p>}
             {ride && rides.data!.length > 1 && (
               <SelectField
                 id="share-ride"
@@ -150,10 +154,7 @@ function ShareGroup({ rides, ride, onChoose }: { rides: Read<Ride[]>; ride: Ride
                 onChange={(event) => { onChoose(event.target.value); setMessage(null); }}
               >
                 {rides.data!.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {t(option.requester_rides_along === false ? 'web:guest_ride.guest_ride' : 'web:guest_ride.own_ride')}
-                    {' '}{shownAddress(option.dropoff_address)}
-                  </option>
+                  <option key={option.id} value={option.id}>{nameOf(option)}</option>
                 ))}
               </SelectField>
             )}
@@ -162,7 +163,7 @@ function ShareGroup({ rides, ride, onChoose }: { rides: Read<Ride[]>; ride: Ride
                 <Button look="primary" wide busy={sharing} onClick={() => { void share(ride.id); }}>
                   {sharing ? t('web.share_trip_sharing') : t('web.share_now')}
                 </Button>
-                {message && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
+                {message?.rideId === ride.id && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
               </div>
             )}
           </Fields>

@@ -78,7 +78,8 @@ function RecurringRides({ userId }: { userId: string | null }) {
   const { t, i18n } = useTranslation();
   const { shownAddress } = useShownAddress();
   const rides = useRead(userId, readRides);
-  const [acting, setActing] = useState<string | null>(null);
+  /** The rides with a change on its way: two cards can be at it at once. */
+  const [acting, setActing] = useState<readonly string[]>([]);
   // Errors on the page, and the delete question, not alert() / confirm() (TG-135).
   const [listError, setListError] = useState(false);
   const { confirm, dialog } = useConfirmDialog();
@@ -128,7 +129,7 @@ function RecurringRides({ userId }: { userId: string | null }) {
     setFormError(null);
     try {
       if (formTarget === 'new') {
-        changed(await recurringRideService.createRecurringRide({
+        const created = await recurringRideService.createRecurringRide({
           user_id: userId,
           pickup_latitude: form.pickupLat as number,
           pickup_longitude: form.pickupLng as number,
@@ -140,7 +141,8 @@ function RecurringRides({ userId }: { userId: string | null }) {
           payment_method: form.paymentMethod,
           days_of_week: form.days,
           time_of_day: form.time,
-        }));
+        });
+        rides.change((now) => now && [created, ...now]);
       } else {
         // The service contract only allows updating schedule/service/payment
         // (same as the mobile EditRecurringRideSheet): addresses are fixed.
@@ -154,28 +156,38 @@ function RecurringRides({ userId }: { userId: string | null }) {
       setFormTarget(null);
     } catch (err) {
       setFormError(t((err as { code?: unknown } | null)?.code === 'MAX_RECURRING' ? 'web.recurring_max_reached' : 'web.recurring_save_error'));
+      if (formTarget !== 'new') void rides.reload();
     } finally {
       setSaving(false);
     }
   };
 
-  /** Every change shows what the server saved: a list read again that failed kept the old one, and nobody knew. */
-  const changed = (saved: RecurringRide) => rides.change((now) => now && (now.some((ride) => ride.id === saved.id)
-    ? now.map((ride) => (ride.id === saved.id ? saved : ride))
-    : [saved, ...now]));
+  /**
+   * Every change shows what the server saved: a list read again that failed kept
+   * the old one, and nobody knew. A ride that is not in the list was deleted
+   * meanwhile, and stays out.
+   */
+  const changed = (saved: RecurringRide) =>
+    rides.change((now) => now && now.map((ride) => (ride.id === saved.id ? saved : ride)));
 
   const act = async (ride: RecurringRide, run: () => Promise<RecurringRide | void>) => {
-    setActing(ride.id);
+    setActing((now) => [...now, ride.id]);
     setListError(false);
     try {
       const saved = await run();
       if (saved) changed(saved);
-      else rides.change((now) => now && now.filter((other) => other.id !== ride.id));
+      else {
+        rides.change((now) => now && now.filter((other) => other.id !== ride.id));
+        // Its form has nothing left to save.
+        setFormTarget((now) => (now !== 'new' && now?.id === ride.id ? null : now));
+      }
     } catch (err) {
       console.error('Recurring ride not changed:', err);
       setListError(true);
+      // It may be gone: deleted in the app while this list was open.
+      void rides.reload();
     } finally {
-      setActing(null);
+      setActing((now) => now.filter((id) => id !== ride.id));
     }
   };
 
@@ -224,7 +236,8 @@ function RecurringRides({ userId }: { userId: string | null }) {
           )}
           {list.map((ride) => {
             const active = ride.status === 'active';
-            const busy = acting === ride.id;
+            // While the form saves, too: its answer would close another form opened meanwhile.
+            const busy = saving || acting.includes(ride.id);
             return (
               <Card key={ride.id} padded>
                 <div className={styles.stack}>
@@ -315,10 +328,10 @@ function RecurringRides({ userId }: { userId: string | null }) {
                     value={form.paymentMethod}
                     onChange={(paymentMethod) => set({ paymentMethod })}
                   />
-                  <FormButton id="recurring-save" onClick={() => { void handleSave(); }} disabled={missing !== null} busy={saving} missing={missing}>
+                  <FormButton id="recurring-save" onClick={() => { void handleSave(); }} disabled={missing !== null} busy={saving || (editing && acting.includes(formTarget.id))} missing={missing}>
                     {t(saving ? 'web.recurring_saving' : 'web.recurring_save')}
                   </FormButton>
-                  <Button wide onClick={() => setFormTarget(null)}>{t('cancel')}</Button>
+                  <Button wide busy={saving} onClick={() => setFormTarget(null)}>{t('cancel')}</Button>
                   {formError && <FormMessage tone="error">{formError}</FormMessage>}
                 </Fields>
               </Card>

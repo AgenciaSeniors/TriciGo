@@ -172,6 +172,13 @@
   line-height: 1.6;
 }
 
+.textStrong {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .bullets {
   display: grid;
   gap: 8px;
