@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Image, useColorScheme } from 'react-native';
+import { View, Image } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -23,7 +24,7 @@ type RoutePath = Parameters<typeof router.push>[0];
 export default function AboutScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
@@ -59,7 +60,11 @@ export default function AboutScreen() {
 
         <View
           className="rounded-2xl p-4 mb-6"
-          style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}
+          style={{
+            backgroundColor: palette.bg.elev1,
+            borderWidth: 1,
+            borderColor: isDark ? cubanDark.border : midnightEmber.screen.line.default,
+          }}
         >
           <Text variant="bodySmall" color="secondary" className="text-center">
             {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de transporte en triciclo para Cuba. Conectamos pasajeros con conductores de forma rápida y segura.' })}

@@ -137,3 +137,30 @@ describe('place copy (TG-129 part 2)', () => {
     expect(answers.filter((a) => /precio depende de[^.]*\bla zona\b/i.test(a))).toEqual([]);
   });
 });
+
+// TG-307. These answers remain visible even when the fare schedule cannot load.
+describe.each([
+  ['province', PROVINCE_CONTENT],
+  ['city', CITY_CONTENT],
+] as const)('%s fare copy', (_, places) => {
+  it('does not promise a final total before the ride', () => {
+    const claims = /sorpresas?|pagas lo que viste|te dice cuánto vas a pagar|mira cuánto pagas|te clav(?:a|e|en)\b|costo exacto|sabes (?:exactamente )?cuánto (?:vas a pagar|pagarás|cuesta|costará)/i;
+    const misleading = Object.entries(places).flatMap(([slug, place]) =>
+      [place.metaDescription, place.intro, ...place.faqs.map(({ a }) => a)]
+        .filter((line) => claims.test(visible(line)))
+        .map((line) => [slug, line]),
+    );
+    expect(misleading).toEqual([]);
+  });
+
+  it('explains the estimate, time of day and possible wait when asked how much a ride costs', () => {
+    const questions = Object.values(places).flatMap(({ faqs }) => faqs)
+      .filter(({ q }) => /cuánto (?:cuesta|voy a pagar)|\bprecio\b/i.test(q));
+    expect(questions.length).toBeGreaterThan(0);
+    for (const { q, a } of questions) {
+      expect.soft(a, q).toMatch(/estimad[oa] en CUP/i);
+      expect.soft(a, q).toMatch(/\bhora(?:rio)?\b/i);
+      expect.soft(a, q).toMatch(/\bespera\b/i);
+    }
+  });
+});

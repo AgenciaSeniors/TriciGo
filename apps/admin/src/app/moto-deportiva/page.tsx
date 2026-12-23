@@ -38,8 +38,9 @@ export default function MotoDeportivaPage() {
   const { showToast } = useToast();
   const [overview, setOverview] = useState<MotoDeportivaOverview | null>(null);
   const [subscribers, setSubscribers] = useState<MotoDeportivaSubscriber[] | null>(null);
-  const [metrics, setMetrics] = useState<MotoDeportivaMetrics | null>(null);
+  const [result, setResult] = useState<{ days: number; data: MotoDeportivaMetrics | null }>();
   const [days, setDays] = useState<number>(30);
+  const metrics = result?.days === days ? result.data : undefined;
   const [unavailable, setUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toggleOpen, setToggleOpen] = useState(false);
@@ -87,21 +88,20 @@ export default function MotoDeportivaPage() {
     }
   }, [errorMessage]);
 
-  const loadMetrics = useCallback(async (d: number) => {
-    try {
-      setMetrics(await motoDeportivaService.metrics(d));
-    } catch {
-      setMetrics(null);
-    }
-  }, []);
-
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
-    void loadMetrics(days);
-  }, [days, loadMetrics]);
+    // Returning to a previous period still starts a distinct request.
+    let active = true;
+    setResult(undefined);
+    void motoDeportivaService.metrics(days).then(
+      data => { if (active) setResult({ days, data }); },
+      () => { if (active) setResult({ days, data: null }); },
+    );
+    return () => { active = false; };
+  }, [days]);
 
   const active = overview?.active ?? false;
   // Before migration 00680 the overview has no `visible`: the card is always shown.
@@ -463,7 +463,9 @@ export default function MotoDeportivaPage() {
             ))}
           </div>
         </div>
-        {metrics ? (
+        {metrics === undefined ? (
+          <p role="status" className="text-sm text-ink-muted">{t('common.loading')}</p>
+        ) : metrics ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {tiles.map((tile) => (
               <div key={tile.label} className="admin-card flex flex-col gap-0.5 p-4">

@@ -36,6 +36,53 @@ async function openHelp() {
 }
 
 describe('web help page', () => {
+  it('announces the visible answer when opening, switching and closing questions', async () => {
+    await openHelp();
+    const cancel = getButton(CANCEL_QUESTION);
+    const sos = getButton(SOS_QUESTION);
+    const panelFor = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-controls') ?? '');
+
+    expect(cancel.getAttribute('aria-expanded')).toBe('false');
+    expect(panelFor(cancel)?.hidden).toBe(true);
+    expect(panelFor(cancel)).not.toBe(panelFor(sos));
+
+    await press(cancel);
+    expect(cancel.getAttribute('aria-expanded')).toBe('true');
+    expect(panelFor(cancel)?.hidden).toBe(false);
+    expect(panelFor(cancel)?.textContent).toBe(tr('profile.faq_a3'));
+
+    await press(sos);
+    expect(cancel.getAttribute('aria-expanded')).toBe('false');
+    expect(panelFor(cancel)?.hidden).toBe(true);
+    expect(sos.getAttribute('aria-expanded')).toBe('true');
+    expect(panelFor(sos)?.textContent).toBe(tr('help.q7_answer', { ns: 'web' }));
+
+    await press(sos);
+    expect(sos.getAttribute('aria-expanded')).toBe('false');
+    expect(panelFor(sos)?.hidden).toBe(true);
+  });
+
+  it('resets the disclosure when filtering changes the question in a row', async () => {
+    const search = await openHelp();
+    await press(getButton(SOS_QUESTION));
+    await typeInto(search, 'CANCELACION');
+    const remaining = getButton(CANCEL_QUESTION);
+    expect(remaining.getAttribute('aria-expanded')).toBe('false');
+    expect(screenText()).not.toContain(tr('help.q7_answer', { ns: 'web' }));
+    await press(remaining);
+    expect(remaining.getAttribute('aria-expanded')).toBe('true');
+    expect(screenText()).toContain(tr('profile.faq_a3'));
+  });
+
+  it('keeps the support address intact and allows wrapping at the domain', async () => {
+    await openHelp();
+    const email = document.querySelector<HTMLAnchorElement>('main a[href^="mailto:"]')!;
+    expect(email.textContent).toBe('soporte@tricigo.com');
+    expect(email.getAttribute('href')).toBe(`mailto:${email.textContent}`);
+    expect(email.querySelector('wbr')?.previousSibling?.textContent).toBe('soporte@');
+    expect(email.style.maxWidth).toBe('100%');
+  });
+
   it('lists every question while the search is empty', async () => {
     await openHelp();
     expect(screenText()).toContain(CANCEL_QUESTION);

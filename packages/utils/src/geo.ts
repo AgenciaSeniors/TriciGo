@@ -2176,7 +2176,9 @@ export interface CubanParsed {
  *   "Castillo e/ "                    → { main: "Castillo", cross1: "", partial: "waiting_cross1" }
  *   "Reina entre Campanario"          → { main: "Reina", cross1: "Campanario", partial: "waiting_cross2" }
  */
-export function parseCubanAddress(query: string): CubanParsed | null {
+export function parseCubanAddress(input: string): CubanParsed | null {
+  // A trailing space after "e/", "entre" or "y" must not match a street name.
+  const query = input.trimEnd();
   let m: RegExpMatchArray | null;
 
   // COMPLETE: "X entre Y y Z" or "X e/ Y y Z"

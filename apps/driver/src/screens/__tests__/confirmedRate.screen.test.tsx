@@ -25,9 +25,10 @@ beforeEach(async () => {
     id: ACCOUNT, balance: 5371, held_balance: 0, balance_usd_cents: null, migration_rate: null,
     anchor_usd_cents: 148, unbacked_cup: 3925,
   }]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([{
-    id: 'bonus', type: 'promo_credit', status: 'posted', description: 'Test bonus', created_at: new Date().toISOString(),
-    ledger_entries: [{ account_id: ACCOUNT, amount: 5000 }],
+  // TG-122: the screen reads the net movement per account (00778).
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([{
+    transaction_id: 'bonus', account_id: ACCOUNT, txn_type: 'promo_credit', kind: 'bonus', txn_status: 'posted',
+    net_amount: 5000, leg_amounts: [5000], created_at: new Date().toISOString(), has_more: false,
   }]));
   backend.onPath('/rest/v1/exchange_rates', () => json(null));
   backend.onPath('/rest/v1/platform_config', () => json(null));

@@ -36,6 +36,8 @@ import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { useAuth } from '@/lib/useAuth';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import { isWaitingForItsTime } from '@tricigo/utils';
 import { buildRideDetailRoute, rideDetailDuration, durationMinutes } from '@/lib/rideDetail';
 
 type LostItemRead =
@@ -113,12 +115,31 @@ export default function RideDetailScreen() {
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
   // delivery_details is loaded separately because RideWithDriver doesn't
   // include it — RLS allows the customer to read it for their own rides.
-  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
+  const [delivery, setDelivery] = useState<DeliveryDetails | null>(null);
+  const deliveryDetails = ride?.id === id && delivery?.ride_id === id ? delivery : null;
+  const deliveryRead = useRef<{ id: string; state: 'pending' | 'failed' | 'loaded' } | null>(null);
+  const readDelivery = useCallback(async (rideId: string) => {
+    if (shownRideId.current !== rideId) return;
+    // Claim synchronously so focus and connectivity cannot start two retries.
+    const request = { id: rideId, state: 'pending' } as const;
+    deliveryRead.current = request;
+    try {
+      const details = await deliveryService.getDeliveryDetails(rideId);
+      if (deliveryRead.current !== request || shownRideId.current !== rideId) return;
+      // A successful empty result is final. Never display a different recipient.
+      deliveryRead.current = { id: rideId, state: 'loaded' };
+      setDelivery(details?.ride_id === rideId ? details : null);
+    } catch {
+      if (deliveryRead.current === request) deliveryRead.current = { id: rideId, state: 'failed' };
+    }
+  }, []);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     const readSeq = lostReadSeq;
+    const proof = deliveryRead;
+    setDelivery(null);
 
     async function load() {
       try {
@@ -151,11 +172,8 @@ export default function RideDetailScreen() {
           // the OTP column too so the customer can share it with the
           // recipient — getDeliveryDetails() returns it for the customer
           // (and admins) and masks it for the driver (00511).
-          if (rideData && rideData.ride_mode === 'cargo') {
-            try {
-              const dd = await deliveryService.getDeliveryDetails(id);
-              if (!cancelled && dd) setDeliveryDetails(dd);
-            } catch { /* no delivery_details — non-blocking */ }
+          if (rideData?.id === id && rideData.ride_mode === 'cargo') {
+            void readDelivery(id);
           }
 
           // Fetch route location events for completed rides
@@ -188,8 +206,20 @@ export default function RideDetailScreen() {
       cancelled = true;
       // An answer for the ride this screen no longer shows never lands.
       readSeq.current++;
+      proof.current = null;
     };
-  }, [id, readLostItem]);
+  }, [id, readLostItem, readDelivery]);
+
+  // Read again what is on screen. A failure keeps it, and only the last read
+  // counts: an older one would bring back a canceled ride.
+  const lastRead = useRef(0);
+  const refreshRide = useCallback(() => {
+    if (!id) return;
+    const read = ++lastRead.current;
+    rideService.getRideWithDriver(id)
+      .then((fresh) => { if (fresh && read === lastRead.current) setRide(fresh); })
+      .catch(() => { /* the next read */ });
+  }, [id]);
 
   // TG-82: a rider who had the app closed when the ride ended never saw the
   // end-of-ride screen, so the detail offers the rating. The server rule
@@ -207,16 +237,14 @@ export default function RideDetailScreen() {
   // TG-215: the lost item of this ride is read again when the screen comes
   // back, once a first read has finished, so a return arranged meanwhile shows.
   const lostReadDone = lostRead.state === 'loaded' || lostRead.state === 'failed';
+  const completedShipment = ride?.id === id && ride?.ride_mode === 'cargo' && rideStatus === 'completed';
   const readAgain = useCallback(() => {
+    const proof = deliveryRead.current;
+    if (completedShipment && proof?.id === id && proof.state === 'failed') void readDelivery(id);
     checkReviewAgain();
     if (id && rideStatus === 'completed' && lostReadDone) void readLostItem(id, 'refresh');
-    if (!id || !driverMissing) return;
-    rideService.getRideWithDriver(id)
-      .then((data) => {
-        if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
-      })
-      .catch(() => { /* the next time it comes back */ });
-  }, [checkReviewAgain, id, driverMissing, rideStatus, lostReadDone, readLostItem]);
+    if (driverMissing) refreshRide();
+  }, [checkReviewAgain, id, completedShipment, readDelivery, driverMissing, rideStatus, lostReadDone, readLostItem, refreshRide]);
   useRefreshOnFocus(readAgain);
   const { isConnected } = useConnectivity();
   const wasConnected = useRef(isConnected);
@@ -321,8 +349,8 @@ export default function RideDetailScreen() {
           onBack={() => router.back()}
           rightAction={
             <StatusBadge
-              label={STATUS_LABEL[ride.status] ?? ride.status}
-              variant={isCompleted ? 'success' : ride.status === 'disputed' ? 'warning' : 'error'}
+              label={isWaitingForItsTime(ride) ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABEL[ride.status] ?? ride.status}
+              variant={isCompleted ? 'success' : isWaitingForItsTime(ride) || ride.status === 'disputed' ? 'warning' : 'error'}
             />
           }
         />
@@ -348,6 +376,11 @@ export default function RideDetailScreen() {
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />
+
+        <ScheduledRideCard
+          ride={ride}
+          onRefresh={refreshRide}
+        />
 
         {/* Route */}
         <Card variant="outlined" padding="md" className="mb-4">

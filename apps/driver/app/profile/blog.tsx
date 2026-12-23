@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, RefreshControl, ScrollView, useColorScheme } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Pressable, RefreshControl, ScrollView } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import i18next from 'i18next';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -15,11 +16,12 @@ import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { blogService } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
 import { logger, formatTimestamp } from '@tricigo/utils';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 export default function BlogScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   // Posts are bilingual (title_es/en, excerpt_es/en, body_es/en); pick the
@@ -29,26 +31,38 @@ export default function BlogScreen() {
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const latestRead = useRef(0);
   const [selectedPost, setSelectedPost] = useState<BlogPost | null>(null);
 
   // Use the shared blogService (same as the rider + web apps), which filters
   // on the real `is_published` column. The previous direct query filtered on
   // a non-existent `audience` column, so it always returned 0 rows.
   const fetchPosts = useCallback(async () => {
+    const request = ++latestRead.current;
+    setFailed(false);
+    setLoading(true);
     try {
       const data = await blogService.getPublishedPosts(0, 20);
+      if (request !== latestRead.current) return;
       setPosts(data);
+      // The reader may have closed or switched articles during the refresh.
+      setSelectedPost(current => current && (data.find(post => post.id === current.id) ?? null));
     } catch (err) {
+      if (request !== latestRead.current) return;
+      setFailed(true);
       logger.warn('[Blog] Failed to load:', { error: String(err) });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === latestRead.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
-  useEffect(() => {
-    fetchPosts();
-  }, [fetchPosts]);
+  useEffect(() => () => { latestRead.current += 1; }, []);
+  const reload = useCallback(() => { void fetchPosts(); }, [fetchPosts]);
+  useRefreshOnFocus(reload);
 
   const getTitle = (post: BlogPost) => (lang === 'en' ? post.title_en : post.title_es);
   const getExcerpt = (post: BlogPost) => (lang === 'en' ? post.excerpt_en : post.excerpt_es);
@@ -61,7 +75,7 @@ export default function BlogScreen() {
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       padded
       edges={SCREEN_EDGES_NO_BOTTOM}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchPosts(); }} tintColor={colors.brand.orange} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); reload(); }} tintColor={colors.brand.orange} />}
     >
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
@@ -71,7 +85,7 @@ export default function BlogScreen() {
           backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
-        {loading && (
+        {loading && posts.length === 0 && (
           <View className="gap-3">
             <SkeletonCard />
             <SkeletonCard />
@@ -79,7 +93,16 @@ export default function BlogScreen() {
           </View>
         )}
 
-        {!loading && posts.length === 0 && (
+        {failed && (
+          <EmptyState
+            compact
+            icon="cloud-offline-outline"
+            title={t('load_error')}
+            action={{ label: t('retry'), onPress: reload }}
+          />
+        )}
+
+        {!loading && !failed && posts.length === 0 && (
           <EmptyState
             icon="newspaper-outline"
             title={t('profile.no_posts', { defaultValue: 'Sin artículos aún' })}
@@ -92,6 +115,7 @@ export default function BlogScreen() {
             {posts.map((post) => (
               <Pressable
                 key={post.id}
+                accessibilityRole="button"
                 onPress={() => setSelectedPost(post)}
                 className="rounded-2xl p-4 mb-3"
                 style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Megaphone, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import {
@@ -24,6 +24,7 @@ import { formatAdminDate } from '@/lib/formatDate';
 import { PROMOTION_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { useAdminUser } from '@/lib/useAdminUser';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 type Campaign = {
   id: string;
@@ -64,6 +65,19 @@ const CHANNEL_KEYS = ['push', 'email', 'both'] as const;
 const AUDIENCE_KEYS = ['customer', 'driver'] as const;
 
 const PAGE_SIZE = 20;
+
+const defaults = {
+  Name: '',
+  Audience: 'customer' as const,
+  Segment: 'new_users',
+  CityId: '',
+  Channel: 'push',
+  Title: '',
+  Body: '',
+  PromoId: '',
+  Schedule: '',
+  SendNow: true,
+};
 
 export default function CampaignsPage() {
   const { t } = useTranslation('admin');
@@ -107,23 +121,26 @@ export default function CampaignsPage() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
   const [showForm, setShowForm] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const sendLock = useRef(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
 
-  const [formName, setFormName] = useState('');
-  const [formAudience, setFormAudience] = useState<'customer' | 'driver'>('customer');
-  const [formSegment, setFormSegment] = useState('new_users');
+  const [formName, setFormName] = useState(defaults.Name);
+  const [formAudience, setFormAudience] = useState<'customer' | 'driver'>(defaults.Audience);
+  const [formSegment, setFormSegment] = useState(defaults.Segment);
   const SEGMENT_OPTIONS = SEGMENT_KEYS
     .filter((v) => formAudience === 'customer' || !PASSENGER_ONLY_SEGMENTS.includes(v))
     .map((v) => ({ value: v, label: segmentLabel(v) }));
-  const [formCityId, setFormCityId] = useState('');
-  const [formChannel, setFormChannel] = useState('push');
-  const [formTitle, setFormTitle] = useState('');
-  const [formBody, setFormBody] = useState('');
-  const [formPromoId, setFormPromoId] = useState('');
-  const [formSchedule, setFormSchedule] = useState('');
-  const [formSendNow, setFormSendNow] = useState(true);
+  const [formCityId, setFormCityId] = useState(defaults.CityId);
+  const [formChannel, setFormChannel] = useState(defaults.Channel);
+  const [formTitle, setFormTitle] = useState(defaults.Title);
+  const [formBody, setFormBody] = useState(defaults.Body);
+  const [formPromoId, setFormPromoId] = useState(defaults.PromoId);
+  const [formSchedule, setFormSchedule] = useState(defaults.Schedule);
+  const [formSendNow, setFormSendNow] = useState(defaults.SendNow);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const [cities, setCities] = useState<City[]>([]);
@@ -232,17 +249,49 @@ export default function CampaignsPage() {
   };
 
   const resetForm = () => {
-    setFormName('');
-    setFormAudience('customer');
-    setFormSegment('new_users');
-    setFormCityId('');
-    setFormChannel('push');
-    setFormTitle('');
-    setFormBody('');
-    setFormPromoId('');
-    setFormSchedule('');
-    setFormSendNow(true);
+    setFormName(defaults.Name);
+    setFormAudience(defaults.Audience);
+    setFormSegment(defaults.Segment);
+    setFormCityId(defaults.CityId);
+    setFormChannel(defaults.Channel);
+    setFormTitle(defaults.Title);
+    setFormBody(defaults.Body);
+    setFormPromoId(defaults.PromoId);
+    setFormSchedule(defaults.Schedule);
+    setFormSendNow(defaults.SendNow);
     setFormErrors({});
+  };
+
+  const changed =
+    formName !== defaults.Name ||
+    formAudience !== defaults.Audience ||
+    formSegment !== defaults.Segment ||
+    formCityId !== defaults.CityId ||
+    formChannel !== defaults.Channel ||
+    formTitle !== defaults.Title ||
+    formBody !== defaults.Body ||
+    formPromoId !== defaults.PromoId ||
+    formSchedule !== defaults.Schedule ||
+    formSendNow !== defaults.SendNow;
+  const openDraft = () => {
+    if (!sendLock.current && !showForm && !cancelTarget) setShowForm(true);
+  };
+  const closeDraft = () => {
+    if (sendLock.current) return;
+    setDiscardOpen(false);
+    resetForm();
+    setShowForm(false);
+    opener.current?.focus();
+  };
+  const keepDraft = useCallback(() => {
+    setDiscardOpen(false);
+    opener.current?.focus();
+  }, []);
+  const toggleDraft = () => {
+    if (sendLock.current || confirmOpen || discardOpen || cancelTarget) return;
+    if (!showForm) openDraft();
+    else if (changed) setDiscardOpen(true);
+    else closeDraft();
   };
 
   // The warnings the old browser send showed, now from send-campaign's per-channel result.
@@ -279,10 +328,11 @@ export default function CampaignsPage() {
 
   // Nothing is saved or sent until the dialog that says how many people it reaches is confirmed.
   const handleSubmit = () => {
-    if (validateForm()) setConfirmOpen(true);
+    if (!sendLock.current && !discardOpen && !confirmOpen && !cancelTarget && validateForm()) setConfirmOpen(true);
   };
 
   const handleSend = async () => {
+    if (sendLock.current || !confirmOpen) return;
     setConfirmOpen(false);
     // Again: the dialog can stay open past the chosen time, and the server sends a campaign with a
     // past time right away (00649).
@@ -292,6 +342,7 @@ export default function CampaignsPage() {
       }), 8000);
       return;
     }
+    sendLock.current = true;
     setSending(true);
     try {
       // Throws on an unreadable value instead of falling back to "send now" (validateForm already
@@ -344,6 +395,7 @@ export default function CampaignsPage() {
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
+      sendLock.current = false;
       setSending(false);
     }
   };
@@ -480,9 +532,13 @@ export default function CampaignsPage() {
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
             {t('campaigns.page_description', { defaultValue: 'Mensajes push y email a segmentos específicos de usuarios. Programa o envía al toque.' })}
           </p>
+          {/* TG-143: segments leave out test accounts (decision E8). */}
+          <TestAccountsNote />
         </div>
         <button
-          onClick={() => setShowForm((v) => !v)}
+          ref={opener}
+          disabled={sending}
+          onClick={toggleDraft}
           className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
         >
           {showForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
@@ -493,7 +549,7 @@ export default function CampaignsPage() {
       </div>
 
       {showForm && (
-        <div className="admin-card p-5 animate-fade-in">
+        <fieldset disabled={sending} className="admin-card min-w-0 p-5 animate-fade-in">
           <p className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('campaigns.new_campaign_title', { defaultValue: 'Nueva campaña' })}
           </p>
@@ -674,7 +730,7 @@ export default function CampaignsPage() {
                   : t('campaigns.schedule_btn', { defaultValue: 'Programar' })}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       <DataTable<Campaign>
@@ -688,7 +744,7 @@ export default function CampaignsPage() {
           icon: Megaphone,
           title: t('campaigns.empty_title', { defaultValue: 'Sin campañas' }),
           body: t('campaigns.empty_body', { defaultValue: 'Crea la primera para llegar a un grupo específico de usuarios.' }),
-          action: { label: t('campaigns.new_campaign', { defaultValue: 'Nueva campaña' }), onClick: () => setShowForm(true) },
+          action: sending || showForm ? undefined : { label: t('campaigns.new_campaign', { defaultValue: 'Nueva campaña' }), onClick: openDraft },
         }}
         sort={sort}
         onSortChange={setSort}
@@ -696,6 +752,15 @@ export default function CampaignsPage() {
         onPaginationChange={(next) => setPage(next.page)}
       />
 
+      <AdminConfirmModal
+        open={discardOpen}
+        title={t('campaigns.discard_title')}
+        message={t('campaigns.discard_body')}
+        confirmLabel={t('campaigns.discard_submit')}
+        cancelLabel={t('campaigns.confirm_back')}
+        onConfirm={closeDraft}
+        onCancel={keepDraft}
+      />
       <AudienceConfirmModal
         open={confirmOpen}
         title={

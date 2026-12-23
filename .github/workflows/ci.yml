@@ -14,7 +14,10 @@ jobs:
   lint-typecheck-test:
     name: Lint, Type Check & Test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A green run takes about 12 minutes (median of 32 on 2026-12-20, max 14.8).
+    # At 15 the job was cut on 9 of 41 runs that day with no failing test, only
+    # because the runners were busy; 25 leaves room and still stops a real hang.
+    timeout-minutes: 25
 
     steps:
       - name: Checkout

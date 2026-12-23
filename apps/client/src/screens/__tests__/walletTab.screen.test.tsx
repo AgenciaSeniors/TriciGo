@@ -13,7 +13,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
-import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { flush, getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
@@ -144,6 +145,136 @@ function failWhileDown(path: string) {
     return json(null);
   });
 }
+
+describe('TG-450 returning to a mounted wallet', { timeout: 30_000 }, () => {
+  const history = '/rest/v1/rpc/get_my_wallet_transactions';
+  const failure = () => json({ code: '57014', message: 'unavailable' }, { status: 503 });
+  const gift = {
+    ...RIDE_PAYMENT, type: 'gift', reference_type: 'wallet_transfer', description: 'Regalo de prueba',
+    ledger_entries: [{ account_id: ACCOUNT_ID, amount: 200 }],
+  };
+  const reads = () => backend.requests.filter(req => req.path === history);
+  async function focus() {
+    await act(async () => { refocusScreens(); });
+    await flush();
+  }
+  async function empty() {
+    backend.onPath(history, () => json([]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(EMPTY_HISTORY));
+  }
+
+  it.each(['button', 'focus'])('keeps the live balance and recovers via %s', async via => {
+    let balance = 0;
+    backend.onPath('/rest/v1/wallet_accounts', req => restRowsResponse(req, [{ ...ACCOUNT, balance }]));
+    await empty();
+    balance = 200;
+    backend.onPath(history, failure);
+    await focus();
+    await waitFor(() => expect(screenText()).toContain('200 TriciCoin'));
+    expect(screenText()).not.toContain(LAST_KNOWN);
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+    const retry = getButton('Reintentar');
+    const before = backend.requests.length;
+    backend.onPath(history, () => json([gift]));
+    if (via === 'button') await press(retry);
+    else await focus();
+    await waitFor(() => expect(screenText()).toContain('Regalo de prueba'));
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+    expect(reads()).toHaveLength(3);
+    const newPosts = backend.requests.slice(before).filter(req => req.method !== 'GET').map(req => req.path);
+    expect(newPosts).toEqual(['/rest/v1/rpc/ensure_wallet_account', history]);
+  });
+
+  it.each(['empty', 'rows', 'failure', 'another user'])('orders a late %s separately from the newest history result', async late => {
+    await empty();
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>(resolve => { release = resolve; });
+    backend.onPath(history, () => held);
+    await focus();
+    expect(reads()).toHaveLength(2);
+    const latestFailed = late === 'empty' || late === 'rows';
+    backend.onPath(history, () => latestFailed ? failure() : json([]));
+    if (late === 'another user') {
+      await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never));
+    } else await focus();
+    await waitFor(() => expect(reads()).toHaveLength(3));
+    await act(async () => { release(late === 'empty' ? json([]) : late === 'rows' ? json([gift]) : failure()); });
+    await flush();
+    if (late === 'rows') {
+      expect(screenText()).toContain('Regalo de prueba');
+    } else {
+      expect(screenText().includes(MOVEMENTS_FAILED)).toBe(latestFailed);
+      expect(screenText().includes(EMPTY_HISTORY)).toBe(!latestFailed);
+    }
+  });
+
+  it('does not clear a failure on balance alone, or when a later retry fails', async () => {
+    await empty();
+    backend.onPath(history, failure);
+    await focus();
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    backend.onPath(history, () => pending);
+    await focus();
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    await act(async () => { release(failure()); });
+    await flush();
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  });
+
+  it('preserves the filter action and reveals the error when the filter is cleared', async () => {
+    await empty();
+    await press(getByText('Recargas'));
+    backend.onPath(history, failure);
+    await focus();
+    expect(screenText()).toContain('Sin resultados');
+    await press(getButton('Mostrar todos'));
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  });
+
+  it('keeps the later page when an earlier one-page refresh finishes last', async () => {
+    backend.onPath(history, () => json(Array.from({ length: 20 }, (_, i) => ({ ...gift, id: String(i) }))));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Regalo de prueba'));
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>(resolve => { release = resolve; });
+    backend.onPath(history, req => (req.body as { p_offset: number }).p_offset === 0
+      ? held : json([{ ...gift, id: 'later', description: 'Otra página' }]));
+    await focus();
+    expect(reads()).toHaveLength(2);
+    await act(async () => list.onEndReached?.());
+    await waitFor(() => expect(screenText()).toContain('Otra página'));
+    await act(async () => { release(json([])); });
+    await flush();
+    expect(screenText()).toContain('Otra página');
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  });
+
+  it('keeps loaded pages on a failed quiet read and ignores receipt failures', async () => {
+    backend.onPath(history, req => json((req.body as { p_offset: number }).p_offset
+      ? [{ ...gift, id: 'last', description: 'Segundo bloque' }]
+      : Array.from({ length: 20 }, (_, i) => ({ ...gift, id: String(i) }))));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Regalo de prueba'));
+    await act(async () => list.onEndReached?.());
+    await waitFor(() => expect(screenText()).toContain('Segundo bloque'));
+    backend.onPath(history, failure);
+    await focus();
+    expect(reads().at(-1)?.body).toMatchObject({ p_limit: 40, p_offset: 0 });
+    expect(screenText()).toContain('Segundo bloque');
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+    backend.onPath('/rest/v1/wallet_receipts', failure);
+    backend.onPath(history, () => json([]));
+    await focus();
+    expect(screenText()).toContain(EMPTY_HISTORY);
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+  });
+});
 
 describe('the TriciCoin tab without internet', () => {
   it('shows the last balance read on this phone and says so, never an empty history', async () => {

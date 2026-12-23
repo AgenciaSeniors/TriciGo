@@ -40,3 +40,19 @@ export function corporateAllowsRide(
   const kinds = corporateAllowedKinds(allowed);
   return kinds.length === 0 || kinds.includes(corporateRideKind(ride));
 }
+
+/**
+ * Longest comment a company request may carry (TG-234, R3).
+ * submit_corporate_client_request (00791) refuses a request whose JSON text
+ * is longer than 8000 characters. In that text the worst character a comment
+ * can hold, a control character, takes 6 (\u0001), and a quote or a line
+ * break takes 2. The other fields take under 600 even with the largest
+ * ride count. Including 200 contact characters (00796),
+ * 6 × (1000 + 200) + 600 = 7800, below the 8000 limit.
+ */
+export const CORPORATE_REQUEST_COMMENT_MAX = 1000;
+
+/** True when the comment, trimmed as it is sent, is over the limit. */
+export function corporateRequestCommentTooLong(comment: string): boolean {
+  return comment.trim().length > CORPORATE_REQUEST_COMMENT_MAX;
+}

@@ -125,12 +125,18 @@ export default function NotificationsScreen() {
   // pagination. Each read takes a number; an answer whose number is no longer
   // the latest (the filter changed, a refresh started) is dropped.
   const requestSeq = useRef(0);
+  // TG-264: the read number of the reset (refresh, focus, filter) that owns the
+  // list, or null. Set before any await, in a ref: an end-of-list callback from
+  // the render before the reset still sees loading as false and must not read a
+  // page over it. A newer reset takes over; only the owner clears it.
+  const resetOwner = useRef<number | null>(null);
 
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
     const requestId = ++requestSeq.current;
     const isCurrent = () => requestSeq.current === requestId;
-    if (!reset) pageInFlight.current = requestId;
+    if (reset) resetOwner.current = requestId;
+    else pageInFlight.current = requestId;
     setLoading(true);
     if (reset) setLoadError(false);
     try {
@@ -163,6 +169,7 @@ export default function NotificationsScreen() {
       }
     } finally {
       if (pageInFlight.current === requestId) pageInFlight.current = null;
+      if (resetOwner.current === requestId) resetOwner.current = null;
       if (isCurrent()) setLoading(false);
     }
   }, [user?.id, filter, notifications.length, t]);
@@ -261,6 +268,8 @@ export default function NotificationsScreen() {
   const handleLoadMore = () => {
     // A page lock taken by a read that a refresh has since replaced no longer counts.
     const pageBusy = pageInFlight.current !== null && pageInFlight.current === requestSeq.current;
+    // A reset in flight owns the list: no page is read over it.
+    if (resetOwner.current !== null) return;
     if (!isLoading && hasMore && !pageBusy) {
       fetchNotifications(false);
     }
