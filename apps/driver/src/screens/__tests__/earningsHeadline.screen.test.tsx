@@ -9,7 +9,7 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -83,5 +83,22 @@ describe('the Earnings headline (TG-109)', () => {
     // Master's breakdown under the headline (TG-111) adds up to it: the cover has its own line.
     expect(screenText()).toContain(tr('earnings.breakdown_discount_cover', { ns: 'driver' }));
     expect(screenText()).toContain(`+${formatCUP(553)}`);
+  }, 30000);
+
+  // At 360 dp the cover's name and amount do not fit on one line, and "+553 CUP" broke in two.
+  it('never breaks an amount: the name is what takes a second line', async () => {
+    await renderScreen(EarningsScreen);
+    const name = tr('earnings.breakdown_discount_cover', { ns: 'driver' });
+    await waitFor(() => expect(screenText()).toContain(name));
+    const [label] = queryAllByText(name);
+    const row = label!.parentElement!;
+    const amount = row.lastElementChild as HTMLElement;
+    expect(amount.textContent).toBe(`+${formatCUP(553)}`);
+    expect(getComputedStyle(amount).flexShrink).toBe('0');
+    expect(getComputedStyle(label!).flexShrink).toBe('1');
+    // With large text neither the name's longest word nor the amount fit side by side: the whole
+    // amount goes below, on the right.
+    expect(getComputedStyle(row).flexWrap).toBe('wrap');
+    expect(getComputedStyle(amount).marginLeft).toBe('auto');
   }, 30000);
 });

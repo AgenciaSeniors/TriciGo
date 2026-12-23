@@ -283,9 +283,12 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
               {!loading && (
                 <View style={{ marginTop: 12, gap: 4 }}>
                   {breakdown.map(({ label, amount }) => (
-                    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ color: palette.ink.secondary }}>{label}</Text>
-                      <Text style={{ color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
+                    // The amount never breaks: the name takes a second line. When not even that
+                    // is enough (large text), the whole amount goes below. A one-word name has no
+                    // second line to take, so it keeps its own width.
+                    <View key={label} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+                      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: label.includes(' ') ? '45%' : 'auto', color: palette.ink.secondary }}>{label}</Text>
+                      <Text style={{ flexShrink: 0, marginLeft: 'auto', textAlign: 'right', color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
                     </View>
                   ))}
                 </View>
