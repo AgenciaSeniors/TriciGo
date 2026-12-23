@@ -67,6 +67,29 @@ describe('business page with enlarged text', () => {
     return root.querySelector('main')!;
   }
 
+  it('keeps all six business benefits readable without announcing decorative icons', () => {
+    const features = page().querySelector('section')!;
+    const headings = Array.from(features.querySelectorAll('h3'));
+    expect(headings.map(heading => heading.textContent)).toEqual([
+      'Recarga vía NETOPIA',
+      'Control de presupuesto',
+      'Flota exclusiva (opcional)',
+      'Empleados ilimitados',
+      'Facturas mensuales PDF',
+      'Comisión reducida',
+    ]);
+    for (const heading of headings) {
+      const card = heading.parentElement!;
+      const description = card.querySelector('p')!;
+      expect(description.textContent?.trim()).toBeTruthy();
+      expect(card.textContent).toBe(`${heading.textContent}${description.textContent}`);
+      const icon = card.querySelector('svg')!;
+      expect(icon.getAttribute('aria-hidden')).toBe('true');
+      expect(icon.hasAttribute('tabindex')).toBe(false);
+      expect(heading.closest('[aria-hidden="true"]')).toBeNull();
+    }
+  });
+
   it('lets long words wrap and keeps the feature columns within the page', () => {
     const main = page();
     expect(main.style.overflowWrap).toBe('anywhere');

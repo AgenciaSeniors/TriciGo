@@ -39,6 +39,28 @@
     "estimated": "Estimado",
     "cancellation_fee": "Taxa de cancelamento"
   },
+  "fare_detail": {
+    "title": "Detalhes da tarifa",
+    "trip": "Tarifa da viagem",
+    "stops": "Acréscimo por paradas",
+    "raise": "Aumento da oferta (+{{pct}} %)",
+    "discount": "Desconto",
+    "share": "Desconto por compartilhar a viagem",
+    "company": "Ajuste pela tarifa da empresa",
+    "wait": "Taxa de espera",
+    "wait_minutes": "Taxa de espera ({{min}} min)",
+    "tip": "Gorjeta",
+    "total_charged": "Total cobrado",
+    "total_estimated": "Tarifa estimada",
+    "band": "Preço do horário das {{from}} às {{to}} (hora de Cuba)",
+    "band_here": "Preço do horário das {{from}} às {{to}}",
+    "weather": "Inclui ×{{times}} por mau tempo",
+    "zone": "Tarifa mínima da zona: {{zone}}",
+    "minimum": "Tarifa mínima aplicada",
+    "wait_rule": "Espera: {{free}} min grátis; depois, {{rate}} por minuto (máximo {{max}})",
+    "wait_rule_open": "Espera: {{free}} min grátis; depois, {{rate}} por minuto",
+    "wait_scheduled": "Em uma viagem agendada, a espera conta a partir da hora combinada"
+  },
   "cancel_reason": {
     "changed_plans": "Mudança de planos",
     "driver_delay": "O motorista estava demorando",

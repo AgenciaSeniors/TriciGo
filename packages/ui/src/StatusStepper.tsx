@@ -1,5 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
+import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
 
 export interface StatusStep {
@@ -22,7 +24,10 @@ export function StatusStepper({
 }: StatusStepperProps) {
   const currentIndex = steps.findIndex((s) => s.key === currentStep);
 
+  const { colorScheme } = useColorScheme();
   const isDark = variant === 'dark';
+  // Search follows the paper theme. A fixed dark registration screen overrides it.
+  const onLightPaper = !isDark && colorScheme !== 'dark';
   const completedBg = 'bg-primary-500';
   const currentBg = 'bg-primary-500';
   const pendingBg = isDark ? 'bg-neutral-700' : 'bg-neutral-200';
@@ -79,6 +84,7 @@ export function StatusStepper({
               accessibilityState={{ selected: isCurrent }}
               aria-current={isCurrent ? 'step' : undefined}
               color={isCurrent ? activeTextColor : textColor}
+              style={isCurrent && onLightPaper ? { color: colors.link.onLight } : undefined}
               className="mt-1 w-full text-center"
             >
               {step.label}
