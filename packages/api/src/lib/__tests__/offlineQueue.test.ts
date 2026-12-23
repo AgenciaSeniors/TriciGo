@@ -353,4 +353,67 @@ describe('offlineQueue', () => {
       expect(JSON.parse(saved ?? '[]')).toHaveLength(2);
     });
   });
+
+  // A phone without room refuses the queue and still takes a short note: what to take out of it
+  // at the next start (Codex, offline-one-queue-v2).
+  describe('accounts deleted on a full phone', () => {
+    const QUEUE_KEY = '@tricigo/offline-queue';
+    const NOTE_KEY = '@tricigo/offline-queue-cleanup';
+    const owner = (id: unknown) => id as string;
+    const owners = () => (JSON.parse(storage._store.get(QUEUE_KEY) ?? '[]') as { params: string[] }[]).map((m) => m.params[0]);
+
+    async function ticketsOf(...accounts: string[]) {
+      mod.registerOfflineMutation('ticket', async () => {}, { owner });
+      mod.setOnlineStatus(false);
+      for (const id of accounts) await mod.executeOrQueue('ticket', id);
+      expect(owners()).toEqual(accounts);
+    }
+
+    function fillPhone() {
+      storage.setItem.mockImplementation(async (key: string, value: string) => {
+        if (key === QUEUE_KEY) throw new Error('QuotaExceededError');
+        storage._store.set(key, value);
+      });
+    }
+
+    async function restartWithRoom() {
+      storage.setItem.mockImplementation(async (key: string, value: string) => { storage._store.set(key, value); });
+      mod = await loadFreshModule();
+      await mod.initOfflineQueue(storage);
+      await vi.waitFor(() => expect(storage._store.has(NOTE_KEY)).toBe(false));
+    }
+
+    it('forgets every one of them at the next start, not only the last', async () => {
+      await ticketsOf('A', 'B', 'C');
+      fillPhone();
+      expect(await mod.forgetOfflineQueueAccount('A')).toBe(false);
+      expect(await mod.forgetOfflineQueueAccount('B')).toBe(false);
+      expect(owners()).toEqual(['A', 'B', 'C']);
+
+      await restartWithRoom();
+      expect(owners()).toEqual(['C']);
+    });
+
+    it('forgets both when they are deleted at the same time', async () => {
+      await ticketsOf('A', 'B', 'C');
+      fillPhone();
+      await Promise.all([mod.forgetOfflineQueueAccount('A'), mod.forgetOfflineQueueAccount('B')]);
+
+      await restartWithRoom();
+      expect(owners()).toEqual(['C']);
+    });
+
+    it('keeps the note of an earlier start that could not be worked off', async () => {
+      await ticketsOf('A', 'B', 'C');
+      fillPhone();
+      await mod.forgetOfflineQueueAccount('A');
+      mod = await loadFreshModule();
+      await mod.initOfflineQueue(storage);
+      mod.registerOfflineMutation('ticket', async () => {}, { owner });
+      await mod.forgetOfflineQueueAccount('B');
+
+      await restartWithRoom();
+      expect(owners()).toEqual(['C']);
+    });
+  });
 });

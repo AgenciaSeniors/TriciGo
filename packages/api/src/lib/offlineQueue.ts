@@ -194,9 +194,27 @@ async function cleanFullPhone(entries: QueuedMutation[]): Promise<boolean> {
       unsaved = false;
       return true;
     }
-    await storage?.setItem(CLEANUP_KEY, JSON.stringify(entries.map((m) => m.id)));
+    // Added to what an earlier deletion left there: the queue on the phone still has that too.
+    await inCleanupTurn(async () => {
+      const ids = new Set([...await readCleanupNote(), ...entries.map((m) => m.id)]);
+      await storage?.setItem(CLEANUP_KEY, JSON.stringify([...ids]));
+    });
   } catch { /* the retry tick saves the queue again */ }
   return false;
+}
+
+// One at a time: a note written while an older one is being worked off was erased with it.
+let cleanupTurn: Promise<unknown> = Promise.resolve();
+function inCleanupTurn<T>(work: () => Promise<T>): Promise<T> {
+  const turn = cleanupTurn.then(work);
+  cleanupTurn = turn.catch(() => undefined);
+  return turn;
+}
+
+/** The ids a full phone could not take out of the queue it has stored. */
+async function readCleanupNote(): Promise<string[]> {
+  const raw = await storage?.getItem(CLEANUP_KEY);
+  return raw ? JSON.parse(raw) : [];
 }
 
 /** Show the change and try again now, unless the device itself reports no connection. */
@@ -524,11 +542,12 @@ async function loadQueue() {
  */
 async function finishCleanup() {
   try {
-    const raw = await storage?.getItem(CLEANUP_KEY);
-    if (!raw) return;
-    const ids: unknown[] = JSON.parse(raw);
-    queue = queue.filter((m) => !ids.includes(m.id));
-    if (await saveQueue()) await storage?.removeItem(CLEANUP_KEY);
+    await inCleanupTurn(async () => {
+      const ids = await readCleanupNote();
+      if (ids.length === 0) return;
+      queue = queue.filter((m) => !ids.includes(m.id));
+      if (await saveQueue()) await storage?.removeItem(CLEANUP_KEY);
+    });
   } catch { /* the note stays for the next start */ }
   syncRetryTimer();
 }
