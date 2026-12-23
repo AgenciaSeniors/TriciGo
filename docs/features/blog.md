@@ -11,17 +11,6 @@ links there. The list comes from `blogService.getPublishedPosts` on
   An app language of `en` selects the English title, excerpt and body.
   Other locales, including Portuguese, use Spanish. Both columns must
   be checked when [publishing](panel-posts.md).
-- Both apps draw the body with `ArticleBody` (`@tricigo/ui/ArticleBody`),
-  which reads it with `parseArticleBody` (`@tricigo/utils/articleBody`).
-  A body can be plain text, Markdown or HTML, also mixed: titles, bold,
-  italic, lists, quotes, links, images and tables become native text.
-  What it does not know loses its signs or tags and keeps its words, and
-  nothing in a body can run. A link opens only `https://`. A path of the
-  site opens on tricigo.com, or inside the rider app when the home
-  announcements already open it (`articleLink`). Images load only by
-  `https://`. The web page shares the rules for titles and lists in plain
-  text (`@tricigo/utils/textBlocks`), and shows quotes, italic and images
-  only from HTML.
 - The web index at `/blog` searches in Spanish. It keeps the query in
   `q` when paging. A card links to `/blog/[slug]`, where a published
   post is required. Changing a slug can break existing links.
@@ -33,3 +22,15 @@ can leave earlier posts visible. The rider retries a failed continuation
 at the bottom of the list, without discarding the pages already loaded.
 Only a successful empty response should show the empty state. Verify the
 web index separately with a failed list request and an empty response.
+
+Both apps draw the body with `ArticleBody` (`@tricigo/ui/ArticleBody`),
+which reads it with `parseArticleBody` (`@tricigo/utils/articleBody`).
+A body can be plain text, Markdown or HTML, also mixed: titles, bold,
+italic, lists, quotes, links, images and tables become native text.
+What it does not know loses its signs or tags and keeps its words, and
+nothing in a body can run. A link opens only `https://`. A path of the
+site opens on tricigo.com, or inside the rider app when the home
+announcements already open it (`articleLink`). Images load only by
+`https://`. The web page shares the rules for titles and lists in plain
+text (`@tricigo/utils/textBlocks`), and shows quotes, italic and images
+only from HTML.
