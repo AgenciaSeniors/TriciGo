@@ -568,6 +568,7 @@ describe('a closed inbox (TG-223)', { timeout: 30_000 }, () => {
     await press(getByText('No leídas'));
     await waitFor(() => expect(heldUnread.length).toBeGreaterThan(0), 2000);
     await first.unmount();
+    expect(useNotificationStore.getState().isLoading).toBe(false);
 
     // Opened again: «Todas», whose page answers.
     await renderScreen(NotificationsScreen);
@@ -591,8 +592,8 @@ describe('another session (TG-223)', { timeout: 30_000 }, () => {
     await flush();
   }
 
-  it('rows read for one account do not show for another, even when the store was not emptied', async () => {
-    // The count fails, so nothing binds the store to A: binding B later keeps A's rows in it.
+  it('rows read for one account do not show for another, even if the first count failed', async () => {
+    // The count fails, so nothing binds the store to A: binding B must drop the unbound page.
     answerCount = () => unavailable();
     const heldB: ((response: Response) => void)[] = [];
     answerList = (read) => read.account === A ? json([row('a1', 'NOTICE_A')]) : hold(heldB);
@@ -604,7 +605,7 @@ describe('another session (TG-223)', { timeout: 30_000 }, () => {
     await act(async () => { useAuthStore.setState({ user: { id: B } as never }); });
     await waitFor(() => expect(heldB.length).toBeGreaterThan(0), 2000);
     expect(useNotificationStore.getState().unreadOwner).toBe(B);
-    expect(storeIds()).toEqual(['a1']);
+    expect(storeIds()).toEqual([]);
     expect(screenText()).not.toContain('NOTICE_A');
 
     await act(async () => { for (const resolve of heldB.splice(0)) resolve(json([row('b1', 'NOTICE_B', false, B)])); });
@@ -670,5 +671,83 @@ describe('another session (TG-223)', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toContain(ERROR_TITLE), 2000);
     expect(screenText()).not.toContain('NOTICE_A');
     expect(screenText()).not.toContain('NOTICE_B');
+  });
+});
+
+describe('TG-223 · combined failures and a fresh visit', { timeout: 30000 }, () => {
+  it('ends pull to refresh when the filter changes while the response is pending', async () => {
+    const held: ((response: Response) => void)[] = [];
+    await openInbox();
+    answerList = read => read.filter === 'all' ? hold(held) : json([UNREAD]);
+    await pullToRefresh();
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    expect(nativeList.props?.refreshControl?.props.refreshing).toBe(true);
+    await press(getByText('No leídas'));
+    await waitFor(() => expect(screenText()).toContain(UNREAD.title));
+    expect(nativeList.props?.refreshControl?.props.refreshing).toBe(false);
+    await act(async () => { for (const resolve of held) resolve(json([READ])); });
+    expect(storeIds()).toEqual([UNREAD.id]);
+  });
+
+  it('releases only the loading indicator of the screen being closed', async () => {
+    const held: ((response: Response) => void)[] = [];
+    answerList = () => hold(held);
+    const first = await renderScreen(NotificationsScreen);
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    const count = held.length;
+    const second = await renderScreen(NotificationsScreen);
+    await waitFor(() => expect(held.length).toBeGreaterThan(count));
+    await first.unmount();
+    expect(useNotificationStore.getState().isLoading).toBe(true);
+    await second.unmount();
+    expect(useNotificationStore.getState().isLoading).toBe(false);
+    await act(async () => { for (const resolve of held) resolve(json([UNREAD])); });
+    expect(storeIds()).toEqual([]);
+  });
+
+  it.each([true, false])('hides the previous view while the next profile loads, list succeeded = %s', async (success) => {
+    answerCount = unavailable;
+    answerList = success ? () => json([UNREAD]) : unavailable;
+    await openInbox();
+    await waitFor(() => expect(screenText()).toContain(success ? UNREAD.title : ERROR_TITLE));
+    expect(useNotificationStore.getState().unreadOwner).toBeNull();
+    await backend.signIn({ id: B });
+    await act(async () => {
+      useNotificationStore.getState().bindOwner(B);
+      const { sessionGeneration } = useAuthStore.getState();
+      useAuthStore.setState({ sessionUserId: B, sessionGeneration: sessionGeneration + 1 });
+    });
+    await flush();
+    expect.soft(screenText()).not.toContain(UNREAD.title);
+    expect.soft(screenText()).not.toContain(UNREAD.body);
+    expect.soft(screenText()).not.toContain(ERROR_TITLE);
+    expect.soft(queryAllButtons('Reintentar')).toHaveLength(0);
+    expect.soft(screenText()).not.toContain('Marcar todo leído');
+    answerCount = () => unreadCountResponse(0);
+    answerList = unavailable;
+    await act(async () => { useAuthStore.setState({ user: { id: B } as never }); });
+    await waitFor(() => expect(screenText()).toContain(ERROR_TITLE));
+    expect.soft(screenText()).not.toContain('Marcar todo leído');
+  });
+
+  it('does not paginate an old empty page on a failed new visit with one unread', async () => {
+    const first = await renderScreen(NotificationsScreen);
+    await waitFor(() => expect(screenText()).toContain(EMPTY));
+    await first.unmount();
+    answerCount = () => unreadCountResponse(1, ['n1']);
+    answerList = unavailable;
+    await openInbox();
+    await waitFor(() => expect(useNotificationStore.getState().unreadCount).toBe(1));
+    await waitFor(() => expect(queryAllButtons('Reintentar')).toHaveLength(1));
+    expect.soft(screenText()).not.toContain(EMPTY);
+    expect.soft(screenText()).not.toContain(HINT);
+    const before = reads.length;
+    await reachEnd();
+    expect.soft(reads.length).toBe(before);
+    expect.soft(queryAllButtons('Reintentar')).toHaveLength(1);
+    answerList = () => json([UNREAD]);
+    await pullToRefresh();
+    await waitFor(() => expect(screenText()).toContain(UNREAD.title));
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
   });
 });

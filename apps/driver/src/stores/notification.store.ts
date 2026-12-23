@@ -215,7 +215,10 @@ export const useNotificationStore = create<NotificationState>((set) => {
   }),
   bindOwner: (owner) => set((s) => {
     if (s.unreadOwner === owner) return s;
-    // Unbound state holds nothing of another account (it starts empty and every unbind empties it).
+    // A page can arrive before the first successful unread count binds the owner.
+    if (s.unreadOwner === null && s.listView && !s.listView.startsWith(owner + ':')) {
+      return emptyUnreadState(s, owner);
+    }
     if (s.unreadOwner === null) return { unreadOwner: owner };
     return emptyUnreadState(s, owner);
   }),

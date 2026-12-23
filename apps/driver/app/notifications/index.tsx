@@ -112,10 +112,16 @@ function SkeletonNotification() {
   );
 }
 
+// Only the latest read of the shared inbox can release its loading indicator.
+let loadingRead: ReturnType<typeof startInboxRequest> | null = null;
+
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
-  const user = useAuthStore((s) => s.user);
+  const profile = useAuthStore((s) => s.user);
+  const sessionId = useAuthStore((s) => s.sessionUserId);
+  const user = sessionId === undefined || sessionId === profile?.id ? profile : null;
+  const pending = useRef<ReturnType<typeof startInboxRequest> | null>(null);
   // A new session generation (another account, or the same one back: A → B pending → A) empties
   // the inbox; it reloads without leaving the screen (TG-164, B2).
   const sessionGeneration = useAuthStore((s) => s.sessionGeneration);
@@ -143,10 +149,11 @@ export default function NotificationsScreen() {
   // land under this one's filter. A new screen mounts focused.
   const focusedRef = useRef(true);
 
-  const fetchNotifications = useCallback(async (reset = false) => {
+  const fetchNotifications = useCallback(async (reset = false, pull = false) => {
     if (!focusedRef.current) return;
     if (reset) {
       generationRef.current += 1;
+      setRefreshing(pull);
       firstPagePendingRef.current = false;
       appendingRef.current = false;
     } else if (firstPagePendingRef.current || appendingRef.current) {
@@ -158,10 +165,12 @@ export default function NotificationsScreen() {
     const { sessionUserId } = useAuthStore.getState();
     if (sessionUserId !== undefined && sessionUserId !== user.id) return;
     const generation = generationRef.current;
-    const isCurrent = () => generationRef.current === generation;
     const view = inboxView(user.id, filter);
     // Every result below is tied to this account's session: the store drops it after a switch.
     const inbox = startInboxRequest(user.id);
+    pending.current = inbox;
+    loadingRead = inbox;
+    const isCurrent = () => generationRef.current === generation && loadingRead === inbox;
     if (reset) firstPagePendingRef.current = true;
     else appendingRef.current = true;
     // Reading a page again hides its earlier failure until the new answer.
@@ -174,7 +183,7 @@ export default function NotificationsScreen() {
       .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
-      const offset = reset ? 0 : notifications.length;
+      const offset = reset ? 0 : useNotificationStore.getState().notifications.length;
       const data = await notificationService.getInboxNotifications(user.id, {
         unreadOnly: filter === 'unread',
         limit: 20,
@@ -193,14 +202,17 @@ export default function NotificationsScreen() {
       if (isCurrent()) {
         if (reset) firstPagePendingRef.current = false;
         else appendingRef.current = false;
+        if (reset) setRefreshing(false);
+        loadingRead = null;
+        pending.current = null;
         setLoading(false, inbox);
       }
     }
-  }, [user?.id, filter, notifications.length]);
+  }, [user?.id, filter, appendNotifications, setLoading, setNotifications, setUnreadCount]);
 
   useEffect(() => {
     fetchNotifications(true);
-  }, [user?.id, filter, sessionGeneration]);
+  }, [fetchNotifications, sessionGeneration]);
 
   // Before useRefreshOnFocus: its read on focus needs the screen already marked focused. The
   // cleanup runs when another screen covers this one and when this one closes.
@@ -211,19 +223,20 @@ export default function NotificationsScreen() {
       // What this inbox asked for no longer writes: the screen on top, or the next visit, owns the
       // list, and a page of this filter would land under theirs.
       generationRef.current += 1;
+      if (pending.current && pending.current === loadingRead) {
+        loadingRead = null;
+        setLoading(false, pending.current);
+      }
+      pending.current = null;
     };
-  }, []));
+  }, [setLoading]));
 
   // Stale-on-mount: reload the inbox on focus / app foreground (loop-safe — the
   // hook holds the unstable fetchNotifications in a ref).
   const refetchInbox = useCallback(() => { fetchNotifications(true); }, [fetchNotifications]);
   useRefreshOnFocus(refetchInbox);
 
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await fetchNotifications(true);
-    setRefreshing(false);
-  };
+  const handleRefresh = () => { void fetchNotifications(true, true); };
 
   const handleMarkAllRead = async () => {
     if (!user?.id) return;
@@ -292,9 +305,9 @@ export default function NotificationsScreen() {
   const view = user?.id ? inboxView(user.id, filter) : null;
   // The rows in the store are this view's: a first page read for it loaded. Another filter's or
   // another account's stay hidden until this view's own page loads (TG-223).
-  const confirmed = view !== null && listView === view;
-  const rows = useMemo(() => (confirmed ? notifications : []), [confirmed, notifications]);
   const failedHere = (f: ReadFailure | null) => f !== null && f.view === view && f.session === ownerSession;
+  const confirmed = view !== null && listView === view && (notifications.length > 0 || unreadCount === 0 || !failedHere(firstFailure));
+  const rows = useMemo(() => (confirmed ? notifications : []), [confirmed, notifications]);
   // Nothing of this view loaded and its first page failed: an error, never «Sin notificaciones».
   // The unread count says nothing here: zero unread can still mean read notifications.
   const firstPageFailed = !confirmed && failedHere(firstFailure);
@@ -305,7 +318,7 @@ export default function NotificationsScreen() {
 
   const handleLoadMore = () => {
     // A failed next page waits for its Reintentar: reaching the end again does not ask again.
-    if (confirmed && hasMore && !nextPageFailed) {
+    if (confirmed && rows.length > 0 && hasMore && !nextPageFailed) {
       fetchNotifications(false);
     }
   };
@@ -334,7 +347,8 @@ export default function NotificationsScreen() {
   const remainingUnread = Math.max(0, unreadCount - rows.filter((n) => !n.read).length);
   // A failed count leaves the total at zero: an unread notification on the page still offers the
   // action (review v5, R2).
-  const hasUnread = unreadCount > 0 || notifications.some((n) => !n.read);
+  const hasUnread = !!user?.id && (unreadCount > 0 ||
+    (listView?.startsWith(user.id + ':') && notifications.some((n) => !n.read)));
 
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
