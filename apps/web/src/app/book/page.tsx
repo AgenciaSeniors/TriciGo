@@ -2499,7 +2499,6 @@ export default function BookPage() {
                 disabled={promoResult?.valid === true && !showsSignupPromo}
                 style={{
                   flex: 1,
-                  minWidth: 0,
                   padding: '0.5rem',
                   borderRadius: '0.5rem',
                   border: promoResult?.valid ? '2px solid #22c55e' : promoResult?.valid === false ? '2px solid #ef4444' : '1px solid var(--border)',

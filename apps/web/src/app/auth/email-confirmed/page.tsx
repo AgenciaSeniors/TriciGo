@@ -58,6 +58,7 @@ export default function EmailConfirmedPage() {
         padding: 24,
         background: 'var(--bg, #0a0a0a)',
         color: 'var(--text, #f5f5f5)',
+        fontFamily: 'system-ui, sans-serif',
       }}
     >
       <div style={{ maxWidth: 420, textAlign: 'center' }}>

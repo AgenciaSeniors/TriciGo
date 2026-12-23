@@ -28,6 +28,7 @@ export default function BookError({
         maxWidth: '100%',
         boxSizing: 'border-box',
         textAlign: 'center',
+        fontFamily: 'Montserrat, system-ui, sans-serif',
       }}
     >
       <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🚧</div>

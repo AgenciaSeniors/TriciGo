@@ -4,6 +4,7 @@
 .track-page {
   min-height: 100vh;
   background: var(--bg-page);
+  font-family: 'Montserrat', system-ui, sans-serif;
 }
 
 .track-layout {

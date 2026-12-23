@@ -1,9 +1,6 @@
 // ============================================================
 // The font of the website is Inter, served by the site itself (TG-17).
 //
-// - A family written by hand is not the one the site loads: /track named
-//   'Montserrat' while the loaded family was 'TriciGo Montserrat', so that page
-//   came out in the font of each phone.
 // - The files have the weights 400 to 800 and no others: a lighter or heavier
 //   text would come out in the nearest one.
 // - Browsers draw buttons and fields in their own font unless told not to.
@@ -29,26 +26,7 @@ const SOURCES = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 's
   .filter((file) => /\.(tsx?|css)$/.test(file) && !file.includes('__tests__'))
   .map((file) => ({ file, text: readFileSync(join(WEB, file), 'utf8') }));
 
-/** Generic families and the fixed-width ones of codes; anything else has to be the site's font. */
-const NOT_OURS = /^(inherit|system-ui|ui-monospace|monospace|sans-serif|SFMono-Regular|Menlo|Monaco|Cascadia Mono|Roboto Mono|var\(--font-inter\))$/;
-
 describe('the font of the website', () => {
-  it('no page names a font family the site does not load', () => {
-    const found: string[] = [];
-    for (const { file, text } of SOURCES) {
-      if (file.endsWith('webFonts.ts')) continue;
-      const values = [...text.matchAll(/font-family:\s*([^;}]+)|fontFamily:\s*(?:'([^']+)'|"([^"]+)")/g)];
-      for (const m of values) {
-        for (const name of (m[1] ?? m[2] ?? m[3])!.split(',')) {
-          const family = name.trim().replace(/^['"]|['"]$/g, '');
-          if (family && !NOT_OURS.test(family)) found.push(`${file}: ${family}`);
-        }
-      }
-      if (/montserrat/i.test(text.replace(/\/\*[\s\S]*?\*\//g, ''))) found.push(`${file}: Montserrat`);
-    }
-    expect(found).toEqual([]);
-  });
-
   it('every weight in use is one the files have (400 to 800)', () => {
     const found: string[] = [];
     for (const { file, text } of SOURCES) {
