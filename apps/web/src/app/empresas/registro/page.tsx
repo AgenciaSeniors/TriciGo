@@ -20,6 +20,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
+  corporateRequestRidesText,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
@@ -459,10 +460,10 @@ export default function EmpresasRegistroPage() {
           </label>
           <input
             id="rides"
-            type="number"
-            min={0}
+            type="text"
+            inputMode="numeric"
             value={estimatedRides}
-            onChange={(e) => setEstimatedRides(e.target.value)}
+            onChange={(e) => setEstimatedRides(corporateRequestRidesText(e.target.value))}
             placeholder={t('company_signup.rides_placeholder', { defaultValue: 'Ej: 80' })}
             style={inputStyle}
           />

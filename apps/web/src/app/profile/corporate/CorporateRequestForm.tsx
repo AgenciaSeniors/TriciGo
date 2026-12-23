@@ -13,6 +13,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
+  corporateRequestRidesText,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
@@ -279,7 +280,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       <div style={cardStyle}>
         <h3 style={sectionTitle}>{t('corporate_form.section_operation', { defaultValue: 'Operación' })}</h3>
         <label style={labelStyle}>{t('corporate_form.rides_label', { defaultValue: 'Viajes estimados por mes' })}</label>
-        <input style={inputStyle} type="number" value={estimatedRides} onChange={(e) => setEstimatedRides(e.target.value)} placeholder={t('corporate_form.rides_placeholder', { defaultValue: 'Ej: 200' })} />
+        <input style={inputStyle} type="text" inputMode="numeric" value={estimatedRides} onChange={(e) => setEstimatedRides(corporateRequestRidesText(e.target.value))} placeholder={t('corporate_form.rides_placeholder', { defaultValue: 'Ej: 200' })} />
         <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.hours_label', { defaultValue: 'Horarios habituales (HH:MM)' })}</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           {/* Fits the card and uses the page font (V13). */}

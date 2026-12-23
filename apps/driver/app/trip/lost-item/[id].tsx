@@ -162,7 +162,7 @@ export default function DriverLostItemScreen() {
             </View>
             <View className="flex-1">
               <Text variant="label" color="primary">
-                {t('lost_found.item_category')}{' '}
+                {t('lost_found.item_category')}{': '}
                 {t(`lost_found.category_${category}`, { ns: 'rider' })}
               </Text>
               <Text variant="bodySmall" color="primary" className="opacity-70">

@@ -91,7 +91,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
       setDocuments(docs);
       setSelfieChecks(checks);
     } catch (err) {
-      if (current() && read === reads.current) setError(readErrorKey(err, 'driver.documents'));
+      if (current() && read === reads.current) setError(readErrorKey(err, 'driver/documents'));
     } finally {
       if (current() && read === reads.current) setLoading(false);
     }
@@ -152,7 +152,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
         const fleet = await driverService.getVehicles(driverId);
         if (!current()) return;
         if (!vehicleId || !fleet.some(v => v.id === vehicleId && v.driver_id === driverId && !v.removed_at)) {
-          Alert.alert(t('verification.vehicle_unavailable'));
+          Alert.alert(t('verification.vehicle_unavailable_title'), t('verification.vehicle_unavailable'));
           await fetchData();
           return;
         }
@@ -189,7 +189,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
       if (rec.meta.driverId && rec.meta.driverId !== driverId) return;
       const vehicleId = isVehicleDocument(docType) ? rec.meta.vehicleId : undefined;
       if (isVehicleDocument(docType) && (!vehicleId || rec.meta.driverId !== driverId)) {
-        Alert.alert(t('verification.vehicle_unavailable'));
+        Alert.alert(t('verification.vehicle_unavailable_title'), t('verification.vehicle_unavailable'));
         return;
       }
       void replace({ docType, vehicleId }, rec.asset);
@@ -313,7 +313,10 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                 <View key={doc.id} style={{ backgroundColor: palette.bg.elev1, borderColor: palette.line,
                   borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12 }}>
                   {scoped && (
-                    <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '600', marginBottom: 8 }}>
+                    // Without the vehicle this is a notice, not the heading of the card.
+                    <Text variant={vehicle ? 'body' : 'caption'} style={vehicle
+                      ? { color: palette.ink.primary, fontWeight: '600', marginBottom: 8 }
+                      : { color: palette.ink.secondary, marginBottom: 8 }}>
                       {vehicle && matching.length > 1
                         ? t('verification.vehicle_number', { label, number: matching.indexOf(vehicle) + 1 }) : label}
                     </Text>

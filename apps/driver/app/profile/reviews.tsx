@@ -125,7 +125,7 @@ export default function DriverReviewsScreen() {
       (err) => {
         if (generation !== generationRef.current) return;
         reloadingRef.current = false;
-        setError(readErrorKey(err, 'driver.reviews'));
+        setError(readErrorKey(err, 'driver/reviews'));
         setLoading(false);
         setRefreshing(false);
         endRetry();
@@ -187,7 +187,7 @@ export default function DriverReviewsScreen() {
       setPage(nextPage);
     } catch (err) {
       if (generation !== generationRef.current) return;
-      setError(readErrorKey(err, 'driver.reviews_more'));
+      setError(readErrorKey(err, 'driver/reviews_more'));
     } finally {
       if (generation === generationRef.current) appendingRef.current = false;
     }

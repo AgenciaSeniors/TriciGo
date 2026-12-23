@@ -150,6 +150,10 @@ it('never redirects a PDF if B disappears after opening the alert', async () => 
   vehicles.pop();
   await act(async () => { await pdf?.onPress?.(); });
   expect(upload).not.toHaveBeenCalled();
+  // Android cuts the title of an alert at two lines: the sentence goes in its text.
+  expect(dialog.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    tr('verification.vehicle_unavailable_title', { ns: 'driver' }), tr('verification.vehicle_unavailable', { ns: 'driver' }),
+  ]);
 });
 
 it('keeps personal documents driver-wide and independent from vehicle rows', async () => {

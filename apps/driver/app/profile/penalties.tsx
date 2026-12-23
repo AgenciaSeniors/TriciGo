@@ -52,7 +52,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
       setRead({ status: 'ready', rows: data });
     } catch (err) {
       if (request !== latestRequest.current) return;
-      setRead({ status: 'error', messageKey: readErrorKey(err, 'driver.penalties') });
+      setRead({ status: 'error', messageKey: readErrorKey(err, 'driver/penalties') });
     }
     setRefreshing(false);
   }, [userId]);
