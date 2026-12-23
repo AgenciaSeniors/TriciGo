@@ -43,9 +43,10 @@ export const NOTIFICATION_TYPES = [
   'blog',
   'news',
   'system',
+  // The one-shot bonus of 00245, which the panel can still send.
+  'wallet_v2_migration',
   // Nothing writes these any more, but rows that have them stay.
   'ride_updates',
-  'wallet_v2_migration',
   'partner_coupon',
 ] as const;
 

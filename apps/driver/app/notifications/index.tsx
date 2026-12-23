@@ -226,7 +226,8 @@ export default function NotificationsScreen() {
         }}
         accessibilityRole="button"
         accessibilityLabel={`${notif.title}: ${notif.body}`}
-        aria-valuetext={notif.read ? undefined : t('notifications.unread_mark')}
+        // Empty and not undefined: without the text, Android keeps saying «No leída» on a row that was read.
+        aria-valuetext={notif.read ? '' : t('notifications.unread_mark')}
       >
         <View className="mr-3">
           {/* This page is light whatever the phone's theme is. */}

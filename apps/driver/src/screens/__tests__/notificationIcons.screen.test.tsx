@@ -7,8 +7,9 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanupScreens, getButton, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import { NOTIFICATION_TYPES } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -127,11 +128,30 @@ describe('without the colour', () => {
     expect(await marks(INBOX.find((n) => !n.read)!.type)).toEqual({ weight: 600, dots: 1 });
   });
 
-  it('a screen reader says that it is unread', async () => {
+  it('a screen reader says that it is unread, and stops when the row on screen is read', async () => {
     await renderScreen(NotificationsScreen);
-    const value = async (read: boolean) =>
-      (await waitFor(() => getButton(`Aviso ${INBOX.find((n) => n.read === read)!.type}: Texto`))).getAttribute('aria-valuetext');
-    expect(await value(false)).toBe('No leída');
-    expect(await value(true)).toBeNull();
+    const name = `Aviso ${INBOX.find((n) => !n.read)!.type}: Texto`;
+    const row = await waitFor(() => getButton(name));
+    expect(row.getAttribute('aria-valuetext')).toBe('No leída');
+
+    await press(getByText(tr('notifications.mark_all_read', { ns: 'driver' })));
+    // An empty text, not a missing one: without the key, Android keeps saying the last one.
+    await waitFor(() => expect(row.getAttribute('aria-valuetext')).toBe(''));
+    expect(getButton(name)).toBe(row);
+  });
+});
+
+describe('an offer', () => {
+  it('shows the vehicle its data names, and a ride when it names none', async () => {
+    const offer = (service: string | null) => ({ ...INBOX[0]!, id: `n-${service}`, type: 'ride_offer', title: `Oferta ${service}`, data: service ? { service_type: service } : null });
+    inbox = [offer('triciclo_basico'), offer('moto_standard'), offer('auto_confort'), offer('mensajeria'), offer(null)] as unknown as typeof INBOX;
+    await renderScreen(NotificationsScreen);
+    const drawing = async (title: string) =>
+      (await waitFor(() => getButton(`${title}: Texto`))).querySelector<HTMLElement>('[data-icon]')!.dataset.icon;
+    expect(await drawing('Oferta triciclo_basico')).toBe('MaterialCommunityIcons:rickshaw');
+    expect(await drawing('Oferta moto_standard')).toBe('MaterialCommunityIcons:motorbike');
+    expect(await drawing('Oferta auto_confort')).toBe('Ionicons:car');
+    expect(await drawing('Oferta mensajeria')).toBe('Ionicons:map');
+    expect(await drawing('Oferta null')).toBe('Ionicons:map');
   });
 });
