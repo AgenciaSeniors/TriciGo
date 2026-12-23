@@ -473,42 +473,56 @@ describe.each(['es', 'en', 'pt'] as const)('the header pill in %s: off shift, on
   });
 });
 
-describe.each(['es', 'en', 'pt'] as const)('off shift during a trip, in %s: the header keeps the words, the trip sheet has none (TG-389)', (lang) => {
+describe.each(['es', 'en', 'pt'] as const)('off shift during a trip, in %s: the dot in the header, the words in the trip sheet (TG-389)', (lang) => {
   const offline = () => i18n.getResource(lang, 'driver', 'home.offline') as string;
-  /** The trip stays open, and the state is written once: in the header, next to its dot. */
-  function expectWrittenOnce() {
-    expect(screenText()).toContain('Hotel Nacional');
-    const written = queryAllByText(offline()).filter((el) => !el.children.length);
-    expect(written).toHaveLength(1);
-    const pills = document.querySelectorAll<HTMLElement>('[aria-live="polite"][aria-label]');
-    expect([...pills].filter((el) => el.getAttribute('aria-label') === offline())).toEqual([written[0]!.parentElement]);
-    const dot = written[0]!.previousElementSibling!;
-    expect(hex(parseColor(getComputedStyle(dot).backgroundColor)!)).toBe('#737373');
-  }
+  const written = () => queryAllByText(offline()).filter((el) => !el.children.length);
 
-  beforeEach(async () => {
-    await i18n.changeLanguage(lang);
-    const trip = row('in_progress');
+  /** The trip stays open; the state is written once, in its sheet, and announced once, by the header. */
+  function expectInTheSheet() {
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE);
+    const pills = document.querySelectorAll<HTMLElement>(`[aria-live="polite"][aria-label="${offline()}"]`);
+    expect(pills).toHaveLength(1);
+    expect(pills[0]!.textContent).toBe('');
+    expect(hex(parseColor(getComputedStyle(pills[0]!.children[0]!).backgroundColor)!)).toBe('#737373');
+    expect(pills[0]!.parentElement!.parentElement!.textContent).not.toContain(offline());
+
+    expect(written()).toHaveLength(1);
+    const words = written()[0]!;
+    expect(words.closest('[aria-live]')).toBeNull();
+    expectReadable(offline(), midnightEmber.map.bg.canvas);
+    const dot = words.previousElementSibling!;
+    expect(contrast(parseColor(getComputedStyle(dot).backgroundColor)!, behind(words, midnightEmber.map.bg.canvas))).toBeGreaterThanOrEqual(3);
+  }
+  const open = async (status: Ride['status']) => {
+    const trip = row(status, status === 'completed' ? { final_fare_cup: 2600, completed_at: new Date().toISOString() } : {});
     await backendFor(trip).signIn({ id: USER });
     useDriverRideStore.getState().setActiveTrip(trip);
-  });
-
-  it('suspended with a passenger on board', async () => {
     await renderScreen(HomeScreen);
     await settle();
-    expect(screenText()).not.toContain(offline());
+  };
+
+  beforeEach(() => i18n.changeLanguage(lang));
+
+  it('suspended with a passenger on board, and back on shift', async () => {
+    await open('in_progress');
+    expect(written()).toHaveLength(0);
     await act(async () => {
       useDriverStore.setState((s) => ({ isOnline: false, profile: { ...s.profile!, status: 'suspended', is_online: false } }));
     });
-    expectWrittenOnce();
+    expectInTheSheet();
+    await signal(false);
+    expectInTheSheet();
+    await signal(true);
+    await act(async () => { useDriverStore.setState({ isOnline: true }); });
+    expect(written()).toHaveLength(0);
   });
 
-  it('a trip recovered with the shift already over', async () => {
-    useDriverStore.setState({ isOnline: false });
-    await renderScreen(HomeScreen);
-    await settle();
-    expectWrittenOnce();
-  });
+  it.each(['accepted', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination', 'completed'] as const)(
+    'a trip recovered with the shift already over (%s)', async (status) => {
+      useDriverStore.setState({ isOnline: false });
+      await open(status);
+      expectInTheSheet();
+    });
 });
 
 describe('the header pill off shift: its shape and its dot (TG-389)', () => {
