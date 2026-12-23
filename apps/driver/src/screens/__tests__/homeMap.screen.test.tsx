@@ -11,9 +11,10 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NetInfo from '@react-native-community/netinfo';
 import { StatusBar } from 'react-native';
-import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -43,6 +44,18 @@ vi.mock('@expo/vector-icons', async () => {
   const { createElement } = await import('react');
   return { Ionicons: ({ name, color }: { name: string; color?: string }) => createElement('span', { 'data-icon': name, style: { color } }) };
 });
+// The shared stand-in draws no colours: here they are what hides the names under the clock.
+const fades = vi.hoisted(() => [] as { colors: string[]; locations?: number[]; style: { top?: number; left?: number; right?: number; height?: number }; pointerEvents?: string }[]);
+vi.mock('expo-linear-gradient', async () => {
+  const { createElement } = await import('react');
+  const { View } = await import('react-native');
+  return {
+    LinearGradient: ({ children, ...props }: { children?: never; style: never; pointerEvents?: never }) => {
+      fades.push(props as never);
+      return createElement(View, { style: props.style, pointerEvents: props.pointerEvents }, children);
+    },
+  };
+});
 // The floating bubble is a native module.
 vi.mock('../../../modules/driver-overlay', () => ({ isDriverOverlayAvailable: false, DriverOverlay: {} }));
 vi.mock('@/hooks/useOverlayBubble', () => ({ useOverlayBubble: () => undefined }));
@@ -64,6 +77,7 @@ const heard = vi.mocked(NetInfo.addEventListener).mock.calls.map(([listener]) =>
 
 beforeEach(() => {
   fakeMap.reset();
+  fades.length = 0;
   useDriverRideStore.setState({ activeTrip: null });
 });
 afterEach(() => {
@@ -118,6 +132,50 @@ describe('the home over the map', () => {
     expect(fakeMap.props!.styleURL).toBe(mapStyleFor(theme));
     const bar = vi.mocked(StatusBar as unknown as (props: { barStyle?: string }) => null).mock.calls.at(-1)?.[0];
     expect(bar?.barStyle).toBe(theme === 'dark' ? 'light-content' : 'dark-content');
+  });
+
+  it.each([
+    ['light', 'home'], ['light', 'trip'], ['dark', 'home'], ['dark', 'trip'],
+  ] as const)('no street name is under the clock and the battery, in %s, on the %s', async (theme, place) => {
+    const statusBar = 28;
+    setSafeAreaInsets({ top: statusBar });
+    await showHome(theme);
+    if (place === 'trip') {
+      fades.length = 0;
+      await act(async () => useDriverRideStore.setState({ activeTrip: { id: 'r1', status: 'in_progress', service_type: 'moto_standard' } as never }));
+    }
+    const land = parseColor(MAP_THEME[theme].base.land)!;
+    const isLand = (color: string) => JSON.stringify({ ...parseColor(color)!, a: 1 }) === JSON.stringify(land);
+    const fade = fades.filter(({ colors, style: { top, left, right } }) => colors.every(isLand) && top === 0 && left === 0 && right === 0).at(-1);
+    expect(fade, 'a fade of the land of the map at the top of the screen').toBeDefined();
+    const { colors, style, pointerEvents } = fade!;
+    const stops = (fade!.locations ?? colors.map((_, i) => i / (colors.length - 1))).map((share) => share * style.height!);
+    const alphas = colors.map((color) => parseColor(color)!.a);
+    /** How much of the map the fade covers at a height. */
+    const covers = (y: number) => {
+      const next = stops.findIndex((stop) => stop >= y);
+      if (next <= 0) return next < 0 ? 0 : alphas[0]!;
+      const share = (y - stops[next - 1]!) / (stops[next]! - stops[next - 1]!);
+      return alphas[next - 1]! + (alphas[next]! - alphas[next - 1]!) * share;
+    };
+    // Down to the header, 8 points under the status bar: half a name in between reads worse than none.
+    for (let y = 0; y <= statusBar + 8; y += 1) expect(covers(y), `at ${y}`).toBeCloseTo(1);
+    // Short: it does not take the map away, nor the finger.
+    expect(covers(statusBar + 32)).toBe(0);
+    expect(pointerEvents).toBe('none');
+  });
+
+  it('without signal the header and the sheet say the same as the map', async () => {
+    await showHome('light');
+    getByText(tr('home.idle_status', D));
+    await act(async () => heard.forEach((listener) => listener({ isConnected: false, isInternetReachable: false })));
+    await waitFor(() => getByText(tr('map.no_signal_home', D)), 5000);
+    // In the header it is an icon: the words did not fit at 360 points. A screen reader hears them.
+    const said = [...document.querySelectorAll(`[aria-label="${tr('home.reconnecting', D)}"]`)];
+    expect(said.some((element) => element.querySelector('[data-icon="cloud-offline-outline"]'))).toBe(true);
+    getByText(tr('home.reconnecting', D));
+    expect(screenText()).not.toContain(tr('home.online', D));
+    expect(screenText()).not.toContain(tr('home.idle_status', D));
   });
 
   it.each(THEMES)('the header reads over the map, in %s', async (theme) => {

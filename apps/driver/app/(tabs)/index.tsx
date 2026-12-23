@@ -67,7 +67,6 @@ import { useDeliveryMode } from '@/hooks/useDeliveryMode';
 import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useDemandHotspots } from '@/hooks/useDemandHotspots';
 import { usePopularLocations } from '@/hooks/usePopularLocations';
 import { useNearbyDrivers } from '@/hooks/useNearbyDrivers';
@@ -1334,16 +1333,8 @@ function NativeDriverHomeScreen() {
         )}
       </View>
 
-      {/* ── Layer 1.5: Top scrim ── The map fades into its own land under the status
-           bar, so the system clock does not collide with street names, on the light
-           map and on the dark one. pointerEvents=none so map gestures pass straight
-           through. */}
+      {/* ── Layer 1.5: the system clock over the map ── */}
       <MapStatusBar theme={mapTheme} />
-      <LinearGradient
-        pointerEvents="none"
-        colors={[`${mapLand}E6`, `${mapLand}00`]}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + 56 }}
-      />
 
       {/* ── Layer 2: Floating header + badges ── */}
       <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
