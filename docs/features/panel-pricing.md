@@ -9,6 +9,9 @@ Reading the current rate requires no changes.
 ## Catalog and rules
 
 `/settings/service-types` calls `adminService.getServiceTypeConfigs`.
+It edits one service at a time in a window that sends only the fields
+that changed. A price must be a whole number from 0: an empty field is
+refused, never saved as 0. Turning a service off asks first.
 Bicycle delivery follows motorcycle prices. In `/settings/pricing`,
 `getPricingRulesPage` and `getPricingRulesTotal` apply the service filter.
 The table also displays zone, time window, applicable days and activation.

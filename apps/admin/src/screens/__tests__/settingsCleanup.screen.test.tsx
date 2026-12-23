@@ -73,7 +73,7 @@ describe('settings without effect are gone', () => {
     await waitFor(() => expect(screenText()).toContain('sos_enabled'));
     expect(screenText()).not.toContain('Sin efecto en las apps');
     expect(screenText()).not.toContain('Ninguna app lo lee todavía');
-    await press(document.querySelector<HTMLElement>('[aria-label="Toggle sos_enabled"]')!);
+    await press(document.querySelector<HTMLElement>('[aria-label="sos_enabled"]')!);
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain(at('feature_flags.turn_off_confirm'));
   });
 

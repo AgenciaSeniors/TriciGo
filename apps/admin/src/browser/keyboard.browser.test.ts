@@ -248,3 +248,51 @@ describe.concurrent('a window', () => {
     expect(await focused(page)).toBe('Más acciones');
   });
 });
+
+describe.concurrent('the photo of a place', () => {
+  const photo = (page: Page) => page.getByRole('dialog').locator('img').evaluate((el) => ({ left: parseFloat(el.style.left), top: parseFloat(el.style.top) }));
+
+  it('is framed with the arrows, and never leaves an empty edge', async ({ open }) => {
+    const page = await open({ show: 'crop', width: 1366, height: 900 });
+    await page.getByRole('dialog').locator('img').evaluate((el) => (el as HTMLImageElement).decode());
+    await expectFocus(page, 'Encuadre de la foto: muévela con las flechas');
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('[role="dialog"] img')?.style.top);
+    const start = await photo(page);
+    await press(page, 'ArrowDown');
+    const lower = await photo(page);
+    expect(lower.top).toBeGreaterThan(start.top + 10);
+    await press(page, 'Shift+ArrowUp');
+    expect((await photo(page)).top).toBeCloseTo(lower.top - 1, 1);
+    // The photo is as wide as the window: there is nothing to show at its sides.
+    await press(page, 'ArrowRight', 3);
+    expect((await photo(page)).left).toBeCloseTo(start.left, 1);
+    await press(page, 'ArrowDown', 60);
+    expect((await photo(page)).top).toBeCloseTo(0, 1);
+    // Tab goes on to the zoom, and closer there is room at the sides.
+    await press(page, 'Tab');
+    await expectFocus(page, 'Acercar');
+    await press(page, 'End');
+    await press(page, 'Shift+Tab');
+    await press(page, 'ArrowRight');
+    expect((await photo(page)).left).toBeGreaterThan(-1.5 * 600);
+    expect((await photo(page)).left).not.toBeCloseTo(start.left, 0);
+  });
+});
+
+describe.concurrent('the pages of a history', () => {
+  it('are turned without losing the button, also at the last one', async ({ open }) => {
+    const page = await open({ show: 'history', width: 1366, height: 900 });
+    await tabTo(page, 'Siguiente');
+    await press(page, 'Enter');
+    await page.waitForTimeout(150);
+    expect(await focused(page)).toBe('Siguiente');
+    await press(page, 'Enter');
+    await page.waitForTimeout(150);
+    expect(await page.getByText('Página 3').count()).toBe(1);
+    expect(await focused(page)).toBe('Siguiente');
+    // There is no fourth page: the button stays, says so, and does nothing.
+    await press(page, 'Enter');
+    await page.waitForTimeout(150);
+    expect(await page.getByText('Página 3').count()).toBe(1);
+  });
+});

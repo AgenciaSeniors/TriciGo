@@ -78,7 +78,7 @@ export default function SegmentsPage() {
       missed_ride: 'Sin chofer',
       lapsed: 'Viajaron, +30 días sin pedir',
       new_users: 'Recién llegados',
-      power_users: 'Power users',
+      power_users: 'Los que más piden',
       inactive: 'Inactivos',
       by_city: 'Por provincia',
     };

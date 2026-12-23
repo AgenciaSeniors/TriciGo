@@ -135,7 +135,10 @@
     "show_less": "Ver menos",
     "showing": "Mostrando",
     "uploading": "Enviando…",
-    "more_actions": "Mais ações"
+    "more_actions": "Mais ações",
+    "activate": "Ativar",
+    "deactivate": "Desativar",
+    "changes_saved": "Alterações salvas"
   },
   "header": {
     "panel_label": "Cabeçalho do painel",
@@ -1480,15 +1483,25 @@
   },
   "service_types": {
     "title": "Tipos de serviço",
-    "col_slug": "Slug",
-    "col_name_es": "Nome ES",
     "col_base": "Base",
-    "col_per_km": "Por KM",
-    "col_per_min": "Por Min",
-    "col_min": "Mín",
+    "col_per_km": "Por km",
+    "col_per_min": "Por minuto",
+    "col_min": "Mínima",
     "col_passengers": "Passageiros",
-    "col_active": "Ativo",
-    "no_service_types": "Sem tipos de serviço"
+    "col_active": "Status",
+    "no_service_types": "Sem tipos de serviço",
+    "col_name": "Nome",
+    "description": "Os veículos que podem ser pedidos e o preço que se aplica quando nenhuma regra de tarifa cobre o horário. Fica guardado em dólares: o CUP muda sozinho com a taxa do ElToque.",
+    "edit_title": "Editar {{name}}",
+    "edit_help": "Digite o preço de hoje em CUP. O valor em dólares é o que fica guardado, e o CUP é recalculado com a taxa do ElToque.",
+    "min_help": "É também o piso: uma corrida com preço menor é rejeitada.",
+    "error_name": "Digite um nome.",
+    "error_amount": "Digite um número inteiro, de 0 em diante.",
+    "error_passengers": "Digite um número inteiro, de 0 a {{max}}.",
+    "deactivate_title": "Desativar {{name}}?",
+    "deactivate_confirm": "O app e o site deixam de dar preço, então ninguém poderá pedir até você ativar de novo. As corridas já pedidas continuam.",
+    "activate_title": "Ativar {{name}}?",
+    "activate_confirm": "Será possível pedir de novo no app e no site."
   },
   "pricing": {
     "follows_moto": "Segue o preço da moto",
@@ -1538,14 +1551,20 @@
   },
   "zones": {
     "title": "Zonas operacionais",
-    "map_note": "Edição de polígonos disponível em versão futura com integração de mapas.",
+    "map_note": "Aqui você altera o nome e o status de cada zona. Os limites não são editados pelo painel.",
     "type_operational": "Operacional",
     "type_restricted": "Restrita",
     "col_name": "Nome",
     "col_type": "Tipo",
     "col_surge_multiplier": "Multiplicador surge",
-    "col_active": "Ativo",
-    "no_zones": "Nenhuma zona configurada"
+    "col_active": "Status",
+    "no_zones": "Nenhuma zona configurada",
+    "edit_title": "Editar {{name}}",
+    "error_name": "Digite um nome.",
+    "deactivate_title": "Desativar {{name}}?",
+    "deactivate_confirm": "Se tiver tarifa mínima, ela deixa de valer nas corridas novas. As corridas já pedidas mantêm o preço.",
+    "activate_title": "Ativar {{name}}?",
+    "activate_confirm": "Se tiver tarifa mínima, ela vale nas corridas novas."
   },
   "surge_zones": {
     "title": "Zonas de tarifa dinâmica",
@@ -1582,7 +1601,8 @@
     "turn_on": "Ligar",
     "turn_off": "Desligar",
     "turn_on_confirm": "A função é ligada para todas as pessoas que usam o TriciGo, sem publicar uma versão nova.",
-    "turn_off_confirm": "A função é desligada para todas as pessoas que usam o TriciGo, sem publicar uma versão nova."
+    "turn_off_confirm": "A função é desligada para todas as pessoas que usam o TriciGo, sem publicar uma versão nova.",
+    "requires_super_admin": "Só um super admin pode fazer alterações nesta página. Sua conta pode ver os valores."
   },
   "settings": {
     "title": "Configurações",
@@ -1617,7 +1637,8 @@
     "automation": "Automatização",
     "automation_desc": "Regras de aprovação e resolução automáticas",
     "cities": "Cidades",
-    "cities_desc": "Gerenciar cidades e áreas de operação"
+    "cities_desc": "Gerenciar cidades e áreas de operação",
+    "super_admin_only": "Só um super admin pode alterar estes valores. Sua conta pode vê-los."
   },
   "cities": {
     "title": "Cidades",
@@ -1908,7 +1929,7 @@
     "exchange_rate_fallback_cup_help": "Taxa USD/CUP de reserva caso não haja taxa atual configurada",
     "openweather_api_key": "API Key do OpenWeatherMap",
     "openweather_api_key_help": "Chave para consultas de clima. Obter em openweathermap.org",
-    "weather_surge_enabled": "Surge por clima ativo",
+    "weather_surge_enabled": "Acréscimo por mau tempo ativo",
     "weather_surge_enabled_help": "Ativar/desativar o aumento automático de tarifa por mau tempo (chuva, tempestade, frio)",
     "weather_surge_multiplier": "Multiplicador por mau tempo (atual)",
     "weather_surge_multiplier_help": "Valor atual do acréscimo por clima (escrito pelo sistema a cada 15 min). 1.0 = sem acréscimo.",
@@ -1964,9 +1985,9 @@
     "cancel_rating_value_third": "Estrelas a partir da terceira desistência tardia",
     "cancel_rating_value_third_help": "Estrelas que a 3ª+ cancelação tardia em 24h contribui. Padrão 2.0",
     "cancel_rating_event_window_days": "Validade dos cancelamentos na avaliação",
-    "cancel_rating_event_window_days_help": "Dias que um evento de cancelação continua contando no rating (0 = permanente). Padrão 90",
+    "cancel_rating_event_window_days_help": "Dias que um evento de cancelação continua contando na avaliação (0 = permanente). Padrão 90",
     "low_rating_rider_threshold": "Nota a partir da qual se limita a primeira rodada",
-    "low_rating_rider_threshold_help": "Rating abaixo do qual o passageiro recebe a 1ª rodada de despacho reduzida (0 desativa). Padrão 3.0",
+    "low_rating_rider_threshold_help": "Avaliação abaixo da qual o passageiro recebe a 1ª rodada de despacho reduzida (0 desativa). Padrão 3.0",
     "low_rating_rider_dispatch_limit": "Máximo de motoristas na primeira rodada limitada",
     "low_rating_rider_dispatch_limit_help": "Máximo de motoristas na 1ª rodada para passageiros abaixo do limite. Padrão 5",
     "low_rating_rider_radius_m": "Raio de busca na primeira rodada limitada",
@@ -2640,7 +2661,7 @@
     "page_description": "Os mesmos grupos de passageiros que você pode escolher em Campanhas. O CSV traz o segmento completo.",
     "load_error": "Não foi possível carregar os segmentos.",
     "type_new_users": "Recém-chegados",
-    "type_power_users": "Power users",
+    "type_power_users": "Quem mais pede",
     "type_inactive": "Inativos",
     "type_by_city": "Por província",
     "choose_city_aria": "Selecionar cidade",
@@ -2694,7 +2715,7 @@
     "name_placeholder": "Nome da campanha",
     "label_segment": "Segmento",
     "segment_new_users": "Recém-chegados",
-    "segment_power_users": "Power users",
+    "segment_power_users": "Quem mais pede",
     "segment_inactive": "Inativos",
     "segment_all": "Todos",
     "segment_by_city": "Por cidade",

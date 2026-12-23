@@ -28,6 +28,10 @@ import { AdminDialog, DialogButton } from './ui/AdminDialog';
 const MAX_OUT_W = 1360;
 const JPEG_QUALITY = 0.85;
 const MAX_ZOOM = 4;
+/** One arrow key moves the photo a twentieth of the window; with Shift, one pixel. */
+const ARROWS: Record<string, [x: number, y: number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+};
 
 interface Props {
   file: File;
@@ -48,7 +52,6 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
   const [error, setError] = useState<string | null>(null);
 
   const boxRef = useRef<HTMLDivElement>(null);
-  const zoomRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; ox: number; oy: number } | null>(null);
 
   // Object URL for the on-screen preview, revoked on unmount.
@@ -100,6 +103,14 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
     }));
   };
   const endDrag = () => { dragRef.current = null; };
+  // The same as dragging, for who works without a mouse.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const arrow = ARROWS[e.key];
+    if (!arrow || !geom || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 1 : geom.boxW / 20;
+    setOffset((o) => clampCropOffset({ ...geom, zoom, offsetX: o.x + arrow[0] * step, offsetY: o.y + arrow[1] * step }));
+  };
 
   const confirm = useCallback(async () => {
     if (!geom || !url) return;
@@ -162,10 +173,10 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
       open
       size="lg"
       title="Encuadra la foto"
-      description="Arrastra para mover y usa el control para acercar. Lo que quede dentro del marco es exactamente lo que verá el pasajero."
+      description="Arrastra la foto o muévela con las flechas del teclado, y usa el control para acercar. Lo que quede dentro del marco es exactamente lo que verá el pasajero."
       onClose={onCancel}
       busy={busy}
-      initialFocus={zoomRef}
+      initialFocus={boxRef}
       actions={
         <>
           <DialogButton onClick={onCancel} disabled={busy}>Cancelar</DialogButton>
@@ -178,11 +189,16 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
     >
       <div
         ref={boxRef}
+        // `application`: a screen reader passes the arrows on instead of reading with them.
+        role="application"
+        tabIndex={0}
+        aria-label="Encuadre de la foto: muévela con las flechas"
+        onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        className="relative w-full cursor-grab touch-none overflow-hidden rounded-lg border border-line bg-surface-sunken active:cursor-grabbing"
+        className="relative w-full cursor-grab touch-none overflow-hidden rounded-lg border border-line bg-surface-sunken active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
         style={{ aspectRatio: `${aspectW} / ${aspectH}` }}
       >
         {url && (
@@ -204,7 +220,6 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
       <label className="mt-3 flex min-h-11 items-center gap-2 text-ink-subtle">
         <ZoomIn className="h-4 w-4 shrink-0" aria-hidden="true" />
         <input
-          ref={zoomRef}
           type="range"
           min={1}
           max={MAX_ZOOM}

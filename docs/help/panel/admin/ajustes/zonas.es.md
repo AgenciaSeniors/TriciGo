@@ -19,6 +19,6 @@ Los administradores y superadministradores pueden consultar y cambiar estas tabl
 2. Revisa **Límites**. **Configurado** indica que están las cuatro coordenadas del recuadro de la ciudad. Para corregir el nombre o la **Zona horaria**, pulsa **Editar** y después **Guardar**. Los límites se muestran solo para consulta.
 3. Vuelve a **Ajustes** y abre **Zonas operativas**. Comprueba el **Tipo** antes de editar. Aquí solo puedes cambiar el nombre y el estado de la zona. La tabla no permite dibujar límites ni fijar tarifas.
 
-En ambas tablas, pulsar **Activo** o **Inactivo** cambia el estado de inmediato. **Cancelar** descarta lo escrito en la fila, pero no revierte ese cambio. Si aparece un error, vuelve a abrir la página y comprueba el estado antes de repetir la acción.
+Cambiar el estado siempre pide confirmación y explica qué deja de funcionar. En **Ciudades**, pulsa **Activo** o **Inactivo** en la fila. En **Zonas operativas**, usa **Activar** o **Desactivar**: si la zona tiene tarifa mínima, solo se aplica mientras está activa. Si aparece un error, el estado no cambió y puedes volver a intentarlo.
 
 Usa **Viajes** como referencia. El recuento puede estar incompleto y un cero también puede aparecer si falla la consulta de viajes.

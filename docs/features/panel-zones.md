@@ -26,10 +26,10 @@ The edit form passes only the name to `updateZone`. Type is read-only.
 This page has no fare controls. City edits save name and time zone.
 Both screens request a fresh list after saving an edit.
 
-In each table the status button writes `is_active` separately and
-updates the row on success. Canceling an open edit cannot roll back
-that write. A failed toggle reports an error and leaves the local
-badge unchanged.
+In each table the status is written on its own, after a question that
+says what stops working. A failed write reports an error and leaves the
+badge unchanged. In the zone page the question stays open to try again,
+and the name is edited in a window, so nothing is cut on a phone.
 
 ## Local checks
 
@@ -37,4 +37,5 @@ The route guard returned the expected results for both paths and all
 four roles. For a simulated screen check use an inactive city with one
 missing coordinate and a failed ride lookup. Expect the city to remain
 listed, its bounds to be incomplete and its count to read zero. Mock a
-successful toggle and cancel a name edit. Verify the new status remains.
+status change that fails, then one that succeeds. The zone's question
+stays open after the first and closes after the second.

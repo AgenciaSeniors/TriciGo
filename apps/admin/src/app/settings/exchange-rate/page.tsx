@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import { BackToSettings } from '@/components/settings/BackToSettings';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { ExchangeRate } from '@tricigo/types';
@@ -102,9 +102,7 @@ export default function ExchangeRatePage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      <BackToSettings />
       <h1 className="text-3xl font-bold mb-2">{t('exchange_rate.title')}</h1>
       <p className="text-ink-muted mb-6">{t('exchange_rate.subtitle')}</p>
 
