@@ -19,13 +19,13 @@ import {
   Animated,
   Easing,
   StyleSheet,
-  useColorScheme,
   Linking,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
@@ -142,8 +142,7 @@ function NativeDriverProfileScreen() {
   }, []);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = usePageScheme() === 'dark'; // the title's scheme too (TG-358)
   const tierPalette = TIER_PILL[isDark ? 'dark' : 'light'];
   const tier = tierPalette[user?.level ?? 'bronce'] ?? tierPalette.bronce;
   const palette = isDark ? cubanDark : cubanLight;

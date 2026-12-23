@@ -20,11 +20,11 @@ import {
   Animated,
   Easing,
   StyleSheet,
-  useColorScheme,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
@@ -79,8 +79,7 @@ function NativeTripsScreen() {
   const driverProfileId = useDriverStore((s) => s.profile?.id);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = usePageScheme() === 'dark'; // the title's scheme too (TG-358)
   const palette = isDark ? cubanDark : cubanLight;
 
   const CARD_SHADOW = {
