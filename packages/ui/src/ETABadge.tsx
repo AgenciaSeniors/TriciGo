@@ -3,7 +3,7 @@ import { View, Animated, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { Text } from './Text';
-import { useMotionLevel } from './motion';
+import { Motion, useMotionLevel } from './motion';
 
 export interface ETABadgeProps {
   /** ETA label text (e.g. "Llega en ~5 min") */
@@ -39,14 +39,14 @@ export function ETABadge({
 
   useEffect(() => {
     if (urgent && !still) {
-      const animation = Animated.loop(
+      const animation = Motion.loop(
         Animated.sequence([
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1.05,
             duration: 800,
             useNativeDriver: true,
           }),
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1,
             duration: 800,
             useNativeDriver: true,
@@ -62,10 +62,10 @@ export function ETABadge({
 
   useEffect(() => {
     if (isCalculating && !still) {
-      const anim = Animated.loop(
+      const anim = Motion.loop(
         Animated.sequence([
-          Animated.timing(calcOpacity, { toValue: 0.55, duration: 700, useNativeDriver: true }),
-          Animated.timing(calcOpacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+          Motion.timing(calcOpacity, { toValue: 0.55, duration: 700, useNativeDriver: true }),
+          Motion.timing(calcOpacity, { toValue: 1, duration: 700, useNativeDriver: true }),
         ]),
       );
       anim.start();

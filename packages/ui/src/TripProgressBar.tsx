@@ -3,7 +3,7 @@ import { View, Animated, Easing, StyleSheet } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 import { Text } from './Text';
-import { useMotionLevel } from './motion';
+import { Motion, useMotionLevel } from './motion';
 
 export interface TripProgressBarProps {
   /** Progress percentage (0-100) */
@@ -64,7 +64,7 @@ export function TripProgressBar({
 
   // Animate progress bar width with spring physics
   useEffect(() => {
-    Animated.spring(progressAnim, {
+    Motion.spring(progressAnim, {
       toValue: clampedProgress,
       tension: 40,
       friction: 12,
@@ -75,15 +75,15 @@ export function TripProgressBar({
   // Pulse animation when calculating
   useEffect(() => {
     if (isCalculating && !still) {
-      const animation = Animated.loop(
+      const animation = Motion.loop(
         Animated.sequence([
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 0.4,
             duration: 800,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: false,
           }),
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1,
             duration: 800,
             easing: Easing.inOut(Easing.ease),

@@ -32,7 +32,7 @@ import {
   useColorScheme,
   type GestureResponderEvent,
 } from 'react-native';
-import { useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
@@ -352,10 +352,10 @@ function SheetContent({
   const still = useMotionLevel() === 'basic';
   React.useEffect(() => {
     if (isOnline && !isOnBreak && reachable && !still) {
-      Animated.loop(
+      Motion.loop(
         Animated.sequence([
-          Animated.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
-          Animated.timing(statusDotPulse, { toValue: 0.6, duration: 800, useNativeDriver: true }),
+          Motion.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
+          Motion.timing(statusDotPulse, { toValue: 0.6, duration: 800, useNativeDriver: true }),
         ]),
       ).start();
     } else {

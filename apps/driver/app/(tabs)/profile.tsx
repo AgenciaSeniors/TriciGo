@@ -22,6 +22,7 @@ import {
   useColorScheme,
   Linking,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -172,10 +173,10 @@ function NativeDriverProfileScreen() {
   ]).current;
   useEffect(() => {
     if (!isLoading) {
-      Animated.stagger(
+      Motion.stagger(
         80,
         fadeAnim.map((a) =>
-          Animated.timing(a, {
+          Motion.timing(a, {
             toValue: 1,
             duration: 380,
             useNativeDriver: true,
@@ -201,9 +202,9 @@ function NativeDriverProfileScreen() {
   // ── Logout CTA spring scale ──
   const logoutScale = useRef(new Animated.Value(1)).current;
   const handleLogoutPressIn = () =>
-    Animated.spring(logoutScale, { toValue: 0.97, useNativeDriver: true, speed: 50, bounciness: 4 }).start();
+    Motion.spring(logoutScale, { toValue: 0.97, useNativeDriver: true, speed: 50, bounciness: 4 }).start();
   const handleLogoutPressOut = () =>
-    Animated.spring(logoutScale, { toValue: 1, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
+    Motion.spring(logoutScale, { toValue: 1, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
 
   if (isLoading) {
     return (

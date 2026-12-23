@@ -14,7 +14,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text as RNText, Animated, StyleSheet, Easing } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
-import { useMotionLevel } from './motion';
+import { Motion, useMotionLevel } from './motion';
 
 export type StopStatus = 'pending' | 'current' | 'completed';
 
@@ -43,15 +43,15 @@ export function StopMarker({
       pulseAnim.setValue(0);
       return;
     }
-    const loop = Animated.loop(
+    const loop = Motion.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, {
+        Motion.timing(pulseAnim, {
           toValue: 1,
           duration: 1600,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-        Animated.timing(pulseAnim, {
+        Motion.timing(pulseAnim, {
           toValue: 0,
           duration: 0,
           useNativeDriver: true,

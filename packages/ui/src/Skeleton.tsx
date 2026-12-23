@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
-import { useMotionLevel } from './motion';
+import { Motion, useMotionLevel } from './motion';
 
 interface SkeletonProps {
   width?: number | string;
@@ -34,10 +34,10 @@ export function Skeleton({
       opacity.setValue(0.6);
       return;
     }
-    const anim = Animated.loop(
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.8, duration: 900, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.4, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: 0.8, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: 0.4, duration: 900, useNativeDriver: true }),
       ]),
     );
     anim.start();

@@ -8,3 +8,4 @@ export { bootMotion } from './bootMotion';
 export { OPENING_CAP_MS, OPENING_EXIT, OPENING_MS } from './openingTimeline';
 export { StepEnter, type StepEnterProps } from './StepEnter';
 export { PopIn, SuccessMark, SuccessOverlay, SUCCESS_OVERLAY_MS, type SuccessOverlayProps } from './SuccessMark';
+export { Motion } from './motionAnimated';

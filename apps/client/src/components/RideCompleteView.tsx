@@ -29,7 +29,7 @@ import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
-import { PopIn, useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, PopIn, useMotionLevel } from '@tricigo/ui/motion';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
@@ -60,10 +60,10 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
     if (filled) {
       setTimeout(() => {
         Animated.parallel([
-          Animated.spring(scale, { toValue: 1.3, friction: 3, useNativeDriver: true }),
-          Animated.timing(fillAnim, { toValue: 1, duration: 200, useNativeDriver: false }),
+          Motion.spring(scale, { toValue: 1.3, friction: 3, useNativeDriver: true }),
+          Motion.timing(fillAnim, { toValue: 1, duration: 200, useNativeDriver: false }),
         ]).start(() => {
-          Animated.spring(scale, { toValue: 1, friction: 5, useNativeDriver: true }).start();
+          Motion.spring(scale, { toValue: 1, friction: 5, useNativeDriver: true }).start();
         });
       }, delay);
     } else {
@@ -285,8 +285,8 @@ export function RideCompleteView() {
       // U3.1: Bigger bounce for first ride
       if (celebrate) scaleAnim.setValue(0.5);
       const anim = Animated.parallel([
-        Animated.timing(fadeAnim, { toValue: 1, duration: 220, useNativeDriver: true }),
-        Animated.spring(scaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }),
+        Motion.timing(fadeAnim, { toValue: 1, duration: 220, useNativeDriver: true }),
+        Motion.spring(scaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }),
       ]);
       anim.start();
       return () => anim.stop();
@@ -342,9 +342,9 @@ export function RideCompleteView() {
       triggerHaptic('success');
       // U3.3: Tip thank-you animation (shrink → grow → settle)
       Animated.sequence([
-        Animated.spring(tipScaleAnim, { toValue: 0.9, friction: 5, useNativeDriver: true }),
-        Animated.spring(tipScaleAnim, { toValue: 1.1, friction: 5, useNativeDriver: true }),
-        Animated.spring(tipScaleAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
+        Motion.spring(tipScaleAnim, { toValue: 0.9, friction: 5, useNativeDriver: true }),
+        Motion.spring(tipScaleAnim, { toValue: 1.1, friction: 5, useNativeDriver: true }),
+        Motion.spring(tipScaleAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
       ]).start();
       Toast.show({ type: 'success', text1: t('ride.tip_sent_confirmation') });
     } catch (err) {

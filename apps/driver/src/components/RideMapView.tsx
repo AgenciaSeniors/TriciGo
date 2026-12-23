@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useImperativeHandle, useCallback, forwardRef } from 'react';
 import { View, Text, Animated, Pressable, StyleSheet, Platform, Image, ActivityIndicator } from 'react-native';
-import { useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
@@ -778,10 +778,10 @@ function RideMapViewInner(
   const still = useMotionLevel() === 'basic';
   useEffect(() => {
     if (!hasDriverLocation || still) return;
-    const anim = Animated.loop(
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.4, duration: 900, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Motion.timing(pulseAnim, { toValue: 1.4, duration: 900, useNativeDriver: true }),
+        Motion.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
       ]),
     );
     anim.start();
@@ -793,15 +793,15 @@ function RideMapViewInner(
   const ringOpacity = useRef(new Animated.Value(0.6)).current;
   useEffect(() => {
     if (!hasDriverLocation || still) return;
-    const anim = Animated.loop(
+    const anim = Motion.loop(
       Animated.parallel([
         Animated.sequence([
-          Animated.timing(ringAnim, { toValue: 2, duration: 1800, useNativeDriver: true }),
-          Animated.timing(ringAnim, { toValue: 1, duration: 0, useNativeDriver: true }),
+          Motion.timing(ringAnim, { toValue: 2, duration: 1800, useNativeDriver: true }),
+          Motion.timing(ringAnim, { toValue: 1, duration: 0, useNativeDriver: true }),
         ]),
         Animated.sequence([
-          Animated.timing(ringOpacity, { toValue: 0, duration: 1800, useNativeDriver: true }),
-          Animated.timing(ringOpacity, { toValue: 0.6, duration: 0, useNativeDriver: true }),
+          Motion.timing(ringOpacity, { toValue: 0, duration: 1800, useNativeDriver: true }),
+          Motion.timing(ringOpacity, { toValue: 0.6, duration: 0, useNativeDriver: true }),
         ]),
       ]),
     );
@@ -832,15 +832,15 @@ function RideMapViewInner(
   const hasPickupLocation = !!pickupLocation;
   useEffect(() => {
     if (!hasPickupLocation || still) return;
-    const anim = Animated.loop(
+    const anim = Motion.loop(
       Animated.parallel([
         Animated.sequence([
-          Animated.timing(pickupPulseAnim, { toValue: 1.5, duration: 1800, useNativeDriver: true }),
-          Animated.timing(pickupPulseAnim, { toValue: 1, duration: 0, useNativeDriver: true }),
+          Motion.timing(pickupPulseAnim, { toValue: 1.5, duration: 1800, useNativeDriver: true }),
+          Motion.timing(pickupPulseAnim, { toValue: 1, duration: 0, useNativeDriver: true }),
         ]),
         Animated.sequence([
-          Animated.timing(pickupPulseOpacity, { toValue: 0, duration: 1800, useNativeDriver: true }),
-          Animated.timing(pickupPulseOpacity, { toValue: 0.4, duration: 0, useNativeDriver: true }),
+          Motion.timing(pickupPulseOpacity, { toValue: 0, duration: 1800, useNativeDriver: true }),
+          Motion.timing(pickupPulseOpacity, { toValue: 0.4, duration: 0, useNativeDriver: true }),
         ]),
       ]),
     );

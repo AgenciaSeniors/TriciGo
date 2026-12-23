@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
 import { midnightEmberScreen } from '@tricigo/theme';
-import { useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 
 interface TypingIndicatorProps {
   theme?: 'light' | 'dark';
@@ -19,11 +19,11 @@ export function TypingIndicator({ theme = 'dark' }: TypingIndicatorProps) {
       return;
     }
     const createDotAnimation = (anim: Animated.Value, delay: number) =>
-      Animated.loop(
+      Motion.loop(
         Animated.sequence([
           Animated.delay(delay),
-          Animated.timing(anim, { toValue: 1, duration: 300, useNativeDriver: true }),
-          Animated.timing(anim, { toValue: 0, duration: 300, useNativeDriver: true }),
+          Motion.timing(anim, { toValue: 1, duration: 300, useNativeDriver: true }),
+          Motion.timing(anim, { toValue: 0, duration: 300, useNativeDriver: true }),
           Animated.delay(600 - delay),
         ]),
       );

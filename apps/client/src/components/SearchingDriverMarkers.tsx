@@ -6,7 +6,7 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
-import { useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { formatRating, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
@@ -61,12 +61,12 @@ function DriverMarker({
     const entryDelay = index * 80;
     const timer = setTimeout(() => {
       Animated.parallel([
-        Animated.timing(fadeAnim, {
+        Motion.timing(fadeAnim, {
           toValue: 1,
           duration: 300,
           useNativeDriver: true,
         }),
-        Animated.spring(scaleAnim, {
+        Motion.spring(scaleAnim, {
           toValue: 1,
           friction: 6,
           tension: 80,
@@ -76,14 +76,14 @@ function DriverMarker({
     }, entryDelay);
 
     // Pulsing border animation
-    const pulse = Animated.loop(
+    const pulse = Motion.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, {
+        Motion.timing(pulseAnim, {
           toValue: 1.15,
           duration: 1200,
           useNativeDriver: true,
         }),
-        Animated.timing(pulseAnim, {
+        Motion.timing(pulseAnim, {
           toValue: 1,
           duration: 1200,
           useNativeDriver: true,
@@ -106,13 +106,13 @@ function DriverMarker({
     if (isAccepted) {
       // Accepted driver: highlight pulse — scale to 1.2 then spring back to 1
       Animated.sequence([
-        Animated.spring(scaleAnim, {
+        Motion.spring(scaleAnim, {
           toValue: 1.2,
           damping: 12,
           stiffness: 250,
           useNativeDriver: true,
         }),
-        Animated.spring(scaleAnim, {
+        Motion.spring(scaleAnim, {
           toValue: 1,
           damping: 20,
           stiffness: 200,
@@ -122,12 +122,12 @@ function DriverMarker({
     } else {
       // Non-accepted drivers: fade out + scale down
       Animated.parallel([
-        Animated.timing(fadeAnim, {
+        Motion.timing(fadeAnim, {
           toValue: 0,
           duration: 300,
           useNativeDriver: true,
         }),
-        Animated.timing(scaleAnim, {
+        Motion.timing(scaleAnim, {
           toValue: 0.3,
           duration: 300,
           useNativeDriver: true,

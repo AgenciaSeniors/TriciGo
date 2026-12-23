@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, ViewStyle } from 'react-native';
-import { useMotion } from './motion';
+import { Motion, useMotion } from './motion';
 
 interface AnimatedCardProps {
   children: React.ReactNode;
@@ -40,8 +40,8 @@ export function AnimatedCard({
       useNativeDriver: true,
     };
     const animation = Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, ...config }),
-      Animated.timing(translateY, { toValue: 0, ...config }),
+      Motion.timing(opacity, { toValue: 1, ...config }),
+      Motion.timing(translateY, { toValue: 0, ...config }),
     ]);
     animation.start();
     // Mount only: a new delay (the index of a list row) must not replay it.

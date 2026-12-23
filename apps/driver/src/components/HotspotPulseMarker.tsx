@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, View } from 'react-native';
-import { useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 
 interface Props {
   /** 0..1 — drives color from amber (low) to red (hot). */
@@ -28,29 +28,29 @@ export function HotspotPulseMarker({ intensity, label }: Props) {
 
   useEffect(() => {
     if (still) return;
-    const loop = Animated.loop(
+    const loop = Motion.loop(
       Animated.parallel([
         Animated.sequence([
-          Animated.timing(scale, {
+          Motion.timing(scale, {
             toValue: 2.2,
             duration: 1500,
             easing: Easing.out(Easing.quad),
             useNativeDriver: Platform.OS !== 'web',
           }),
-          Animated.timing(scale, {
+          Motion.timing(scale, {
             toValue: 1,
             duration: 0,
             useNativeDriver: Platform.OS !== 'web',
           }),
         ]),
         Animated.sequence([
-          Animated.timing(opacity, {
+          Motion.timing(opacity, {
             toValue: 0,
             duration: 1500,
             easing: Easing.out(Easing.quad),
             useNativeDriver: Platform.OS !== 'web',
           }),
-          Animated.timing(opacity, {
+          Motion.timing(opacity, {
             toValue: 0.6,
             duration: 0,
             useNativeDriver: Platform.OS !== 'web',

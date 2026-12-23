@@ -1,5 +1,5 @@
 import { configureMotion, startMotion } from './motionStore';
-import type { MotionDevice } from './level';
+import { SLOW_OPENINGS_TO_LOWER, type MotionDevice } from './level';
 
 interface MotionStorage {
   getItem(key: string): Promise<string | null>;
@@ -10,9 +10,9 @@ const KEY = '@tricigo/motion_slow_openings';
 
 /**
  * Starts the motion base of an app and remembers whether its openings stutter:
- * two in a row lower the phone one level from the next start. One is not
- * enough, the first opening after an install or an update is always slower.
- * A new version of the app starts from zero.
+ * two in a row lower the phone one level from the next start, for as long as
+ * this version of the app lasts. One is not enough, the first opening after an
+ * install or an update is always slower. A new version starts from zero.
  *
  * @returns what to call with the result of this opening
  */
@@ -31,7 +31,9 @@ export function bootMotion(options: { device: MotionDevice; version: string; sto
   return (slow) => {
     void previous
       .then((count) => {
-        const next = slow ? count + 1 : 0;
+        // Once lowered it stays: an opening with less to move runs smoothly, and
+        // going back up would make it stutter again every few starts.
+        const next = count >= SLOW_OPENINGS_TO_LOWER ? count : slow ? count + 1 : 0;
         return next === count ? undefined : storage.setItem(KEY, JSON.stringify({ version, count: next }));
       })
       .catch(() => {});

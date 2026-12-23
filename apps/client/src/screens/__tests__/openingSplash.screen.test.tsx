@@ -6,6 +6,7 @@
 import React, { act } from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { playTimings } from '@tricigo/screen-test/animated';
 import { advance, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { Text } from '@tricigo/ui/Text';
 import { bootMotion, configureMotion, getMotionLevel, OpeningSplash, resetMotionForTests, startMotion, OPENING_DRAW_CAP_MS, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
@@ -38,7 +39,13 @@ const opening = () => document.querySelector<HTMLElement>('[data-testid="opening
 /** Still taking the touches: the app under it cannot be used yet. */
 const blocks = () => !!opening() && getComputedStyle(opening()!).pointerEvents !== 'none';
 
+let turnReduceMotion: (on: boolean) => void;
+
 async function boot(options: { gb?: number; reduceMotion?: boolean } = {}) {
+  vi.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(((_name: string, handler: (on: boolean) => void) => {
+    turnReduceMotion = handler;
+    return { remove: () => {} };
+  }) as never);
   vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(options.reduceMotion ?? false);
   configureMotion({ device: phone(options.gb ?? 6), slowOpenings: 0 });
   await act(async () => { startMotion(); });
@@ -61,6 +68,7 @@ describe('how long the opening stays', () => {
     expect(blocks()).toBe(true);
     await advance(30);
     expect(blocks()).toBe(false);
+    expect(document.querySelector('[data-testid="opening-wave"]')).not.toBeNull();
     await advance(500);
     expect(opening()).toBeNull();
     expect(screenText()).toContain('Inicio');
@@ -121,6 +129,33 @@ describe('what each phone sees', () => {
     expect(blocks()).toBe(false);
   });
 
+  it('reduce motion turned on while it plays stops everything in its place', async () => {
+    await boot();
+    playTimings();
+    const measured = vi.fn();
+    await renderScreen(App, { ready: true, onMeasured: measured });
+    await advance(300);
+    const styles = () => Array.from(opening()!.querySelectorAll<HTMLElement>('*')).map((node) => node.style.transform);
+    const moving = styles();
+    await advance(32);
+    expect(styles()).not.toEqual(moving);
+
+    await act(async () => { turnReduceMotion(true); });
+    const placed = styles();
+    await advance(200);
+    expect(styles()).toEqual(placed);
+    // In its place, not where the change caught it.
+    expect(document.querySelector<HTMLElement>('[data-testid="opening-vehicle"]')!.style.transform).toContain('translateX(0px)');
+    // It leaves when it would have, with a fade and no wave.
+    await advance(OPENING_MS.full - 532 + 10);
+    expect(blocks()).toBe(false);
+    expect(document.querySelector('[data-testid="opening-wave"]')).toBeNull();
+    await advance(200);
+    expect(opening()).toBeNull();
+    // Half an opening says nothing about how fast the phone is.
+    expect(measured).not.toHaveBeenCalled();
+  });
+
   it('a 3 GB phone gets the shorter version', async () => {
     await boot({ gb: 2.8 });
     await renderScreen(App, { ready: true });
@@ -173,6 +208,14 @@ describe('a phone that stutters', () => {
     expect(await open(storage, true)).toBe('full');
     expect(await open(storage, true)).toBe('full');
     expect(await open(storage, false)).toBe('simple');
+  });
+
+  it('stays down for the whole version: a lighter opening always runs well', async () => {
+    const storage = memory();
+    await open(storage, true);
+    await open(storage, true);
+    for (let i = 0; i < 4; i++) expect(await open(storage, false)).toBe('simple');
+    expect(await open(storage, false, '2.0.1')).toBe('full');
   });
 
   it('a good opening in between starts the count again, and so does a new version', async () => {

@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useMemo, useCallback, useState } from 'react';
 import { View, Text, Animated, AppState, Platform, Image, TouchableOpacity, Pressable } from 'react-native';
-import { useMotionLevel } from '@tricigo/ui/motion';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
@@ -515,10 +515,10 @@ function RideMapViewInner({
   const still = useMotionLevel() === 'basic';
   useEffect(() => {
     if (!hasDriverLocation || still) return;
-    const animation = Animated.loop(
+    const animation = Motion.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.3, duration: 1000, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
+        Motion.timing(pulseAnim, { toValue: 1.3, duration: 1000, useNativeDriver: true }),
+        Motion.timing(pulseAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
       ]),
     );
     animation.start();
@@ -529,10 +529,10 @@ function RideMapViewInner({
   const hasPickupLocation = !!pickupLocation;
   useEffect(() => {
     if (!hasPickupLocation || still) return;
-    const animation = Animated.loop(
+    const animation = Motion.loop(
       Animated.parallel([
-        Animated.timing(pickupPulseAnim, { toValue: 2.5, duration: 2000, useNativeDriver: true }),
-        Animated.timing(pickupPulseOpacity, { toValue: 0, duration: 2000, useNativeDriver: true }),
+        Motion.timing(pickupPulseAnim, { toValue: 2.5, duration: 2000, useNativeDriver: true }),
+        Motion.timing(pickupPulseOpacity, { toValue: 0, duration: 2000, useNativeDriver: true }),
       ]),
     );
     animation.start();
@@ -543,7 +543,7 @@ function RideMapViewInner({
   useEffect(() => {
     if (!dropoffLocation) return;
     dropoffScale.setValue(0.3);
-    const animation = Animated.spring(dropoffScale, {
+    const animation = Motion.spring(dropoffScale, {
       toValue: 1,
       tension: 80,
       friction: 6,

@@ -15,7 +15,7 @@ import { useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
-import { PopIn, PressSink, StepEnter } from '@tricigo/ui/motion';
+import { Motion, PopIn, PressSink, StepEnter, useMotionLevel } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
 import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
@@ -6294,12 +6294,14 @@ function RadarPulseAnimation() {
   const ring2 = useRef(new Animated.Value(0)).current;
   const ring3 = useRef(new Animated.Value(0)).current;
   const rings = [ring1, ring2, ring3];
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
+    if (still) return;
     rings.forEach((ring, i) => {
       const loop = () => {
         ring.setValue(0);
-        Animated.timing(ring, {
+        Motion.timing(ring, {
           toValue: 1,
           duration: 2000,
           delay: i * 600,
@@ -6308,8 +6310,9 @@ function RadarPulseAnimation() {
       };
       loop();
     });
-    return () => rings.forEach((r) => r.stopAnimation());
-  }, []);
+    return () => rings.forEach((r) => { r.stopAnimation(); r.setValue(0); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [still]);
 
   return (
     <View style={{ width: 100, height: 100, alignItems: 'center', justifyContent: 'center' }}>
@@ -6457,10 +6460,10 @@ function SearchingView() {
   const searchFadeAnim = useRef(new Animated.Value(1)).current;
 
   const fadeAndSetPhase = useCallback((phase: number) => {
-    Animated.timing(searchFadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
+    Motion.timing(searchFadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
       if (!finished) return; // Component unmounted or animation interrupted
       setSearchPhase(phase);
-      Animated.timing(searchFadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
+      Motion.timing(searchFadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
     });
   }, [searchFadeAnim]);
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, Text, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { getMotionLevel } from './motionStore';
+import { getMotionLevel, useMotionLevel } from './motionStore';
 import { openingWasSlow } from './level';
 import { OPENING_EXIT, OPENING_LAYOUT, OPENING_MS, openingTracks } from './openingTimeline';
 
@@ -49,9 +49,15 @@ export function OpeningSplash({
 }: OpeningSplashProps) {
   const { t } = useTranslation('common');
   const { width, height } = useWindowDimensions();
-  // One level for the whole opening, whatever changes while it plays.
+  // One layout for the whole opening. Turning "reduce motion" on while it plays
+  // does stop it: everything goes to its place and there is no wave.
   const level = useRef(getMotionLevel()).current;
   const moves = level !== 'basic';
+  const levelNow = useMotionLevel();
+  const calmedRef = useRef(false);
+  if (moves && levelNow === 'basic') calmedRef.current = true;
+  const calmed = calmedRef.current;
+  const exitLevel = calmed ? 'basic' : level;
   const clock = useRef(new Animated.Value(0)).current;
   const overlay = useRef(new Animated.Value(1)).current;
   const wave = useRef(new Animated.Value(0)).current;
@@ -60,7 +66,7 @@ export function OpeningSplash({
   measuredRef.current = onMeasured;
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || calmed) return;
     const total = OPENING_MS[level];
     const gaps: number[] = [];
     let last = 0;
@@ -81,22 +87,29 @@ export function OpeningSplash({
       if (listener !== null) clock.removeListener(listener);
       animation.stop();
     };
-  }, [playing, clock, level, moves]);
+  }, [playing, clock, level, moves, calmed]);
+
+  // What was moving has just been stopped by the effects it belongs to.
+  useEffect(() => { if (calmed) clock.setValue(1); }, [calmed, clock]);
 
   useEffect(() => {
     if (visible) return;
-    const exit = OPENING_EXIT[level];
-    Animated.parallel([
+    const exit = OPENING_EXIT[exitLevel];
+    const animation = Animated.parallel([
       ...(exit.waveMs > 0
         ? [Animated.timing(wave, { toValue: 1, duration: exit.waveMs, easing: Easing.in(Easing.quad), useNativeDriver: true })]
         : []),
       Animated.timing(overlay, { toValue: 0, delay: exit.fadeDelayMs, duration: exit.fadeMs, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-    ]).start();
+    ]);
+    animation.start();
     // By the clock and not by the end of the animation: the app must never stay
     // covered because an animation did not report that it finished.
     const unmount = setTimeout(() => setMounted(false), exit.fadeDelayMs + exit.fadeMs + 40);
-    return () => clearTimeout(unmount);
-  }, [visible, level, overlay, wave]);
+    return () => {
+      clearTimeout(unmount);
+      animation.stop();
+    };
+  }, [visible, exitLevel, overlay, wave]);
 
   const parts = useMemo(() => {
     if (level === 'basic') {
@@ -168,9 +181,10 @@ export function OpeningSplash({
       <View style={styles.taglineBox} pointerEvents="none">
         <Text style={styles.tagline}>{tagline}</Text>
       </View>
-      {!visible && OPENING_EXIT[level].waveMs > 0 ? (
+      {!visible && OPENING_EXIT[exitLevel].waveMs > 0 ? (
         <View style={styles.stage} pointerEvents="none">
           <Animated.View
+            testID="opening-wave"
             style={[
               styles.part,
               styles.wave,
