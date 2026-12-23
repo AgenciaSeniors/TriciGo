@@ -233,3 +233,18 @@ describe('what the server recorded about a price', () => {
     await expect(rideService.getReceiptData(withStop.ride.id, 'driver')).rejects.toMatchObject({ code: '42501' });
   });
 });
+
+describe('the price of a stop on a ride already requested', () => {
+  it('is said also when its service was turned off after the request', async () => {
+    // The preview of the server is not there, so the app works it out.
+    on('rpc/estimate_waypoint_surcharge_preview', () => ({ status: 404, body: { code: 'PGRST202', message: 'Could not find the function' } }));
+    on('rides', () => ({ body: [{ service_type: 'moto_standard', pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1432, dropoff_lng: -82.381 }] }));
+    // PostgREST filters: a read that asks for the services that are on does not find this one.
+    on('service_type_configs', (url) => ({ body: url.searchParams.get('is_active') === 'eq.true' ? [] : [{ per_km_rate_cup: 120 }] }));
+
+    const stop = await rideService.estimateWaypointAddition('ride-1', 23.13, -82.37);
+
+    expect(stop.extraDistanceKm).toBeGreaterThan(0);
+    expect(stop.extraFareCup).toBe(Math.round(stop.extraDistanceKm * 120));
+  });
+});

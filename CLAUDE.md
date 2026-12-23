@@ -5524,6 +5524,15 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
 - **Estado:** 00633 aplicada en prod el 2026-10-07 por MCP (`00633_preview_stops_surcharge`, md5 `a5ee2672…`). Probado en prod en un bloque revertido con un pasajero real: cotización 7.484 + 1.516 = 9.000, y el snapshot cobrado quedó en 9.000.
 - Ensayo: `supabase/tests/00633/run.sh` (13/13).
 
+### Apagar un servicio no toca los viajes ya pedidos (00814, TG-15)
+
+El interruptor de Configuración → Tipos de servicio (`service_type_configs.is_active`) frena los pedidos nuevos y nada más. Hasta la 00814, con el servicio apagado un viaje en curso no se podía cobrar (`complete_ride_and_pay`), uno buscando no se podía aceptar ni asignar desde soporte, y una parada agregada salía gratis; y nada rechazaba un pedido nuevo.
+
+- **Una función que actúa sobre un viaje que ya existe no mira `is_active`.** Lo mira lo que cotiza o crea: las tarjetas, la cotización, el cambio de vehículo de soporte (el servicio nuevo) y `rides_service_on`.
+- **`rides_service_on`** (BEFORE INSERT en `rides`) rechaza un viaje nuevo de un servicio apagado, lo cree quien lo cree, con DETAIL `service_unavailable`. `createRide` muestra su MESSAGE.
+- **Cuerpos tras 00814** (md5, parche en sitio con verja): `accept_ride_v2` `9c51ae32…`, `admin_assign_ride_to_driver` `59389904…`, `complete_ride_and_pay` `9243318f…` y `_waypoint_pricing` `5300ca28…`. Una migración que los redefina parte de ellos y conserva sus líneas `-- 00814`; si no, vuelve a trabar los viajes sin ningún error.
+- Ensayo: `supabase/tests/00814/run.sh`. **Estado:** sin aplicar en prod.
+
 ### Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07)
 
 La política `r_update` deja al pasajero y al conductor asignado hacer UPDATE de su viaje por PostgREST, y los triggers de `rides` lo frenaban solo en parte. El trigger de transiciones no distingue un UPDATE crudo del de una RPC, porque las RPC conservan el JWT de quien llama. Medido en prod con cuentas de prueba, en bloques revertidos:
