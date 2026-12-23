@@ -638,7 +638,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   ];
   const offeredTitles: Record<OfferedRow['group'], string> = {
     suggested: t('web.suggested_destinations', { defaultValue: 'Sugeridos para ti' }),
-    saved: t('web.saved_locations_header', { defaultValue: 'Ubicaciones guardadas' }),
+    saved: t('web.saved_locations_header', { defaultValue: 'Lugares guardados' }),
     recent: t('rider:ride.recent_addresses', { defaultValue: 'Recientes' }),
   };
   const rowCount = query.length > 0 ? results.length : offered.length;

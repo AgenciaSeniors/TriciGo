@@ -1195,7 +1195,7 @@
     "address_destination": "Destino",
     "address_placeholder": "Buscar dirección...",
     "suggested_destinations": "Sugeridos para ti",
-    "saved_locations_header": "Ubicaciones guardadas",
+    "saved_locations_header": "Lugares guardados",
     "address_no_results": "No se encontraron direcciones"
   },
   "booking": {

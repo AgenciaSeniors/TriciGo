@@ -37,6 +37,12 @@ describe('booking fields', () => {
     expect(box.type).toBe('checkbox');
     expect(px('.schedule-toggle', 'min-height')).toBeGreaterThanOrEqual(44);
     expect(px('.schedule-toggle input', 'width')).toBeGreaterThanOrEqual(24);
+    // The mark goes on the orange: black in both themes. With accent-color the browser draws it white in light.
+    const rules = css('booking-fields.css');
+    const checked = rules.slice(rules.indexOf('.schedule-toggle input:checked {')).split('\n}')[0]!;
+    expect(checked).toContain('background-color: var(--primary)');
+    expect(checked).toContain("stroke='%23000'");
+    expect(rules).not.toContain('accent-color:');
     // No hour yet: the reason is tied to the field, and marked at its side.
     const field = host.querySelector('.schedule-when input')!;
     expect(px('.schedule-when input', 'min-height')).toBeGreaterThanOrEqual(44);

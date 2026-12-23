@@ -17,7 +17,26 @@
   width: 24px;
   height: 24px;
   margin: 0;
-  accent-color: var(--primary);
+  /* Drawn here: with accent-color the browser picks the mark, and in the light theme it is white on the
+     orange, 3.3:1. What goes on the orange is black (--on-primary, the same in both themes). */
+  appearance: none;
+  border: 2px solid var(--text-secondary);
+  border-radius: 6px;
+  background: var(--bg-card) center / 18px no-repeat;
+  cursor: pointer;
+}
+
+.schedule-toggle input:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4.5 4.5L19 7'/%3E%3C/svg%3E");
+}
+
+/* Without the colours of the page, the box of the system. */
+@media (forced-colors: active) {
+  .schedule-toggle input {
+    appearance: auto;
+  }
 }
 
 .schedule-when {
