@@ -56,7 +56,7 @@ const mapbox = vi.hoisted(() => ({
 }));
 
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { driverEtaMinutes?: number | null; routeProgress?: number | null; bottomOverlay?: number }) =>
+  RideMapView: (props: { driverEtaMinutes?: number | null; routeProgress?: number | null; bottomOverlay?: number; height?: number }) =>
     createElement('div', {
       'data-testid': 'ride-map',
       // What the map keeps the Mapbox logo and "Recentrar" above (TG8-04).
