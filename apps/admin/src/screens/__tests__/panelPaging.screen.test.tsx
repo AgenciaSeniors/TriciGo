@@ -45,14 +45,16 @@ it('sorts globally by estimate with id ties even when final fare differs', async
   summary('1 a 20 de 41');
   expect(api.heads()[0]?.headers.prefer).toContain('count=exact');
   expect(api.lastPage().get('limit')).toBe('21');
-  await press(getButton('Ordenar por tarifa estimada'));
+  // The column keeps its name; the hint says what it is sorted by (TG-429).
+  expect(getButton('Tarifa').title).toBe('Ordenar por tarifa estimada');
+  await press(getButton('Tarifa'));
   expect(api.lastPage().get('order')).toBe('estimated_fare_cup.asc.nullslast,id.asc');
   expect(rows()[0]?.textContent).toContain('Origin 0039');
   expect(rows()[1]?.textContent).toContain('Origin 0040');
   await press(next());
   expect(rows()[0]?.textContent).toContain('Origin 0019');
   summary('21 a 40 de 41');
-  await press(getButton('Ordenar por tarifa estimada'));
+  await press(getButton('Tarifa'));
   expect(api.lastPage().get('offset')).toBe('0');
   expect(rows()[0]?.textContent).toContain('Origin 0030');
 });

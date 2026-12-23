@@ -47,6 +47,8 @@ export default function SafetyCenterScreen() {
   const [trustedCount, setTrustedCount] = useState<number | null>(null);
   const history = useIncidentHistory(user?.id);
   const historyError = history.status === 'failed' ? history.error : undefined;
+  // Support resolves a report while the screen stays open.
+  useRefreshOnFocus(history.refresh);
   const [tipsExpanded, setTipsExpanded] = useState(false);
   const [sharing, setSharing] = useState(false);
 

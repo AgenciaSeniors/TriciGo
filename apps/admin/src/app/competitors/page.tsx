@@ -177,6 +177,8 @@ export default function CompetitorsPage() {
             defaultValue: 'El observatorio aún no capturó precios. Verifica que la sesión del competidor esté depositada y el rastreo activo.',
           }),
         }}
+        filtered={filter !== 'all' && rows.length > 0}
+        onClearFilters={() => setFilter('all')}
       />
     </div>
   );

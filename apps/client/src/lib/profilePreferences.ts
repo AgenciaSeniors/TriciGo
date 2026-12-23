@@ -1,5 +1,6 @@
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authService, onDeviceReconnect } from '@tricigo/api';
+import { authService, isPostgrestTransportError, onDeviceReconnect } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
 import type { Language, User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
@@ -12,6 +13,10 @@ type Choice = { owner: string; language: Language };
 let pending: Choice | null = null;
 let storage = Promise.resolve();
 let sending = Promise.resolve();
+// The choice whose save is waiting or on its way: it never gets a second one.
+let saving: Choice | null = null;
+// The phone came back (to the network or to the app) while that save was open.
+let cameBack = false;
 let consentVersion = 0;
 let version = 0;
 let watching = false;
@@ -28,25 +33,47 @@ function clearPending() {
 }
 
 function send(choice: Choice) {
+  if (saving === choice) {
+    cameBack = true;
+    return;
+  }
+  saving = choice;
+  cameBack = false;
   sending = sending.then(async () => {
-    if (pending !== choice || useAuthStore.getState().user?.id !== choice.owner) return;
-    try {
-      const saved = await authService.updateProfile(choice.owner, { preferred_language: choice.language });
-      const { user, setUser } = useAuthStore.getState();
-      if (pending !== choice || user?.id !== choice.owner || saved.id !== choice.owner) return;
-      if (saved.preferred_language !== choice.language) return;
-      clearPending();
-      setUser({ ...user, preferred_language: choice.language });
-    } catch {
-      // Only the latest unconfirmed choice remains eligible for a reconnect.
-    }
+    const cutOff = await save(choice);
+    if (saving !== choice) return;
+    saving = null;
+    // The line dropped that save, so the return it was open for still counts.
+    if (cutOff && cameBack) send(choice);
   });
+}
+
+/** True when the save ended without an answer from the server. */
+async function save(choice: Choice): Promise<boolean> {
+  if (pending !== choice || useAuthStore.getState().user?.id !== choice.owner) return false;
+  try {
+    const saved = await authService.updateProfile(choice.owner, { preferred_language: choice.language });
+    const { user, setUser } = useAuthStore.getState();
+    if (pending !== choice || user?.id !== choice.owner || saved.id !== choice.owner) return false;
+    // Any answer settles the choice. If the server kept another language, asking again
+    // cannot change it: the profile takes the server's, and the app stays in the one the
+    // person picked, which it reads from i18n and from this phone, never from the profile.
+    clearPending();
+    setUser({ ...user, preferred_language: saved.preferred_language });
+    return false;
+  } catch (error) {
+    // The latest unconfirmed choice stays pending: the next return, reconnect or start sends it.
+    return isPostgrestTransportError(error as { code?: string; message?: string });
+  }
 }
 
 function watchSession() {
   if (watching) return;
   watching = true;
-  onDeviceReconnect(() => { if (pending) send(pending); });
+  const sendAgain = () => { if (pending) send(pending); };
+  onDeviceReconnect(sendAgain);
+  // A server that failed with the network up gives no reconnect to wait for.
+  AppState.addEventListener('change', (state) => { if (state === 'active') sendAgain(); });
   useAuthStore.subscribe((next, previous) => {
     if (next.user?.id === previous.user?.id) return;
     version++;
