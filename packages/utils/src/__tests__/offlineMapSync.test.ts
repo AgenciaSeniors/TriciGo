@@ -645,28 +645,31 @@ describe('a failure because the signal went, which the SDK does not say', () => 
     expect(said('pack failed')[0]).toContain('"reason":"network"');
   });
 
-  it('is noticed late, and then every try since it went was the signal', async () => {
+  it('is noticed late, and then it was the signal all the same', async () => {
+    halfPack();
+    openBelieving();
+    // There is a network, with no internet behind it.
+    phone.online = false;
+    await pass(75_000);
+    expect(said('pack failed')).toHaveLength(2);
+    expect(said('pack failed')[0]).toContain('"reason":"incomplete"');
+    expect(remembered()[LIGHT_PACK]).toMatchObject({ failure: { reason: 'incomplete' } });
+    believes = false;
+    netInfo(true);
+    await pass(100);
+    expect(said('that failure was the signal')).toHaveLength(1);
+    expect(remembered()[LIGHT_PACK]).not.toHaveProperty('failure');
+  });
+
+  it('nobody notices, and the half pack is not thrown away all the same', async () => {
     halfPack();
     const app = openBelieving();
-    for (let i = 0; i < 4; i++) {
-      // There is a network, with no internet behind it.
-      phone.online = false;
-      await pass(89_000);
-      believes = false;
-      netInfo(true);
-      await pass(5 * MIN);
-      expect(remembered()[LIGHT_PACK]).not.toHaveProperty('failure');
-      // For a while there is, and one more tile pack arrives: the waits start over.
-      phone.online = believes = true;
-      setTimeout(() => { phone.online = false; }, 1_500);
-      netInfo(true);
-      await pass(1_600);
-    }
-    expect(said('pack failed')[0]).toContain('"reason":"other"');
-    expect(said('that failure was the signal').length).toBeGreaterThanOrEqual(3);
+    phone.online = false;
+    await pass(60 * MIN);
+    expect(resumes()).toBeGreaterThanOrEqual(5);
     expect(asked('deletePack')).toEqual([]);
     phone.online = true;
-    await pass(3 * MIN);
+    await pass(60 * MIN);
     expect(app.ready()).toEqual(['light']);
   });
 
@@ -737,7 +740,7 @@ describe('a failure because the signal went, which the SDK does not say', () => 
     vi.setSystemTime(Date.now() + 2 * MIN);
     signal(false);
     await pass(MIN);
-    expect(remembered()[LIGHT_PACK]).toMatchObject({ failure: { reason: 'other' } });
+    expect(remembered()[LIGHT_PACK]).toMatchObject({ failure: { reason: 'incomplete' } });
   });
 
   it('is tried again at once when the signal is back, however long the wait was', async () => {
@@ -766,6 +769,38 @@ describe('a failure because the signal went, which the SDK does not say', () => 
     expect(resumes()).toBeLessThanOrEqual(12);
   });
 
+  it('of a line that falls every minute, all day, is tried at once three times and then waits as before', async () => {
+    // Each try fetches 3 MB that the phone loses when the line falls.
+    phone.wastedLoads.set(LIGHT_PACK, 'Connection timed out');
+    openBelieving();
+    for (let i = 0; i < 8 * 40; i++) {
+      await pass(MIN);
+      signal(false);
+      await pass(30_000);
+      signal(true);
+    }
+    // Eight hours. With a try each time it falls there would be 320.
+    expect(resumes()).toBeLessThanOrEqual(25);
+    phone.wastedLoads.clear();
+    await pass(31 * MIN);
+    expect(phone.complete).toEqual([LIGHT_PACK]);
+  });
+
+  it('is tried at once again after a try that got something further', async () => {
+    halfPack();
+    openBelieving();
+    // Three that gain nothing, one that gains a tile pack, and three more.
+    const lasts = [500, 500, 500, 1_500, 500, 500, 500];
+    phone.onCall = ({ op }) => { if (op === 'resumePackDownload') setTimeout(() => signal(false), lasts.shift() ?? 500); };
+    for (let i = 0; i < 7; i++) {
+      await pass(35_000);
+      const before = resumes();
+      signal(true);
+      await pass(100);
+      expect(resumes(), `return ${i + 1}`).toBe(before + 1);
+    }
+  });
+
   it.each([['right away', 0], ['a moment later', 5_000]])('in the look-up is tried again at once too, when the phone notices %s', async (_when, late) => {
     lookUp.mockImplementationOnce(async () => {
       if (late) setTimeout(() => signal(false), late);
@@ -783,6 +818,16 @@ describe('a failure because the signal went, which the SDK does not say', () => 
     expect(app.ready()).toEqual(['light']);
     // Its name has the cell, and there is nothing to remember of it.
     expect(Object.keys(remembered())).toEqual([LIGHT_PACK]);
+  });
+
+  it('in the look-up is not tried at once for ever either', async () => {
+    lookUp.mockImplementation(async () => { signal(false); throw new Error('Aborted'); });
+    openBelieving();
+    for (let i = 0; i < 60; i++) {
+      await pass(MIN);
+      signal(true);
+    }
+    expect(lookUp.mock.calls.length).toBeLessThanOrEqual(15);
   });
 
   it('in the style of iOS, whose words are in the language of the phone', async () => {
@@ -875,14 +920,25 @@ describe('time that a download did not have', () => {
 describe('a download that never ends well', () => {
   const tries = () => phone.calls.filter((c) => c.op === 'createPack' || c.op === 'resumePackDownload').length;
 
-  it('because of one tile pack: it is started over once, not every hour', async () => {
+  it('because of one tile pack: a few tries a day, and the others are not paid for again', async () => {
     phone.badTilePack = 4;
     phone.forgetsTiles = true;
     open();
     await pass(24 * 60 * MIN);
-    expect(asked('createPack')).toHaveLength(2);
-    // The style, and twice the six tile packs that are not the bad one.
-    expect(phone.fetched).toHaveLength(13);
+    // The style, and the six tile packs that are not the bad one. Starting over would not bring that one either.
+    expect(phone.fetched).toHaveLength(7);
+    expect(asked('deletePack')).toEqual([]);
+    expect(said('pack failed')[0]).toContain('"reason":"incomplete"');
+    expect(tries()).toBeLessThanOrEqual(13);
+  });
+
+  it('because of the SDK, which says something nobody understands: it is started over once, not every hour', async () => {
+    phone.store(LIGHT_PACK, LIGHT, STREETS.ne, STREETS.sw, 3);
+    phone.failLoads.set(LIGHT_PACK, 'Unexpected response');
+    open();
+    await pass(24 * 60 * MIN);
+    expect(asked('createPack')).toHaveLength(1);
+    expect(asked('deletePack')).toHaveLength(1);
     // Starting over is not getting further: the waits go on growing.
     expect(tries()).toBeLessThanOrEqual(13);
   });

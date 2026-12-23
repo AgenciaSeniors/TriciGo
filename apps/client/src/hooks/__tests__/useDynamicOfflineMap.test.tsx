@@ -83,17 +83,20 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
   const { default: NetInfo } = await import('@react-native-community/netinfo');
   // As NetInfo does: whoever starts to listen hears how things are right away.
   const heard: ((state: object) => void)[] = [];
-  let connected: boolean | null = true;
+  let last: object = { isConnected: true, isInternetReachable: null };
   vi.mocked(NetInfo.addEventListener).mockImplementation((listener) => {
     heard.push(listener as (state: object) => void);
-    heard.at(-1)!({ isConnected: connected });
+    heard.at(-1)!(last);
     return () => {};
   });
-  const network = (isConnected: boolean | null) => { connected = isConnected; heard.forEach((listener) => listener({ isConnected })); };
+  const network = (isConnected: boolean | null, isInternetReachable = isConnected) => {
+    last = { isConnected, isInternetReachable };
+    heard.forEach((listener) => listener(last));
+  };
   // The map can hear of it before the rest of the app does: both listen to NetInfo.
   const signal = (is: boolean) => { phone.online = is; network(is); setOnlineStatus(is); };
   // It asks our server again, and takes a moment. The network is there all along.
-  const lookAgain = () => { network(true); setOnlineStatus(phone.online); };
+  const lookAgain = () => { network(true, phone.online); setOnlineStatus(phone.online); };
   vi.mocked(NetInfo.refresh).mockImplementation(async () => { setTimeout(lookAgain, 2_000); return {} as never; });
   const phoneTheme = (scheme: 'light' | 'dark') => themeStore.getState().setSystemScheme(scheme);
   phoneTheme(theme);
@@ -121,9 +124,11 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
     storage, streets, backend, Root, Map, map,
     lookUps: () => backend.requests.filter((r) => r.path.startsWith(RPC)),
     signal: (is: boolean) => act(async () => signal(is)),
+    /** NetInfo asks once more. Meanwhile it does not know, and for the rider's banner that is to be online. */
+    asksAgain: () => act(async () => { network(true, null); setOnlineStatus(true); setTimeout(lookAgain, 10_000); }),
     internetIsBack: () => act(async () => { phone.online = true; lookAgain(); }),
     /** Our server does not answer, and the phone has a network all the same, or does not know. */
-    serverDown: (isConnected: true | null) => act(async () => { setOnlineStatus(false); network(isConnected); }),
+    serverDown: (isConnected: true | null) => act(async () => { setOnlineStatus(false); network(isConnected, false); }),
     phoneTheme: (scheme: 'light' | 'dark') => act(async () => phoneTheme(scheme)),
     remembered: async () => JSON.parse((await storage.getItem(META)) ?? '{}') as Record<string, unknown>,
   };
@@ -213,6 +218,23 @@ describe('the cases of #1930', () => {
     await pass(8_000);
     expect(phone.complete).toEqual([LIGHT_PACK]);
     expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
+  });
+
+  it('does not take NetInfo asking again for the signal that is back', async () => {
+    const app = await openApp();
+    await renderScreen(app.Root);
+    await pass(4_500);
+    phone.online = false;
+    await pass(60_000);
+    // Any request of the app that fails has it ask again.
+    for (let i = 0; i < 20; i++) {
+      await app.asksAgain();
+      await pass(30_000);
+    }
+    expect(phone.names('resumePackDownload')).toEqual([]);
+    await app.internetIsBack();
+    await pass(8_000);
+    expect(phone.complete).toEqual([LIGHT_PACK]);
   });
 
   it('with a network that has no internet behind it, it does not try over and over, and finishes when there is', async () => {

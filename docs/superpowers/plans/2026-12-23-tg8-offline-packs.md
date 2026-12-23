@@ -113,10 +113,13 @@ Rules:
    was the signal or a question that costs nothing. Up to 6 h, starting at 30 min with a
    full phone, when it was anything else: each of those tries can fetch what the phone
    then loses. That wait is remembered, so opening the app again is not one more try.
-   What failed for the signal is tried as soon as the signal is back, whatever its wait was,
-   but never twice in 25 s: a line can come and go every few seconds.
+   What failed for the signal is tried as soon as the signal is back, whatever its wait was.
+   Never twice in 25 s, and three times in a row at most with nothing gained: on a line that
+   falls every minute, all day, each try can fetch what the phone then loses.
 6. A pack that two tries could not get any further is started over once per session. If
-   that did not help, doing it again only costs more data.
+   that did not help, doing it again only costs more data. Not one that is short of tile packs
+   that could not be fetched (`incomplete`): starting over does not bring them, and the
+   others would be paid for again.
 7. A download is timed only while the app is open and there is signal. Hours in a
    pocket, without signal, or an hour the person moved on the clock are not a failure.
 8. The budget is 220 tile packs. The limit is 750 and the SDK does not say whether a

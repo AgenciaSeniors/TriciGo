@@ -141,6 +141,8 @@ async function openApp({ saved = {}, server, online = true }: { saved?: Record<s
     streets, backend, Root, Map, MapView,
     lookUps: () => backend.requests.filter((r) => r.path.startsWith(RPC)),
     signal: (is: boolean) => act(async () => signal(is)),
+    /** NetInfo asks once more, and meanwhile it does not know. */
+    asksAgain: () => act(async () => { heard.forEach((listener) => listener({ isConnected: true, isInternetReachable: null })); setTimeout(lookAgain, 10_000); }),
     internetIsBack: () => act(async () => { phone.online = true; lookAgain(); }),
     /** A new position of the GPS. */
     drive: (lat: number, lng: number) => act(async () => useLocationStore.getState().setLocation(lat, lng, null)),
@@ -228,6 +230,23 @@ describe('the cases of #1985', () => {
     await pass(8_000);
     expect(phone.complete).toEqual([DARK_PACK]);
     expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
+  });
+
+  it('does not take NetInfo asking again for the signal that is back', async () => {
+    const app = await openApp();
+    await app.show('dark');
+    await pass(4_500);
+    phone.online = false;
+    await pass(60_000);
+    // Any request of the app that fails has it ask again.
+    for (let i = 0; i < 20; i++) {
+      await app.asksAgain();
+      await pass(30_000);
+    }
+    expect(phone.names('resumePackDownload')).toEqual([]);
+    await app.internetIsBack();
+    await pass(8_000);
+    expect(phone.complete).toEqual([DARK_PACK]);
   });
 
   it('with a network that has no internet behind it, it does not try over and over, and finishes when there is', async () => {

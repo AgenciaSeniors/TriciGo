@@ -208,6 +208,11 @@ function textOf(error: unknown): string {
   return String((error as { message?: unknown } | null)?.message ?? error);
 }
 
+/** It can have been the signal: only the phone knows. */
+function isUnexplained(reason: OfflineFailureReason): boolean {
+  return reason === 'incomplete' || reason === 'other';
+}
+
 function reasonOf(error: unknown): OfflineFailureReason {
   const text = textOf(error);
   if (text === NO_ANSWER) return 'stalled';
@@ -305,10 +310,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   /** The app has just noticed that there is no signal. What failed a moment ago without a reason has one now. */
   function theSignalWent(): void {
     if (download) download.lostSignal = true;
-    const isRecent = (at: number): boolean => now - at <= NOTICED_LATE_MS;
-    for (const pack of packs) pack.brokenAttempts = pack.brokenAttempts?.filter((at) => !isRecent(at));
     for (const [key, failure] of Object.entries(failures)) {
-      if (failure.reason !== 'other' || !isRecent(failure.at)) continue;
+      if (!isUnexplained(failure.reason) || now - failure.at > NOTICED_LATE_MS) continue;
       failure.reason = 'network';
       logger.info('[OfflineMap] that failure was the signal', { reason: failure.reason, attempt: failure.attempts });
       if (failure.download) void save(key);
@@ -409,23 +412,29 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   function fail(key: string, what: string, reason: OfflineFailureReason, gained = false, details?: Record<string, string | number>): void {
     lookAtTheClock();
     const before = failures[key];
-    const failure: OfflineFailure = { reason, attempts: before && !gained ? before.attempts + 1 : 1, at: now, download: !!details };
+    const inARow = gained ? undefined : before;
+    const failure: OfflineFailure = { reason, attempts: (inARow?.attempts ?? 0) + 1, at: now, download: !!details, quickTries: inARow?.quickTries };
     failures[key] = failure;
     const facts = { ...details, reason, attempt: failure.attempts };
     logger.warn(`[OfflineMap] ${what}`, { ...facts, retry_in_s: offlineRetryWaitMs(failure) / 1000 });
     const lasting = reason === 'no-space' || reason === 'limit';
     if (failure.attempts === (lasting ? 1 : REPORT_AT_ATTEMPT)) trackEvent('offline_map_failed', { what, ...facts });
-    if (reason === 'other') deps.recheckNetwork();
+    if (isUnexplained(reason)) deps.recheckNetwork();
+  }
+
+  function countQuickTry(key: string): void {
+    const failure = failures[key];
+    if (failure && now - failure.at < offlineRetryWaitMs(failure)) failure.quickTries = (failure.quickTries ?? 0) + 1;
   }
 
   function downloadFailed(mine: Download, said: OfflineFailureReason): void {
     lookAtTheClock();
-    const reason = said === 'other' && mine.lostSignal ? 'network' : said;
+    const reason = isUnexplained(said) && mine.lostSignal ? 'network' : said;
     if (download === mine) download = null;
     const pack = find(mine.name);
     const partial = !mine.whole && !isWhole(mine.completed, mine.required);
     if (pack && partial && mine.resumed && !mine.gained && (reason === 'stalled' || reason === 'other') && !startedOver.has(mine.name)) {
-      pack.brokenAttempts = [...(pack.brokenAttempts ?? []), now];
+      pack.brokenAttempts = (pack.brokenAttempts ?? 0) + 1;
     }
     fail(mine.name, 'pack failed', reason, mine.gained, {
       theme: themeOf(mine.styleURL),
@@ -478,7 +487,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       // The tiles were done and the style did not arrive.
       pack.complete = false;
       publish();
-      fail(pack.name, 'the style of a pack failed', reason === 'other' && !hasSignal() ? 'network' : reason, false, { theme: themeOf(pack.styleURL) });
+      fail(pack.name, 'the style of a pack failed', isUnexplained(reason) && !hasSignal() ? 'network' : reason, false, { theme: themeOf(pack.styleURL) });
       void save(pack.name);
     }
     void run();
@@ -560,6 +569,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   }
 
   async function lookUp(key: string): Promise<void> {
+    countQuickTry(`look-up ${key}`);
     try {
       const region = await answer(deps.lookUpRegion(cellCenter(key)!));
       if (region && region.cellKey !== key) throw new Error('the server answered for another cell');
@@ -574,6 +584,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   /** From here a download is in progress, before anything is awaited. */
   function begin(name: string, styleURL: string, resumed: boolean): Download {
     lookAtTheClock();
+    countQuickTry(name);
     download = {
       name, styleURL, resumed, whole: !!find(name)?.hasTiles, startedAt: now, heardAt: onlineFor, gainedAt: onlineFor, ended: false,
       completed: 0, required: 0, bytes: 0, fetched: 0, gained: false, lostSignal: false,
@@ -650,8 +661,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (status) hear(mine, status);
     // Also without having said that it ended: one that had nothing to fetch ends without a word.
     if (status && isWhole(status.completedResourceCount, status.requiredResourceCount)) return finish(mine);
-    // It ended short of tile packs, and the SDK does not say why.
-    if (mine.ended) downloadFailed(mine, 'other');
+    if (mine.ended) downloadFailed(mine, 'incomplete');
   }
 
   async function finish(mine: Download): Promise<void> {
@@ -660,7 +670,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (!pack) return;
     const wasComplete = pack.complete;
     pack.complete = pack.hasTiles = true;
-    pack.brokenAttempts = undefined;
+    pack.brokenAttempts = 0;
     pack.goneOver = mine.whole ? { times: (pack.goneOver?.times ?? 0) + 1, at: now } : undefined;
     // All the counts are of the tiles. Its style can be on its way, and fail. Until that is known the
     // failures before this one still count, or a style that never arrives would be tried every minute.

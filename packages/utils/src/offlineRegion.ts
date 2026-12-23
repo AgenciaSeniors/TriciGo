@@ -164,7 +164,8 @@ export function offlineTilePacks(bounds: RegionBounds, styleURL: string): string
 
 // ── Failures ─────────────────────────────────────────────────
 
-export type OfflineFailureReason = 'network' | 'no-space' | 'limit' | 'stalled' | 'other';
+/** `incomplete`: it ended short of tile packs, and the SDK does not say why. `other`: it says something that is none of these. */
+export type OfflineFailureReason = 'network' | 'no-space' | 'limit' | 'stalled' | 'incomplete' | 'other';
 
 export interface OfflineFailure {
   reason: OfflineFailureReason;
@@ -174,6 +175,8 @@ export interface OfflineFailure {
   at: number;
   /** A pack, and not a question to the server or the phone: trying again can cost the person data. */
   download: boolean;
+  /** Tries of these failures that did not wait, because the signal was back. */
+  quickTries?: number;
 }
 
 /**
@@ -195,6 +198,11 @@ const RETRY_FIRST_MS = 25_000;
 const RETRY_MAX_MS = 30 * 60_000;
 /** What fails for another reason can fail all day, and every try can fetch what the phone then loses. */
 const RETRY_MAX_DOWNLOAD_MS = 6 * 60 * 60_000;
+/**
+ * What failed for the signal is tried as soon as it is back, up to these times in a row with nothing
+ * gained. On a line that falls every minute, all day, each one can fetch what the phone then loses.
+ */
+const QUICK_TRIES = 3;
 
 /** How long to wait after a failure. A full phone does not get better in seconds. */
 export function offlineRetryWaitMs({ reason, attempts, download }: OfflineFailure): number {
@@ -266,8 +274,8 @@ export interface OfflinePack {
    * ms). Undefined for a pack made in this session: that is for the next one.
    */
   goneOver?: { times: number; at: number };
-  /** When each try to finish it got nothing further and was not the network's fault. */
-  brokenAttempts?: number[];
+  /** Tries to finish it that got nothing further, and not for something that could not be fetched. */
+  brokenAttempts?: number;
   /** The phone did not delete it when asked. It keeps counting, and is not asked again until the app restarts. */
   stuck?: boolean;
 }
@@ -353,9 +361,8 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
   const holds = (key: string): boolean => {
     const failure = s.failures[key];
     if (!failure) return false;
-    // What failed for the signal is tried as soon as it is back. Not at once if it had just failed: a line can come and go every few seconds.
-    const signalIsBack = failure.reason === 'network' && s.signalBackAt > failure.at;
-    return s.now - failure.at < (signalIsBack ? RETRY_FIRST_MS : offlineRetryWaitMs(failure));
+    const quick = failure.reason === 'network' && s.signalBackAt > failure.at && (failure.quickTries ?? 0) < QUICK_TRIES;
+    return s.now - failure.at < (quick ? RETRY_FIRST_MS : offlineRetryWaitMs(failure));
   };
 
   // Also without signal: a map has to know what it can draw.
@@ -396,7 +403,7 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
   if (held) return wait('retry-later');
 
   if (needed) {
-    const broken = (needed.brokenAttempts?.length ?? 0) >= BROKEN_AFTER_ATTEMPTS && !needed.stuck;
+    const broken = (needed.brokenAttempts ?? 0) >= BROKEN_AFTER_ATTEMPTS && !needed.stuck;
     return broken ? { do: 'delete', name, why: 'broken' } : { do: 'resume', name };
   }
 

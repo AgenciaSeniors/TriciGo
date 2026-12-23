@@ -169,13 +169,13 @@ Vuelve a abrirla. Tiene que decir `packs on this phone { complete: 0, half: 1, �
 Desde cero. Apenas salga `downloading`, corta la señal y no te muevas:
 
 ```
-[OfflineMap] pack failed { theme: 'light', percent: …, downloaded_mb: …, reason: 'other', attempt: 1, retry_in_s: 25 }
+[OfflineMap] pack failed { theme: 'light', percent: …, downloaded_mb: …, reason: 'incomplete', attempt: 1, retry_in_s: 25 }
 [OfflineMap] that failure was the signal { reason: 'network', attempt: 1 }
 ```
 
 Mapbox no dice por qué le faltó una parte, así que el motivo lo da el teléfono. Con `iptables` el teléfono cree que hay señal hasta que pregunta: la segunda línea sale unos segundos después de la primera, 15 como mucho. En modo avión ya lo sabe, y la primera línea dice `reason: 'network'` sola. También puede decirlo de entrada si cortaste antes de que bajara el estilo. **Si la segunda no sale en un minuto, la prueba falla.**
 
-Sin señal no intenta nada. **Al devolverla, sigue solo en segundos** (5 a 10 con `iptables`, que es cada cuánto pregunta): `downloading { …, resumed: true }` y `pack ready`. Mientras la app se crea con señal, los intentos se espacian: 25, 50, 100 segundos, hasta 30 minutos. Si avanzó algo entre uno y otro, vuelve a 25.
+Sin señal no intenta nada. **Al devolverla, sigue solo en segundos** (5 a 10 con `iptables`, que es cada cuánto pregunta): `downloading { …, resumed: true }` y `pack ready`. Mientras la app se crea con señal, los intentos se espacian: 25, 50, 100 segundos, hasta 30 minutos. Si avanzó algo entre uno y otro, vuelve a 25. Si la señal se cae y vuelve sin parar, reintenta enseguida tres veces; después espera lo mismo que con cualquier otro fallo.
 
 Si no sale ningún error, Mapbox se quedó esperando la señal. También vale: al volver, sigue y termina. El tiempo sin señal o con la app cerrada no cuenta como fallo: déjala media hora sin señal y no puede salir ningún `stalled`.
 
@@ -266,7 +266,7 @@ En un build de tienda, la consola no puede mostrar ninguna línea con `cell_`: l
 | `waiting { why }` (solo en desarrollo) | `no-position`: falta la ubicación. `no-style`: el conductor no tiene ningún mapa abierto. `offline`: la app se cree sin señal. `just-arrived`: la persona lleva menos de 15 minutos en esta zona | Lo que diga |
 | `no streets in this area, nothing to download` | El servidor no tiene calles en esa zona | Probar en el Capitolio |
 | `could not ask for the streets of this area` | Falló `get_offline_region_for_point` | Mirar la API. Se reintenta solo |
-| `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar, con señal y la app abierta) u `other` | En `other`, leer `the SDK said` en desarrollo. Si esa línea no está, a Mapbox le faltó una parte y no dijo por qué, con señal todo el tiempo: mirar en el registro de Android las líneas de Mapbox de ese momento. Salvo `network`, la espera llega a seis horas y sigue al reabrir la app |
+| `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar, con señal y la app abierta), `incomplete` (a Mapbox le faltó bajar una parte y no dijo por qué) u `other` | En `incomplete`, si después no sale `that failure was the signal`, mirar en el registro de Android las líneas de Mapbox de ese momento. En `other`, leer `the SDK said` en desarrollo. Salvo `network`, la espera llega a seis horas y sigue al reabrir la app |
 | `that failure was the signal` | El teléfono se dio cuenta de que no había señal después del fallo | Normal. Al volver la señal se reintenta solo |
 | `pack gone over` | Mapbox repasó un paquete que ya estaba, por si su estilo quedó a medias | Normal. `downloaded_mb` tiene que ser 0 |
 | `a map without signal { style }` | `drawn`: un mapa dibujó ese tema sin ninguna red, así que su estilo está en el teléfono. `missing`: lo pidió sin señal y no llegó en 15 segundos | Con `missing`, el mapa usa el otro tema y el paquete se termina con la próxima señal |

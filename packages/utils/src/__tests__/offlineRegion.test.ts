@@ -17,6 +17,7 @@ import {
   stayIn,
   type CellStay,
   type OfflineDownload,
+  type OfflineFailure,
   type OfflineMapSituation,
   type OfflinePack,
   type RegionBounds,
@@ -133,7 +134,7 @@ describe('what counts against the limit of the phone', () => {
 });
 
 describe('the wait after a failure', () => {
-  const waits = (reason: 'network' | 'stalled' | 'other' | 'no-space' | 'limit', download = true) =>
+  const waits = (reason: OfflineFailure['reason'], download = true) =>
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 50].map((attempts) => offlineRetryWaitMs({ reason, attempts, at: 0, download }) / 1000);
 
   it('grows, up to half an hour when it is the signal or a question that costs nothing', () => {
@@ -144,6 +145,7 @@ describe('the wait after a failure', () => {
   it('grows up to six hours for a pack that fails for another reason: each try can cost data', () => {
     expect(waits('stalled')).toEqual([25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 21_600]);
     expect(waits('other')).toEqual(waits('stalled'));
+    expect(waits('incomplete')).toEqual(waits('stalled'));
     expect(waits('no-space')).toEqual([1800, 3600, 7200, 14_400, 21_600, 21_600, 21_600, 21_600, 21_600, 21_600]);
   });
 
@@ -320,7 +322,7 @@ describe('what to do next', () => {
   });
 
   it('starts a pack over when finishing it twice got nowhere', () => {
-    const broken = pack({ complete: false, brokenAttempts: [NOW, NOW] });
+    const broken = pack({ complete: false, brokenAttempts: 2 });
     expect(decideOfflineMapAction(situation({ packs: [broken] }))).toEqual({ do: 'delete', name: broken.name, why: 'broken' });
     // Nothing to gain offline: the half that is there may still draw something.
     expect(decideOfflineMapAction(situation({ packs: [broken], online: false }))).toEqual({ do: 'wait', why: 'offline' });
@@ -359,8 +361,8 @@ describe('what to do next', () => {
 
   it('tries what failed for the signal as soon as it is back, and nothing else', () => {
     const name = offlinePackName(HAV_CELL, LIGHT);
-    const after = (reason: 'network' | 'other', failedAgo: number, backAgo: number) => decideOfflineMapAction(situation({
-      signalBackAt: NOW - backAgo, failures: { [name]: { reason, attempts: 9, at: NOW - failedAgo, download: true } },
+    const after = (reason: 'network' | 'other', failedAgo: number, backAgo: number, quickTries?: number) => decideOfflineMapAction(situation({
+      signalBackAt: NOW - backAgo, failures: { [name]: { reason, attempts: 9, at: NOW - failedAgo, download: true, quickTries } },
     }));
     expect(after('network', MIN, 1_000)).toMatchObject({ do: 'download' });
     expect(after('other', MIN, 1_000)).toEqual({ do: 'wait', why: 'retry-later' });
@@ -369,6 +371,10 @@ describe('what to do next', () => {
     // A line that comes and goes does not make a try each time.
     expect(after('network', 24_000, 1_000)).toEqual({ do: 'wait', why: 'retry-later' });
     expect(after('network', 25_000, 1_000)).toMatchObject({ do: 'download' });
+    // Nor does one that falls all day: after three in a row it is the wait of any other failure.
+    expect(after('network', MIN, 1_000, 2)).toMatchObject({ do: 'download' });
+    expect(after('network', MIN, 1_000, 3)).toEqual({ do: 'wait', why: 'retry-later' });
+    expect(after('network', 30 * MIN, 1_000, 3)).toMatchObject({ do: 'download' });
     const asking = { reason: 'network' as const, attempts: 9, at: NOW - MIN, download: false };
     expect(decideOfflineMapAction(situation({ regions: {}, signalBackAt: NOW - 1_000, failures: { [`look-up ${HAV_CELL}`]: asking } }))).toEqual({ do: 'look-up', cellKey: HAV_CELL });
   });
