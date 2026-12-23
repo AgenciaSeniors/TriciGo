@@ -1,5 +1,5 @@
 import { act } from 'react';
-import type { FlatListProps, ScrollViewProps } from 'react-native';
+import type { FlatListProps } from 'react-native';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
@@ -19,7 +19,7 @@ vi.mock('react-native', async original => {
       return <native.FlatList {...props} onEndReached={undefined} initialNumToRender={30} />;
     },
     // react-native-web drops className: keep what the article asks for.
-    ScrollView: (props: ScrollViewProps & { className?: string }) => {
+    ScrollView: (props: { children?: import('react').ReactNode; className?: string }) => {
       list.scrolls.push(props.className ?? '');
       return <native.ScrollView {...props} />;
     },
