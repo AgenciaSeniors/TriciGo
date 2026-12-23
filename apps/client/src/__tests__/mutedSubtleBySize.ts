@@ -108,6 +108,8 @@ function finalSizes(obj: ts.ObjectLiteralExpression): Set<Size> {
     if (ts.isPropertyAssignment(p) && nameOf(p.name) === 'fontSize') {
       const v = unwrap(p.initializer);
       cur = new Set<Size>([ts.isNumericLiteral(v) ? Number(v.text) : Number.NaN]);
+    } else if (ts.isShorthandPropertyAssignment(p) && p.name.text === 'fontSize') {
+      cur = new Set<Size>([Number.NaN]);
     } else if (ts.isSpreadAssignment(p)) {
       const spread = spreadSizes(p.expression);
       const next = new Set<Size>();

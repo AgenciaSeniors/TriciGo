@@ -55,6 +55,7 @@ describe('the «subtle» size detector', () => {
     ['a spread 11 px style overridden by 16 px', `<span style={{ ...{ fontSize: 11, color: c.textFaint }, fontSize: 16 }}>x</span>`],
     ['an 11 px parent whose 16 px child inherits the grey', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16 }}>x</span></div>`],
     ['a 16 px grandchild that inherits the grey', `<div style={{ fontSize: 11, color: c.textFaint }}><p><b style={{ fontSize: 16 }}>x</b></p></div>`],
+    ['a size that comes from a variable', `<div style={{ fontSize: 11 }}><span style={{ fontSize, color: c.textFaint }}>x</span></div>`],
     ['a spread that may set any size', `<span style={{ fontSize: 11, ...big, color: c.textFaint }}>x</span>`],
     ['a branch that may leave 16 px', `<span style={{ fontSize: 11, ...(on ? { fontSize: 16 } : {}), color: c.textFaint }}>x</span>`],
   ];
