@@ -1,9 +1,10 @@
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, StatusBar } from 'react-native';
 import { Text } from '@tricigo/ui';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { holdStatusBarIcons } from '@tricigo/ui/statusBarIcons';
+import { midnightEmber } from '@tricigo/theme';
 import {
   onQueueChange,
   getPendingMutations,
@@ -63,8 +64,12 @@ export function OfflineBanner() {
   }, []);
 
   const pending = mutations.length;
+  const visible = !isOnline || pending > 0 || isReconnecting;
 
-  if (isOnline && pending === 0 && !isReconnecting) return null;
+  // The band behind the clock is this notice's navy, so the pages below ask for light icons too.
+  useEffect(() => (visible ? holdStatusBarIcons('light-content') : undefined), [visible]);
+
+  if (!visible) return null;
 
   const progressPct = processing.isProcessing && processing.total > 0
     ? Math.round((processing.currentIndex / processing.total) * 100)
@@ -160,11 +165,12 @@ export function OfflineBanner() {
     </View>
   );
 
-  // The active screen owns the status icons. White at 42% over brand
-  // black gives the clock a neutral backdrop readable with either ink.
+  // The strip behind the clock and the notice are one navy band (TG-103). A grey one reads with
+  // neither ink on Android, whose dark icons are black at 60%.
   return (
-    <View style={{ backgroundColor: colors.brand.black }}>
-      <View style={{ height: insets.top, backgroundColor: colors.brand.white, opacity: 0.42 }} />
+    <View style={{ backgroundColor: bg.surface }}>
+      <StatusBar barStyle="light-content" />
+      <View style={{ height: insets.top, backgroundColor: bg.surface }} />
       {notice}
     </View>
   );

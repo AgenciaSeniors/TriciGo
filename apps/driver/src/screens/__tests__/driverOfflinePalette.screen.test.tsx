@@ -1,8 +1,9 @@
-import { act, createElement, useReducer, type ComponentType } from 'react';
+import { act, createElement, useEffect, useReducer, useRef, type ComponentType } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getByText, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { midnightEmber } from '@tricigo/theme';
+import { Screen } from '@tricigo/ui/Screen';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import {
   allClasses, backgroundBehind, compileNativewind, contrast, hex, over, parseColor, textColor,
@@ -10,6 +11,10 @@ import {
 
 const state = vi.hoisted(() => ({ online: false, processing: false, index: 1 }));
 const bar = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
+// React Native keeps the mounted StatusBars in a stack, in the order they were mounted, and the last
+// one that names a barStyle wins. react-native-web draws none of them.
+const statusBars = vi.hoisted(() => ({ stack: [] as { barStyle?: string }[] }));
+const clockInk = () => statusBars.stack.reduce<string | undefined>((ink, entry) => entry.barStyle ?? ink, undefined);
 vi.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => state.online }));
 // react-native-web drops `accessible`, so the progress bar's native props are recorded.
 vi.mock('react-native', async (orig) => {
@@ -19,7 +24,17 @@ vi.mock('react-native', async (orig) => {
     if (props.accessibilityRole === 'progressbar') bar.props = props;
     return createElement(View, props);
   };
-  return (await import('./support/nativewindColors')).classNameRecorder({ ...RN, View: Recorded });
+  const StatusBar = ({ barStyle }: { barStyle?: string }) => {
+    const entry = useRef<{ barStyle?: string }>({});
+    entry.current.barStyle = barStyle;
+    useEffect(() => {
+      const mine = entry.current;
+      statusBars.stack.push(mine);
+      return () => { statusBars.stack.splice(statusBars.stack.indexOf(mine), 1); };
+    }, []);
+    return null;
+  };
+  return (await import('./support/nativewindColors')).classNameRecorder({ ...RN, View: Recorded, StatusBar });
 });
 vi.mock('@tricigo/api', async (orig) => ({
   ...(await orig<typeof import('@tricigo/api')>()),
@@ -51,15 +66,13 @@ it('keeps the offline and reconnecting notice below the phone clock until recove
     return <OfflineBanner />;
   });
   const wrapper = container.firstElementChild!;
-  const inset = getComputedStyle(wrapper.firstElementChild!);
-  expect.soft(inset.height).toBe('36px');
-  const clockBg = over(
-    { ...parseColor(inset.backgroundColor)!, a: Number(inset.opacity || 1) },
-    parseColor(getComputedStyle(wrapper).backgroundColor)!,
-  );
-  for (const ink of ['#000000', '#FFFFFF']) {
-    expect.soft(contrast(parseColor(ink)!, clockBg)).toBeGreaterThanOrEqual(4.5);
-  }
+  const strip = wrapper.firstElementChild!;
+  expect.soft(getComputedStyle(strip).height).toBe('36px');
+  // The strip and the notice are one band, and the light clock reads on it. Android's dark icons
+  // are black at 60%: 2.91:1 on the grey this strip had (emulator, 23/12/2026).
+  const clockBg = backgroundBehind(strip, await compileNativewind(allClasses(container)), 'light', parseColor('#FFFFFF')!);
+  expect.soft(hex(clockBg)).toBe(hex(parseColor(midnightEmber.map.bg.surface)!));
+  expect.soft(contrast(parseColor('#FFFFFF')!, clockBg)).toBeGreaterThanOrEqual(4.5);
   const notice = wrapper.lastElementChild!;
   expect.soft(parseColor(getComputedStyle(notice).backgroundColor)).toEqual(parseColor(midnightEmber.map.bg.surface));
   expect(screenText()).toContain('Sin conexión');
@@ -105,4 +118,39 @@ it('lets a screen reader reach the sync progress from the first action', async (
   expect(progress.getAttribute('aria-valuenow')).toBe('0');
   expect.soft(progress.style.width).not.toBe('0%');
   expect(bar.props?.accessible).toBe(true);
+});
+
+// Every page names its own clock icons, dark on the light pages, also one opened under the notice.
+it('keeps the clock icons light while the notice is up, on the open page and on the next one', async () => {
+  vi.useFakeTimers();
+  state.online = true;
+  let refresh!: () => void;
+  let next = false;
+  await renderScreen(function App() {
+    [, refresh] = useReducer((i: number) => i + 1, 0);
+    return (
+      <>
+        <OfflineBanner />
+        <Screen bg="white">{null}</Screen>
+        {next && <Screen bg="white">{null}</Screen>}
+      </>
+    );
+  });
+  expect(clockInk()).toBe('dark-content');
+  state.online = false;
+  await act(async () => refresh());
+  expect.soft(clockInk(), 'open page').toBe('light-content');
+  next = true;
+  await act(async () => refresh());
+  expect.soft(clockInk(), 'page opened under the notice').toBe('light-content');
+  state.online = true;
+  await act(async () => refresh());
+  expect.soft(clockInk(), 'reconnecting').toBe('light-content');
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(clockInk(), 'notice gone').toBe('dark-content');
+});
+
+it('keeps the clock icons light over a page that does not name them', async () => {
+  await renderScreen(OfflineBanner);
+  expect(clockInk()).toBe('light-content');
 });
