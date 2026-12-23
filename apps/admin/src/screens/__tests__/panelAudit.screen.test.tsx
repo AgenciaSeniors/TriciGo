@@ -301,6 +301,14 @@ describe('audit presentation', () => {
     expect(row(6).querySelector('a[href="/users/' + uuid(6) + '"]')).toBeTruthy();
   });
 
+  it('says which switch changed, from what to what, and who (00812)', async () => {
+    feed([{ ...event('update_feature_flag', 'feature_flag', 0, { value: true }), target_id: 'vehicle_routes_enabled', old_values: { value: false } }]);
+    await renderScreen(Audit);
+    expect(row().textContent).toContain('Cambió un interruptor');
+    expect(row().textContent).toContain(actor.full_name);
+    expect(row().textContent).toMatch(/No.*Sí/);
+  });
+
   it('compares safe values on both layouts and never serializes protected snapshot data', async () => {
     const secret = 'withheld-fixture';
     const config = event('update_platform_config', 'platform_config', 6, { value: 45 });

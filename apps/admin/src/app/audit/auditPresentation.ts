@@ -166,6 +166,9 @@ const fields: Partial<Record<Action, Record<string, Formatter>>> = {
   moto_deportiva_remove_pilot: { pilot: flag },
   moto_deportiva_remove_subscriber: { subscribed: flag },
   update_signup_driver_bonus: { driver_bonus_cup: cup },
+  insert_feature_flag: { value: flag },
+  update_feature_flag: { value: flag },
+  delete_feature_flag: { value: flag },
 };
 
 function safeSide(row: AdminAction, side: unknown, t: Translate) {

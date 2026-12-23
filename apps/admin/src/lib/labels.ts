@@ -289,6 +289,9 @@ export const AUDIT_ACTION_LABEL = entries('audit.action_', {
   insert_platform_config: 'Agregó ajuste de plataforma',
   update_platform_config: 'Cambió ajuste de plataforma',
   delete_platform_config: 'Eliminó ajuste de plataforma',
+  insert_feature_flag: 'Agregó un interruptor',
+  update_feature_flag: 'Cambió un interruptor',
+  delete_feature_flag: 'Eliminó un interruptor',
   update_cms_content: 'Editó contenido',
   update_signup_driver_bonus: 'Cambió bono de código de origen',
 });
@@ -319,6 +322,7 @@ export const AUDIT_TARGET_LABEL = entries('audit.target_', {
   acquisition_code: 'Código de origen',
   service_type: 'Tipo de servicio',
   platform_config: 'Ajuste de plataforma',
+  feature_flag: 'Interruptor de función',
   cms_content: 'Contenido',
 });
 
