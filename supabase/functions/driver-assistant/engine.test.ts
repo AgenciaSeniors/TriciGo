@@ -82,6 +82,23 @@ describe('what the model can and cannot do', () => {
     ]);
   });
 
+  it('shows four facts at most, however many it names', async () => {
+    const movements = Array.from({ length: 6 }, () => ({ type: 'commission', amountTriciCoin: -100, at: null }));
+    const { result } = await run(
+      [{ toolCalls: [call('mi_saldo')] }, answer({ texto: 'Son comisiones de viajes.', datos: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'] })],
+      { mi_saldo: { balanceTriciCoin: 900, commissionTriciCoin: 117, sufficient: true, movements } },
+    );
+    expect(result.answer!.facts.map((fact) => fact.id)).toEqual(['M1', 'M2', 'M3', 'M4']);
+  });
+
+  it('a promise gets one correction, and then a person', async () => {
+    const promise = answer({ texto: 'Tranquilo, te van a devolver el dinero.' });
+    const { result, requests } = await run([promise, promise]);
+    expect(result).toMatchObject({ outcome: 'fallback', answer: { text: expect.stringContaining('Prefiero no darte'), action: { type: 'ticket' } } });
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain('La frase promete algo');
+  });
+
   it('cannot offer a review that the server would refuse', async () => {
     const offer = (approval: unknown) => run([{ toolCalls: [call('mi_aprobacion')] }, answer({ texto: 'Vamos a ello.', accion: 'revision' })], { mi_aprobacion: approval });
     expect((await offer(under)).result.answer!.action).toEqual({ type: 'review' });
