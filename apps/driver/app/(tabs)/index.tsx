@@ -1481,7 +1481,7 @@ function NativeDriverHomeScreen() {
             {nearestHotZone && (
               <RNText style={{ color: MAP_BUTTON_SURFACE[mapTheme].quietInk, fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
                 {t('home.hotspot_nearest', {
-                  km: (nearestHotZone.distance / 1000).toFixed(1),
+                  km: nearestHotZone.distance.toFixed(1),
                 })}
               </RNText>
             )}

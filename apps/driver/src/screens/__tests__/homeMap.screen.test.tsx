@@ -67,6 +67,7 @@ beforeEach(() => {
   useDriverRideStore.setState({ activeTrip: null });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   act(() => heard.forEach((listener) => listener({ isConnected: true, isInternetReachable: true })));
 });
 
@@ -159,6 +160,17 @@ describe('the home over the map', () => {
     while (getComputedStyle(box).position !== 'absolute') box = box.parentElement!;
     const button = getComputedStyle(getButton(tr('home.suggest_poi', D)));
     expect(parseFloat(getComputedStyle(box).right)).toBeGreaterThanOrEqual(parseFloat(button.right) + parseFloat(button.width) + 8);
+  });
+
+  it('after ten minutes without a ride, the notice says how far the nearest zone is', async () => {
+    const everyMinute = vi.spyOn(globalThis, 'setInterval');
+    await showHome('light');
+    await waitFor(() => getByText(tr('home.hotspots_one', D)));
+    const later = Date.now() + 11 * 60_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    const ticks = everyMinute.mock.calls.filter(([, ms]) => ms === 60_000).map(([tick]) => tick as () => void);
+    await act(async () => ticks.forEach((tick) => tick()));
+    getByText(tr('home.hotspot_nearest', { ...D, km: '0.5' }));
   });
 
   it('a trip changes with the phone too', async () => {
