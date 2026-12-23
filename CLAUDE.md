@@ -3305,7 +3305,7 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 
 ### Piezas comunes del panel: ventanas, tablas, avisos y letra grande (TG-15, 2026-12-23)
 
-- **Una ventana nueva usa `AdminDialog`** (o `AdminConfirmModal` para una pregunta): atrapa el foco y lo devuelve al botón que la abrió, se cierra con Escape, y no pierde lo escrito por un toque afuera ni por un solo Escape. A una ventana dibujada a mano con `role="dialog"` y `aria-modal` le pone el teclado `ModalFocusGuard`, que vive en el armazón.
+- **Una ventana nueva usa `AdminDialog`** (o `AdminConfirmModal` para una pregunta): atrapa el foco y lo devuelve al botón que la abrió, se cierra con Escape, y no pierde lo escrito por un toque afuera ni por un solo Escape. Esa regla está una sola vez, en `tryToLeave` (`dialogFocus.ts`), para todas las ventanas: cuenta si se escribió algo y si ya se avisó, nunca dónde está el foco, y una tecla mantenida (`event.repeat`) es una sola pulsación. A una ventana dibujada a mano con `role="dialog"` y `aria-modal` le pone el teclado `ModalFocusGuard`, que vive en el armazón.
 - **Una lista vacía dice por qué:** nada todavía (`empty`), nada con este filtro (`filtered` y `onClearFilters` de `DataTable`), más allá del final, o no se pudo leer (`error` y `onRetry`). Nunca «Sin resultados» cuando falló la lectura.
 - **Los avisos van por encima de las ventanas,** cada uno con su ×, y esperan mientras el puntero o el foco está encima.
 - **Los márgenes, los avatares y los íconos de las piezas comunes van en px; el texto, en rem.** Con la letra al 200 %, un margen en rem le quita a un teléfono el ancho que necesitan las palabras.

@@ -197,15 +197,35 @@ describe.concurrent('a window', () => {
     expect(await page.getByRole('spinbutton').inputValue()).toBe('1500');
     await press(page, 'Escape');
     expect(await page.getByRole('dialog').count()).toBe(0);
-    // One drawn by hand has no place to say it: the first Escape goes to its way out.
+    // One drawn by hand has no place to say it: the first Escape goes to its way out, and a notice says it.
     await page.getByRole('button', { name: 'Ventana dibujada a mano' }).click();
     await page.getByLabel('Nombre del lugar').fill('Sylvain');
     await press(page, 'Escape');
     await expectFocus(page, 'Cancelar');
     expect(await page.getByLabel('Nombre del lugar').inputValue()).toBe('Sylvain');
+    await page.getByRole('alert').filter({ hasText: 'no se ha guardado' }).waitFor();
     await press(page, 'Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
+    expect(await page.getByRole('alert').count()).toBe(0);
   });
+
+  it.for([['Suspender conductor', 'Motivo de la suspensión'], ['Ventana dibujada a mano', 'Nombre del lugar']])(
+    '%s: neither Tab to «Cancelar» nor holding Escape down counts as the second time', async ([opener, field], { open }) => {
+      const page = await open({ show: 'windows', width: 1366, height: 900 });
+      await page.getByRole('button', { name: opener }).click();
+      // Both fields have their name as placeholder or as label.
+      const typed = page.getByRole('dialog').getByRole('textbox', { name: field }).first();
+      await typed.fill('cobro repetido');
+      await tabTo(page, 'Cancelar');
+      await page.keyboard.down('Escape');
+      // What the system sends while the key stays down.
+      for (let i = 0; i < 5; i++) await page.keyboard.down('Escape');
+      await page.waitForTimeout(100);
+      expect(await typed.inputValue()).toBe('cobro repetido');
+      await page.keyboard.up('Escape');
+      await press(page, 'Escape');
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+    });
 
   it('Enter right after it opens does not confirm', async ({ open }) => {
     const page = await open({ show: 'windows', width: 360 });
