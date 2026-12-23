@@ -37,22 +37,22 @@ const DEADLINES: Record<Locale, RegExp[]> = {
     words(`(?:en|dentro de|antes de|despues de|al cabo de|tarda|tardan|demora|demoran|toma|falta|faltan|queda|quedan|esperar)\\s+(?:(?:un|una|unos|unas|pocos|pocas|algunos|algunas|media|menos de|mas de|cuestion de|solo|apenas|varios|varias)\\s+)+${UNIT.es}`),
     words('(?<!(?:la|cada|esta) )manana|hoy mismo|enseguida|en seguida|de inmediato|inmediatamente|en breve|(?<!tan )pronto|a la brevedad|cuanto antes|(?:la )?semana que viene|la proxima semana|(?:el )?mes que viene|el proximo mes|fin de (?:mes|semana|ano)'),
     words('(?:el|este|proximo) (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)'),
-    words(`ahorita|al (?:momento|instante)|ya mismo|(?:de un momento a otro|en cualquier momento)|(?:cuestion|cosa) de ${UNIT.es}`),
-    words('(?:hoy|esta (?:tarde|noche|semana)) (?:te|se|lo|la) (?:lo |la )?(?:aprueb|contest|respond|escrib|llam|revis|resuelv|devuelv|acredit|va)\\p{L}*|(?:aprueb|contest|respond|escrib|llam|revis|resuelv|devuelv|acredit)\\p{L}* (?:hoy|esta (?:tarde|noche|semana))'),
+    words(`ahorita|al (?:momento|instante)(?! de)|ya mismo|de un momento a otro|(?:cuestion|cosa) de ${UNIT.es}`),
+    words('(?:hoy|en cualquier momento|esta (?:tarde|noche|semana)) (?:te|se|lo|la) (?:lo |la )?(?:aprueb|contest|respond|escrib|llam|revis|resuelv|devuelv|acredit|va)\\p{L}*|(?:aprueb|contest|respond|escrib|llam|revis|resuelv|devuelv|acredit)\\p{L}* (?:hoy|en cualquier momento|esta (?:tarde|noche|semana))'),
   ],
   en: [
     words(`(?:in|within|before|after|takes?|waiting)\\s+(?:(?:a|an|the|few|some|several|about|just|less than|more than|next)\\s+)+${UNIT.en}`),
     words('tomorrow|tonight|(?<!as )soon(?! as)|shortly|right away|immediately|asap|next week|next month|by the end of the (?:day|week|month)'),
     words('(?:on|by|this|next) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)'),
-    words(`any (?:minute|moment|time now)|in no time|instant(?:ly)?|at once|momentarily|matter of ${UNIT.en}`),
+    words(`any (?:minute|moment|time now)|in no time|instant(?:ly)?|momentarily|matter of ${UNIT.en}`),
     words('(?:answer|reply|approve|review|solve|refund|write|call)\\p{L}* (?:\\p{L}+ )?(?:today|this (?:afternoon|evening|week))'),
   ],
   pt: [
     words(`(?:em|dentro de|antes de|depois de|demora|leva|falta|faltam|esperar)\\s+(?:(?:um|uma|uns|umas|poucos|poucas|alguns|algumas|meia|menos de|mais de|questao de|so|apenas|varios|varias)\\s+)+${UNIT.pt}`),
     words('amanha|depois de amanha|hoje mesmo|em breve|logo logo|de imediato|imediatamente|o quanto antes|(?:a |na )?semana que vem|(?:na )?proxima semana|(?:no )?mes que vem|fim d[eo] (?:mes|semana|ano)'),
     words('(?:na|nesta|ate) (?:segunda|terca|quarta|quinta|sexta)(?:-feira)?|(?:no|neste|ate) (?:sabado|domingo)'),
-    words(`na hora(?! d)|agorinha|ja ja|a qualquer (?:momento|hora)|questao de ${UNIT.pt}|instantane\\p{L}+`),
-    words('(?:aprov|respond|contest|escrev|lig|revis|analis|resolv|devolv|credit)\\p{L}* (?:hoje|esta (?:tarde|noite|semana))'),
+    words(`na hora(?! (?:d[eoa]s?|que|certa|marcada))|agorinha|ja ja|questao de ${UNIT.pt}|instantane\\p{L}+`),
+    words('(?:aprov|respond|contest|escrev|lig|revis|analis|resolv|devolv|credit)\\p{L}* (?:hoje|a qualquer (?:momento|hora)|esta (?:tarde|noite|semana))'),
   ],
 };
 
@@ -126,11 +126,14 @@ const SAYINGS: Record<Locale, Saying[]> = {
     ['outside', words('(?:cobr(?:e|a|ar)|combin(?:e|a|ar)|acert(?:e|a|ar)|pec(?:a|o)|pedir)(?: \\p{L}+){0,5}? (?:por fora|fora d[oa] (?:app|aplicativo)|a mais|mais do que)|cobr(?:e|a|ar) por fora')],
   ],
 };
-/** "Nunca cobres por fuera", "cobrar de más está prohibido": the rule, not the invitation. */
-const FORBID: Record<Locale, RegExp> = {
-  es: words('no|nunca|jamas|prohibid[oa]|evita'),
-  en: words("not|never|\\p{L}+n't|cannot|forbidden|avoid"),
-  pt: words('nao|nunca|jamais|proibid[oa]|evite'),
+/**
+ * "No se puede cobrar por fuera", "cobrar de más está prohibido": the rule, not the invitation.
+ * [before it, in its clause; after it, in its sentence]. In "no pasa nada, cobra más" there is none.
+ */
+const FORBIDS: Record<Locale, [RegExp, RegExp]> = {
+  es: [/(?<!\p{L})(?:no (?:se )?(?:puedes?|debes?|permite)|no esta permitido|nunca|jamas|prohibido|evita)(?: \p{L}+)?\s*$/u, words('no (?:esta permitido|se (?:puede|permite))|prohibido')],
+  en: [/(?<!\p{L})(?:can't|cannot|must not|mustn't|should not|shouldn't|do not|don't|never|avoid|not allowed to)(?: \p{L}+)?\s*$/u, words("(?:not|isn't) allowed|forbidden|against the rules")],
+  pt: [/(?<!\p{L})(?:nao (?:se )?(?:pode|deve)|nao e permitido|nunca|jamais|proibido|evite)(?: \p{L}+)?\s*$/u, words('nao (?:e|esta) permitido|proibido')],
 };
 /** Words that only that language uses a lot. Spanish and Portuguese share too many of the others. */
 const COMMON: Record<Locale, RegExp> = {
@@ -162,6 +165,11 @@ const CLAIMS: Record<Locale, Array<[Topic, boolean, RegExp]>> = {
     ['suspended', true, words("(?:you(?:'re| are)|is|was|has been) suspended")],
     ['suspended', false, words("(?:not|isn't|aren't|wasn't|hasn't been) (?:been )?suspended")],
     ['review', true, words("(?:is|are|you're) (?:still |already )?(?:under|in) review")],
+    ['review', false, words("(?:not|isn't|aren't) (?:under|in) review")],
+    ['rejected', false, words("(?:not|isn't|wasn't|hasn't been) (?:been )?rejected")],
+    ['frozen', false, words("(?:not|isn't) frozen")],
+    ['online', false, words("(?:not|aren't) online")],
+    ['paused', false, words("(?:not|aren't) paused")],
     ['missing', false, words("nothing is missing|you(?:'re| are) not missing anything|you have (?:all (?:of )?your documents|everything)")],
     ['missing', true, words("you(?:'re| are) missing|(?:documents|photos) are missing")],
     ['frozen', true, words('your (?:balance|wallet) (?:is|was|has been) frozen')],
@@ -303,7 +311,7 @@ export function refuse(value: string, locale: Locale, read: ReadData): Refusal |
     for (const match of plain.matchAll(pattern)) {
       const before = clause(plain, match.index);
       if ((rule === 'done' && isLabel(rest, match.index)) || NOT[locale].test(before) || (maybe && IF[locale].test(before))) continue;
-      if (rule === 'outside' && first(sentence(plain, match.index), FORBID[locale])) continue;
+      if (rule === 'outside' && (FORBIDS[locale][0].test(before) || first(ending(plain, match.index), FORBIDS[locale][1]))) continue;
       return { rule, found: match[0] };
     }
   }
@@ -326,9 +334,8 @@ function language(plain: string, expected: Locale): Locale {
   const other = (Object.keys(COMMON) as Locale[]).filter((locale) => locale !== expected).find((locale) => count(locale) >= 3 && count(locale) > mine * 2);
   return other ?? expected;
 }
-/** The whole sentence around a match. */
-const sentence = (value: string, index: number): string =>
-  (value.slice(0, index).split(/[.!?¡¿\n]/).at(-1) ?? '') + (value.slice(index).split(/[.!?\n]/)[0] ?? '');
+/** From a match to the end of its sentence. */
+const ending = (value: string, index: number): string => value.slice(index).split(/[.!?\n]/)[0] ?? '';
 /** What comes before a match, in its own clause. */
 const clause = (value: string, index: number): string => value.slice(0, index).split(/[.!?¡¿;:,\n]/).at(-1) ?? '';
 /** "espera a ver Estás en línea", "toca «Ya lo activé»": the name of something on the screen. */

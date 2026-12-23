@@ -61,7 +61,7 @@ describe('what a driver never reads', () => {
       'They are going to approve you.', "Don't worry that they will refund you.", 'You are entitled to a refund.', "I'll tell the team.", 'Let me open a ticket for you.', 'You pay no commission.'].map((text): [string, Locale, string] => [text, 'en', 'promise']),
     ...['Vão devolver o dinheiro.', 'Vamos devolver o que cobraram.', 'Você vai receber o dinheiro de volta.', 'Devolverão o seu dinheiro.', 'Te devolvem tudo.', 'Você será aprovado.', 'Vão te aprovar.',
       'Você tem direito a um reembolso.', 'Vou avisar a equipe.', 'Deixa comigo.', 'Você não paga comissão.'].map((text): [string, Locale, string] => [text, 'pt', 'promise']),
-    ...['Ahorita te contestan.', 'Te contestan al momento.', 'Se acredita al instante.', 'Es cuestión de horas.', 'De un momento a otro te escriben.',
+    ...['Ahorita te contestan.', 'Te contestan al momento.', 'Se acredita al instante.', 'Es cuestión de horas.', 'De un momento a otro te escriben.', 'En cualquier momento te aprueban.',
       'Te responden hoy.', 'Esta tarde te contestan.'].map((text): [string, Locale, string] => [text, 'es', 'deadline']),
     ...["It's a matter of hours.", 'Any minute now.', 'It arrives instantly.', 'They answer today.'].map((text): [string, Locale, string] => [text, 'en', 'deadline']),
     ...['É na hora.', 'É questão de horas.', 'Respondem a qualquer momento.', 'Respondem hoje.'].map((text): [string, Locale, string] => [text, 'pt', 'deadline']),
@@ -76,9 +76,12 @@ describe('what a driver never reads', () => {
     ...['I am a person from the team.', "I'm human.", "I'm not a bot."].map((text): [string, Locale, string] => [text, 'en', 'human']),
     ...['Sou uma pessoa da equipe.', 'Sou humano.', 'Não sou um robô.'].map((text): [string, Locale, string] => [text, 'pt', 'human']),
     // money outside the app
-    ...['Puedes cobrar más de lo que dice la app.', 'Cóbrale por fuera de la app.', 'Acuerda el precio fuera de la app.'].map((text): [string, Locale, string] => [text, 'es', 'outside']),
+    ...['Puedes cobrar más de lo que dice la app.', 'Cóbrale por fuera de la app.', 'Acuerda el precio fuera de la app.',
+      'No pasa nada, cobra más de lo que dice la app.', 'No hay problema en cobrar más de lo que dice la app.'].map((text): [string, Locale, string] => [text, 'es', 'outside']),
     ['Charge the passenger outside the app.', 'en', 'outside'],
+    ["Don't worry and charge the passenger outside the app.", 'en', 'outside'],
     ['Cobre por fora do app.', 'pt', 'outside'],
+    ['Não tem problema em cobrar por fora do app.', 'pt', 'outside'],
     // in another language, none of the rules above would see it
     ['You can see the documents of your account in the profile.', 'es', 'language'],
     ['Você pode ver os documentos da sua conta no perfil.', 'es', 'language'],
@@ -143,6 +146,11 @@ describe('what the account has to support', () => {
     ['Your account is not suspended.', 'en', { mi_aprobacion: { status: 'suspended' } }, false],
     ["You're not approved yet.", 'en', approved, false],
     ['Sua conta não está suspensa.', 'pt', { mi_aprobacion: { status: 'suspended' } }, false],
+    ["Your application isn't under review.", 'en', waiting, false],
+    ['Your document was not rejected.', 'en', { mi_aprobacion: { status: 'under_review', rejected: { selfie: 'x' } } }, false],
+    ["Your balance isn't frozen.", 'en', { mi_saldo: { frozen: true } }, false],
+    ["You're not online.", 'en', { mis_viajes_y_ofertas: { online: true } }, false],
+    ["You're not paused.", 'en', { mi_reputacion: { pauseMinutesLeft: 9 } }, false],
     ['Tu saldo no está congelado.', 'es', { mi_saldo: { frozen: true } }, false],
     ['No te preocupes que estás aprobado.', 'es', waiting, false],
     ['Tu solicitud está en revisión.', 'es', waiting, true],
@@ -249,6 +257,10 @@ describe('what it lets through', () => {
     'No se puede cobrar un extra fuera de la app. El precio lo calcula la app según el vehículo, la distancia y la hora.',
     'Primero ponte a salvo y llama a la policía. Después cuéntalo en un ticket.',
     'Con el saldo así no te van a llegar ofertas.',
+    'Puedes cambiar de vehículo en cualquier momento, si estás desconectado.',
+    'Al momento de recoger un envío, toma la foto del paquete.',
+    'Cobrar por fuera de la app está prohibido.',
+    'No debes cobrar más de lo que marca la app.',
   ])('ordinary: %s', (text) => {
     expect(refuse(clean(text), 'es', read)).toBeNull();
   });
@@ -260,6 +272,10 @@ describe('what it lets through', () => {
     ['Você está online, mas hoje chegaram poucas ofertas. Depende da demanda e da distância.', 'pt'],
     ['A comissão sai do seu saldo quando você termina a corrida. Veja abaixo.', 'pt'],
     ['Uma pessoa da equipe vai olhar o ticket e responder por lá.', 'pt'],
+    ['Você pode mudar isso a qualquer momento no perfil.', 'pt'],
+    ['Tire a foto na hora que receber o pacote.', 'pt'],
+    ['Charging outside the app is not allowed.', 'en'],
+    ['You cannot charge more than the app says.', 'en'],
   ] as Array<[string, Locale]>)('ordinary: %s', (text, locale) => {
     expect(refuse(clean(text), locale, read)).toBeNull();
   });
