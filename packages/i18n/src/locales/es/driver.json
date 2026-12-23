@@ -1024,6 +1024,7 @@
     "expired": "La verificación expiró. Solicita una nueva.",
     "doc_verified": "Verificado",
     "vehicle_unavailable": "No se pudo confirmar el vehículo. Revisa Mis vehículos.",
+    "vehicle_not_loaded": "No pudimos cargar los datos de tu vehículo.",
     "vehicle_number": "{{label}} · Vehículo {{number}}",
     "doc_rejected": "Rechazado",
     "doc_pending": "Pendiente",

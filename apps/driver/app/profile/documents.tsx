@@ -56,7 +56,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  /** The driver's vehicles, or null while they were never read: that is not «has none». */
+  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const busy = useRef(false);
   const mounted = useRef(true);
   const reads = useRef(0);
@@ -81,11 +82,12 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
       const [docs, checks, fleet] = await Promise.all([
         driverService.getDocumentVerificationStatus(driverId),
         driverService.getSelfieChecks(driverId, 5).catch(() => [] as SelfieCheck[]),
-        driverService.getVehicles(driverId).catch(() => [] as Vehicle[]),
+        driverService.getVehicles(driverId).catch(() => null),
       ]);
       if (!current() || read !== reads.current) return;
       setError(null);
-      setVehicles(fleet.filter(v => v.driver_id === driverId && !v.removed_at));
+      // A failed read keeps the last list.
+      if (fleet) setVehicles(fleet.filter(v => v.driver_id === driverId && !v.removed_at));
       setDocuments(docs);
       setSelfieChecks(checks);
     } catch (err) {
@@ -228,6 +230,13 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
     }
   }, [replace, t]);
 
+  // A deleted vehicle keeps its documents on the server (00745). Its old
+  // rejection is not something the driver can fix, so it is not listed.
+  const listed = vehicles
+    ? documents.filter(doc => !isVehicleDocument(doc.document_type) || !doc.vehicle_id
+        || vehicles.some(v => v.id === doc.vehicle_id))
+    : documents;
+
   const getStatusBadgeProps = (doc: DriverDocument) => {
     if (doc.is_verified) {
       return { variant: 'success' as const, label: t('verification.doc_verified'), icon: 'checkmark-circle' as const };
@@ -278,7 +287,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           <View className="items-center py-20">
             <ActivityIndicator size="large" color={colors.brand.orange} />
           </View>
-        ) : documents.length === 0 ? (
+        ) : listed.length === 0 ? (
           <EmptyState
             icon="document-text-outline"
             title={t('verification.no_documents', { defaultValue: 'No hay documentos cargados' })}
@@ -286,11 +295,15 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           />
         ) : (
           <>
-            {documents.map((doc) => {
+            {listed.map((doc) => {
               const scoped = isVehicleDocument(doc.document_type);
-              const vehicle = scoped ? vehicles.find(v => v.id === doc.vehicle_id) : undefined;
-              const label = vehicle ? vehicleShortLabel(vehicle, t) : t('verification.vehicle_unavailable');
-              const matching = vehicle ? vehicles.filter(v => vehicleShortLabel(v, t) === label)
+              const vehicle = scoped ? vehicles?.find(v => v.id === doc.vehicle_id) : undefined;
+              // With the vehicles not read, the document can still be sent again:
+              // replace() reads them before it uploads.
+              const target = vehicle?.id ?? (vehicles ? undefined : doc.vehicle_id ?? undefined);
+              const label = vehicle ? vehicleShortLabel(vehicle, t)
+                : t(vehicles ? 'verification.vehicle_unavailable' : 'verification.vehicle_not_loaded');
+              const matching = vehicle && vehicles ? vehicles.filter(v => vehicleShortLabel(v, t) === label)
                 .sort((left, right) => left.id.localeCompare(right.id)) : [];
               const badgeProps = getStatusBadgeProps(doc);
               const isRejected = !doc.is_verified && !!doc.rejection_reason;
@@ -337,7 +350,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                     </View>
                   </View>
 
-                  {isRejected && (scoped && !vehicle ? (
+                  {isRejected && (scoped && !target ? (
                     <Button title={t('vehicles.title')} variant="outline" size="sm" className="mt-3"
                       onPress={() => router.push('/profile/vehicles')} />
                   ) : (
@@ -346,9 +359,9 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                       variant="outline"
                       size="sm"
                       className="mt-3"
-                      onPress={() => handleReupload({ docType: doc.document_type, vehicleId: vehicle?.id })}
+                      onPress={() => handleReupload({ docType: doc.document_type, vehicleId: target })}
                       disabled={reuploading !== null}
-                      loading={reuploading === doc.document_type + ':' + (vehicle?.id ?? '')}
+                      loading={reuploading === doc.document_type + ':' + (target ?? '')}
                     />
                   ))}
 
