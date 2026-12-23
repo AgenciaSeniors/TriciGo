@@ -37,8 +37,10 @@
     "./teamInvitation": "./src/teamInvitation.ts",
     "./historyExport": "./src/historyExport.ts",
     "./mapStyles": "./src/mapStyles.ts",
+    "./mapBrand": "./src/mapBrand.ts",
     "./mapboxOffline": "./src/mapboxOffline.ts",
     "./offlineLabels": "./src/offlineLabels.ts",
+    "./offlineMapSync": "./src/offlineMapSync.ts",
     "./receipt-template": "./src/receipt-template.ts",
     "./ride-config": "./src/ride-config.ts",
     "./sentryNoise": "./src/sentryNoise.ts",
@@ -46,6 +48,7 @@
     "./shareRide": "./src/shareRide.ts",
     "./sounds": "./src/sounds.ts",
     "./useDebouncePress": "./src/useDebouncePress.ts",
+    "./useDrawableTheme": "./src/useDrawableTheme.ts",
     "./walletRideLinks": "./src/walletRideLinks.ts",
     "./validation": "./src/validation.ts",
     "./vehicleRoutes": "./src/vehicleRoutes.ts"

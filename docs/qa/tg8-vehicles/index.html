@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Los vehículos del mapa: antes, después y qué opciones hubo (TG-8)</title>
+<!--
+  Comparison sheet for TG-8. Open it from the repository: the family is read from
+  the files the apps ship (apps/client/assets/vehicles/markers), so it always shows
+  the last export. Only for this page: `today/` has the markers of 2026-12-23,
+  `orange/` the other treatment and `options/` the drawings that were not chosen.
+  `other/` appears after `node scripts/generate-vehicle-markers.mjs --sheet <folder>`
+  and adds another version of the family to every comparison.
+  Colours and widths are MAP_THEME and MAP_ROUTE of packages/utils/src/mapBrand.ts.
+  One CSS px is one point of a phone; the before and after maps keep that size on a phone too.
+-->
+<style>
+  :root {
+    --ink: #111111; --soft: #525252; --line: #e2e2de; --paper: #fafaf8; --card: #ffffff; --brand: #ff4d00;
+    font-family: Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink); background: var(--paper); line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1180px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; text-wrap: balance; }
+  h2 { font-size: 22px; line-height: 1.25; letter-spacing: -0.01em; margin: 0 0 6px; }
+  h3 { font-size: 14px; line-height: 1.4; margin: 0 0 8px; font-weight: 600; }
+  p { margin: 0 0 12px; max-width: 72ch; color: var(--soft); font-size: 15px; }
+  header p { font-size: 17px; }
+  section { margin-top: 56px; }
+  .verdict { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: center; margin-top: 28px; padding: 24px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+  .verdict p { color: var(--ink); }
+  .verdict p:last-child { margin: 0; }
+  .grid { display: grid; gap: 16px; margin-top: 20px; grid-template-columns: minmax(0, 1fr); }
+  .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .card { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--line); }
+  .card h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.01em; margin: 0; }
+  .card .grid { margin-top: 14px; }
+  .card dl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 16px; margin: 18px 0 0; font-size: 15px; max-width: 84ch; }
+  .card dt { color: var(--soft); }
+  .card dd { margin: 0; }
+  .options { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; }
+  .options figcaption { font-size: 14px; color: var(--ink); }
+  .options figcaption span { display: block; color: var(--soft); font-size: 13px; }
+  .options .chosen svg { outline: 2px solid var(--ink); outline-offset: 2px; }
+  figure { margin: 0; }
+  figure svg, .pixels { display: block; width: 100%; height: auto; border-radius: 12px; }
+  figcaption { font-size: 13px; color: var(--soft); margin-top: 8px; }
+  .name { display: flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 600; }
+  .name span { font-weight: 400; color: var(--soft); font-size: 13px; }
+  .pixels { display: grid; grid-template-columns: 72px repeat(6, 1fr); align-items: center; justify-items: center; padding: 12px 12px 12px 14px; row-gap: 12px; }
+  .pixels canvas { image-rendering: pixelated; }
+  .pixels b { justify-self: start; font-size: 12px; font-weight: 500; line-height: 1.3; }
+  /* One point of a phone is one CSS px: these never grow with the page. */
+  .hand { display: grid; place-items: center; border-radius: 12px; }
+  .hand svg { width: 272px; height: 108px; border-radius: 0; }
+  .light { background: #f4f4f2; color: #525252; } .dark { background: #14141f; color: #a3a3a3; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 20px; background: var(--card); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  thead th { font-size: 13px; color: var(--soft); font-weight: 600; }
+  tbody tr:last-child > * { border-bottom: 0; }
+  tbody th { font-weight: 500; }
+  td { font-variant-numeric: tabular-nums; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 8px; vertical-align: -2px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); }
+  .bar { display: flex; align-items: center; gap: 10px; }
+  .bar i { display: block; height: 8px; border-radius: 4px; background: var(--ink); }
+  .bar i.low { background: repeating-linear-gradient(135deg, #b23600 0 3px, #ff9e71 3px 6px); }
+  .bar span { flex: 1; max-width: 150px; border-radius: 4px; background: #ececea; }
+  .bar strong { min-width: 44px; font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  .nowrap { white-space: nowrap; }
+  @media (max-width: 860px) {
+    .three, .two, .verdict, .options { grid-template-columns: minmax(0, 1fr); }
+    .four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .card dd + dt { margin-top: 8px; }
+    .verdict { padding: 20px; }
+    .wide svg { width: 980px; }
+    .bar span { display: none; }
+    th, td { padding: 9px 8px; }
+    main { padding: 32px 16px 56px; }
+    h1 { font-size: 28px; }
+    .pixels { grid-template-columns: 58px repeat(6, 1fr); padding: 12px 8px; }
+    /* At @3x and 44 pt the pixels are wider than a phone: half the size, same drawing. */
+    .pixels canvas { zoom: .56; }
+  }
+  /* These two do not shrink, so they take fewer columns before they would not fit. */
+  @media (max-width: 1200px) {
+    .grid[data-draw="hand"] { grid-template-columns: repeat(auto-fit, minmax(272px, 1fr)); }
+    .grid[data-draw="pixels"] { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* Two maps side by side on a phone: cut the map, do not shrink the vehicles. */
+  @media (max-width: 536px) { .card .grid svg { height: 156px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Los vehículos del mapa</h1>
+    <p>Seis vehículos vistos desde arriba y hechos de la misma mano: cuerpo negro, contorno blanco y naranja donde viaja la persona o el paquete. Aquí está cada uno como se ve hoy y como queda, sobre calles reales de Centro Habana. Eduardo eligió esta familia el 23 de diciembre, con el triciclo eléctrico y el almendrón. En un teléfono, los cuadros de «Antes y después» los muestran a tamaño real.</p>
+  </header>
+
+  <section id="mano">
+    <h2>En la mano</h2>
+    <p>Los seis a tamaño real de teléfono, sin agrandar: arriba 44 puntos, como en el viaje, y abajo 28, como los cercanos. Míralos en el teléfono, porque en la compu se ven más grandes. «Hoy» usa los tamaños de la app del pasajero.</p>
+    <div class="grid three" data-draw="hand"></div>
+  </section>
+
+  <section id="fichas">
+    <h2>Antes y después, uno por uno</h2>
+    <p>En cada cuadro, el vehículo del viaje sobre su halo y la ruta, y uno cercano en la calle de arriba. «Hoy» es el dibujo y el tamaño de la app del pasajero; «Queda» usa 44 y 28 puntos de largo. El mapa y la ruta son los nuevos en los cuatro, para comparar solo el vehículo. Debajo, las opciones que hubo: de cerca, a 44 y a 28.</p>
+    <div data-draw="cards"></div>
+  </section>
+
+  <section id="volumen">
+    <h2>Con volumen o plano</h2>
+    <p>La primera vuelta de esta familia tenía cuatro grises y cuatro naranjas para dar volumen. El estilo aprobado en TG-456 es plano y con los colores de la marca. Quedó en tres: negro, naranja y blanco. A 28 puntos es más nítido, y el almendrón y el Confort se separan 71 de 255 (antes 62).</p>
+    <div class="grid two" data-draw="flat"></div>
+  </section>
+
+  <div class="verdict" id="veredicto">
+    <div>
+    <h2>¿Y dejar los naranjas de hoy?</h2>
+    <p>Los puse a prueba en las mismas condiciones: recortados, al mismo largo y con el mismo contorno blanco. A 44 puntos los dos se reconocen. La diferencia está a 28 y encima de lo naranja: la ruta, el halo y el vehículo comparten color, y el negro es el que se separa solo.</p>
+    <p>Sobre la base clara el contorno blanco casi no cuenta (1,1:1), así que el borde lo hace el cuerpo. Con el negro, el 97 % del borde pasa de 3:1: lo que falta son las defensas cromadas del almendrón, que son blancas. Con el naranja, el 70 %, y sobre el halo el 57 %. En oscuro pasan los dos, y ahí el naranja resalta un poco más, porque su cuerpo no se parece a la noche.</p>
+    <p>También se ve mejor hacia dónde va. A 28 puntos, entre el Confort negro y él mismo al revés hay 64 de 255 de diferencia de brillo; entre el naranja y él mismo al revés, 24.</p>
+    <p>El naranja tiene a favor el detalle: de cerca parece una foto. En contra, cada dibujo trae su propio naranja y su propia luz, y en el repositorio no hay un original más grande para sacarlos nítidos. <strong>Quedó el negro, por decisión de Eduardo.</strong></p>
+    </div>
+    <figure data-draw="hero"></figure>
+  </div>
+
+  <section id="viaje">
+    <h2>En el viaje</h2>
+    <p>El triciclo que viene a buscarte por Ánimas a 44 puntos, sobre el halo y la ruta, y cinco cercanos a 28. El viaje sube por Galiano y termina en el Malecón.</p>
+    <div class="grid three" data-draw="trip"></div>
+  </section>
+
+  <section id="juntos">
+    <h2>Cinco juntos</h2>
+    <p>Una piquera en Concordia: cinco vehículos a 28 puntos que se tocan, y uno de viaje que pasa por Neptuno.</p>
+    <div class="grid three" data-draw="crowd"></div>
+  </section>
+
+  <section id="puntos">
+    <h2>Punto por punto</h2>
+    <p>Los puntos que pinta la pantalla, con el archivo <span class="nowrap">＠2x</span> o <span class="nowrap">＠3x</span> que carga cada teléfono y el tamaño que da <code>vehicleIconSize()</code>. Aquí un punto de la pantalla del teléfono es un píxel de esta página.</p>
+    <div class="grid two" data-draw="pixels"></div>
+  </section>
+
+  <section id="superficies">
+    <h2>Sobre cada superficie</h2>
+    <p>A 44 y a 28 puntos, hacia el este. De arriba abajo: la base, una calle, la ruta con su borde y la ruta con el halo; primero en claro, después en oscuro.</p>
+    <div class="grid two" data-draw="surfaces"></div>
+  </section>
+
+  <section id="rumbos">
+    <h2>Ocho rumbos</h2>
+    <p>Cada uno apunta hacia afuera: a 44 puntos en el círculo grande y a 28 en el chico. El paquete de mensajería no gira, porque no tiene frente.</p>
+    <p>Diferencia de brillo entre cada uno y él mismo al revés, a 28 puntos sobre la base clara (de 255; más es más claro hacia dónde va). Negro: triciclo 113, moto 70, auto 55, Confort 64, bicicleta 87. Naranja: 66, 56, 44, 24 y 59.</p>
+    <div class="grid" data-draw="headings"></div>
+  </section>
+
+  <section id="daltonismo">
+    <h2>Con daltonismo</h2>
+    <p>La misma piquera, mitad en claro y mitad en oscuro, como la ve una persona que no distingue el verde (deuteranopía), el rojo (protanopía) o el azul (tritanopía). El negro se separa de la ruta por lo oscuro, no por el color.</p>
+    <div class="grid four" data-draw="colourBlind"></div>
+  </section>
+
+  <section id="contraste">
+    <h2>El contraste, medido</h2>
+    <p>Se midió en los PNG a <span class="nowrap">＠3x</span>. «Borde que se separa» es la parte del borde del vehículo donde el contorno o el cuerpo llega a 3:1 contra la superficie, el mínimo para un ícono. El paquete no cuenta en el promedio.</p>
+    <div class="scroll"><table data-draw="contrast"></table></div>
+  </section>
+
+  <section id="moto">
+    <h2>Moto y Moto Deportiva</h2>
+    <p>La Moto Deportiva es la misma moto, un 10 % más grande y sobre su brillo naranja, que va por debajo de los nombres de las calles. El brillo guarda la proporción del diseño aprobado. No hizo falta otro dibujo.</p>
+    <div class="grid two" data-draw="moto"></div>
+  </section>
+
+  <section id="mientras">
+    <h2>Mientras tanto</h2>
+    <p>Los PNG nuevos con los tamaños del código de hoy, antes de que cada mapa pase a <code>vehicleIconSize()</code>. Ningún vehículo queda más chico que antes ni se aplasta.</p>
+    <div class="grid two" data-draw="interim"></div>
+  </section>
+
+  <section>
+    <p>Calles de Centro Habana: © colaboradores de OpenStreetMap (ODbL), las mismas que usa el buscador de TriciGo.</p>
+  </section>
+</main>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Machado, Oliveira and Fernandes (2009), severity 1, on linear RGB (the default of feColorMatrix). -->
+  <filter id="deutan"><feColorMatrix values="0.367322 0.860646 -0.227968 0 0  0.280085 0.672501 0.047413 0 0  -0.01182 0.04294 0.968881 0 0  0 0 0 1 0"/></filter>
+  <filter id="protan"><feColorMatrix values="0.152286 1.052583 -0.204868 0 0  0.114503 0.786281 0.099216 0 0  -0.003882 -0.048116 1.051998 0 0  0 0 0 1 0"/></filter>
+  <filter id="tritan"><feColorMatrix values="1.255528 -0.076749 -0.178779 0 0  -0.078411 0.930809 0.147602 0 0  0.004733 0.691367 0.3039 0 0  0 0 0 1 0"/></filter>
+</svg>
+
+<script>
+// ── What is drawn ────────────────────────────────────────────
+const VEHICLES = [
+  ['triciclo', 'Triciclo'], ['moto', 'Moto'], ['auto', 'Auto'], ['confort', 'Confort'], ['mensajeria', 'Mensajería'], ['bicicleta', 'Bicicleta'],
+];
+const NAME = { black: 'Negro', orange: 'Naranja recortado', today: 'Hoy', other: 'La otra versión' };
+/** Width of each drawing when it is 48 long. `other` is measured when its files load. */
+const WIDTH = {
+  black: { triciclo: 28, moto: 24, auto: 24, confort: 26, mensajeria: 36, bicicleta: 22 },
+  orange: { triciclo: 70 / 3, moto: 76 / 3, auto: 73 / 3, confort: 73 / 3, mensajeria: 142 / 3, bicicleta: 69 / 3 },
+  other: {},
+};
+const APPS = '../../../apps/client/assets/vehicles/markers';
+/** A copy of this page with every file inside it sets window.FILES. */
+const at = (path) => window.FILES?.[path] ?? path;
+function file(treatment, vehicle, density = 3) {
+  if (treatment === 'black') return at(`${APPS}/${vehicle === 'auto' ? 'auto_clasico' : vehicle}@${density}x.png`);
+  if (treatment === 'orange') return at(`orange/${vehicle}@${density}x.webp`);
+  if (treatment === 'other') return at(`other/${vehicle}@${density}x.png`);
+  return at(`today/${vehicle}.webp`);
+}
+
+/** Each vehicle's options: the drawing that ships first, then the ones that did not, with the reason. */
+const CARDS = {
+  triciclo: {
+    chosen: ['Eléctrico, con el toldo sobre los pasajeros', 'Techo negro sobre el chofer, ondas blancas y toldo naranja.'],
+    rejected: [
+      ['triciclo-bicitaxi', 'Bicitaxi', 'La silueta se reconoce, pero es de pedales y el estilo aprobado muestra el triciclo eléctrico.'],
+      ['triciclo-techo-naranja', 'Todo el techo naranja', 'El 38 % del dibujo es naranja: sobre la ruta pesa más el color que el vehículo, y el rumbo baja de 113 a 92.'],
+    ],
+    why: 'Es el dibujo que mejor dice hacia dónde va: las ondas blancas quedan delante del naranja y la rueda y el manubrio salen por delante del techo. Entre él y él mismo al revés hay 113 de 255; hoy, 80.',
+    rule: 'Decisión de Eduardo (23/12): el eléctrico con techo, el mismo dibujo en claro y en oscuro.',
+  },
+  moto: {
+    chosen: ['De calle, con espejos', 'Tanque negro, asiento naranja para dos y cola fina.'],
+    rejected: [['moto-motorina', 'Motorina eléctrica', 'A 28 puntos no se ven ni el escudo ni el piso: queda una moto más gorda.']],
+    why: 'La cintura, los espejos y la cola fina sobreviven a 28 puntos, y el mismo dibujo sirve para la Moto Deportiva. Pasa de 20 a 28 puntos de largo entre las cercanas. El rumbo sube de 67 a 96 en oscuro; en claro baja de 87 a 70, y lo compensa el tamaño.',
+    rule: 'Pocos detalles a 28 puntos (TG-456) y un solo dibujo para las dos motos (TG-66).',
+  },
+  auto: {
+    chosen: ['Almendrón de los cincuenta', 'Capó y maletero largos, techo corto y ancho, guardabarros marcados y defensas cromadas.'],
+    rejected: [
+      ['auto-con-aletas', 'Con aletas y sin defensas', 'Fue el primero de esta familia: el frente liso y las aletas lo hacían parecer un auto deportivo.'],
+      ['auto-sin-moldura', 'Sin la moldura cromada de atrás', 'El guardabarros trasero se pierde a 28 puntos y el rumbo baja de 55 a 52.'],
+    ],
+    why: 'Las defensas, los faros redondos y los costados casi rectos son lo que dice «almendrón» desde arriba. Es casi igual por delante y por detrás, como el carro de verdad: por eso la defensa de adelante es más gruesa y solo el capó lleva faros y flecha. El rumbo sube de 48 a 55, y del Confort lo separan 71 de 255.',
+    rule: 'Decisión de Eduardo (23/12): el Auto es un almendrón en las dos apps, la web y el panel.',
+  },
+  confort: {
+    chosen: ['Techo naranja con cristal negro', 'Esquinas redondas, espejos y faros finos.'],
+    rejected: [
+      ['confort-techo-liso', 'Techo naranja liso', 'A 28 puntos es otra mancha naranja en el medio, como la del almendrón.'],
+      ['confort-capo-naranja', 'Capó naranja', 'Se ve bien el frente, pero el naranja cambia de papel.'],
+    ],
+    why: 'El cristal convierte la mancha en un anillo, y así se distingue del almendrón sin mirar la forma. El rumbo sube de 39 a 64.',
+    rule: 'Que Auto y Confort no se confundan (BUG-218), con la misma regla del naranja.',
+  },
+  mensajeria: {
+    chosen: ['Caja negra con cinta naranja', 'Vista desde arriba, como el resto, y con su etiqueta.'],
+    rejected: [['mensajeria-caja-naranja', 'Caja naranja con cinta negra', 'Casi la mitad es naranja: sale de la familia y se pierde sobre la ruta.']],
+    why: 'La caja de hoy es de cartón y está en perspectiva: es el único marcador que no se ve desde arriba. No gira, porque un paquete no tiene frente.',
+    rule: 'D21: una sola familia para todos los tipos.',
+  },
+  bicicleta: {
+    chosen: ['Con la caja naranja', 'Cuadro fino, manubrio, pedales y la caja detrás del asiento.'],
+    rejected: [['bicicleta-cuadro-naranja', 'Cuadro naranja y caja negra', 'El trazo naranja mide un punto a 28: no se ve.']],
+    why: 'Hoy es la que peor se ve: líneas de medio punto que desaparecen sobre la calle. La caja dice que lleva envíos y el contorno la separa en oscuro, donde el rumbo pasa de 49 a 108. En claro baja de 99 a 87.',
+    rule: 'Contraste de 3:1 en los íconos (sección 4 del encargo) y el naranja donde viaja el paquete.',
+  },
+};
+
+// packages/utils/src/mapBrand.ts
+const THEME = {
+  light: {
+    land: '#F4F4F2', building: '#EAEAE7', park: '#E6E8E1', water: '#D5DADF', street: '#FFFFFF', arterial: '#FFFFFF', roadEdge: '#DCDCD8',
+    label: '#525252', casing: '#7A2400', pickup: ['#111111', '#FFFFFF', '#FFFFFF'], halo: 0.16,
+  },
+  dark: {
+    land: '#14141F', building: '#1B1B2A', park: '#181826', water: '#0B0B14', street: '#2A2A3D', arterial: '#34344A', roadEdge: '#0D0D1A',
+    label: '#A3A3A3', casing: '#421100', pickup: ['#FFFFFF', '#111111', '#111111'], halo: 0.22,
+  },
+};
+const ORANGE = '#FF4D00';
+const THEMES = [['light', 'claro'], ['dark', 'oscuro']];
+
+// ── Centro Habana ────────────────────────────────────────────
+// Corners of each street in 1e-5 degrees from 82.3712 W, 23.1358 N, from the street
+// table the address search uses (OpenStreetMap). A star marks the wide ones.
+const STREETS = `Águila|902,11 888,90 882,135 872,217 878,287 889,357 898,423 903,453 913,525 924,613 930,673 894,730
+Amistad|979,24 963,105 958,144 946,223 954,288 963,347 973,414 976,452 984,517
+Ánimas|77,364 221,379 329,390 406,401 468,406 539,414 604,423 680,431 760,440 816,433 898,423 973,414 1007,410 1054,404 1116,398
+Galiano*|794,72 783,130 775,209 769,278 768,301 764,372 760,440 760,505 759,542 755,593 751,661
+Bernal|903,453 976,452 1004,452 1061,453
+Blanco|808,368 816,433 829,532 841,626 806,684
+Boulevard de San Rafael|794,72 888,90 963,105 1039,119 1114,134
+Campanario|554,56 560,121 567,191 558,261 547,347 539,414 531,485 522,559 516,616
+Colón|841,626 924,613 1009,602 1080,593 1145,585
+Concordia|16,232 84,235 220,244 348,251 423,254 488,257 558,261 622,266 698,271 769,278 878,287 954,288
+Conde Cañongo|697,295 768,301
+Consulado|1128,66 1114,134 1102,199 1096,237 1106,327 1116,398 1133,503 1145,585 1152,651 1168,757
+Crespo|1006,341 1007,410 1004,452 1003,516 1009,602 1012,664 1016,722 975,779
+Escobar|360,43 357,112 355,178 348,251 338,325 329,390 321,465 312,539 305,595
+Gervasio|222,35 219,104 219,174 220,244 220,312 221,379 223,457 225,529 222,582
+Industria|1053,53 1039,119 1032,158 1019,229 1041,336 1054,404 1061,453 1067,509 1080,593 1090,657 1103,766
+San José|902,11 979,24 1053,53 1128,66
+Lagunas|73,444 223,457 321,465 397,473 461,480 531,485 597,491 667,497 760,505
+Lealtad|434,46 430,114 430,183 423,254 415,334 406,401 397,473 389,548 385,607
+Lucena|29,26 25,95 22,166 16,232 12,291
+Malecón*|66,582 222,582 305,595 385,607 450,612 516,616 581,622 641,630 751,661 806,684 894,730 975,779 1048,829 1129,889
+Manrique|618,60 624,123 627,196 622,266 612,355 604,423 597,491 587,565 581,622
+Neptuno*|22,166 88,169 219,174 355,178 430,183 495,187 567,191 627,196 701,203 775,209 872,217 946,223 1019,229 1096,237
+Belascoaín*|103,30 95,97 88,169 84,235 79,298 77,364 73,444 71,516 66,582
+Perseverancia|495,187 488,257 479,341 468,406 461,480 453,554 450,612
+Refugio|1012,664 1090,657 1152,651
+San Lázaro*|71,516 225,529 312,539 389,548 453,554 522,559 587,565 653,573 755,593 841,626 930,673 1016,722 1092,779
+San Miguel|25,95 95,97 219,104 357,112 430,114 560,121 624,123 695,126 783,130 882,135 958,144 1032,158 1102,199
+San Nicolás|692,65 695,126 701,203 698,271 697,295 691,362 680,431 667,497 657,550 653,573 641,630
+San Rafael|29,26 103,30 222,35 360,43 434,46 554,56 618,60 692,65 742,67 794,72
+Trocadero|657,550 759,542 829,532 913,525 984,517 1003,516 1067,509 1133,503
+Virtudes|12,291 79,298 220,312 338,325 415,334 479,341 547,347 612,355 691,362 764,372 808,368 889,357 963,347 1006,341 1041,336 1106,327`
+  .split('\n').map((line) => {
+    const [name, points] = line.split('|');
+    return { name: name.replace('*', ''), wide: name.endsWith('*'), points: points.split(' ').map((p) => p.split(',').map(Number)) };
+  });
+/** Points of the screen per unit at zoom 15.7, where a block is about as big as in the booking screen. */
+const SCALE = [0.7572, 0.8192];
+const place = ([x, y]) => [x * SCALE[0], -y * SCALE[1]];
+const streetNamed = (name) => STREETS.find((s) => s.name === name).points.map(place);
+/** The point of a street at an x (streets that run east) or at a y (streets that run north), and its heading there. */
+function on(name, { x, y }) {
+  const points = streetNamed(name);
+  const axis = x === undefined ? 1 : 0;
+  const target = place([x ?? 0, y ?? 0])[axis];
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1], points[i]];
+    const t = (target - a[axis]) / (b[axis] - a[axis]);
+    if (t < 0 || t > 1) continue;
+    const angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, heading: angle + 90, angle };
+  }
+  throw new Error(`${name} does not reach ${x ?? y}`);
+}
+const line = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`;
+
+/** The blocks between the streets: the faces of the street graph. */
+function blocks() {
+  const nodes = new Map();
+  const node = ([x, y]) => {
+    const key = `${x},${y}`;
+    if (!nodes.has(key)) nodes.set(key, { x, y, next: new Set() });
+    return nodes.get(key);
+  };
+  for (const { points } of STREETS) {
+    for (let i = 1; i < points.length; i += 1) {
+      const [a, b] = [node(points[i - 1]), node(points[i])];
+      a.next.add(b);
+      b.next.add(a);
+    }
+  }
+  const around = new Map([...nodes.values()].map((n) => [n, [...n.next].sort((a, b) => Math.atan2(a.y - n.y, a.x - n.x) - Math.atan2(b.y - n.y, b.x - n.x))]));
+  const seen = new Set();
+  const faces = [];
+  for (const [start, neighbours] of around) {
+    for (const second of neighbours) {
+      const face = [];
+      let [from, to] = [start, second];
+      while (!seen.has(`${from.x},${from.y}>${to.x},${to.y}`)) {
+        seen.add(`${from.x},${from.y}>${to.x},${to.y}`);
+        face.push([from.x, from.y]);
+        const turn = around.get(to);
+        const next = turn[(turn.indexOf(from) - 1 + turn.length) % turn.length];
+        [from, to] = [to, next];
+      }
+      const area = face.reduce((sum, [x, y], i) => sum + x * face[(i + 1) % face.length][1] - face[(i + 1) % face.length][0] * y, 0) / 2;
+      if (area > 400 && area < 40000) faces.push(face);
+    }
+  }
+  return faces;
+}
+const BLOCKS = blocks().map((face) => `${line(face.map(place))}Z`).join('');
+const roadWidth = (street) => (street.name === 'Malecón' ? 14 : street.wide ? 11 : 8);
+
+function city(theme) {
+  const t = THEME[theme];
+  const roads = [...STREETS].sort((a, b) => roadWidth(a) - roadWidth(b));
+  const malecon = streetNamed('Malecón');
+  return `<path d="${BLOCKS}" fill="${t.building}" stroke="${t.land}" stroke-width="13" stroke-linejoin="round"/>
+    <path d="${line([...malecon, [malecon.at(-1)[0], -1400], [malecon[0][0], -1400]])}Z" fill="${t.water}"/>
+    ${roads.map((s) => `<path d="${line(s.points.map(place))}" stroke="${t.roadEdge}" stroke-width="${roadWidth(s) + 1.4}"/>`).join('')}
+    ${roads.map((s) => `<path d="${line(s.points.map(place))}" stroke="${s.wide ? t.arterial : t.street}" stroke-width="${roadWidth(s)}"/>`).join('')}`;
+}
+document.querySelector('svg').insertAdjacentHTML('beforeend', THEMES.map(([theme]) =>
+  `<g id="city-${theme}" fill="none" stroke-linejoin="round" stroke-linecap="round">${city(theme)}</g>`).join(''));
+
+// ── Pieces of a map ──────────────────────────────────────────
+/** A vehicle `length` points long. Today's files are square with a margin, so there `length` is the side of the file. */
+function vehicle(treatment, name, x, y, heading, length, source) {
+  const k = length / 48;
+  const width = treatment === 'today' ? length : (WIDTH[treatment][name] ?? 24) * k;
+  const turn = name === 'mensajeria' ? 0 : heading;
+  return `<image href="${source ?? file(treatment, name)}" x="${-width / 2}" y="${-length / 2}" width="${width}" height="${length}"
+    preserveAspectRatio="none" transform="translate(${x} ${y}) rotate(${turn})"/>`;
+}
+const vehicleOn = (treatment, name, spot, length, back = false) => vehicle(treatment, name, spot.x, spot.y, spot.heading + (back ? 180 : 0), length);
+/** What each treatment measures on the trip and nearby. Today: iconSize 0.85 and 0.55 of a 48 px file. */
+const LENGTH = { black: [44, 28], orange: [44, 28], other: [44, 28], today: [0.85 * 48, 0.55 * 48] };
+
+const route = (theme, d, width, casing, dash = '') => `<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="${d}" stroke="${THEME[theme].casing}" stroke-width="${casing}"/>
+  <path d="${d}" stroke="${ORANGE}" stroke-width="${width}" ${dash && `stroke-dasharray="${dash}"`}/></g>`;
+const halo = (theme, { x, y }, r = 32) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${ORANGE}" opacity="${THEME[theme].halo}"/>`;
+function pickup(theme, [x, y]) {
+  const [disc, dot, rim] = THEME[theme].pickup;
+  return `<circle cx="${x}" cy="${y}" r="17.25" fill="${disc}" stroke="${rim}" stroke-width="4.5"/><circle cx="${x}" cy="${y}" r="6.75" fill="${dot}"/>`;
+}
+const dropoff = ([x, y]) => `
+  <path transform="translate(${x} ${y})" d="M0 0C-3-7-14-14-14-25A14 14 0 0 1 14-25C14-14 3-7 0 0Z" fill="${ORANGE}" stroke="#FFFFFF" stroke-width="2.5"/>
+  <circle cx="${x}" cy="${y - 25}" r="5" fill="#FFFFFF"/>`;
+function streetName(theme, name, spot) {
+  const { x, y, angle } = on(name, spot);
+  const turn = angle < -90 || angle > 90 ? angle + 180 : angle;
+  return `<text x="${x}" y="${y}" transform="rotate(${turn} ${x} ${y})" text-anchor="middle" dominant-baseline="central" font-size="8.5" font-weight="500"
+    letter-spacing="0.2" fill="${THEME[theme].label}" stroke="${THEME[theme].land}" stroke-width="2.6" paint-order="stroke" stroke-linejoin="round">${name}</text>`;
+}
+/** A piece of the map, centred on a point of the city. */
+function scene(theme, width, height, centre, inside, { filter = '', label = 'Mapa de Centro Habana', bare = false } = {}) {
+  const [x, y] = place(centre);
+  return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${label}">
+    <g ${filter && `filter="url(#${filter})"`}>
+      <rect x="-2" y="-2" width="${width + 4}" height="${height + 4}" fill="${THEME[theme].land}"/>
+      <g transform="translate(${bare ? 0 : width / 2 - x} ${bare ? 0 : height / 2 - y})">${bare ? '' : `<use href="#city-${theme}"/>`}${inside}</g>
+    </g></svg>`;
+}
+const plain = (theme, width, height, inside, label) => scene(theme, width, height, [0, 0], inside, { bare: true, label });
+
+// ── The sections ─────────────────────────────────────────────
+let others = [];
+/** The treatments compared everywhere: today's, the family, the trimmed oranges, and another version if it is there. */
+const compared = (withToday = true) => [...(withToday ? ['today'] : []), 'black', 'orange', ...others];
+const figure = (inside, caption) => `<figure>${inside}<figcaption>${caption}</figcaption></figure>`;
+
+const draw = {
+  hero() {
+    return `<svg viewBox="0 0 380 340" role="img" aria-label="La familia negra"><rect x="-2" y="-2" width="384" height="344" fill="${THEME.light.land}"/>
+      ${VEHICLES.map(([v], i) => vehicle('black', v, 70 + (i % 3) * 120, 88 + Math.floor(i / 3) * 164, 0, 128)).join('')}</svg>`;
+  },
+
+  hand() {
+    return THEMES.flatMap(([theme, themeName]) => compared().map((t) => {
+      const [trip, near] = LENGTH[t];
+      const row = (length, y) => VEHICLES.map(([v], i) => vehicle(t, v, 272 * ((i + 0.5) / 6), y, 0, length)).join('');
+      return figure(`<div class="hand ${theme}"><svg viewBox="0 0 272 108" role="img" aria-label="${NAME[t]}: los seis vehículos">${row(trip, 36)}${row(near, 82)}</svg></div>`,
+        `<strong>${NAME[t]}</strong>, en ${themeName}`);
+    })).join('');
+  },
+
+  cards() {
+    const tile = (t, theme, v) => {
+      const [trip, near] = LENGTH[t];
+      const here = on('Neptuno', { x: 656 });
+      return scene(theme, 252, 156, [698, 241], `${halo(theme, here)}${route(theme, line(streetNamed('Neptuno')), 5, 8)}
+        ${streetName(theme, 'Concordia', { x: 643 })}${streetName(theme, 'Manrique', { y: 304 })}${streetName(theme, 'Galiano', { y: 178 })}
+        ${vehicleOn(t, v, here, trip)}${vehicleOn(t, v, on('Concordia', { x: 740 }), near, true)}`, { label: `${NAME[t]}: ${v}` });
+    };
+    // Close up at 92 points, then at the two sizes of the map, on both themes.
+    const option = (label, source) => {
+      const drawn = (x, length) => `<image href="${source}" x="${x - length / 2}" y="${58 - length / 2}" width="${length}" height="${length}"/>`;
+      const half = (theme, x) => `<rect x="${x}" y="-2" width="187" height="120" fill="${THEME[theme].land}"/>${drawn(x + 46, 92)}${drawn(x + 112, 44)}${drawn(x + 157, 28)}`;
+      return `<svg viewBox="0 0 370 116" role="img" aria-label="${label}">${half('light', 0)}${half('dark', 185)}</svg>`;
+    };
+    return VEHICLES.map(([v, label]) => {
+      const card = CARDS[v];
+      const before = ['today', 'black'].flatMap((t) => THEMES.map(([theme, themeName]) =>
+        figure(tile(t, theme, v), `<strong>${t === 'today' ? 'Hoy' : 'Queda'}</strong>, en ${themeName}`)));
+      return `<article class="card" id="ficha-${v}"><h3>${label}</h3>
+        <div class="grid four">${[before[0], before[2], before[1], before[3]].join('')}</div>
+        <div class="options">
+          <figure class="chosen">${option(card.chosen[0], file('black', v))}<figcaption><strong>Elegida. ${card.chosen[0]}</strong><span>${card.chosen[1]}</span></figcaption></figure>
+          ${card.rejected.map(([name, title, reason]) => `<figure>${option(title, at(`options/${name}.svg`))}<figcaption>${title}<span>${reason}</span></figcaption></figure>`).join('')}
+        </div>
+        <dl><dt>Por qué</dt><dd>${card.why}</dd><dt>Regla</dt><dd>${card.rule}</dd></dl></article>`;
+    }).join('');
+  },
+
+  flat() {
+    const shaded = at('options/con-volumen.webp');
+    const row = (theme, source) => plain(theme, 570, 150, VEHICLES.map(([v], i) => {
+      const x = 48 + i * 95;
+      return source(v, i, x - 14, 60, 88) + source(v, i, x + 30, 104, 28);
+    }).join(''), 'La familia');
+    // The shaded family is one strip: six cells of 144 x 144, each drawing 144 tall and centred.
+    const cell = (v, i, x, y, length) => `<svg x="${x - length / 2}" y="${y - length / 2}" width="${length}" height="${length}" viewBox="${i * 144} 0 144 144" style="width:${length}px;height:${length}px;border-radius:0"><image href="${shaded}" width="864" height="144"/></svg>`;
+    const flat = (v, i, x, y, length) => vehicle('black', v, x, y, 0, length);
+    return THEMES.flatMap(([theme, themeName]) => [[cell, 'Con volumen'], [flat, 'Plano']].map(([source, title]) =>
+      figure(row(theme, source), `<strong>${title}</strong>, en ${themeName}`))).join('');
+  },
+
+  trip() {
+    const approach = line([place([406, 401]), ...streetNamed('Ánimas').slice(4, 9)]);
+    const ride = line([...streetNamed('Galiano').slice(6), ...[...streetNamed('Malecón').slice(6, 8)].reverse()]);
+    return THEMES.flatMap(([theme, themeName]) => compared().map((t) => {
+      const [trip, near] = LENGTH[t];
+      const start = on('Ánimas', { x: 412 });
+      const inside = `${halo(theme, start)}
+        ${route(theme, ride, 5, 8)}${route(theme, approach, 4, 7, '8 6')}
+        ${streetName(theme, 'Lagunas', { x: 632 })}${streetName(theme, 'Virtudes', { x: 580 })}${streetName(theme, 'San Lázaro', { x: 700 })}
+        ${streetName(theme, 'Malecón', { x: 480 })}${streetName(theme, 'Manrique', { y: 390 })}${streetName(theme, 'Blanco', { y: 480 })}
+        ${pickup(theme, place([760, 440]))}${dropoff(place([581, 622]))}
+        ${vehicleOn(t, 'moto', on('Campanario', { y: 522 }), near)}
+        ${vehicleOn(t, 'auto', on('San Lázaro', { x: 622 }), near, true)}
+        ${vehicleOn(t, 'confort', on('Trocadero', { x: 796 }), near)}
+        ${vehicleOn(t, 'triciclo', on('San Nicolás', { y: 466 }), near, true)}
+        ${vehicleOn(t, 'bicicleta', on('Lealtad', { y: 520 }), near)}
+        ${vehicleOn(t, 'triciclo', start, trip)}`;
+      return figure(scene(theme, 370, 320, [594, 536], inside), `<strong>${NAME[t]}</strong>, en ${themeName}`);
+    })).join('');
+  },
+
+  pixels() {
+    return THEMES.flatMap(([theme, themeName]) => compared(false).map((t) => {
+      const rows = [[28, 2], [28, 3], [44, 2], [44, 3]].map(([length, density]) => `<b>${length} pt<br>＠${density}x</b>
+        ${VEHICLES.map(([v]) => `<canvas data-pixels="${t} ${v} ${length} ${density}"></canvas>`).join('')}`).join('');
+      return figure(`<div class="pixels ${theme}">${rows}</div>`, `<strong>${NAME[t]}</strong>, en ${themeName}`);
+    })).join('');
+  },
+
+  surfaces() {
+    const strip = 62;
+    const step = 88;
+    return compared(false).map((t) => {
+      const rows = THEMES.flatMap(([theme]) => ['base', 'street', 'route', 'halo'].map((surface) => [theme, surface]));
+      const inside = rows.map(([theme, surface], r) => {
+        const y = r * strip + strip / 2;
+        const at44 = (i) => i * step + 29;
+        const at28 = (i) => i * step + 71;
+        return `<rect x="-2" y="${r * strip}" width="544" height="${strip + 1}" fill="${THEME[theme].land}"/>
+          ${surface !== 'base' ? `<path d="M0 ${y}H540" stroke="${THEME[theme].roadEdge}" stroke-width="15.4"/><path d="M0 ${y}H540" stroke="${THEME[theme].arterial}" stroke-width="14"/>` : ''}
+          ${surface === 'halo' ? VEHICLES.map((_, i) => halo(theme, { x: at44(i), y }, 27) + halo(theme, { x: at28(i), y }, 18)).join('') : ''}
+          ${surface === 'route' || surface === 'halo' ? route(theme, `M-10 ${y}H550`, 6, 9) : ''}
+          ${VEHICLES.map(([v], i) => vehicle(t, v, at44(i), y, 90, 44) + vehicle(t, v, at28(i), y, 90, 28)).join('')}`;
+      }).join('');
+      return figure(`<svg viewBox="0 0 ${step * 6 + 4} ${strip * 8}" role="img" aria-label="${NAME[t]} sobre cada superficie">${inside}</svg>`, `<strong>${NAME[t]}</strong>`);
+    }).join('');
+  },
+
+  headings() {
+    return compared(false).flatMap((t) => THEMES.map(([theme, themeName]) => {
+      const inside = VEHICLES.filter(([v]) => v !== 'mensajeria').map(([v], c) => {
+        const cx = c * 228 + 114;
+        const ring = (radius, length) => Array.from({ length: 8 }, (_, i) => {
+          const heading = i * 45;
+          const a = (heading * Math.PI) / 180;
+          return vehicle(t, v, cx + Math.sin(a) * radius, 100 - Math.cos(a) * radius, heading, length);
+        }).join('');
+        return ring(72, 44) + ring(29, 28);
+      }).join('');
+      return figure(`<div class="scroll wide">${plain(theme, 228 * 5, 200, inside, 'Ocho rumbos')}</div>`, `<strong>${NAME[t]}</strong>, en ${themeName}`);
+    })).join('');
+  },
+
+  crowd() {
+    return THEMES.flatMap(([theme, themeName]) => compared().map((t) =>
+      figure(scene(theme, 370, 190, [700, 246], crowd(theme, t)), `<strong>${NAME[t]}</strong>, en ${themeName}`))).join('');
+  },
+
+  colourBlind() {
+    const seen = [['', 'Sin daltonismo'], ['deutan', 'Deuteranopía'], ['protan', 'Protanopía'], ['tritan', 'Tritanopía']];
+    return compared(false).flatMap((t) => seen.map(([filter, label]) => {
+      const [x, y] = place([663, 244]);
+      const half = (theme, left) => `<svg x="${left}" y="0" width="140" height="170" viewBox="0 0 140 170" style="width:140px;height:170px;border-radius:0">
+        <rect width="140" height="170" fill="${THEME[theme].land}"/><g transform="translate(${70 - x} ${85 - y})"><use href="#city-${theme}"/>${crowd(theme, t, false)}</g></svg>`;
+      return figure(`<svg viewBox="0 0 280 170" role="img" aria-label="${NAME[t]}, ${label}"><g ${filter && `filter="url(#${filter})"`}>${half('light', 0)}${half('dark', 140)}</g></svg>`,
+        `<strong>${NAME[t]}</strong>. ${label}`);
+    })).join('');
+  },
+
+  contrast() {
+    // Measured on the @3x files: contrast of the white outline, and share of the ring of the body
+    // right inside it that reaches 3:1, both against each surface. Where the outline reaches 3:1
+    // the whole edge does.
+    const measured = [
+      ['Base clara', '#F4F4F2', 1.10, 0.97, 0.70], ['Edificio', '#EAEAE7', 1.21, 0.97, 0.64], ['Parque', '#E6E8E1', 1.24, 0.97, 0.62],
+      ['Agua', '#D5DADF', 1.41, 0.97, 0.54], ['Calle', '#FFFFFF', 1.00, 0.97, 0.79], ['Halo sobre la base clara', '#F6D9CB', 1.34, 0.97, 0.57],
+      ['Ruta', '#FF4D00', 3.33, 1, 1], ['Borde de la ruta, en claro', '#7A2400', 10.10, 1, 1], ['Base oscura', '#14141F', 18.27, 1, 1],
+      ['Calle, en oscuro', '#2A2A3D', 14.03, 1, 1], ['Avenida, en oscuro', '#34344A', 12.10, 1, 1], ['Halo sobre la base oscura', '#482118', 14.01, 1, 1],
+      ['Borde de la ruta, en oscuro', '#421100', 16.01, 1, 1],
+    ];
+    const number = (n) => n.toFixed(2).replace('.', ',');
+    const bar = (share) => `<div class="bar"><strong>${Math.round(share * 100)} %</strong><span><i class="${share < 0.9 ? 'low' : ''}" style="width:${share * 100}%"></i></span></div>`;
+    return `<thead><tr><th>Superficie</th><th>Contorno blanco</th><th>Borde que se separa: negro</th><th>Borde que se separa: naranja</th></tr></thead>
+      <tbody>${measured.map(([label, colour, outline, black, orange]) => `<tr><th><i class="swatch" style="background:${colour}"></i>${label}</th>
+        <td>${number(outline)}:1</td><td>${bar(black)}</td><td>${bar(orange)}</td></tr>`).join('')}</tbody>`;
+  },
+
+  moto() {
+    const glow = at(`${APPS}/moto_deportiva_glow@3x.png`);
+    return THEMES.map(([theme, themeName]) => {
+      const spot = (x, sport) => {
+        const here = on('Neptuno', { x });
+        const length = sport ? 44 * 1.1 : 44;
+        const side = (90 / 48) * length;
+        return [sport ? `<image href="${glow}" x="${here.x - side / 2}" y="${here.y - side / 2}" width="${side}" height="${side}"/>` : halo(theme, here), vehicleOn('black', 'moto', here, length)];
+      };
+      const [usual, sport] = [spot(470, false), spot(735, true)];
+      const inside = `${usual[0]}${sport[0]}${streetName(theme, 'Neptuno', { x: 600 })}${streetName(theme, 'Concordia', { x: 735 })}${streetName(theme, 'Campanario', { y: 150 })}${usual[1]}${sport[1]}`;
+      return figure(scene(theme, 560, 170, [600, 205], inside), `Moto y Moto Deportiva, en ${themeName}`);
+    }).join('');
+  },
+
+  interim() {
+    const webToday = (v) => (['auto', 'moto', 'bicicleta'].includes(v) ? at(`today/web-${v}.webp`) : file('today', v));
+    const cases = [
+      ['App del pasajero: el que viene, y los cercanos', [40.8, 26.4], (v, x, y, i) => vehicle('today', v, x, y, 0, [40.8, 26.4][i]), (v, x, y, i) => vehicle('black', v, x, y, 0, [40.8, 26.4][i])],
+      ['App del conductor: el suyo, y los otros conductores', [40.8, 21.6], (v, x, y, i) => vehicle('today', v, x, y, 0, [40.8, 21.6][i]), (v, x, y, i) => vehicle('black', v, x, y, 0, [40.8, 21.6][i])],
+      ['Reserva en la web: a zoom 14 y a zoom 10', [36, 24], (v, x, y, i) => vehicle('today', v, x, y, 0, [36, 24][i], webToday(v)), (v, x, y, i) => vehicle('black', v, x, y, 0, [36, 24][i])],
+      ['Seguimiento en la web y mapa del panel: dentro de su círculo', [28, 30],
+        (v, x, y, i) => (i ? panelBadge(x, y) + vehicle('today', v, x, y, 0, 30, v === 'bicicleta' ? webToday(v) : undefined) : trackingCircle(x, y) + vehicle('today', v, x, y, 0, 28, webToday(v))),
+        (v, x, y, i) => (i ? panelBadge(x, y) + vehicle('black', v, x, y, 0, 30) : trackingCircle(x, y) + vehicle('black', v, x, y, 0, 28))],
+    ];
+    return cases.map(([label, , before, after]) => {
+      const vehicles = VEHICLES.filter(([v]) => v !== 'mensajeria');
+      const row = (drawOne, y) => vehicles.map(([v], c) => drawOne(v, 86 + c * 98, y, 0) + drawOne(v, 86 + c * 98 + 48, y, 1)).join('');
+      return figure(`<svg viewBox="0 0 570 132" role="img" aria-label="${label}"><rect width="570" height="132" fill="${THEME.light.land}"/>
+        <g font-size="11" font-weight="600" fill="#525252"><text x="14" y="37">Hoy</text><text x="14" y="99">Ahora</text></g>
+        ${row(before, 33)}${row(after, 95)}</svg>`, label);
+    }).join('');
+  },
+};
+
+// Today's circle around the driver on the web's tracking page (45 px), and the panel's badge at street zoom (44 px).
+const trackingCircle = (x, y) => `<circle cx="${x}" cy="${y}" r="30" fill="#3B82F6" opacity="0.15"/><circle cx="${x}" cy="${y}" r="21.5" fill="#1A1A2E" stroke="#3B82F6" stroke-width="2"/>`;
+const panelBadge = (x, y) => `<circle cx="${x}" cy="${y}" r="20.5" fill="#FFFFFF" stroke="#22C55E" stroke-width="3"/>`;
+
+/** Five vehicles at a stand on Concordia, touching each other, and a trip passing by on Neptuno. */
+function crowd(theme, t, names = true) {
+  const [trip, near] = LENGTH[t];
+  const { x, y } = on('Concordia', { x: 660 });
+  const passing = on('Neptuno', { x: 672 });
+  return `${halo(theme, passing)}${route(theme, line(streetNamed('Neptuno')), 6, 9)}
+    ${names ? `${streetName(theme, 'Virtudes', { x: 730 })}${streetName(theme, 'Galiano', { y: 250 })}${streetName(theme, 'Campanario', { y: 160 })}` : ''}
+    ${vehicle(t, 'auto', x - 44, y - 2, 85, near)}
+    ${vehicle(t, 'triciclo', x - 21, y + 5, 62, near)}
+    ${vehicle(t, 'moto', x + 1, y - 7, 104, near)}
+    ${vehicle(t, 'confort', x + 24, y + 1, 85, near)}
+    ${vehicle(t, 'bicicleta', x + 43, y + 9, 38, near)}
+    ${vehicleOn(t, 'auto', passing, trip)}`;
+}
+
+/** The pixels a phone paints: the file it loads, resampled the way Mapbox does (bilinear). */
+function paintPixels() {
+  for (const canvas of document.querySelectorAll('[data-pixels]')) {
+    const [treatment, name, length, density] = canvas.dataset.pixels.split(' ');
+    const image = new Image();
+    image.onload = () => {
+      const height = Number(length) * Number(density);
+      const width = (height * image.naturalWidth) / image.naturalHeight;
+      canvas.height = height;
+      canvas.width = Math.ceil(width);
+      const context = canvas.getContext('2d');
+      context.imageSmoothingQuality = 'low';
+      context.drawImage(image, 0, 0, width, height);
+    };
+    image.src = file(treatment, name, density);
+  }
+}
+function drawAll() {
+  for (const section of document.querySelectorAll('[data-draw]')) section.innerHTML = draw[section.dataset.draw]();
+  paintPixels();
+}
+drawAll();
+
+// Another version of the family, if the script left it in other/. The first file answers for the six.
+const measure = (v) => new Promise((resolve, reject) => {
+  const image = new Image();
+  image.onload = () => {
+    WIDTH.other[v] = (48 * image.naturalWidth) / image.naturalHeight;
+    resolve();
+  };
+  image.onerror = reject;
+  image.src = file('other', v);
+});
+measure(VEHICLES[0][0])
+  .then(() => Promise.all(VEHICLES.slice(1).map(([v]) => measure(v))))
+  .then(() => {
+    others = ['other'];
+    for (const grid of document.querySelectorAll('.grid.three')) grid.classList.replace('three', 'four');
+    drawAll();
+  }, () => undefined);
+</script>
+</body>
+</html>

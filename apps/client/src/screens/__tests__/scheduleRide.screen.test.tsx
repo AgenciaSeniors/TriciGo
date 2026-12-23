@@ -20,6 +20,7 @@ import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { calendarDays, dialogOpenings, dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
+import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleFromField, scheduleToField } from '@tricigo/utils';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
@@ -49,7 +50,7 @@ const CONFIG = {
   id: '22222222-2222-4222-8222-222222222222', slug: 'triciclo_basico', service_type: 'triciclo_basico', name_es: 'Triciclo', is_active: true,
   base_fare_cup: 300, per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4,
 };
-const DAWN = { ...CONFIG, id: '22222222-2222-4222-8222-222222222223', min_fare_cup: 2000, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
+const DAWN = { ...CONFIG, id: '22222222-2222-4222-8222-222222222223', min_fare_cup: 2000, per_wait_minute_rate_cup: 60, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
 
 let backend: FakeSupabase;
 let flagOn: boolean;
@@ -70,6 +71,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/service_type_configs', (req) =>
     restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [CONFIG] : []));
   backend.onPath('/rest/v1/pricing_rules', (req) => restRowsResponse(req, [DAWN]));
+  backend.onPath('/rest/v1/platform_config', (req) =>
+    restRowsResponse(req, req.path.includes('eq.max_billable_wait_minutes') ? [{ value: 20 }] : []));
   backend.onPath('/rest/v1/rides', (req) =>
     req.method === 'POST'
       ? json({ ...(req.body as object), id: RIDE_ID, is_scheduled: true, scheduled_notified: false, created_at: new Date().toISOString() }, { status: 201 })
@@ -117,6 +120,16 @@ describe('rider app, "Programar viaje"', () => {
     expect(screenText()).toMatch(/3:30\sa\.\sm\./);
 
     const book = await waitFor(() => getButton('Programar Triciclo · 2,000 CUP'));
+    // TG-36: why it costs that, and what waiting would add, before booking.
+    expect(fareReasonsOnScreen()).toEqual([
+      'Se aplicó la tarifa mínima',
+      'Precio de la franja de 03:00 a 04:00 (hora de Cuba)',
+    ]);
+    // A condition, apart from the price and its reasons.
+    expect(fareWaitOnScreen()).toEqual([
+      'Espera: 5 min gratis; después, 60 CUP por minuto (máximo 20)',
+      'En un viaje programado, la espera cuenta desde la hora acordada',
+    ]);
     await press(book);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/(tabs)/rides'));
 
