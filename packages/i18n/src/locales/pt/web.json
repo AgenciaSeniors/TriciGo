@@ -1615,6 +1615,14 @@
     "availability": "Confira se há motoristas disponíveis antes de sair.",
     "unavailable": "Agora não podemos mostrar os preços. Confira a estimativa no app."
   },
+  "airport_fares": {
+    "title": "Quanto custa de carro",
+    "intro": "Preço aproximado do Terminal 3 até {{place}}, sem trânsito. O da sua viagem depende do endereço exato e do horário.",
+    "any_time": "A qualquer hora",
+    "one_price": "{{vehicle}}: {{amount}}",
+    "price_range": "{{vehicle}}: {{low}} a {{high}}, conforme o horário",
+    "hub_note": "Os preços são aproximados: para um carro, sem trânsito, do Terminal 3 até o lugar indicado."
+  },
   "place_page": {
     "services_title": "Serviços da TriciGo em {{place}}",
     "how_title": "Como funciona?",

@@ -47,9 +47,10 @@ export function StoreLinks({
 
 // Passenger download CTA on server-rendered service, city and province pages.
 // Two stores of the same weight: a phone can use only one of them.
-export function StoreButtons() {
+// Centered in their closing cards; `align="start"` under a paragraph.
+export function StoreButtons({ align = 'center' }: { align?: 'center' | 'start' }) {
   return (
-    <div className="hero__store-buttons" style={{ justifyContent: 'center' }}>
+    <div className="hero__store-buttons" style={{ justifyContent: align === 'start' ? 'flex-start' : 'center' }}>
       <StoreLinks className="btn-store" label={(store) => `TriciGo · ${store}`} />
     </div>
   );

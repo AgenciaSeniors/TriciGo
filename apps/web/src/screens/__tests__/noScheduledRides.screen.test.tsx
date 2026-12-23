@@ -43,6 +43,7 @@ vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
 vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => [] }));
+vi.mock('@/lib/public-fares-server', () => ({ getPublicFaresServer: async () => ({ ok: false, reason: 'empty' }) }));
 
 import BookPage from '@/app/book/page';
 import CompaniesPage from '@/app/empresas/page';
