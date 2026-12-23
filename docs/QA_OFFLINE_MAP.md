@@ -184,7 +184,7 @@ adb shell rm /data/local/tmp/lleno
 adb shell 'date @$(($(date +%s)+3600))'
 ```
 
-Después, deja la hora como estaba (lo mismo con `-3600`).
+Después, deja la hora como estaba (lo mismo con `-3600`). Si repites este paso, la espera anterior sigue contando aunque empieces de cero: vuelve a adelantar el reloj.
 
 ## 8. Lo que ya tenía la gente
 
