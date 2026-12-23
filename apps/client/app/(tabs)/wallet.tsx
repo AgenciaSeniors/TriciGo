@@ -117,6 +117,9 @@ const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, mar
 const ROW_BODY = { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 } as const;
 const ROW_WORDS = { flexGrow: 1, flexShrink: 1, flexBasis: 100 } as const;
 const ROW_AMOUNT = { marginLeft: 'auto', maxWidth: '100%', alignItems: 'flex-end' } as const;
+// A row with a note: the note, and the day after it, go under both, as wide as the row. Beside the
+// amount a note was cut at some 45 letters.
+const ROW_WHOLE_LINE = { width: '100%' } as const;
 
 /** The green of what came in: 5.02:1 on the white card (it was 3.30:1) and 10:1 on the dark one. */
 const creditColor = (isDark: boolean) => (isDark ? '#4ADE80' : '#15803D');
@@ -1342,6 +1345,11 @@ function NativeWalletScreen() {
     const title = movementTitle(item, t);
     const note = movementNote(item, title);
     const Row = ride ? Pressable : View;
+    const day = (
+      <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: note ? 0 : 2, ...(note && ROW_WHOLE_LINE) }}>
+        {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
+      </Text>
+    );
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         {/* Elevated transaction card (driver parity): icon-box by type, amount
@@ -1382,14 +1390,7 @@ function NativeWalletScreen() {
                 >
                   {paymentLabel ?? title}
                 </Text>
-                {note && (
-                  <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                    {note}
-                  </Text>
-                )}
-                <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                  {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
-                </Text>
+                {!note && day}
               </View>
               <View style={ROW_AMOUNT}>
                 <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
@@ -1408,6 +1409,12 @@ function NativeWalletScreen() {
                   )
                 )}
               </View>
+              {note && (
+                <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ ...ROW_WHOLE_LINE, color: tokens.ink.secondary, fontSize: 13 }}>
+                  {note}
+                </Text>
+              )}
+              {note && day}
             </View>
             {ride && <Ionicons name="chevron-forward" size={16} color={tokens.ink.secondary} />}
           </Row>

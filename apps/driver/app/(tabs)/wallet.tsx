@@ -47,6 +47,7 @@ import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 import { readDriverMovements, movementView, type DriverMovement } from '@/utils/driverMovements';
+import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
 import type { WalletMovementCursor, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -363,6 +364,11 @@ function WalletView({ userId }: { userId?: string }) {
     const note = movementNote(item, txLabel);
     const amount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`;
     const Row = ride ? Pressable : View;
+    const lastLine = (!details || details.cashLabel) && (
+      <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: note ? 0 : 2, ...(note && MOVEMENT_ROW_WHOLE_LINE) }}>
+        {details?.cashLabel ?? date}
+      </Text>
+    );
 
     return (
       <Row
@@ -392,24 +398,23 @@ function WalletView({ userId }: { userId?: string }) {
           >
             <Ionicons name={walletTxnIcon(view) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
-              {title}
+          <View style={MOVEMENT_ROW}>
+            <View style={MOVEMENT_ROW_WORDS}>
+              <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
+                {title}
+              </Text>
+              {!note && lastLine}
+            </View>
+            <Text style={{ ...MOVEMENT_ROW_AMOUNT, color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
+              {amount}
             </Text>
             {note && (
-              <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ color: palette.ink.secondary, fontSize: 13, marginTop: 2 }}>
+              <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ ...MOVEMENT_ROW_WHOLE_LINE, color: palette.ink.secondary, fontSize: 13 }}>
                 {note}
               </Text>
             )}
-            {(!details || details.cashLabel) && (
-              <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                {details?.cashLabel ?? date}
-              </Text>
-            )}
+            {note && lastLine}
           </View>
-          <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
-            {amount}
-          </Text>
         </View>
         {canDownload && receipt && (
           <Pressable

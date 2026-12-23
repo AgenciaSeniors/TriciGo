@@ -59,8 +59,16 @@ async function open(rows: unknown[], sign: string) {
   await renderScreen(WalletScreen);
   await waitFor(() => expect(screenText()).toContain(sign));
 }
-/** The texts of the row that has this one, from top to bottom, without its amount. */
-const lines = (text: string) => [...getByText(text).parentElement!.children].map((line) => line.textContent);
+/** The texts of the row whose title is this one, from top to bottom, without its amount. */
+function lines(text: string): string[] {
+  let box = getByText(text).parentElement!;
+  // The box with the amount is the row.
+  while (!/[+−][\d.,]+ (CUP|TriciCoin)/.test(box.textContent ?? '')) box = box.parentElement!;
+  return Array.from(box.querySelectorAll('*'))
+    .filter((el) => el.children.length === 0 && el.textContent)
+    .map((el) => el.textContent!)
+    .filter((line) => !/^[+−][\d.,]+ (CUP|TriciCoin)$/.test(line));
+}
 
 describe.each(['android', 'web'])('the text stored with a movement (%s)', { timeout: 30_000 }, (os) => {
   const initial = Platform.OS;

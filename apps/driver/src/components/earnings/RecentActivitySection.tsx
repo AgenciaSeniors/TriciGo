@@ -23,6 +23,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { formatCUP, movementNote, MOVEMENT_NOTE_LINES, walletTxnIcon } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { movementView, type DriverMovement } from '@/utils/driverMovements';
+import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 
@@ -158,6 +159,11 @@ export function RecentActivitySection({
               const note = movementNote(tx, label);
               const signedAmount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(amount))}`;
               const Row = ride ? Pressable : View;
+              const lastLine = (!details || details.cashLabel) && (
+                <Text variant="badge" style={{ color: midnightEmber.screen.text.secondary, ...(note && MOVEMENT_ROW_WHOLE_LINE) }}>
+                  {details?.cashLabel ?? date}
+                </Text>
+              );
               return (
                 <Row
                   key={tx.id}
@@ -171,30 +177,33 @@ export function RecentActivitySection({
                   }}
                 >
                   <Ionicons name={iconName} size={16} color={txColor} />
-                  <View className="flex-1 ml-2">
+                  <View style={{ ...MOVEMENT_ROW, marginLeft: 8 }}>
+                    <View style={MOVEMENT_ROW_WORDS}>
+                      <Text
+                        variant="bodySmall"
+                        style={{ color: midnightEmber.screen.text.primary }}
+                      >
+                        {title}
+                      </Text>
+                      {!note && lastLine}
+                    </View>
                     <Text
                       variant="bodySmall"
-                      style={{ color: midnightEmber.screen.text.primary }}
+                      style={{ ...MOVEMENT_ROW_AMOUNT, color: txColor, fontWeight: '600' }}
                     >
-                      {title}
+                      {signedAmount}
                     </Text>
                     {note && (
-                      <Text variant="caption" numberOfLines={MOVEMENT_NOTE_LINES} style={{ color: midnightEmber.screen.text.secondary }}>
+                      <Text
+                        variant="caption"
+                        numberOfLines={MOVEMENT_NOTE_LINES}
+                        style={{ ...MOVEMENT_ROW_WHOLE_LINE, color: midnightEmber.screen.text.secondary }}
+                      >
                         {note}
                       </Text>
                     )}
-                    {(!details || details.cashLabel) && (
-                      <Text variant="badge" style={{ color: midnightEmber.screen.text.secondary }}>
-                        {details?.cashLabel ?? date}
-                      </Text>
-                    )}
+                    {note && lastLine}
                   </View>
-                  <Text
-                    variant="bodySmall"
-                    style={{ color: txColor, fontWeight: '600' }}
-                  >
-                    {signedAmount}
-                  </Text>
                 </Row>
               );
             })}

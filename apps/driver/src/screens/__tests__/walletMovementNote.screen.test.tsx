@@ -62,8 +62,16 @@ async function open(screen: string, rows: WalletMovement[], sign: string) {
   }
   await waitFor(() => expect(screenText()).toContain(sign));
 }
-/** The texts of the row that has this one, from top to bottom, without its amount. */
-const lines = (text: string | RegExp) => [...getByText(text).parentElement!.children].map((line) => line.textContent);
+/** The texts of the row whose title is this one, from top to bottom, without its amount. */
+function lines(text: string | RegExp): string[] {
+  let box = getByText(text).parentElement!;
+  // The box with the amount is the row.
+  while (!/[+−][\d.,]+ (CUP|TriciCoin)/.test(box.textContent ?? '')) box = box.parentElement!;
+  return Array.from(box.querySelectorAll('*'))
+    .filter((el) => el.children.length === 0 && el.textContent)
+    .map((el) => el.textContent!)
+    .filter((line) => !/^[+−][\d.,]+ (CUP|TriciCoin)$/.test(line));
+}
 
 describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)', { timeout: 30_000 }, (screen) => {
   it('goes under the title and above the day', async () => {
