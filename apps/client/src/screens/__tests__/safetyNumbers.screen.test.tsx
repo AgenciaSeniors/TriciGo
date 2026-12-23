@@ -68,6 +68,12 @@ describe.each(['light', 'dark'] as const)('the red of an emergency in the %s the
   const initial = themeStore.getState().mode;
   afterEach(() => setThemeMode(initial));
   const user = { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'QA' } as never;
+  /** White on what this element paints itself: with nothing painted there is nothing to measure. */
+  const underWhite = (el: Element) => {
+    const { backgroundColor } = getComputedStyle(el);
+    expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    return contrast('#FFFFFF', backgroundColor);
+  };
 
   it('is readable under the three numbers', async () => {
     setThemeMode(mode);
@@ -78,11 +84,11 @@ describe.each(['light', 'dark'] as const)('the red of an emergency in the %s the
       const button = getButton(new RegExp(number));
       const colour = () => getComputedStyle(button).backgroundColor;
       const atRest = colour();
-      expect(contrast('#FFFFFF', atRest)).toBeGreaterThanOrEqual(4.5);
+      expect(underWhite(button)).toBeGreaterThanOrEqual(4.5);
       // And the touch shows.
       await act(async () => { button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 })); });
       await waitFor(() => expect(colour()).not.toBe(atRest));
-      expect(contrast('#FFFFFF', colour())).toBeGreaterThanOrEqual(4.5);
+      expect(underWhite(button)).toBeGreaterThanOrEqual(4.5);
       await act(async () => { button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })); });
       await waitFor(() => expect(colour()).toBe(atRest));
     }
@@ -98,6 +104,6 @@ describe.each(['light', 'dark'] as const)('the red of an emergency in the %s the
     useAuthStore.setState({ user, isAuthenticated: true, isLoading: false });
     await renderScreen(TrustedContactsScreen);
     const badge = await waitFor(() => getByText(tr('trusted_contacts.emergency_badge')));
-    expect(contrast('#FFFFFF', getComputedStyle(badge.parentElement!).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    expect(underWhite(badge.parentElement!)).toBeGreaterThanOrEqual(4.5);
   });
 });
