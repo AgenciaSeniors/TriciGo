@@ -4,6 +4,7 @@
 // Seen on the emulator: with the dark theme, the question and the answer were near white on a white
 // card (1.06:1). The cards forced a light background and their text followed the theme. And a screen
 // reader never said that a question was open: the card was one element and the row had no state.
+// The questions are the ones the team publishes in the panel (support_faqs, 00800; TG-32).
 // ============================================================
 import { useEffect, type ReactNode } from 'react';
 import { useColorScheme } from 'nativewind';
@@ -43,8 +44,12 @@ import HelpScreen from '../../../app/profile/help';
 
 const DRIVER = { id: '11111111-1111-4111-8111-111111111111', role: 'driver' };
 const PAGE = { light: '#FFFBF5', dark: '#0A0E1A' } as const;
-const question = () => tr('profile.faq_q2');
-const answer = () => tr('profile.faq_a2');
+const FAQS = [
+  { topic: 'approval', question_es: '¿Cómo sé si ya revisaron mi solicitud?', answer_es: 'Abre la app y revisa el estado de la solicitud.' },
+  { topic: 'pricing', question_es: '¿De qué depende la tarifa que veo en la oferta?', answer_es: 'La tarifa depende del vehículo, la distancia y la hora.' },
+  { topic: 'vehicles', question_es: '¿Cómo puedo cambiar de vehículo para trabajar?', answer_es: 'Termina tu viaje y desconéctate.' },
+];
+const { question_es: question, answer_es: answer } = FAQS[1]!;
 
 /** The help page with NativeWind on `scheme`, as app/_layout.tsx leaves it. */
 function helpIn(scheme: 'light' | 'dark') {
@@ -68,6 +73,7 @@ beforeEach(async () => {
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/support_faqs', () => json(FAQS));
   backend.onPath('/rest/v1/support_tickets', (req) => restRowsResponse(req, [{
     id: 't-1', user_id: DRIVER.id, category: 'other', subject: 'Cobro del viaje', description: null, status: 'open', priority: 'normal',
     created_at: '2026-12-06T22:00:00Z', updated_at: null, resolved_at: null, ride_id: null,
@@ -81,8 +87,8 @@ describe.each(['light', 'dark'] as const)('the Help in the %s theme', (scheme) =
   it('every text of its cards is at 4.5:1 or more, and the arrow at 3:1', async () => {
     startPhone(scheme);
     const { container } = await renderScreen(helpIn(scheme));
-    await waitFor(() => getByText('Cobro del viaje'));
-    await press(getByText(question()));
+    await waitFor(() => { getByText('Cobro del viaje'); getByText(question); });
+    await press(getByText(question));
     await flush();
     expect(schemes().nativewind).toBe(scheme);
     const nw = await compileNativewind(allClasses(container));
@@ -91,18 +97,18 @@ describe.each(['light', 'dark'] as const)('the Help in the %s theme', (scheme) =
       const fg = over(textColor(el, nw, scheme)!.color, bg);
       return { ratio: contrast(fg, bg), said: `${el.textContent}: ${hex(fg)} on ${hex(bg)}` };
     };
-    for (const text of [question(), answer(), tr('profile.help_contact'), 'soporte@tricigo.com', 'Cobro del viaje']) {
+    for (const text of [question, answer, tr('profile.help_contact'), 'soporte@tricigo.com', 'Cobro del viaje']) {
       const { ratio, said } = measure(getByText(text));
       expect(ratio, said).toBeGreaterThanOrEqual(4.5);
     }
-    const { ratio, said } = measure(getByText(question()).parentElement!.querySelector('[data-icon="chevron-up"]')!);
+    const { ratio, said } = measure(getByText(question).parentElement!.querySelector('[data-icon="chevron-up"]')!);
     expect(ratio, `arrow ${said}`).toBeGreaterThanOrEqual(3);
   });
 });
 
 it('a question is a 44 dp button that says if it is open', async () => {
   await renderScreen(helpIn('light'));
-  await waitFor(() => getByText(question()));
+  await waitFor(() => getByText(question));
   const states = () => questionStates().map((p) => (p.accessibilityState as { expanded: boolean }).expanded);
   expect(states()).toEqual([false, false, false]);
   for (const button of questionStates()) {
@@ -114,11 +120,11 @@ it('a question is a 44 dp button that says if it is open', async () => {
   expect(withButtons.length).toBeGreaterThan(0);
   for (const card of withButtons) expect(card.accessible).toBe(false);
 
-  await press(getByText(question()));
+  await press(getByText(question));
   expect(states()).toEqual([false, true, false]);
-  expect(screenText()).toContain(answer());
+  expect(screenText()).toContain(answer);
   // Opening another closes this one.
-  await press(getByText(tr('profile.faq_q3')));
+  await press(getByText(FAQS[2]!.question_es));
   expect(states()).toEqual([false, false, true]);
-  expect(queryAllByText(answer())).toHaveLength(0);
+  expect(queryAllByText(answer)).toHaveLength(0);
 });

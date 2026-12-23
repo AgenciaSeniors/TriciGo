@@ -281,6 +281,11 @@ card works only from outside Cuba (`region_unsupported`), so the answer sends wh
 tricigo.com/recargar; a suspended account uses "Contactar soporte"; nothing repeats the "24
 working hours" of `onboarding.pending_sla`, which nobody has verified.
 
+Changed on 2026-12-23, after Eduardo approved the texts: the answer about the fare says the same
+rules as the rider's one of #2050 (TG-36), which reached `master` that evening: the band of Cuba's
+hour, the stops by their detour, the minimum of the airport and the wait up to a limit. They were
+checked against production. `fareFaq.test.ts` ties the two.
+
 ## 7. Tests
 
 - Rehearsals of both migrations, red without them, green applied twice, with negative checks of

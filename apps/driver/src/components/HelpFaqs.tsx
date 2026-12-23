@@ -47,11 +47,16 @@ export function HelpFaqs() {
             const open = expanded === topic;
             return (
               <View key={topic} style={{ borderTopWidth: index ? 1 : 0, borderTopColor: palette.line }}>
-                <Pressable testID={`faq-${topic}`} onPress={() => setExpanded(open ? null : topic)} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open}>
-                  <View style={{ minHeight: 56, paddingHorizontal: 16, paddingVertical: 12, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
-                    <Text variant="body" style={{ flex: 1, color: palette.ink.primary, fontWeight: open ? '700' : '500' }}>{question}</Text>
-                    <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={palette.ink.secondary} />
-                  </View>
+                <Pressable
+                  testID={`faq-${topic}`}
+                  onPress={() => setExpanded(open ? null : topic)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open }}
+                  aria-expanded={open}
+                  style={{ minHeight: 56, paddingHorizontal: 16, paddingVertical: 12, gap: 12, flexDirection: 'row', alignItems: 'center' }}
+                >
+                  <Text variant="body" style={{ flex: 1, color: palette.ink.primary, fontWeight: open ? '700' : '500' }}>{question}</Text>
+                  <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={palette.ink.secondary} />
                 </Pressable>
                 {open ? <Text variant="body" style={{ color: palette.ink.primary, paddingHorizontal: 16, paddingBottom: 16 }}>{answer}</Text> : null}
               </View>
