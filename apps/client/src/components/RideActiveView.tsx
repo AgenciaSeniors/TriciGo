@@ -1,6 +1,7 @@
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard, AppState } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -373,12 +374,13 @@ export function RideActiveView() {
   // X3.3: ETA pulse animation when < 3 minutes
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const pulseLoopRef = useRef<Animated.CompositeAnimation | null>(null);
+  const still = useMotionLevel() === 'basic';
 
   // I2: Green arrival banner scale animation
   const bannerScaleAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (displayEtaMinutes !== null && displayEtaMinutes > 0 && displayEtaMinutes < 3) {
+    if (!still && displayEtaMinutes !== null && displayEtaMinutes > 0 && displayEtaMinutes < 3) {
       const loop = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, { toValue: 1.05, duration: 800, useNativeDriver: true }),
@@ -400,7 +402,7 @@ export function RideActiveView() {
         pulseLoopRef.current = null;
       }
     };
-  }, [displayEtaMinutes, pulseAnim]);
+  }, [displayEtaMinutes, still, pulseAnim]);
 
   // I2: Trigger green banner animation on arrived_at_pickup
   useEffect(() => {

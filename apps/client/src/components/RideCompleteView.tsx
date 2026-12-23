@@ -29,6 +29,7 @@ import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
+import { PopIn, useMotionLevel } from '@tricigo/ui/motion';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
@@ -161,6 +162,7 @@ export function RideCompleteView() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const tipScaleAnim = useRef(new Animated.Value(1)).current;
+  const still = useMotionLevel() === 'basic';
   const router = useRouter();
 
   // Fetch dynamic tag definitions from DB
@@ -274,17 +276,22 @@ export function RideCompleteView() {
   // Submit-success bounce animation. Hook must run before any early-return
   // to satisfy rules-of-hooks; activeRide guard is checked just below.
   useEffect(() => {
+    if (submitted && still) {
+      fadeAnim.setValue(1);
+      scaleAnim.setValue(1);
+      return;
+    }
     if (submitted) {
       // U3.1: Bigger bounce for first ride
       if (celebrate) scaleAnim.setValue(0.5);
       const anim = Animated.parallel([
-        Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
+        Animated.timing(fadeAnim, { toValue: 1, duration: 220, useNativeDriver: true }),
         Animated.spring(scaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }),
       ]);
       anim.start();
       return () => anim.stop();
     }
-  }, [submitted, fadeAnim, scaleAnim, celebrate]);
+  }, [submitted, still, fadeAnim, scaleAnim, celebrate]);
 
   if (!activeRide) return null;
 
@@ -584,9 +591,11 @@ export function RideCompleteView() {
     <View ref={listContentRef} style={{ alignItems: 'center' }}>
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
-      <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
-        <Text variant="h1" color="inverse">✓</Text>
-      </View>
+      <PopIn>
+        <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
+          <Text variant="h1" color="inverse">✓</Text>
+        </View>
+      </PopIn>
 
       <Text variant="h3" className="mb-2">{t(completionTitleKey(isDelivery, isFirstRide))}</Text>
       {celebrate && (

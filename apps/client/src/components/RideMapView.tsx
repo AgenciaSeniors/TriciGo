@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useMemo, useCallback, useState } from 'react';
 import { View, Text, Animated, AppState, Platform, Image, TouchableOpacity, Pressable } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
@@ -511,8 +512,9 @@ function RideMapViewInner({
   // driver position, not on the position object: the rider polls it every
   // second, and depending on the object restarted the loop on each poll.
   const hasDriverLocation = !!driverLocation;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (!hasDriverLocation) return;
+    if (!hasDriverLocation || still) return;
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.3, duration: 1000, useNativeDriver: true }),
@@ -521,12 +523,12 @@ function RideMapViewInner({
     );
     animation.start();
     return () => animation.stop();
-  }, [hasDriverLocation, pulseAnim]);
+  }, [hasDriverLocation, still, pulseAnim]);
 
   // Pulsing ring animation for pickup marker
   const hasPickupLocation = !!pickupLocation;
   useEffect(() => {
-    if (!hasPickupLocation) return;
+    if (!hasPickupLocation || still) return;
     const animation = Animated.loop(
       Animated.parallel([
         Animated.timing(pickupPulseAnim, { toValue: 2.5, duration: 2000, useNativeDriver: true }),
@@ -535,7 +537,7 @@ function RideMapViewInner({
     );
     animation.start();
     return () => animation.stop();
-  }, [hasPickupLocation, pickupPulseAnim, pickupPulseOpacity]);
+  }, [hasPickupLocation, still, pickupPulseAnim, pickupPulseOpacity]);
 
   // Bounce-in animation for dropoff marker
   useEffect(() => {

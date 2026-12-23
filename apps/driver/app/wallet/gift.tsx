@@ -11,6 +11,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { GiftLoadError } from '@tricigo/ui/gift/GiftLoadError';
 import { useGiftWallet } from '@tricigo/ui/gift/useGiftWallet';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -69,6 +70,8 @@ export default function DriverGiftScreen() {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** The gift went through: the mark shows for a moment and the screen closes (TG-457). */
+  const [sent, setSent] = useState(false);
 
   const applyFound = useCallback((found: Recipient | null) => {
     if (!found) {
@@ -145,7 +148,7 @@ export default function DriverGiftScreen() {
   }, [recipient?.id, amount, note]);
 
   const handleSend = async () => {
-    if (!userId || !recipient || !canSend) return;
+    if (!userId || !recipient || !canSend || sent) return;
     if (!idempotencyKeyRef.current) idempotencyKeyRef.current = newGiftIdempotencyKey();
     setSubmitting(true);
     try {
@@ -170,7 +173,7 @@ export default function DriverGiftScreen() {
           name: recipient.full_name,
         }),
       });
-      router.back();
+      setSent(true);
     } catch (err) {
       Toast.show({ type: 'error', text1: getErrorMessage(err) });
     } finally {
@@ -208,6 +211,7 @@ export default function DriverGiftScreen() {
   };
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
@@ -408,5 +412,7 @@ export default function DriverGiftScreen() {
         <GiftQrScanner visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={handleScanned} />
       </View>
     </Screen>
+      {sent ? <SuccessOverlay title={t('gift.success_title', { defaultValue: '¡Regalo enviado!' })} onDone={() => router.back()} /> : null}
+    </View>
   );
 }

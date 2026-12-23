@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { View, Pressable, Animated, Platform, Image, ActivityIndicator, Alert } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -123,8 +124,9 @@ export function ConfirmLocationScreen({
 
   // Shimmer animation for address bar
   const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (!isGeocoding) return;
+    if (!isGeocoding || still) return;
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
@@ -133,7 +135,7 @@ export function ConfirmLocationScreen({
     );
     anim.start();
     return () => anim.stop();
-  }, [isGeocoding]);
+  }, [isGeocoding, still, shimmerAnim]);
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],

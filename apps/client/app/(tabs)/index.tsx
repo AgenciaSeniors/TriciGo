@@ -15,6 +15,7 @@ import { useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
+import { PopIn, PressSink, StepEnter } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
 import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
@@ -2419,21 +2420,9 @@ function NativeHomeScreen() {
     }
   }, [flowStep, picker]);
 
-  // Crossfade animation between flow steps
-  const flowFadeAnim = useRef(new Animated.Value(1)).current;
-  const prevFlowStepRef = useRef(flowStep);
-
-  useEffect(() => {
-    if (prevFlowStepRef.current !== flowStep) {
-      prevFlowStepRef.current = flowStep;
-      const sequence = Animated.sequence([
-        Animated.timing(flowFadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }),
-        Animated.timing(flowFadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
-      ]);
-      sequence.start();
-      return () => sequence.stop();
-    }
-  }, [flowStep, flowFadeAnim]);
+  // The home does not come in on the first draw, only when a flow ends (TG-457).
+  const leftHomeRef = useRef(false);
+  if (flowStep !== 'idle') leftHomeRef.current = true;
 
   // Onboarding overlay — shows once on first app launch. 'checking' until the
   // flag is read: the home sheets (push soft-ask, marketing question) wait for
@@ -2527,12 +2516,14 @@ function NativeHomeScreen() {
     return (
       <>
         <Screen bg="cuban" padded scroll={enableScroll} edges={screenEdges}>
-          <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
+          {/* Keyed by step: each panel mounts transparent and comes in once. The
+              active ride holds a map, so it fades without moving. */}
+          <StepEnter key={flowStep} style={{ flex: 1 }} shift={flowStep === 'active' ? 0 : undefined}>
             {flowStep === 'reviewing' && <ReviewingView />}
             {flowStep === 'searching' && <SearchingView key={selectedRideId ?? undefined} />}
             {flowStep === 'active' && <RideActiveView key={assignmentKey} />}
             {flowStep === 'completed' && <RideCompleteView key={selectedRideId ?? undefined} />}
-          </Animated.View>
+          </StepEnter>
           {showOnboarding && (
             <OnboardingOverlay onComplete={completeOnboarding} />
           )}
@@ -2552,9 +2543,9 @@ function NativeHomeScreen() {
   // Idle: Uber-style fullscreen map layout
   return (
     <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
-      <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
+      <StepEnter style={{ flex: 1 }} shift={0} skip={!leftHomeRef.current}>
         <IdleView online={online} />
-      </Animated.View>
+      </StepEnter>
       {/* Notification permission prompt and marketing-consent question.
           Mounted only once the tour is finished (or was already seen), so
           neither opens on top of it (TG-74). The marketing sheet skips
@@ -5749,11 +5740,13 @@ function ReviewingView() {
           </View>
         )}
         <View className="flex-row items-center">
-          <Image
-            source={vehicleSelectionImages[selectedSlug] ?? vehicleSelectionImages.auto_standard}
-            style={{ width: 56, height: 56 }}
-            resizeMode="contain"
-          />
+          <PopIn key={selectedSlug}>
+            <Image
+              source={vehicleSelectionImages[selectedSlug] ?? vehicleSelectionImages.auto_standard}
+              style={{ width: 56, height: 56 }}
+              resizeMode="contain"
+            />
+          </PopIn>
           <View className="flex-1 ml-3">
             <Text variant="h3" className="font-bold">
               {t(`service_type.${selectedSlug}` as const, { defaultValue: SERVICE_META[selectedSlug]?.defaultLabel ?? selectedSlug })}
@@ -5775,9 +5768,13 @@ function ReviewingView() {
             </View>
           </View>
           <View className="items-end">
-            <Text variant="h2" color="accent" className="font-bold">
-              {formatFare(fareEstimate.estimated_fare_cup, fareEstimate.estimated_fare_trc)}
-            </Text>
+            {/* A new price comes in whole. Counting up to it would show, for a
+                moment, prices nobody is going to charge. */}
+            <StepEnter key={fareEstimate.estimated_fare_cup} shift={6}>
+              <Text variant="h2" color="accent" className="font-bold">
+                {formatFare(fareEstimate.estimated_fare_cup, fareEstimate.estimated_fare_trc)}
+              </Text>
+            </StepEnter>
             {isUsableUsdCupRate(fareEstimate?.exchange_rate_usd_cup) && (
               <Text variant="caption" color="tertiary">
                 ~${(fareEstimate?.estimated_fare_cup / fareEstimate?.exchange_rate_usd_cup).toFixed(2)} USD
@@ -5819,7 +5816,7 @@ function ReviewingView() {
                   ? estimateForRideMode(allFareEstimates?.[deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)], true)
                   : allFareEstimates?.[slug];
               return (
-                <Pressable
+                <PressSink
                   key={slug}
                   className="bg-neutral-100 dark:bg-neutral-800 rounded-full px-4 py-2 flex-row items-center"
                   onPress={() => handleServiceSwap(slug)}
@@ -5840,7 +5837,7 @@ function ReviewingView() {
                       {formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}
                     </Text>
                   )}
-                </Pressable>
+                </PressSink>
               );
             })}
           </View>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
 import { midnightEmberScreen } from '@tricigo/theme';
+import { useMotionLevel } from '@tricigo/ui/motion';
 
 interface TypingIndicatorProps {
   theme?: 'light' | 'dark';
@@ -10,8 +11,13 @@ export function TypingIndicator({ theme = 'dark' }: TypingIndicatorProps) {
   const dot1 = useRef(new Animated.Value(0)).current;
   const dot2 = useRef(new Animated.Value(0)).current;
   const dot3 = useRef(new Animated.Value(0)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
+    if (still) {
+      [dot1, dot2, dot3].forEach((dot) => dot.setValue(0.5));
+      return;
+    }
     const createDotAnimation = (anim: Animated.Value, delay: number) =>
       Animated.loop(
         Animated.sequence([
@@ -35,7 +41,7 @@ export function TypingIndicator({ theme = 'dark' }: TypingIndicatorProps) {
       a2.stop();
       a3.stop();
     };
-  }, [dot1, dot2, dot3]);
+  }, [dot1, dot2, dot3, still]);
 
   const isDark = theme === 'dark';
 

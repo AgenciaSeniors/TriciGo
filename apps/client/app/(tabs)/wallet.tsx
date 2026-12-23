@@ -44,6 +44,7 @@ import { useWalletRideLinks, walletRideId, walletRideFare, type WalletRide } fro
 import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useAuthStore } from '@/stores/auth.store';
 import { useTokens } from '@/hooks/useTokens';
@@ -818,6 +819,8 @@ function NativeWalletScreen() {
   // + proxy prewarm) — so the screen never goes blank. Hidden via present()'s
   // onOpen the instant the checkout/browser opens.
   const [preparingPayment, setPreparingPayment] = useState(false);
+  /** The top-up arrived: the mark shows for a moment over the wallet (TG-457). */
+  const [recharged, setRecharged] = useState(false);
 
   // Processing guard to prevent double-submit across all wallet actions
   const [isProcessing, setIsProcessing] = useState(false);
@@ -1148,6 +1151,7 @@ function NativeWalletScreen() {
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
           text2: `+${result.amountCupCredited.toLocaleString()} TriciCoin`,
         });
+        setRecharged(true);
         await fetchData();
         // RECARGA V2 PARITY: the receipt PDF is generated async by the
         // webhook (~5-10s after the intent settles). Poll wallet_receipts
@@ -1490,6 +1494,7 @@ function NativeWalletScreen() {
     : formatTriciCoin(balance.held);
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg="cuban" padded edges={screenEdges}>
       {netopiaCheckoutElement}
       <PaymentLoadingOverlay
@@ -2014,6 +2019,8 @@ function NativeWalletScreen() {
       </BottomSheet>
 
     </Screen>
+      {recharged ? <SuccessOverlay title={t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' })} onDone={() => setRecharged(false)} /> : null}
+    </View>
   );
 }
 

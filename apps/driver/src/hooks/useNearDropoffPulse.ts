@@ -17,6 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Animated } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { trackValidationEvent } from '@tricigo/api';
 import { triggerHaptic, haversineDistance } from '@tricigo/utils';
 
@@ -82,8 +83,9 @@ export function useNearDropoffPulse({
   }, [driverLocation?.latitude, driverLocation?.longitude, status, hasPendingWaypoint]);
 
   // Pulse animation while near dropoff
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (nearDropoff) {
+    if (nearDropoff && !still) {
       Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, { toValue: 1.05, duration: 600, useNativeDriver: true }),
@@ -93,7 +95,7 @@ export function useNearDropoffPulse({
     } else {
       pulseAnim.setValue(1);
     }
-  }, [nearDropoff, pulseAnim]);
+  }, [nearDropoff, still, pulseAnim]);
 
   return { nearDropoff, pulseAnim };
 }

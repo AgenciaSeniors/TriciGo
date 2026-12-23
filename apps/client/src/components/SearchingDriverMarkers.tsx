@@ -6,6 +6,7 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { formatRating, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
@@ -48,8 +49,14 @@ function DriverMarker({
   const scaleAnim = useRef(new Animated.Value(0.5)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const exitRan = useRef(false);
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
+    if (still) {
+      fadeAnim.setValue(1);
+      scaleAnim.setValue(1);
+      return;
+    }
     // Staggered entry animation: fade-in + scale-up with index-based delay
     const entryDelay = index * 80;
     const timer = setTimeout(() => {
@@ -89,7 +96,7 @@ function DriverMarker({
       clearTimeout(timer);
       pulse.stop();
     };
-  }, [fadeAnim, scaleAnim, pulseAnim, index]);
+  }, [fadeAnim, scaleAnim, pulseAnim, index, still]);
 
   // Exit/highlight animation when a driver is accepted
   useEffect(() => {

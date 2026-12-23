@@ -3,6 +3,7 @@ import { View, FlatList, Alert, Share } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
@@ -10,6 +11,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { cubanLight, cubanDark } from '@tricigo/theme';
@@ -38,6 +40,8 @@ export default function DriverReferralScreen() {
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [hasBeenReferred, setHasBeenReferred] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  /** Shows the mark for a moment after a code is applied (TG-457). */
+  const [applied, setApplied] = useState(false);
   const [loading, setLoading] = useState(true);
   // PASS #3 REFERRAL-HARDCODE: bonus is admin-configurable (mig 00395,
   // platform_config.referral_bonus_cup). Default 500 until fetched.
@@ -93,9 +97,10 @@ export default function DriverReferralScreen() {
     setSubmitting(true);
     try {
       await referralService.applyReferralCode(userId, inputCode.trim());
-      Alert.alert(t('profile.referral_success_title'), t('profile.referral_success_message'));
+      Toast.show({ type: 'success', text1: t('profile.referral_success_title'), text2: t('profile.referral_success_message') });
       setInputCode('');
       setHasBeenReferred(true);
+      setApplied(true);
       fetchData();
     } catch (err) {
       const message = err instanceof Error ? err.message : t('profile.referral_error');
@@ -135,6 +140,7 @@ export default function DriverReferralScreen() {
   };
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader
@@ -238,5 +244,7 @@ export default function DriverReferralScreen() {
         />
       </View>
     </Screen>
+      {applied ? <SuccessOverlay title={t('profile.referral_applied', { defaultValue: '¡Código aplicado!' })} onDone={() => setApplied(false)} /> : null}
+    </View>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, View } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 
 interface Props {
   /** 0..1 — drives color from amber (low) to red (hot). */
@@ -23,8 +24,10 @@ interface Props {
 export function HotspotPulseMarker({ intensity, label }: Props) {
   const scale = useRef(new Animated.Value(1)).current;
   const opacity = useRef(new Animated.Value(0.6)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
+    if (still) return;
     const loop = Animated.loop(
       Animated.parallel([
         Animated.sequence([
@@ -57,7 +60,7 @@ export function HotspotPulseMarker({ intensity, label }: Props) {
     );
     loop.start();
     return () => loop.stop();
-  }, [scale, opacity]);
+  }, [scale, opacity, still]);
 
   // Color: amber (30) → red (0) depending on intensity
   const clamped = Math.max(0, Math.min(1, intensity));

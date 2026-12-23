@@ -11,6 +11,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { Skeleton } from '@tricigo/ui/Skeleton';
@@ -43,6 +44,8 @@ export default function ReferralScreen() {
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [hasBeenReferred, setHasBeenReferred] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  /** Shows the mark for a moment after a code is applied (TG-457). */
+  const [applied, setApplied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -138,6 +141,7 @@ export default function ReferralScreen() {
       Toast.show({ type: 'success', text1: t('profile.referral_success_title'), text2: t('profile.referral_success_message') });
       setInputCode('');
       setHasBeenReferred(true);
+      setApplied(true);
       fetchData();
     } catch (err) {
       const key = referralErrorKey(err);
@@ -191,6 +195,7 @@ export default function ReferralScreen() {
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
@@ -290,5 +295,7 @@ export default function ReferralScreen() {
         />
       </View>
     </Screen>
+      {applied ? <SuccessOverlay title={t('profile.referral_applied', { defaultValue: '¡Código aplicado!' })} onDone={() => setApplied(false)} /> : null}
+    </View>
   );
 }

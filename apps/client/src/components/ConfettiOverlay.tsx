@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useMemo } from 'react';
 import { View, Animated, Dimensions, StyleSheet } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 
 const COLORS = ['#FF4D00', '#FFB347', '#22C55E', '#3B82F6', '#A855F7', '#EC4899'];
-const PARTICLE_COUNT = 30;
+/** None at the basic motion level: with reduce motion on, 30 pieces crossing the screen is what the person asked not to see. */
+const PARTICLES = { full: 30, simple: 14, basic: 0 } as const;
 const DURATION = 3000;
 
 interface Particle {
@@ -16,9 +18,10 @@ interface Particle {
 
 export function ConfettiOverlay() {
   const { width, height } = Dimensions.get('window');
+  const count = useRef(PARTICLES[useMotionLevel()]).current;
 
   const particles = useMemo<Particle[]>(() => {
-    return Array.from({ length: PARTICLE_COUNT }, () => ({
+    return Array.from({ length: count }, () => ({
       x: new Animated.Value(width / 2 + (Math.random() - 0.5) * 60),
       y: new Animated.Value(height * 0.6),
       rotate: new Animated.Value(0),

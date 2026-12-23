@@ -20,6 +20,7 @@ import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { selectSearchRows } from '@/lib/searchRowSelection';
 
@@ -28,7 +29,12 @@ function SkeletonRows() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const anim = useRef(new Animated.Value(0.4)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
+    if (still) {
+      anim.setValue(0.7);
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(anim, { toValue: 1, duration: 700, useNativeDriver: true }),
@@ -37,7 +43,7 @@ function SkeletonRows() {
     );
     loop.start();
     return () => loop.stop();
-  }, [anim]);
+  }, [anim, still]);
 
   return (
     <>

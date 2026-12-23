@@ -8,6 +8,7 @@
   },
   "exports": {
     "./corporateRequest": "./src/corporateRequest.ts",
+    "./animated": "./src/animated.ts",
     "./dom": "./src/dom.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
     "./i18n": "./src/i18n.ts",

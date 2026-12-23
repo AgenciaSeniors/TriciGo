@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useImperativeHandle, useCallback, forwardRef } from 'react';
 import { View, Text, Animated, Pressable, StyleSheet, Platform, Image, ActivityIndicator } from 'react-native';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
@@ -774,8 +775,9 @@ function RideMapViewInner(
   // every GPS fix is a new object, and depending on it restarted the loops on each fix.
   const hasDriverLocation = !!driverLocation;
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (!hasDriverLocation) return;
+    if (!hasDriverLocation || still) return;
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.4, duration: 900, useNativeDriver: true }),
@@ -784,13 +786,13 @@ function RideMapViewInner(
     );
     anim.start();
     return () => anim.stop();
-  }, [hasDriverLocation, pulseAnim]);
+  }, [hasDriverLocation, still, pulseAnim]);
 
   // Outer pulse ring animation (native only)
   const ringAnim = useRef(new Animated.Value(1)).current;
   const ringOpacity = useRef(new Animated.Value(0.6)).current;
   useEffect(() => {
-    if (!hasDriverLocation) return;
+    if (!hasDriverLocation || still) return;
     const anim = Animated.loop(
       Animated.parallel([
         Animated.sequence([
@@ -805,7 +807,7 @@ function RideMapViewInner(
     );
     anim.start();
     return () => anim.stop();
-  }, [hasDriverLocation, ringAnim, ringOpacity]);
+  }, [hasDriverLocation, still, ringAnim, ringOpacity]);
 
   // BUG-marker-position-lag: pulse ring listeners. The driver marker now
   // renders via ShapeSource+SymbolLayer (no React children), so the
@@ -829,7 +831,7 @@ function RideMapViewInner(
   const pickupPulseOpacity = useRef(new Animated.Value(0.4)).current;
   const hasPickupLocation = !!pickupLocation;
   useEffect(() => {
-    if (!hasPickupLocation) return;
+    if (!hasPickupLocation || still) return;
     const anim = Animated.loop(
       Animated.parallel([
         Animated.sequence([
@@ -844,7 +846,7 @@ function RideMapViewInner(
     );
     anim.start();
     return () => anim.stop();
-  }, [hasPickupLocation, pickupPulseAnim, pickupPulseOpacity]);
+  }, [hasPickupLocation, still, pickupPulseAnim, pickupPulseOpacity]);
 
   // Build route GeoJSON
   // BUG-Mapbox-Null-Coord: filter null/NaN coords before passing to Mapbox
