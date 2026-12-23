@@ -1,7 +1,7 @@
 ---
 {
   "title": "Invitar a alguien y consultar el estado de tu referido",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "referral"
@@ -17,14 +17,18 @@
 }
 ---
 
-1. En tu perfil, entra en **Referidos**. En la web busca **Programa de referidos**.
-2. En la app, toca **Compartir código** y elige cómo enviarlo. Pide a la persona que lo use antes de hacer su primer viaje.
-3. Vuelve a **Mis referidos** para ver el estado. Si dice **Pendiente**, todavía no cuentes con ese bono en tu saldo.
+1. En tu perfil, entra en **Referidos**. En la web se llama **Programa de referidos**.
+2. En la app, toca **Compartir código** y elige cómo enviarlo. En la web, toca **Copiar** debajo de **Enlace para compartir** y envía el enlace. Pide a la persona que lo use antes de hacer su primer viaje. Si es nueva, también puede escribirlo al registrarse, en **Código de invitación (opcional)**.
+3. Para ver cómo va, mira **Mis referidos** en la app o **A quién invitaste** en la web. Mientras diga **Pendiente**, el bono todavía no está en tu saldo.
 
-Si alguien se registra con tu código y luego cancela su primer viaje, la invitación puede seguir pendiente. Para que cuente, debe completar su primer viaje y cumplir las condiciones del programa.
+La invitación cuenta cuando esa persona completa su primer viaje. No cuenta un viaje que conduzcas tú, ni un teléfono que ya se usó en otra invitación.
 
-Si te invitaron a ti, confirma tu teléfono. Busca **¿Tienes un código de referido?**, escribe el código que te enviaron y toca **Aplicar código**. No puedes usar el tuyo.
+El importe que ves en la invitación puede cambiar. Para saber cuánto recibiste, revisa los movimientos de tu billetera.
 
-Si la app muestra un error, comprueba tu conexión y toca **Reintentar**. Si ya viste la confirmación, ya sea en la app o al abrir un enlace, no vuelvas a enviar el código aunque aparezca el formulario otra vez.
+## Si te invitaron a ti
 
-El importe de la invitación puede estar desactualizado. Para saber cuánto recibiste, revisa los movimientos de tu billetera.
+Confirma tu teléfono y escribe el código que te enviaron. En la app, en **¿Tienes un código de referido?**, y después toca **Aplicar código**. En la web, en **¿Te invitaron? Aplica un código**, y después toca **Aplicar**. No puedes usar el tuyo.
+
+El bono es para quien invita. Si también hay un bono de bienvenida para ti, lo verás en esa misma pantalla antes de aplicar el código.
+
+Si ya viste la confirmación, no vuelvas a enviar el código aunque aparezca otra vez el formulario. Si la app muestra un error, comprueba tu conexión y toca **Reintentar**.

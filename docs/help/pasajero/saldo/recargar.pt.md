@@ -1,7 +1,7 @@
 ---
 {
   "title": "Recarregar com cartão no app de passageiro",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "top-up"
@@ -13,12 +13,15 @@
 }
 ---
 
-O pagamento com cartão não está disponível em Cuba. Se você está em Cuba, abra **TriciCoin**, toque em **Recarregar**, selecione **Abrir a página para familiares** e compartilhe o link com quem vai fazer a recarga do exterior.
+O pagamento com cartão não funciona a partir de Cuba. Se você está em Cuba, abra **TriciCoin**, toque em **Recarregar**, escolha **Abrir a página para familiares** e compartilhe esse link com quem vai [recarregar do exterior](recargar-desde-fuera.pt.md).
 
-1. Conecte-se à internet, abra **TriciCoin** e toque em **Recarregar**.
-2. Escolha um valor ou digite de 20 a 500 USD em **Outro valor**. Confira o total antes de pagar. Por exemplo, uma recarga de 20 USD custa 20,60 USD no cartão. A taxa de 0,60 USD é adicionada ao pagamento. Os 20 USD são convertidos em TriciCoin.
-3. Toque em **Pagar com cartão** e conclua o pagamento. Se abrir uma página com o resultado, volte ao app de passageiro para consultar o saldo.
+1. Com conexão à internet, abra **TriciCoin** e toque em **Recarregar**.
+2. Escolha um valor, ou apague o que aparece no campo e digite outro entre 20 e 500 USD. Confira o total antes de pagar. Por exemplo, se você recarregar 20 USD, seu cartão será cobrado em 20,60 USD: os 0,60 USD de taxa são somados ao pagamento. A conversão para TriciCoin é calculada sobre os 20 USD.
+3. Toque em **Pagar com cartão** e conclua o pagamento. Se abrir uma página de resultado, volte ao app de passageiro para conferir o saldo.
+4. Quando o recibo estiver pronto, toque em **Comprovante** ao lado da recarga.
 
-Se aparecer **Verificando seu pagamento…**, aguarde e confira as movimentações antes de pagar outra vez. Se o banco mostrar uma cobrança e a recarga ainda não aparecer, entre em contato com o suporte sem enviar os dados do cartão.
+## Se você não vê a recarga
 
-Quando o recibo estiver pronto, toque em **Comprovante** ao lado da recarga no histórico.
+Se aparecer **Verificando seu pagamento…** ou **O pagamento não foi concluído**, espere alguns minutos e confira as movimentações antes de pagar de novo. Às vezes chega primeiro uma recusa e o pagamento é confirmado depois.
+
+Se o banco mostrar uma cobrança e a recarga continuar sem aparecer, [escreva para o suporte](../ayuda/contacto.pt.md) sem enviar os dados do cartão.

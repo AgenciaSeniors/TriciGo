@@ -26,7 +26,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRideCloseState } from '@/hooks/useRideCloseState';
 import { TripActionFeedback } from './trip/TripActionFeedback';
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
+import { AppState, View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -45,7 +45,7 @@ import {
   navigationLegFor,
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
-  riderExpectedFareCup,
+  driverExpectedFare,
   waitStartsAt,
   logger,
   usablePosition,
@@ -70,7 +70,7 @@ import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
 import { CancelTripSheet } from './trip/CancelTripSheet';
-import { noShowButtonVisible } from '@/utils/cancelConsequence';
+import { NO_SHOW_WAIT_MINUTES, noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
 import { useRiderLocation } from '@/hooks/useRiderLocation';
@@ -301,6 +301,70 @@ export function useActiveTripMapData() {
     waypointLocations: mapWaypoints,
     waypointStatuses: mapWaypointStatuses,
   };
+}
+
+// The wait row has its own timer. An unchanged trip snapshot does not cause
+// the parent to render again at the no-show deadline.
+function NoShowAction({ status, start, onPress }: {
+  status: string;
+  start: string | null | undefined;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation('driver');
+  const [, wake] = useState(0);
+  useEffect(() => {
+    if (status !== 'arrived_at_pickup' || !start) return;
+    const deadline = Date.parse(start) + NO_SHOW_WAIT_MINUTES * 60_000;
+    if (!Number.isFinite(deadline)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      const remaining = deadline - serverNowMs();
+      if (remaining > 0) timer = setTimeout(recheck, Math.min(remaining, 2_147_483_647));
+    };
+    function recheck() {
+      wake(n => n + 1);
+      schedule();
+    }
+    // The deadline can pass between render and effect installation.
+    recheck();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') recheck();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [status, start]);
+
+  if (!noShowButtonVisible(status, start, serverNowMs())) return null;
+  return (
+    <Pressable
+      style={{
+        backgroundColor: midnightEmber.state.warning,
+        borderRadius: midnightEmber.radius.card,
+        paddingVertical: 14,
+        paddingHorizontal: 24,
+        marginHorizontal: 16,
+        marginBottom: 8,
+        minHeight: 48,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+      onPress={() => {
+        if (noShowButtonVisible(status, start, serverNowMs())) onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
+    >
+      <Text
+        variant="body"
+        style={{ color: midnightEmber.map.text.onAccent, fontWeight: '700' }}
+      >
+        {t('trip.passenger_no_show')} — {t('trip.cancel_no_show')}
+      </Text>
+    </Pressable>
+  );
 }
 
 // ─── Main component ──────────────────────────────────────────────────
@@ -810,6 +874,10 @@ export function DriverTripView() {
   const waitRules = useWaitRules(activeTrip?.service_type);
 
   if (!activeTrip) return null;
+
+  // TG-36: what the passenger pays with the discount taken off, and what should be left. The
+  // estimate alone promised the shared-ride discount too, which the driver does not get back.
+  const expected = driverExpectedFare(activeTrip, commissionRate);
 
   // Completed state
   if (activeTrip.status === 'completed') {
@@ -1441,33 +1509,12 @@ export function DriverTripView() {
           hero block at the top of the sheet. The standalone components
           are gone — their content lives in the same visual zone now. */}
 
-      {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
-          would show it at once, and the server does not take it as a no-show before the wait). */}
-      {noShowButtonVisible(activeTrip.status, waitStartsAt(activeTrip), serverNowMs()) && (
-        <Pressable
-          style={{
-            backgroundColor: midnightEmber.state.warning,
-            borderRadius: midnightEmber.radius.card,
-            paddingVertical: 14,
-            paddingHorizontal: 24,
-            marginHorizontal: 16,
-            marginBottom: 8,
-            minHeight: 48,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          onPress={openNoShow}
-          accessibilityRole="button"
-          accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
-        >
-          <Text
-            variant="body"
-            style={{ color: midnightEmber.map.text.onAccent, fontWeight: '700' }}
-          >
-            {t('trip.passenger_no_show')} — {t('trip.cancel_no_show')}
-          </Text>
-        </Pressable>
-      )}
+      <NoShowAction
+        key={activeTrip.id}
+        status={activeTrip.status}
+        start={waitStartsAt(activeTrip)}
+        onPress={openNoShow}
+      />
 
       {/* DE-2.1: Arriving at waypoint banner */}
       {nearWaypoint && nextWaypoint && (
@@ -1551,11 +1598,11 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate))) })}
+          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${formatCUP(expected.keepsCup)}`}
         >
           <Text
             variant="bodySmall"
-            style={{ color: midnightEmber.map.text.tertiary }}
+            style={{ color: midnightEmber.map.text.secondary }}
           >
             {t('trip.earned', { defaultValue: 'Vas a ganar' })}
           </Text>
@@ -1564,14 +1611,14 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate)))}
+              {formatCUP(expected.keepsCup)}
             </Text>
             {activeTrip.estimated_fare_trc != null && (
               <Text
                 variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
+                style={{ color: midnightEmber.map.text.secondary }}
               >
-                ~{formatTRC(Math.round(activeTrip.estimated_fare_trc * (1 - commissionRate)))}
+                ~{formatTRC(expected.keepsCup)}
               </Text>
             )}
           </View>
@@ -1671,7 +1718,7 @@ export function DriverTripView() {
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
-        fareCup={riderExpectedFareCup(activeTrip)}
+        fareCup={expected.fareCup}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}

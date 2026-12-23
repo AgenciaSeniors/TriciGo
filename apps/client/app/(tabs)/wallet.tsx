@@ -835,7 +835,7 @@ function NativeWalletScreen() {
   // answers after a newer one (a refresh on focus next to a pull-to-refresh)
   // is dropped, but if the newer one fails the older one still counts.
   const fetchSeqRef = useRef(0);
-  const appliedSeqRef = useRef({ balance: 0, movements: 0, receipts: 0 });
+  const appliedSeqRef = useRef({ balance: 0, movements: 0, historyOutcome: 0, receipts: 0 });
   const queryGenerationRef = useRef(0);
   /** Times the connection came back while this screen was up. */
   const reconnectionsRef = useRef(0);
@@ -844,13 +844,15 @@ function NativeWalletScreen() {
     queryGenerationRef.current++;
     // Another account starts from nothing: not the previous one's balance or
     // movements, not even as the last ones known.
-    appliedSeqRef.current = { balance: 0, movements: 0, receipts: 0 };
+    appliedSeqRef.current = { balance: 0, movements: 0, historyOutcome: 0, receipts: 0 };
     prevBalanceRef.current = 0;
     setBalanceKind('unknown');
     setBalance(NO_BALANCE);
     setAccountId(null);
     setTransactions([]);
+    pageRef.current = 0;
     setPage(0);
+    setLoadingMore(false);
     setReceiptByPiId(new Map());
     setMovementsRead(false);
     setLoadFailed(false);
@@ -882,7 +884,12 @@ function NativeWalletScreen() {
     const reconnections = reconnectionsRef.current;
     const stored = beginBalanceRead(userId);
     const seq = ++fetchSeqRef.current;
-    const takes = (part: 'balance' | 'movements' | 'receipts') => {
+    // TG-450: an older successful read can still supply useful rows, but it
+    // cannot clear a newer failure. Pagination and receipts do not decide
+    // whether the full history is up to date.
+    let pages = 0;
+    const coversLoadedPages = () => !options?.keepLoadedPages || pages >= pageRef.current + 1;
+    const takes = (part: keyof typeof appliedSeqRef.current) => {
       if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current[part]) return false;
       appliedSeqRef.current[part] = seq;
       return true;
@@ -904,22 +911,22 @@ function NativeWalletScreen() {
       }
 
       if (account?.id) {
-        const pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
+        pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
         const limit = pages * PAGE_SIZE;
         const txns = await walletService.getTransactions(account.id, 0, limit);
         // Pagination may have completed since this quiet read started. An
         // incomplete replacement must not consume the applied sequence either.
-        const coversLoadedPages = !options?.keepLoadedPages || pages >= pageRef.current + 1;
-        if (coversLoadedPages && takes('movements')) {
+        if (coversLoadedPages() && takes('movements')) {
+          setMovementsRead(true);
+          if (takes('historyOutcome')) setLoadFailed(false);
           setTransactions(txns as TransactionWithAmount[]);
           pageRef.current = pages - 1;
           setPage(pages - 1);
           setHasMore((txns as TransactionWithAmount[]).length >= limit);
         }
-      }
-      if (generation === queryGenerationRef.current) {
-        setMovementsRead(true);
-        setLoadFailed(false);
+      } else if (takes('historyOutcome')) {
+        // A balance alone cannot confirm an empty list.
+        setLoadFailed(true);
       }
 
       // Wallet v2 PR 4: load user receipts for the download button.
@@ -940,7 +947,7 @@ function NativeWalletScreen() {
       // The connection came back while this read was waiting: ask again now. Only
       // another reconnection would make the new one ask again.
       if (reconnections !== reconnectionsRef.current) return fetchDataRef.current(options);
-      setLoadFailed(true);
+      if ((!pages || coversLoadedPages()) && takes('historyOutcome')) setLoadFailed(true);
       // Only the movements failed, or a newer read already answered.
       if (appliedSeqRef.current.balance >= seq) return;
       setBalanceKind((cur) => (cur === 'live' ? 'cached' : cur));
@@ -1860,7 +1867,7 @@ function NativeWalletScreen() {
                   onPress: () => setActiveFilter('all'),
                 }}
               />
-            ) : loadFailed && !movementsRead ? (
+            ) : loadFailed ? (
               <EmptyState
                 icon="cloud-offline-outline"
                 title={t('wallet.movements_load_failed', { defaultValue: 'No pudimos cargar tus movimientos' })}

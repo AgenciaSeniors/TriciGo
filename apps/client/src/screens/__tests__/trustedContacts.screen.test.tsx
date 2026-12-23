@@ -79,6 +79,29 @@ describe('rider trusted contacts (TG-13)', () => {
     return actions!;
   }
 
+  it.each(['toggle', 'delete'])('TG171 keeps a confirmed %s when an older focus read settles', async action => {
+    const old = [contact(1, false), contact(2, false)];
+    backend.onPath(path, () => json(old));
+    await open();
+    let finish!: (value: Response) => void;
+    backend.onPath(path, req => {
+      if (req.method === 'PATCH') return json(contact(2, true));
+      if (req.method === 'DELETE') return new Response(null, { status: 204 });
+      return new Promise<Response>(resolve => { finish = resolve; });
+    });
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    if (action === 'toggle') await press(sharingSwitch(2));
+    else {
+      const confirm = (await askToDelete()).find(option => option.style === 'destructive');
+      await act(async () => { await confirm!.onPress!(); });
+    }
+    await act(async () => { finish(json(old)); });
+    expect(writes()).toHaveLength(1);
+    if (action === 'toggle') expect(sharingSwitch(2).checked).toBe(true);
+    else expect(screenText()).not.toContain('Contacto 2');
+  });
+
   it('requires confirmation, then frees one slot at the five-contact limit', async () => {
     backend.onPath(path, req => req.method === 'DELETE'
       ? new Response(null, { status: 204 })

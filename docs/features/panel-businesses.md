@@ -6,13 +6,17 @@ packages/utils/src/adminPanelAccess.ts gives all three fleets.review.
 Only admins and super admins have corporate.clients for ordinary account
 decisions, suspension, reactivation and commission changes.
 
-corporateService.listAccounts requests 20 rows ordered by creation time
-descending. The list shows another page whenever it receives 20 rows,
-so a full last page may be followed by an empty page. Changing the
+corporateService.listDirectoryPage shows 20 rows ordered by creation time
+descending. It asks for one row more to know whether another page exists,
+so "Siguiente" is off on the last page, also when it is full. Changing the
 status tab resets the page. The detail view requests up to 50 employees
 and 20 rides, plus the balance and fleet membership. The employee count
 is the length of that result. The commission field accepts 0 through 15
 percent. An empty value restores the general rate.
+
+For a pending request that is not a fleet, `BusinessRequestDetails` shows
+what the applicant wrote in the form (00796). It needs corporate.clients,
+so the operator does not see it. Requests sent before 00796 have no details.
 
 The Flota badge and review section use is_fleet_owner or a linked
 driver_fleets row. The account handlers use onboardingService.reviewFleetAccount
