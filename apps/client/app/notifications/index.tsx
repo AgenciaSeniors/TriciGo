@@ -10,7 +10,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, spacing } from '@tricigo/theme';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -20,7 +20,7 @@ import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { walletNotificationRoute } from '@/utils/walletPush';
 import { useNotificationStore } from '@/stores/notification.store';
-import { getHomeBadgeCount } from '@/lib/notificationBadge';
+import { askAfterReads, refreshHomeBadge } from '@/lib/notificationReads';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 
@@ -89,9 +89,17 @@ const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
   color: '#6b7280',
 };
 
+/** The side margin of the page and the space above its header (TG-104, D26). The rows run edge to edge; what they say does not. */
+const GUTTER = spacing[5];
+const HEADER_TOP = 14;
+const MIN_TOUCH = 44;
+
 function timeAgo(dateStr: string): string {
   return formatTimestamp(dateStr, 'relative');
 }
+
+/** The list and its number on Home are shared by the whole app: an answer for an account that left must not reach them. */
+const isSignedIn = (userId: string) => useAuthStore.getState().user?.id === userId;
 
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
@@ -102,7 +110,7 @@ export default function NotificationsScreen() {
   const user = useAuthStore((s) => s.user);
   const {
     notifications, isLoading, setNotifications, appendNotifications,
-    markRead, markAllRead, setLoading, setUnreadCount,
+    markRead, markAllRead, setLoading,
   } = useNotificationStore();
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
@@ -130,35 +138,42 @@ export default function NotificationsScreen() {
   // the render before the reset still sees loading as false and must not read a
   // page over it. A newer reset takes over; only the owner clears it.
   const resetOwner = useRef<number | null>(null);
+  // The list belongs to the whole app: a page closed with a read on its way does not write over the next one.
+  useEffect(() => () => { requestSeq.current += 1; }, []);
 
   const fetchNotifications = useCallback(async (reset = false) => {
-    if (!user?.id) return;
+    const userId = user?.id;
+    if (!userId) return;
     const requestId = ++requestSeq.current;
-    const isCurrent = () => requestSeq.current === requestId;
+    const isCurrent = () => requestSeq.current === requestId && isSignedIn(userId);
     if (reset) resetOwner.current = requestId;
     else pageInFlight.current = requestId;
     setLoading(true);
     if (reset) setLoadError(false);
     try {
-      const offset = reset ? 0 : notifications.length;
-      const data = await notificationService.getInboxNotifications(user.id, {
-        unreadOnly: filter === 'unread',
-        limit: 20,
-        offset,
+      await askAfterReads(() => {
+        // The server leaves what is read out of «No leídas»: the page starts after the ones still in it.
+        const shown = useNotificationStore.getState().notifications;
+        const offset = filter === 'unread' ? shown.filter((n) => !n.read).length : shown.length;
+        return notificationService.getInboxNotifications(userId, {
+          unreadOnly: filter === 'unread',
+          limit: 20,
+          offset: reset ? 0 : offset,
+        });
+      }, isCurrent, (data) => {
+        setLoadError(false);
+        if (reset) {
+          setNotifications(data);
+        } else {
+          appendNotifications(data);
+        }
+        setHasMore(data.length === 20);
+        if (data.length > 0) {
+          setHasAnyNotice(true);
+        } else if (reset && filter === 'all') {
+          setHasAnyNotice(false);
+        }
       });
-      if (!isCurrent()) return;
-      setLoadError(false);
-      if (reset) {
-        setNotifications(data);
-      } else {
-        appendNotifications(data);
-      }
-      setHasMore(data.length === 20);
-      if (data.length > 0) {
-        setHasAnyNotice(true);
-      } else if (reset && filter === 'all') {
-        setHasAnyNotice(false);
-      }
     } catch (err) {
       if (!isCurrent()) return;
       logger.error('Error fetching notifications', { error: String(err) });
@@ -172,7 +187,7 @@ export default function NotificationsScreen() {
       if (resetOwner.current === requestId) resetOwner.current = null;
       if (isCurrent()) setLoading(false);
     }
-  }, [user?.id, filter, notifications.length, t]);
+  }, [user?.id, filter, t]);
 
   useEffect(() => {
     fetchNotifications(true);
@@ -181,24 +196,45 @@ export default function NotificationsScreen() {
   // Stale-on-mount: reload the inbox on focus / app foreground — a new
   // notification should appear without a full restart. (fetchNotifications is an
   // unstable callback; useRefreshOnFocus holds it in a ref so this is loop-safe.)
-  const refetchInbox = useCallback(() => { fetchNotifications(true); }, [fetchNotifications]);
+  // A notice opens once per visit: two quick taps stacked its screen twice.
+  const opening = useRef(false);
+  const refetchInbox = useCallback(() => {
+    opening.current = false;
+    fetchNotifications(true);
+  }, [fetchNotifications]);
   useRefreshOnFocus(refetchInbox);
+
+  /** The number on Home, as the server has it now. Without an answer it stays as it was. */
+  const refreshBadge = (userId: string) => {
+    refreshHomeBadge(userId).catch((err) => {
+      logger.warn('[Inbox] Could not read the unread count', { error: String(err) });
+    });
+  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    // On its own: the gesture ends with the list.
+    if (user?.id) refreshBadge(user.id);
     await fetchNotifications(true);
-    if (user?.id) {
-      const count = await getHomeBadgeCount(user.id);
-      setUnreadCount(count);
-    }
     setRefreshing(false);
   };
 
+  // The account whose notices are being marked: the ref stops a second tap at
+  // once, the state shows it.
+  const markingFor = useRef<string | null>(null);
+  const [markingShown, setMarkingShown] = useState<string | null>(null);
+  const marking = !!user?.id && markingShown === user.id;
   const handleMarkAllRead = async () => {
-    if (!user?.id) return;
+    const userId = user?.id;
+    if (!userId || markingFor.current === userId) return;
+    markingFor.current = userId;
+    setMarkingShown(userId);
     try {
-      await notificationService.markAllAsRead(user.id);
+      await notificationService.markAllAsRead(userId);
+      if (!isSignedIn(userId)) return;
       markAllRead();
+      // One that arrived meanwhile is still unread on the server.
+      refreshBadge(userId);
       // UX: silent "everything marked read" left the user wondering
       // if it actually did anything. A light haptic + toast closes
       // the action loop, same pattern as R5/R6.
@@ -210,26 +246,40 @@ export default function NotificationsScreen() {
       });
     } catch (err) {
       logger.error('Error marking all as read', { error: String(err) });
-      Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }) });
+      if (isSignedIn(userId)) {
+        Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }) });
+      }
+    } finally {
+      if (markingFor.current === userId) markingFor.current = null;
+      setMarkingShown((shown) => (shown === userId ? null : shown));
     }
   };
 
-  const handleTap = async (notif: AppNotification) => {
-    // UX: a light haptic confirms the tap was registered even before
-    // the markAsRead call round-trips.
+  const handleTap = (notif: AppNotification) => {
+    if (opening.current) return;
+    opening.current = true;
     triggerHaptic('light');
     if (!notif.read) {
-      try {
-        await notificationService.markAsRead(notif.id);
+      // Best effort and on its own: the notice waited for this answer to open,
+      // up to 30 s on a slow network with nothing on screen. Home may have
+      // counted before or after it, so its number is asked again.
+      const userId = user?.id;
+      notificationService.markAsRead(notif.id).then(() => {
+        if (!userId || !isSignedIn(userId)) return;
         markRead(notif.id);
-      } catch { /* best effort */ }
+        refreshBadge(userId);
+      }).catch(() => {});
     }
 
     // Deep link based on notification data / category.
     const data = notif.data as Record<string, string> | null;
     // A support alert sent to an operator: open the ride in the panel. It carries a ride_id that
     // is not this person's ride, so it must not reach the ride screen below.
-    if (openSupportPanelLink(data)) return;
+    if (openSupportPanelLink(data)) {
+      // The browser opens over the app: this screen may never lose the focus, so it answers again on its own.
+      setTimeout(() => { opening.current = false; }, 1_000);
+      return;
+    }
     // Fleet changes are stored as `system`: only data.type tells them apart.
     const fleetRoute = fleetUpdateRoute(data);
     if (fleetRoute) {
@@ -292,9 +342,13 @@ export default function NotificationsScreen() {
     return (
       <Pressable
         onPress={() => handleTap(item)}
-        className={`flex-row px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        className={`flex-row py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        style={{ paddingHorizontal: GUTTER }}
         accessibilityRole="button"
         accessibilityLabel={`${item.title}: ${item.body}`}
+        // The orange dot, for whoever does not see it. Empty and not undefined: without the
+        // text, Android keeps saying «No leída» on a row that was read.
+        aria-valuetext={item.read ? '' : t('notifications.unread_one')}
       >
         <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: icon.color ? `${icon.color}20` : 'transparent' }}>
           {icon.family === 'mci'
@@ -321,51 +375,71 @@ export default function NotificationsScreen() {
 
   return (
     <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <ScreenHeader
-        title={t('notifications.title')}
-        onBack={() => router.back()}
-        rightAction={
-          /* UX: the "mark all read" action used to render even when
-               there were no unread notifications — tapping did nothing
-               visible because the server had nothing to mark. Hide the
-               affordance when it's a no-op so it stops feeling broken. */
-          notifications.some((n) => !n.read) ? (
-            <Pressable onPress={handleMarkAllRead} className="px-2">
-              <Text variant="caption" color="primary" className="font-semibold">
-                {t('notifications.mark_all_read')}
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
-      />
+      <View style={{ paddingHorizontal: GUTTER, paddingTop: HEADER_TOP }}>
+        <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} />
+      </View>
 
-      {/* Filter tabs */}
-      <View className="flex-row px-4 pb-2 gap-2">
-        {(['all', 'unread'] as const).map((f) => (
-          <Pressable
-            key={f}
-            onPress={() => {
-              if (filter !== f) triggerHaptic('light');
-              setFilter(f);
-            }}
-            accessibilityRole="button"
-            accessibilityState={{ selected: filter === f }}
-            className={`px-3 py-1.5 rounded-full ${
-              filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
-            }`}
-          >
-            <Text
-              variant="caption"
-              className={`font-medium ${filter === f ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}
+      {/* Filter tabs, and beside them the action for the unread notices: next to
+          the title it left no room for either at 360 dp. With large text it goes
+          below the tabs. The negative margin takes back what the 44 dp targets
+          add above the pills. */}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          columnGap: 8,
+          paddingHorizontal: GUTTER,
+          marginTop: -8,
+        }}
+      >
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['all', 'unread'] as const).map((f) => (
+            <Pressable
+              key={f}
+              onPress={() => {
+                if (filter !== f) triggerHaptic('light');
+                setFilter(f);
+              }}
+              accessibilityRole="button"
+              aria-selected={filter === f}
+              style={{ minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, justifyContent: 'center' }}
             >
-              {t(`notifications.${f}`)}
+              <View
+                className={`px-3 py-1.5 rounded-full items-center ${
+                  filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                }`}
+              >
+                <Text
+                  variant="caption"
+                  className={`font-medium ${filter === f ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}
+                >
+                  {t(`notifications.${f}`)}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+        {/* UX: only with something to mark. Without it the tap did nothing
+            visible, because the server had nothing to mark. */}
+        {notifications.some((n) => !n.read) && (
+          <Pressable
+            onPress={handleMarkAllRead}
+            disabled={marking}
+            aria-busy={marking}
+            accessibilityRole="button"
+            style={{ minHeight: MIN_TOUCH, justifyContent: 'center', opacity: marking ? 0.5 : 1 }}
+          >
+            <Text variant="caption" color="primary" className="font-semibold">
+              {t('notifications.mark_all_read')}
             </Text>
           </Pressable>
-        ))}
+        )}
       </View>
 
       {isLoading && filtered.length === 0 ? (
-        <View className="px-4 pt-2">
+        <View className="pt-2" style={{ paddingHorizontal: GUTTER }}>
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonListItem key={i} />
           ))}
@@ -410,13 +484,18 @@ export default function NotificationsScreen() {
             /* A refresh failed while rows were on screen: keep them, say so and
                offer the same retry as the full error state. */
             <View
-              className="flex-row items-center mx-4 mb-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40"
+              className="flex-row items-center mb-2 pl-3 rounded-xl bg-red-50 dark:bg-red-950/40"
+              style={{ marginHorizontal: GUTTER }}
               accessibilityRole="alert"
             >
               <Text variant="caption" className="flex-1 mr-2 text-red-800 dark:text-red-200">
                 {t('notifications.load_error_title')}
               </Text>
-              <Pressable onPress={retryInbox} accessibilityRole="button" className="px-2 py-1">
+              <Pressable
+                onPress={retryInbox}
+                accessibilityRole="button"
+                style={{ minHeight: MIN_TOUCH, justifyContent: 'center', paddingHorizontal: 12 }}
+              >
                 <Text variant="caption" color="primary" className="font-semibold">
                   {t('retry', { ns: 'common' })}
                 </Text>

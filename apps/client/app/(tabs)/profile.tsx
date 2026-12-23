@@ -116,15 +116,14 @@ function WebProfileScreen() {
               background: 'linear-gradient(135deg, #FF4D00, #FF8A5C)',
               borderRadius: 32, padding: 3,
             } as any}>
-              <View style={{ borderRadius: 29, overflow: 'hidden' }}>
-                <Avatar
-                  uri={user?.avatar_url}
-                  name={user?.full_name ?? 'U'}
-                  size={56}
-                  onPress={() => router.push('/profile/edit')}
-                  showEditBadge
-                />
-              </View>
+              {/* The avatar is round by itself: a round box around it cut its camera. */}
+              <Avatar
+                uri={user?.avatar_url}
+                name={user?.full_name ?? 'U'}
+                size={56}
+                onPress={() => router.push('/profile/edit')}
+                showEditBadge
+              />
             </View>
           </View>
           <View className="flex-1">
@@ -366,11 +365,13 @@ function NativeProfileScreen() {
                   end={{ x: 1, y: 1 }}
                   style={StyleSheet.absoluteFillObject}
                 />
+                {/* The glow is gone at the middle of its box, so the box can end
+                    without a straight edge across the card. */}
                 <LinearGradient
                   colors={[tokens.accent.orangeGlow, 'transparent']}
                   start={{ x: 1, y: 0 }}
-                  end={{ x: 0.3, y: 0.7 }}
-                  style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
+                  end={{ x: 0.5, y: 0.5 }}
+                  style={{ position: 'absolute', top: 0, right: 0, width: 252, height: 252 }}
                   pointerEvents="none"
                 />
                 <View style={{ padding: 20, flexDirection: 'row', alignItems: 'center' }}>
@@ -381,15 +382,14 @@ function NativeProfileScreen() {
                       end={{ x: 1, y: 1 }}
                       style={{ borderRadius: 35.5, padding: 2.5 }}
                     >
-                      <View style={{ borderRadius: 33, overflow: 'hidden' }}>
-                        <Avatar
-                          uri={user?.avatar_url}
-                          name={user?.full_name ?? 'U'}
-                          size={62}
-                          onPress={() => router.push('/profile/edit')}
-                          showEditBadge
-                        />
-                      </View>
+                      {/* The avatar is round by itself: a round box around it cut its camera. */}
+                      <Avatar
+                        uri={user?.avatar_url}
+                        name={user?.full_name ?? 'U'}
+                        size={62}
+                        onPress={() => router.push('/profile/edit')}
+                        showEditBadge
+                      />
                     </LinearGradient>
                   </View>
                   <View style={{ flex: 1 }}>
@@ -404,7 +404,7 @@ function NativeProfileScreen() {
                       {user?.full_name ?? t('profile.name_missing', { defaultValue: 'Usuario' })}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {formatAccountPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+                      {formatAccountPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: 'Sin teléfono registrado' })}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow
@@ -422,23 +422,26 @@ function NativeProfileScreen() {
                       </View>
                     )}
                   </View>
+                  {/* Its size is a plain style: Android dropped it from a style function. */}
                   <Pressable
                     onPress={() => router.push('/profile/edit')}
-                    style={({ pressed }) => [
-                      {
-                        width: 40,
-                        height: 40,
+                    style={{ width: 44, height: 44 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('profile.edit_profile')}
+                  >
+                    {({ pressed }) => (
+                      <View style={{
+                        width: 44,
+                        height: 44,
                         borderRadius: 12,
                         backgroundColor: tokens.bg.elev2,
                         alignItems: 'center',
                         justifyContent: 'center',
-                      },
-                      pressed && { transform: [{ scale: 0.94 }] },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('profile.edit_profile')}
-                  >
-                    <Ionicons name="pencil" size={16} color={tokens.ink.secondary} />
+                        transform: [{ scale: pressed ? 0.94 : 1 }],
+                      }}>
+                        <Ionicons name="pencil" size={16} color={tokens.ink.secondary} />
+                      </View>
+                    )}
                   </Pressable>
                 </View>
               </View>
