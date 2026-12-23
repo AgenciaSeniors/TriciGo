@@ -31,6 +31,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
@@ -101,7 +102,6 @@ export function RideCompleteView() {
   const splits = useRideStore((s) => s.splits);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const refreshSplits = useRideStore((s) => s.refreshSplits);
   const addConfirmedTip = useRideStore((s) => s.addConfirmedTip);
   const resetAll = () => {
     const state = useRideStore.getState();
@@ -196,7 +196,9 @@ export function RideCompleteView() {
 
   // Subscribe to real-time split updates (payment confirmations post-ride)
   const splitChannelRef = useRef<any>(null);
-  const [settledRideId, setSettledRideId] = useState<string | null>(null);
+  // The summary waits for a read of this ride; a failed read retries on its own, and a
+  // realtime change reads again at once (TG-111 R1). Shared with the active ride (TG-109).
+  const { splitsRead, readAgainIfFailed } = useRideSplitsRead(activeRide?.id, activeRide?.is_split);
   useEffect(() => {
     // Clean up previous subscription
     if (splitChannelRef.current) {
@@ -206,29 +208,6 @@ export function RideCompleteView() {
     }
 
     if (!activeRide?.id || !activeRide.is_split) return;
-
-    // Fetch current splits state. The summary waits for a read of this ride; a failed
-    // read retries on its own, and a realtime change reads again at once (TG-111 R1).
-    const rideId = activeRide.id;
-    let canceled = false;
-    let failures = 0;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const readSplits = () => {
-      clearTimeout(retry);
-      retry = undefined;
-      refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
-        .then(() => {
-          failures = 0;
-          if (!canceled) setSettledRideId(rideId);
-        })
-        .catch(() => {
-          if (canceled) return;
-          failures += 1;
-          retry = setTimeout(readSplits, Math.min(30_000, 2_000 * 2 ** (failures - 1)));
-        });
-    };
-    readSplits();
-    const readAgainIfFailed = () => { if (retry) readSplits(); };
 
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
@@ -240,15 +219,13 @@ export function RideCompleteView() {
     );
 
     return () => {
-      canceled = true;
-      clearTimeout(retry);
       if (splitChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(splitChannelRef.current);
         splitChannelRef.current = null;
       }
     };
-  }, [activeRide?.id, activeRide?.is_split, refreshSplits, addSplit, updateSplit]);
+  }, [activeRide?.id, activeRide?.is_split, addSplit, updateSplit, readAgainIfFailed]);
 
   // UBER-4.1: When rating changes, pre-select first tag of the appropriate category.
   // TG-177: only while the categories are shown; with them off nothing is selected.
@@ -296,7 +273,6 @@ export function RideCompleteView() {
   const fareTrc = riderChargedTotalTrc(activeRide);
   const fareCup = riderChargedTotal(activeRide);
   const showTrc = activeRide.payment_method === 'tricicoin';
-  const splitsRead = settledRideId === activeRide.id;
   const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
   // How the requester paid, said once under the amount by RidePaymentLine (TG-109). A split with
   // invitees shows it in its own card; one with no invitee left is the requester's alone. While
@@ -664,7 +640,7 @@ export function RideCompleteView() {
         );
       })()}
       {/* TG-109: what the server recorded, not that the cash changed hands. */}
-      {ownPaymentKnown && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : []} />}
+      {ownPaymentKnown && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
       {activeRide.discount_amount_cup > 0 && (
         <Text variant="caption" className="mb-4 text-green-600">
           {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatCUP(activeRide.discount_amount_cup)}

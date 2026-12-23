@@ -118,6 +118,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
@@ -6366,6 +6367,10 @@ function SearchingView() {
   // "En viaje", "Cancelar viaje") and never showed what goes or to whom.
   const isDelivery = isDeliveryRide(activeRide);
   const deliveryDetails = useRideDeliveryDetails(activeRide);
+  // TG-109: a split ride back in the search (a driver canceled after an invitee accepted)
+  // says the rider's own part, so the payment line waits for a read of its splits.
+  const { splitsRead } = useRideSplitsRead(activeRide?.id, activeRide?.is_split);
+  const splits = useRideStore((s) => s.splits);
 
   // ── Interactive searching: real-time driver presence ──
   const {
@@ -6709,7 +6714,7 @@ function SearchingView() {
       })()}
 
       {/* TG-109: how much and how the rider pays, from the search on. */}
-      {activeRide && <RidePaymentLine ride={activeRide} />}
+      {activeRide && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
 
       {/* Fallback radar — visible only while the card itself isn't shown
            (e.g. when activeRide is null in an edge state). */}

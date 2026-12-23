@@ -9,9 +9,9 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { renderScreen } from '@tricigo/screen-test/dom';
+import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { formatCUP, formatTRC } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -105,4 +105,31 @@ describe('the searching screen says the amount and the method', () => {
     const text = await showSearching({ estimated_fare_cup: 1698, estimated_fare_trc: 1698, fare_raise_cup: 154 });
     expect(text).toContain(rt('ride_payment.before_cash', { amount: formatCUP(1698) }));
   });
+});
+
+describe('a split ride back in the search', () => {
+  // A driver canceled after an invitee accepted 50 %: the server charges the rider 772.
+  const splits = [
+    { id: 's1', ride_id: RIDE.id, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString() },
+  ];
+  const line = () => document.querySelector<HTMLElement>('[data-testid="ride-payment-line"]');
+
+  it('says the rider\'s own part, read from the splits', async () => {
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
+    useRideStore.setState({ activeRide: { ...RIDE, payment_method: 'tricicoin', is_split: true } as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })));
+  });
+
+  it('shows no line while the splits could not be read, and the part once a retry lands', async () => {
+    let failing = true;
+    backend.onPath('/rest/v1/ride_splits', (req) =>
+      failing ? json({ message: 'upstream timeout' }, { status: 503 }) : restRowsResponse(req, splits));
+    useRideStore.setState({ activeRide: { ...RIDE, payment_method: 'tricicoin', is_split: true } as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(true));
+    expect(line()).toBeNull();
+    failing = false;
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })), 8000);
+  }, 15_000);
 });

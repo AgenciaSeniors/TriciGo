@@ -16,8 +16,12 @@ import { useThemeStore } from '@/stores/theme.store';
 
 interface RidePaymentLineProps {
   ride: RidePaymentInput & { ride_mode?: string | null };
-  /** The ride's fare splits: with invitees the rider pays their own part. */
-  splits?: ReadonlyArray<RidePaymentSplit>;
+  /**
+   * The ride's fare splits: with invitees the rider pays their own part. Null while the
+   * splits of a split ride have not been read: the line waits rather than say the whole
+   * fare as the rider's (TG-109).
+   */
+  splits?: ReadonlyArray<RidePaymentSplit> | null;
 }
 
 const ICONS: Record<RidePaymentKind, React.ComponentProps<typeof Ionicons>['name']> = {
@@ -34,7 +38,8 @@ const ICONS: Record<RidePaymentKind, React.ComponentProps<typeof Ionicons>['name
 export function RidePaymentLine({ ride, splits = [] }: RidePaymentLineProps) {
   const { t } = useTranslation('rider');
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
-  const view = ridePaymentView(ride, splits);
+  if (ride.is_split === true && splits == null) return null;
+  const view = ridePaymentView(ride, splits ?? []);
   if (!view) return null;
   // The rule and the texts are shared with the web ride page (@tricigo/utils, ridePayment.ts).
   const { main, notes } = ridePaymentTexts(view, isDeliveryRide(ride));

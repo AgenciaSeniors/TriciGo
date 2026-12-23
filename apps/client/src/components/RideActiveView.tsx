@@ -50,6 +50,7 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { finishCashFallbackApplies, isChargedSplit, riderExpectedFareText } from '@tricigo/utils';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
@@ -99,7 +100,6 @@ export function RideActiveView() {
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const refreshSplits = useRideStore((s) => s.refreshSplits);
   const splits = useRideStore((s) => s.splits);
   const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
@@ -619,12 +619,9 @@ export function RideActiveView() {
   // on: a declined invite deletes its row, and the channel above only hears
   // inserts and updates, so a decline would stay on screen as "Pendiente".
   // The store coordinates reads across all screens and preserves mutations.
-  useEffect(() => {
-    if (!activeRide?.id || !activeRide.is_split) return;
-    const rideId = activeRide.id;
-    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
-      .catch(() => {});
-  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, refreshSplits]);
+  // A failed read is tried again, and until one of this ride lands the payment
+  // line waits: it would say the whole fare as the rider's (TG-109).
+  const { splitsRead } = useRideSplitsRead(activeRide?.id, activeRide?.is_split, activeRide?.status);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
@@ -1341,7 +1338,7 @@ export function RideActiveView() {
       )}
 
       {/* TG-109: how much and how the rider pays, at the top in every state. */}
-      <RidePaymentLine ride={activeRide} splits={splits} />
+      <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />
 
       {/* Live-tracking state — UX: three overlapping banners (stale,
            last-seen, not-moving) used to cluster vertically with mixed

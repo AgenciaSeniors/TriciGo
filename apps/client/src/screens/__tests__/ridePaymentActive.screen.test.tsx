@@ -242,6 +242,38 @@ describe('the other methods', () => {
     expect(screenText()).toContain(rt('ride.split_pending_note'));
   });
 
+  it('a split ride whose splits could not be read: no line until a read lands, then the rider\'s part', async () => {
+    // The app is opened again mid-ride and the first read fails: the server charges the rider
+    // 772 (one invitee accepted 50 %), so the whole 1,544 must never show as theirs.
+    const splits = [
+      { id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString() },
+    ];
+    let failing = true;
+    backend.onPath('/rest/v1/ride_splits', (req) =>
+      failing ? json({ message: 'upstream timeout' }, { status: 503 }) : restRowsResponse(req, splits));
+    await showActive(ride('in_progress', { payment_method: 'tricicoin', is_split: true }));
+    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(true));
+    expect(document.querySelector('[data-testid="ride-payment-line"]')).toBeNull();
+    expect(screenText()).not.toContain(rt('ride_payment.before_tricicoin', { amount: trc(1544) }));
+
+    failing = false;
+    await waitFor(() => expect(paymentLine().textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(772) })), 8000);
+  }, 15_000);
+
+  it('a split ride while its first read is loading: no line yet', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const splits = [
+      { id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString() },
+    ];
+    backend.onPath('/rest/v1/ride_splits', async (req) => { await gate; return restRowsResponse(req, splits); });
+    await showActive(ride('accepted', { payment_method: 'tricicoin', is_split: true }));
+    await waitFor(() => expect(backend.inFlight('/rest/v1/ride_splits')).toBe(1));
+    expect(document.querySelector('[data-testid="ride-payment-line"]')).toBeNull();
+    release();
+    await waitFor(() => expect(paymentLine().textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(772) })));
+  });
+
   it('a split ride where every invite was accepted: no pending note', async () => {
     const splits = [
       { id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString() },
