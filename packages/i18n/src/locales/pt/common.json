@@ -772,6 +772,7 @@
 
   "errors": {
     "ride_too_far": "A viagem tem mais de {{km}} km, o máximo que fazemos. Mude o embarque ou o destino.",
+    "ride_too_far_stops": "Com as paradas, a viagem tem mais de {{km}} km, o máximo que fazemos. Remova uma parada ou escolha outra mais próxima.",
     "upload_failed": "Não conseguimos enviar o arquivo. Verifique sua conexão e tente de novo.",
     "upload_too_large": "O arquivo tem mais de {{mb}} MB. Escolha um menor ou tire uma foto nova.",
     "upload_unsupported_type": "Não conseguimos enviar esse tipo de arquivo. Escolha uma foto (JPG, PNG, WEBP ou HEIC) ou um PDF.",
