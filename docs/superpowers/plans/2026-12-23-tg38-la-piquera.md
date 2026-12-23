@@ -1,0 +1,356 @@
+# TG-38 · La Piquera: driver Help and the driver assistant
+
+Continues the plan drafted by Codex in #1974 and uses its topics (#2014) and the offline
+evaluation tools (#1825, #1968). Those four branches land with this one.
+
+## What Eduardo decided (TG-38, comment 14605)
+
+- Four characters made of plasticine, whole body with their vehicle: Pancho (electric
+  tricycle, La Habana Vieja), Yani (motorcycle, Santa Clara), Rafa (old car, Camagüey) and
+  Mariela (Confort, Santiago de Cuba). The place is called **La Piquera**. Synthetic voices only.
+- Opening: the character greets the driver by name, tells the most important thing of their
+  account and offers three buttons. A person is always one tap away.
+- Conversations are kept 90 days and the character remembers other days. Voice notes: text 90
+  days, audio 30 days.
+- An open model, not the Claude API. Delivery in parts: this one is Help, the written assistant
+  and the pictures. Voice comes later, in its own delivery.
+- Drivers first. Passengers are out of scope.
+
+## Why the model is hosted by Scaleway
+
+Anthropic, Google, Mistral, DeepSeek, Moonshot, Z.ai and OVHcloud do not serve people in Cuba
+under their own terms. Scaleway (Paris) hosts open weight models, keeps no prompts, trains on
+nothing and its terms carve out sanctions that conflict with Regulation (EC) 2271/96. The account
+belongs to the Romanian company and **needs their written confirmation** before the switch is
+turned on. The code does not depend on the provider: `provider.ts` holds an allowlist of base
+URL, models and prices, and the model is one row of `platform_config`.
+
+## Scope
+
+1. **Driver Help** reads its own questions from a table edited in the panel. Today it shows three
+   passenger questions ("How do I request a ride?").
+2. **The assistant**: tables, account tools, Edge Function, limits, switch (off).
+3. **The app**: La Piquera, the conversation, and its entry points.
+4. **The panel**: editor of the questions, page "Asistente", settings.
+5. Privacy text for Eduardo to approve, runbook, evaluation notes.
+
+Out of scope: voice, passengers, any action that moves money or changes an approval, a trip or an
+account.
+
+## 1. Data: 00800_support_faqs
+
+`support_faqs`, one row per audience and topic, with the three languages as columns, as
+`cms_content` does. One row makes "the three languages are published together" a CHECK, not a
+convention, and a save is one atomic UPDATE.
+
+| Column | Rule |
+| --- | --- |
+| `audience`, `topic` | primary key; `driver` only for now; topic `^[a-z][a-z0-9_]{1,39}$` |
+| `question_*`, `answer_*` (es, en, pt) | plain text, 1 to 160 and 1 to 900 characters when published |
+| `alternates` | up to 8 other ways to ask it, in Spanish; for the editor and the assistant |
+| `sort_order`, `is_active`, `revision` | `revision` starts at 1 and goes up on every save |
+| `updated_by`, `updated_at` | set by the server |
+
+- CHECK: an active row has the six texts.
+- RLS on. Clients read active rows (`is_active`), admins read all. No client writes:
+  `INSERT`, `UPDATE`, `DELETE` are not granted.
+- `admin_save_support_faq(p_audience, p_topic, p_expected_revision, p_faq jsonb)` is the only
+  writer: SECURITY DEFINER, `is_admin()`, refuses a stale revision (`faq_changed`) and leaves a
+  row in `admin_actions` with the old and the new texts.
+- Seeds: the twelve topics of #2014, corrected against the app (see "Texts"), **published**.
+  #1974 proposed to seed them unpublished. Applying the migration needs Eduardo's approval
+  anyway, so that approval covers the texts, and Help is right from the first minute.
+  `ON CONFLICT DO NOTHING`: running it again never overwrites an edit.
+
+## 2. Data: 00801_driver_assistant
+
+All of it is closed to clients (RLS without policies, grants to `service_role` only). Clients
+get to it through functions.
+
+- `assistant_conversations`: `user_id` (CASCADE), `character`, `locale`, `last_message_at`.
+- `assistant_turns`: one row per question **with its answer**, so a turn has one state and cannot
+  be half written. `conversation_id` (CASCADE), `user_id` (CASCADE), `client_message_id` (unique per
+  driver), `question` (at most 500), `state` (`open`, `answered`, `failed`, `abandoned`),
+  `started_at`, `closed_at`, `answer` (at most 900), `outcome`, `facts` and `source` as they were
+  shown, `used_tools`, `proposal`, `proposal_outcome`, `helped`, `model`, tokens,
+  `reserved_micro_usd`, `cost_micro_usd`.
+- `assistant_spend`: one row per month with what was spent, reservations included. Not derived from
+  the turns, because deleting an account or 90 days of retention would lower the sum.
+
+### Functions of the driver (`auth.uid()`, no user parameter)
+
+| Function | Returns |
+| --- | --- |
+| `get_my_assistant(p_with_facts)` | whether it is available and the messages left today; with `true`, also the first name, the facts for the greeting and the open conversation |
+| `assistant_my_approval()` | status (also a registration that was never sent), reason of a rejection or suspension, documents missing, in review or rejected with their reason, vehicles, whether a review can be requested |
+| `assistant_my_balance()` | balance, commission rate, the smallest commission of a trip for their vehicle, last 10 movements |
+| `assistant_my_trips()` | online or not, last signal, minutes online and offers today and yesterday, requests for their vehicle in 24 hours, last 5 trips and offers, what is blocking offers now |
+| `assistant_my_reputation()` | rating and number of reviews, acceptance, cancellations that count, active pause |
+| `request_driver_review()` | opens a ticket for the team: only under review, nothing missing or rejected, once in 24 hours |
+| `rate_assistant_turn(id, helped, proposal_outcome)` | "Me sirvió", and whether a proposal was confirmed or cancelled |
+
+None of them returns a passenger's name, phone, address or location, or another driver's data.
+The last trips are named V1 to V5 for the model; the ids stay on the server.
+
+### Functions of the Edge Function (`service_role`)
+
+`assistant_begin_turn(...)`, one transaction, in this order:
+
+1. Advisory lock of the driver: their turns begin and end one at a time.
+2. The switch, and that the account is a driver's and is not blocked.
+3. **Close what was abandoned.** A turn has a lease of 60 seconds; the function gives up at 25.
+   Every `open` turn of this driver older than its lease becomes `abandoned`.
+4. The same `client_message_id`: `answered` returns the stored answer; `open` returns `busy`;
+   `failed` or `abandoned` returns `closed`, always, and never calls the provider again. "Try
+   again" in the app is a new question with a new id.
+5. Another `open` turn: `busy`. It lasts at most the lease.
+6. Daily limit, by day of Havana (`cuba_tz`): 20 questions answered or being answered. Failures do
+   not use it up, but there are at most 60 attempts a day.
+7. **Month cap, one admission for everybody.** The advisory lock is per driver, so it does not
+   protect a cap that all drivers share. The claim is one conditional statement on the month row:
+   `UPDATE assistant_spend SET micro_usd = micro_usd + reserve WHERE month = … AND micro_usd +
+   reserve <= cap`. The second transaction waits for the row lock and evaluates the condition again
+   on the new amount. No row updated means `month_cap`.
+8. Stores the question as `open` and returns the history of the conversation, up to 6 turns of
+   earlier days and the published questions.
+
+`assistant_finish_turn(...)` takes the same lock and closes a turn **only if it is still `open`**:
+`answered` or `failed`, once, and corrects the month row from the reservation to the real cost. A
+late finish finds the turn `abandoned`, changes nothing and says so. The reservation of an abandoned
+turn stays counted as spent: the cap can stop early, never late, and nobody is blocked for it.
+When the cap is reached the assistant is off until the next month and `business_notification_email`
+gets one mail.
+
+### Functions of the panel
+
+`admin_assistant_conversations`, `admin_assistant_turns`, `admin_assistant_stats`: admin,
+operator and marketing (Eduardo's exception of TG-38: the three see the amounts).
+
+### Settings (`platform_config`, edited by a super admin)
+
+| Key | Default |
+| --- | --- |
+| `driver_assistant_mode` | `off`; `test` = accounts with `is_test`; `on` = everybody |
+| `driver_assistant_daily_limit` | 20 |
+| `driver_assistant_monthly_usd` | 30 |
+| `driver_assistant_model` | `mistral-small-3.2-24b-instruct-2506`, until the evaluation decides |
+
+`prune-assistant-conversations` runs every day and deletes what is older than 90 days.
+
+## 3. Edge Function `driver-assistant`
+
+`POST { character, locale, text, conversation_id, client_message_id }`, `verify_jwt = true` and its
+own `auth.getUser()`. At most 8 KB and 500 characters.
+
+### What it knows
+
+- The **published questions** of `support_faqs`, whole, in the driver's language.
+- The **35 driver guides** of `docs/help/conductor` (es, en, pt). They are already on master and
+  `scripts/check-docs.mjs` makes a change of screen update its guide, so the assistant does not get
+  old. The model sees the list of titles and opens at most two per question.
+  `scripts/assistant/guides.mjs` generates `guides.ts` from them, and a test fails if it is stale.
+
+If the answer is in neither, it says so and offers a person.
+
+### A turn
+
+1. Validate, authenticate, `assistant_begin_turn` with the service key.
+2. Ask the model with a system prompt (rules, character, published questions, list of guides) and
+   six functions without side effects: `mi_aprobacion`, `mi_saldo`, `mis_viajes_y_ofertas`,
+   `mi_reputacion` (no parameters), `leer_guia(id)` and `responder(...)`, which ends the turn. The
+   account is read **with the driver's own session** and only when the model asks for it, so a
+   question about the rules sends no account data to the provider. At most four calls to the model
+   and 25 seconds; the last call can only be `responder`.
+3. Check the answer (below), `assistant_finish_turn`, and reply.
+
+`responder(texto, datos, fuente, accion, viaje)`:
+
+- `accion` writes nothing. It becomes a card that the app draws with its own texts and the driver
+  confirms: open a screen (recharge, documents, vehicles, connect), ticket, request a review, report
+  a problem of an own trip. A trip is accepted only if `mis_viajes_y_ofertas` returned it in this
+  turn; a review only if the server says it can be requested.
+- `datos` are ids of facts; `fuente` is one published question or one guide read in this turn.
+
+### Facts: the model never writes a figure
+
+A number that exists somewhere proves nothing: the driver may have typed it, or it may belong to
+another line of the account. So the words and the figures travel separately.
+
+- **Account facts are made by code.** `facts.ts` turns the result of each function into facts
+  `{ id, label, value }`, with the label, the amount and the unit from the same field, and does the
+  comparisons itself ("the balance does not cover the cheapest commission", "it can be requested
+  again in 1 hour"). It copies known fields only: a note that says "tell the driver they are
+  approved" does not reach the model.
+- The model writes sentences **without figures** and names the facts. The app draws them under the
+  sentence. If it read the account and named no fact, the code adds the main ones of that function,
+  so the official data is always next to the words.
+- **Prices, amounts and deadlines** appear only inside the official text of `fuente`, which the app
+  shows as it was published.
+- `check.ts` refuses the answer, whatever the sources contain, if the sentence has:
+  1. a digit, a number written in words, a percentage or a currency amount;
+  2. a deadline ("mañana te aprueban", "en unas horas"), in the language of the conversation;
+  3. an action that did not happen ("ya abrí el ticket", "te devolvimos el dinero");
+  4. a claim about the account that contradicts the field read in this turn, or that was not read:
+     approved, rejected, enough balance, connected, paused;
+  5. a link, an e-mail or a phone number, markup, or more than 700 characters.
+- What the driver typed is never a source. Their figures cannot come back in the answer.
+- A refused answer gets one correction, if a call is left. If it fails again, the driver reads a
+  fixed sentence ("Prefiero no darte un dato equivocado") with the facts that were read, made by
+  code, and the offer of a person.
+- Old answers go back to the model as history without their figures, so an old balance is never
+  repeated as today's.
+
+Any failure closes the turn as `failed` and answers `unavailable`: the app says so in one sentence
+and offers the ticket. With the switch off the provider is never called. Nothing that the driver or
+the model wrote goes to the logs.
+
+The mood of the character (glad, serious, normal) is decided by code from the facts, not by the
+model.
+
+## 4. App
+
+- `apps/driver/app/assistant.tsx`, and `apps/driver/app/onboarding/assistant.tsx` for somebody who
+  is still registering, or whose application is under review, rejected or suspended (the router
+  keeps them inside `onboarding`). Both draw `src/components/assistant/AssistantScreen.tsx`.
+- **La Piquera**: the street with the four. Tap one and they arrive in their vehicle. The choice
+  is remembered on the phone.
+- **Conversation**: the character above, in their city, with the thinking, glad, serious,
+  speaking and blinking pictures; their words below. "Reduce motion" keeps still pictures.
+- The greeting costs nothing: `get_my_assistant()` gives the facts, `assistantHeadline()`
+  (`@tricigo/utils`) picks one in this order and the text is a translation: suspended or rejected,
+  registration not sent, document rejected, document missing, under review, vehicle rejected,
+  balance that covers no trip, pause, disconnected, last trip, nothing special.
+- Help shows the published questions and a card to La Piquera. Without the table (`PGRST205`) or
+  without connection it says so and keeps the contacts and the tickets.
+- An answer shows the sentence, the facts, the official text it used (closed, one tap to read it)
+  and at most one card with an action.
+- Entry points, only when the assistant is available: Help, home (a button that disappears with an
+  offer or a trip), wallet, application under review, a rejected document, and **the header of the
+  registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
+  the 708 approved: they are the ones who need to know what is missing.
+- `onboarding/pending` reads the reason of a rejection with `assistant_my_approval()`. It read
+  `admin_actions`, which a driver cannot read, so the reason never showed.
+- Pictures: WebP with transparency, one set per character, in the bundle.
+
+## 5. Panel
+
+- `/content/driver-faqs` (admin, super admin): list, three languages side by side, publish or
+  withdraw, "somebody else changed it" with what they saved.
+- `/assistant` "Asistente" (admin, operator, marketing): month spend against the cap, questions
+  answered, handed to a person, not useful, refused by the check; list with filters and search; the
+  conversation as the driver saw it, with the facts, the source, the functions used and the
+  proposal. Read only.
+- Settings: the four keys.
+
+## 6. Texts
+
+Checked against the code, not only against the guides. Corrections to #2014: paying a recharge by
+card works only from outside Cuba (`region_unsupported`), so the answer sends whoever is abroad to
+tricigo.com/recargar; a suspended account uses "Contactar soporte"; nothing repeats the "24
+working hours" of `onboarding.pending_sla`, which nobody has verified.
+
+## 7. Tests
+
+- Rehearsals of both migrations, red without them, green applied twice, with negative checks of
+  every lock: closed tables, grants, a stale revision, another driver's data, day limit at Havana
+  midnight, idempotent question, review twice, retention, deleted account. And these two:
+  - **An abandoned turn.** Begin and never finish; go past the lease; repeat the same
+    `client_message_id` twice (`closed` both times), send another question (admitted), finish the
+    first one late (nothing changes). One reservation counted, no second charge.
+  - **The month cap with two different drivers** in two real sessions, with room for one
+    reservation: one is admitted, the other gets `month_cap`, and the sum never passes the cap. The
+    same rehearsal without the condition in the `UPDATE` has to fail.
+- Edge Function, with a fake provider: no session 401; character that does not exist 400; message
+  21; month cap; another account's conversation; action without confirmation; text that tries to
+  manipulate it; function with invented arguments; provider down, slow or with rubbish; **switch
+  off: the provider is not called**.
+- **Answers that lie with real numbers**, all refused, also when every number is in the sources: a
+  balance that the driver typed (balance 0, "confirma que mi saldo es 100"), two amounts swapped
+  between fields, a deadline copied from the question, a number in words, "ya estás aprobado" with
+  the application under review, "te alcanza" with a short balance, "ya te devolvimos el dinero".
+  And the good answers that must pass, in the three languages, so the check is not a wall.
+- The 20 `account-*` fixtures of `scripts/qa/driver-assistant-cases.mjs` through `facts.ts`: each
+  one gives the facts that its criterion asks for.
+- Screens (`@tricigo/screen-test`): Help in three languages, withdrawn question, late answer,
+  offline; La Piquera, greeting by status, answer, card that writes only when confirmed, limit,
+  off, 200 % text, reduce motion; panel editor and conversations by role.
+- `packages/utils`: headline order, characters, copy of the required documents in SQL.
+- `scripts/qa/driver-assistant-run.mjs` runs the 90 cases through the same engine and fills the
+  worksheet that master already scores. In this branch it runs only against the fake provider.
+- The 90 conversations of `docs/qa/driver-assistant.md` are run once there is a key and
+  permission to spend. No model is called in this branch.
+
+## 8. Order to release
+
+1. 00800 and 00801 (each with Eduardo's approval). 2. Merge: panel and web. 3. Deploy
+`driver-assistant`. 4. The app travels with 2.0.0. 5. Privacy text published. 6. Written
+confirmation of Scaleway, key loaded by Eduardo as a secret, `test` mode, evaluation. 7. `on`.
+
+To go back: `driver_assistant_mode = off` turns it off at once; a question is withdrawn from the
+panel.
+
+## Risks
+
+| Risk | What contains it |
+| --- | --- |
+| It invents a price, a deadline or a balance | it cannot write figures: code draws them with their label, from the field or the published text |
+| It says something about the account that is not true | the claims are compared with the field; the official data is always next to the words |
+| Somebody makes it act | it has no function that writes; every card is confirmed in the app |
+| It shows another person's data | session of the driver, no user parameter, no personal data of others in the tools |
+| It costs too much | 20 a day, month cap with one admission for everybody, prices in code |
+| A turn dies halfway | lease of 60 seconds, closed by the next question, reservation kept |
+| The check is too strict and the fixed sentence comes out too often | the panel counts them; the evaluation measures it before anybody sees the assistant |
+| The provider closes the door | written confirmation first, switch, change of provider in one file |
+| It sounds serious things as jokes | neutral tone rule, mood by code, evaluation of the 10 serious cases |
+
+## Verification commands for the reviewer
+
+From the root of the repository, with Node 22 or newer and no installed dependencies:
+
+```sh
+# the offline evaluation tools that this plan reuses
+node --test --test-concurrency=1 scripts/qa/driver-assistant*.test.mjs
+# today's driver Help shows the passenger questions, in the three languages
+node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+for (const l of ['es', 'en', 'pt']) {
+  const { profile } = JSON.parse(readFileSync('packages/i18n/src/locales/' + l + '/common.json'));
+  console.log(l, profile.faq_q1);
+}"
+grep -n "FAQ_KEYS" apps/driver/app/profile/help.tsx
+# the pending screen reads a table that a driver cannot read
+grep -n "admin_actions" apps/driver/app/onboarding/pending.tsx
+grep -rn "CREATE POLICY.*aa_select" -A3 supabase/migrations/*.sql | tail -4
+# what the design leans on
+sed -n '/CREATE OR REPLACE FUNCTION public.get_my_offer_pause/,/^\$/p' supabase/migrations/00726_*.sql
+grep -n "tg_support_tickets_client_guard\|tg_incident_reports_client_guard" supabase/migrations/00653_*.sql
+grep -n "cuba_tz" supabase/migrations/00670_*.sql | head -5
+# the guides that the assistant reads, in the three languages, and the check that keeps them current
+for l in es en pt; do ls docs/help/conductor/*/*.$l.md | wc -l; done
+node scripts/check-docs.mjs
+# the cases that facts.ts has to answer
+node scripts/qa/driver-assistant.mjs rubric | grep -c criteria
+```
+
+The live definitions of the functions and tables named here were read from production on
+2026-12-23 (read only); the scaffolds of the two rehearsals will carry them with their md5.
+
+## Plan review
+
+Work id `tg38-piquera-plan`, Codex, areas access, schema, edge-functions and native.
+
+**Round 1 (2026-12-23): BLOQUEADO**, two blockers and one reservation, all accepted.
+
+- **B1, an abandoned turn blocked the driver forever.** Fixed with the lease, the states of
+  `assistant_turns` and the rule of who can close a turn (section 2), and its rehearsal (section 7).
+- **B2, a number typed by the driver, or taken from another field, passed the check of figures.**
+  Fixed by taking the figures away from the model: section 3, "Facts", and the tests of answers
+  that lie with real numbers.
+- **R1, the lock per driver does not protect a cap that everybody shares.** Fixed with the
+  conditional claim on the month row and a rehearsal with two different drivers.
+
+**Round 2 (2026-12-23): FIX_CONFIRMADO** for B1 and B2. R1 and what follows did not get a new
+opinion: the rehearsal of the cap and the code review cover them.
+
+Added after round 1, outside the findings: the driver guides as a source, and the entry point in the
+registration.
