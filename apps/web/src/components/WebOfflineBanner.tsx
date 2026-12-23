@@ -41,11 +41,11 @@ export function WebOfflineBanner() {
         backgroundColor: '#b91c1c',
         color: '#ffffff',
         textAlign: 'center',
-        fontSize: 13,
+        fontSize: 'var(--text-sm)',
         fontWeight: 600,
       }}
     >
-      {t('offline', { defaultValue: 'Sin conexión — revisa tu red.' })}
+      {t('offline', { defaultValue: 'Sin conexión. Revisa tu red.' })}
     </div>
   );
 }

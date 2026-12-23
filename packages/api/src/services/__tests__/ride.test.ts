@@ -3723,6 +3723,8 @@ describe('createRide — other rides the server refuses (00655)', () => {
     ['scheduled_limit', 'SCHEDULED_LIMIT', 'Puedes tener hasta 5 viajes programados pendientes. Cancela alguno para programar otro.'],
     ['schedule_too_soon', 'SCHEDULE_TOO_SOON', SCHEDULE_PROBLEM_TEXT.too_soon],
     ['schedule_too_far', 'SCHEDULE_TOO_FAR', SCHEDULE_PROBLEM_TEXT.too_far],
+    // The two booking functions, when the ride cannot be read back (00805).
+    ['ride_not_readable', 'RIDE_NOT_READABLE', 'No pudimos crear tu viaje. Inténtalo de nuevo y, si vuelve a pasar, escribe a Soporte.'],
   ])("%s is shown with the server's Spanish message", async (details, code, message) => {
     mockFrom.mockReturnValue({
       insert: vi.fn().mockReturnValue({
