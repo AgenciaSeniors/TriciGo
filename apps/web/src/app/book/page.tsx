@@ -1,6 +1,6 @@
 'use client';
 
-import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, isValidContactPhone, normalizeGuestRideName, type GuestRideContact } from '@tricigo/utils';
 import { GuestRideForm } from '@/components/GuestRideForm';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
@@ -1112,7 +1112,11 @@ export default function BookPage() {
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
 
   const guestRidesEnabled = useGuestRidesEnabled();
-  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const [guestDraft, setGuestDraft] = useState<{
+    owner: string | undefined;
+    contact: GuestRideContact;
+    issue: ReturnType<typeof guestRideContactError>;
+  } | null>(null);
   const showGuestRideForm = guestRidesEnabled && allowsGuestRide({
     cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
     scheduled: isScheduled,
@@ -1120,14 +1124,29 @@ export default function BookPage() {
     corporate: !!selectedCorporateId,
     paymentMethod,
   });
-  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm, user?.id]);
-  useEffect(() => setGuest(null), [user?.id]);
+  const currentGuest = showGuestRideForm && guestDraft?.owner === user?.id ? guestDraft : null;
+  useEffect(() => {
+    if (!showGuestRideForm) setGuestDraft(null);
+  }, [showGuestRideForm]);
+  useEffect(() => setGuestDraft(null), [user?.id]);
+
+  function handleGuestChange(next: GuestRideContact | null) {
+    if (!next) {
+      setGuestDraft(null);
+      return;
+    }
+    // Retire only the submitted field's issue. A different field waits for the next submit.
+    let issue = currentGuest?.issue ?? null;
+    if (issue === 'invalid_name' && normalizeGuestRideName(next.name)) issue = null;
+    if (issue === 'invalid_phone' && isValidContactPhone(next.phone)) issue = null;
+    setGuestDraft({ owner: user?.id, contact: next, issue });
+  }
 
   async function handleRequest() {
-    const contact = showGuestRideForm ? guest : null;
+    const contact = currentGuest?.contact ?? null;
     const problem = contact && guestRideContactError(contact);
-    if (problem) {
-      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+    if (problem && currentGuest) {
+      setGuestDraft({ ...currentGuest, issue: problem });
       return;
     }
     if (!pickup || !dropoff || !selectedEstimate) return;
@@ -1523,6 +1542,11 @@ export default function BookPage() {
       {error && error !== tooFarText && (
         <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
           {error}
+        </p>
+      )}
+      {currentGuest?.issue && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {currentGuest.issue === 'invalid_name' ? t('guest_ride.invalid_name') : t('guest_ride.invalid_phone')}
         </p>
       )}
       {walletShort && (
@@ -2678,7 +2702,7 @@ export default function BookPage() {
           )}
 
           {showGuestRideForm && (
-            <GuestRideForm value={guest} onChange={setGuest} disabled={isRequesting} />
+            <GuestRideForm value={currentGuest?.contact ?? null} onChange={handleGuestChange} disabled={isRequesting} />
           )}
 
           {/* A phone shows the bar fixed at the bottom instead (I24). */}
