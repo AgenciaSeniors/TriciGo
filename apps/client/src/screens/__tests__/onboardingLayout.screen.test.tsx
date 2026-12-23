@@ -42,6 +42,8 @@ describe('the first-run tour on a short screen', () => {
       await press(next);
       await waitFor(() => getByText(label('slide' + slide + '_title')));
       expect(onlyVerticalScrollView().scrollTop).toBe(0);
+      // A tap while the step is changing is ignored (onboardingSteps).
+      await new Promise((done) => setTimeout(done, 500));
     }
     const start = getButton(label('start'));
     expect(onlyVerticalScrollView().contains(start)).toBe(true);

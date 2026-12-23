@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View,
   Modal,
@@ -25,42 +25,20 @@ interface OnboardingStep {
   icon: keyof typeof Ionicons.glyphMap;
   titleKey: string;
   descKey: string;
-  iconColor: string;
-  iconBg: string;
 }
 
-function buildSteps(isDark: boolean): OnboardingStep[] {
-  return [
-    {
-      icon: 'rocket-outline',
-      titleKey: 'onboarding.slide1_title',
-      descKey: 'onboarding.slide1_desc',
-      iconColor: colors.brand.orange,
-      iconBg: colors.primary[50],
-    },
-    {
-      icon: 'car-sport',
-      titleKey: 'onboarding.slide2_title',
-      descKey: 'onboarding.slide2_desc',
-      iconColor: isDark ? '#60A5FA' : '#2563eb',
-      iconBg: isDark ? darkColors.background.tertiary : '#eff6ff',
-    },
-    {
-      icon: 'shield-checkmark',
-      titleKey: 'onboarding.slide3_title',
-      descKey: 'onboarding.slide3_desc',
-      iconColor: isDark ? '#4ADE80' : '#16a34a',
-      iconBg: isDark ? darkColors.background.tertiary : '#f0fdf4',
-    },
-    {
-      icon: 'wallet',
-      titleKey: 'onboarding.slide4_title',
-      descKey: 'onboarding.slide4_desc',
-      iconColor: isDark ? '#A78BFA' : '#7c3aed',
-      iconBg: isDark ? darkColors.background.tertiary : '#f5f3ff',
-    },
-  ];
-}
+const STEPS: OnboardingStep[] = [
+  { icon: 'rocket-outline', titleKey: 'onboarding.slide1_title', descKey: 'onboarding.slide1_desc' },
+  { icon: 'car-sport-outline', titleKey: 'onboarding.slide2_title', descKey: 'onboarding.slide2_desc' },
+  { icon: 'shield-checkmark-outline', titleKey: 'onboarding.slide3_title', descKey: 'onboarding.slide3_desc' },
+  { icon: 'wallet-outline', titleKey: 'onboarding.slide4_title', descKey: 'onboarding.slide4_desc' },
+];
+
+/**
+ * How long a step ignores another tap. Two quick taps on "Siguiente" landed on
+ * "Comenzar", which takes its place on the last step, and closed the tour.
+ */
+const STEP_GUARD_MS = 450;
 
 export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
   const { t } = useTranslation('rider');
@@ -68,7 +46,6 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
   const tokens = useTokens();
   const scroll = useRef<ScrollView>(null);
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
-  const STEPS = useMemo(() => buildSteps(isDark), [isDark]);
   const [currentStep, setCurrentStep] = useState(0);
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const slideAnim = useRef(new Animated.Value(0)).current;
@@ -105,10 +82,15 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
       stiffness: 200,
       useNativeDriver: true,
     }).start();
-  }, [currentStep, dotWidths, iconScaleAnim, STEPS]);
+  }, [currentStep, dotWidths, iconScaleAnim]);
+
+  // A timer and not a time: the phone's clock can jump.
+  const changing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (changing.current) clearTimeout(changing.current); }, []);
 
   const animateTransition = useCallback(
     (nextStep: number, reverse = false) => {
+      changing.current = setTimeout(() => { changing.current = null; }, STEP_GUARD_MS);
       // Fade out current step
       Animated.timing(fadeAnim, {
         toValue: 0,
@@ -128,14 +110,16 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
   );
 
   const handleNext = useCallback(() => {
+    if (changing.current) return;
     if (currentStep < STEPS.length - 1) {
       animateTransition(currentStep + 1);
     } else {
       onComplete();
     }
-  }, [currentStep, animateTransition, onComplete, STEPS.length]);
+  }, [currentStep, animateTransition, onComplete]);
 
   const handlePrev = useCallback(() => {
+    if (changing.current) return;
     if (currentStep > 0) {
       animateTransition(currentStep - 1, true);
     }
@@ -174,7 +158,14 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
   if (!step) return null;
 
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent>
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      // Android's back button did nothing: one step back, and out from the first one.
+      onRequestClose={currentStep > 0 ? handlePrev : handleSkip}
+    >
       <ScrollView
         ref={scroll}
         style={styles.backdrop}
@@ -203,27 +194,33 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
 
           <Animated.View
             {...panResponder.panHandlers}
+            accessibilityLiveRegion="polite"
             style={[styles.content, { opacity: fadeAnim, transform: [{ translateX: slideAnim }] }]}
           >
             {/* Icon with entrance bounce */}
             <Animated.View
               style={[
                 styles.iconCircle,
-                { backgroundColor: step.iconBg, transform: [{ scale: iconScaleAnim }] },
+                { backgroundColor: isDark ? tokens.bg.elev2 : colors.primary[50], transform: [{ scale: iconScaleAnim }] },
               ]}
             >
-              <Ionicons name={step.icon} size={48} color={step.iconColor} />
+              <Ionicons name={step.icon} size={48} color={colors.brand.orange} />
             </Animated.View>
 
             {/* Title */}
-            <Text style={[styles.title, { color: tokens.ink.primary }]}>{t(step.titleKey)}</Text>
+            <Text style={[styles.title, { color: tokens.ink.primary }]} accessibilityRole="header">{t(step.titleKey)}</Text>
 
             {/* Description */}
             <Text style={[styles.description, { color: tokens.ink.secondary }]}>{t(step.descKey)}</Text>
           </Animated.View>
 
           {/* Animated dots indicator */}
-          <View style={styles.dotsRow} accessibilityRole="tablist">
+          <View
+            style={styles.dotsRow}
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={t('onboarding.step_n_of_total', { step: currentStep + 1, total: STEPS.length })}
+          >
             {STEPS.map((_, i) => (
               <Animated.View
                 key={i}
@@ -275,6 +272,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     minWidth: 44,
     justifyContent: 'center',
+    alignItems: 'flex-end',
     padding: 4,
   },
   skipText: {

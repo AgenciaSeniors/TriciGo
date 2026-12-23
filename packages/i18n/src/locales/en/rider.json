@@ -1327,6 +1327,7 @@
     "slide3_desc": "SOS button, trusted contacts, and real-time tracking for your peace of mind.",
     "slide4_title": "Pay easily",
     "slide4_desc": "Pay with TriciCoin, cash, or mixed. Top up TriciCoin right from the app.",
+    "step_n_of_total": "Step {{step}} of {{total}}",
     "skip": "Skip",
     "next": "Next",
     "start": "Get started"

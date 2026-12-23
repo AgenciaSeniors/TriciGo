@@ -1327,6 +1327,7 @@
     "slide3_desc": "Botón SOS, contactos de confianza y seguimiento en tiempo real para tu tranquilidad.",
     "slide4_title": "Paga fácil",
     "slide4_desc": "Paga con TriciCoin, efectivo o mixto. Recarga TriciCoin desde la app.",
+    "step_n_of_total": "Paso {{step}} de {{total}}",
     "skip": "Omitir",
     "next": "Siguiente",
     "start": "Comenzar"
