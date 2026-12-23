@@ -329,6 +329,27 @@ describe('what the page does on its own is not a choice', () => {
     await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
     expect(screenText()).not.toContain(book('choice_changed'));
   });
+
+  it('every price is read again, with a code, and says the same: the ride is booked with its discount', async () => {
+    let bicycles!: () => void;
+    const held = new Promise<void>((resolve) => { bicycles = resolve; });
+    backend.onPath('/rest/v1/platform_config', async (req) => {
+      if (!req.path.includes('bicicleta_public')) return restRowsResponse(req, []);
+      await held;
+      return restRowsResponse(req, [{ value: 'true' }]);
+    });
+    await open();
+    await typeInto(document.querySelector<HTMLInputElement>('#book-promo')!, 'DIEZ');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(getRequestButton().textContent).toContain('3,600 CUP'), WAIT_MS);
+    const price = holdThePrice();
+    await press(getRequestButton());
+    await price.asked();
+    await act(async () => { bicycles(); await new Promise((resolve) => setTimeout(resolve, 200)); });
+    price.release();
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(posted()[0]).toMatchObject({ estimated_fare_cup: 4000, discount_amount_cup: 400 });
+  });
 });
 
 it('the way changes while it is being asked for: it says so', async () => {

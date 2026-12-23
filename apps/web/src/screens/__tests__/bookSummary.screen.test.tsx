@@ -9,7 +9,7 @@
 
 import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { typeInto, getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { fareLinesOnScreen } from '@tricigo/screen-test/fare-backend';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -121,6 +121,29 @@ describe('web /book, the stops', () => {
     await waitFor(() => expect(screenText()).toContain(web('book.route_distance', { distance: '3.4' })), WAIT);
     expect(h.map.props!.waypoints).toEqual([]);
   });
+});
+
+it('with a code, a stop that got dearer is confirmed again: the button had said another total', async () => {
+  let stop = 1000;
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(stop));
+  backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => json({
+    valid: true, promotion: { id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ' },
+    discount_amount: Math.round((req.body as { p_fare_amount: number }).p_fare_amount / 10),
+  }));
+  const booked = () => backend.requests.filter((r) => r.method === 'POST' && (r.path.startsWith('/rest/v1/rides') || r.path.includes('/rpc/create_ride')));
+  await pricedPage();
+  await press(getButton(/Agregar parada/));
+  await press(getButton('elegir Parada'));
+  await waitFor(() => expect(getRequestButton().textContent).toContain('3,000 CUP'), WAIT);
+  await typeInto(document.querySelector<HTMLInputElement>('#book-promo')!, 'DIEZ');
+  await press(getButton('Aplicar'));
+  await waitFor(() => expect(getRequestButton().textContent).toContain('2,800 CUP'), WAIT);
+  // Less than 5 % more, and the part the code counts on is the same.
+  stop = 1100;
+  await press(getRequestButton());
+  await waitFor(() => expect(screenText()).toContain(web('book.price_updated_discount')), WAIT);
+  expect(booked()).toHaveLength(0);
+  await waitFor(() => expect(getRequestButton().textContent).toContain('2,900 CUP'), WAIT);
 });
 
 describe('web /book, the fare summary', () => {
