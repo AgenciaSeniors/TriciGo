@@ -115,3 +115,35 @@ describe('CSS rules', () => {
     expect(checkFile('apps/x/A.tsx', 'const css = `.mapboxgl-ctrl-attrib { display: ${"none"}; display: none }`;')).not.toEqual([]);
   });
 });
+
+// Cycle 2, round 1, TG8-09: shapes the rules above let through.
+describe('TG8-09: overrides and nested CSS', () => {
+  it('fail on any spread after the ornaments spread', () => {
+    const src = NATIVE_OK.replace('compassEnabled={false}', '{...{ attributionPosition: { left: 8, bottom: -200 } }}');
+    expect(checkFile('apps/x/A.tsx', src).some((x) => /spread after/.test(x))).toBe(true);
+    const later = NATIVE_OK.replace('compassEnabled={false}', '{...extraProps}');
+    expect(checkFile('apps/x/A.tsx', later).some((x) => /spread after/.test(x))).toBe(true);
+    // A spread before it is fine: the ornaments override it.
+    const before = NATIVE_OK.replace('style={{ flex: 1 }}', '{...extraProps}');
+    expect(checkFile('apps/x/A.tsx', before)).toEqual([]);
+  });
+
+  it('fail on a switch turned off through a string key', () => {
+    expect(checkFile('apps/x/W.ts', 'opts["attributionControl"] = false;')).not.toEqual([]);
+    expect(checkFile('apps/x/W.ts', "props['logoEnabled'] = 0;")).not.toEqual([]);
+    expect(checkFile('apps/x/W.ts', "props['attributionEnabled'] = true;")).toEqual([]);
+  });
+
+  it('fail on a declaration before a nested block', () => {
+    expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-attrib {opacity:0; &:hover{opacity:1} }')).not.toEqual([]);
+    expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-attrib { &:hover { opacity: 1 } display: none }')).not.toEqual([]);
+    expect(checkFile('apps/x/a.css', '.wrap { .mapboxgl-ctrl-logo { display: none } }')).not.toEqual([]);
+    expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-attrib { opacity: 0.6; &:hover { opacity: 1 } }')).toEqual([]);
+  });
+
+  it('fail on a template that interpolates inside a rule on a Mapbox control', () => {
+    expect(checkFile('apps/x/A.tsx', 'const css = `.mapboxgl-ctrl-attrib { display: ${hide ? "none" : "block"} }`;')).not.toEqual([]);
+    expect(checkFile('apps/x/A.tsx', 'const css = `.mapboxgl-ctrl-top-left { top: ${h}px }`;')).not.toEqual([]);
+    expect(checkFile('apps/x/A.tsx', 'const css = `.mapboxgl-ctrl-logo { opacity: 1 } .x { top: ${h}px }`;')).toEqual([]);
+  });
+});

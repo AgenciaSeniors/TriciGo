@@ -80,8 +80,12 @@ export function checkCode(file: string, text: string): string[] {
     // Native MapView.
     if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && tagLast(node.tagName) === 'MapView') {
       const props = node.attributes.properties;
-      const spread = props.some((p) => ts.isJsxSpreadAttribute(p) && isOrnamentsCall(p.expression));
-      if (!spread) flag(node, `<${node.tagName.getText(sf)}> without {...mapboxOrnaments(…)}`);
+      const at = props.findIndex((p) => ts.isJsxSpreadAttribute(p) && isOrnamentsCall(p.expression));
+      if (at < 0) flag(node, `<${node.tagName.getText(sf)}> without {...mapboxOrnaments(…)}`);
+      // Any spread after it can put the four props back (`{...{ logoPosition }}`, `{...rest}`).
+      for (const p of props.slice(at + 1)) {
+        if (at >= 0 && ts.isJsxSpreadAttribute(p)) flag(p, `<${node.tagName.getText(sf)}> has a spread after {...mapboxOrnaments(…)}`);
+      }
       for (const p of props) {
         if (ts.isJsxAttribute(p)) {
           const n = propName(p.name);
@@ -106,12 +110,15 @@ export function checkCode(file: string, text: string): string[] {
         if (ts.isShorthandPropertyAssignment(node) || isOff(value)) flag(node, `${n}: off (or not a literal true)`);
       }
     }
-    // Assignment `x.attributionControl = false` and friends.
-    if (!isHelper && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
-      && ts.isPropertyAccessExpression(node.left)
-      && ['logoEnabled', 'attributionEnabled', 'attributionControl'].includes(node.left.name.text)
-      && isOff(node.right)) {
-      flag(node, `${node.left.name.text} turned off`);
+    // Assignment `x.attributionControl = false`, `x['logoEnabled'] = 0` and friends.
+    if (!isHelper && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const left = unwrap(node.left);
+      const key = ts.isPropertyAccessExpression(left) ? left.name.text
+        : ts.isElementAccessExpression(left) && (ts.isStringLiteral(left.argumentExpression) || ts.isNoSubstitutionTemplateLiteral(left.argumentExpression))
+          ? left.argumentExpression.text : null;
+      if (key && ['logoEnabled', 'attributionEnabled', 'attributionControl'].includes(key) && isOff(node.right)) {
+        flag(node, `${key} turned off`);
+      }
     }
     // A mapbox-gl map built outside the helper.
     if (!isHelper && ts.isNewExpression(node)) {
@@ -123,8 +130,9 @@ export function checkCode(file: string, text: string): string[] {
     }
     // CSS inside strings.
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
+      // An interpolation is a marker: inside a rule on a Mapbox control it is a violation by itself.
       const raw = ts.isTemplateExpression(node)
-        ? [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join(' ')
+        ? [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join(INTERP)
         : node.text;
       if (raw.includes('mapboxgl-ctrl')) for (const v of checkCssText(raw)) flag(node, v);
     }
@@ -134,25 +142,53 @@ export function checkCode(file: string, text: string): string[] {
   return out;
 }
 
-/** CSS rules hiding a Mapbox control, as `why` texts, from CSS text. */
+/** Stands for a `${…}` of a template literal while its CSS is read. */
+const INTERP = '\u0000interp\u0000';
+
+/**
+ * CSS rules hiding a Mapbox control, as `why` texts, from CSS text. Reads the blocks
+ * as a tree: a declaration belongs to every selector above it, so one written before
+ * or after a nested block (`.x { opacity: 0; &:hover { … } }`) still counts.
+ */
 export function checkCssText(cssIn: string): string[] {
   const css = cssIn.replace(/\/\*[\s\S]*?\*\//g, ' ');
   const out: string[] = [];
-  // Innermost blocks: `selector { declarations }` with no brace inside the declarations.
-  const re = /([^{}]*)\{([^{}]*)\}/g;
-  for (let m = re.exec(css); m; m = re.exec(css)) {
-    const selector = (m[1] ?? '').trim();
-    if (!/mapboxgl-ctrl/.test(selector)) continue;
-    for (const decl of (m[2] ?? '').split(';')) {
-      const i = decl.indexOf(':');
-      if (i < 0) continue;
-      const prop = decl.slice(0, i).trim().toLowerCase();
-      const value = decl.slice(i + 1).replace(/!\s*important/i, '').trim().toLowerCase();
-      const hides =
-        (prop === 'display' && value === 'none')
-        || (prop === 'visibility' && (value === 'hidden' || value === 'collapse'))
-        || (prop === 'opacity' && isZero(value));
-      if (hides) out.push(`CSS hides a Mapbox control: ${selector.replace(/\s+/g, ' ').slice(0, 60)} { ${prop}: ${value} }`);
+  const stack: string[] = [];
+  let buf = '';
+  const declaration = (text: string) => {
+    const path = stack.filter((sel) => /mapboxgl-ctrl/.test(sel));
+    if (path.length === 0 || text.trim() === '') return;
+    const selector = path[path.length - 1].replace(/\s+/g, ' ').slice(0, 60);
+    if (text.includes(INTERP)) {
+      out.push(`CSS on a Mapbox control takes an interpolated value: ${selector} { ${text.replaceAll(INTERP, '${…}').trim()} }`);
+      return;
+    }
+    const i = text.indexOf(':');
+    if (i < 0) return;
+    const prop = text.slice(0, i).trim().toLowerCase();
+    const value = text.slice(i + 1).replace(/!\s*important/i, '').trim().toLowerCase();
+    const hides =
+      (prop === 'display' && value === 'none')
+      || (prop === 'visibility' && (value === 'hidden' || value === 'collapse'))
+      || (prop === 'opacity' && isZero(value));
+    if (hides) out.push(`CSS hides a Mapbox control: ${selector} { ${prop}: ${value} }`);
+  };
+  for (const ch of css) {
+    if (ch === '{') {
+      // What came before is the selector, after the last declaration of this level.
+      const parts = buf.split(';');
+      for (const d of parts.slice(0, -1)) declaration(d);
+      stack.push(parts[parts.length - 1].trim());
+      buf = '';
+    } else if (ch === '}') {
+      declaration(buf);
+      stack.pop();
+      buf = '';
+    } else if (ch === ';') {
+      declaration(buf);
+      buf = '';
+    } else {
+      buf += ch;
     }
   }
   return out;
