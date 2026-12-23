@@ -3279,6 +3279,16 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 - **Nada de `confirm()` ni `prompt()` del navegador:** se usa `AdminConfirmModal`. Un rechazo que pide motivo deja el botón apagado mientras el campo está vacío o solo tiene espacios, y manda el texto sin los espacios de las puntas.
 - **El menú se dibuja en un portal** en `<body>`, con `position: fixed`. Dentro de una tabla (`DataTable` tiene `overflow-hidden` y `overflow-x-auto`) un menú absoluto quedaba recortado: en `/pois` se veían 5 de los 36 px de «Desactivar» y el clic no llegaba (revisión `pr1465-tg140`). Abre hacia arriba si no entra abajo, se cierra al hacer scroll y con Escape o Tab, y devuelve el foco al botón. Un menú nuevo dentro de una tabla o una tarjeta con overflow usa este mismo componente.
 
+### Piezas comunes del panel: ventanas, tablas, avisos y letra grande (TG-15, 2026-12-23)
+
+- **Una ventana nueva usa `AdminDialog`** (o `AdminConfirmModal` para una pregunta): atrapa el foco y lo devuelve al botón que la abrió, se cierra con Escape, y no pierde lo escrito por un toque afuera ni por un solo Escape. A una ventana dibujada a mano con `role="dialog"` y `aria-modal` le pone el teclado `ModalFocusGuard`, que vive en el armazón.
+- **Una lista vacía dice por qué:** nada todavía (`empty`), nada con este filtro (`filtered` y `onClearFilters` de `DataTable`), más allá del final, o no se pudo leer (`error` y `onRetry`). Nunca «Sin resultados» cuando falló la lectura.
+- **Los avisos van por encima de las ventanas,** cada uno con su ×, y esperan mientras el puntero o el foco está encima.
+- **Los márgenes, los avatares y los íconos de las piezas comunes van en px; el texto, en rem.** Con la letra al 200 %, un margen en rem le quita a un teléfono el ancho que necesitan las palabras.
+- **`break-words`, no `[overflow-wrap:anywhere]`, en lo que contiene chips.** `anywhere` deja que un hermano largo achique el chip hasta una letra por renglón («Abier / to»), también con la letra normal.
+- **`src/browser/` corre las piezas comunes en un Chromium real** (proyecto `browser` de vitest, parte de `pnpm --filter @tricigo/admin test`): con letra de 100 a 200 %, de 320 a 1366 px, comprueba que nada se corta, nada se tapa y ninguna palabra se parte, y recorre el teclado. Una pieza común nueva se suma a `fixture.tsx`. jsdom no ve nada de eso.
+- **Devolver el foco va en la limpieza de un `useEffect`, no de un `useLayoutEffect`:** si el elemento sigue en la página, React le devuelve el foco a quien lo tenía y pisa el cambio.
+
 ### Velocidad del panel admin: idas y vueltas, no base de datos (medido 2026-10-12)
 
 El panel tardaba en cargar los datos, pero la base no era la causa. En 24 h, PostgREST más la base respondieron en 5 ms la mitad de las veces y en 68 ms el 95 % (`x_envoy_upstream_service_time` en `edge_logs`). Lo que tardaba eran las idas y vueltas encadenadas a Supabase, que está en us-west-2: cada una cuesta unos 0,1 s desde Cuba y entre 0,2 y 0,7 s desde Brasil. Reglas desde el arreglo:
