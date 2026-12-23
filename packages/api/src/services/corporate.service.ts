@@ -20,6 +20,7 @@ import {
   corporateRideKind,
   logger,
 } from '@tricigo/utils';
+import { readPage, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
@@ -33,6 +34,10 @@ import { isCorporateRequestId } from './corporate-request-key';
  * company's corporate_cash wallet, 00625), so there is no 'card' (TG-134).
  */
 export type CorporatePreferredPayment = 'cash' | 'tricicoin' | 'mixed';
+
+type DirectoryAccount = Pick<CorporateAccount,
+  'id' | 'name' | 'is_fleet_owner' | 'contact_phone' | 'status' |
+  'current_month_spent' | 'monthly_budget_trc' | 'created_at'>;
 
 const PREFERRED_PAYMENTS: readonly CorporatePreferredPayment[] = ['cash', 'tricicoin', 'mixed'];
 
@@ -658,25 +663,11 @@ export const corporateService = {
 
   // ─────────────────────────── Admin Listing ───────────────────────────
 
-  async listAccounts(
-    status?: string,
-    page = 0,
-    pageSize = 20,
-  ): Promise<CorporateAccount[]> {
-    const supabase = getSupabaseClient();
-    let query = supabase
-      .from('corporate_accounts')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .range(page * pageSize, (page + 1) * pageSize - 1);
-
-    if (status) {
-      query = query.eq('status', status);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data ?? []) as CorporateAccount[];
+  async listDirectoryPage(status: CorporateAccount['status'] | undefined, page: number): Promise<PanelPageResult<DirectoryAccount>> {
+    let query = getSupabaseClient().from('corporate_accounts')
+      .select('id,name,is_fleet_owner,contact_phone,status,current_month_spent,monthly_budget_trc,created_at');
+    if (status) query = query.eq('status', status);
+    return readPage<DirectoryAccount>(query, { page, pageSize: 20 }, ['created_at']);
   },
 
   async getAccountEmployeeCount(accountId: string): Promise<number> {
