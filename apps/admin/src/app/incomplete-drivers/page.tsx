@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Copy, Download, ExternalLink, MessageCircle, UserPlus } from 'lucide-react';
+import { CheckCircle2, Copy, Download, ExternalLink, MessageCircle, UserPlus } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { driverOutreachService, type IncompleteDriverSignup, type OutreachChannel } from '@tricigo/api';
 import { driverDocLabel, getErrorMessage, incompleteSignupMessage, waMeLink } from '@tricigo/utils';
@@ -747,44 +747,38 @@ export default function IncompleteDriversPage() {
         rows={pageRows}
         keyField="driver_profile_id"
         loading={loading}
+        // Not read is not «Sin resultados»: the footer under the table said both (TG-222).
+        error={error && (error.missingBackend
+          ? t('incomplete_drivers.error_missing', {
+              defaultValue:
+                'La base de datos todavía no tiene esta función. Hay que aplicar la migración 00621 para ver esta página.',
+            })
+          : `${error.message} ${t('incomplete_drivers.error_generic', { defaultValue: 'Reintenta en un momento.' })}`)}
+        onRetry={() => void load()}
         empty={
-          error
+          rows.length === 0
             ? {
-                icon: AlertTriangle,
-                tone: 'warning',
-                title: t('incomplete_drivers.error_title', { defaultValue: 'No pudimos cargar la lista' }),
-                body: (
-                  <>
-                    {error.missingBackend
-                      ? t('incomplete_drivers.error_missing', {
-                          defaultValue:
-                            'La base de datos todavía no tiene esta función. Hay que aplicar la migración 00621 para ver esta página.',
-                        })
-                      : t('incomplete_drivers.error_generic', { defaultValue: 'Reintenta en un momento.' })}
-                    <span className="mt-1 block break-words font-mono text-[11px] text-ink-subtle">{error.message}</span>
-                  </>
-                ),
+                icon: UserPlus,
+                tone: 'success',
+                title: t('incomplete_drivers.empty_title', { defaultValue: 'Nadie quedó a medias' }),
+                body: t('incomplete_drivers.empty_body', {
+                  defaultValue: 'Todos los conductores que empezaron el registro ya enviaron su solicitud.',
+                }),
+              }
+            : {
+                icon: UserPlus,
+                title: t('incomplete_drivers.no_results_title', { defaultValue: 'Sin resultados' }),
+                body: t('incomplete_drivers.no_results_body', {
+                  defaultValue: 'Prueba con otra pestaña o limpia la búsqueda.',
+                }),
                 action: {
-                  label: t('incomplete_drivers.retry', { defaultValue: 'Reintentar' }),
-                  onClick: () => void load(),
+                  label: t('filters.clear_all'),
+                  onClick: () => {
+                    setFilter('all');
+                    setSearch('');
+                  },
                 },
               }
-            : rows.length === 0
-              ? {
-                  icon: UserPlus,
-                  tone: 'success',
-                  title: t('incomplete_drivers.empty_title', { defaultValue: 'Nadie quedó a medias' }),
-                  body: t('incomplete_drivers.empty_body', {
-                    defaultValue: 'Todos los conductores que empezaron el registro ya enviaron su solicitud.',
-                  }),
-                }
-              : {
-                  icon: UserPlus,
-                  title: t('incomplete_drivers.no_results_title', { defaultValue: 'Sin resultados' }),
-                  body: t('incomplete_drivers.no_results_body', {
-                    defaultValue: 'Prueba con otra pestaña o limpia la búsqueda.',
-                  }),
-                }
         }
         sort={sort}
         onSortChange={setSort}

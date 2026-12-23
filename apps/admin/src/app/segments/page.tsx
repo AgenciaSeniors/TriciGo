@@ -21,6 +21,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -109,6 +110,7 @@ export default function SegmentsPage() {
   const [exporting, setExporting] = useState(false);
 
   const [cities, setCities] = useState<City[]>([]);
+  const [citiesFailed, setCitiesFailed] = useState(false);
   const [selectedCityId, setSelectedCityId] = useState('');
 
   // Only the latest request may fill the table: switching segments fast must not show an older page.
@@ -116,9 +118,18 @@ export default function SegmentsPage() {
   // A preview is independent of other lists. The same province can be selected twice (TG-289).
   const previewRef = useRef(0);
 
-  useEffect(() => {
-    cityService.getAllCities().then(setCities).catch(() => {});
+  const loadCities = useCallback(() => {
+    setCitiesFailed(false);
+    cityService.getAllCities().then(setCities).catch(() => setCitiesFailed(true));
   }, []);
+  useEffect(loadCities, [loadCities]);
+
+  // On a phone the list opens under eight cards: without this, «Ver usuarios» seemed to do nothing.
+  const listRef = useRef<HTMLDivElement>(null);
+  const reveal = () => listRef.current?.scrollIntoView?.({ block: 'start' });
+  useEffect(() => {
+    if (activeSegment) reveal();
+  }, [activeSegment]);
 
   // A missing segment RPC carries a specific code even though its status is 503.
   const segmentErrorMessage = useCallback((err: unknown) => {
@@ -176,6 +187,7 @@ export default function SegmentsPage() {
   const handleViewUsers = (segment: SegmentType) => {
     setActiveSegment(segment);
     setPage(0);
+    reveal();
     if (segment === 'by_city' && !selectedCityId) {
       setUsers([]);
       setTotal(0);
@@ -323,6 +335,7 @@ export default function SegmentsPage() {
     },
   ];
 
+  const waitingForCity = activeSegment === 'by_city' && !selectedCityId;
   const canExport =
     !!activeSegment && total > 0 && !usersLoading && (activeSegment !== 'by_city' || !!selectedCityId);
 
@@ -344,11 +357,7 @@ export default function SegmentsPage() {
         <TestAccountsNote />
       </div>
 
-      {error && (
-        <div role="alert" className="admin-card border-red-500/30 bg-red-500/5 px-5 py-3 text-[13px] text-red-600 dark:text-red-400">
-          {error}
-        </div>
-      )}
+      {error && <AdminErrorBanner message={error} onRetry={() => void loadCounts()} />}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         {SEGMENT_ORDER.map((type) => {
@@ -372,7 +381,15 @@ export default function SegmentsPage() {
 
               <p className="text-[12px] leading-snug text-ink-muted">{segmentDescription(type)}</p>
 
-              {type === 'by_city' && (
+              {type === 'by_city' && citiesFailed && (
+                <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+                  {t('segments.cities_error')}{' '}
+                  <button type="button" onClick={loadCities} className="min-h-11 font-medium underline lg:min-h-0">
+                    {t('common.retry')}
+                  </button>
+                </p>
+              )}
+              {type === 'by_city' && !citiesFailed && (
                 <select
                   value={selectedCityId}
                   onChange={(e) => handleCityChange(e.target.value)}
@@ -392,6 +409,8 @@ export default function SegmentsPage() {
                 type="button"
                 onClick={() => handleViewUsers(type)}
                 disabled={type === 'by_city' && !selectedCityId}
+                // Eight buttons say «Ver usuarios»: the name adds whose.
+                aria-label={`${t('segments.view_users', { defaultValue: 'Ver usuarios' })}: ${segmentLabel(type)}`}
                 className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {t('segments.view_users', { defaultValue: 'Ver usuarios' })}
@@ -402,10 +421,20 @@ export default function SegmentsPage() {
       </div>
 
       {activeSegment && (
+        <div ref={listRef} className="scroll-mt-4">
         <SectionCard
           eyebrow={t('segments.section_result_eyebrow', { defaultValue: 'Resultado' })}
           title={segmentLabel(activeSegment)}
-          description={t('segments.total_label', { n: total, defaultValue: '{{n}} personas' })}
+          // «0 personas» only when the server said so, not while it is asked nor when it did not answer.
+          description={
+            usersError
+              ? t('pagination.total_unavailable')
+              : usersLoading
+                ? t('common.loading')
+                : waitingForCity
+                  ? undefined
+                  : t('segments.total_label', { n: total, defaultValue: '{{n}} personas' })
+          }
         >
           <div className="mb-3 flex justify-end">
             <button
@@ -430,15 +459,20 @@ export default function SegmentsPage() {
             onRetry={() => {
               if (activeSegment) void loadUsers(activeSegment, page, selectedCityId);
             }}
-            empty={{
-              icon: UsersIcon,
-              title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
-              body: t('segments.empty_body', { defaultValue: 'Todavía no hay nadie que cumpla las condiciones.' }),
-            }}
+            empty={
+              waitingForCity
+                ? { icon: MapPinned, title: t('segments.pick_city_title'), body: t('segments.pick_city_body') }
+                : {
+                    icon: UsersIcon,
+                    title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
+                    body: t('segments.empty_body', { defaultValue: 'Todavía no hay nadie que cumpla las condiciones.' }),
+                  }
+            }
             pagination={{ page, pageSize: PAGE_SIZE, total }}
             onPaginationChange={(next) => handlePageChange(next.page)}
           />
         </SectionCard>
+        </div>
       )}
 
       {!activeSegment && (

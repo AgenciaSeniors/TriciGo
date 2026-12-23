@@ -27,16 +27,17 @@ export function StatusBadge({ domain, status, labelOnly, size = 'sm' }: Props) {
   const Icon = meta.icon;
   const sizeCls =
     size === 'md'
-      ? 'px-2.5 py-1 text-[11.5px] gap-1.5'
-      : 'px-2 py-0.5 text-[10px] gap-1';
+      ? 'px-2.5 py-1 text-[0.71875rem] gap-1.5'
+      : 'px-2 py-0.5 text-[0.625rem] gap-1';
 
   return (
     <span
-      className={`inline-flex items-center rounded-full font-medium ${TONE_CLASS[meta.tone]} ${sizeCls}`}
+      className={`inline-flex max-w-full items-center rounded-full font-medium ${TONE_CLASS[meta.tone]} ${sizeCls}`}
       data-status={status ?? 'unknown'}
     >
-      {!labelOnly && Icon && <Icon className={size === 'md' ? 'h-3.5 w-3.5' : 'h-3 w-3'} strokeWidth={2} />}
-      <span className="whitespace-nowrap">{label}</span>
+      {!labelOnly && Icon && <Icon className={`shrink-0 ${size === 'md' ? 'h-3.5 w-3.5' : 'h-3 w-3'}`} strokeWidth={2} aria-hidden="true" />}
+      {/* One line in a table; in a phone card, enlarged text may need two. */}
+      <span className="min-w-0 [overflow-wrap:anywhere] md:whitespace-nowrap">{label}</span>
     </span>
   );
 }

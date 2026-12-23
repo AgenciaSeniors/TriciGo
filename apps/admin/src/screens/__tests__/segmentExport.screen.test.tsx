@@ -197,7 +197,9 @@ describe('passenger segments', () => {
     await selectOption(citySelect(), '');
     pending.release(json([{ ...passenger(2), city_name: 'Ciudad B' }]));
     await flush();
-    expect(screenText()).toContain(label('segments.empty_title'));
+    // No province chosen is not a segment without people.
+    expect(screenText()).toContain(label('segments.pick_city_title'));
+    expect(screenText()).not.toContain(label('segments.empty_title'));
     expect(screenText()).not.toContain('Viajero');
     expect(isDisabled(card('by_city').button)).toBe(true);
     expect(isDisabled(exportButton(0))).toBe(true);

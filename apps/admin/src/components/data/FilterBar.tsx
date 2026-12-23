@@ -38,7 +38,7 @@ type Props<TId extends string> = {
   /** Optional action slot (right side) — e.g. "Exportar CSV" */
   actions?: ReactNode;
 
-  /** Sticky under the 64px header */
+  /** Stays at the top of the page while the list scrolls. From lg up: on a phone it would take half the screen. */
   sticky?: boolean;
 
   className?: string;
@@ -75,7 +75,7 @@ export function FilterBar<TId extends string = string>({
   return (
     <div
       className={`
-        ${sticky ? 'sticky top-16 z-20' : ''}
+        ${sticky ? 'lg:sticky lg:top-0 lg:z-20' : ''}
         rounded-2xl border border-line bg-surface-elevated/85 shadow-elev-1
         supports-[backdrop-filter]:bg-surface-elevated/70 supports-[backdrop-filter]:backdrop-blur-xl
         ${className}
@@ -98,7 +98,7 @@ export function FilterBar<TId extends string = string>({
                   onClick={() => onTabChange?.(tab.id)}
                   aria-pressed={active}
                   className={`
-                    inline-flex min-w-0 max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all
+                    inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-left text-xs font-medium transition-all lg:min-h-8
                     ${active
                       ? 'border-line-strong bg-surface shadow-elev-1'
                       : 'border-transparent hover:bg-surface-sunken'}
@@ -108,7 +108,7 @@ export function FilterBar<TId extends string = string>({
                   <span className="break-words">{tab.label}</span>
                   {typeof tab.count === 'number' && (
                     <span
-                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[0.625rem] ${
                         active ? 'bg-surface-sunken text-ink-muted' : 'bg-surface-sunken/70 text-ink-subtle'
                       }`}
                       data-tabular
@@ -124,8 +124,8 @@ export function FilterBar<TId extends string = string>({
 
         {/* Search */}
         {search && (
-          <div className="relative min-w-0 flex-1 md:flex-[0_1_14rem]">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
+          <div className="relative min-w-0 flex-[1_1_12rem] md:flex-[0_1_14rem]">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
             <input
               ref={searchInput}
               type="search"
@@ -133,7 +133,7 @@ export function FilterBar<TId extends string = string>({
               onChange={(e) => search.onChange(e.target.value)}
               placeholder={searchPlaceholder}
               aria-label={searchAriaLabel}
-              className="h-8 w-full rounded-full border border-line bg-surface px-8 text-[12px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+              className="h-11 w-full rounded-full border border-line bg-surface pl-8 pr-11 text-xs text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none lg:h-8 lg:pr-8 [&::-webkit-search-cancel-button]:hidden"
             />
             {search.value && (
               <button
@@ -143,9 +143,9 @@ export function FilterBar<TId extends string = string>({
                   search.onChange('');
                 }}
                 aria-label={t('common.clear_search', { defaultValue: 'Limpiar búsqueda' })}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-subtle hover:text-ink"
+                className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-ink-subtle hover:text-ink lg:h-8 lg:w-8"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -157,23 +157,23 @@ export function FilterBar<TId extends string = string>({
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors lg:min-h-8 lg:px-3 ${
               activeFilterCount > 0
                 ? 'border-primary-500/40 bg-primary-500/10 text-primary-700 dark:text-primary-400'
                 : 'border-line bg-surface text-ink-muted hover:text-ink'
             }`}
           >
-            <Filter className="h-3.5 w-3.5" strokeWidth={2} />
+            <Filter className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
             <span>{t('common.filters', { defaultValue: 'Filtros' })}</span>
             {activeFilterCount > 0 && (
-              <span className="rounded-full bg-primary-700 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+              <span className="rounded-full bg-primary-700 px-1.5 py-0.5 font-mono text-[0.625rem] font-semibold text-white">
                 {activeFilterCount}
               </span>
             )}
           </button>
         )}
 
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
       {/* Advanced filters panel */}

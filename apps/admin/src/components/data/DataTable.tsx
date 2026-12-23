@@ -2,11 +2,12 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowUp, ArrowDown, ArrowUpDown, Inbox, ListEnd, SearchX } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { TableSkeleton } from './TableSkeleton';
-import { DataEmptyState } from './DataEmptyState';
+import type { DataEmptyState } from './DataEmptyState';
+import { ListEmptyState } from './ListEmptyState';
 import { DataTablePagination, type PaginationState } from './DataTablePagination';
 
 export type DataColumn<T> = {
@@ -223,24 +224,6 @@ export function DataTable<T>({
 
   const showTable = !loading && !error;
   const nothing = showTable && rows.length === 0;
-  // Four different things, never one text for all: not read (the banner above), past the end, no
-  // match, and nothing at all.
-  const pastTheEnd = Boolean(pagination && pagination.page > 0 && onPaginationChange);
-  const emptyState: Parameters<typeof DataEmptyState>[0] = pastTheEnd
-    ? {
-        icon: ListEnd,
-        title: t('pagination.no_more_title'),
-        body: t('pagination.no_more_body'),
-        action: { label: t('pagination.first_page'), onClick: () => onPaginationChange!({ ...pagination!, page: 0 }) },
-      }
-    : filtered
-      ? {
-          icon: SearchX,
-          title: t('filters.none_match_title'),
-          body: t('filters.none_match_body'),
-          action: onClearFilters ? { label: t('filters.clear_all'), onClick: onClearFilters } : undefined,
-        }
-      : empty ?? { icon: Inbox, title: t('common.nothing_yet') };
 
   return (
     <div className={`admin-card flex min-w-0 flex-col overflow-hidden ${className}`}>
@@ -256,7 +239,13 @@ export function DataTable<T>({
 
       {nothing && (
         <div className="px-5 py-2">
-          <DataEmptyState {...emptyState} />
+          <ListEmptyState
+            empty={empty}
+            filtered={filtered}
+            onClearFilters={onClearFilters}
+            pagination={pagination}
+            onPaginationChange={onPaginationChange}
+          />
         </div>
       )}
 
