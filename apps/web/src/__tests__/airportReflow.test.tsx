@@ -18,7 +18,9 @@ function renderPage(element: ReactElement) {
 // jsdom checks the markup. Browser measurements are in docs/qa/tg17/airport.
 function checkReflow(page: HTMLElement, titleLimit: string, actions: number) {
   const crumbs = page.querySelector('nav')!;
-  expect(crumbs.querySelectorAll('wbr')).toHaveLength(crumbs.querySelectorAll('a').length);
+  // Each step is an item of its own, so a long path wraps between them. The last one is this page.
+  expect(crumbs.querySelectorAll('li')).toHaveLength(crumbs.querySelectorAll('a').length + 1);
+  expect(crumbs.querySelector('li:last-child > [aria-current="page"]')).not.toBeNull();
   expect(page.style.overflowWrap).toBe('anywhere');
   expect(page.querySelector('h1')?.getAttribute('style')).toContain(
     `clamp(1.5rem, 15vw, ${titleLimit})`,
@@ -49,7 +51,7 @@ it('keeps every airport destination and lets the route grid shrink to the readin
 it.each(AIRPORT_ROUTES)('keeps both actions and a wrapping return path for $slug', async route => {
   const page = renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: route.slug }) }));
   expect(page.querySelector('h1')?.textContent).toContain(route.destino);
-  expect(page.querySelector('nav a:last-of-type')?.getAttribute('href')).toBe(AIRPORT.hubPath);
+  expect([...page.querySelectorAll('nav a')].at(-1)?.getAttribute('href')).toBe(AIRPORT.hubPath);
   checkReflow(page, '2rem', 2);
 });
 

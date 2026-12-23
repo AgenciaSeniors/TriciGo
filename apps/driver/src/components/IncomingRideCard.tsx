@@ -52,7 +52,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -209,13 +209,9 @@ function IncomingRideCardInner({
   // `commissionRate` arriba); el hardcode 0.85 anterior mostraba un
   // número falso cuando la rate real no era 15%, y discrepaba con
   // TripCompleteView/Detail/Receipt que sí leen la rate real.
-  const driverFare = useMemo(() => {
-    if (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) {
-      return { cup: ride.estimated_fare_cup, trc: ride.estimated_fare_trc };
-    }
-    if (!serviceConfig) {
-      return { cup: ride.estimated_fare_cup, trc: ride.estimated_fare_trc };
-    }
+  const quotedCup = useMemo(() => {
+    if (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) return ride.estimated_fare_cup;
+    if (!serviceConfig) return ride.estimated_fare_cup;
     const effectiveRate = driverCustomRateCup ?? serviceConfig.per_km_rate_cup;
     const distKm = (ride.estimated_distance_m ?? 0) / 1000;
     const neutralDurMin = (distKm * 60) / 40;
@@ -226,19 +222,15 @@ function IncomingRideCardInner({
       neutralDurMin * serviceConfig.per_minute_rate_cup,
     );
     const baseFare = Math.max(rawFare, serviceConfig.min_fare_cup);
-    const surgedFare = Math.round(baseFare * (ride.surge_multiplier ?? 1));
-    const discount = ride.discount_amount_cup ?? 0;
-    const fareCup = Math.max(surgedFare - discount, 0);
-    const fareTrc = ride.exchange_rate_usd_cup
-      ? cupToTrcCentavos(fareCup, ride.exchange_rate_usd_cup)
-      : null;
-    return { cup: fareCup, trc: fareTrc };
+    return Math.round(baseFare * (ride.surge_multiplier ?? 1));
   }, [ride, driverCustomRateCup, serviceConfig]);
 
-  const netEarnings = useMemo(() => {
-    const fare = driverFare.cup || 0;
-    return Math.round(fare * (1 - commissionRate));
-  }, [driverFare.cup, commissionRate]);
+  // TG-36: the headline is what the passenger pays, with the discount taken off: what this driver
+  // charges, and reads as "Tarifa total" at the end. The estimate alone said more than the cash.
+  const { fareCup: fare, keepsCup: netEarnings, coveredCup } = useMemo(
+    () => driverExpectedFare({ ...ride, estimated_fare_cup: quotedCup }, commissionRate),
+    [ride, quotedCup, commissionRate],
+  );
 
   // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
@@ -445,8 +437,6 @@ function IncomingRideCardInner({
     ? Math.round((surgeMultiplier - 1) * 100)
     : 0;
 
-  const fare = driverFare.cup || 0;
-
   // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
   const vehicle = offerVehicle(ride.service_type);
 
@@ -503,14 +493,14 @@ function IncomingRideCardInner({
         </View>
 
         {/* ── HERO: total fare label + número + surge inline ──
-             The headline is the gross fare, so the label must say so.
-             It used to read "GANAS" over the net figure; leaving that
-             wording on a gross number would overstate what the driver
-             keeps. Reuses trip.total_fare (already in es/en/pt), which
-             text.meta upper-cases on its own. */}
+             The headline is the fare the passenger pays, before the
+             commission, so the label must say so. It used to read "GANAS"
+             over the net figure; leaving that wording here would overstate
+             what the driver keeps. Reuses trip.total_fare (already in
+             es/en/pt), which text.meta upper-cases on its own. */}
         <RNText style={{
           ...midnightEmber.text.meta,
-          color: midnightEmber.map.text.tertiary,
+          color: midnightEmber.map.text.secondary,
           marginBottom: 4,
         }}>
           {t('trip.total_fare')}
@@ -568,6 +558,12 @@ function IncomingRideCardInner({
             </View>
           )}
         </View>
+
+        {coveredCup > 0 && (
+          <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
+            {t('home.offer_discount_covered', { amount: formatCUP(coveredCup) })}
+          </RNText>
+        )}
 
         {/* ── META LINE: trip stats + rating en una sola tira ── */}
         <RNText style={{
