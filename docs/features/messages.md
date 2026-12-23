@@ -30,13 +30,20 @@ suggestions once the ride status is known to be past pickup. Tapping a
 preset sends it directly. Both apps send their localized labels. The web
 chat maps the selected key to Spanish text regardless of display language.
 
-Each platform's `useChat` hook keeps transient failures in a local queue
-(AsyncStorage on mobile, localStorage on web) and retries on reconnection.
+A message is stored on the device (AsyncStorage on mobile, localStorage on
+web) before its first request. `createChatQueue` sends it from any screen:
+`useChatOutbox` runs in each app's providers and `ChatOutbox` in the web's
+layout. It tries when the app opens with a session, when the connection
+returns, when the app comes back to the front, and by itself after 5, 15, 30
+and then every 60 seconds while something waits. The open chat only watches
+the queue: it shows what waits for that ride and account as pending bubbles.
 A pending bubble does not imply server acceptance. A closed chat or invalid
-message is a final error and will not be retried indefinitely.
+message is a final error and is not retried. The open chat says it; with the
+chat closed, a notice says it and leads to the chat.
 
 For QA use a synthetic ride. Check each party's pickup suggestions before
 and after starting it. Switch the browser to English and compare a preset
-with a typed message. Take one client offline, reconnect while active and
-check the pending, sent and read states. Repeat with the trip closed before
+with a typed message. Take one client offline, send a message, leave
+the chat and reconnect: it goes out without opening the chat again. Check the
+pending, sent and read states. Repeat with the trip closed before
 reconnection and confirm no new message reaches the other party.
