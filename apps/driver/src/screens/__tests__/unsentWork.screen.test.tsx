@@ -30,7 +30,7 @@ vi.mock('@/hooks/useNotifications', () => ({ useNotificationSetup: vi.fn() }));
 import { AppProviders } from '@/providers/app-providers';
 import { RiderRatingSheet } from '@/components/RiderRatingSheet';
 import HelpScreen from '../../../app/profile/help';
-import { contrast, parseColor } from './support/nativewindColors';
+import { contrast, over, parseColor } from './support/nativewindColors';
 
 const DRIVER = {
   id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Conductor Prueba',
@@ -163,7 +163,10 @@ it('shows that notice on the brand black, with a clock that reads in black and i
   expect(parseColor(getComputedStyle(notice).borderLeftColor)).toEqual(parseColor(colors.brand.orange));
   const band = getComputedStyle(notice.parentElement!);
   expect(band.paddingTop).toBe('36px');
-  for (const ink of ['#000000', '#FFFFFF']) {
-    expect(contrast(parseColor(ink)!, parseColor(band.backgroundColor)!), ink).toBeGreaterThanOrEqual(4.5);
+  // The two inks of the phone, as they are painted: Android draws the dark one at 60 % black. One
+  // gray cannot give 4.5:1 to both, so this asks for the 3:1 of an icon.
+  const gray = parseColor(band.backgroundColor)!;
+  for (const ink of ['rgba(0, 0, 0, 0.6)', '#FFFFFF']) {
+    expect(contrast(over(parseColor(ink)!, gray), gray), ink).toBeGreaterThanOrEqual(3.4);
   }
 });

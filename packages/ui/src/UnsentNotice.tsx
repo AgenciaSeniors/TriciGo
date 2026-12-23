@@ -30,8 +30,8 @@ const ACCENT = colors.brand.orange;
 const TITLE = colors.brand.white;
 const QUIET = colors.neutral[200];
 // Behind the phone's clock where each screen picks its own ink. Android draws the dark icons at 60 %
-// black: on #757575 they were 2.91:1 (measured). On this one, dark 3.6:1 and white 3.2:1.
-const ANY_INK = '#8F8F8F';
+// black: on #757575 they were 2.91:1 on the phone. No gray gives both inks more than this one, 3.45:1.
+const ANY_INK = '#8A8A8A';
 
 export interface UnsentNoticeProps {
   /** Room for the phone's status bar when nothing above the notice leaves it. */
