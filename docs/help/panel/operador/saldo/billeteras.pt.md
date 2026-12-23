@@ -15,7 +15,7 @@
 
 O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-1. Abra **Billeteras**. A página mostra o **Libro mayor**. Escolha o tipo, o estado e as datas. **Desde** e **Hasta** incluem os dois dias selecionados no horário de Havana.
+1. Abra **Billeteras**. A página abre na lista de movimentações. Escolha o tipo, o estado e as datas. **Desde** e **Hasta** incluem os dois dias selecionados no horário de Havana.
 2. Se tiver a **Referencia**, digite o identificador completo com os hífens. A linha mostra um valor abreviado. Se aparecer um erro, corrija o valor ou use **Limpiar filtros**. **Exportar CSV** inclui apenas a página atual.
 3. Para uma recarga com cartão, abra **Comprobantes**. Digite parte do número TG- ou do identificador do pagamento e clique em **Buscar**. Confira a data, a cobrança e o crédito. **PDF** abre o documento em outra aba quando disponível.
 

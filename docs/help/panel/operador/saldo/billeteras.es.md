@@ -13,7 +13,7 @@
 }
 ---
 
-1. Abre **Billeteras**. La página muestra el **Libro mayor**. Elige tipo, estado y fechas. **Desde** y **Hasta** incluyen los días seleccionados según la hora de La Habana.
+1. Abre **Billeteras**. La página abre en la lista de movimientos. Elige tipo, estado y fechas. **Desde** y **Hasta** incluyen los días elegidos, según la hora de La Habana.
 2. Si conoces la **Referencia**, escribe el identificador completo con sus guiones. El fragmento que aparece en la fila está abreviado. Si se marca un error, corrige el valor o usa **Limpiar filtros**. **Exportar CSV** solo incluye la página visible.
 3. Para una recarga con tarjeta, abre **Comprobantes**. Escribe parte del número TG- o del identificador del pago y pulsa **Buscar**. Comprueba la fecha, el cargo y el saldo acreditado. **PDF** abre el archivo en otra pestaña cuando está disponible.
 

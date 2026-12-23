@@ -13,7 +13,7 @@
 }
 ---
 
-1. Abre **Billeteras**. La página muestra el **Libro mayor**. Filtra por tipo, estado y fechas: **Desde** y **Hasta** incluyen los días seleccionados según la hora de La Habana.
+1. Abre **Billeteras**. La página abre en la lista de movimientos. Filtra por tipo, estado y fechas. **Desde** y **Hasta** incluyen los días elegidos, según la hora de La Habana.
 2. En **Referencia**, introduce el identificador completo de la operación vinculada. La tabla lo muestra abreviado. **Exportar CSV** incluye solo la página actual. Usa **Limpiar filtros** para retirar los criterios.
 3. Para una recarga con tarjeta, abre **Comprobantes**. Introduce parte del número TG- o del identificador del pago y pulsa **Buscar**. Si **PDF** está deshabilitado, actualiza la lista más tarde. La preparación del archivo es independiente del estado de la recarga.
 

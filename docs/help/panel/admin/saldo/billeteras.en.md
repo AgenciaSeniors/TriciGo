@@ -15,7 +15,7 @@
 
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-1. Open **Billeteras**. The page shows the **Libro mayor**. Filter by type, status and dates: **Desde** and **Hasta** include both selected days in Havana time.
+1. Open **Billeteras**. The page opens on the list of movements. Filter by type, status and dates. **Desde** and **Hasta** include both selected days in Havana time.
 2. For **Referencia**, enter the full identifier of the linked operation. The table abbreviates it. **Exportar CSV** includes only the current page. Use **Limpiar filtros** to remove the criteria.
 3. For a card recharge, open **Comprobantes**. Enter part of the TG- number or payment identifier and click **Buscar**. If **PDF** is disabled, refresh the list later. The file can still be in preparation after a recharge succeeds.
 

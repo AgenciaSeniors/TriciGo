@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar seus documentos e reenviar um arquivo rejeitado",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "driver-documents"
@@ -17,14 +17,16 @@
 }
 ---
 
-No aplicativo do motorista, abra **Perfil** e toque em **Documentos**. Você verá um arquivo por tipo e a data de envio.
+Quando sua conta de motorista já estiver aprovada, entre em **Perfil** e toque em **Documentos**. Você verá um arquivo por tipo e a data de envio.
 
-1. Se aparecer **Rejeitado**, leia o motivo e toque em **Reenviar documento**. Esse botão não aparece para arquivos com o status **Pendente** ou **Verificado**.
+1. Se aparecer **Rejeitado**, leia o motivo e toque em **Reenviar documento**. Se aparecer **Pendente** ou **Verificado**, esse botão não é mostrado.
 2. Para o documento de identidade, a carteira de motorista, o registro do veículo ou a licença operativa, escolha **Foto / Galeria** ou **Documento (PDF)**. Para a selfie ou a foto do veículo, escolha **Tirar foto** ou **Selecionar da galeria**.
-3. Aguarde o fim do envio e consulte o status. Se uma foto do iCloud não abrir, abra a imagem no aplicativo Fotos para baixá-la e selecione-a de novo.
+3. Espere o envio terminar e confira o status. Se uma foto do iCloud não abrir, abra-a primeiro no Fotos para que seja baixada e escolha-a de novo.
 
-Se você tiver vários veículos, abra **Meus veículos** no perfil e toque em **Editar** no veículo correspondente para corrigir o registro ou a foto. Para salvar a alteração, você precisa das três fotos do formulário, inclusive a da carteira de motorista.
+Se você tem vários veículos, corrija o registro ou a foto de cada um em [Meus veículos](vehiculos.pt.md).
 
-Durante o cadastro, o aplicativo pede documento de identidade, selfie, carteira de motorista, registro e foto do veículo. A licença operativa é opcional nessa etapa. Se aparecer **Solicitação rejeitada**, toque em **Enviar documentos novamente** e faça as correções solicitadas, mesmo que o arquivo anterior apareça como **Enviado**. Esse status confirma o recebimento. A aprovação é uma etapa separada.
+Se o link do e-mail abrir uma página da web, toque em **Abrir no TriciGo Motorista** no celular. Os documentos são enviados pelo app.
 
-Se o link do e-mail abrir uma página da web, toque em **Abrir no TriciGo Motorista** no celular. O envio dos documentos é feito pelo aplicativo.
+## Se você ainda não foi aprovado
+
+O app não abre essa tela. Se aparecer **Estamos analisando sua solicitação** e avisaram que um documento não passou, toque em **Falar com o suporte**. Se aparecer **Solicitação rejeitada**, siga os passos para [enviá-la de novo](registro.pt.md).
