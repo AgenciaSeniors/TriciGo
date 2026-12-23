@@ -42,16 +42,16 @@ import {
 } from '../geo';
 
 describe('haversineDistance', () => {
-  it('calculates distance between Capitolio and Hotel Nacional (~3.8km)', () => {
+  it('calculates distance between Capitolio and Hotel Nacional (~2.4km)', () => {
     const capitolio = HAVANA_PRESETS.find((p) => p.label === 'Capitolio')!;
     const hotelNacional = HAVANA_PRESETS.find((p) => p.label === 'Hotel Nacional')!;
     const distance = haversineDistance(
       { latitude: capitolio.latitude, longitude: capitolio.longitude },
       { latitude: hotelNacional.latitude, longitude: hotelNacional.longitude },
     );
-    // ~3.8 km straight-line distance
-    expect(distance).toBeGreaterThan(3000);
-    expect(distance).toBeLessThan(5000);
+    // ~2.4 km straight-line distance
+    expect(distance).toBeGreaterThan(2000);
+    expect(distance).toBeLessThan(3000);
   });
 
   it('returns 0 for identical points', () => {
