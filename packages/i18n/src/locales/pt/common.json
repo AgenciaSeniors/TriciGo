@@ -94,7 +94,8 @@
   },
   "sheet": {
     "handle_label": "Altura do painel",
-    "handle_hint": "Arraste para cima ou para baixo para aumentar ou diminuir."
+    "handle_hint": "Arraste para cima ou para baixo para aumentar ou diminuir.",
+    "show_again": "Mostrar o painel"
   },
   "loading": "Carregando...",
   "error": "Ocorreu um erro",

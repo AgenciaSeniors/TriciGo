@@ -94,7 +94,8 @@
   },
   "sheet": {
     "handle_label": "Altura del panel",
-    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo."
+    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo.",
+    "show_again": "Mostrar el panel"
   },
   "loading": "Cargando...",
   "error": "Ha ocurrido un error",

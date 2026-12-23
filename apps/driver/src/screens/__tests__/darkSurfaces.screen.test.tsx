@@ -71,7 +71,7 @@ vi.mock('@gorhom/bottom-sheet', async () => {
   const { View: RNView, ScrollView } = await import('react-native');
   type Props = { children?: React.ReactNode; backgroundStyle?: object };
   const Sheet = React.forwardRef<unknown, Props>(function Sheet({ children, backgroundStyle }, ref) {
-    React.useImperativeHandle(ref, () => ({}));
+    React.useImperativeHandle(ref, () => ({ snapToIndex: () => undefined }));
     return React.createElement(RNView, { testID: 'sheet-background', style: backgroundStyle }, children);
   });
   return {
