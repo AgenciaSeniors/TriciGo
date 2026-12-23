@@ -41,6 +41,12 @@ vi.mock('expo-linear-gradient', async () => {
   };
 });
 
+const output = vi.hoisted(() => ({ write: vi.fn(), share: vi.fn() }));
+vi.mock('expo-file-system/legacy', () => ({
+  cacheDirectory: 'memory://test/', EncodingType: { UTF8: 'utf8' }, writeAsStringAsync: output.write,
+}));
+vi.mock('expo-sharing', () => ({ shareAsync: output.share }));
+
 const DRIVER = 'd0000000-0000-4000-8000-000000000001';
 const ACCOUNT = 'ac000000-0000-4000-8000-000000000001';
 const PROFILE = 'df000000-0000-4000-8000-000000000001';
@@ -60,6 +66,8 @@ function wallet(opts: { anchorUsdCents: string | null; unbackedCup: number | nul
       migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: opts.anchorUsdCents, unbacked_cup: opts.unbackedCup,
     }]),
   );
+  // The original tests exercise the supported fallback on deployments before 00778.
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json({ code: 'PGRST202' }, { status: 404 }));
   backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () =>
     json([{
       id: 'tx-bonus', type: 'promo_credit', status: 'posted', reference_type: 'driver_approval_bonus',
@@ -155,7 +163,7 @@ describe('driver Credit tab: commission coverage and ride details', () => {
     const rideId = 'ride-tg111-wallet';
     const date = '2026-12-10T12:11:00Z';
     backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([{
-      id: 'commission', type: 'commission', status: 'posted', reference_type: 'ride', reference_id: rideId,
+      id: 'commission', created_by: DRIVER, type: 'commission', status: 'posted', reference_type: 'ride', reference_id: rideId,
       created_at: date, ledger_entries: [{ account_id: ACCOUNT, amount: -123 }],
     }]));
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
@@ -232,5 +240,115 @@ describe.each(['light', 'dark'] as const)('driver Credit tab: the hero dollar li
     const { ratio, detail, gradients } = overGradients(line);
     expect(gradients.length, JSON.stringify(gradients)).toBe(2);
     expect(ratio, `${mode}: ${detail}`).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('TG-122 driver credit movements', () => {
+  const legacy = (id: string, amounts: number[]) => ({
+    id, type: 'adjustment', status: 'posted', created_at: '2026-12-06T18:00:00Z',
+    ledger_entries: amounts.map(amount => ({ amount, account_id: ACCOUNT })),
+  });
+  beforeEach(() => {
+    output.write.mockClear();
+    output.share.mockClear();
+    wallet({ anchorUsdCents: null, unbackedCup: 0 });
+  });
+  it('omits zero nets from visible rows and accessible labels on the older reader', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () =>
+      json([legacy('split', [80, -80]), legacy('zero', [0]), legacy('mixed', [400, -150])]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('+250 CUP'));
+    expect(document.querySelectorAll('[aria-label="Ajuste: 0 CUP"]')).toHaveLength(0);
+    expect(screenText().match(/Ajuste/g)).toHaveLength(1);
+  });
+
+  it('uses the signed net of the selected account on the new reader', async () => {
+    const row = { account_id: ACCOUNT, txn_type: 'adjustment', kind: 'adjustment', txn_status: 'posted',
+      created_at: '2026-12-06T18:00:00Z', net_amount: -150, leg_amounts: [-150] };
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([
+      { ...row, transaction_id: 'own' }, { ...row, account_id: 'other', transaction_id: 'elsewhere' },
+    ]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('−150 CUP'));
+    expect(screenText().match(/−150 CUP/g)).toHaveLength(1);
+    expect(backend.requests.some(req => req.path.includes('get_my_wallet_transactions'))).toBe(false);
+  });
+
+  it('counts 1000 valid nets in the export even when two rows near the limit net to zero', async () => {
+    const rows = Array.from({ length: 1002 }, (_, i) => legacy('tx-' + i, i === 997 || i === 998 ? [80, -80] : [i + 1]));
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', req => {
+      const { p_limit, p_offset, p_account_id } = req.body as { p_limit: number; p_offset: number; p_account_id: string };
+      expect(p_account_id).toBe(ACCOUNT);
+      return json(rows.slice(p_offset, p_offset + p_limit));
+    });
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('+1 CUP'));
+    await press(getButton('Exportar CSV'));
+    await waitFor(() => expect(output.share).toHaveBeenCalledTimes(1));
+    const csv = String(output.write.mock.calls[0]?.[1]).split('\n');
+    expect(csv).toHaveLength(1001);
+    expect(csv.at(-1)).toContain(',1002,');
+    expect(csv.some(row => row.endsWith(',0,'))).toBe(false);
+  });
+
+  it.each([
+    ['en', 'Export CSV', 'Date,Type,Description,Amount', 'Adjustment'],
+    ['pt', 'Exportar CSV', 'Data,Tipo,Descrição,Valor', 'Ajuste'],
+  ])('uses %s and follows the timestamp and id across short pages', async (language, label, headers, kind) => {
+    await i18n.changeLanguage(language);
+    const row = { account_id: ACCOUNT, txn_type: 'adjustment', kind: 'adjustment', txn_status: 'posted',
+      created_at: '2026-12-06T18:00:00Z', net_amount: -150, leg_amounts: [-150] };
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', req => {
+      const params = req.body as Record<string, unknown>;
+      expect(params).toMatchObject({ p_account_id: ACCOUNT, p_filter: 'all' });
+      if (params.p_before_id) {
+        expect(params).toMatchObject({ p_before_id: 'b', p_before_at: row.created_at });
+        return json([{ ...row, transaction_id: 'a', net_amount: 33, leg_amounts: [33] }]);
+      }
+      return json([{ ...row, transaction_id: 'b', has_more: true }]);
+    });
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('+33 CUP'));
+    await press(getButton(label));
+    await waitFor(() => expect(output.share).toHaveBeenCalledTimes(1));
+    const csv = String(output.write.mock.calls[0]?.[1]).split('\n');
+    expect(csv).toHaveLength(3);
+    expect(csv[0]).toContain(headers);
+    expect(csv[1]).toContain(',' + kind + ',,-150,');
+    expect(csv[2]).toContain(',' + kind + ',,33,');
+    await i18n.changeLanguage('es');
+  });
+
+  it('retries a failed read in place without switching to legacy on a service error', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json({ code: 'UNAVAILABLE' }, { status: 503 }));
+    await renderScreen(WalletScreen);
+    const retry = 'No se pudo cargar el historial. Reintentar';
+    await waitFor(() => expect(screenText()).toContain(retry));
+    expect(screenText()).not.toContain('Sin transacciones');
+    expect(backend.requests.some(req => req.path.includes('get_my_wallet_transactions'))).toBe(false);
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([]));
+    await press(getButton(retry));
+    await waitFor(() => expect(screenText()).toContain('Sin transacciones'));
+    expect(screenText()).not.toContain(retry);
+  });
+
+  it('ignores repeated taps and discards a late export after leaving the screen', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([legacy('first', [23])]));
+    const view = await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('+23 CUP'));
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>(resolve => { finish = resolve; });
+    const read = vi.fn(() => waiting);
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', read);
+    await press(getButton('Exportar CSV'));
+    await press(getButton('Exportar CSV'));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await view.unmount();
+    await act(async () => finish(json([{
+      account_id: ACCOUNT, transaction_id: 'old', txn_type: 'adjustment', kind: 'adjustment',
+      txn_status: 'posted', created_at: '2026-12-06T18:00:00Z', net_amount: 23, leg_amounts: [23],
+    }])));
+    expect(output.write).not.toHaveBeenCalled();
+    expect(output.share).not.toHaveBeenCalled();
   });
 });

@@ -161,6 +161,26 @@ export const promotionService = {
     return data as Promotion;
   },
 
+  /** An edit must still match what the operator opened, even on a compatibility retry. */
+  async saveEdit(original: Pick<Promotion, 'id' | 'revision' | 'is_active'>, updates: Partial<Promotion>): Promise<Promotion> {
+    const { id, revision, is_active } = original;
+    if (revision == null) throw new AppError('Actualiza la lista de promociones.', 'PROMOTION_CHANGED', 409);
+    const supabase = getSupabaseClient();
+    const patch = (body: Record<string, unknown>) => supabase.from('promotions').update(body)
+      .eq('id', id).eq('revision', revision).eq('is_active', is_active).select('*');
+    const body = updates as Record<string, unknown>;
+    let { data, error } = await patch(body);
+    if (error && ['PGRST204', '42703'].includes(error.code) && isMissingColumnError(error)
+      && !isMissingRevisionError(error) && TOLERATED_COLUMNS.some(key => key in body && error?.message.includes(key))) {
+      ({ data, error } = await patch(stripTolerated(body)));
+    }
+    if (error) throw error;
+    if (!Array.isArray(data) || data.length !== 1 || data[0]?.id !== id) {
+      throw new AppError('La promoción ya no coincide con la versión abierta.', 'PROMOTION_CHANGED', 409);
+    }
+    return data[0] as Promotion;
+  },
+
   async update(id: string, updates: Partial<Promotion>): Promise<void> {
     const supabase = getSupabaseClient();
     const patch = (u: Record<string, unknown>) =>

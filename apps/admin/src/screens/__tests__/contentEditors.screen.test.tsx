@@ -148,6 +148,26 @@ describe('/blog', () => {
   };
   const existing = { ...draft, id: 'post', created_at: at, author_id: 'author' };
 
+  it.each([
+    ['spanish', 'Guía local', 'Local guide', 'Guía local'],
+    ['english', '  \t ', 'English article', 'English article'],
+    ['untitled', '   ', '\t ', null],
+    ['empty', '', 'Shuttle times', 'Shuttle times'],
+    ['padded', '  Guía  local  ', 'Local guide', 'Guía  local'],
+  ] as const)('labels the %s draft in the table, tooltip and mobile card without writing', async (slug, title_es, title_en, title) => {
+    const expected = title ?? label('blog.no_title');
+    table(path, { ...existing, slug, title_es, title_en });
+    const { container } = await open(Blog);
+    await waitFor(() => expect(container.querySelector('tbody td')?.textContent).toContain(slug));
+    const cell = container.querySelector<HTMLTableCellElement>('tbody td')!;
+    const card = Array.from(container.querySelectorAll('li')).find(item => item.textContent?.includes(slug));
+    expect(card).toBeDefined();
+    expect.soft(cell.textContent).toBe(expected + slug);
+    expect.soft(cell.title).toBe(expected + ' · ' + slug);
+    expect.soft(card!.textContent).toContain(expected + slug);
+    expect(writes()).toEqual([]);
+  });
+
   it('creates a bilingual draft with no publication or notification timestamp', async () => {
     table(path);
     await open(Blog);
