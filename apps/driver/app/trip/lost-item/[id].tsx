@@ -436,7 +436,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
               <Text variant="caption" color="secondary">
                 {t('lost_found.return_fee_label')}
               </Text>
-              <Text variant="body" color="accent">{formatCUP(item.return_fee_cup)}</Text>
+              <Text variant="body" color="primary">{formatCUP(item.return_fee_cup)}</Text>
             </View>
           )}
           <Button
