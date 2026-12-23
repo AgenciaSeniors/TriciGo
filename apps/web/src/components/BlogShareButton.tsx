@@ -43,6 +43,7 @@ export function BlogShareButton({ url, title }: { url: string; title: string }) 
         aria-disabled={state === 'pending'}
         onClick={share}
         style={{
+          minHeight: 44,
           padding: '0.7rem 1.2rem',
           borderRadius: '0.75rem',
           border: '1.5px solid var(--border)',

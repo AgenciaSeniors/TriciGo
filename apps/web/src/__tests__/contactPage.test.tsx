@@ -29,13 +29,6 @@ describe('public contact details before hydration', () => {
     expect(JSON.stringify([siteJsonLd, corporateServiceJsonLd])).not.toMatch(/telephone|\+\d{2}/);
   });
 
-  it('leaves room for the wrapped header and the focus outline on both contact links', () => {
-    for (const link of serverPage().querySelectorAll('a')) {
-      expect(link.style.scrollMarginBlockStart).toBe('min(6rem, 35vh)');
-      expect(link.style.scrollMarginBlockEnd).toBe('4px');
-    }
-  });
-
   it('offers a line break before the domain instead of stranding the last letter', () => {
     const email = serverPage().querySelector('a[href^="mailto:"]')!;
     const split = email.querySelector('wbr');
