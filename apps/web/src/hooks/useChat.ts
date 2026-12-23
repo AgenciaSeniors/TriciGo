@@ -77,6 +77,50 @@ function removeFromQueue(localId: string): void {
   writeQueue(q.filter((m) => m.localId !== localId));
 }
 
+// TG-402: all mounted hooks share one drain. Re-read after each pass for
+// messages queued during a send. Retry failures only for a newer connection notice.
+let queueDraining = false;
+let connectionGeneration = 0;
+type QueueObserver = (item: QueuedMessage, message: ChatMessage | null) => void;
+const queueObservers = new Set<QueueObserver>();
+
+async function drainQueue(): Promise<void> {
+  // Notices received during a send coalesce into one newer retry opportunity.
+  connectionGeneration++;
+  if (queueDraining) return;
+  queueDraining = true;
+  const attempted = new Map<string, number>();
+  try {
+    while (true) {
+      const q = readQueue().filter((item) => attempted.get(item.localId) !== connectionGeneration);
+      if (q.length === 0) return;
+      for (const item of q) {
+        // Capture immediately before this attempt: an earlier notice must not
+        // retry a later item that has not started sending yet.
+        attempted.set(item.localId, connectionGeneration);
+        try {
+          const msg = await chatService.sendMessage(item.rideId, item.senderId, item.body);
+          removeFromQueue(item.localId);
+          for (const observer of queueObservers) observer(item, msg);
+        } catch (err) {
+          if (isFinalChatSendError(err)) {
+            removeFromQueue(item.localId);
+            for (const observer of queueObservers) observer(item, null);
+            continue;
+          }
+          // Transient errors stay queued until the next connection notice.
+          const all = readQueue();
+          writeQueue(all.map((m) => m.localId === item.localId
+            ? { ...m, attemptCount: m.attemptCount + 1 }
+            : m));
+        }
+      }
+    }
+  } finally {
+    queueDraining = false;
+  }
+}
+
 export interface UseChatResult {
   messages: ChatMessageUI[];
   loading: boolean;
@@ -180,41 +224,23 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
   // closes that gap.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const drain = async () => {
-      const q = readQueue();
-      if (q.length === 0) return;
-      for (const item of q) {
-        try {
-          const msg = await chatService.sendMessage(item.rideId, item.senderId, item.body);
-          removeFromQueue(item.localId);
-          // Replace the local pending bubble with the real server msg — but
-          // ONLY when the queued item belongs to THIS ride. The queue is
-          // global; injecting another ride's message into the open thread
-          // showed a foreign bubble until reload.
-          if (item.rideId !== rideId) continue;
-          setMessages((prev) => {
-            const without = prev.filter((m) => m.id !== item.localId);
-            if (without.some((m) => m.id === msg.id)) return without;
-            return [...without, msg];
-          });
-        } catch (err) {
-          if (isFinalChatSendError(err)) {
-            // Retrying would get the same answer: forget it.
-            removeFromQueue(item.localId);
-            if (item.rideId === rideId) setMessages((prev) => prev.filter((m) => m.id !== item.localId));
-            continue;
-          }
-          // Still failing — bump attempt count and leave queued.
-          const all = readQueue();
-          writeQueue(all.map((m) => (m.localId === item.localId
-            ? { ...m, attemptCount: m.attemptCount + 1 }
-            : m)));
-        }
-      }
+    const observer: QueueObserver = (item, msg) => {
+      // The queue is global; echo only into this mounted ride's thread.
+      if (item.rideId !== rideId) return;
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.id !== item.localId);
+        if (!msg || without.some((m) => m.id === msg.id)) return without;
+        return [...without, msg];
+      });
     };
-    if (navigator.onLine) void drain();
+    queueObservers.add(observer);
+    const drain = () => { void drainQueue(); };
+    if (navigator.onLine) drain();
     window.addEventListener('online', drain);
-    return () => window.removeEventListener('online', drain);
+    return () => {
+      queueObservers.delete(observer);
+      window.removeEventListener('online', drain);
+    };
   }, [rideId]);
 
   // ── Send (optimistic + queue on failure) ──

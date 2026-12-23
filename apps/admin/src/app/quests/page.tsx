@@ -1,17 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Trophy, X } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { questService } from '@tricigo/api/services/quest';
 import type { Quest } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
+import { utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { PeriodCell } from '@/components/data/PeriodCell';
 import { otherLabel } from '@/lib/labels';
-
-const QUEST_TYPES = ['trip_count', 'earnings', 'rating', 'hours_online', 'peak_hours'] as const;
 
 const PAGE_SIZE = 20;
 
@@ -20,8 +21,10 @@ type Filter = 'all' | 'active' | 'expired' | 'inactive';
 type QuestState = 'active' | 'expired' | 'inactive';
 
 function questState(q: Quest): QuestState {
-  const expired = new Date(q.end_date) < new Date();
-  if (expired) return 'expired';
+  // The last day counts whole, on Cuba's calendar. As an instant, '2026-12-31' is UTC midnight:
+  // 20:00 of the 30th in Cuba, and the quest read "Expirada" all through its last day.
+  const today = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
+  if (q.end_date < today) return 'expired';
   return q.is_active ? 'active' : 'inactive';
 }
 
@@ -31,6 +34,11 @@ const STATE_CLASS: Record<QuestState, string> = {
   inactive: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
 };
 
+/**
+ * Quests are frozen (TG-142, decision D09): the driver app shows "+N CUP" and nothing pays
+ * reward_cup, so the panel neither creates nor turns one on. Turning one off stays, and nothing
+ * here touches the drivers' progress. Bring the form back only with a server-side payout.
+ */
 export default function QuestsPage() {
   const { t } = useTranslation('admin');
   const questTypeLabel = (type: string): string => {
@@ -56,19 +64,9 @@ export default function QuestsPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
-  const [showCreate, setShowCreate] = useState(false);
-  const [creating, setCreating] = useState(false);
   const [sort, setSort] = useState<SortState | null>({ columnId: 'start_date', direction: 'desc' });
-
-  const [titleEs, setTitleEs] = useState('');
-  const [titleEn, setTitleEn] = useState('');
-  const [descEs, setDescEs] = useState('');
-  const [descEn, setDescEn] = useState('');
-  const [questType, setQuestType] = useState<string>('trip_count');
-  const [targetValue, setTargetValue] = useState('');
-  const [rewardCup, setRewardCup] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [turningOff, setTurningOff] = useState<Quest | null>(null);
+  const closeConfirm = useCallback(() => setTurningOff(null), []);
 
   const loadQuests = useCallback(async () => {
     setLoading(true);
@@ -82,7 +80,6 @@ export default function QuestsPage() {
     } finally {
       setLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
   useEffect(() => {
@@ -105,53 +102,15 @@ export default function QuestsPage() {
     });
   }, [quests, filter, sort]);
 
-  const resetForm = () => {
-    setTitleEs('');
-    setTitleEn('');
-    setDescEs('');
-    setDescEn('');
-    setQuestType('trip_count');
-    setTargetValue('');
-    setRewardCup('');
-    setStartDate('');
-    setEndDate('');
-  };
-
-  const handleCreate = async () => {
-    if (!titleEs || !targetValue || !rewardCup || !startDate || !endDate) return;
-    setCreating(true);
+  const handleDeactivate = async (q: Quest) => {
     try {
-      await questService.createQuest({
-        title_es: titleEs,
-        title_en: titleEn || titleEs,
-        description_es: descEs,
-        description_en: descEn || descEs,
-        quest_type: questType as Quest['quest_type'],
-        target_value: parseFloat(targetValue),
-        reward_cup: parseInt(rewardCup, 10),
-        start_date: startDate,
-        end_date: endDate,
-        is_active: true,
-      });
-      setShowCreate(false);
-      resetForm();
-      setPage(0);
-      await loadQuests();
-      showToast('success', t('quests.toast_created', { defaultValue: 'Misión creada' }));
-    } catch (err) {
-      showToast('error', getErrorMessage(err));
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleToggle = async (q: Quest) => {
-    try {
-      await questService.toggleQuest(q.id, !q.is_active);
-      setQuests((prev) => prev.map((x) => (x.id === q.id ? { ...x, is_active: !q.is_active } : x)));
-      showToast('success', q.is_active
-        ? t('quests.toast_deactivated', { defaultValue: 'Misión desactivada' })
-        : t('quests.toast_activated', { defaultValue: 'Misión activada' }));
+      if (await questService.deactivateQuest(q.id)) {
+        setQuests((prev) => prev.map((x) => (x.id === q.id ? { ...x, is_active: false } : x)));
+        showToast('success', t('quests.toast_deactivated'));
+      } else {
+        showToast('warning', t('quests.toast_gone'));
+        await loadQuests();
+      }
     } catch (err) {
       showToast('error', getErrorMessage(err));
     }
@@ -223,12 +182,7 @@ export default function QuestsPage() {
       {
         id: 'start_date',
         header: t('quests.col_period', { defaultValue: 'Periodo' }),
-        cell: (q) => (
-          <span className="text-ink-muted">
-            {q.start_date} → {q.end_date}
-          </span>
-        ),
-        mono: true,
+        cell: (q) => <PeriodCell from={q.start_date} until={q.end_date} />,
         hideBelow: 'lg',
         width: '200px',
         sortKey: 'start_date',
@@ -240,155 +194,21 @@ export default function QuestsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
-            {t('quests.page_eyebrow', { defaultValue: 'Crecimiento · misiones' })}
-          </p>
-          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
-            {t('quests.title', { defaultValue: 'Misiones' })}
-          </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
-            {t('quests.page_description', { defaultValue: 'Desafíos con recompensa para conductores. Gana retención con metas claras.' })}
-          </p>
-        </div>
-        <button
-          onClick={() => setShowCreate((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
-        >
-          {showCreate ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          {showCreate
-            ? t('quests.cancel', { defaultValue: 'Cancelar' })
-            : t('quests.new_quest', { defaultValue: 'Nueva misión' })}
-        </button>
+      <div>
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          {t('quests.page_eyebrow', { defaultValue: 'Crecimiento · misiones' })}
+        </p>
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
+          {t('quests.title', { defaultValue: 'Misiones' })}
+        </h1>
+        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          {t('quests.page_description', { defaultValue: 'Desafíos con recompensa para conductores. Gana retención con metas claras.' })}
+        </p>
       </div>
 
-      {showCreate && (
-        <div className="admin-card p-5 animate-fade-in">
-          <p className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
-            {t('quests.new_quest', { defaultValue: 'Nueva misión' })}
-          </p>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('quests.form_title_es', { defaultValue: 'Título (ES)' })}
-              </span>
-              <input
-                value={titleEs}
-                onChange={(e) => setTitleEs(e.target.value)}
-                className="h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('quests.form_title_en', { defaultValue: 'Title (EN)' })}
-              </span>
-              <input
-                value={titleEn}
-                onChange={(e) => setTitleEn(e.target.value)}
-                className="h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('quests.form_desc_es', { defaultValue: 'Descripción (ES)' })}
-              </span>
-              <textarea
-                value={descEs}
-                onChange={(e) => setDescEs(e.target.value)}
-                rows={2}
-                className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('quests.form_desc_en', { defaultValue: 'Description (EN)' })}
-              </span>
-              <textarea
-                value={descEn}
-                onChange={(e) => setDescEn(e.target.value)}
-                rows={2}
-                className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('quests.form_type', { defaultValue: 'Tipo' })}
-              </span>
-              <select
-                value={questType}
-                onChange={(e) => setQuestType(e.target.value)}
-                className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-              >
-                {QUEST_TYPES.map((qt) => (
-                  <option key={qt} value={qt}>
-                    {questTypeLabel(qt)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('quests.form_target', { defaultValue: 'Objetivo' })}
-              </span>
-              <input
-                type="number"
-                value={targetValue}
-                onChange={(e) => setTargetValue(e.target.value)}
-                placeholder="20"
-                className="h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('quests.form_reward', { defaultValue: 'Recompensa (CUP)' })}
-              </span>
-              <input
-                type="number"
-                value={rewardCup}
-                onChange={(e) => setRewardCup(e.target.value)}
-                placeholder="50000"
-                className="h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-              />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                  {t('quests.form_start', { defaultValue: 'Inicio' })}
-                </span>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                  {t('quests.form_end', { defaultValue: 'Fin' })}
-                </span>
-                <input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
-                />
-              </label>
-            </div>
-          </div>
-          <div className="mt-4 flex justify-end">
-            <button
-              onClick={() => void handleCreate()}
-              disabled={creating || !titleEs || !targetValue || !rewardCup || !startDate || !endDate}
-              className="rounded-full bg-primary-500 px-4 py-1.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-            >
-              {creating
-                ? t('quests.creating', { defaultValue: 'Creando…' })
-                : t('quests.create', { defaultValue: 'Crear misión' })}
-            </button>
-          </div>
-        </div>
-      )}
+      <p role="note" className="admin-card border-amber-500/40 bg-amber-500/5 px-5 py-3 text-[13px] text-ink">
+        {t('quests.frozen_body')}
+      </p>
 
       <FilterBar<Filter>
         sticky
@@ -407,8 +227,7 @@ export default function QuestsPage() {
         empty={{
           icon: Trophy,
           title: t('quests.empty_title', { defaultValue: 'Sin misiones' }),
-          body: t('quests.empty_body', { defaultValue: 'Crea la primera para motivar a los conductores con recompensas.' }),
-          action: { label: t('quests.new_quest', { defaultValue: 'Nueva misión' }), onClick: () => setShowCreate(true) },
+          body: t('quests.empty_body'),
         }}
         sort={sort}
         onSortChange={setSort}
@@ -416,16 +235,25 @@ export default function QuestsPage() {
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={[
           {
-            label: t('quests.action_activate', { defaultValue: 'Activar' }),
-            visible: (q) => !q.is_active,
-            onClick: (q) => void handleToggle(q),
-          },
-          {
             label: t('quests.action_deactivate', { defaultValue: 'Desactivar' }),
             visible: (q) => q.is_active,
-            onClick: (q) => void handleToggle(q),
+            onClick: setTurningOff,
           },
         ]}
+      />
+
+      <AdminConfirmModal
+        open={!!turningOff}
+        title={t('quests.deactivate_title')}
+        message={t('quests.deactivate_confirm', { title: turningOff?.title_es ?? '' })}
+        confirmLabel={t('quests.deactivate_submit')}
+        variant="warning"
+        onConfirm={async () => {
+          if (!turningOff) return;
+          setTurningOff(null);
+          await handleDeactivate(turningOff);
+        }}
+        onCancel={closeConfirm}
       />
     </div>
   );

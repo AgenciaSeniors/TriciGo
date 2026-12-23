@@ -4,13 +4,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
-import { promotionService, useFeatureFlag } from '@tricigo/api';
+import { promotionService } from '@tricigo/api';
 import { canOpenPanelPath, menuRole, panelCan, panelHome } from '@tricigo/utils/adminPanelAccess';
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useSidebar } from './SidebarContext';
 import { PANEL_NAV } from './panelNav';
 import { focusableIn, openWindow } from '@/components/ui/dialogFocus';
+import { useMenuFlags } from '@/lib/menuFlags';
 import { usePanelRole } from '@/lib/panelRole';
+
+const MENU_FLAGS = [...new Set(PANEL_NAV.flatMap((group) => group.items.flatMap((item) => (item.flag ? [item.flag] : []))))];
 
 function isItemActive(pathname: string, href: string) {
   if (href === '/') return pathname === '/';
@@ -24,22 +27,14 @@ export function Sidebar() {
   const { role } = usePanelRole();
   const panelRole = menuRole(role);
   // Entries of features that are off stay out of the menu (their routes still open). Hidden while
-  // the flag loads or cannot be read: an entry that appears late is better than one that leads to
-  // an empty list. One hook per flag of panelNav.ts.
-  const disputesOn = useFeatureFlag('formal_disputes_enabled');
-  const lostFoundOn = useFeatureFlag('lost_and_found_enabled');
-  const groups = useMemo(() => {
-    const flags: Record<string, boolean> = {
-      formal_disputes_enabled: disputesOn,
-      lost_and_found_enabled: lostFoundOn,
-    };
-    return PANEL_NAV.map((group) => ({
-      ...group,
-      items: group.items.filter(
-        (item) => canOpenPanelPath(panelRole, item.href) && (!item.flag || flags[item.flag] === true),
-      ),
-    })).filter((group) => group.items.length > 0);
-  }, [panelRole, disputesOn, lostFoundOn]);
+  // the flag is not known: an entry that appears late is better than one that leads to an empty list.
+  const flags = useMenuFlags(MENU_FLAGS);
+  const groups = useMemo(() => PANEL_NAV.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => canOpenPanelPath(panelRole, item.href) && (!item.flag || flags[item.flag] === true),
+    ),
+  })).filter((group) => group.items.length > 0), [panelRole, flags]);
 
   // Promotions marketing left waiting: a dot on the menu item, for the people who approve them.
   // Counted when the panel opens, every 2 minutes and when the promotions page changes one;

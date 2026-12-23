@@ -11,9 +11,9 @@ import {
   type CampaignChannel,
   type CampaignSegment,
   type CampaignSendResult,
+  type NewCampaign,
 } from '@tricigo/api';
-import { cityService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { campaignCodeStatus, formatCUP, getErrorMessage, type CampaignCodeInput } from '@tricigo/utils';
 import { havanaLocalToUtcIso } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
@@ -21,7 +21,9 @@ import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
-import { PROMOTION_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
+import {
+  CAMPAIGN_CODE_LABEL, CAMPAIGN_ERROR_LABEL, labelFor, otherLabel, pickupProvinceLabel, pickupProvinceOptions,
+} from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
@@ -30,7 +32,8 @@ type Campaign = {
   id: string;
   name: string;
   segment_type: string;
-  segment_city_id: string | null;
+  /** mig 00798, by_province only: ISO code of the last pickup's province, or 'unknown'. */
+  segment_province?: string | null;
   message_title: string;
   message_body: string;
   promo_code_id: string | null;
@@ -51,16 +54,27 @@ type Campaign = {
   last_error?: string | null;
 };
 
-type Promotion = {
+type Promotion = CampaignCodeInput & {
   id: string;
   code: string;
   type: string | null;
+  discount_percent: number | null;
+  discount_fixed_cup: number | null;
 };
 
-type City = { id: string; name: string; slug: string };
+const PROMOTION_COLUMNS =
+  'id, code, type, discount_percent, discount_fixed_cup, is_active, is_public, grant_only, pending_approval, ' +
+  'valid_from, valid_until, max_uses, current_uses';
 
-// 00707: never_rode, missed_ride and lapsed exist only for passengers (PASSENGER_ONLY_SEGMENTS).
-const SEGMENT_KEYS = ['never_rode', 'missed_ride', 'lapsed', 'new_users', 'power_users', 'inactive', 'all', 'by_city'] as const;
+/** 'PLAYA10 · 10%' or 'LUNES500 · 500 CUP'. bonus_credit is a percentage too (validate_promo_code). */
+function promotionLabel(p: Promotion): string {
+  const value = p.type === 'fixed_discount' ? formatCUP(p.discount_fixed_cup ?? 0) : `${p.discount_percent ?? 0}%`;
+  return `${p.code} · ${value}`;
+}
+
+// Some exist only for passengers (PASSENGER_ONLY_SEGMENTS). 'by_city' is only for old rows: it compares
+// users.city_id, which is empty for every account, so it never reached anybody (00798).
+const SEGMENT_KEYS = ['never_rode', 'missed_ride', 'lapsed', 'new_users', 'power_users', 'inactive', 'all', 'by_province'] as const;
 const CHANNEL_KEYS = ['push', 'email', 'both'] as const;
 const AUDIENCE_KEYS = ['customer', 'driver'] as const;
 
@@ -70,7 +84,7 @@ const defaults = {
   Name: '',
   Audience: 'customer' as const,
   Segment: 'new_users',
-  CityId: '',
+  Province: '',
   Channel: 'push',
   Title: '',
   Body: '',
@@ -85,7 +99,7 @@ export default function CampaignsPage() {
   const segmentLabel = (v: string): string => {
     const fallbacks: Record<string, string> = {
       new_users: 'Recién llegados', power_users: 'Power users', inactive: 'Inactivos',
-      all: 'Todos', by_city: 'Por ciudad',
+      all: 'Todos', by_city: 'Por ciudad', by_province: 'Por provincia de recogida',
       never_rode: 'Nunca pidieron', missed_ride: 'Sin chofer', lapsed: 'Viajaron, +30 días sin pedir',
     };
     return t(`campaigns.segment_${v}`, { defaultValue: fallbacks[v] ?? otherLabel(t) });
@@ -134,7 +148,7 @@ export default function CampaignsPage() {
   const SEGMENT_OPTIONS = SEGMENT_KEYS
     .filter((v) => formAudience === 'customer' || !PASSENGER_ONLY_SEGMENTS.includes(v))
     .map((v) => ({ value: v, label: segmentLabel(v) }));
-  const [formCityId, setFormCityId] = useState(defaults.CityId);
+  const [formProvince, setFormProvince] = useState(defaults.Province);
   const [formChannel, setFormChannel] = useState(defaults.Channel);
   const [formTitle, setFormTitle] = useState(defaults.Title);
   const [formBody, setFormBody] = useState(defaults.Body);
@@ -143,8 +157,8 @@ export default function CampaignsPage() {
   const [formSendNow, setFormSendNow] = useState(defaults.SendNow);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
-  const [cities, setCities] = useState<City[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [promotionsState, setPromotionsState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const { role } = usePanelRole();
   const isAdminRole = role === 'admin' || role === 'super_admin';
@@ -194,28 +208,40 @@ export default function CampaignsPage() {
     return () => clearInterval(timer);
   }, [hasPending, loadCampaigns]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [citiesData, promoData] = await Promise.all([
-          cityService.getAllCities(),
-          (async () => {
-            const supabase = getSupabaseClient();
-            const { data } = await supabase
-              .from('promotions')
-              .select('id, code, type')
-              .eq('is_active', true)
-              .order('code');
-            return (data ?? []) as Promotion[];
-          })(),
-        ]);
-        setCities(citiesData);
-        setPromotions(promoData);
-      } catch {
-        // best-effort
-      }
-    })();
+  const loadPromotions = useCallback(async () => {
+    setPromotionsState('loading');
+    try {
+      const { data, error: dbError } = await getSupabaseClient()
+        .from('promotions')
+        .select(PROMOTION_COLUMNS)
+        .eq('is_active', true)
+        .eq('is_public', true)
+        .order('code');
+      if (dbError) throw dbError;
+      setPromotions((data ?? []) as unknown as Promotion[]);
+      setPromotionsState('ready');
+    } catch {
+      setPromotionsState('error');
+    }
   }, []);
+
+  useEffect(() => {
+    void loadPromotions();
+  }, [loadPromotions]);
+
+  // Only the codes that anybody can use when the message goes out (TG-142, D10). The chosen one stays
+  // in the list if a change of time leaves it out, with the reason, instead of vanishing.
+  const sendAt = (): Date => {
+    const at = formSendNow ? null : scheduleToUtcIso(formSchedule);
+    return at ? new Date(at) : new Date();
+  };
+  const usablePromotions = promotions.filter((p) => campaignCodeStatus(p, sendAt()) === 'active');
+  const chosenPromotion = promotions.find((p) => p.id === formPromoId) ?? null;
+  const promoProblem = (p: Promotion | null): string | null => {
+    const status = p ? campaignCodeStatus(p, sendAt()) : 'active';
+    return status === 'active' ? null : labelFor(t, CAMPAIGN_CODE_LABEL, status);
+  };
+  const chosenProblem = promoProblem(chosenPromotion);
 
   const sortedCampaigns = useMemo(() => {
     if (!sort) return campaigns;
@@ -235,7 +261,9 @@ export default function CampaignsPage() {
     if (!formName.trim()) errors.name = required;
     if (!formTitle.trim()) errors.title = required;
     if (!formBody.trim()) errors.body = required;
-    if (formSegment === 'by_city' && !formCityId) errors.city = t('campaigns.choose_city_error', { defaultValue: 'Elige una ciudad' });
+    if (formSegment === 'by_province' && !formProvince) {
+      errors.province = t('campaigns.placeholder_province', { defaultValue: 'Elige una provincia' });
+    }
     if (!formSendNow) {
       const scheduledAt = scheduleToUtcIso(formSchedule);
       if (!scheduledAt) {
@@ -245,14 +273,15 @@ export default function CampaignsPage() {
       }
     }
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    // The field shows it by itself: it follows the chosen time.
+    return Object.keys(errors).length === 0 && !promoProblem(chosenPromotion);
   };
 
   const resetForm = () => {
     setFormName(defaults.Name);
     setFormAudience(defaults.Audience);
     setFormSegment(defaults.Segment);
-    setFormCityId(defaults.CityId);
+    setFormProvince(defaults.Province);
     setFormChannel(defaults.Channel);
     setFormTitle(defaults.Title);
     setFormBody(defaults.Body);
@@ -266,7 +295,7 @@ export default function CampaignsPage() {
     formName !== defaults.Name ||
     formAudience !== defaults.Audience ||
     formSegment !== defaults.Segment ||
-    formCityId !== defaults.CityId ||
+    formProvince !== defaults.Province ||
     formChannel !== defaults.Channel ||
     formTitle !== defaults.Title ||
     formBody !== defaults.Body ||
@@ -294,6 +323,32 @@ export default function CampaignsPage() {
     else closeDraft();
   };
 
+  /** The reason in words when the server wrote one of its codes; null for a technical message. */
+  const errorText = (lastError: string | null | undefined): string | null =>
+    lastError && Object.hasOwn(CAMPAIGN_ERROR_LABEL, lastError) ? labelFor(t, CAMPAIGN_ERROR_LABEL, lastError) : null;
+
+  /**
+   * The code as it is now, right before saving: it can run out, end or be turned off while the form
+   * is open. send-campaign checks it once more when the message goes out. Returns why not to send.
+   */
+  const recheckPromotion = async (id: string): Promise<string | null> => {
+    const { data, error: dbError } = await getSupabaseClient()
+      .from('promotions')
+      .select(PROMOTION_COLUMNS)
+      .eq('id', id)
+      .maybeSingle();
+    if (dbError) {
+      return t('campaigns.promo_check_failed', { defaultValue: 'No pudimos comprobar el código, así que no se envió nada. Intenta de nuevo.' });
+    }
+    const fresh = data as unknown as Promotion | null;
+    setPromotions((list) => (fresh ? list.map((p) => (p.id === id ? fresh : p)) : list.filter((p) => p.id !== id)));
+    if (!fresh) {
+      setFormPromoId('');
+      return t('campaigns.promo_gone', { defaultValue: 'Ese código ya no existe, así que no se envió nada. Elige otro o envía sin código.' });
+    }
+    return promoProblem(fresh);
+  };
+
   // The warnings the old browser send showed, now from send-campaign's per-channel result.
   const warningsFor = (r: CampaignSendResult): string[] => {
     const w: string[] = [];
@@ -305,7 +360,10 @@ export default function CampaignsPage() {
     // No channel result and 'failed': the recipients could not be read, or the send threw.
     // Not "the segment is empty", which is a 'sent' campaign with zero recipients.
     if (r.status === 'failed' && r.channels.length === 0) {
-      w.push([t('campaigns.send_error', { defaultValue: 'No pudimos enviar la campaña.' }), r.last_error].filter(Boolean).join(' '));
+      w.push(
+        errorText(r.last_error)
+          ?? [t('campaigns.send_error', { defaultValue: 'No pudimos enviar la campaña.' }), r.last_error].filter(Boolean).join(' '),
+      );
       return w;
     }
     if (r.recipient_count === 0) {
@@ -348,11 +406,16 @@ export default function CampaignsPage() {
       // Throws on an unreadable value instead of falling back to "send now" (validateForm already
       // refused it).
       const scheduledAt = formSendNow ? null : havanaLocalToUtcIso(formSchedule);
+      const problem = formPromoId ? await recheckPromotion(formPromoId) : null;
+      if (problem) {
+        showToast('warning', problem, 8000);
+        return;
+      }
       const id = await campaignService.create({
         name: formName,
         audienceRole: formAudience,
-        segmentType: formSegment as CampaignSegment,
-        segmentCityId: formSegment === 'by_city' ? formCityId : null,
+        segmentType: formSegment as NewCampaign['segmentType'],
+        segmentProvince: formSegment === 'by_province' ? formProvince : null,
         title: formTitle,
         body: formBody,
         promoCodeId: formPromoId || null,
@@ -433,13 +496,16 @@ export default function CampaignsPage() {
         id: 'segment_type',
         header: t('campaigns.col_segment', { defaultValue: 'Segmento' }),
         cell: (c) => (
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
-              {audienceLabel(c.audience_role ?? 'customer')}
-            </span>
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
-              {segmentLabel(c.segment_type)}
-            </span>
+          // 10px is a pill on one line and still a box when a long name takes two.
+          <span className="flex flex-wrap items-center gap-1">
+            {[
+              audienceLabel(c.audience_role ?? 'customer'),
+              c.segment_type === 'by_province'
+                ? `${t('segments.col_province', { defaultValue: 'Última recogida' })}: ${pickupProvinceLabel(t, c.segment_province)}`
+                : segmentLabel(c.segment_type),
+            ].map((text) => (
+              <span key={text} className="rounded-[10px] bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">{text}</span>
+            ))}
           </span>
         ),
         hideBelow: 'md',
@@ -456,11 +522,14 @@ export default function CampaignsPage() {
         id: 'status',
         header: t('campaigns.col_status', { defaultValue: 'Estado' }),
         cell: (c) => (
-          <span title={c.last_error ?? undefined}>
+          <span className="flex flex-col items-start gap-1" title={errorText(c.last_error) ? undefined : c.last_error ?? undefined}>
             <StatusBadge domain="campaign" status={c.status} />
+            {errorText(c.last_error) && (
+              <span className="text-[11px] leading-snug text-ink-muted">{errorText(c.last_error)}</span>
+            )}
           </span>
         ),
-        width: '130px',
+        width: '170px',
       },
       {
         id: 'scheduled_at',
@@ -599,21 +668,24 @@ export default function CampaignsPage() {
               )}
             </FormField>
 
-            {formSegment === 'by_city' && (
-              <FormField label={t('campaigns.field_city', { defaultValue: 'Ciudad' })} required error={formErrors.city}>
+            {formSegment === 'by_province' && (
+              <FormField label={t('campaigns.field_province', { defaultValue: 'Provincia de la última recogida' })} required error={formErrors.province}>
                 <select
-                  value={formCityId}
+                  value={formProvince}
                   onChange={(e) => {
-                    setFormCityId(e.target.value);
-                    setFormErrors(({ city: _c, ...rest }) => rest);
+                    setFormProvince(e.target.value);
+                    setFormErrors(({ province: _p, ...rest }) => rest);
                   }}
-                  className={inputCls(!!formErrors.city)}
+                  className={inputCls(!!formErrors.province)}
                 >
-                  <option value="">{t('campaigns.placeholder_city', { defaultValue: 'Elige una ciudad' })}</option>
-                  {cities.map((city) => (
-                    <option key={city.id} value={city.id}>{city.name}</option>
+                  <option value="">{t('campaigns.placeholder_province', { defaultValue: 'Elige una provincia' })}</option>
+                  {pickupProvinceOptions(t).map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
                   ))}
                 </select>
+                <span className="text-[11px] text-ink-muted">
+                  {t('campaigns.province_hint', { defaultValue: 'Es la provincia donde pidió su viaje más reciente. No es donde vive.' })}
+                </span>
               </FormField>
             )}
 
@@ -669,21 +741,35 @@ export default function CampaignsPage() {
               />
             </FormField>
 
-            <FormField label={t('campaigns.field_promo', { defaultValue: 'Código promocional (opcional)' })}>
-              <select
-                value={formPromoId}
-                onChange={(e) => setFormPromoId(e.target.value)}
-                className={inputCls(false)}
-              >
-                <option value="">{t('campaigns.placeholder_no_promo', { defaultValue: 'Sin promoción' })}</option>
-                {promotions.map((promo) => (
-                  <option key={promo.id} value={promo.id}>
-                    {promo.code}
-                    {promo.type ? ` · ${labelFor(t, PROMOTION_TYPE_LABEL, promo.type)}` : ''}
-                  </option>
-                ))}
-              </select>
-            </FormField>
+            <div className="flex flex-col gap-1">
+              <FormField label={t('campaigns.field_promo', { defaultValue: 'Código promocional (opcional)' })} error={chosenProblem ?? undefined}>
+                <select
+                  value={formPromoId}
+                  onChange={(e) => setFormPromoId(e.target.value)}
+                  disabled={promotionsState !== 'ready' && !formPromoId}
+                  className={inputCls(!!chosenProblem)}
+                >
+                  <option value="">{t('campaigns.placeholder_no_promo', { defaultValue: 'Sin promoción' })}</option>
+                  {(chosenPromotion && chosenProblem ? [...usablePromotions, chosenPromotion] : usablePromotions).map((promo) => (
+                    <option key={promo.id} value={promo.id}>{promotionLabel(promo)}</option>
+                  ))}
+                </select>
+              </FormField>
+              {promotionsState === 'error' ? (
+                <p role="alert" className="text-[11px] text-red-600 dark:text-red-400">
+                  {t('campaigns.promo_load_error', { defaultValue: 'No pudimos cargar los códigos.' })}{' '}
+                  <button type="button" onClick={() => void loadPromotions()} className="font-medium underline underline-offset-2">
+                    {t('campaigns.promo_retry', { defaultValue: 'Reintentar' })}
+                  </button>
+                </p>
+              ) : promotionsState === 'ready' && !chosenProblem ? (
+                <p className="text-[11px] text-ink-muted">
+                  {usablePromotions.length === 0
+                    ? t('campaigns.promo_none', { defaultValue: 'No hay códigos públicos que se puedan usar a la hora del envío. Revisa sus fechas y sus usos en Promociones.' })
+                    : t('campaigns.promo_hint', { defaultValue: 'Solo aparecen los códigos públicos que se pueden usar a la hora del envío.' })}
+                </p>
+              ) : null}
+            </div>
 
             <div className="flex flex-col gap-1 md:col-span-2">
               <label className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
@@ -719,7 +805,8 @@ export default function CampaignsPage() {
                 !formName.trim() ||
                 !formTitle.trim() ||
                 !formBody.trim() ||
-                (formSegment === 'by_city' && !formCityId)
+                (formSegment === 'by_province' && !formProvince) ||
+                !!chosenProblem
               }
               className="rounded-full bg-primary-500 px-4 py-1.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
@@ -775,7 +862,7 @@ export default function CampaignsPage() {
           campaignService.audienceCount(
             formSegment as CampaignSegment,
             formAudience,
-            formSegment === 'by_city' ? formCityId : null,
+            formSegment === 'by_province' ? formProvince : null,
           )
         }
         describe={(people) =>
@@ -783,7 +870,9 @@ export default function CampaignsPage() {
             t('campaigns.confirm_reach', {
               defaultValue: '{{audience}}, segmento «{{segment}}»: hoy son {{people}}.',
               audience: audienceLabel(formAudience),
-              segment: segmentLabel(formSegment),
+              segment: formSegment === 'by_province'
+                ? `${segmentLabel(formSegment)} · ${pickupProvinceLabel(t, formProvince)}`
+                : segmentLabel(formSegment),
               people,
             }),
             formChannel !== 'push'
