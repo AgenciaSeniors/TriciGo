@@ -3,7 +3,7 @@
 import { describe, expect } from 'vitest';
 import type { Page } from '@playwright/test';
 import { canOpenPanelPath, type PanelRole } from '@tricigo/utils/adminPanelAccess';
-import { cutText, it, lostControls, smallControls } from './panelPage';
+import { cutText, it, lostControls, smallControls, waitingRides } from './panelPage';
 
 async function expectEverythingFits(page: Page) {
   expect(await cutText(page)).toEqual([]);
@@ -24,7 +24,7 @@ const SIZES = [
 
 describe.concurrent.each(SIZES)('at $width px with text x$text', ({ width, text }) => {
   it.for(['list', 'loading', 'empty', 'filtered', 'past-end', 'error'])('the lists hold: %s', async (show, { open }) => {
-    const page = await open({ show, width, text, waitingRide: true });
+    const page = await open({ show, width, text, waiting: 1 });
     await expectEverythingFits(page);
   });
 
@@ -78,6 +78,45 @@ describe.concurrent.each(SIZES)('at $width px with text x$text', ({ width, text 
   });
 });
 
+describe.concurrent('the red banner of rides without a driver', () => {
+  const SCREENS = [{ width: 360, height: 640, text: 1 }, { width: 360, height: 740, text: 2 }, { width: 1366, height: 657, text: 2 }, { width: 1366, height: 768, text: 1 }];
+  it.for(SCREENS)('with six rides, the one that asked for help and the count are in view at $width x $height, text x$text', async (screen, { open }) => {
+    const page = await open({ ...screen, waiting: 6 });
+    await expectEverythingFits(page);
+    const banner = page.locator('[role="status"]').filter({ hasText: 'pidió ayuda' });
+    expect((await banner.locator('p').first().innerText()).toLowerCase()).toBe('un pasajero pidió ayuda · 6 viajes esperando conductor');
+    // The page keeps more than half of the screen.
+    expect((await banner.boundingBox())!.height).toBeLessThanOrEqual(screen.height * 0.43);
+    const asked = banner.getByRole('link').first();
+    expect(await asked.innerText()).toContain('BIENVENIDA');
+    expect(await asked.getAttribute('href')).toBe('/rides/00000000-0000-4000-8000-0000000000a6/assist');
+    const inView = await asked.evaluate((el) => {
+      const row = el.getBoundingClientRect();
+      const list = el.closest('ul')!.parentElement!.getBoundingClientRect();
+      return Math.min(row.bottom, list.bottom) - row.top;
+    });
+    expect(inView).toBeGreaterThanOrEqual(44);
+  });
+
+  it('a new ride brings a list left scrolled down back to its top', async ({ open }) => {
+    let rides = waitingRides(5);
+    const page = await open({ width: 360, height: 640, answers: { admin_support_waiting_rides_v2: () => ({ body: rides }) } });
+    const list = page.locator('[role="status"] ul').locator('..');
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    // The panel asks again when it is told that the rides changed, as after an assignment.
+    const askAgain = () => page.evaluate(() => { window.dispatchEvent(new Event('tricigo:support-rides-changed')); });
+    await askAgain();
+    await page.waitForTimeout(200);
+    // The same rides again: the list stays where the person put it.
+    expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    rides = [{ ...waitingRides(1)[0]!, ride_id: '00000000-0000-4000-8000-0000000000b9', code: 'NUEVO' }, ...rides];
+    await askAgain();
+    await page.waitForFunction(() => document.querySelector('[role="status"] ul')?.textContent?.includes('NUEVO'), );
+    expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+  });
+});
+
 describe.concurrent('the text really grows', () => {
   // A page whose sizes were all in px would pass every check above without growing.
   it('twice as big in the header, the lists, the windows and the notices', async ({ open }) => {
@@ -99,12 +138,12 @@ describe.concurrent('the text really grows', () => {
 
 describe.concurrent('on a phone', () => {
   it.for(['list', 'past-end', 'error', 'windows'])('every control is as high as a finger: %s', async (show, { open }) => {
-    const page = await open({ show, width: 360, waitingRide: true });
+    const page = await open({ show, width: 360, waiting: 1 });
     expect(await smallControls(page)).toEqual([]);
   });
 
   it.for(PANEL_ROLES)('%s sees its own pages and tools, and they fit at 320 px with text x2', async (role, { open }) => {
-    const page = await open({ width: 320, text: 2, role, waitingRide: true });
+    const page = await open({ width: 320, text: 2, role, waiting: 1 });
     await expectEverythingFits(page);
     // Marketing does not attend rides: neither the red banner nor the support shift.
     const attends = role !== 'marketing';

@@ -7,7 +7,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, LifeBuoy, VolumeX } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import type { SupportWaitingRide } from '@tricigo/api';
@@ -58,6 +58,16 @@ export function SupportWaitingBanner() {
   const { t } = useTranslation('admin');
   const { rides, loadFailed, viewerId } = useSupportWaitingRides();
   const [soundOn, setSoundOn] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // A ride that enters the list, or that just asked for help, is at the top of it: a list left
+  // scrolled down would hide it.
+  const seen = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const keys = rides.map((r) => `${r.ride_id}:${r.help_requested_at ? 'help' : ''}`);
+    if (keys.some((key) => !seen.current.has(key))) listRef.current?.scrollTo?.({ top: 0 });
+    seen.current = new Set(keys);
+  }, [rides]);
 
   // Any click on the panel unlocks the audio the browser keeps locked until then.
   useEffect(() => {
@@ -80,8 +90,10 @@ export function SupportWaitingBanner() {
   ) : null;
 
   if (rides.length === 0) return failNotice;
-  const help = rides.some((r) => r.help_requested_at);
-  const shown = rides.slice(0, 5);
+  // Who asked for help goes first, whoever attends the ride: on a phone only the first ones are in view.
+  const asking = rides.filter((r) => r.help_requested_at);
+  const help = asking.length > 0;
+  const shown = [...asking, ...rides.filter((r) => !r.help_requested_at)].slice(0, 5);
 
   return (
     <>
@@ -89,19 +101,22 @@ export function SupportWaitingBanner() {
       <div
         role="status"
         aria-live="polite"
-        // On a phone several rides filled the whole screen and left no page under them: there the
-        // banner scrolls.
-        className={`max-h-[40dvh] shrink-0 overflow-y-auto border-b px-4 py-2.5 text-white lg:px-6 ${help ? 'border-red-800 bg-red-700' : 'border-amber-800 bg-amber-700'}`}
+        // On a phone several rides filled the whole screen and left no page under them: the list
+        // scrolls. The title does not: it says how many there are.
+        className={`flex max-h-[42dvh] shrink-0 flex-col border-b px-4 py-2.5 text-white lg:px-6 ${help ? 'border-red-800 bg-red-700' : 'border-amber-800 bg-amber-700'}`}
       >
-        <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-col gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <LifeBuoy className="h-4 w-4 shrink-0" strokeWidth={2.4} aria-hidden="true" />
             <p className="min-w-0 flex-1 font-display text-[0.8125rem] font-bold uppercase tracking-wide [overflow-wrap:anywhere] lg:flex-none">
-              {help
-                ? t('ride_assist.banner_help', { defaultValue: 'Un pasajero pidió ayuda' })
-                : rides.length === 1
-                  ? t('ride_assist.banner_title_single', { defaultValue: '1 viaje esperando conductor' })
-                  : t('ride_assist.banner_title_many', { count: rides.length, defaultValue: '{{count}} viajes esperando conductor' })}
+              {[
+                help && (asking.length === 1
+                  ? t('ride_assist.banner_help', { defaultValue: 'Un pasajero pidió ayuda' })
+                  : t('ride_assist.banner_help_many', { n: asking.length })),
+                rides.length > 1
+                  ? t('ride_assist.banner_title_many', { count: rides.length, defaultValue: '{{count}} viajes esperando conductor' })
+                  : !help && t('ride_assist.banner_title_single', { defaultValue: '1 viaje esperando conductor' }),
+              ].filter(Boolean).join(' · ')}
             </p>
             {!soundOn && (
               <span className="inline-flex basis-full items-center gap-1 text-[0.71875rem] text-white lg:basis-auto">
@@ -110,61 +125,63 @@ export function SupportWaitingBanner() {
               </span>
             )}
           </div>
-          {/* The wait times change on every poll: only the title line above is announced. */}
-          <ul aria-live="off" className="flex flex-col gap-1">
-            {shown.map((r) => (
-              <li key={r.ride_id}>
-                <Link
-                  href={`/rides/${r.ride_id}/assist`}
-                  className="group flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg px-2 py-1 text-[0.78125rem] transition-colors hover:bg-black/15 focus-visible:-outline-offset-2 focus-visible:outline-white lg:min-h-0"
-                >
-                  {/* What to do stays at the right of the ride, whatever the ride's data takes. */}
-                  <span className="flex min-w-0 flex-[1_1_12rem] flex-wrap items-center gap-x-3 gap-y-0.5">
-                    <span className="min-w-0 font-mono font-semibold [overflow-wrap:anywhere]">#{r.code}</span>
-                    {/* The vehicle decides which drivers support calls: it goes first, in words. */}
-                    <span className="font-bold uppercase">{rideTypeLabel(t, r.service_type)}</span>
-                    <span className="tabular-nums">{waitLabel(r.wait_s)}</span>
-                    <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere] lg:line-clamp-1">{r.pickup_address} → {r.dropoff_address}</span>
-                    <span className="whitespace-nowrap">{formatCUP(r.estimated_fare_cup)}</span>
-                    {r.help_requested_at && (
-                      // eslint-disable-next-line tricigo/require-dark-variant -- white chip on a banner that is always red, in both themes
-                      <span className={`${CHIP} bg-white font-semibold uppercase text-red-700`}>
-                        {t('ride_assist.chip_help', { defaultValue: 'Pidió ayuda' })}
-                      </span>
-                    )}
-                    <OwnerChip ride={r} viewerId={viewerId} />
-                    {r.is_test && (
-                      <span className={`${CHIP} bg-black/20 font-semibold uppercase`}>
-                        {t('ride_assist.chip_test', { defaultValue: 'Prueba' })}
-                      </span>
-                    )}
-                    {r.pending_offers > 0 && (
-                      <span className="text-[0.6875rem] text-white">
-                        {t('ride_assist.chip_offers', {
-                          count: r.pending_offers,
-                          defaultValue_one: '{{count}} oferta activa',
-                          defaultValue_other: '{{count}} ofertas activas',
-                        })}
-                      </span>
-                    )}
-                  </span>
-                  <span className="ml-auto inline-flex items-center gap-1 text-[0.6875rem] font-semibold uppercase">
-                    {t('ride_assist.banner_assist', { defaultValue: 'Asistir' })}
-                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {rides.length > shown.length && (
-            <p className="px-2 text-[0.71875rem] text-white">
-              {t('ride_assist.banner_more', {
-                count: rides.length - shown.length,
-                defaultValue_one: 'y {{count}} más',
-                defaultValue_other: 'y {{count}} más',
-              })}
-            </p>
-          )}
+          <div ref={listRef} className="flex min-h-[4.5rem] flex-col gap-1.5 overflow-y-auto">
+            {/* The wait times change on every poll: only the title line above is announced. */}
+            <ul aria-live="off" className="flex flex-col gap-1">
+              {shown.map((r) => (
+                <li key={r.ride_id}>
+                  <Link
+                    href={`/rides/${r.ride_id}/assist`}
+                    className="group flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg px-2 py-1 text-[0.78125rem] transition-colors hover:bg-black/15 focus-visible:-outline-offset-2 focus-visible:outline-white lg:min-h-0"
+                  >
+                    {/* What to do stays at the right of the ride, whatever the ride's data takes. */}
+                    <span className="flex min-w-0 flex-[1_1_12rem] flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="min-w-0 font-mono font-semibold [overflow-wrap:anywhere]">#{r.code}</span>
+                      {/* The vehicle decides which drivers support calls: it goes first, in words. */}
+                      <span className="font-bold uppercase">{rideTypeLabel(t, r.service_type)}</span>
+                      <span className="tabular-nums">{waitLabel(r.wait_s)}</span>
+                      <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere] lg:line-clamp-1">{r.pickup_address} → {r.dropoff_address}</span>
+                      <span className="whitespace-nowrap">{formatCUP(r.estimated_fare_cup)}</span>
+                      {r.help_requested_at && (
+                        // eslint-disable-next-line tricigo/require-dark-variant -- white chip on a banner that is always red, in both themes
+                        <span className={`${CHIP} bg-white font-semibold uppercase text-red-700`}>
+                          {t('ride_assist.chip_help', { defaultValue: 'Pidió ayuda' })}
+                        </span>
+                      )}
+                      <OwnerChip ride={r} viewerId={viewerId} />
+                      {r.is_test && (
+                        <span className={`${CHIP} bg-black/20 font-semibold uppercase`}>
+                          {t('ride_assist.chip_test', { defaultValue: 'Prueba' })}
+                        </span>
+                      )}
+                      {r.pending_offers > 0 && (
+                        <span className="text-[0.6875rem] text-white">
+                          {t('ride_assist.chip_offers', {
+                            count: r.pending_offers,
+                            defaultValue_one: '{{count}} oferta activa',
+                            defaultValue_other: '{{count}} ofertas activas',
+                          })}
+                        </span>
+                      )}
+                    </span>
+                    <span className="ml-auto inline-flex items-center gap-1 text-[0.6875rem] font-semibold uppercase">
+                      {t('ride_assist.banner_assist', { defaultValue: 'Asistir' })}
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {rides.length > shown.length && (
+              <p className="px-2 text-[0.71875rem] text-white">
+                {t('ride_assist.banner_more', {
+                  count: rides.length - shown.length,
+                  defaultValue_one: 'y {{count}} más',
+                  defaultValue_other: 'y {{count}} más',
+                })}
+              </p>
+            )}
+          </div>
         </div>
       </div>
       {failNotice}

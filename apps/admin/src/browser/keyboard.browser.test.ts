@@ -188,6 +188,25 @@ describe.concurrent('a window', () => {
     expect(await confirm.isEnabled()).toBe(true);
   });
 
+  it('with something typed, the first Escape does not lose it, in any window', async ({ open }) => {
+    const page = await open({ show: 'windows', width: 1366, height: 900 });
+    await page.getByRole('button', { name: 'Ajustar saldo' }).click();
+    await page.getByRole('spinbutton').fill('1500');
+    await press(page, 'Escape');
+    expect(await page.getByRole('dialog').getByRole('alert').innerText()).toContain('no se ha guardado');
+    expect(await page.getByRole('spinbutton').inputValue()).toBe('1500');
+    await press(page, 'Escape');
+    expect(await page.getByRole('dialog').count()).toBe(0);
+    // One drawn by hand has no place to say it: the first Escape goes to its way out.
+    await page.getByRole('button', { name: 'Ventana dibujada a mano' }).click();
+    await page.getByLabel('Nombre del lugar').fill('Sylvain');
+    await press(page, 'Escape');
+    await expectFocus(page, 'Cancelar');
+    expect(await page.getByLabel('Nombre del lugar').inputValue()).toBe('Sylvain');
+    await press(page, 'Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+  });
+
   it('Enter right after it opens does not confirm', async ({ open }) => {
     const page = await open({ show: 'windows', width: 360 });
     await tabTo(page, 'Suspender conductor');

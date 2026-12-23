@@ -66,8 +66,7 @@ export function AudienceConfirmModal({
     };
   }, [open]);
 
-  // Stable (AdminConfirmModal re-runs its focus effect when it changes), and it does nothing while
-  // the send is on its way: closing then would look like it was canceled.
+  // It does nothing while the send is on its way: closing then would look like it was canceled.
   const cancel = useCallback(() => {
     if (!sendingRef.current) cancelRef.current();
   }, []);

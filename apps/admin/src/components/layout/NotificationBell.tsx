@@ -130,7 +130,7 @@ export function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-[min(22rem,calc(100dvh-15rem))] overflow-y-auto">
+          <div className="max-h-[max(120px,min(22rem,calc(100dvh-240px)))] overflow-y-auto">
             {/* Urgent: live SOS, each linking to its incident detail. */}
             {sosAlerts.map((a) => (
               <Link key={a.id} href={`/incidents/${a.id}`} onClick={close} className={`${ROW} items-start`}>

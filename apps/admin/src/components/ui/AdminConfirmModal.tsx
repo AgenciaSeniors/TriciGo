@@ -10,6 +10,7 @@ interface AdminConfirmModalProps {
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'danger' | 'warning' | 'default';
+  /** Return the promise of what it starts: the window waits for it, and a failed one can be retried. */
   onConfirm: () => void;
   onCancel: () => void;
   inputValue?: string;
@@ -40,10 +41,12 @@ export function AdminConfirmModal({
       title={title}
       description={message}
       onClose={onCancel}
+      // An action on its way cannot be called back: closing the question would say it was.
+      busy={confirming}
       initialFocus={cancelRef}
       actions={
         <>
-          <DialogButton ref={cancelRef} onClick={onCancel}>{cancelLabel ?? t('common.cancel')}</DialogButton>
+          <DialogButton ref={cancelRef} onClick={onCancel} disabled={confirming}>{cancelLabel ?? t('common.cancel')}</DialogButton>
           <DialogButton
             tone={variant === 'default' ? 'primary' : variant}
             onClick={async () => {

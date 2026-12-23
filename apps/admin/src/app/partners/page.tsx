@@ -19,7 +19,7 @@
 // counters are gone.
 // ============================================================
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Gift, Plus } from 'lucide-react';
 import { partnerPlaceService, walletService, TRICIGO_CATEGORIES } from '@tricigo/api';
@@ -81,10 +81,21 @@ export default function PartnersPage() {
    * Best effort by design: it never blocks and never clears. If the reverse
    * lookup fails the fields stay exactly as they were and remain editable.
    */
+  // One number per opening of the form: an address or a photo that arrives late belongs to the
+  // place it was asked for, not to the next one that is open.
+  const opening = useRef(0);
+  const openForm = (next: AdminPartnerPlaceInput) => {
+    opening.current += 1;
+    setForm(next);
+    setUploadingPhoto(false);
+    setShowForm(true);
+  };
+
   const fillFromPin = useCallback(async (lat: number, lng: number) => {
+    const asked = opening.current;
     try {
       const s = await reverseGeocodeStructured(lat, lng);
-      if (!s) return;
+      if (!s || asked !== opening.current) return;
       // `street` comes back EMPTY when the pin lands on a known place — the
       // name is in `poiName` then. Using street alone would blank the address
       // in the most common case for a partner business, which IS a POI.
@@ -123,7 +134,7 @@ export default function PartnersPage() {
   }, []);
 
   const openEdit = (p: AdminPartnerPlace) => {
-    setForm({
+    openForm({
       id: p.id, name: p.name, category: p.category,
       latitude: p.latitude, longitude: p.longitude,
       discount_percent: p.discount_percent, tagline: p.tagline ?? '',
@@ -133,7 +144,6 @@ export default function PartnersPage() {
       radius_m: p.radius_m, is_active: p.is_active,
       valid_until: p.valid_until,
     });
-    setShowForm(true);
   };
 
   const handleSave = async () => {
@@ -204,7 +214,7 @@ export default function PartnersPage() {
           </p>
         </div>
         <button
-          onClick={() => { setForm({ ...emptyForm }); setShowForm(true); }}
+          onClick={() => openForm({ ...emptyForm })}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-black hover:bg-primary-400"
         >
           <Plus className="h-4 w-4" /> Nuevo lugar

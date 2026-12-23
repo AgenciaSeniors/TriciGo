@@ -90,7 +90,7 @@ export function AdjustWalletModal({
 
   const label = 'font-mono text-2xs uppercase tracking-[0.12em] text-ink-subtle';
   const segment = (selected: boolean, on: string) =>
-    `min-h-10 flex-[1_1_7rem] rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${selected ? on : 'text-ink-muted hover:text-ink'}`;
+    `min-h-10 flex-[1_1_7rem] rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${selected ? on : 'text-ink-muted hover:text-ink'}`;
   const field = 'rounded-lg border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm';
 
   return (
@@ -130,6 +130,7 @@ export function AdjustWalletModal({
           <div className="mt-1.5 flex flex-wrap gap-1 rounded-lg border border-line p-0.5">
             <button
               type="button"
+              disabled={loading}
               aria-pressed={accountType === 'customer_cash'}
               onClick={() => setAccountType('customer_cash')}
               className={segment(accountType === 'customer_cash', 'bg-ink text-surface')}
@@ -138,6 +139,7 @@ export function AdjustWalletModal({
             </button>
             <button
               type="button"
+              disabled={loading}
               aria-pressed={accountType === 'tricicoin'}
               onClick={() => setAccountType('tricicoin')}
               className={segment(accountType === 'tricicoin', 'bg-ink text-surface')}
@@ -156,6 +158,7 @@ export function AdjustWalletModal({
         <div className="mt-1.5 flex flex-wrap gap-1 rounded-lg border border-line p-0.5">
           <button
             type="button"
+            disabled={loading}
             aria-pressed={direction === 'credit'}
             onClick={() => setDirection('credit')}
             className={segment(direction === 'credit', 'bg-emerald-700 text-white')}
@@ -164,6 +167,7 @@ export function AdjustWalletModal({
           </button>
           <button
             type="button"
+            disabled={loading}
             aria-pressed={direction === 'debit'}
             onClick={() => setDirection('debit')}
             className={segment(direction === 'debit', 'bg-red-700 text-white')}

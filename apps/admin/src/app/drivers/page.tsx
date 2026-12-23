@@ -16,7 +16,7 @@ import { CUBA_PROVINCES } from '@tricigo/utils';
 import { personLabel } from '@/components/data/PersonCell';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
-import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
+import { PANEL_PAGE_SIZES, usePanelList, usePanelAnswer } from '@/hooks/usePanelList';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { ListEmptyState } from '@/components/data/ListEmptyState';
 import { SortableHeader } from '@/components/ui/SortableHeader';
@@ -140,10 +140,13 @@ export default function DriversPage() {
     setSort({ columnId, direction: sortKey === columnId && sortDirection === 'asc' ? 'desc' : 'asc' });
   }
 
-  const pendingCount = usePanelMetadata(useCallback((signal: AbortSignal) =>
+  const pendingCount = usePanelAnswer(useCallback((signal: AbortSignal) =>
     panelReadService.getDriversTotal(filters, signal, now, 'pending'), [filters, now]));
-  const onlineCount = usePanelMetadata(useCallback((signal: AbortSignal) =>
+  const onlineCount = usePanelAnswer(useCallback((signal: AbortSignal) =>
     panelReadService.getDriversTotal(filters, signal, now, 'online'), [filters, now]));
+
+  // «No disponible» is for a total nobody could read, not for one still on its way.
+  const total = (count: number | null | undefined) => (count === undefined ? '…' : count ?? t('pagination.total_unavailable'));
 
   function clearFilters() {
     setSearch('');
@@ -214,11 +217,11 @@ export default function DriversPage() {
             {t('drivers.title', { defaultValue: 'Conductores' })}
           </h1>
           <p className="mt-1 text-sm text-ink-muted">
-            {failed ? t('pagination.total_unavailable') : drivers.length} {t('drivers.in_page', { defaultValue: 'en esta página' })}
+            {failed ? t('pagination.total_unavailable') : loading ? '…' : drivers.length} {t('drivers.in_page', { defaultValue: 'en esta página' })}
             {' · '}
-            <span className="text-amber-800 dark:text-amber-400">{pendingCount ?? t('pagination.total_unavailable')} {t('drivers.pending_label', { defaultValue: 'por aprobar' })}</span>
+            <span className="text-amber-800 dark:text-amber-400">{total(pendingCount)} {t('drivers.pending_label', { defaultValue: 'por aprobar' })}</span>
             {' · '}
-            <span className="text-green-800 dark:text-green-400">{onlineCount ?? t('pagination.total_unavailable')} {t('drivers.online_label', { defaultValue: 'en línea' })}</span>
+            <span className="text-green-800 dark:text-green-400">{total(onlineCount)} {t('drivers.online_label', { defaultValue: 'en línea' })}</span>
             {cargoOnlyTotal !== null && <>{' · '}{t('drivers.cargo_only_total', { total: cargoOnlyTotal })}</>}
           </p>
         </div>

@@ -96,8 +96,9 @@ export function SendGiftModal({ open, loading = false, onConfirm, onCancel }: Se
     <button
       type="button"
       aria-pressed={mode === value}
+      disabled={loading}
       onClick={() => { setMode(value); setQuery(''); forgetRecipient(); }}
-      className={`min-h-10 flex-[1_1_7rem] rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${mode === value ? 'bg-ink text-surface' : 'text-ink-muted hover:text-ink'}`}
+      className={`min-h-10 flex-[1_1_7rem] rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${mode === value ? 'bg-ink text-surface' : 'text-ink-muted hover:text-ink'}`}
     >
       {text}
     </button>
@@ -192,6 +193,14 @@ export function SendGiftModal({ open, loading = false, onConfirm, onCancel }: Se
           className={`resize-none py-2 ${field}`}
         />
       </label>
+
+      {/* What is sent, as it is sent: the amount is rounded to a whole CUP. */}
+      {valid && recipient && (
+        <p className="mt-3 rounded-lg border border-line bg-surface-sunken/50 p-3 text-sm text-ink">
+          <span className={`mb-1 block font-semibold ${label}`}>{t('admin_ops.preview', { defaultValue: 'Vista previa' })}</span>
+          +<span className="font-mono">{amount.toLocaleString('es-CU')}</span> CUP → {recipient.full_name}
+        </p>
+      )}
     </AdminDialog>
   );
 }

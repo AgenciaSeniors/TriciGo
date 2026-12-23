@@ -296,10 +296,11 @@ export function FleetReview({ corporateAccountId, canReview = true }: Props) {
         title="Rechazar conductor"
         description={rejecting ? [rejecting.driver_name, rejecting.driver_phone].filter(Boolean).join(' · ') : undefined}
         onClose={closeReject}
+        busy={rejecting !== null && busyIds.has(rejecting.id)}
         initialFocus={reasonRef}
         actions={
           <>
-            <DialogButton onClick={closeReject}>{t('common.cancel')}</DialogButton>
+            <DialogButton onClick={closeReject} disabled={rejecting !== null && busyIds.has(rejecting.id)}>{t('common.cancel')}</DialogButton>
             <DialogButton
               tone="danger"
               onClick={() => { if (rejecting) void reject(rejecting); }}

@@ -63,11 +63,25 @@ export function AdminDialog({
     if (!latest.current.busy) latest.current.onClose();
   };
 
+  // Something typed here is not lost to a click outside or to one Escape: the window says so, and a
+  // second Escape leaves. «Cancelar» and the × are not an accident: they close at once.
+  const typed = useRef(false);
+  const asked = useRef(false);
+  const [warning, setWarning] = useState(false);
+  const warn = (on: boolean) => { asked.current = on; setWarning(on); };
+  const closeByAccident = (again: boolean) => {
+    if (latest.current.busy) return;
+    if (!typed.current || (again && asked.current)) requestClose();
+    else warn(true);
+  };
+
   const visible = open && mounted;
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!visible || !panel) return;
-    const closed = openWindow(panel, requestClose);
+    typed.current = false;
+    warn(false);
+    const closed = openWindow(panel, () => closeByAccident(true));
     // Without scrolling: a long window opens at its title, not at its buttons.
     const content = contentRef.current;
     const first = initialFocus?.current ?? (content && focusableIn(content)[0]) ?? focusableIn(panel)[0] ?? panel;
@@ -89,7 +103,7 @@ export function AdminDialog({
       onClick={(e) => {
         // React sends the clicks of a portal to its React parents (a row, a card that is a link).
         e.stopPropagation();
-        if (e.target === e.currentTarget && !pressedInside.current) requestClose();
+        if (e.target === e.currentTarget && !pressedInside.current) closeByAccident(false);
         pressedInside.current = false;
       }}
     >
@@ -101,6 +115,7 @@ export function AdminDialog({
         aria-describedby={description ? descriptionId : undefined}
         aria-busy={busy || undefined}
         tabIndex={-1}
+        onInput={() => { typed.current = true; if (asked.current) warn(false); }}
         className={`my-auto max-h-[calc(100dvh-1.5rem)] w-full ${WIDTH[size]} overflow-y-auto rounded-2xl border border-line bg-surface-elevated p-4 text-ink shadow-elev-3 [overflow-wrap:anywhere] focus-visible:outline-none sm:p-6`}
       >
         <div className="flex items-start justify-between gap-3">
@@ -129,6 +144,11 @@ export function AdminDialog({
           </p>
         )}
         {children && <div ref={contentRef} className="mt-4">{children}</div>}
+        {warning && (
+          <p role="alert" className="sticky bottom-0 z-10 mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+            {t('common.unsaved_window')}
+          </p>
+        )}
         {actions && <div className="mt-5 flex flex-wrap justify-end gap-2">{actions}</div>}
       </div>
     </div>,

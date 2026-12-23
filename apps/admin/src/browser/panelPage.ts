@@ -92,6 +92,15 @@ const WAITING_RIDE = {
   owner_on_shift: true, owner_assigned_at: '2026-12-23T12:06:00Z', owner_opened_at: null,
 };
 
+/** As the server sends them to the operator of the fixture, whose own rides go first. */
+export const waitingRides = (n: number) => Array.from({ length: n }, (_, i) => ({
+  ...WAITING_RIDE,
+  ride_id: `00000000-0000-4000-8000-0000000000a${i + 1}`,
+  code: i === n - 1 ? WAITING_RIDE.code : `VIAJE-${i + 1}`,
+  help_requested_at: i === n - 1 ? WAITING_RIDE.help_requested_at : null,
+  ...(i < n - 1 && { owner_id: '00000000-0000-4000-8000-000000000001', owner_name: 'Yo' }),
+}));
+
 export const METRICS = {
   active_rides: 3, searching_rides: 1, total_rides_today: 40, open_incidents: 2, completed_today: 20, canceled_today: 4,
   online_with_signal: 12, commission_today: 1234567, drivers_to_review: 5, unfinished_signups: 824, pending_businesses: 1,
@@ -108,13 +117,14 @@ export interface OpenOptions {
   role?: string;
   /** What the server answers, by function name. A function decides it on each call. */
   answers?: Record<string, Answer>;
-  waitingRide?: boolean;
+  /** Rides waiting for a driver in the red banner. The last one asked for help. */
+  waiting?: number;
   /** The system's «reduce motion». On by default: nothing to wait for. */
   motion?: 'reduce' | 'no-preference';
 }
 
 async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> {
-  const { show = 'list', width, height = 740, text = 1, theme = 'light', role = 'super_admin', answers = {}, waitingRide = false, motion = 'reduce' } = options;
+  const { show = 'list', width, height = 740, text = 1, theme = 'light', role = 'super_admin', answers = {}, waiting = 0, motion = 'reduce' } = options;
   const context = await browser.newContext({
     viewport: { width, height }, colorScheme: theme, locale: 'es', reducedMotion: motion, timezoneId: 'America/Havana',
   });
@@ -122,7 +132,7 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
   const data: Record<string, Answer> = {
     get_admin_dashboard_metrics: METRICS,
     ops_vehicles_to_review: 4,
-    admin_support_waiting_rides_v2: waitingRide ? [WAITING_RIDE] : [],
+    admin_support_waiting_rides_v2: waitingRides(waiting),
     ...answers,
   };
   await context.route('**/*', async (route) => {
