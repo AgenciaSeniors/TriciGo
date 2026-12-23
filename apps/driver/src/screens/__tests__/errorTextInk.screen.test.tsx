@@ -28,6 +28,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import LoginScreen from '../../../app/(auth)/login';
 import DocumentsScreen from '../../../app/onboarding/documents';
+import ReviewScreen from '../../../app/onboarding/review';
 import TicketDetailScreen from '../../../app/profile/ticket-detail';
 import {
   allClasses,
@@ -111,6 +112,33 @@ describe.each(SCHEMES)('error texts in the %s theme (TG-100)', { timeout: 30_000
     await waitFor(() => expect(screenText()).toContain(message), 2000);
 
     const m = await measure(message, scheme, SCREEN_DARK);
+    expect(m.ink, m.why).toBe(hex(parseColor(colors.error.light)!));
+    expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('driver onboarding review: a failed submission reads on the always-dark screen', async () => {
+    const user = { id: '22222222-2222-4222-8222-222222222222', email: 'conductor@example.com', full_name: 'Juan Pérez', phone: '+5355550100', role: 'customer' };
+    backend.onPath('/rest/v1/', (req) =>
+      req.method === 'GET' ? json([]) : json({ code: 'XX000', message: 'boom' }, { status: 500 }));
+    useAuthStore.getState().setUser(user as never);
+    await backend.signIn({ id: user.id });
+    const draft = useOnboardingStore.getState();
+    draft.reset();
+    draft.setPersonalInfo({
+      full_name: 'Juan Pérez', phone: '+5355550100', email: 'conductor@example.com', identity_number: '00010100000',
+      province: 'la_habana', municipality: 'playa', address: 'Calle 23 e/ L y M', has_criminal_record: false, criminal_record_details: '',
+    });
+    draft.setVehicle({ type: 'triciclo', make: 'Minerva', model: 'M1', year: '2020', color: 'Rojo', plate_number: 'T123456', capacity: '4' } as never);
+    for (const doc of useOnboardingStore.getState().documents) useOnboardingStore.getState().setDocumentUploaded(doc.document_type);
+    useOnboardingStore.getState().setDriverProfileId('dp-1');
+    useDriverStore.getState().setProfile({ id: 'dp-1', user_id: user.id, status: 'pending_verification' } as never);
+    await renderScreen(ReviewScreen);
+    const terms = tr('onboarding.accept_terms', { ns: 'driver' });
+    await press(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${terms}"]`)!);
+    await press(getButton(tr('onboarding.submit', { ns: 'driver' })));
+    await waitFor(() => expect(screenText()).toContain(tr('errors.generic', { ns: 'driver' })));
+
+    const m = await measure(tr('errors.generic', { ns: 'driver' }), scheme, SCREEN_DARK);
     expect(m.ink, m.why).toBe(hex(parseColor(colors.error.light)!));
     expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
   });
