@@ -146,6 +146,7 @@ function fareFixture(
       ),
       maxBillableWaitMinutes: 20,
       zoneMinimums,
+      zoneMinimumsRead: true,
     },
   };
 }

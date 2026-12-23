@@ -1,20 +1,23 @@
 // Per-destination airport transfer page (e.g. /transporte/aeropuerto-la-habana/vedado).
 // Targets "taxi del aeropuerto de La Habana al <destino>" — high transactional
-// intent. Honest pricing (orientative only). Service + BreadcrumbList JSON-LD.
+// intent. Honest pricing: the measured trip to one named place, by hour, and the
+// estimate of the real address before confirming. Service + BreadcrumbList JSON-LD.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { AirportFares } from '@/components/AirportFares';
 import { JsonLd } from '@/components/JsonLd';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, AIRPORT_ROUTES, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
+import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
 
-// Hourly, like the list of published posts it reads (lib/blog-server.ts).
-export const revalidate = 3600;
+// Every 10 minutes, like the prices it shows (lib/public-fares-server.ts).
+export const revalidate = 600;
 // The list is complete: Next answers any other address with the whole 404 page.
 // notFound() alone would send its HTML empty (src/middleware.ts).
 export const dynamicParams = false;
@@ -51,7 +54,7 @@ export default async function AirportRoutePage({
   if (!r) notFound();
   const otherRoutes = AIRPORT_ROUTES.filter(route => route.slug !== r.slug);
   // The guide is linked only while it is published (TG-16).
-  const published = await getPublishedSlugsServer();
+  const [published, fares] = await Promise.all([getPublishedSlugsServer(), getPublicFaresServer()]);
 
   const url = `${SITE}${AIRPORT.hubPath}/${r.slug}`;
 
@@ -63,7 +66,7 @@ export default async function AirportRoutePage({
     description: r.intro,
     provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: 'La Habana, Cuba' },
-    // This page is static. Only a driver accepting the request confirms pickup.
+    // No price here: the one of the page is an example. Only a driver accepting the request confirms pickup.
     offers: { '@type': 'Offer', priceCurrency: 'CUP' },
   };
 
@@ -79,7 +82,7 @@ export default async function AirportRoutePage({
   };
 
   return (
-    <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main className="transport-hub" style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
@@ -101,6 +104,7 @@ export default async function AirportRoutePage({
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
         {r.intro}
       </p>
+      <AirportFares fares={fares} trip={r.trip} />
       <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1rem' }}>
         {AIRPORT.bookingNote}
       </p>

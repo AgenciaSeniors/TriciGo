@@ -11,12 +11,16 @@
 // the app falls back to service_type_configs when no rule matches, but a
 // missing or overlapping band is a data error, and a guessed price is worse
 // than none (R4 of the plan review).
+//
+// The airport pages show the price of a trip measured beforehand instead, with
+// the same rows and the airport minimum (buildRouteFares).
 
 import { calculateBaseFare } from '@tricigo/utils/fareCalculator';
 import { formatCUP } from '@tricigo/utils/currency';
 import es from '@tricigo/i18n/locales/es/web.json';
 
 export const PUBLIC_FARE_TEXT = es.public_fares;
+export const AIRPORT_FARE_TEXT = es.airport_fares;
 
 /** The four bands every vehicle has, in Cuban time, start inclusive and end exclusive. */
 export const BANDS = [
@@ -93,7 +97,14 @@ function allDays(days: number[] | null): boolean {
   return [0, 1, 2, 3, 4, 5, 6].every((d) => days.includes(d));
 }
 
-function vehicleFares(config: FareConfigRow, rules: FareRuleRow[]): VehicleFares | null {
+/** The road of a trip, measured beforehand. */
+export interface FareTrip {
+  metres: number;
+  seconds: number;
+}
+
+/** The price by band: its lower bound, or the one of `trip` with `zoneMinimum` as the floor. */
+function vehicleFares(config: FareConfigRow, rules: FareRuleRow[], trip?: FareTrip, zoneMinimum = 0): VehicleFares | null {
   if (!isAmount(config.min_fare_cup)) return null;
   const byBand = new Map<number, FareRuleRow>();
   for (const rule of rules) {
@@ -113,7 +124,14 @@ function vehicleFares(config: FareConfigRow, rules: FareRuleRow[]): VehicleFares
     if (!isAmount(base) || !isAmount(km) || !isAmount(min) || !isAmount(floor)) return null;
     // The server's floor is the configuration minimum. A band below it is inconsistent.
     if (config.min_fare_cup > floor) return null;
-    const { fare } = calculateBaseFare({ baseFare: base, perKmRate: km, perMinRate: min, minimumFare: floor, distanceKm: 0, durationMin: 0 });
+    const { fare } = calculateBaseFare({
+      baseFare: base,
+      perKmRate: km,
+      perMinRate: min,
+      minimumFare: Math.max(floor, zoneMinimum),
+      distanceKm: (trip?.metres ?? 0) / 1000,
+      durationMin: (trip?.seconds ?? 0) / 60,
+    });
     bands.push({ ...BANDS[i], fromCup: fare });
   }
   const free = config.free_wait_minutes;
@@ -121,7 +139,12 @@ function vehicleFares(config: FareConfigRow, rules: FareRuleRow[]): VehicleFares
 }
 
 /** The prices of `vehicles`, in that order. A vehicle without an active configuration row is left out. */
-export function buildFareTable(vehicles: string[], configs: FareConfigRow[], rules: FareRuleRow[]): FareTable {
+export function buildFareTable(
+  vehicles: string[],
+  configs: FareConfigRow[],
+  rules: FareRuleRow[],
+  route?: { trip: FareTrip; zoneMinimums: ZoneMinimumRow[] },
+): FareTable {
   const out: VehicleFares[] = [];
   for (const slug of vehicles) {
     const config = configs.filter((c) => c.slug === slug);
@@ -129,10 +152,51 @@ export function buildFareTable(vehicles: string[], configs: FareConfigRow[], rul
     const fares = vehicleFares(
       config[0],
       rules.filter((r) => r.service_type === slug),
+      route?.trip,
+      // Two rows for one vehicle: the higher one is the floor.
+      Math.max(0, ...(route?.zoneMinimums ?? []).filter((z) => z.service_type === slug).map((z) => z.min_fare_cup)),
     );
     if (fares) out.push(fares);
   }
   return { vehicles: out };
+}
+
+/** The airport pages price the cars: they have room for the luggage, and the zone minimum is theirs. */
+export const AIRPORT_VEHICLES: readonly string[] = ['auto_standard', 'auto_confort'];
+
+export interface RouteFares {
+  vehicles: string[];
+  /** Consecutive bands with the same prices are one row; the amounts go in the order of `vehicles`. */
+  rows: { start: string; end: string; amounts: number[] }[];
+}
+
+/** The prices of a trip from the airport, or null when they are not known for certain. */
+export function buildRouteFares(
+  data: { configs: FareConfigRow[]; rules: FareRuleRow[]; zoneMinimums: ZoneMinimumRow[]; zoneMinimumsRead: boolean },
+  trip: FareTrip,
+): RouteFares | null {
+  if (!data.zoneMinimumsRead) return null;
+  const { vehicles } = buildFareTable([...AIRPORT_VEHICLES], data.configs, data.rules, { trip, zoneMinimums: data.zoneMinimums });
+  if (vehicles.length === 0) return null;
+  const rows: RouteFares['rows'] = [];
+  BANDS.forEach(({ start, end }, i) => {
+    const amounts = vehicles.map((v) => v.bands[i]!.fromCup);
+    const last = rows[rows.length - 1];
+    if (last && last.amounts.every((amount, j) => amount === amounts[j])) last.end = end;
+    else rows.push({ start, end, amounts });
+  });
+  return { vehicles: vehicles.map((v) => v.slug), rows };
+}
+
+/** "Auto: 24,250 CUP", or its range when the hour changes it. */
+export function routePriceLine(fares: RouteFares): string {
+  const amounts = fares.rows.map((r) => r.amounts[0]!);
+  const low = Math.min(...amounts);
+  const high = Math.max(...amounts);
+  const vehicle = vehicleLabel(fares.vehicles[0]!);
+  return low === high
+    ? fill(AIRPORT_FARE_TEXT.one_price, { vehicle, amount: formatCUP(low) })
+    : fill(AIRPORT_FARE_TEXT.price_range, { vehicle, low: formatCUP(low), high: formatCUP(high) });
 }
 
 /** The band (0 to 3) that a Cuban wall-clock time "HH:MM" or "HH:MM:SS" falls in. */
@@ -179,6 +243,15 @@ export function waitNotice(freeMinutes: (number | null)[], cap: number | null): 
 
 export function bandLabel(band: { start: string; end: string }): string {
   return fill(PUBLIC_FARE_TEXT.band, band);
+}
+
+/** The hours of a row of buildRouteFares. */
+export function routeBandLabel(row: { start: string; end: string }): string {
+  return row.start === row.end ? AIRPORT_FARE_TEXT.any_time : bandLabel(row);
+}
+
+export function routeFareIntro(place: string): string {
+  return fill(AIRPORT_FARE_TEXT.intro, { place });
 }
 
 export function fromLabel(amountCup: number): string {
