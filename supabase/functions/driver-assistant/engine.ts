@@ -6,7 +6,7 @@ import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
 import { GREETINGS, LIGHT, type Needs, numbered, OPENINGS, PHRASES } from './phrases.ts';
 import { published, systemPrompt, TOOLS } from './prompt.ts';
-import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, weight, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
+import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, messageSize, MODELS, ProviderError, requestSize, weight, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
 
 /** The opening is one of them. */
@@ -169,10 +169,12 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       // An answer that came with the readings was chosen without them: it is not used.
       messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
       const contents = await Promise.all(calls.map(read));
+      let total = size(messages);
       calls.forEach((call, index) => {
-        const message: ChatMessage = { role: 'tool', toolCallId: call.id, content: contents[index] };
-        const fits = size([...messages, message]) <= MAX_INPUT_CHARS - ROOM_FOR_CORRECTION;
-        messages.push(fits ? message : { ...message, content: NO_ROOM });
+        let message: ChatMessage = { role: 'tool', toolCallId: call.id, content: contents[index] };
+        if (total + messageSize(message) > MAX_INPUT_CHARS - ROOM_FOR_CORRECTION) message = { ...message, content: NO_ROOM };
+        total += messageSize(message);
+        messages.push(message);
       });
       continue;
     }

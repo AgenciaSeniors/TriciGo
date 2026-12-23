@@ -386,14 +386,15 @@ describe('limits', () => {
   const bothGuides = guides.map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
   const chatter = { ...(answer({ frases: Array(12).fill(long(20)) }) as Completion), content: long(300) };
   const again = Array.from({ length: 7 }, (_, index) => call('leer_guia', { id: guides[0]!.id }, `again_${index}`));
-  const endless = { content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 100 }, (_, index) => call(long(900), { id: long(900) }, `x${index}`))] };
+  const endless = { content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 1000 }, (_, index) => call(long(900), { id: long(900) }, `x${index}`))] };
   it.each<[string, string, number, Reply[], string?]>([
     ['reads all there is, and answers after a correction', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, chatter, answer()]],
     ['reads all at once', 'ok', 3, [{ toolCalls: [...everything, ...bothGuides] }, chatter, answer()]],
     ['writes to it in emoji', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, chatter, answer()], '🛺'],
     // The review of the code: seven readings of the same guide in each answer went over the reserve.
     ['reads the same guide again and again', 'fallback', 4, Array(4).fill({ toolCalls: again })],
-    // More than they let it write: nothing else is asked.
+    // More than they let it write: nothing else is asked. Measuring the whole request again for each
+    // of the thousand calls took 78 seconds in CI.
     ['does not stop writing', 'fallback', 1, [endless]],
     ['does not stop writing at the end', 'fallback', 3, [{ toolCalls: everything }, { toolCalls: bothGuides }, { ...endless, toolCalls: [] }]],
   ])('the biggest question there can be stays under what was reserved: the model %s', async (_what, outcome, asked, replies, letter) => {

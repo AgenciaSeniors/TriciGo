@@ -81,6 +81,8 @@ export class ProviderError extends Error {
 export const weight = (text: string): number => text.length + 5 * (text.match(/[^\u0000-\u024F\u2010-\u2027]/g)?.length ?? 0);
 /** What a request weighs as it is sent: the sentences, the functions and everything around them. */
 export const requestSize = (messages: ChatMessage[], tools: readonly object[]): number => weight(JSON.stringify({ messages: messages.map(toWire), tools }));
+/** What one more message adds to it, with its comma. */
+export const messageSize = (message: ChatMessage): number => weight(JSON.stringify(toWire(message))) + 1;
 
 const toWire = (message: ChatMessage): object => {
   if (message.role === 'tool') return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
