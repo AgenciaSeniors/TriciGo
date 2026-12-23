@@ -402,7 +402,6 @@ export function drawableMapTheme({ wanted, online, cellKey, ready, shown }: {
   if (shown && shown.cellKey === cellKey) return shown.theme;
   if (here(other)) return other;
   if (here(wanted, true)) return wanted;
-  if (here(other, true)) return other;
   if (shown) return shown.theme;
   return !anywhere(wanted) && anywhere(other) ? other : wanted;
 }
