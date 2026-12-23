@@ -8,6 +8,7 @@ import { AppError, fareRaiseService, serverNowMs } from '@tricigo/api';
 import { fareRaiseCardState, fareRaiseEligible, fareRaiseOptions, formatCUP, searchStartedAtMs, type FareRaiseConfig } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 import { TrackNotice } from '../TrackNotice';
+import { useOneAtATime } from '@/lib/useOneAtATime';
 
 interface Props {
   ride: Ride;
@@ -33,6 +34,7 @@ export function FareRaiseCard({ ride, onRaised }: Props) {
     return () => clearInterval(id);
   }, []);
 
+  const oneAtATime = useOneAtATime();
   if (!config) return null;
   const raisePct = ride.fare_raise_pct ?? 0;
   const raiseCup = ride.fare_raise_cup ?? 0;
@@ -49,7 +51,7 @@ export function FareRaiseCard({ ride, onRaised }: Props) {
   if (state === 'hidden') return null;
   const options = fareRaiseOptions({ fareCup: ride.estimated_fare_cup, raisePct, raiseCup }, config);
 
-  const onRaise = async (stepPct: number) => {
+  const onRaise = (stepPct: number) => oneAtATime(async () => {
     setBusy(true);
     setNotice(null);
     try {
@@ -64,7 +66,7 @@ export function FareRaiseCard({ ride, onRaised }: Props) {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   return (
     <TrackNotice

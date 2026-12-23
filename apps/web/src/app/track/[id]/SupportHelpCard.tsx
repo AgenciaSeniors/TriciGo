@@ -19,6 +19,7 @@ import {
   waMeLink,
 } from '@tricigo/utils';
 import { useSupportPhone } from '@/lib/useSupportPhone';
+import { useOneAtATime } from '@/lib/useOneAtATime';
 import { TrackNotice } from '../TrackNotice';
 
 interface Props {
@@ -83,7 +84,8 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
 
   const typeName = (slug: string) => t(`rides.service_${slug}`, { defaultValue: slug });
 
-  const respond = async (p: ServiceProposal, accept: boolean) => {
+  const oneAtATime = useOneAtATime();
+  const respond = (p: ServiceProposal, accept: boolean) => oneAtATime(async () => {
     setBusy(true);
     setNotice(null);
     try {
@@ -103,7 +105,7 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   const left = proposal ? secondsLeft(proposal, now) : 0;
   const shown = proposal && proposal.id !== answeredId && left > 0 ? proposal : null;

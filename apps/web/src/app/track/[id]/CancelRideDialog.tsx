@@ -16,6 +16,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { cancelPenaltyNotice } from '@tricigo/utils';
 import { PASSENGER_CANCELLATION_REASONS, type CancellationRatingImpact, type CancellationReasonCode } from '@tricigo/types';
 import { trackRideCanceled } from '@/lib/rideEvents';
+import { useOneAtATime } from '@/lib/useOneAtATime';
 import { useDialog } from './useDialog';
 
 /** A slow preview must not keep someone from canceling: after this, the impact is "unknown". */
@@ -73,7 +74,8 @@ export function CancelRideDialog({ rideId, userId, status, expected, guestRide =
   // Nothing is sent before the rider could read what it does to her rating.
   const canConfirm = !busy && (searching || (reason !== null && notice !== null));
 
-  const confirm = async () => {
+  const oneAtATime = useOneAtATime();
+  const confirm = () => oneAtATime(async () => {
     if (!canConfirm) return;
     setBusy(true);
     setFailed(false);
@@ -93,7 +95,7 @@ export function CancelRideDialog({ rideId, userId, status, expected, guestRide =
       }
     }
     onCanceled();
-  };
+  });
 
   return (
     <div className="track-dialog-backdrop" onClick={() => { if (!busy) onClose(); }}>

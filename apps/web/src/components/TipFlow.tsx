@@ -23,6 +23,7 @@ import { useState } from 'react';
 import { rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
+import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
 import './tip-flow.css';
 
@@ -51,8 +52,8 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
   const showPctChips = fareCup > 0;
   const customAmount = parseInt(customValue || '0', 10) || 0;
 
-  async function submit(amount: number) {
-    if (sending) return;
+  const oneAtATime = useOneAtATime();
+  const submit = (amount: number) => oneAtATime(async () => {
     if (amount <= 0 || amount > MAX_TIP_AMOUNT) {
       setError('amount');
       return;
@@ -72,7 +73,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     } finally {
       setSending(false);
     }
-  }
+  });
 
   if (success) {
     return <div className="tip-flow"><h2 role="status">{t('ride.thanks_tip', { defaultValue: 'Gracias por tu propina' })}</h2></div>;

@@ -10,6 +10,7 @@ import { reviewService, useFeatureFlag, useRideReviewCheck } from '@tricigo/api'
 import { useTranslation } from '@tricigo/i18n/web';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideRated } from '@/lib/rideEvents';
+import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormMessage } from './FormField';
 import './rate-driver.css';
 
@@ -58,6 +59,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, d
   const [comment, setComment] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const oneAtATime = useOneAtATime();
   const [failed, setFailed] = useState(false);
 
   const canRate = check === 'open' && !sent;
@@ -83,8 +85,8 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, d
   const positive = rating >= 4;
   useEffect(() => { setTags([]); }, [positive]);
 
-  const submit = async () => {
-    if (!rating || submitting) return;
+  const submit = () => oneAtATime(async () => {
+    if (!rating) return;
     setSubmitting(true);
     setFailed(false);
     try {
@@ -104,7 +106,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, d
     } finally {
       setSubmitting(false);
     }
-  };
+  });
 
   const card = `rate-driver ${className}`.trim();
   if (sent) {
