@@ -453,12 +453,11 @@
 }
 .track-action-btn--cancel {
   background: var(--bg-primary);
-  color: #ef4444;
-  border: 1px solid #ef4444;
+  color: var(--ride-canceled-text);
+  border: 1px solid var(--ride-canceled-text);
 }
 .track-action-btn--cancel:hover {
-  background: #fef2f2;
-  color: #dc2626;
+  background: rgba(239, 68, 68, 0.08);
 }
 .track-action-btn--cancel:disabled {
   opacity: 0.5;
@@ -594,13 +593,13 @@
 }
 
 .track-status-badge--completed {
-  background: rgba(16, 185, 129, 0.08);
-  color: var(--success);
+  background: rgba(255, 77, 0, 0.08);
+  color: var(--primary-text);
 }
 
 .track-status-badge--canceled {
   background: rgba(239, 68, 68, 0.08);
-  color: var(--error);
+  color: var(--ride-canceled-text);
 }
 
 /* ── Dark Mode ── */
@@ -616,6 +615,24 @@
 [data-theme="dark"] .track-card {
   background: var(--bg-card);
   border-color: var(--border);
+}
+
+/* ── Notices ── What it is about says the colour: the ride itself, something to
+   look at, something wrong. */
+.track-notice--brand,
+.track-card.track-notice--brand {
+  background: var(--primary-alpha-10);
+  border-color: var(--primary);
+}
+.track-notice--warning,
+.track-card.track-notice--warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+.track-notice--error,
+.track-card.track-notice--error {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.35);
 }
 
 [data-theme="dark"] .track-eta-badge {
@@ -895,20 +912,20 @@
 .track-dialog-note {
   margin: 0 0 12px;
   padding: 10px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  border: 1px solid var(--warning-border);
   border-radius: 12px;
-  background: rgba(245, 158, 11, 0.1);
+  background: var(--warning-bg);
   font-size: var(--text-sm);
 }
 .track-dialog-note--ok {
-  border-color: rgba(0, 200, 83, 0.4);
-  background: rgba(0, 200, 83, 0.1);
+  border-color: var(--primary);
+  background: var(--primary-alpha-10);
 }
 .track-dialog-error {
   margin: 0 0 12px;
   font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--error);
+  color: var(--ride-canceled-text);
 }
 .track-dialog-reasons {
   margin: 0 0 12px;
@@ -951,7 +968,7 @@
 }
 .track-dialog-btn--danger {
   border-color: transparent;
-  background: #dc2626;
+  background: var(--error-button-bg);
   color: #fff;
 }
 .track-dialog-btn--primary {

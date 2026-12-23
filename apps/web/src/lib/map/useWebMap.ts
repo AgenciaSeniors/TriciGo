@@ -26,6 +26,12 @@ export interface WebMapOptions {
   enabled?: boolean;
   /** Where it opens. Read once, when it is created. */
   camera: () => Pick<mapboxgl.MapOptions, 'center' | 'zoom' | 'maxBounds'>;
+  /**
+   * True while the map is a box in a page that scrolls: one finger moves the page
+   * and two move the map, and the wheel needs Ctrl. A map without it, when it
+   * fills the screen, never says so.
+   */
+  sharesScroll?: boolean;
   /** The sources the map adds itself; they come back with a new theme. */
   ownSources?: string[];
   /** Right after it is created: its controls and what it listens to. */
@@ -56,7 +62,7 @@ export interface WebMap {
 }
 
 export function useWebMap(options: WebMapOptions): WebMap {
-  const { name, enabled = true } = options;
+  const { name, enabled = true, sharesScroll = false } = options;
   const { t, i18n } = useTranslation('web');
   const containerRef = useRef<HTMLDivElement>(null);
   const createdRef = useRef<mapboxgl.Map | null>(null);
@@ -80,12 +86,15 @@ export function useWebMap(options: WebMapOptions): WebMap {
     const container = containerRef.current;
     if (!HAS_MAPBOX_TOKEN || !enabled || unavailable || !container) return;
 
+    const hearsSizes = typeof ResizeObserver !== 'undefined';
     let close: (() => void) | undefined;
     const open = () => {
       const { camera, ownSources, onCreate } = latest.current;
       let opened = false;
       const made = createWebMap(
-        { container, style: pageMapStyle(), attributionControl: false, ...camera() },
+        // Its size is followed below: Mapbox only hears the window, and says that a
+        // turned phone moved the map as a finger does (`originalEvent`).
+        { container, style: pageMapStyle(), attributionControl: false, trackResize: !hearsSizes, cooperativeGestures: true, ...camera() },
         () => {
           clearTimeout(slowTimer.current);
           setUnavailable(true);
@@ -137,15 +146,21 @@ export function useWebMap(options: WebMapOptions): WebMap {
     };
 
     // Mapbox computes a camera of NaN in a box without a size.
+    const sizeNow = () => ({ width: container.clientWidth, height: container.clientHeight });
     const hasSize = () => container.clientWidth > 0 && container.clientHeight > 0;
-    if (hasSize() || typeof ResizeObserver === 'undefined') {
-      open();
-      return () => close?.();
-    }
+    let size = sizeNow();
+    if (hasSize() || !hearsSizes) open();
+    if (!hearsSizes) return () => close?.();
+    // The page gives the map more or less room (the address bar of the booking
+    // comes and goes). A canvas that does not follow has its middle somewhere
+    // else than the pin of the page: the point confirmed was not the one shown.
     const box = new ResizeObserver(() => {
       if (!hasSize()) return;
-      box.disconnect();
-      open();
+      const { width, height } = sizeNow();
+      if (width === size.width && height === size.height) return;
+      size = { width, height };
+      if (createdRef.current) createdRef.current.resize();
+      else open();
     });
     box.observe(container);
     return () => {
@@ -158,6 +173,15 @@ export function useWebMap(options: WebMapOptions): WebMap {
   useEffect(() => {
     if (createdRef.current) nameMap(createdRef.current, name, t);
   }, [name, t, i18n.language, created, map]);
+
+  // Made with it on, because Mapbox creates its notices only then.
+  useEffect(() => {
+    const made = createdRef.current;
+    if (!made) return;
+    made.setCooperativeGestures(sharesScroll);
+    // Whether the browser scrolls the page with a finger that starts on the map.
+    made.getCanvasContainer().classList.toggle('mapboxgl-scrollable-page', sharesScroll);
+  }, [sharesScroll, created, map]);
 
   const retry = useCallback(() => {
     if (!appearanceRef.current) return;
@@ -176,7 +200,7 @@ export function useWebMap(options: WebMapOptions): WebMap {
   const setSourceData = useCallback<MapAppearance['setSourceData']>((id, data) => {
     appearanceRef.current?.setSourceData(id, data);
   }, []);
-  const isChanging = useCallback(() => appearanceRef.current?.isChanging() ?? false, []);
+  const isChanging = useCallback(() => appearanceRef.current?.isChanging() ?? true, []);
 
   return { containerRef, created, map, styleVersion, state, unavailable, retry, setSourceData, isChanging };
 }

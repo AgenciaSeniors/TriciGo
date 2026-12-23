@@ -51,6 +51,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
   const { containerRef, map, state, unavailable, retry } = useWebMap({
     name: t('map.saved_places', { defaultValue: 'Mapa de tus lugares guardados' }),
     camera: () => ({ center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude], zoom: 13 }),
+    sharesScroll: true,
   });
 
   const places = useMemo(

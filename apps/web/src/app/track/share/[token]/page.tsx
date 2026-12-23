@@ -310,9 +310,7 @@ export default function SharedTrackingPage() {
   const statusBadgeClass = ride.status === 'searching' ? 'track-status-badge--searching'
     : 'track-status-badge--active';
 
-  const statusLabel = ride.status === 'arrived_at_destination' ? t('track.step_at_destination', { defaultValue: 'En destino' })
-    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando conductor' })
-    : t('track.step_in_progress', { defaultValue: 'Viaje en curso' });
+  const statusLabel = statusSteps.find((step) => step.key === ride.status)?.label;
 
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
 

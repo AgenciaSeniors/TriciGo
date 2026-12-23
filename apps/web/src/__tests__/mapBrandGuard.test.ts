@@ -87,6 +87,12 @@ describe('the page of a ride', () => {
     expect(css).toMatch(/\.track-status-badge--searching,\s*\.track-status-badge--active \{[^}]*var\(--primary-text\)/);
     expect(css).not.toMatch(/#3b82f6|59, 130, 246/);
   });
+
+  it('takes its colours from the theme: no green, red or amber written by hand', () => {
+    const page = files.filter(({ file }) => file.startsWith('app/track/[id]/') && file.endsWith('.tsx'));
+    expect(lines(page, /#(?!fff\b)[0-9a-f]{3,8}['"]|rgba\((?!0, ?0, ?0)/i)).toEqual([]);
+    expect(css).not.toMatch(/#(16a34a|22c55e|00c853|dc2626|ef4444|f59e0b|fef2f2)|rgba\((0, 200, 83|16, 185, 129)/i);
+  });
 });
 
 // With the text at 200 % the promo field was 571 px wide on a 360 px phone, and

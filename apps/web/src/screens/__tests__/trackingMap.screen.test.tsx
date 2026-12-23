@@ -34,7 +34,7 @@ vi.mock('@tricigo/utils', async (original) => {
 
 import TrackingMap, { type TrackingMapProps } from '@/app/track/TrackingMap';
 import { setThemePreference } from '@/lib/webTheme';
-import { finishStyle, gl, lineOn, mapSize, markersOf, onMap, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
+import { finishImages, finishStyle, gl, layoutChanged, lineOn, mapSize, markersOf, onMap, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
 import { finishDownloads, stubVehicleImages } from './support/vehicleImages';
 
 // A street from west to east: 0.01° of longitude is 1,022 m.
@@ -352,7 +352,6 @@ describe('the camera', () => {
 describe('on a phone, under the header and the sheet', () => {
   /** Top and height of each part of the page, by its class. */
   let boxes: Record<string, [number, number]>;
-  let resized: () => void;
   beforeEach(() => {
     Object.assign(mapSize, { width: 390, height: 780 });
     boxes = { 'map-frame': [0, 780], 'track-map-hero': [0, 780], 'header-glass': [0, 69], 'track-panel': [429, 351], 'track-eta-badge': [377, 36] };
@@ -361,13 +360,6 @@ describe('on a phone, under the header and the sheet', () => {
       const found = Object.keys(boxes).find((name) => this.classList.contains(name));
       const [top, height] = found ? boxes[found]! : [0, 0];
       return { top, height, bottom: top + height, left: 0, right: 390, width: 390, x: 0, y: top, toJSON: () => ({}) };
-    });
-    const observers: (() => void)[] = [];
-    resized = () => { for (const run of observers) run(); };
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(run: () => void) { observers.push(run); }
-      observe() {}
-      disconnect() {}
     });
   });
 
@@ -394,7 +386,7 @@ describe('on a phone, under the header and the sheet', () => {
   const drag = async (sheetTop: number) => {
     boxes['track-panel'] = [sheetTop, 780 - sheetTop];
     boxes['track-eta-badge'] = [sheetTop - 52, 36];
-    await act(async () => resized());
+    await layoutChanged();
     await advance(200);
   };
 
@@ -530,5 +522,100 @@ describe('while there is no map', () => {
     expect(screenText()).toContain(loading());
     await change({ pickupLat: PICKUP.lat, pickupLng: PICKUP.lng });
     expect(gl.maps).toHaveLength(1);
+  });
+});
+
+// Found by the review of this work, each with the real mapbox-gl (TG-8).
+describe('what a ride does to its map', () => {
+  /** Out along the street to a stop, and back past the pickup to the destination. */
+  const STOP: Point = { lat: LAT, lng: -82.36 };
+  const HOME: Point = { lat: LAT, lng: -82.385 };
+  const waypoints = [{ latitude: STOP.lat, longitude: STOP.lng, address: 'Parada' }] as never;
+
+  it.each(['triciclo', 'moto_deportiva'])('goes away with a %s on it, and the page stays', async (vehicleType) => {
+    let end = () => undefined as void;
+    function Page() {
+      const [ended, setEnded] = useState(false);
+      end = () => setEnded(true);
+      return ended ? <p>El viaje terminó</p> : <Ride rideStatus="in_progress" vehicleType={vehicleType} {...driverAt(PICKUP)} />;
+    }
+    const warned = vi.spyOn(console, 'warn');
+    await renderScreen(Page);
+    await finishStyle();
+    await finishImages();
+    const map = theMap();
+    await act(async () => end());
+    expect(screenText()).toBe('El viaje terminó');
+    expect(map.removed).toBe(true);
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  it('a turned phone is not the hand of the rider: the camera goes on following', async () => {
+    await openRide({ rideStatus: 'driver_en_route', ...driverAt(WEST) });
+    vi.useFakeTimers();
+    // The window says it first, and the box of the map after.
+    Object.assign(mapSize, { width: 780, height: 390 });
+    await act(async () => window.dispatchEvent(new Event('resize')));
+    await layoutChanged();
+    await advance(200);
+    expect(document.querySelector('.map-recenter')!.hasAttribute('hidden')).toBe(true);
+    const moves = theMap().moves.length;
+    await change(driverAt({ lat: LAT, lng: -82.42 }));
+    expect(theMap().moves.length).toBeGreaterThan(moves);
+  });
+
+  it('on the way back from a stop by the same street, the distance left goes down', async () => {
+    vi.useFakeTimers();
+    await openRide({ rideStatus: 'in_progress', dropoffLat: HOME.lat, dropoffLng: HOME.lng, waypoints, ...driverAt(PICKUP) });
+    await answer(asked(PICKUP, HOME), STOP);
+    const left: number[] = [];
+    for (const lng of [-82.37, -82.361, -82.3601, -82.365, -82.37, -82.375, -82.38, -82.384]) {
+      await change(driverAt({ lat: LAT, lng }));
+      await advance(20_000);
+      const [, amount, unit] = /([\d.,]+)\s*(km|m)\b/.exec(words())!;
+      left.push(Number(amount!.replace(',', '.')) * (unit === 'km' ? 1000 : 1));
+    }
+    expect(left).toEqual([...left].sort((a, b) => b - a));
+    expect(left.at(-1)).toBeLessThan(200);
+  });
+
+  it('a stop added on a bad connection enters the line when the router answers', async () => {
+    vi.useFakeTimers();
+    await openRide({ rideStatus: 'in_progress', ...driverAt(PICKUP) });
+    await answer(asked(PICKUP, DROPOFF));
+    const added = [{ latitude: NORTH.lat, longitude: NORTH.lng, address: 'Parada' }] as never;
+    await change({ waypoints: added });
+    const failed = routes.requests.at(-1)!;
+    expect(failed.through).toHaveLength(3);
+    await act(async () => failed.answer(null));
+    await advance(11_000);
+    await change(driverAt({ lat: LAT, lng: -82.3795 }));
+    const again = routes.requests.at(-1)!;
+    expect(again).not.toBe(failed);
+    expect(again.through).toHaveLength(3);
+    await answer(again, NORTH);
+    expect(lineOn('route')).toContainEqual(place(NORTH));
+    // And that is the last time.
+    const count = routes.requests.length;
+    await advance(30_000);
+    await change(driverAt({ lat: LAT, lng: -82.3794 }));
+    expect(routes.requests).toHaveLength(count);
+  });
+
+  it('a driver who waits does not write the line again each time the map moves', async () => {
+    vi.useFakeTimers();
+    await openRide({ rideStatus: 'in_progress', ...driverAt(PICKUP) });
+    await answer(asked(PICKUP, DROPOFF));
+    await advance(5_000);
+    const before = theMap().sources.route!.data;
+    for (let i = 0; i < 20; i++) await onMap('move');
+    expect(theMap().sources.route!.data).toBe(before);
+  });
+
+  it.each([[undefined, false], [true, true]])('inPage %s: two fingers to move it, %s', async (inPage, cooperative) => {
+    await openRide({ rideStatus: 'completed', inPage });
+    expect(theMap().cooperative).toBe(cooperative);
+    await act(async () => { await i18n.changeLanguage('en'); });
+    expect(document.querySelector('.mapboxgl-touch-pan-blocker')!.textContent).toBe('Use two fingers to move the map');
   });
 });

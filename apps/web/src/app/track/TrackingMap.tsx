@@ -62,6 +62,8 @@ export interface TrackingMapProps {
   trail?: ReadonlyArray<{ latitude: number; longitude: number }> | null;
   /** Minutes the page already shows, so the map does not say others. */
   etaMinutes?: number | null;
+  /** A box in a page that scrolls (a past ride), not the screen itself (a live one). */
+  inPage?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -126,6 +128,7 @@ export default function TrackingMap({
   rideStatus,
   trail,
   etaMinutes,
+  inPage = false,
   className,
   style: styleProp,
 }: TrackingMapProps) {
@@ -175,6 +178,7 @@ export default function TrackingMap({
   const { containerRef, created, map, styleVersion, state, unavailable, retry, setSourceData, isChanging } = useWebMap({
     name: t('rider:map.ride_map', { defaultValue: 'Mapa del viaje' }),
     enabled: !!pickup && !!dropoff,
+    sharesScroll: inPage,
     camera: () => ({ center: [pickup!.longitude, pickup!.latitude], zoom: 13 }),
     // The glow is not one of ownSources: those come back on top of the style,
     // and it goes under the street names. Its own effect adds it again.
@@ -281,14 +285,24 @@ export default function TrackingMap({
   useEffect(() => {
     if (!map || !hasDriver) return;
     let drawnAt = 0;
+    let drawn: VehicleFrame | null = null;
+    let lit: VehicleFrame | null = null;
+    const same = (a: GeoPoint, b: GeoPoint) => a.latitude === b.latitude && a.longitude === b.longitude;
     const vehicle = createVehicleMarker(map, {
       markerType: vehicleType,
       label: driverName,
       onFrame: (frame) => {
-        if (hasDriverGlow) setDriverGlowPosition(map, { ...frame.drawnAt, rotation: frame.heading });
+        // A frame comes also each time the map moves: a vehicle that waits writes nothing.
+        if (hasDriverGlow && (!lit || lit.heading !== frame.heading
+          || lit.drawnAt.lng !== frame.drawnAt.lng || lit.drawnAt.lat !== frame.drawnAt.lat)) {
+          lit = frame;
+          setDriverGlowPosition(map, { ...frame.drawnAt, rotation: frame.heading });
+        }
+        if (drawn && drawn.alongM === frame.alongM && same(drawn.point, frame.point)) return;
         const now = performance.now();
         if (frame.moving && now - drawnAt < REDRAW_MS) return;
         drawnAt = now;
+        drawn = frame;
         draw.current(frame);
       },
     });
@@ -296,7 +310,8 @@ export default function TrackingMap({
     return () => {
       vehicle.remove();
       vehicleRef.current = null;
-      if (hasDriverGlow) setDriverGlowPosition(map, null);
+      // On the way out the map is already gone.
+      if (hasDriverGlow && !isChanging()) setDriverGlowPosition(map, null);
     };
     // A new language only renames it (below).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -340,10 +355,19 @@ export default function TrackingMap({
   }, [map, nearbyVehicles, styleVersion, setSourceData, isChanging]);
 
   /* ── The camera ── */
+  // Counted from where the driver was: on the way back from a stop, the same street
+  // is on the route twice, and the distance left grew while the ride got nearer.
+  const placed = useRef<{ path: RoutePath; alongM: number } | null>(null);
+  const alongM = useMemo(() => {
+    if (!street || !driver) return 0;
+    const lastM = placed.current?.path === street ? placed.current.alongM : null;
+    placed.current = { path: street, alongM: placeOnPath(street, driver, lastM).alongM };
+    return placed.current.alongM;
+  }, [street, driver]);
   const view = useMemo<RideView | null>(() => {
     if (!pickup || !dropoff) return null;
     // With the line itself: a street that goes round leaves the box of its two ends.
-    const ahead = street && driver ? pathAhead(street, placeOnPath(street, driver).alongM) : NO_STOPS;
+    const ahead = street && driver ? pathAhead(street, alongM) : NO_STOPS;
     const points = phase === 'approach' ? [driver!, pickup, ...(atPickup ? NO_STOPS : ahead)]
       : phase === 'arrived' ? [pickup]
       : phase === 'trip' ? [driver!, ...via, dropoff, ...ahead]
@@ -354,12 +378,12 @@ export default function TrackingMap({
       dropoff: phase === 'approach' || phase === 'arrived' ? undefined : dropoff,
       maxZoom: phase === 'plan' || phase === 'trail' ? 16 : 17,
     };
-  }, [phase, driver, pickup, dropoff, via, driven, plan, street, atPickup, pickupLat, pickupLng, dropoffLat, dropoffLng, waypointsKey, trailKey]);
+  }, [phase, driver, pickup, dropoff, via, driven, plan, street, alongM, atPickup, pickupLat, pickupLng, dropoffLat, dropoffLng, waypointsKey, trailKey]);
   useRideCamera(map, frameRef, view, t('map.recenter', { defaultValue: 'Centrar el mapa en el viaje' }));
 
   /* ── The same, in words ── */
   const leftM = !driver || !pickup || !dropoff ? 0
-    : street ? street.lengthM - placeOnPath(street, driver).alongM
+    : street ? street.lengthM - alongM
     : haversineDistance(driver, phase === 'trip' ? dropoff : pickup);
   const routeMinutes = following?.durationS != null && following.path.lengthM > 0
     ? Math.max(1, Math.ceil((following.durationS * leftM) / following.path.lengthM / 60))

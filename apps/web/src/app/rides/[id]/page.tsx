@@ -414,6 +414,7 @@ export default function RideDetailPage() {
                       dropoffLng={dLng}
                       vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
                       rideStatus={ride.status}
+                      inPage
                       trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}
                     />

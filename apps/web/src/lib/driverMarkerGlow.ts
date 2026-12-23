@@ -138,8 +138,12 @@ export function setDriverGlowPosition(
   map: Pick<mapboxgl.Map, 'getSource'>,
   position: { lng: number; lat: number; rotation: number } | null,
 ): void {
-  const source = map.getSource(DRIVER_GLOW_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
-  source?.setData(position
-    ? driverGlowFeature(position.lng, position.lat, position.rotation)
-    : { type: 'FeatureCollection', features: [] });
+  try {
+    const source = map.getSource(DRIVER_GLOW_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
+    source?.setData(position
+      ? driverGlowFeature(position.lng, position.lat, position.rotation)
+      : { type: 'FeatureCollection', features: [] });
+  } catch {
+    // The map was removed: mapbox-gl throws, and the glow went with it.
+  }
 }

@@ -102,17 +102,18 @@ interface DriverRouteOptions {
 
 /** From the driver to a point, asked again when the driver takes another street. */
 export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: DriverRouteOptions): RideRoute | null {
-  const [route, setRoute] = useState<RideRoute | null>(null);
+  const [route, setRoute] = useState<(RideRoute & { wayKey: string }) | null>(null);
   const request = useRef({ id: 0, at: 0, waiting: false, way: '', alongM: null as number | null });
-  const online = useBackOnline(active && !!route?.straight);
+  // The route on the map may be the one of before the stop that was just added.
+  const online = useBackOnline(active && !!route && (route.straight || route.wayKey !== wayKey));
   const way = `${wayKey}#${online}`;
-  const latest = useRef({ driver, via, to, route });
-  latest.current = { driver, via, to, route };
+  const latest = useRef({ driver, via, to, route, wayKey });
+  latest.current = { driver, via, to, route, wayKey };
 
   useEffect(() => {
     const now = Date.now();
     const state = request.current;
-    const { driver: from, via: stops, to: end, route: drawn } = latest.current;
+    const { driver: from, via: stops, to: end, route: drawn, wayKey: goes } = latest.current;
     if (!active) {
       request.current = { id: state.id + 1, at: 0, waiting: false, way: '', alongM: null };
       setRoute(null);
@@ -128,7 +129,7 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
 
     let due = newWay || state.at === 0;
     if (!due && !(state.waiting && now - state.at < LOST_MS)) {
-      if (drawn && !drawn.straight) {
+      if (drawn && !drawn.straight && drawn.wayKey === goes) {
         const { alongM, offM } = placeOnPath(drawn.path, from, state.alongM);
         state.alongM = alongM;
         due = offM > OFF_ROUTE_M && now - state.at >= ASK_AGAIN_MS;
@@ -144,7 +145,12 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
       if (request.current.id !== id) return;
       Object.assign(request.current, { at: Date.now(), waiting: false, alongM: null });
       // A route that was good a moment ago is better than a straight line.
-      setRoute((shown) => answer ?? (shown && !shown.straight ? shown : straightRoute([from, ...stops, end])));
+      // It is asked for again until it is the one of this way.
+      setRoute((shown) => {
+        if (!answer && shown && !shown.straight) return shown;
+        const found = answer ?? straightRoute([from, ...stops, end]);
+        return found && { ...found, wayKey: goes };
+      });
     });
   }, [active, driver?.latitude, driver?.longitude, way, arrivedM]);
 

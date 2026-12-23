@@ -114,7 +114,11 @@ export default function BookingMap({
     latest.current.onMapCenterChange?.(point);
   }, []);
 
+  const choosing = selectionStep !== 'done';
   const { containerRef, map, styleVersion, state, unavailable, retry, setSourceData, isChanging } = useWebMap({
+    // To choose a point is to move the map, with the finger it is asked with. Once
+    // the trip is chosen it is one more thing of the page, on the way to the button.
+    sharesScroll: !choosing,
     name: t('map.booking', { defaultValue: 'Mapa para elegir la recogida y el destino' }),
     // When the page gives a starting point, use it. Otherwise the same fallback
     // the page uses (getMapFallbackLatLng): La Habana in production, the demo
@@ -227,7 +231,8 @@ export default function BookingMap({
     const box = containerRef.current;
     const bounds = boundsOf(points);
     if (!map || !box || !bounds) return;
-    // The address bar goes away with the last end, and the map grows.
+    // The address bar went away with the last end: the map has grown, and is told
+    // now, so the camera is computed for the size it has.
     map.resize();
     const padding = framePadding({ width: box.clientWidth, height: box.clientHeight }, { top: 0, bottom: 0 });
     if (padding) map.fitBounds(bounds, { padding, maxZoom: STREET_ZOOM + 1, duration: MOVE_MS });
@@ -279,7 +284,6 @@ export default function BookingMap({
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
   if (unavailable) return <MapUnavailable message={t('book.map_unavailable_browser')} />;
 
-  const choosing = selectionStep !== 'done';
   return (
     <div className="booking-map">
       <MapThemeStyle />

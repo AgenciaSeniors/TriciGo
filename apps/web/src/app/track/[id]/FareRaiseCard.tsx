@@ -67,7 +67,7 @@ export function FareRaiseCard({ ride, onRaised }: Props) {
 
   return (
     <div className="track-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem',
-      border: '1px solid var(--primary, #FF4D00)', background: 'rgba(255,77,0,0.08)' }}>
+      border: '1px solid var(--primary)', background: 'var(--primary-alpha-10)' }}>
       <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('track.fare_raise_title')}</span>
       {state === 'maxed' ? (
         <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('track.fare_raise_maxed', { pct: raisePct })}</span>

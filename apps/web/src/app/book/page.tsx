@@ -1584,6 +1584,7 @@ export default function BookPage() {
             <div style={{ display: 'flex', justifyContent: 'center', margin: '-0.25rem 0', opacity: pickup && dropoff ? 1 : 0.3, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
               <button
                 type="button"
+                className="book-swap"
                 onClick={handleSwapLocations}
                 aria-label={t('book.swap_aria', { defaultValue: 'Intercambiar origen y destino' })}
                 style={{
@@ -1951,7 +1952,7 @@ export default function BookPage() {
                           </div>
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
+                      <div style={{ textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>
                         {motoLocked ? (
                           <>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>

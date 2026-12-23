@@ -9,6 +9,9 @@
 //  - a new style takes the sources, the layers and the images away, and while it
 //    downloads nothing can be added;
 //  - painting a layer that is not there is an error;
+//  - it draws in the size it had when it was made or told to resize(), whatever its
+//    box measures now, and follows the window only with `trackResize`;
+//  - once removed, asking it for a source, a layer or an image throws;
 //  - a gesture, a key or a zoom button bring `originalEvent`; our moves do not.
 //
 //   vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
@@ -73,6 +76,7 @@ export function theMap(): FakeMap {
 export class FakeMap {
   readonly container: HTMLElement;
   readonly canvas = document.createElement('canvas');
+  readonly canvasBox = document.createElement('div');
   /** Every style asked for, the first one included. */
   readonly styles: string[] = [];
   /** The cameras the page asked for. */
@@ -84,12 +88,16 @@ export class FakeMap {
   layers: FakeLayer[] = [];
   removed = false;
   resizes = 0;
+  /** Two fingers to move it, Ctrl and the wheel to zoom it. */
+  cooperative: boolean;
   private styleReady = false;
   private opened = false;
   private moving = false;
   private handlers: { type: string; fn: Handler; once: boolean }[] = [];
   private center: LngLat;
   private zoom: number;
+  private size: { width: number; height: number };
+  private readonly onWindow = (event: Event) => this.resize({ originalEvent: event });
   bearing = 0;
   pitch = 0;
 
@@ -98,13 +106,27 @@ export class FakeMap {
     this.container = options.container;
     this.center = lngLat(options.center);
     this.zoom = options.zoom;
+    this.size = this.boxSize();
+    if (options.trackResize !== false) window.addEventListener('resize', this.onWindow);
     this.styles.push(options.style);
     this.container.classList.add('mapboxgl-map');
     this.canvas.className = 'mapboxgl-canvas';
     this.canvas.tabIndex = 0;
     this.canvas.setAttribute('role', 'region');
     this.canvas.setAttribute('aria-label', 'Map');
-    this.container.appendChild(this.canvas);
+    this.canvasBox.className = 'mapboxgl-canvas-container';
+    this.canvasBox.appendChild(this.canvas);
+    this.container.appendChild(this.canvasBox);
+    // Its notices are made only now, and in English.
+    this.cooperative = options.cooperativeGestures === true;
+    if (this.cooperative) {
+      for (const [notice, text] of [['touch-pan', 'Use two fingers to move the map'], ['scroll-zoom', 'Use ctrl + scroll to zoom the map']]) {
+        const el = document.createElement('div');
+        el.className = `mapboxgl-${notice}-blocker`;
+        el.textContent = text!;
+        this.container.appendChild(el);
+      }
+    }
     gl.maps.push(this);
   }
 
@@ -138,6 +160,7 @@ export class FakeMap {
     this.opened = true;
     this.fire('load');
   }
+  private needsMap() { if (this.removed) throw new TypeError("Cannot read properties of undefined (reading 'getOwnSource')"); }
   private needsStyle() { if (!this.styleReady) throw new Error('Style is not done loading'); }
   setStyle(style: string, options?: unknown) {
     this.styles.push(style);
@@ -155,6 +178,7 @@ export class FakeMap {
   }
   removeSource(id: string) { delete this.sources[id]; }
   getSource(id: string) {
+    this.needsMap();
     const source = this.sources[id];
     return source && { setData: (data: FakeSource['data']) => { source.data = data; } };
   }
@@ -167,8 +191,8 @@ export class FakeMap {
     if (at < 0) this.fire('error', { error: new Error(`Layer with id "${beforeId}" does not exist on this map`) });
     else this.layers.splice(at, 0, structuredClone(layer));
   }
-  removeLayer(id: string) { this.layers = this.layers.filter((l) => l.id !== id); }
-  getLayer(id: string) { return this.layers.find((l) => l.id === id); }
+  removeLayer(id: string) { this.needsMap(); this.layers = this.layers.filter((l) => l.id !== id); }
+  getLayer(id: string) { this.needsMap(); return this.layers.find((l) => l.id === id); }
   private layer(id: string) {
     const layer = this.getLayer(id);
     if (!layer) throw new Error(`The layer "${id}" does not exist in the map's style`);
@@ -184,7 +208,7 @@ export class FakeMap {
     const layer = this.layer(id);
     layer.layout = { ...layer.layout, [name]: value };
   }
-  hasImage(id: string) { return this.images.has(id); }
+  hasImage(id: string) { this.needsMap(); return this.images.has(id); }
   addImage(id: string, image: unknown, { pixelRatio = 1 }: { pixelRatio?: number } = {}) {
     this.needsStyle();
     this.images.set(id, { image, pixelRatio });
@@ -196,13 +220,26 @@ export class FakeMap {
   // ── Camera ──
   getContainer() { return this.container; }
   getCanvas() { return this.canvas; }
+  getCanvasContainer() { return this.canvasBox; }
+  setCooperativeGestures(on: boolean) { this.cooperative = on; return this; }
   getCenter() { return { ...this.center }; }
   getZoom() { return this.zoom; }
   getBearing() { return this.bearing; }
   getPitch() { return this.pitch; }
   isMoving() { return this.moving; }
-  resize() { this.resizes++; return this; }
-  private get size() { return { width: this.container.clientWidth, height: this.container.clientHeight }; }
+  resize(event: Record<string, unknown> = {}) {
+    const { width, height } = this.boxSize();
+    if (width === this.size.width && height === this.size.height) return this;
+    this.resizes++;
+    this.size = { width, height };
+    const starts = !this.moving;
+    if (starts) this.fire('movestart', event);
+    this.fire('move', event);
+    this.fire('resize', event);
+    if (starts) this.fire('moveend', event);
+    return this;
+  }
+  private boxSize() { return { width: this.container.clientWidth, height: this.container.clientHeight }; }
   private scale(zoom = this.zoom) { return TILE * 2 ** zoom; }
   project(at: LngLatLike) {
     const { lng, lat } = lngLat(at);
@@ -286,6 +323,7 @@ export class FakeMap {
   }
   remove() {
     this.removed = true;
+    window.removeEventListener('resize', this.onWindow);
     this.handlers = [];
     for (const marker of [...this.markers]) marker.remove();
     this.container.innerHTML = '';
@@ -393,6 +431,20 @@ export const mapboxModule = {
 /** The box of the map: jsdom has no layout. */
 export const mapSize = { width: 390, height: 600 };
 
+/** Who hears that an element changed size: jsdom tells nobody. */
+let observers: (() => void)[] = [];
+class FakeResizeObserver {
+  constructor(private readonly run: () => void) { observers.push(run); }
+  observe() {}
+  unobserve() {}
+  disconnect() { observers = observers.filter((run) => run !== this.run); }
+}
+/** The page changed the size of something: the map's box, or what covers it. */
+export const layoutChanged = (size: Partial<typeof mapSize> = {}) => act(async () => {
+  Object.assign(mapSize, size);
+  for (const run of [...observers]) run();
+});
+
 /** Before each test. Gives every element the size of the map. */
 export function resetMapbox(): void {
   gl.supported = true;
@@ -402,6 +454,8 @@ export function resetMapbox(): void {
   gl.frozen = false;
   gl.imageLoads = [];
   Object.assign(mapSize, { width: 390, height: 600 });
+  observers = [];
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => mapSize.width);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => mapSize.height);
 }

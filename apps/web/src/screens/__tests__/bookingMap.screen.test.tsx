@@ -14,7 +14,7 @@ vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: t
 
 import BookingMap, { type BookingMapProps } from '@/app/book/BookingMap';
 import { setThemePreference } from '@/lib/webTheme';
-import { finishStyle, gl, lineOn, mapSize, markersOf, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
+import { finishStyle, gl, layoutChanged, lineOn, mapSize, markersOf, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
 import { finishDownloads, stubVehicleImages } from './support/vehicleImages';
 
 const at = (label: string, latitude: number, longitude: number) => ({ label, address: label, latitude, longitude });
@@ -166,18 +166,47 @@ describe('choosing an end (TG-8)', () => {
     expect(theMap().hasImage('nearby-moto')).toBe(true);
   });
 
+  // The bar with the address takes 119 px from the map. The canvas kept its size,
+  // and the point confirmed was 65 m away from the one under the pin (review of TG-8).
+  it('after the trip is reset, the point it gives is the one under the pin', async () => {
+    const centers: { latitude: number; longitude: number }[] = [];
+    await open({ ...PROPS, waypoints: [], onMapCenterChange: (c) => centers.push(c) });
+    await layoutChanged({ height: 420 });
+    await change({ pickup: null, dropoff: null, selectionStep: 'pickup' });
+    await layoutChanged({ height: 301 });
+    const { lat, lng } = theMap().getCenter();
+    expect(theMap().project([lng, lat])).toEqual({ x: mapSize.width / 2, y: 301 / 2 });
+    expect(centers.at(-1)).toEqual({ latitude: lat, longitude: lng });
+  });
+
+  it('a window that changes size is not the hand of the rider', async () => {
+    const onUserMove = vi.fn();
+    await open({ ...CHOOSING, onUserMove });
+    Object.assign(mapSize, { width: 700 });
+    await act(async () => window.dispatchEvent(new Event('resize')));
+    await layoutChanged();
+    expect(onUserMove).not.toHaveBeenCalled();
+    await act(async () => theMap().moveByHand({ zoom: 15 }));
+    expect(onUserMove).toHaveBeenCalledOnce();
+  });
+
+  it('one finger moves the map while a point is chosen, and the page once the trip is', async () => {
+    const pageScrolls = () => theMap().getCanvasContainer().classList.contains('mapboxgl-scrollable-page');
+    await open(CHOOSING);
+    expect([theMap().cooperative, pageScrolls()]).toEqual([false, false]);
+    await change({ pickup: PROPS.pickup, dropoff: PROPS.dropoff, selectionStep: 'done' });
+    expect([theMap().cooperative, pageScrolls()]).toEqual([true, true]);
+    expect(document.querySelector('.mapboxgl-touch-pan-blocker')!.textContent).toBe(tr('web:map.two_fingers'));
+    expect(document.querySelector('.mapboxgl-scroll-zoom-blocker')!.textContent).toBe(tr('web:map.wheel_ctrl'));
+    await change({ pickup: null, selectionStep: 'pickup' });
+    expect([theMap().cooperative, pageScrolls()]).toEqual([false, false]);
+  });
+
   it('does not open a map in a box without a size', async () => {
-    let grow: () => void = noop;
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(run: () => void) { grow = run; }
-      observe() {}
-      disconnect() {}
-    });
     Object.assign(mapSize, { width: 0, height: 0 });
     await renderScreen(Booking, CHOOSING);
     expect(gl.maps).toEqual([]);
-    Object.assign(mapSize, { width: 390, height: 420 });
-    await act(async () => grow());
+    await layoutChanged({ width: 390, height: 420 });
     expect(gl.maps).toHaveLength(1);
   });
 });

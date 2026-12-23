@@ -1371,6 +1371,9 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 - **Los mapas de la web (TG-8, 2026-12-23)** se arman con las piezas de `apps/web/src/lib/map/`: `useWebMap` crea el mapa, sigue el tema y el idioma, y da su estado (cargando, lento, falló, listo) con «Reintentar»; `route.ts` dibuja la ruta con sus dos trazos, `markers.ts` los pines, `vehicleMarker.ts` el vehículo y `useRideCamera` encuadra el viaje. Colores, grosores y tamaños salen de `packages/utils/src/mapBrand.ts` (`--map-*` en el CSS); `mapBrandGuard.test.ts` falla con un color o una URL de estilo escritos a mano.
   - **Lo que la página escribe sobre el mapa de un viaje lleva `data-covers-map`**: la cámara y los botones cuentan solo la parte del mapa que queda libre entre el encabezado, la hoja y esos avisos (`coveredInsets`). Sin esa marca, el conductor o el destino quedan detrás.
   - **Un dato que llega por su cuenta se escribe con el `setSourceData` de `useWebMap`**: mientras baja el estilo nuevo el mapa no tiene fuentes, y lo escrito con `getSource().setData` se pierde.
+  - **El mapa sigue el tamaño de su caja** (`useWebMap`, con `trackResize: false`): el alfiler de «Mueve el mapa» está en el medio de la caja, y un lienzo de otro tamaño confirmaba un punto a 65 m del que se veía.
+  - **Un mapa que es una caja en una página larga lleva `sharesScroll`**: un dedo desplaza la página y dos mueven el mapa. En `/book` se enciende recién con el viaje elegido, porque antes mover el mapa con un dedo es elegir el punto.
+  - **Después de `map.remove()`, Mapbox lanza un error si se le pide una fuente o una capa**, y las limpiezas de React corren en el orden en que se declararon los efectos: una limpieza que toca el mapa pregunta antes `isChanging()`.
   - **Las pruebas** usan el mapa de mentira `src/screens/__tests__/support/fakeMapbox.ts`.
   - El respaldo de rutas de OSRM no anda en la web: el CSP no permite `router.project-osrm.org`.
 
