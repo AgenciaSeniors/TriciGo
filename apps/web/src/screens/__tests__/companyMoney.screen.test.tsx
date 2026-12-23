@@ -1,0 +1,289 @@
+// ============================================================
+// The money of a company account on /profile/corporate (TG-17).
+//
+// - After a credited recharge the balance of before could stay on the page,
+//   with nothing said, when the payment could not be read.
+// - "10,000", as the hint wrote it, was not an amount, and "100,000" started a
+//   payment of 100.
+// - "Cancelar" left the rules on their way to the server, and what was typed
+//   next was lost when they arrived.
+// - A suspended company showed its creator an empty request form.
+// - The invoice said "Sin nombre" for everybody but the admin who made it.
+//
+// The backend is the fake Supabase over HTTP: the services are the real ones.
+// ============================================================
+
+import { act, type AnchorHTMLAttributes } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+const navigation = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams(),
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => navigation.router,
+  useSearchParams: () => navigation.params,
+  usePathname: () => '/profile/corporate',
+}));
+vi.mock('next/link', () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
+
+/** Every text the invoice wrote, and the name of its file. */
+const pdf = vi.hoisted(() => ({ texts: [] as string[], file: '' }));
+vi.mock('jspdf', () => ({
+  jsPDF: class {
+    text(text: string) { pdf.texts.push(text); }
+    save(file: string) { pdf.file = file; }
+    setFontSize() {} setFont() {} setFillColor() {} setDrawColor() {} rect() {} line() {} addPage() {}
+  },
+}));
+
+import CorporatePage from '@/app/profile/corporate/page';
+
+const ANA = { id: '11111111-1111-4111-8111-111111111111', phone: '+5355550101' };
+const LUIS = '22222222-2222-4222-8222-222222222222';
+const EVA = '33333333-3333-4333-8333-333333333333';
+const INTENT = 'e0000000-0000-4000-8000-000000000001';
+const COMPANY = {
+  id: '44444444-4444-4444-8444-444444444444', name: 'Panadería El Trigal', status: 'approved', created_by: ANA.id, is_fleet_owner: false,
+  contact_phone: '+5355550122', contact_email: null, tax_id: null, suspended_reason: null, created_at: '2025-11-20T12:00:00Z',
+  monthly_budget_trc: 5_000, per_ride_cap_trc: 0, current_month_spent: 0, allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null,
+};
+const PEOPLE = [
+  { id: 'e-1', user_id: ANA.id, role: 'admin', is_active: true, full_name: 'Ana Pérez', phone: ANA.phone },
+  { id: 'e-2', user_id: LUIS, role: 'employee', is_active: true, full_name: 'Luis Díaz', phone: '+5355550133' },
+  { id: 'e-3', user_id: EVA, role: 'employee', is_active: true, full_name: null, phone: '+5355550144' },
+];
+
+const web = (key: string, options?: Record<string, unknown>) => tr(key, { ns: 'web', ...options });
+const failed = () => json({ code: 'XX000', message: 'failed' }, { status: 400 });
+const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent ?? '');
+const field = (name: string) => document.getElementById(`${name}-${COMPANY.id}`) as HTMLInputElement;
+const requests = (method: string, path: string) => backend.requests.filter((r) => r.method === method && r.path.startsWith(path));
+const payments = () => backend.calls('create-netopia-payment-intent');
+
+let backend: FakeSupabase;
+let role: 'admin' | 'employee';
+let balance: () => Response;
+let rides: unknown[];
+
+beforeEach(async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  Element.prototype.scrollIntoView = vi.fn();
+  navigation.params = new URLSearchParams();
+  role = 'admin';
+  rides = [];
+  balance = () => json([{ available: 1_000, held: 0 }]);
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/corporate_employees', (req) =>
+    restRowsResponse(req, [{ id: 'e-2', role, corporate_account_id: COMPANY.id, corporate_accounts: COMPANY }]));
+  backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [COMPANY]));
+  backend.onPath('/rest/v1/corporate_rides', (req) => restRowsResponse(req, rides));
+  backend.onPath('/rest/v1/rpc/get_corporate_balance', () => balance());
+  backend.onPath('/rest/v1/rpc/get_corporate_employees', () => json(PEOPLE));
+  await backend.signIn(ANA);
+});
+
+async function open() {
+  await renderScreen(CorporatePage);
+  await waitFor(() => expect(screenText()).toContain(COMPANY.name));
+  await flush();
+}
+
+describe('back from a recharge that was credited', () => {
+  let result: string;
+  beforeEach(() => {
+    result = 'processing';
+    navigation.params = new URLSearchParams({ intent: INTENT });
+    backend.onPath('/rest/v1/rpc/get_recharge_result', () => json(result));
+  });
+
+  /** The balance of before is on the page; then the result arrives. */
+  async function credit() {
+    await open();
+    await waitFor(() => expect(screenText()).toContain('1,000 TriciCoin'));
+    result = 'credited';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  }
+
+  it('its card says so and shows the new balance', async () => {
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, corporate_account_id: COMPANY.id }]));
+    balance = () => json([{ available: result === 'credited' ? 26_000 : 1_000, held: 0 }]);
+    await credit();
+    await waitFor(() => expect(screenText()).toContain('26,000 TriciCoin'));
+    await waitFor(() => expect(screenText()).toContain(web('corporate_recharge_success')));
+    expect(screenText().split(web('corporate_recharge_success'))).toHaveLength(2);
+  });
+
+  it('also when nobody can say which company it was for: the balance is read again and the page says it', async () => {
+    backend.onPath('/rest/v1/payment_intents', failed);
+    balance = () => json([{ available: result === 'credited' ? 26_000 : 1_000, held: 0 }]);
+    await credit();
+    await waitFor(() => expect(screenText()).toContain('26,000 TriciCoin'));
+    await waitFor(() => expect(screenText()).toContain(web('corporate_recharge_success')));
+  });
+
+  it('never leaves the balance of before when the new one cannot be read', async () => {
+    balance = () => (result === 'credited' ? failed() : json([{ available: 1_000, held: 0 }]));
+    await credit();
+    await waitFor(() => expect(alerts().join()).toContain(web('account.company_balance_error')));
+    expect(screenText()).not.toContain('1,000 TriciCoin');
+  });
+
+  it('starts no other payment while this one can still be charged', async () => {
+    await open();
+    await press(await waitFor(() => getButton(web('corporate_recharge_btn'))));
+    await typeInto(field('recharge'), '1500');
+    expect(isDisabled(getButton(web('account.company_pay')))).toBe(true);
+    await act(async () => { field('recharge').form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(payments()).toHaveLength(0);
+  });
+});
+
+describe('the amount of a recharge', () => {
+  beforeEach(async () => {
+    backend.onFunction('create-netopia-payment-intent', () => json({ error: 'provider_unavailable' }, { status: 502 }));
+    await open();
+    await press(await waitFor(() => getButton(web('corporate_recharge_btn'))));
+  });
+
+  it.each(['10,000', '100,000', '1.500,00', '99', '10001', '-200', ''])('%s is refused under the field, never read as another number', async (typed) => {
+    await typeInto(field('recharge'), typed);
+    await press(getButton(web('account.company_pay')));
+    expect(alerts()).toEqual([web('corporate_recharge_invalid_range')]);
+    expect(payments()).toHaveLength(0);
+  });
+
+  it.each([['1500', 1500], ['250,50', 250.5]])('%s goes to the server as %d, once for two submits', async (typed, usd) => {
+    let release: (() => void) | undefined;
+    backend.onFunction('create-netopia-payment-intent', () => new Promise<Response>((resolve) => {
+      release = () => resolve(json({ error: 'provider_unavailable' }, { status: 502 }));
+    }));
+    await typeInto(field('recharge'), typed);
+    const submit = () => act(async () => { field('recharge').form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    await submit();
+    await submit();
+    await waitFor(() => expect(release).toBeDefined());
+    expect(payments()).toHaveLength(1);
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: usd, corporate_account_id: COMPANY.id });
+    await act(async () => { release!(); });
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+  });
+});
+
+describe('who sees and does what', () => {
+  it('a plain employee sees the rules, and nothing of the money', async () => {
+    role = 'employee';
+    await open();
+    await waitFor(() => expect(screenText()).toContain('5,000'));
+    for (const key of ['corporate_balance', 'corporate_recharge_btn', 'corporate_billing_total_spent', 'account.company_invoice']) {
+      expect(screenText()).not.toContain(web(key));
+    }
+    for (const key of ['corporate_edit_policies_btn', 'corporate_recharge_btn', 'corporate_add_employee']) {
+      expect(queryAllButtons(web(key))).toHaveLength(0);
+    }
+    expect(requests('POST', '/rest/v1/rpc/get_corporate_balance')).toHaveLength(0);
+    expect(requests('GET', '/rest/v1/corporate_rides')).toHaveLength(0);
+  });
+
+  it('a person is removed only after the question, never the creator, and stays when the server refuses', async () => {
+    await open();
+    const remove = await waitFor(() => getButton(web('account.company_remove', { name: 'Luis Díaz' })));
+    expect(queryAllButtons(web('account.company_remove', { name: 'Ana Pérez' }))).toHaveLength(0);
+    let answer: () => Response = () => json([]);
+    backend.onPath('/rest/v1/corporate_employees', (req) => (req.method === 'PATCH' ? answer() : restRowsResponse(req, [])));
+    const dialog = async (yes: boolean) => {
+      const buttons = (await waitFor(() => document.querySelector<HTMLElement>('[role="alertdialog"]')!)).querySelectorAll<HTMLElement>('button');
+      await press(buttons[yes ? 1 : 0]!);
+    };
+    await press(remove);
+    await dialog(false);
+    expect(requests('PATCH', '/rest/v1/corporate_employees')).toHaveLength(0);
+
+    // RLS answers no row to somebody who no longer manages the company.
+    await press(remove);
+    await dialog(true);
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(screenText()).toContain('Luis Díaz');
+
+    answer = () => json([{ id: 'e-2' }]);
+    await press(getButton(web('account.company_remove', { name: 'Luis Díaz' })));
+    await dialog(true);
+    await waitFor(() => expect(screenText()).not.toContain('Luis Díaz'));
+    const last = requests('PATCH', '/rest/v1/corporate_employees').at(-1)!;
+    expect(last.path).toContain(`user_id=eq.${LUIS}`);
+    expect(last.body).toEqual({ is_active: false });
+  });
+
+  it('the rules on their way to the server cannot be canceled', async () => {
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/corporate_accounts', (req) => (req.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { release = () => resolve(json([req.body])); })
+      : restRowsResponse(req, [COMPANY])));
+    await open();
+    await press(getButton(web('corporate_edit_policies_btn')));
+    await typeInto(field('budget'), '9000');
+    await press(document.getElementById(`rules-${COMPANY.id}`)!);
+    await waitFor(() => expect(release).toBeDefined());
+    const cancel = getButton(web('corporate_cancel'));
+    expect(isDisabled(cancel)).toBe(true);
+    await press(cancel);
+    expect(field('budget').value).toBe('9000');
+    await act(async () => { release!(); });
+    await waitFor(() => expect(screenText()).toContain(web('corporate_saved')));
+    expect(screenText()).toContain('9,000');
+  });
+});
+
+describe('the month and its invoice', () => {
+  const ride = (n: number, employee: string, fare: number) => ({ ride_id: `r-${n}`, id: `cr-${n}`, corporate_account_id: COMPANY.id, employee_user_id: employee, fare_trc: fare, created_at: new Date(Date.now() - n * 60_000).toISOString() });
+
+  it('say who made each ride, with the same total, and who has no name by their phone', async () => {
+    rides = [ride(1, LUIS, 1_500), ride(2, EVA, 700), ride(3, LUIS, 500)];
+    pdf.texts = [];
+    await open();
+    await waitFor(() => expect(screenText()).toContain('2,700 TriciCoin'));
+    expect(screenText()).toContain('+53 5555 0144');
+    await press(getButton(web('account.company_invoice')));
+    await waitFor(() => expect(pdf.file).toContain('factura-'));
+    expect(pdf.texts.filter((text) => text === 'Luis Díaz')).toHaveLength(2);
+    expect(pdf.texts.filter((text) => text === 'Sin nombre')).toHaveLength(1);
+    expect(pdf.texts).toContain('+53 5555 0144');
+    expect(pdf.texts).toContain('Total: 2,700 TriciCoin');
+    expect(pdf.texts).toContain('Total viajes: 3');
+  });
+
+  it('go back to the month the company started', async () => {
+    await open();
+    const options = [...(await waitFor(() => field('month') as unknown as HTMLSelectElement)).options].map((o) => o.value);
+    expect(options.at(-1)).toBe('2025-11');
+    expect(new Set(options).size).toBe(options.length);
+    expect(options).toEqual([...options].sort().reverse());
+  });
+
+  it('is asked for by the hours of Cuba, wherever the browser is', async () => {
+    await open();
+    const select = await waitFor(() => field('month') as unknown as HTMLSelectElement);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, '2025-12');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitFor(() => expect(requests('GET', '/rest/v1/corporate_rides').some((r) => {
+      const query = decodeURIComponent(r.path);
+      return query.includes('created_at=gte.2025-12-01T05:00:00.000Z') && query.includes('created_at=lte.2026-01-01T04:59:59.999Z');
+    })).toBe(true));
+  });
+});
+
+it('a company that was suspended says so, and offers support instead of a new request', async () => {
+  backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ corporate_account_id: COMPANY.id, corporate_accounts: { ...COMPANY, status: 'suspended' } }]));
+  backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [{ ...COMPANY, status: 'suspended' }]));
+  await renderScreen(CorporatePage);
+  await waitFor(() => expect(screenText()).toContain(web('account.company_suspended')));
+  expect(screenText()).toContain(COMPANY.name);
+  expect(document.getElementById('company-request-submit')).toBeNull();
+  expect(document.querySelector('main a[href="/support"]')).not.toBeNull();
+});

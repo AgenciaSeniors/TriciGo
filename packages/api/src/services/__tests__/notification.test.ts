@@ -10,9 +10,11 @@ const mockFrom = vi.fn();
 const mockChannel = vi.fn();
 const mockOn = vi.fn();
 const mockSubscribe = vi.fn();
+const mockRpc = vi.fn();
 const mockSupabase = {
   from: mockFrom,
   channel: mockChannel,
+  rpc: mockRpc,
 };
 
 vi.mock('../../client', () => ({
@@ -587,7 +589,7 @@ describe('notificationService', () => {
       mockFrom.mockReturnValue({
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
+            maybeSingle: vi.fn().mockResolvedValue({
               data: { sms_notifications_enabled: true },
               error: null,
             }),
@@ -603,7 +605,7 @@ describe('notificationService', () => {
       mockFrom.mockReturnValue({
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
+            maybeSingle: vi.fn().mockResolvedValue({
               data: { sms_notifications_enabled: false },
               error: null,
             }),
@@ -619,7 +621,7 @@ describe('notificationService', () => {
       mockFrom.mockReturnValue({
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
+            maybeSingle: vi.fn().mockResolvedValue({
               data: null,
               error: null,
             }),
@@ -629,6 +631,29 @@ describe('notificationService', () => {
 
       const result = await notificationService.getSmsPreference('user-404');
       expect(result).toBe(false);
+    });
+
+    it('a failed read is not "off"', async () => {
+      const failure = { code: 'XX000', message: 'connection failed' };
+      mockFrom.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data: null, error: failure }) }),
+        }),
+      });
+
+      await expect(notificationService.getSmsPreference('user-1')).rejects.toBe(failure);
+    });
+  });
+
+  describe('getPreferences', () => {
+    it('returns the row, and a failed read is not "everything on"', async () => {
+      const row = { user_id: 'user-1', ride_updates: false };
+      mockRpc.mockResolvedValueOnce({ data: row, error: null });
+      expect(await notificationService.getPreferences('user-1')).toBe(row);
+
+      const failure = { code: 'XX000', message: 'connection failed' };
+      mockRpc.mockResolvedValueOnce({ data: null, error: failure });
+      await expect(notificationService.getPreferences('user-1')).rejects.toBe(failure);
     });
   });
 

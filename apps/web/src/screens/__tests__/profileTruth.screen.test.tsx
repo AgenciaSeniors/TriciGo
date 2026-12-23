@@ -12,9 +12,9 @@
 // - /profile/ride-preferences: quiet mode and "conversation welcome" at once.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -116,6 +116,23 @@ describe('web /profile/edit', () => {
     expect(metadataWrites).toEqual([]);
   });
 
+  it('another account that signs in between the two requests keeps its own name', async () => {
+    await openEdit();
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/users', (req: FakeRequest) => (req.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { release = () => resolve(restRowsResponse(req, [userRow])); })
+      : restRowsResponse(req, [userRow])));
+    await typeInto(nameField(), 'Ana Gómez');
+    await press(getButton(tr('web.save_changes')));
+    await waitFor(() => expect(release).toBeDefined());
+    // Beto signs in, in another tab.
+    await act(async () => { await backend.signIn({ id: '99999999-9999-4999-8999-999999999999', phone: '+5355510000' }); });
+    await act(async () => { release!(); });
+    await flush();
+    // What goes by the session would have been written on Beto's account.
+    expect(backend.requests.filter((r) => r.method === 'PUT' && r.path.startsWith('/auth/v1/user'))).toEqual([]);
+  });
+
   it('offers to confirm a phone when the account has none', async () => {
     userRow.phone = null;
     await backend.signIn({ id: USER });
@@ -209,7 +226,11 @@ describe('web /profile/devices', () => {
 });
 
 describe('web /profile/ride-preferences', () => {
-  const isOn = (name: string) => getButton(new RegExp(name)).getAttribute('aria-pressed') === 'true';
+  const isOn = (name: string) => getButton(name).getAttribute('aria-checked') === 'true';
+
+  beforeEach(() => {
+    backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: true }]));
+  });
 
   it('quiet mode and "conversation welcome" are never on together', async () => {
     const saved: unknown[] = [];

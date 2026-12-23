@@ -85,8 +85,8 @@ describe('web /profile/safety contacts', () => {
     expect(rows.find((r) => r.includes('Rosa'))).toContain(tr('web.emergency'));
     expect(rows.find((r) => r.includes('Pedro'))).not.toContain(tr('web.emergency'));
     expect(screenText()).not.toContain('Contacto de emergencia');
-    await press(getButton(tr('web.manage_contacts')));
-    expect(navigation.push).toHaveBeenCalledWith('/profile/trusted-contacts');
+    const manage = Array.from(document.querySelectorAll('a')).find((a) => a.textContent === tr('web.manage_contacts'));
+    expect(manage?.getAttribute('href')).toBe('/profile/trusted-contacts');
   });
 
   it('says the contacts did not load instead of inviting to add them, and retries', async () => {
@@ -94,21 +94,22 @@ describe('web /profile/safety contacts', () => {
     backend.onPath('/rest/v1/trusted_contacts', (req) =>
       down ? json({ code: 'PGRST100', message: 'failed' }, { status: 400 }) : restRowsResponse(req, [contact('c1', 'Rosa', true)]));
     await renderScreen(SafetyPage);
-    await waitFor(() => expect(screenText()).toContain(tr('web.trusted_contacts_load_error')));
+    await waitFor(() => expect(screenText()).toContain(tr('web:account.contacts_load_error')));
     expect(screenText()).not.toContain(tr('web.trusted_contacts_hint'));
 
     down = false;
     await press(getButton(tr('retry')));
     await waitFor(() => expect(screenText()).toContain('Rosa'));
-    expect(screenText()).not.toContain(tr('web.trusted_contacts_load_error'));
+    expect(screenText()).not.toContain(tr('web:account.contacts_load_error'));
   });
 
   it('invites to add contacts when there are none', async () => {
     backend.onPath('/rest/v1/trusted_contacts', (req) => restRowsResponse(req, []));
     await renderScreen(SafetyPage);
     await waitFor(() => expect(screenText()).toContain(tr('web.trusted_contacts_hint')));
-    expect(getButton(tr('web.add_contact_button'))).toBeTruthy();
-    expect(screenText()).not.toContain(tr('web.trusted_contacts_load_error'));
+    const add = Array.from(document.querySelectorAll('a')).find((a) => a.textContent === tr('web.add_contact_button'));
+    expect(add?.getAttribute('href')).toBe('/profile/trusted-contacts');
+    expect(screenText()).not.toContain(tr('web:account.contacts_load_error'));
   });
 
   it('the old emergency contact page leads to that list', () => {
@@ -133,7 +134,7 @@ describe('web /profile/referral', () => {
   it('shows who was invited and that the code also receives gifts', async () => {
     await renderScreen(ReferralPage);
     await waitFor(() => expect(screenText()).toContain('Ana P.'));
-    const rows = Array.from(document.querySelectorAll('li')).map((li) => li.textContent ?? '');
+    const rows = Array.from(document.querySelectorAll(`[aria-label="${tr('web.referral_history_title')}"] > li`)).map((li) => li.textContent ?? '');
     expect(rows).toHaveLength(2);
     expect(rows[1]).toContain(tr('web.referral_guest'));
     expect(rows.join()).not.toContain('MYCODE01');

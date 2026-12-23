@@ -58,6 +58,9 @@ import CorporatePage from '@/app/profile/corporate/page';
 
 const USER = { id: '22222222-2222-4222-8222-222222222222' };
 const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333';
+// Both pages draw the same form (TG-17).
+const NAME_FIELD = 'Ej: Hotel Habana Libre';
+const COMMENTS_FIELD = 'Cualquier info que nos ayude a entender tu caso';
 const PHONE_FIELD = '+53 5XXXXXXX o 6XXXXXXX';
 const SEND = 'Enviar solicitud';
 const PHONE_INVALID = tr('corporate_request.phone_invalid', { ns: 'web' });
@@ -69,15 +72,11 @@ const RPC_PATH = '/rest/v1/rpc/submit_corporate_client_request';
 interface FormUnderTest {
   title: string;
   render(): Promise<unknown>;
-  /** Placeholder of the company name field. */
-  nameField: string;
-  /** Placeholder of the comments field. */
-  commentsField: string;
 }
 
 const FORMS: FormUnderTest[] = [
-  { title: '/empresas/registro', render: () => renderScreen(EmpresasRegistroPage), nameField: 'Ej: Hotel Habana Libre', commentsField: 'Cualquier info que nos ayude a entender tu caso' },
-  { title: '/profile/corporate', render: () => renderScreen(CorporatePage), nameField: 'Ej: Hotel Palmares S.A.', commentsField: 'Cualquier detalle adicional…' },
+  { title: '/empresas/registro', render: () => renderScreen(EmpresasRegistroPage) },
+  { title: '/profile/corporate', render: () => renderScreen(CorporatePage) },
 ];
 
 let backend: FakeSupabase;
@@ -98,7 +97,7 @@ beforeEach(async () => {
 /** Opens the form and fills every required field but the phone. */
 async function openFilledForm(form: FormUnderTest) {
   await form.render();
-  const name = await waitFor(() => getField(form.nameField));
+  const name = await waitFor(() => getField(NAME_FIELD));
   await typeInto(name, 'Hotel Prueba');
   await press(getButton('Turismo'));
   await press(getButton('1 – 10'));
@@ -255,7 +254,7 @@ describe.each(FORMS)('company request form at $title', (form) => {
 
     expect(registerCalls().every((r) => r.path.startsWith(RPC_PATH))).toBe(true);
     expect(detailWrites()).toHaveLength(0);
-    expect((getField(form.nameField) as HTMLInputElement).value).toBe('Hotel Prueba');
+    expect((getField(NAME_FIELD) as HTMLInputElement).value).toBe('Hotel Prueba');
     expect((getField(PHONE_FIELD) as HTMLInputElement).value).toBe('5 123 4567');
   });
 
@@ -323,7 +322,7 @@ describe.each(FORMS)('company request form at $title', (form) => {
   it('takes a comment at the limit and says why one over is refused, under the field', async () => {
     const phone = await openFilledForm(form);
     await typeInto(phone, '5 123 4567');
-    const comments = getField(form.commentsField);
+    const comments = getField(COMMENTS_FIELD);
 
     await typeInto(comments, 'a'.repeat(1001));
     expect(isDisabled(getButton(SEND))).toBe(true);
@@ -333,6 +332,22 @@ describe.each(FORMS)('company request form at $title', (form) => {
     expect(screenText()).not.toContain(COMMENT_TOO_LONG);
     await press(getButton(SEND));
     await waitFor(() => expect(registerCalls()).toHaveLength(1));
+  });
+
+  it('asks for whole rides per month under the field, and sends the number', async () => {
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '55512345');
+    const rides = getField(tr('company_signup.rides_placeholder', { ns: 'web' }));
+    for (const wrong of ['12.5', '-3', '3000000000']) {
+      await typeInto(rides, wrong);
+      expect(document.getElementById('rides-error')?.textContent).toBe(tr('corporate_request.rides_invalid', { ns: 'web' }));
+      expect(isDisabled(getButton(SEND))).toBe(true);
+    }
+    await typeInto(rides, '0');
+    expect(document.getElementById('rides-error')).toBeNull();
+    await press(getButton(SEND));
+    await waitFor(() => expect(registerCalls()).toHaveLength(1));
+    expect(registerCalls()[0]!.body).toHaveProperty('p_request.estimated_rides_per_month', 0);
   });
 
   it('does not offer to pay with "Tarjeta"', async () => {

@@ -281,6 +281,43 @@ describe('web header with a session', () => {
     expect(bubble!.style.position).not.toBe('absolute');
   });
 
+  // TG-17 (#2004): the label of the link hid its count, and a new count drew the
+  // links anew, so whoever was on one with the keyboard lost their place.
+  const bell = () => desktopNav().querySelector<HTMLAnchorElement>('a[href="/notifications"]')!;
+
+  it.each([[0, ''], [1, ' 1'], [9, ' 9'], [10, ' 9+'], [250, ' 9+']])('with %i unread the name of the link on a computer ends in «%s»', async (unread, end) => {
+    await render(unread);
+    const name = `${tr('nav.notifications', { ns: 'web' })}${end}`;
+    await waitFor(() => expect(bell().getAttribute('aria-label')).toBe(name));
+    // What is seen is what is said.
+    expect(bell().textContent).toBe(name.replace(' ', ''));
+  });
+
+  it('a new count keeps the link that has the focus', async () => {
+    let tell: () => void = () => undefined;
+    vi.mocked(notificationService.subscribeToNotifications).mockImplementation(((_id: string, listener: () => void) => {
+      tell = listener;
+      return { unsubscribe: vi.fn() };
+    }) as never);
+    await render(1);
+    await waitFor(() => expect(bell().textContent).toContain('1'));
+    const link = bell();
+    link.focus();
+    backend.onPath('/rest/v1/notifications', () => new Response(null, { status: 200, headers: { 'content-range': '*/2' } }));
+    await act(async () => { tell(); });
+    await waitFor(() => expect(bell().textContent).toContain('2'));
+    expect(bell()).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('a count that cannot be read, or of an account that left, is not shown', async () => {
+    await render(4);
+    await waitFor(() => expect(bell().textContent).toContain('4'));
+    backend.onPath('/rest/v1/notifications', () => new Response(null, { status: 500 }));
+    await act(async () => { await backend.signIn({ id: 'u-header-other', email: 'beto@example.com' }); });
+    await waitFor(() => expect(bell().textContent).toBe(tr('nav.notifications', { ns: 'web' })));
+  });
+
   it('keeps the phone menu until the longer signed-in nav fits, scrollbar included', async () => {
     await render(12);
     expect(document.querySelector('header')!.classList).toContain('header-signed-in');

@@ -49,6 +49,8 @@ import CorporatePage from '@/app/profile/corporate/page';
 import CompanySignupPage from '@/app/empresas/registro/page';
 import CorporateRequestForm from '@/app/profile/corporate/CorporateRequestForm';
 
+import styles from '@/components/ui/ui.module.css';
+
 vi.setConfig({ testTimeout: 30_000 });
 
 let backend: FakeSupabase;
@@ -90,9 +92,9 @@ function describedText(el: HTMLElement): string {
 /** A disabled button stays readable: never faded with opacity (V08). */
 function expectReadableDisabled(button: HTMLElement) {
   expect((button as HTMLButtonElement).disabled).toBe(true);
-  expect(button.style.opacity === '' || button.style.opacity === '1').toBe(true);
-  expect(button.style.background).toBe('var(--border)');
-  expect(button.style.color).toBe('var(--text-secondary)');
+  expect(button.style.opacity).toBe('');
+  // Its colors, and that they are readable: disabledButtonContrast.test.ts.
+  expect(button.className.split(' ')).toContain(styles.button);
 }
 
 beforeEach(async () => {
@@ -164,18 +166,14 @@ describe('V39 the avatar', () => {
       return el.innerHTML;
     });
     expect(onEdit).toBe(onProfile);
-    expect(onEdit).toContain('>U<');
+    expect(onEdit).toContain('>A<');
   });
 
   it('"Cambiar foto" is at least 44 px tall', async () => {
     await renderScreen(EditProfilePage);
-    // The avatar itself is a second button with the same name.
-    const change = await waitFor(() => {
-      const hit = queryAllButtons(tr('profile.change_photo')).find((b) => b.textContent === tr('profile.change_photo'));
-      if (!hit) throw new Error('no text button');
-      return hit;
-    });
-    expect(change.style.minHeight).toBe('44px');
+    const change = await waitFor(() => getButton(tr('profile.change_photo')));
+    // `small` is the 44 px button of the site (accountUi.test.tsx).
+    expect(change.className.split(' ')).toContain(styles.small);
   });
 });
 
@@ -349,6 +347,7 @@ describe('/profile/recurring-rides', () => {
   };
 
   beforeEach(() => {
+    backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: true }]));
     backend.onPath('/rest/v1/recurring_rides', (req) => restRowsResponse(req, [RIDE]));
   });
 
@@ -416,11 +415,16 @@ describe('company forms (V08, V13)', () => {
     const times = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="time"]'));
     expect(times.length).toBe(2);
     for (const time of times) {
-      expect(time.style.minWidth).toBe('0px');
-      expect(time.style.boxSizing).toBe('border-box');
-      expect(time.style.fontFamily).toBe('inherit');
-      expect(time.getAttribute('aria-label') ?? time.id).toBeTruthy();
+      // The one field of the account pages: its whole column, padding included, in the page's font.
+      expect(time.className).toBe(`input-base ${styles.input}`);
+      expect(document.querySelector(`label[for="${time.id}"]`)?.textContent).toBeTruthy();
     }
+  }
+
+  /** 22 px instead of the browser's 13 px. */
+  function expectBigCheckbox() {
+    const invoice = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect([invoice.style.width, invoice.style.height]).toEqual(['22px', '22px']);
   }
 
   it('/empresas/registro: the disabled "Enviar solicitud" is readable and says what is missing', async () => {
@@ -429,9 +433,7 @@ describe('company forms (V08, V13)', () => {
     expectReadableDisabled(submit);
     expect(describedText(submit)).toBe('Escribe el nombre de la empresa para enviar.');
     expectTimeFieldsFit();
-    const invoice = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(invoice.style.width).toBe('20px');
-    expect(invoice.style.height).toBe('20px');
+    expectBigCheckbox();
   });
 
   it('the request form of /profile/corporate does the same', async () => {
@@ -440,7 +442,7 @@ describe('company forms (V08, V13)', () => {
     expectReadableDisabled(submit);
     expect(describedText(submit)).toBe('Escribe el nombre de la empresa para enviar.');
     expectTimeFieldsFit();
-    expect(getButton('Requiero factura mensual').getAttribute('role')).toBe('checkbox');
+    expectBigCheckbox();
   });
 
   it('/profile/corporate: the hours fit, and removing someone asks in its own dialog', async () => {
@@ -455,8 +457,7 @@ describe('company forms (V08, V13)', () => {
     await press(await waitFor(() => getButton(/Editar pol/)));
     expectTimeFieldsFit();
 
-    await press(getButton(tr('corporate_employees_section', { ns: 'web' })));
-    const remove = await waitFor(() => getButton(tr('corporate_remove_employee', { ns: 'web' })));
+    const remove = await waitFor(() => getButton(tr('account.company_remove', { ns: 'web', name: 'Rosa Díaz' })));
     await press(remove);
     expect(askDialog().textContent).toContain(tr('corporate_remove_employee_confirm', { ns: 'web' }));
     await answer(false);
