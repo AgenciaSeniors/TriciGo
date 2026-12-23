@@ -36,6 +36,8 @@ const clickAt = (element: Element) => act(async () => {
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', TOKEN);
+  vi.stubEnv('NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT', '');
+  vi.stubEnv('NEXT_PUBLIC_MAPBOX_PANEL_STYLE_DARK', '');
   localStorage.setItem('admin-theme', 'light');
   onChange.mockClear();
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(960);
@@ -59,6 +61,27 @@ describe('the ground of the maps of the panel', () => {
     expect(tiles().length).toBeGreaterThan(0);
     for (const tile of tiles()) expect(tile.src).toContain('/mapbox/dark-v11/');
   });
+
+  it("draws the brand's own styles once their names are set", async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT', ' mapbox://styles/tricigo/cm-claro01 ');
+    vi.stubEnv('NEXT_PUBLIC_MAPBOX_PANEL_STYLE_DARK', 'tricigo/cm-oscuro01');
+    await renderScreen(Picker);
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) expect(tile.src).toContain('/styles/v1/tricigo/cm-claro01/tiles/512/');
+    await press(getButton('theme'));
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) expect(tile.src).toContain('/styles/v1/tricigo/cm-oscuro01/tiles/512/');
+  });
+
+  it.each(['cm-claro01', 'https://studio.mapbox.com/styles/tricigo/cm-claro01/edit', 'tricigo/cm?x=1'])(
+    "a style written wrong (%s) leaves Mapbox's own",
+    async (name) => {
+      vi.stubEnv('NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT', name);
+      await renderScreen(Picker);
+      expect(tiles().length).toBeGreaterThan(0);
+      for (const tile of tiles()) expect(tile.src).toContain('/styles/v1/mapbox/light-v11/tiles/');
+    },
+  );
 
   it('shows the Mapbox logo and the credits of Mapbox and OpenStreetMap', async () => {
     await renderScreen(Picker);
@@ -123,8 +146,11 @@ describe('guards', () => {
     for (const name of maps) expect(readFileSync(join(src, name), 'utf8'), name).toMatch(/<PanelTiles(Dynamic)? \/>/);
   });
 
-  it('the deploy of the panel passes the token to the build', () => {
+  it('the deploy of the panel passes the token and the two styles to the build', () => {
     const deploy = readFileSync(join(src, '../../../.github/workflows/deploy-admin.yml'), 'utf8');
     expect(deploy).toContain('NEXT_PUBLIC_MAPBOX_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_TOKEN }}');
+    for (const name of ['NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT', 'NEXT_PUBLIC_MAPBOX_PANEL_STYLE_DARK']) {
+      expect(deploy).toContain(`${name}: \${{ vars.${name} }}`);
+    }
   });
 });
