@@ -9,8 +9,20 @@
 \ir ../00710/scaffold.sql
 
 RESET ROLE;
--- As in production: the service role skips RLS, and the tables of public start with every GRANT.
-ALTER ROLE service_role BYPASSRLS;
+-- As in production: the service role skips RLS, postgres can act as it, a new function starts open to
+-- the roles of the API and the tables of public start with every GRANT. Roles belong to the whole
+-- server: only touched when needed, so two rehearsals at once do not collide.
+DO $role$
+BEGIN
+  IF NOT (SELECT r.rolbypassrls FROM pg_roles r WHERE r.rolname = 'service_role') THEN
+    ALTER ROLE service_role BYPASSRLS;
+  END IF;
+  IF NOT pg_has_role('postgres', 'service_role', 'MEMBER') THEN
+    GRANT service_role TO postgres;
+  END IF;
+END
+$role$;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
 DROP TABLE public.sms_deliveries;
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 ALTER FUNCTION public.is_admin() OWNER TO postgres;

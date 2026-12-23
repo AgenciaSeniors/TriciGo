@@ -52,7 +52,7 @@ BEGIN
 END;
 $$;
 
--- One receipt, as PostgREST runs it: with the role service_role.
+-- One receipt, as PostgREST runs it: with the role service_role and the arguments by name.
 CREATE FUNCTION rehearsal.receive(p_id text, p_status text, p_receipt jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v jsonb;
 BEGIN
@@ -60,7 +60,7 @@ BEGIN
   IF to_regprocedure('public.apply_d7_sms_receipt(text,text,jsonb)') IS NULL THEN
     v := rehearsal.old_webhook(p_id, p_status, p_receipt);
   ELSE
-    EXECUTE 'SELECT public.apply_d7_sms_receipt($1, $2, $3)' INTO v USING p_id, p_status, p_receipt;
+    EXECUTE 'SELECT public.apply_d7_sms_receipt(p_request_id => $1, p_status => $2, p_receipt => $3)' INTO v USING p_id, p_status, p_receipt;
   END IF;
   PERFORM set_config('role', 'none', true);
   RETURN v;
@@ -105,7 +105,7 @@ BEGIN
   END IF;
   SELECT string_agg(COALESCE(r.status, 'only in the CHECK: ' || c.status), ', ') INTO v_bad
     FROM rehearsal.ranks r
-    FULL JOIN (SELECT m.s[1] AS status FROM pg_constraint k, LATERAL regexp_matches(pg_get_constraintdef(k.oid), '''([a-z_]+)''', 'g') AS m(s)
+    FULL JOIN (SELECT m.s[1] AS status FROM pg_constraint k, LATERAL regexp_matches(pg_get_constraintdef(k.oid), '''([^'']+)''', 'g') AS m(s)
                 WHERE k.conrelid = 'public.sms_deliveries'::regclass AND k.conname = 'sms_deliveries_status_check') c ON c.status = r.status
    WHERE r.status IS NULL OR c.status IS NULL;
   IF v_bad IS NOT NULL THEN PERFORM rehearsal.fail('S6 the table accepts exactly the statuses of status-ranks.psv', v_bad); END IF;
@@ -166,7 +166,7 @@ $t$;
 
 -- ── R. Receipts, one session ──────────────────────────────────────────────────────────
 -- R1: the 144 pairs (what the row says, what comes), each on a row our send wrote 10 minutes ago.
--- The receipt writes the phone in another form, as a provider may: the row keeps ours.
+-- The receipt writes the phone in another form and names another sender: the row keeps ours.
 DO $t$
 DECLARE
   r record;
@@ -182,7 +182,7 @@ BEGIN
     VALUES ('r1-' || r.stored || '-' || r.came, '+5355510001', 'TriciGo', 'd7', r.stored, now() - interval '10 min', now() - interval '10 min',
             now() - interval '9 min', CASE WHEN r.stored = 'delivered' THEN now() - interval '9 min' END, '{"event_type": "otp"}')
     RETURNING * INTO b;
-    v_receipt := rehearsal.payload(b.request_id, r.came, '5355510001');
+    v_receipt := rehearsal.payload(b.request_id, r.came, '5355510001') || '{"originator": "OTHER"}';
     v := rehearsal.receive(b.request_id, r.came, v_receipt);
     SELECT * INTO a FROM public.sms_deliveries d WHERE d.request_id = b.request_id;
 
@@ -359,6 +359,16 @@ BEGIN
   IF (a.status, a.recipient, a.originator, a.msg_id, a.tag) IS DISTINCT FROM ('delivered', '+5355510008', 'TriciGo', 'm-8', 't-8') THEN
     PERFORM rehearsal.fail('R8 a receipt without phone or ids keeps the ones of the row', format('phone "%s", msg_id "%s"', a.recipient, a.msg_id));
   END IF;
+  -- Nor does one that brings others change them, when the row moves and when it does not.
+  PERFORM rehearsal.send('r8-other', '+5355510008');
+  UPDATE public.sms_deliveries d SET msg_id = 'm-8', tag = 't-8' WHERE d.request_id = 'r8-other';
+  FOREACH v_id IN ARRAY ARRAY['delivered', 'sent'] LOOP
+    v := rehearsal.receive('r8-other', v_id, rehearsal.payload('r8-other', v_id, '+5355510099') || '{"originator": "OTHER"}');
+    SELECT * INTO a FROM public.sms_deliveries d WHERE d.request_id = 'r8-other';
+    IF (a.recipient, a.originator, a.msg_id, a.tag) IS DISTINCT FROM ('+5355510008', 'TriciGo', 'm-8', 't-8') THEN
+      PERFORM rehearsal.fail('R8 a receipt with another phone or ids keeps the ones of the row', v_id || ': ' || a.recipient || ' ' || a.msg_id);
+    END IF;
+  END LOOP;
   -- The other way round, a receipt fills what the row does not have, also when it is a late one.
   FOREACH v_id IN ARRAY ARRAY['r8-fill:queued:delivered', 'r8-fill-late:delivered:sent'] LOOP
     INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at)
@@ -401,17 +411,16 @@ BEGIN
   END IF;
 
   -- R12: a later migration may add a status to the CHECK and forget the scale. Such a row must not
-  -- be out of reach of the receipts for ever.
+  -- be out of reach of the receipts for ever: any of them but the three that say nothing goes over it.
   IF rehearsal.has_function() THEN
     BEGIN
-      PERFORM rehearsal.send('r12', '+5355510012');
       ALTER TABLE public.sms_deliveries DROP CONSTRAINT sms_deliveries_status_check;
-      UPDATE public.sms_deliveries d SET status = 'on_hold' WHERE d.request_id = 'r12';
-      v := rehearsal.receive('r12', 'delivered', rehearsal.payload('r12', 'delivered'));
-      RAISE EXCEPTION USING ERRCODE = 'P0R12'; -- the CHECK comes back; v keeps the answer
+      INSERT INTO public.sms_deliveries (request_id, recipient, status) SELECT 'r12-' || r.status, '', 'on_hold' FROM rehearsal.ranks r;
+      SELECT jsonb_object_agg(r.status, rehearsal.receive('r12-' || r.status, r.status, '{}') ->> 'outcome') INTO v FROM rehearsal.ranks r;
+      RAISE EXCEPTION USING ERRCODE = 'P0R12'; -- the CHECK comes back; v keeps the answers
     EXCEPTION WHEN SQLSTATE 'P0R12' THEN
-      IF v IS DISTINCT FROM '{"changed": true, "outcome": "advanced", "status": "delivered"}'::jsonb THEN
-        PERFORM rehearsal.fail('R12 a delivery is stored over a status that is not on the scale', v::text);
+      IF v IS DISTINCT FROM (SELECT jsonb_object_agg(r.status, CASE WHEN r.rank > 0 THEN 'advanced' ELSE 'kept' END) FROM rehearsal.ranks r) THEN
+        PERFORM rehearsal.fail('R12 a receipt is stored over a status that is not on the scale', v::text);
       END IF;
     END;
   END IF;
@@ -478,6 +487,11 @@ INSERT INTO rehearsal.scenario SELECT 'recovered', replace(id, 'outage', 'recove
 INSERT INTO rehearsal.scenario (name, id, phone, ago, receipts) VALUES ('recovered', 'recovered-last', '+5355590003', '1 minute', ARRAY['sent', 'delivered']);
 -- An outage after a message whose receipt came before our send was recorded.
 INSERT INTO rehearsal.scenario SELECT 'receipt first', replace(id, 'outage', 'first'), phone, ago, receipts, true FROM rehearsal.scenario WHERE name = 'outage';
+-- Two different failures of the same message (W6).
+INSERT INTO rehearsal.scenario SELECT 'two failures', replace(id, 'outage', 'two'), phone, ago, CASE WHEN receipts[2] = 'delivered' THEN receipts ELSE receipts || 'insufficient_credit'::text END, true
+  FROM rehearsal.scenario WHERE name = 'outage';
+INSERT INTO rehearsal.scenario SELECT 'other way round', replace(id, 'two', 'turned'), phone, ago, CASE WHEN receipts[2] = 'delivered' THEN receipts ELSE ARRAY['sent', 'insufficient_credit', 'un_delivered'] END, true
+  FROM rehearsal.scenario WHERE name = 'two failures';
 INSERT INTO rehearsal.scenario VALUES ('receipt first', 'first-unrecorded', '+5355590004', '4 hours', ARRAY['sent', 'delivered'], false);
 
 CREATE FUNCTION rehearsal.load(p_name text, p_way text) RETURNS void LANGUAGE plpgsql AS $$
@@ -606,6 +620,21 @@ BEGIN
   IF v_new ->> 'status' IS DISTINCT FROM 'ok' THEN
     PERFORM rehearsal.fail('W5 a late receipt does not hide that the route delivers again', 'got ' || (v_new ->> 'status') || ', streak ' || (v_new ->> 'racha'));
   END IF;
+
+  -- W6: the one reading that changes on purpose. With two different failures of one message the last
+  -- one used to stay; now the first one does, so what the watchdogs say follows the first one.
+  FOR r IN SELECT * FROM (VALUES ('two failures', 'ok 0', 'down 17'), ('other way round', 'down 17', 'ok 0')) AS t(name, old, new) LOOP
+    PERFORM rehearsal.load(r.name, 'old');
+    v_old := public.check_sms_delivery_rate();
+    PERFORM rehearsal.load(r.name, 'new');
+    v_new := public.check_sms_delivery_rate();
+    IF (v_old ->> 'status') || ' ' || (v_old ->> 'racha') IS DISTINCT FROM r.old THEN
+      PERFORM rehearsal.fail('W6 ' || r.name || ', control: the old way kept the last failure', v_old::text);
+    END IF;
+    IF (v_new ->> 'status') || ' ' || (v_new ->> 'racha') IS DISTINCT FROM r.new THEN
+      PERFORM rehearsal.fail('W6 ' || r.name || ': the first failure stays', 'got ' || (v_new ->> 'status') || ' ' || (v_new ->> 'racha'));
+    END IF;
+  END LOOP;
 END
 $t$;
 

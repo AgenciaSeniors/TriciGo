@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RECEIPT_RANKS, receiptRank, receiptStatus } from '../_shared/d7-receipt.ts';
@@ -791,10 +791,33 @@ describe('process-sms-dlr before 00810 is applied', () => {
 });
 
 describe('_shared/d7-receipt', () => {
-  it('has the scale of supabase/tests/00810/status-ranks.psv, the one of the SQL function', () => {
+  // The newest migration that defines something, without its comment lines.
+  const newestMigration = (defines: RegExp): string => {
+    const folder = new URL('../../migrations/', import.meta.url);
+    const files = readdirSync(folder).filter((name) => name.endsWith('.sql')).sort().reverse();
+    for (const name of files) {
+      const sql = readFileSync(new URL(name, folder), 'utf8').replace(/^\s*--.*$/gm, '');
+      if (defines.test(sql)) return sql;
+    }
+    throw new Error(`no migration matches ${defines}`);
+  };
+  const quoted = (sql: string) => [...sql.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+  it('has the scale of _d7_receipt_rank in the newest migration that defines it', () => {
+    const define = /FUNCTION public\._d7_receipt_rank\([\s\S]*?SELECT CASE([\s\S]*?)END;/;
+    const body = newestMigration(define).match(define)![1]!;
+    const scale = [...body.matchAll(/WHEN p_status (?:=|IN) ([\s\S]*?) THEN (\d+)/g)].flatMap((when) =>
+      quoted(when[1]!).map((status) => [status, Number(when[2])]),
+    );
     // Both ways: a status only in one of them fails.
-    expect(Object.fromEntries(RECEIPT_RANKS)).toEqual(Object.fromEntries(RANKS));
-    expect([...RANKS.keys()].map(receiptStatus)).toEqual([...RANKS.keys()]);
+    expect(Object.fromEntries(RECEIPT_RANKS)).toEqual(Object.fromEntries(scale));
+    expect([...RECEIPT_RANKS.keys()].map(receiptStatus)).toEqual([...RECEIPT_RANKS.keys()]);
+  });
+
+  it('knows exactly the statuses that the newest CHECK of sms_deliveries accepts', () => {
+    // A status added only to the CHECK would be stored as unknown, or as failed, and only a log would say it.
+    const define = /ADD CONSTRAINT sms_deliveries_status_check CHECK \(status IN \(([\s\S]*?)\)\)/;
+    expect([...RECEIPT_RANKS.keys()].sort()).toEqual(quoted(newestMigration(define).match(define)![1]!).sort());
   });
 
   it('takes any other text as unknown', () => {

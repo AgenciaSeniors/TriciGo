@@ -8,7 +8,7 @@
 --     higher state since 00566, but it does not look at the error of its read and takes it for
 --     "there is no row yet": the most likely cause.
 -- The other two leave no trace: a repeated 'delivered' moved delivered_at, and a failed write of
--- last_event_at was acknowledged to D7, which then had no reason to send the receipt again.
+-- last_event_at was acknowledged to D7 as if it had been stored.
 --
 -- A third kind of row blinded a watchdog. Two receipts arrived before _shared/d7.ts had recorded
 -- the send (2026-11-26 and 2026-11-27), so the webhook created the row, without sent_at.
@@ -20,11 +20,14 @@
 --   A. sent_at gets a default, so a writer that does not name it cannot leave it empty. It covers
 --      the webhook that is deployed today until the new one replaces it.
 --   B. apply_d7_sms_receipt(request_id, status, receipt): one transaction that locks the row,
---      decides and writes, and says whether anything changed. _d7_receipt_rank is the scale.
+--      decides and writes, and says whether the row's status moved. _d7_receipt_rank is the scale.
 --   C. Corrects the rows the old way left wrong: 2 and 2 in production on 2026-12-23.
 --
 -- WHAT DOES NOT CHANGE: the watchdogs (00556, 00566, 00710, 00712) keep their bodies and the credit
--- alert its rules. Sends, repeats, login codes and Digits rows are not touched.
+-- alert its rules. Sending, repeats and login codes are not touched, nor is the status of a Digits row.
+-- With the same receipts the watchdogs read the same, with one exception: if D7 ever reported two
+-- different failures of one message, the last one used to stay and now the first one does (W6 of the
+-- rehearsal).
 --
 -- ORDER: this first, then process-sms-dlr. The deployed webhook does not know the function, and the
 -- new one stores receipts by itself while the function does not exist (PGRST202).
@@ -34,19 +37,23 @@
 
 SET lock_timeout = '5s';
 
--- ── A. sent_at is never left empty ────────────────────────────────────────────────────
+-- ── A. sent_at has a default ──────────────────────────────────────────────────────────
+-- The column still takes an explicit NULL, which would blind check_sms_delivery_rate again: no writer
+-- sends one. It is not NOT NULL because then such a writer would lose the whole row instead.
 ALTER TABLE public.sms_deliveries ALTER COLUMN sent_at SET DEFAULT now();
 
 COMMENT ON COLUMN public.sms_deliveries.sent_at IS
-  'When the provider accepted the message. When the receipt came before the send was recorded, the time of that receipt, equal to created_at (00810). check_sms_delivery_rate orders by it: never empty.';
+  'When the provider accepted the message. When the receipt came before the send was recorded, the time of that receipt (00810). check_sms_delivery_rate orders by it with the empty ones first: never write NULL here.';
 COMMENT ON COLUMN public.sms_deliveries.delivered_at IS
   'When the first delivered receipt arrived. A repeated receipt does not move it (00810).';
 
 -- ── B. The scale and the function ─────────────────────────────────────────────────────
 -- What can replace what: a receipt is stored only over a lower rank. With the same rank the first
--- one stays, so a repeated receipt changes nothing and a failure never follows a delivery.
--- supabase/tests/00810/status-ranks.psv holds the same scale: the rehearsal checks this function
--- against it and process-sms-dlr's tests check the webhook's own copy. NULL: not a known status.
+-- one stays, so a repeated receipt does not move the status or the hour of delivery, and a failure
+-- never follows a delivery. NULL: not a known status.
+-- To add a status later: a new migration that extends the CHECK and writes this whole function again,
+-- and _shared/d7-receipt.ts. The tests of process-sms-dlr compare the three, reading the newest
+-- migration that defines each one. This file and its rehearsal stay with these 12.
 CREATE OR REPLACE FUNCTION public._d7_receipt_rank(p_status text)
  RETURNS integer
  LANGUAGE sql
@@ -63,7 +70,7 @@ AS $function$
 $function$;
 
 COMMENT ON FUNCTION public._d7_receipt_rank(text) IS
-  '00810: rank of an sms_deliveries status. A D7 receipt is stored only over a lower rank. A status added to the CHECK of the table needs its rank here.';
+  '00810: rank of an sms_deliveries status. A D7 receipt is stored only over a lower rank. A status added to the CHECK of the table needs its rank here, or its receipts are stored as failed.';
 
 -- SECURITY INVOKER on purpose: process-sms-dlr calls it as service_role, which can already write
 -- the table. If a client were ever given EXECUTE, the RLS of sms_deliveries (no write policy)
@@ -101,7 +108,8 @@ BEGIN
     EXIT WHEN FOUND;
 
     -- The receipt came before _shared/d7.ts recorded the send. That insert will find this row and
-    -- leave it as it is (23505), so sent_at is set here: the receipt arrives seconds after the send.
+    -- leave it as it is (23505), so sent_at is set here, with the closest time known to the send. (A
+    -- send whose record was lost looks the same from here.)
     INSERT INTO public.sms_deliveries
       (request_id, recipient, originator, msg_id, tag, provider, status,
        sent_at, delivered_at, last_event_at, raw_dlr)
@@ -121,7 +129,7 @@ BEGIN
   END IF;
 
   -- A status with no place on the scale (one that a later migration added only to the CHECK) counts
-  -- as the lowest: what D7 says of the message is stored.
+  -- as the lowest: sent, a failure or a delivery is stored over it.
   IF v_rank > COALESCE(public._d7_receipt_rank(v_status), 0) THEN
     UPDATE public.sms_deliveries d
        SET status        = p_status,
@@ -137,9 +145,9 @@ BEGIN
     RETURN jsonb_build_object('changed', true, 'outcome', 'advanced', 'status', p_status);
   END IF;
 
-  -- Repeated or late: the row keeps its outcome, and last_event_at says that something came. Here
-  -- and above, what the row already says of the message stays (the phone is the one our send used)
-  -- and the receipt fills what is missing: the send does not know the msg_id.
+  -- Repeated or late: the row keeps its status, its hours and its raw receipt, and last_event_at says
+  -- that something came. Here and above, the phone, originator, msg_id and tag that the row already
+  -- has stay, and the receipt fills the empty ones: the send does not know the msg_id.
   UPDATE public.sms_deliveries d
      SET last_event_at = GREATEST(d.last_event_at, now()),
          recipient     = COALESCE(NULLIF(d.recipient, ''), v_recipient, ''),
@@ -161,14 +169,17 @@ GRANT EXECUTE ON FUNCTION public.apply_d7_sms_receipt(text, text, jsonb) TO serv
 
 -- ── C. Rows the old way left wrong ────────────────────────────────────────────────────
 -- A delivery that a late or crossed receipt put back to an earlier state (the correction 00566 did
--- for 6 rows). delivered_at is only ever written with a delivered receipt.
+-- for 6 rows). delivered_at is only ever written with a delivered receipt. A failure that went back to
+-- 'sent' left no mark, so it cannot be told apart and stays.
+-- Running this file again corrects any row the old webhook damages until it is replaced.
 UPDATE public.sms_deliveries
    SET status = 'delivered'
  WHERE provider = 'd7'
    AND status <> 'delivered'
    AND delivered_at IS NOT NULL;
 
--- Rows created by a receipt. created_at is when it arrived, the closest time to the send there is.
+-- Rows created by a receipt, whatever the provider. created_at is when it arrived, the closest time
+-- to the send there is.
 UPDATE public.sms_deliveries
    SET sent_at = created_at
  WHERE sent_at IS NULL;
@@ -180,16 +191,22 @@ DECLARE
   v_scale    text[] := ARRAY['queued', 'scheduled', 'unknown', 'sent', 'un_delivered', 'expired', 'failed',
                              'rejected', 'insufficient_credit', 'not_reachable', 'spam_content', 'delivered'];
   v_fn       text;
+  v_answers  text[];
 BEGIN
   SELECT array_agg(m.s[1]) INTO v_accepted
-    FROM pg_constraint c, LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') AS m(s)
+    FROM pg_constraint c, LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([^'']+)''', 'g') AS m(s)
    WHERE c.conrelid = 'public.sms_deliveries'::regclass
      AND c.conname = 'sms_deliveries_status_check';
   IF v_accepted IS NULL OR NOT (v_accepted @> v_scale AND v_accepted <@ v_scale) THEN
-    RAISE EXCEPTION '00810: the statuses sms_deliveries accepts are not the ones of the scale (is 00710 applied?): %', v_accepted;
+    RAISE EXCEPTION '00810: the statuses sms_deliveries accepts are not the ones of the scale (is 00710 missing, or did a later migration add one?): %', v_accepted;
   END IF;
   IF EXISTS (SELECT 1 FROM unnest(v_scale) AS s(status) WHERE public._d7_receipt_rank(s.status) IS NULL) THEN
     RAISE EXCEPTION '00810: a status of sms_deliveries has no rank';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                  WHERE a.attrelid = 'public.sms_deliveries'::regclass AND a.attname = 'sent_at'
+                    AND pg_get_expr(d.adbin, d.adrelid) = 'now()') THEN
+    RAISE EXCEPTION '00810: sent_at has no default';
   END IF;
 
   FOREACH v_fn IN ARRAY ARRAY['public._d7_receipt_rank(text)', 'public.apply_d7_sms_receipt(text,text,jsonb)'] LOOP
@@ -211,6 +228,19 @@ BEGIN
               WHERE provider = 'd7' AND status <> 'delivered' AND delivered_at IS NOT NULL) THEN
     RAISE EXCEPTION '00810: a delivered message still shows another status';
   END IF;
+
+  -- Creating a plpgsql function does not run its body, so run it on the real table: three receipts of
+  -- a message that does not exist, as the webhook calls it. The exception takes them back.
+  BEGIN
+    PERFORM set_config('role', 'service_role', true);
+    SELECT array_agg(public.apply_d7_sms_receipt('00810-selftest', s.status, '{}') ->> 'outcome' ORDER BY s.n) INTO v_answers
+      FROM (VALUES (1, 'sent'), (2, 'delivered'), (3, 'sent')) AS s(n, status);
+    RAISE EXCEPTION USING ERRCODE = 'P0810', MESSAGE = '00810: self-test done';
+  EXCEPTION WHEN SQLSTATE 'P0810' THEN
+    IF v_answers IS DISTINCT FROM ARRAY['created', 'advanced', 'kept'] THEN
+      RAISE EXCEPTION '00810: apply_d7_sms_receipt answered %', v_answers;
+    END IF;
+  END;
 END
 $assert$;
 

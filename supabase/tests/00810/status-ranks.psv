@@ -1,8 +1,9 @@
 # status|rank: what a D7 receipt can replace in sms_deliveries (TG-152, 00810).
 # A receipt is stored only over a lower rank; with the same rank the first one stays.
-# One contract, two readers: the rehearsal checks public._d7_receipt_rank against it, and
-# supabase/functions/process-sms-dlr/index.test.ts checks the webhook's copy (the path it uses
-# while the function does not exist). A new status goes here, in the CHECK, and in both.
+# The rehearsal checks public._d7_receipt_rank of 00810 against it, and process-sms-dlr's tests take
+# their pairs of statuses from here. These are the statuses of 00810: a later one does NOT go here,
+# but in its own migration (the CHECK and _d7_receipt_rank) and in _shared/d7-receipt.ts, which those
+# tests compare.
 queued|0
 scheduled|0
 unknown|0

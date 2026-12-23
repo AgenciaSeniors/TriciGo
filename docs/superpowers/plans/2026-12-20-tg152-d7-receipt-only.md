@@ -198,11 +198,13 @@ describe('D7 receipt persistence only', () => {
 
 - **Database operation:** `apply_d7_sms_receipt` in migration 00810. It locks the row, or creates it,
   decides by rank and answers `created`, `advanced`, `kept` or `other_provider`. A receipt is stored
-  only over a lower rank, so the first terminal evidence stays and the first hour of delivery too.
+  only over a lower rank, so the first hour of delivery stays, and of two different failures the
+  first one. The old webhook kept the last one: it is the one reading of the watchdogs that changes.
 - **Webhook:** `process-sms-dlr` calls it through `_shared/d7-receipt.ts`. It acknowledges only a
-  receipt that was stored or needs nothing stored; everything else is a 500. Without the function
-  (`PGRST202`) it follows the same rules with separate requests, and a write that moves the row only
-  goes through if the row still says what was read.
+  receipt that was stored or needs nothing stored. A failure of the database is tried once more and
+  then gets a 500, which lets D7 send the receipt again; whether it does is not verified. Without the
+  function (`PGRST202`) it uses the same scale with separate requests, a write that moves the row
+  only goes through if its status is still the one that was read, and the log says so.
 - **The six probes** live in `process-sms-dlr/index.test.ts` and run both ways, with the function
   and without it.
 - **Two sessions:** `supabase/tests/00810/run.sh` holds one transaction open until Postgres says that

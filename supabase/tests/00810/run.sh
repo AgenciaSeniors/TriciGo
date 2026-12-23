@@ -164,13 +164,19 @@ if [ "$MIG" != none ]; then
   }
   CHECK="ALTER TABLE public.sms_deliveries DROP CONSTRAINT sms_deliveries_status_check; ALTER TABLE public.sms_deliveries ADD CONSTRAINT sms_deliveries_status_check CHECK (status IN"
   OLD="'queued','sent','scheduled','delivered','un_delivered','expired','failed','rejected','unknown'"
-  refuses "N1 refuses a database without 00710" "is 00710 applied" "$CHECK ($OLD))" ""
+  refuses "N1 refuses a database without 00710" "is 00710 missing" "$CHECK ($OLD))" ""
   refuses "N2 refuses a status with no place on the scale" "are not the ones of the scale" "$CHECK ($OLD,'insufficient_credit','not_reachable','spam_content','blocked'))" ""
   refuses "N3 refuses to end with the function open to clients" "a client can execute" "" "/^REVOKE ALL ON FUNCTION public.apply_d7_sms_receipt/d"
-  refuses "N4 refuses to end without the GRANT of service_role" "service_role cannot execute" "" "/^GRANT EXECUTE ON FUNCTION public.apply_d7_sms_receipt/d"
+  refuses "N4 refuses to end without the GRANT of service_role" "service_role cannot execute" "" "s/^GRANT \(EXECUTE ON FUNCTION public.apply_d7_sms_receipt.*\) TO service_role;/REVOKE \1 FROM service_role;/"
   refuses "N5 refuses to end as SECURITY DEFINER" "must not be SECURITY DEFINER" "" "s/^ LANGUAGE plpgsql/ LANGUAGE plpgsql SECURITY DEFINER/"
   refuses "N6 refuses to leave a row without sent_at" "rows without sent_at" "" "s/^ WHERE sent_at IS NULL;/ WHERE false;/"
   refuses "N7 refuses to leave a delivery with another status" "still shows another status" "" "s/^   AND delivered_at IS NOT NULL;/   AND false;/"
+
+  refuses "N9 refuses a status with other characters than a-z and _" "are not the ones of the scale" "$CHECK ($OLD,'insufficient_credit','not_reachable','spam_content','route_2'))" ""
+  refuses "N10 refuses to end without the default" "sent_at has no default" "" "/^ALTER TABLE public.sms_deliveries ALTER COLUMN sent_at SET DEFAULT now();/d"
+  refuses "N11 refuses a function whose body fails on this table" "null value in column \"route\"" "ALTER TABLE public.sms_deliveries ADD COLUMN route text NOT NULL DEFAULT 'x'; ALTER TABLE public.sms_deliveries ALTER COLUMN route DROP DEFAULT" ""
+  refuses "N12 refuses a function that names a column that does not exist" "no_such_column" "" "s/       SET status        = p_status,/       SET no_such_column = p_status,/"
+  refuses "N13 refuses a function that does not answer as it should" "apply_d7_sms_receipt answered" "" "s/'outcome', 'kept', 'status', v_status/'outcome', 'advanced', 'status', v_status/"
 
   # N8: a copy with Windows line endings (pasted into the SQL Editor) passes the same checks.
   fresh "${MAIN}_crlf"

@@ -25,8 +25,8 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.
 
 /**
  * What can replace what: a receipt is stored only over a lower rank, and with the same rank the
- * first one stays. The scale of public._d7_receipt_rank; both are checked against
- * supabase/tests/00810/status-ranks.psv.
+ * first one stays. The scale of public._d7_receipt_rank and the statuses the table accepts: the tests
+ * of process-sms-dlr compare the three, reading the newest migration that defines each one.
  */
 export const RECEIPT_RANKS: ReadonlyMap<string, number> = new Map([
   ['queued', 0],
