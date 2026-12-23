@@ -447,7 +447,7 @@ export default function SegmentsPage() {
             }}
             empty={
               waitingForProvince
-                ? { icon: MapPinned, title: t('segments.pick_city_title'), body: t('segments.pick_city_body') }
+                ? { icon: MapPinned, title: t('segments.pick_province_title'), body: t('segments.pick_province_body') }
                 : {
                     icon: UsersIcon,
                     title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
