@@ -220,8 +220,8 @@ describe('web /book, a delivery and the company that pays it', { timeout: 30_000
   const everything = PARCEL.map(([, value]) => value);
   const nothing = PARCEL.map(() => '');
   const pressed = (name: string | RegExp) => getButton(name).getAttribute('aria-pressed');
-  const regions = () => [...document.querySelectorAll('#book-delivery [role="status"]')];
-  /** What a screen reader says of the form. */
+  const regions = () => [...document.querySelectorAll('[aria-labelledby="book-company-label"] [role="status"]')];
+  /** What a screen reader says of the change. */
   const said = () => regions().map((region) => region.textContent).join('|');
   async function writeParcel() {
     for (const [field, value] of PARCEL) await typeInto(getField(field), value);
@@ -260,6 +260,8 @@ describe('web /book, a delivery and the company that pays it', { timeout: 30_000
     expect(regions()).toEqual([region]);
     expect(region!.textContent).toBe(NOTE());
     expect(screenText().split(NOTE())).toHaveLength(2);
+    // Below the buttons: a line above them moved them under the finger, and a double tap chose another payer.
+    expect(getButton(TWO).compareDocumentPosition(region!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The route was chosen on the map, not for a company.
     expect(screenText()).toContain('Paseo del Prado');
     expect(screenText()).toContain('Calle 21 y O');

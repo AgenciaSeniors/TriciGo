@@ -464,7 +464,7 @@
   gap: 0.75rem;
 }
 
-/* Why the form is empty (TG-446). With nothing to say it takes no room, the gap before it included. */
+/* Why the delivery form is empty (TG-446), by the choice of who pays. */
 .book-delivery-emptied {
   margin: 0;
   font-size: 0.85rem;
@@ -473,8 +473,8 @@
   color: var(--text-primary);
 }
 
-.book-delivery-emptied:empty {
-  margin-top: -1rem;
+.book-delivery-emptied:not(:empty) {
+  margin-top: 0.5rem;
 }
 
 .book-measures {

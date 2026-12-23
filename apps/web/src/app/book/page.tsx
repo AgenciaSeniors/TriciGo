@@ -382,10 +382,10 @@ export default function BookPage() {
 
   /* ─── Delivery state ─── */
   const [deliveryDetails, setDeliveryDetails] = useState(EMPTY_DELIVERY);
-  // TG-446: the empty form a change of payer left. Said while the form is still that one: the first
-  // thing written, or a reset, is another object.
+  // TG-446: the empty form a change of payer left. Said while the form is on screen and still that
+  // one: the first thing written, or a reset, is another object.
   const [emptiedDelivery, setEmptiedDelivery] = useState<typeof EMPTY_DELIVERY | null>(null);
-  const deliveryEmptied = deliveryDetails === emptiedDelivery;
+  const deliveryEmptied = serviceType === 'mensajeria' && deliveryDetails === emptiedDelivery;
 
   // Which vehicles can take this package (TG-9 point 2). Dispatch skips a
   // vehicle that cannot (00524), so picking one that none can gets zero offers.
@@ -2150,9 +2150,6 @@ export default function BookPage() {
                   <span className="book-switch" aria-hidden="true" />
                 </button>
                 )}
-                {/* At the end of the form, by «Cobrar a», where the payer changes. Always there: a
-                    region that comes with its text already in it is not always read out. */}
-                <p role="status" className="book-delivery-emptied">{deliveryEmptied && t('book.delivery_emptied')}</p>
               </>
             </div>
             );
@@ -2271,6 +2268,10 @@ export default function BookPage() {
                       })}
                     </p>
                   )}
+                  {/* Right below the delivery form, and below these buttons: above them it moved them
+                      by a row, and a double tap chose another payer. Always there: a region that
+                      comes with its text already in it is not always read out. */}
+                  <p role="status" className="book-delivery-emptied">{deliveryEmptied && t('book.delivery_emptied')}</p>
                 </div>
               )}
 
