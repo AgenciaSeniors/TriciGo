@@ -729,8 +729,8 @@ function AdminDriverDetailPage() {
                   <div
                     key={docType}
                     className={`rounded-lg border p-3 ${
-                      docVerified ? 'border-green-200/80 bg-green-50/30' :
-                      docRejected ? 'border-red-200/80 bg-red-50/30' :
+                      docVerified ? 'border-green-200/80 bg-green-50/30 dark:border-green-900 dark:bg-green-500/10' :
+                      docRejected ? 'border-red-200/80 bg-red-50/30 dark:border-red-900 dark:bg-red-500/10' :
                       docMissing ? 'border-dashed border-line bg-surface-sunken' :
                       'border-line bg-surface-elevated'
                     }`}
@@ -746,7 +746,7 @@ function AdminDriverDetailPage() {
                       <div className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
                         docVerified ? 'bg-green-100 text-green-700' :
                         docRejected ? 'bg-red-100 text-red-700' :
-                        docMissing ? 'bg-neutral-100 text-neutral-500' :
+                        docMissing ? 'bg-surface-sunken text-ink-muted' :
                         'bg-yellow-100 text-yellow-700'
                       }`}>
                         {docVerified ? <CheckCircle2 size={10} /> : docRejected ? <XCircle size={10} /> : docMissing ? <Upload size={10} /> : <Clock size={10} />}
@@ -807,7 +807,7 @@ function AdminDriverDetailPage() {
                         })()}
                         {url === '__error__' && (
                           <div className="w-full h-28 bg-red-50 border border-red-200 rounded-md mb-2 flex items-center justify-center">
-                            <span className="text-[10px] text-red-500">{t('verification.doc_load_error', { defaultValue: 'Error cargando' })}</span>
+                            <span className="text-[10px] text-red-700">{t('verification.doc_load_error', { defaultValue: 'Error cargando' })}</span>
                           </div>
                         )}
                         {!url && (
@@ -820,7 +820,7 @@ function AdminDriverDetailPage() {
                         <div className="flex items-center justify-between text-[10px] text-ink-muted mb-2">
                           <span>{formatAdminDate(doc.uploaded_at)}</span>
                           {doc.face_match_score != null && (
-                            <span className={`font-medium ${doc.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-600' : 'text-red-600'}`}>
+                            <span className={`font-medium ${doc.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
                               {Math.round(doc.face_match_score * 100)}%
                             </span>
                           )}
@@ -844,7 +844,7 @@ function AdminDriverDetailPage() {
                             <button
                               onClick={() => handleVerifyDoc(doc.id, true)}
                               disabled={verifyingDoc === doc.id}
-                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 transition-colors"
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-green-700 text-white hover:bg-green-800 disabled:opacity-50 transition-colors"
                             >
                               <CheckCircle2 size={12} />
                               {t('verification.verify_doc', { defaultValue: 'Verificar' })}
@@ -862,7 +862,7 @@ function AdminDriverDetailPage() {
 
                         {/* Reject panel — multi-select chips + optional note */}
                         {!docVerified && rejectingDocId === doc.id && (
-                          <div className="mt-2 space-y-2 rounded-md border border-red-200 bg-red-50/50 p-2">
+                          <div className="mt-2 space-y-2 rounded-md border border-red-200 bg-red-50/50 p-2 dark:border-red-900 dark:bg-red-500/10">
                             <p className="text-[10px] font-semibold text-red-700 uppercase tracking-wider">
                               {t('verification.reject_pick_reasons', { defaultValue: 'Elige los motivos' })}
                             </p>
@@ -1105,7 +1105,7 @@ function AdminDriverDetailPage() {
                             check.status === 'passed' ? 'bg-green-100 text-green-700' :
                             check.status === 'failed' ? 'bg-red-100 text-red-700' :
                             check.status === 'processing' ? 'bg-blue-100 text-blue-700' :
-                            check.status === 'expired' ? 'bg-neutral-100 text-neutral-500' :
+                            check.status === 'expired' ? 'bg-surface-sunken text-ink-muted' :
                             'bg-yellow-100 text-yellow-700'
                           }`}>
                             <span className={`w-1.5 h-1.5 rounded-full ${
@@ -1119,7 +1119,7 @@ function AdminDriverDetailPage() {
                         </td>
                         <td>
                           {check.face_match_score != null ? (
-                            <span className={`text-sm font-medium tabular-nums ${check.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-600' : 'text-red-600'}`}>
+                            <span className={`text-sm font-medium tabular-nums ${check.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
                               {Math.round(check.face_match_score * 100)}%
                             </span>
                           ) : (
@@ -1162,7 +1162,7 @@ function AdminDriverDetailPage() {
                       <p className="text-[10px] text-ink-subtle">{formatAdminDate(evt.created_at)}</p>
                     </div>
                     <span className={`text-sm font-medium tabular-nums shrink-0 ${
-                      evt.delta > 0 ? 'text-green-700 dark:text-green-600' : evt.delta < 0 ? 'text-red-600' : 'text-neutral-400'
+                      evt.delta > 0 ? 'text-green-700 dark:text-green-400' : evt.delta < 0 ? 'text-red-700 dark:text-red-400' : 'text-ink-subtle'
                     }`}>
                       {evt.delta > 0 ? '+' : ''}{Number(evt.delta).toFixed(1)}
                     </span>
@@ -1288,10 +1288,10 @@ function AdminDriverDetailPage() {
             {/* Match score mini */}
             <div className="mt-3 pt-3 border-t border-line">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-neutral-500">{t('drivers.match_score', { defaultValue: 'Puntaje para recibir ofertas' })}</span>
+                <span className="text-xs text-ink-subtle">{t('drivers.match_score', { defaultValue: 'Puntaje para recibir ofertas' })}</span>
                 <span className={`text-sm font-semibold tabular-nums ${
-                  Number(profile.match_score ?? 50) >= 70 ? 'text-green-700 dark:text-green-600' :
-                  Number(profile.match_score ?? 50) >= 40 ? 'text-yellow-800 dark:text-yellow-600' : 'text-red-600'
+                  Number(profile.match_score ?? 50) >= 70 ? 'text-green-700 dark:text-green-400' :
+                  Number(profile.match_score ?? 50) >= 40 ? 'text-yellow-800 dark:text-amber-400' : 'text-red-700 dark:text-red-400'
                 }`}>
                   {Number(profile.match_score ?? 50).toFixed(1)}
                 </span>
@@ -1305,7 +1305,7 @@ function AdminDriverDetailPage() {
                   style={{ width: `${Math.min(100, Math.max(0, Number(profile.match_score ?? 50)))}%` }}
                 />
               </div>
-              <p className="text-[10px] text-neutral-500 mt-1.5">
+              <p className="text-[10px] text-ink-subtle mt-1.5">
                 {profile.total_rides_offered ?? 0} {t('drivers.rides_offered', { defaultValue: 'viajes ofrecidos' })}
               </p>
             </div>
@@ -1369,7 +1369,7 @@ function AdminDriverDetailPage() {
               </div>
               <div className="flex items-baseline gap-1 mb-1">
                 <span className="text-2xl font-bold text-ink tabular-nums">{churnRisk.churn_risk_score}</span>
-                <span className="text-xs text-neutral-500">/100</span>
+                <span className="text-xs text-ink-subtle">/100</span>
               </div>
               <p className="text-xs text-ink-muted">
                 {churnRisk.earnings_this_week > 0 && <> · {formatCUP(churnRisk.earnings_this_week)} esta semana</>}
@@ -1398,7 +1398,7 @@ function AdminDriverDetailPage() {
               </span>
             </div>
             {profile.negative_balance_since && (
-              <p className="text-[11px] text-neutral-500 mt-2">
+              <p className="text-[11px] text-ink-subtle mt-2">
                 {t('drivers.negative_balance_since', { defaultValue: 'Balance negativo desde' })} {formatAdminDate(profile.negative_balance_since)}
               </p>
             )}
@@ -1528,8 +1528,8 @@ function Field({
 }) {
   return (
     <div className="flex items-start justify-between gap-3">
-      <dt className="text-xs text-neutral-500 flex items-center gap-1.5 shrink-0 pt-0.5">
-        {Icon && <Icon size={11} className="text-neutral-400" />}
+      <dt className="text-xs text-ink-subtle flex items-center gap-1.5 shrink-0 pt-0.5">
+        {Icon && <Icon size={11} className="text-ink-subtle" />}
         {label}
       </dt>
       <dd className={`text-sm text-ink text-right ${mono ? 'font-mono' : ''}`}>{value}</dd>
@@ -1544,7 +1544,7 @@ function Metric({ label, value, icon }: { label: string; value: React.ReactNode;
         {icon}
         {value}
       </div>
-      <div className="text-[10px] text-neutral-500 mt-0.5">{label}</div>
+      <div className="text-[10px] text-ink-subtle mt-0.5">{label}</div>
     </div>
   );
 }
