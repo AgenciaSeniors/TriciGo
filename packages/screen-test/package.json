@@ -26,6 +26,7 @@
     },
     "./expo-router": "./src/stubs/expo-router.ts",
     "./datetimepicker": "./src/stubs/datetimepicker.tsx",
+    "./safetyHistory": "./src/safetyHistory.ts",
     "./safe-area": "./src/safeAreaInsets.ts",
     "./web": {
       "types": "./src/web.d.mts",

@@ -92,3 +92,41 @@ describe('shared ride link in the rider app', () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 });
+
+it('keeps a server outage distinct from an invalid link', async () => {
+  backend.onPath('/rest/v1/rides', () => json({ message: 'Unavailable' }, { status: 503 }));
+  await renderScreen(Host);
+  await flush();
+  expect(queryAllByText(tr('deeplink.ride_not_found_desc', { ns: 'rider' }))).toHaveLength(0);
+});
+
+it('replaces a missing result with loading while checking another link', async () => {
+  const settle = holdFirstRead();
+  setSearchParams({ token: 'example-b' });
+  await renderScreen(Host);
+  await flush();
+  expect(getByText(missing())).toBeTruthy();
+  setSearchParams({ token: 'example-a' });
+  await act(async () => { refresh(); });
+  await flush();
+  try {
+    expect(getByText(loading())).toBeTruthy();
+    expect(queryAllByText(missing())).toHaveLength(0);
+  } finally {
+    await settle([]);
+  }
+});
+
+it('retries the same link after 503 and navigates only after the successful lookup', async () => {
+  backend.onPath('/rest/v1/rides', () => json({ message: 'Unavailable' }, { status: 503 }));
+  await renderScreen(Host);
+  await flush();
+  expect(getByText(tr('deeplink.lookup_failed', { ns: 'rider' }))).toBeTruthy();
+  const settle = holdFirstRead();
+  await press(getButton('Reintentar'));
+  await flush();
+  expect(getByText(loading())).toBeTruthy();
+  expect(router.replace).not.toHaveBeenCalled();
+  await settle([{ id: ride.id }]);
+  expect(router.replace.mock.calls).toEqual([['/ride/ride-a']]);
+});
