@@ -7,7 +7,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // takes several recipients only as an array, so the alert goes to each address on its own, as the
 // team's other alerts do (check-sms-balance, cron_http_post senders).
 
-const db = vi.hoisted(() => ({ businessEmail: null as unknown }));
+const db = vi.hoisted(() => ({
+  businessEmail: null as unknown,
+  entry: { amount: 500, balance_after: 1500, account: 'tricicoin' },
+}));
 
 const ADMIN_TX = {
   id: 'tx-1',
@@ -26,7 +29,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       q.select = () => q;
       q.eq = () => q;
       q.limit = async () => ({
-        data: [{ amount: 500, balance_after: 1500, wallet_accounts: { user_id: 'u-1', account_type: 'tricicoin' } }],
+        data: [{
+          amount: db.entry.amount,
+          balance_after: db.entry.balance_after,
+          wallet_accounts: { user_id: 'u-1', account_type: db.entry.account },
+        }],
         error: null,
       });
       q.single = async () => {
@@ -50,7 +57,7 @@ const env: Record<string, string> = {
 };
 
 let handler: (req: Request) => Promise<Response>;
-const resendCalls: Array<{ to: unknown; subject: string }> = [];
+const resendCalls: Array<{ to: unknown; subject: string; html: string }> = [];
 // Addresses Resend refuses in a test (it answers 422, naming the address).
 const refused = new Set<string>();
 // Addresses whose request throws, never answers, or answers and never finishes its body.
@@ -73,7 +80,7 @@ beforeAll(async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string; signal?: AbortSignal }) => {
     if (!String(url).startsWith('https://api.resend.com/')) throw new Error(`unexpected fetch ${url}`);
     const body = JSON.parse(init.body);
-    resendCalls.push({ to: body.to, subject: body.subject });
+    resendCalls.push({ to: body.to, subject: body.subject, html: body.html });
     const to: string[] = Array.isArray(body.to) ? body.to : [body.to];
     if (unreachable.has(to[0])) throw new TypeError(`could not send to ${to[0]}`);
     if (silent.has(to[0])) return untilAborted(init.signal);
@@ -94,6 +101,7 @@ beforeEach(() => {
   for (const set of [refused, unreachable, silent, cutBody]) set.clear();
   errorLog.mockClear();
   db.businessEmail = 'ops@example.test,money@example.test, ceo@example.test';
+  db.entry = { amount: 500, balance_after: 1500, account: 'tricicoin' };
 });
 
 const notify = () =>
@@ -184,5 +192,39 @@ describe('notify-business-movement', () => {
     const res = await notify();
     expect(await res.json()).toEqual({ ok: true, skipped: 'no_email_configured' });
     expect(resendCalls).toEqual([]);
+  });
+
+  // TG-469 (Eduardo, 2026-12-23): the wallet's unit is called TriciCoin, never TC.
+  describe('the name of the unit', () => {
+    /** The value of a row of the e-mail's table, without its tags. */
+    const row = (label: string) =>
+      new RegExp(`<strong>${label}</strong></td>\\s*<td[^>]*>([^<]*)</td>`).exec(resendCalls[0].html)?.[1];
+
+    it.each(['tricicoin', 'customer_cash', 'corporate_cash', 'driver_cash', 'driver_quota'])(
+      'names a movement of %s in TriciCoin',
+      async (account) => {
+        db.entry = { amount: 12500, balance_after: 30000, account };
+        await notify();
+        expect(resendCalls[0].subject).toBe('[TriciGo] Ajuste manual admin: +12,500 TriciCoin — Persona de prueba');
+        expect(row('Monto')).toBe('+12,500 TriciCoin');
+        expect(row('Balance nuevo')).toBe('30,000 TriciCoin');
+        expect(resendCalls[0].subject + resendCalls[0].html).not.toMatch(/\bTC\b|\bTRC\b|TriciCoins/);
+      },
+    );
+
+    it('keeps the sign of a debit', async () => {
+      db.entry = { amount: -500, balance_after: 1000, account: 'tricicoin' };
+      await notify();
+      expect(resendCalls[0].subject).toContain(': -500 TriciCoin — ');
+      expect(row('Monto')).toBe('-500 TriciCoin');
+    });
+
+    it('a movement of the platform account stays in CUP', async () => {
+      db.entry = { amount: 12500, balance_after: 30000, account: 'platform_revenue' };
+      await notify();
+      expect(resendCalls[0].subject).toBe('[TriciGo] Ajuste manual admin: +12,500 CUP — Persona de prueba');
+      expect(row('Monto')).toBe('+12,500 CUP');
+      expect(row('Balance nuevo')).toBe('30,000 CUP');
+    });
   });
 });
