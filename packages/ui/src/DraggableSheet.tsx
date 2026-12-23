@@ -20,15 +20,15 @@ import { Text } from './Text';
 const BUTTON_UNDER_FIELD = 92;
 
 /**
- * TG-463: a sheet that has not opened is asked to, once a second. After OFFER_AT quiet seconds the
- * button that brings it back shows; at REMOUNT_AT it is mounted again, REMOUNTS times at most. An
- * opening under way gets OPENING_MAX seconds: on a slow phone a good one ended 5 to 13 s after the
- * first drawing.
+ * TG-463: a sheet that has not started to open is asked to, once a second. After OFFER_AT quiet
+ * seconds the button that brings it back shows; at REMOUNT_AT it is mounted again, REMOUNTS times at
+ * most. An opening under way is left alone, and after OPENING_MAX seconds the button shows: on a slow
+ * phone a good one ended 5 to 13 s after the first drawing.
  */
 const OPEN_CHECK_MS = 1000;
 const OFFER_AT = 2;
 const REMOUNT_AT = 4;
-const OPENING_MAX = 5;
+const OPENING_MAX = 15;
 const REMOUNTS = 2;
 
 export interface DraggableSheetProps {
@@ -135,8 +135,8 @@ function SheetFooter(props: BottomSheetFooterProps) {
   );
 }
 
-/** Why the button that brings the sheet back is there: the sheet is late, or open over it. */
-type Offer = (why: 'late' | 'covered') => void;
+/** Puts the button that brings the sheet back under it, or takes it away. */
+type Offer = (there: boolean) => void;
 
 /**
  * TG-463: a sheet that never opens leaves the driver with the map alone: no «Llegué», chat,
@@ -149,8 +149,9 @@ type Offer = (why: 'late' | 'covered') => void;
  * change right after the mount (its footer is measured), which sorts those reactions again.
  *
  * onChange is the proof that it opened: it is called when the opening ends. onAnimate says it
- * started, so the reaction did run. Without either, the sheet is asked to open, and later mounted
- * again. animateOnMount={false} is no way out: the same reaction places the sheet, and with it a
+ * started, so the reaction did run: from there nothing is asked nor mounted by itself, which would
+ * move the sheet under a finger or drop what the driver was writing. Without either, the sheet is
+ * asked to open, and later mounted again. animateOnMount={false} is no way out: the same reaction places the sheet, and with it a
  * lost turn is never repeated.
  */
 function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialIndex: number) {
@@ -179,18 +180,20 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
         // A second that came late says nothing: the JS thread was stuck, or the app in the
         // background, and what the sheet had to say may be waiting right behind.
         const late = Date.now() - due > OPEN_CHECK_MS / 2;
-        const underWay = opening.current && openingFor < OPENING_MAX;
-        if (!late && underWay) openingFor += 1;
-        else if (!late) quiet += 1;
+        if (opening.current) {
+          if (!late) openingFor += 1;
+          if (openingFor >= OPENING_MAX) offer.current?.(true);
+          else wait();
+          return;
+        }
+        if (!late) quiet += 1;
         if (quiet >= REMOUNT_AT) {
           if (mount < REMOUNTS) again();
           return;
         }
-        if (quiet >= OFFER_AT) offer.current?.('late');
-        // Also in a late second: before the opening starts the library leaves when its layout is not
-        // measured yet. Not while it is under way: with a finger already on the sheet, the request
-        // would take it back to the first height.
-        if (!underWay) ref.current?.snapToIndex(indexRef.current);
+        if (quiet >= OFFER_AT) offer.current?.(true);
+        // Also in a late second: the library leaves when its layout is not measured yet.
+        ref.current?.snapToIndex(indexRef.current);
         wait();
       }, OPEN_CHECK_MS);
     };
@@ -201,10 +204,13 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
   const onIndex = useCallback((index: number) => {
     if (index < 0) return;
     opened.current = true;
-    offer.current?.('covered');
+    offer.current?.(true);
   }, []);
   const onAnimate = useCallback((_from: number, to: number) => {
-    if (to >= 0) opening.current = true;
+    if (to < 0) return;
+    // It comes up after all: a button that was offered goes away until it is covered.
+    if (!opened.current) offer.current?.(false);
+    opening.current = true;
   }, []);
 
   return { mount, again, onIndex, onAnimate, offer };
@@ -224,21 +230,22 @@ function ShowAgain({ offer, background, ink, edge, bottomPad, onPress }: {
   onPress: () => void;
 }) {
   const { t } = useTranslation('common');
-  const [why, setWhy] = useState<Parameters<Offer>[0] | null>(null);
+  const [there, setThere] = useState(false);
   // Before the effects of the sheet, its next sibling: it can say it opened in its first one.
   useLayoutEffect(() => {
-    offer.current = setWhy;
+    offer.current = setThere;
     return () => {
       offer.current = null;
     };
   }, [offer]);
-  if (!why) return null;
+  if (!there) return null;
   return (
     <Pressable
       testID="sheet-show-again"
       accessibilityRole="button"
-      // Under an open sheet a screen reader would still find it, and it would mount the panel again.
-      aria-hidden={why === 'covered'}
+      // A screen reader finds it under an open sheet too, on purpose: a sheet that is lost later says
+      // nothing, so there is no telling the two apart, and this is the only way back. The hint says when.
+      accessibilityHint={t('sheet.show_again_hint')}
       onPress={onPress}
       style={[styles.showAgain, { backgroundColor: background, paddingBottom: bottomPad, minHeight: SHOW_AGAIN_HEIGHT + bottomPad }]}
     >

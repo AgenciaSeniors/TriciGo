@@ -95,7 +95,8 @@
   "sheet": {
     "handle_label": "Panel height",
     "handle_hint": "Drag up or down to make it larger or smaller.",
-    "show_again": "Show the panel"
+    "show_again": "Show the panel",
+    "show_again_hint": "Use it only if the panel is not on the screen."
   },
   "loading": "Loading...",
   "error": "An error occurred",
