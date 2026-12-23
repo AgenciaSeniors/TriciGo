@@ -47,6 +47,8 @@ import {
   offlineTilePacks,
   packBounds,
   parseOfflinePackName,
+  stayIn,
+  type CellStay,
   type LatLng,
   type OfflineDownload,
   type OfflineFailure,
@@ -143,6 +145,8 @@ export interface OfflineMapSync {
 // ── The runner ───────────────────────────────────────────────
 
 const META_KEY = '@tricigo/offline-pack-meta';
+/** The cells where the person has been lately, and for how long. It never leaves the phone. */
+const STAYS_KEY = '@tricigo/offline-stays';
 /** One per theme, with the revision at which a map drew its style without signal. */
 const styleKey = (theme: MapThemeName): string => `@tricigo/offline-style-drawn:${theme}`;
 const THEMES = ['light', 'dark'] as const;
@@ -219,9 +223,10 @@ function isWhole(completed: number | undefined, required: number | undefined): b
  * text to the console, and what is there can end in a crash report. Give it `Logger`.
  */
 export function keepOfflineLogsPrivate(
-  logger: { setLogCallback(taken: (log: { message: string }) => boolean): void } | undefined,
+  logger: { setLogCallback?(taken: (log: { message: string }) => boolean): void } | undefined,
 ): void {
-  logger?.setLogCallback(({ message }) => !__DEV__ && /cell_|RNMBXOfflineModule/.test(message));
+  // Asked, and not taken for granted: this runs while the maps' own files load, and an error here would leave the app without them.
+  logger?.setLogCallback?.(({ message }) => !__DEV__ && /cell_|RNMBXOfflineModule/.test(message));
 }
 
 const megabytes = (bytes: number): number => Math.round(bytes / 100_000) / 10;
@@ -234,6 +239,12 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   let waiting: OfflineMapWait | null = null;
 
   let cellKey: string | null = null;
+  /** Null until the storage is read. */
+  let stays: CellStay[] | null = null;
+  /** The last look at where the person was. Undefined until the first one of this session. */
+  let lastPoint: LatLng | null | undefined;
+  /** When it was, on the clock of `now`. */
+  let lastLook = 0;
   let packs: OfflinePack[] = [];
   /** False until the phone is read, and again after a failure that may have left something there. */
   let packsRead = false;
@@ -295,6 +306,34 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (!online && download) download.heardAt = onlineFor;
     lookedAt = at;
     wasOnline = online;
+  }
+
+  // ── How long the person has been here ──
+
+  async function loadStays(): Promise<CellStay[]> {
+    try {
+      const parsed: unknown = JSON.parse((await answer(storage.getItem(STAYS_KEY))) ?? '[]');
+      // A date to come is from a clock that was wrong.
+      return Array.isArray(parsed) ? (parsed as CellStay[]).filter((stay) => stay.stayedMs >= 0 && stay.until <= now) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function lookAtThePerson(point: LatLng | null): void {
+    // The first position of a session is what the last one left written, unless there was none.
+    const isNew = !!point && lastPoint !== undefined && (point.lat !== lastPoint?.lat || point.lng !== lastPoint?.lng);
+    const passed = now - lastLook;
+    const watched = passed <= CLOSED_AFTER_MS ? passed : 0;
+    lastPoint = point;
+    lastLook = now;
+    if (!cellKey) return;
+    const before = stays![0];
+    stays = stayIn(stays!, cellKey, { now, watched, isNew });
+    const inMinutes = (stay: CellStay | undefined): string => `${stay?.cellKey} ${Math.floor((stay?.stayedMs ?? 0) / 60_000)}`;
+    // Written once a minute at most, and no more when it is enough.
+    if (inMinutes(stays[0]) === inMinutes(before)) return;
+    void answer(storage.setItem(STAYS_KEY, JSON.stringify(stays))).catch(() => {});
   }
 
   // ── Storage ──
@@ -675,14 +714,16 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     running = true;
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
+        stays ??= await loadStays();
         const point = await answer(Promise.resolve().then(deps.readPosition)).catch(() => null);
         if (!mounts) return;
         cellKey = point && gridCellKey(point.lat, point.lng);
         lookAtTheClock();
+        lookAtThePerson(point);
         publish();
         // No await from here to the first line of the step: what is decided is still true when it starts.
         const action = decideOfflineMapAction({
-          now, onlineFor, online: deps.isOnline(), cellKey, styleURL: deps.styleURL(), provenStyles: [...provenStyles],
+          now, onlineFor, online: deps.isOnline(), cellKey, stayedMs: stays[0]?.stayedMs ?? 0, styleURL: deps.styleURL(), provenStyles: [...provenStyles],
           packs: packsRead ? packs : null, regions, download, failures,
         });
         if (action.do === 'wait') {

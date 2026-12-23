@@ -202,6 +202,45 @@ export function offlineRetryWaitMs({ reason, attempts, download }: OfflineFailur
   return Math.min(first * 2 ** (attempts - 1), most);
 }
 
+// ── How long the person has been here ────────────────────────
+
+/**
+ * A new area is paid for when the person has been in it this long, and not when they come into it. From
+ * Havana to Santiago there are 83, some 9 minutes in each (Eduardo, 2026-12-23).
+ */
+export const STAY_BEFORE_DOWNLOAD_MS = 15 * 60_000;
+/**
+ * A person who comes back before this goes on counting. It is for whoever works around the edge of two
+ * areas, or lives there. Longer, and the way back of a trip would add up with the way there.
+ */
+const STAY_KEPT_FOR_MS = 60 * 60_000;
+
+/** The time a person has been in a cell, up to STAY_BEFORE_DOWNLOAD_MS. */
+export interface CellStay {
+  cellKey: string;
+  stayedMs: number;
+  /** The last moment that counted (epoch ms). */
+  until: number;
+}
+
+/**
+ * The stays, the cell of now first, after one more look at where the person is.
+ *
+ * The time since the last look counts if the app was awake (`watched`). If it was closed or asleep, the
+ * position it finds can be from hours ago and from another place: that time counts when the GPS gives a
+ * new one (`isNew`), if it is in the same cell. The time from one cell to another counts for neither.
+ */
+export function stayIn(stays: CellStay[], cellKey: string, { now, watched, isNew }: { now: number; watched: number; isNew: boolean }): CellStay[] {
+  const kept = stays.find((stay) => stay.cellKey === cellKey);
+  const others = stays.filter((stay) => stay !== kept && now - stay.until < STAY_KEPT_FOR_MS);
+  if (!kept || kept !== stays[0]) {
+    const stayedMs = kept && now - kept.until < STAY_KEPT_FOR_MS ? kept.stayedMs : 0;
+    return [{ cellKey, stayedMs, until: now }, ...others];
+  }
+  const until = isNew ? now : Math.min(now, kept.until + watched);
+  return [{ cellKey, stayedMs: Math.min(kept.stayedMs + until - kept.until, STAY_BEFORE_DOWNLOAD_MS), until }, ...others];
+}
+
 // ── The next step ────────────────────────────────────────────
 
 /** A pack that is on the phone, whole or half. */
@@ -254,6 +293,8 @@ export interface OfflineMapSituation {
   online: boolean;
   /** Cell where the person is, null until the first position. */
   cellKey: string | null;
+  /** How long they have been in it (stayIn). */
+  stayedMs: number;
   /** Style the maps draw, null while it is not known. */
   styleURL: string | null;
   /** Styles that a map has drawn without signal, so they are on the phone. The SDK never says it. */
@@ -279,7 +320,7 @@ export type OfflineMapAction =
   | { do: 'wait'; why: OfflineMapWait };
 
 export type OfflineMapWait =
-  | 'no-position' | 'no-style' | 'offline' | 'no-streets' | 'downloading' | 'retry-later' | 'ready';
+  | 'no-position' | 'no-style' | 'offline' | 'just-arrived' | 'no-streets' | 'downloading' | 'retry-later' | 'ready';
 
 /** Quiet time after which the SDK is asked how the download goes: some ends send no event. */
 export const CHECK_AFTER_MS = 60_000;
@@ -353,6 +394,8 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
     return broken ? { do: 'delete', name, why: 'broken' } : { do: 'resume', name };
   }
 
+  // They can be just passing. What is already on the phone is another matter: it was paid for here.
+  if (s.stayedMs < STAY_BEFORE_DOWNLOAD_MS) return wait('just-arrived');
   const region = s.regions[cellKey];
   if (region === undefined) return holds(`look-up ${cellKey}`) ? wait('retry-later') : { do: 'look-up', cellKey };
   if (region === null) return wait('no-streets');
