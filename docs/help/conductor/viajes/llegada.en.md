@@ -15,7 +15,7 @@
 When the GPS places you more than about 100 meters from the marked point, the app asks the passenger before marking your arrival and you see **Waiting for confirmation**. Stop somewhere safe and check where you are. The distance next to the notice is not the passenger's answer.
 
 - The quickest way is to get closer to the marked point and tap **Reached the passenger** or **Arrived at destination** again. Near the point, the passenger does not need to answer.
-- If you see **Passenger confirmed**, or if **Waiting for confirmation** goes away, tap the button for that step again. The confirmation is valid for 5 minutes.
+- If you see **The passenger confirmed the arrival**, or if **Waiting for confirmation** goes away, tap the button for that step again. The confirmation is valid for 5 minutes.
 - If the passenger does not answer or tells you they cannot see you, call them to agree on the place. If you cannot agree, [ask support for help](../ayuda/contacto.en.md).
 
 ## If the marked destination is far from where you are going

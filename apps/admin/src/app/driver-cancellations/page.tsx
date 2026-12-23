@@ -517,6 +517,11 @@ export default function DriverCancellationsPage() {
             ? t('driver_cancellations.empty_review', { defaultValue: 'Nada por revisar en este período' })
             : t('driver_cancellations.empty', { defaultValue: 'Ningún conductor canceló en este período' }),
         }}
+        filtered={Boolean(reason || driver)}
+        onClearFilters={() => {
+          setReason('');
+          setDriver(null);
+        }}
       />
     </div>
   );
