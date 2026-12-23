@@ -2,7 +2,7 @@ import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
 import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
-import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
+import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
@@ -5412,19 +5412,20 @@ function SelectingView({ openPicker }: {
                   accessibilityLabel={t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })}
                 >
                   <Ionicons name="people-outline" size={22} color={draft.shareRide ? colors.brand.orange : colors.neutral[400]} />
-                  <View style={{ flex: 1 }}>
+                  <KeptRoom testID="share-text" filled={!keepsFare} style={{ flex: 1 }}>
                     <Text variant="caption" style={{ fontWeight: '600', color: draft.shareRide ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[700]) }}>
                       {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })}
                     </Text>
                     <Text variant="caption" color="tertiary">
                       {/* TG-106: the amount, with the server's terms; without them, no amount. */}
-                      {draft.shareRide && sharePreview && sharePreview.discount > 0
+                      {keepsFare ? t('home.calculating', { defaultValue: 'Calculando...' })
+                        : draft.shareRide && sharePreview && sharePreview.discount > 0
                         ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatFare(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })
                         : !draft.shareRide && sharePreview && sharePreview.discount > 0
                         ? t('ride.share_ride_desc_amount', { amount: formatFare(sharePreview.discount), defaultValue: 'El conductor puede recoger a otras personas en los asientos libres. Pagas {{amount}} menos.' })
                         : t('ride.share_ride_desc', { defaultValue: 'El conductor puede recoger gente en los asientos libres y pagas menos' })}
                     </Text>
-                  </View>
+                  </KeptRoom>
                   <Switch
                     value={draft.shareRide}
                     onValueChange={(val) => handleShareRideToggle(val)}
@@ -6939,13 +6940,14 @@ function RideChoices() {
   const tokens = useTokens();
   const mode = useThemeStore((state) => state.resolvedScheme);
   const userId = useAuthStore((state) => state.user?.id);
+  // Side by side, and one under the other with large text.
+  const { fontScale } = useWindowDimensions();
   const state = useRideStore();
   const choices = rideChoicesOf(state, userId);
   if (!choices) return null;
   const { selectRide, resumeBooking, selectedRideId, bookingStep, isLoading } = state;
-  // Two sides, one under the other when the text is large.
   const card = {
-    flexGrow: 1, flexBasis: 150, minHeight: 44, justifyContent: 'center' as const, borderRadius: 12,
+    flexGrow: 1, flexBasis: fontScale > 1.3 ? '100%' as const : 150, minHeight: 44, borderRadius: 12,
     paddingHorizontal: 12, paddingVertical: 8, backgroundColor: tokens.bg.elev1, borderWidth: 2, borderColor: tokens.line,
   };
   return (

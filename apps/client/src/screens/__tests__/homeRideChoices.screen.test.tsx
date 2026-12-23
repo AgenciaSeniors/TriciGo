@@ -4,6 +4,7 @@
 // The bar takes the space of the clock, and what is under it does not leave that space again.
 // ============================================================
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
@@ -116,4 +117,12 @@ it('marks the ride on screen with more than its colour, and changes it with a ta
   expect(useRideStore.getState().selectedRideId).toBe(rides[1]!.id);
   expect([own(), guest()].map((card) => card.getAttribute('aria-selected'))).toEqual(['false', 'true']);
   expect(Number(getComputedStyle(getByText(label('guest_ride'))).fontWeight)).toBeGreaterThan(Number(getComputedStyle(getByText(label('own_ride'))).fontWeight));
+});
+
+it.each([[1, false], [2, true]])('with the text at %i00 %, one ride per line: %s', async (fontScale, whole) => {
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 740, scale: 2, fontScale });
+  await openHome(2);
+  const basis = getComputedStyle(getButton(new RegExp(label('own_ride')))).flexBasis;
+  expect(basis === '100%').toBe(whole);
+  vi.restoreAllMocks();
 });

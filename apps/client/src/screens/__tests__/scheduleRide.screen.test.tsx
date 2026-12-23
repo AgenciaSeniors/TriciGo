@@ -160,7 +160,7 @@ describe('rider app, "Programar viaje"', () => {
     const size = { width: 0, height: 0 };
     const offset = (side: 'width' | 'height') => function (this: HTMLElement) {
       const id = this.dataset.testid ?? '';
-      return id === 'fare-box' ? { width: 328, height: 143 }[side] : id.startsWith('price-') ? { width: 91, height: 41 }[side] : size[side];
+      return id === 'fare-box' ? { width: 328, height: 143 }[side] : id === 'share-text' ? { width: 240, height: 52 }[side] : id.startsWith('price-') ? { width: 91, height: 41 }[side] : size[side];
     };
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(offset('width'));
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(offset('height'));
@@ -191,7 +191,7 @@ describe('rider app, "Programar viaje"', () => {
       expect(getByText('Método de pago').compareDocumentPosition(fare()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(sharing()).not.toBeNull();
       const before = overPayment();
-      await act(async () => { for (const id of ['fare-box', 'price-triciclo_basico']) tellSize(byTestId(id)!); });
+      await act(async () => { for (const id of ['fare-box', 'price-triciclo_basico', 'share-text']) tellSize(byTestId(id)!); });
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
       // The price of the new hour takes a while.
@@ -204,6 +204,7 @@ describe('rider app, "Programar viaje"', () => {
       expect(byTestId('fare-box')!.textContent).toBe('Tarifa estimadaCalculando...');
       expect(room('fare-box')).toEqual(['328px', '143px']);
       expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
+      expect(room('share-text')).toEqual(['240px', '52px']);
       expect(overPayment()).toEqual(before);
       // They need a price, and stay while it comes.
       expect(sharing()).not.toBeNull();
