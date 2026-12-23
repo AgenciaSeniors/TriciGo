@@ -12,7 +12,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, cubanDark } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel } from '@tricigo/utils';
+import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel, readErrorKey } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { useAuthStore } from '@/stores/auth.store';
@@ -64,7 +64,7 @@ export default function DevicesScreen() {
     deviceService
       .listMyDevices()
       .then(setDevices)
-      .catch((err) => setError(getErrorMessage(err)))
+      .catch((err) => setError(readErrorKey(err)))
       .finally(() => setLoading(false));
   }, []);
 
@@ -155,7 +155,7 @@ export default function DevicesScreen() {
     return (
       <ErrorState
         title={t('errors.generic_title', { defaultValue: 'Error' })}
-        description={error}
+        description={t(error)}
         onRetry={loadDevices}
       />
     );

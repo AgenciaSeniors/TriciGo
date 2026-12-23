@@ -17,7 +17,7 @@ import { Skeleton } from '@tricigo/ui/Skeleton';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { referralService, walletService } from '@tricigo/api';
-import { cubaTimeZone, formatTriciCoinName, getErrorMessage, triggerHaptic } from '@tricigo/utils';
+import { cubaTimeZone, formatTriciCoinName, triggerHaptic, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -80,7 +80,7 @@ export default function ReferralScreen() {
       if (Number.isFinite(parsedWelcome) && parsedWelcome > 0) setWelcomeBonusCup(parsedWelcome);
     } catch (err) {
       if (read !== latestRead.current) return;
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err));
     } finally {
       if (read === latestRead.current) {
         setLoading(false);
@@ -184,7 +184,7 @@ export default function ReferralScreen() {
       <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
           <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchData(); }} />
         </View>
       </Screen>
     );

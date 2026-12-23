@@ -15,7 +15,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -43,7 +43,7 @@ export default function TrustedContactsScreen() {
       const data = await trustedContactService.getContacts(user.id);
       setContacts(data);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err));
     } finally {
       setLoading(false);
     }
@@ -103,7 +103,7 @@ export default function TrustedContactsScreen() {
       <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
           <ScreenHeader title={t('trusted_contacts.title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); loadContacts(); }} />
         </View>
       </Screen>
     );

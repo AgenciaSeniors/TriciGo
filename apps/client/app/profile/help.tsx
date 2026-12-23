@@ -17,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
-import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl, readErrorKey } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -120,7 +120,7 @@ export default function HelpScreen() {
       const data = await supportService.getUserTickets(userId);
       setTickets(data);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err));
     } finally {
       setLoadingTickets(false);
     }
@@ -242,7 +242,7 @@ export default function HelpScreen() {
       <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
           <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchTickets(); }} />
         </View>
       </Screen>
     );

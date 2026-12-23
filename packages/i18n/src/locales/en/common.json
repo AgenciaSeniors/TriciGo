@@ -1332,7 +1332,10 @@
     },
     "error_state": {
       "title": "Something went wrong",
-      "description": "Couldn't load the information. Please try again."
+      "description": "Couldn't load the information. Please try again.",
+      "no_connection": "No internet connection. Check your network and try again.",
+      "session_expired": "Your session expired. Sign out and sign in again.",
+      "rate_limited": "Too many attempts. Wait a moment and try again."
     },
     "submit_poi_sheet": {
       "title": "Suggest a place",

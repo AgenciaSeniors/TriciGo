@@ -1332,7 +1332,10 @@
     },
     "error_state": {
       "title": "Algo deu errado",
-      "description": "Não foi possível carregar as informações. Tente de novo."
+      "description": "Não foi possível carregar as informações. Tente de novo.",
+      "no_connection": "Sem conexão com a internet. Verifique sua rede e tente de novo.",
+      "session_expired": "Sua sessão expirou. Saia e entre de novo.",
+      "rate_limited": "Muitas tentativas. Aguarde um momento e tente de novo."
     },
     "submit_poi_sheet": {
       "title": "Sugerir lugar",

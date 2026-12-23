@@ -12,7 +12,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { recurringRideService, useFeatureFlag } from '@tricigo/api';
-import { cubaTimeZone, getErrorMessage, logger } from '@tricigo/utils';
+import { cubaTimeZone, logger, readErrorKey } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { RecurringRide } from '@tricigo/types';
@@ -57,7 +57,7 @@ export default function RecurringRidesScreen() {
       const data = await recurringRideService.getRecurringRides(userId);
       setRides(data);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err));
     } finally {
       setLoading(false);
     }
@@ -141,7 +141,7 @@ export default function RecurringRidesScreen() {
     return (
       <Screen edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
-        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchRides(); }} />
+        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchRides(); }} />
       </Screen>
     );
   }

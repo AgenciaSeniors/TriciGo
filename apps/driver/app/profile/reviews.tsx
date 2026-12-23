@@ -13,7 +13,7 @@ import { reviewService } from '@tricigo/api/services/review';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { formatRating, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatRating, cubaTimeZone, readErrorKey } from '@tricigo/utils';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Review, ReviewTagSummaryItem } from '@tricigo/types';
 import { ReviewTagsBreakdown } from '@/components/profile/ReviewTagsBreakdown';
@@ -125,7 +125,7 @@ export default function DriverReviewsScreen() {
       (err) => {
         if (generation !== generationRef.current) return;
         reloadingRef.current = false;
-        setError(getErrorMessage(err));
+        setError(readErrorKey(err));
         setLoading(false);
         setRefreshing(false);
         endRetry();
@@ -187,7 +187,7 @@ export default function DriverReviewsScreen() {
       setPage(nextPage);
     } catch (err) {
       if (generation !== generationRef.current) return;
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err));
     } finally {
       if (generation === generationRef.current) appendingRef.current = false;
     }
@@ -268,7 +268,7 @@ export default function DriverReviewsScreen() {
           />
           <ErrorState
             title={t('common.error', { defaultValue: 'Error' })}
-            description={error}
+            description={t(error)}
             onRetry={onRetry}
             retrying={retrying}
           />

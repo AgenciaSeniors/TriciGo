@@ -13,7 +13,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { customerService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, savedPlaceLabel, heldFixedSlot, kindAfterEdit } from '@tricigo/utils';
+import { triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, savedPlaceLabel, heldFixedSlot, kindAfterEdit, readErrorKey } from '@tricigo/utils';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -77,7 +77,7 @@ export default function SavedLocationsScreen() {
     customerService.ensureProfile(user.id).then((cp) => {
       setProfile(cp);
       setLocations(cp.saved_locations ?? []);
-    }).catch((err) => setError(getErrorMessage(err))).finally(() => setLoading(false));
+    }).catch((err) => setError(readErrorKey(err))).finally(() => setLoading(false));
   }, [user]);
 
   useEffect(() => {
@@ -228,7 +228,7 @@ export default function SavedLocationsScreen() {
       <Screen bg="cuban" padded>
         <View className="pt-4 flex-1">
           <ScreenHeader title={t('profile.saved_locations_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadLocations(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); loadLocations(); }} />
         </View>
       </Screen>
     );

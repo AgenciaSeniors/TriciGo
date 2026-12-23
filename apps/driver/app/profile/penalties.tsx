@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api';
-import { formatCUP, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, cubaTimeZone, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
@@ -20,7 +20,7 @@ import type { CancellationPenalty } from '@tricigo/types';
 type PenaltyReadState =
   | { status: 'loading' }
   | { status: 'ready'; rows: CancellationPenalty[] }
-  | { status: 'error'; message: string };
+  | { status: 'error'; messageKey: string };
 
 export default function PenaltiesScreen() {
   const userId = useAuthStore((s) => s.user?.id);
@@ -52,7 +52,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
       setRead({ status: 'ready', rows: data });
     } catch (err) {
       if (request !== latestRequest.current) return;
-      setRead({ status: 'error', message: getErrorMessage(err) });
+      setRead({ status: 'error', messageKey: readErrorKey(err) });
     }
     setRefreshing(false);
   }, [userId]);
@@ -111,7 +111,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
             title={t('penalties.title', { defaultValue: 'Penalidades' })}
             onBack={() => router.back()}
           />
-          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={read.message} onRetry={onRetry} />
+          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(read.messageKey)} onRetry={onRetry} />
         </View>
       </Screen>
     );

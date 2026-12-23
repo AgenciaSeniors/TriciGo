@@ -136,6 +136,7 @@ export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } 
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
+export { readErrorKey } from './readErrors';
 // Home announcement (CAMPAÑAS) CTA resolution — single source of truth shared
 // by the client handler and the admin editor. Prevents cta_url values that
 // would 404 (e.g. the web-only '/book' route on the mobile client).

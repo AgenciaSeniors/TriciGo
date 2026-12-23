@@ -18,7 +18,7 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { getErrorMessage, cubaTimeZone, isUnreadablePickedPhoto } from '@tricigo/utils';
+import { getErrorMessage, cubaTimeZone, isUnreadablePickedPhoto, readErrorKey } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
@@ -68,7 +68,7 @@ export default function DocumentsScreen() {
       setDocuments(docs);
       setSelfieChecks(checks);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err));
     } finally {
       setLoading(false);
     }
@@ -279,7 +279,7 @@ export default function DocumentsScreen() {
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
           />
-          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />
+          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchData(); }} />
         </View>
       </Screen>
     );

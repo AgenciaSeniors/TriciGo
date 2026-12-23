@@ -17,7 +17,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import type { TrustedContact } from '@tricigo/types';
@@ -43,7 +43,7 @@ export default function TrustedContactsScreen() {
       const data = await trustedContactService.getContacts(user.id);
       setContacts(data);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err));
     } finally {
       setLoading(false);
     }
@@ -103,7 +103,7 @@ export default function TrustedContactsScreen() {
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
             className="mb-4"
           />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); loadContacts(); }} />
         </View>
       </Screen>
     );
