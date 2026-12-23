@@ -16,7 +16,7 @@ One rule, `movementNote` in `packages/utils/src/ledger.ts`, for the rider app, t
 
 - the note of a gift between two people, or the stored text;
 - nothing when it only says what the title says: the title contains it, or it is one of the four texts the server writes only to name the kind, in Spanish (exchange rate, reversed gift, cancellation, old transfer);
-- plain text in one paragraph, without hidden characters (some turn the direction of a line around). Never HTML, never a link. The stored text takes three lines at most; on the web a gift's note is whole, as before.
+- plain text in one paragraph, without hidden characters (some turn the direction of a line around). Never HTML, never a link. The stored text takes three lines at most, and up to six in the apps with large text, which are the same words; on the web a gift's note is whole, as before.
 
 The driver's title of a reversed gift was "Reembolso", which said nothing of the gift: it is "Regalo revertido", as in the rider app.
 

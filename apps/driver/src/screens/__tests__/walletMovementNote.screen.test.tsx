@@ -17,8 +17,11 @@ import { contrast, parseColor, type Rgba } from './support/nativewindColors';
 const output = vi.hoisted(() => ({ write: vi.fn(), share: vi.fn() }));
 vi.mock('expo-file-system/legacy', () => ({ cacheDirectory: 'memory://test/', EncodingType: { UTF8: 'utf8' }, writeAsStringAsync: output.write }));
 vi.mock('expo-sharing', () => ({ shareAsync: output.share }));
-const phone = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
-vi.mock('react-native', async (original) => ({ ...(await original<Record<string, unknown>>()), useColorScheme: () => phone.scheme }));
+const phone = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark', text: 1 }));
+vi.mock('react-native', async (original) => {
+  const real = await original<{ useWindowDimensions: () => object }>();
+  return { ...real, useColorScheme: () => phone.scheme, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: phone.text }) };
+});
 
 const DRIVER = 'd0000000-0000-4000-8000-000000000001';
 const ACCOUNT = 'ac000000-0000-4000-8000-000000000001';
@@ -35,7 +38,7 @@ const row = (id: string, kind: WalletMovement['kind'], description: string | nul
 let backend: FakeSupabase;
 beforeEach(async () => {
   output.write.mockClear();
-  phone.scheme = 'light';
+  Object.assign(phone, { scheme: 'light', text: 1 });
   backend = installFakeSupabase();
   await backend.signIn({ id: DRIVER });
   useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
@@ -120,6 +123,7 @@ describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)'
   });
 
   it('with large text the note has the whole row, and the amount goes under the title', async () => {
+    phone.text = 2;
     await open(screen, [row('1', 'adjustment', TEAM_NOTE)], TEAM_NOTE);
     // jsdom has no layout: these are what makes it fit. React Native ignores the basis of the words when
     // it breaks the row, so only their least width sends a wide amount under them.
@@ -127,6 +131,8 @@ describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)'
     const words = getByText('Ajuste').parentElement!;
     expect(note.width).toBe('100%');
     expect(getComputedStyle(words).minWidth).toBe('100px');
+    // A line fits half as many letters, so the same words take twice the lines.
+    expect(note.getPropertyValue('-webkit-line-clamp')).toBe('6');
     expect(getComputedStyle(words.parentElement!).flexWrap).toBe('wrap');
   });
 

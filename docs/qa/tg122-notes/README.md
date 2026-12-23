@@ -11,4 +11,4 @@ Left to right in each picture: before in light, after in light, before in dark, 
 | Web, `/wallet` | ![360](web-360.webp) |
 | Text at 200 % | ![360](large-text-360.webp) |
 
-Text at 200 % is the size and the line height of every text doubled in the apps, and a root font of 32 px on the web. Where a phone breaks the row was measured apart, with the layout engine of React Native 0.83.4: the amount goes under the title there too.
+Text at 200 % is the size and the line height of every text doubled in the apps, with the six lines that a note takes there, and a root font of 32 px on the web. Where a phone breaks the row was measured apart, with the layout engine of React Native 0.83.4: the amount goes under the title there too.

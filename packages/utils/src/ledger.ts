@@ -233,16 +233,8 @@ export function movementMatchesFilter(kind: WalletMovementKind, filter: WalletMo
 /** A note of the history is cut at this many lines, on every screen. */
 export const MOVEMENT_NOTE_LINES = 3;
 
-/**
- * What the server writes only to say the kind of the movement, in Spanish: the title already says it,
- * in the language of the person.
- */
-const SAYS_ONLY_THE_KIND: ReadonlySet<string> = new Set([
-  'ajuste por tipo de cambio ancla usd', // revalue_anchored_wallets (00458)
-  'reversion de regalo', // admin_reverse_gift (00468)
-  'penalizacion por cancelacion de viaje', // apply_cancellation_penalty (00177)
-  'transferencia p2p', // transfer_wallet_p2p (00211)
-]);
+/** The same words with the phone's large text: a line fits half as many letters at 200 %, the most the apps draw. */
+export const movementNoteLines = (fontScale: number) => Math.ceil(MOVEMENT_NOTE_LINES * Math.min(2, Math.max(1, fontScale || 1)));
 
 // Characters that show nothing: they turn the direction of a text around, or split a word unseen.
 const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
@@ -251,6 +243,17 @@ const JOINERS = /[\u200c\u200d\ufe0e\ufe0f]/g;
 
 /** Only the words: lower case, no accents, no punctuation. */
 const onlyWords = (value: string) => normalizePersonName(value).replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * What the server writes only to say the kind of the movement, in Spanish: the title already says it,
+ * in the language of the person.
+ */
+const SAYS_ONLY_THE_KIND: ReadonlySet<string> = new Set([
+  'Ajuste por tipo de cambio (ancla USD)', // revalue_anchored_wallets (00458)
+  'Reversión de regalo', // admin_reverse_gift (00468)
+  'Penalización por cancelación de viaje', // apply_cancellation_penalty (00177)
+  'Transferencia P2P', // transfer_wallet_p2p (00211)
+].map(onlyWords));
 
 /**
  * The second line of a movement in the history, under its title: the note of a gift, or the text the

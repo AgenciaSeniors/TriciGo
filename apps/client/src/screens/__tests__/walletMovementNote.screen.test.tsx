@@ -19,6 +19,11 @@ import { setThemeMode } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import { contrast } from './colour';
 
+const phone = vi.hoisted(() => ({ text: 1 }));
+vi.mock('react-native', async (original) => {
+  const real = await original<{ useWindowDimensions: () => object }>();
+  return { ...real, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: phone.text }) };
+});
 vi.mock('@/components/NetopiaCheckout', () => ({
   useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
   PaymentLoadingOverlay: () => null,
@@ -51,6 +56,7 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 afterEach(async () => {
+  phone.text = 1;
   setThemeMode('light');
   await i18n.changeLanguage('es');
 });
@@ -151,6 +157,7 @@ describe.each(['android', 'web'])('the text stored with a movement (%s)', { time
 
 describe('the text stored with a movement can be read', { timeout: 30_000 }, () => {
   it('with large text: the note has the whole row, and the amount goes under the title', async () => {
+    phone.text = 2;
     await open([row('1', 'adjustment', TEAM_NOTE)], TEAM_NOTE);
     // jsdom has no layout: these are what makes it fit. React Native ignores the basis of the words when
     // it breaks the row, so only their least width sends a wide amount under them.
@@ -158,6 +165,8 @@ describe('the text stored with a movement can be read', { timeout: 30_000 }, () 
     const words = getByText('Ajuste').parentElement!;
     expect(note.width).toBe('100%');
     expect(getComputedStyle(words).minWidth).toBe('100px');
+    // A line fits half as many letters, so the same words take twice the lines.
+    expect(note.getPropertyValue('-webkit-line-clamp')).toBe('6');
     expect(getComputedStyle(words.parentElement!).flexWrap).toBe('wrap');
   });
 

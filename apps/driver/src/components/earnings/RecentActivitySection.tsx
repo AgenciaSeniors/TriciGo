@@ -14,13 +14,13 @@
  *   - Header chevron + secondary labels via `screen.text.*`.
  */
 import React, { useState, useEffect } from 'react';
-import { View, Pressable, ActivityIndicator } from 'react-native';
+import { View, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { formatCUP, movementNote, MOVEMENT_NOTE_LINES, walletTxnIcon } from '@tricigo/utils';
+import { formatCUP, movementNote, movementNoteLines, walletTxnIcon } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { movementView, type DriverMovement } from '@/utils/driverMovements';
 import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
@@ -84,6 +84,7 @@ export function RecentActivitySection({
 }: RecentActivitySectionProps) {
   const { t } = useTranslation('driver');
   const [expanded, setExpanded] = useState(false);
+  const { fontScale } = useWindowDimensions();
   const rides = useDriverWalletRides(userId, accountId, transactions);
 
   useEffect(() => {
@@ -197,7 +198,7 @@ export function RecentActivitySection({
                     {note && (
                       <Text
                         variant="caption"
-                        numberOfLines={MOVEMENT_NOTE_LINES}
+                        numberOfLines={movementNoteLines(fontScale)}
                         style={{ ...MOVEMENT_ROW_WHOLE_LINE, color: midnightEmber.screen.text.secondary }}
                       >
                         {note}

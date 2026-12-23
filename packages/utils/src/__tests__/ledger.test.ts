@@ -220,6 +220,7 @@ import {
   WALLET_MOVEMENT_FILTERS,
   giftReviewReasons,
   movementNote,
+  movementNoteLines,
 } from '../ledger';
 
 describe('classifyWalletMovement (mirror of 00778 _wallet_movement_kind)', () => {
@@ -312,6 +313,10 @@ describe('movementNote', () => {
     expect(says('Regalo recibido', null, 'gift')).toBeNull();
     // What a person wrote for the other one stays, even if it is the title.
     expect(says('Regalo recibido', null, 'gift', 'Regalo')).toBe('Regalo');
+  });
+
+  it('takes more lines with large text, so that the same words are read', () => {
+    expect([0.85, 1, 1.15, 1.5, 2, 3.1, NaN].map(movementNoteLines)).toEqual([3, 3, 4, 5, 6, 6, 3]);
   });
 
   it('is one line of text, and cannot turn the row around', () => {

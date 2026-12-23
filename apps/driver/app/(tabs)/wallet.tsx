@@ -40,7 +40,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, movementNote, MOVEMENT_NOTE_LINES, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, movementNote, movementNoteLines, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
@@ -75,7 +75,7 @@ function WalletView({ userId }: { userId?: string }) {
   // horizontal inset on each side, split in two). The Pressables use a PLAIN
   // object style for width — a function-style array (`({pressed}) => [...]`)
   // silently drops layout props (width/flex) in this RN. See CLAUDE.md.
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const quickActionHalf = (windowWidth - 32) / 2;
 
   // RN-style shadows (cuban*.shadow.hero is CSS string syntax — not portable)
@@ -410,7 +410,7 @@ function WalletView({ userId }: { userId?: string }) {
               {amount}
             </Text>
             {note && (
-              <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ ...MOVEMENT_ROW_WHOLE_LINE, color: palette.ink.secondary, fontSize: 13 }}>
+              <Text numberOfLines={movementNoteLines(fontScale)} style={{ ...MOVEMENT_ROW_WHOLE_LINE, color: palette.ink.secondary, fontSize: 13 }}>
                 {note}
               </Text>
             )}

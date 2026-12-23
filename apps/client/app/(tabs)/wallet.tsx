@@ -24,6 +24,7 @@ import {
   useWalletExchangeRate,
   getRelativeDay,
   movementNote,
+  movementNoteLines,
   MOVEMENT_NOTE_LINES,
   triggerHaptic,
   triggerSelection,
@@ -694,7 +695,7 @@ function NativeWalletScreen() {
   // width/flex inside a function-returned style array was silently dropped, so
   // flex:1 / width:'50%' collapsed the buttons to content width. Px + object
   // style fills the bar reliably and keeps it aligned with the balance card.
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const quickActionHalf = (windowWidth - 32) / 2;
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
@@ -1413,7 +1414,7 @@ function NativeWalletScreen() {
                 )}
               </View>
               {note && (
-                <Text numberOfLines={MOVEMENT_NOTE_LINES} style={{ ...ROW_WHOLE_LINE, color: tokens.ink.secondary, fontSize: 13 }}>
+                <Text numberOfLines={movementNoteLines(fontScale)} style={{ ...ROW_WHOLE_LINE, color: tokens.ink.secondary, fontSize: 13 }}>
                   {note}
                 </Text>
               )}
