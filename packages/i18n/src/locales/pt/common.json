@@ -1106,7 +1106,7 @@
     "no_messages": "Ainda não há mensagens. Envie a primeira.",
     "message_pending": "Pendente · sem rede",
     "typing": "digitando…",
-    "chat_offline": "Sem conexão — as mensagens serão enviadas quando você reconectar.",
+    "chat_offline": "Sem conexão. Suas mensagens vão sair quando a rede voltar.",
     "type_message": "Escreva uma mensagem..."
   },
   "block": {
