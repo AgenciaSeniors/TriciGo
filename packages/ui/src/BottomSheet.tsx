@@ -213,7 +213,14 @@ export function BottomSheet({
         <View
           testID="bottom-sheet-panel"
           className={`bg-white dark:bg-cuban-dark-paper rounded-t-2xl px-5 ${className ?? ''}`}
-          style={{ backgroundColor: panelColor, maxHeight: panelMaxHeight, paddingTop: keyboardUp ? KEYBOARD_GAP : 16, paddingBottom: panelPaddingBottom }}
+          style={{
+            // Only when there is one: on a phone, the key with undefined takes away the color of the class,
+            // and the sheet is left with no background.
+            ...(panelColor ? { backgroundColor: panelColor } : null),
+            maxHeight: panelMaxHeight,
+            paddingTop: keyboardUp ? KEYBOARD_GAP : 16,
+            paddingBottom: panelPaddingBottom,
+          }}
         >
           {/* Handle bar (decorative: dropped while the keyboard needs the room) */}
           {!keyboardUp && (

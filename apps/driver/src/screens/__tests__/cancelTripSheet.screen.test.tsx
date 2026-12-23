@@ -19,14 +19,21 @@ import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-te
 import { tr } from '@tricigo/screen-test/i18n';
 import { rideService } from '@tricigo/api';
 import { CancelTripSheet, PREVIEW_TIMEOUT_MS } from '@/components/trip/CancelTripSheet';
+import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import type { CancellationReasonCode } from '@tricigo/types';
 
 // What each KeyboardAvoidingView was given (react-native-web's does nothing with it).
 const avoiding = vi.hoisted(() => [] as Record<string, unknown>[]);
+/** The style that the panel of each BottomSheet was given, as it was written. */
+const panelStyles = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock('react-native', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return {
     ...original,
+    View: (props: Record<string, unknown>) => {
+      if (props.testID === 'bottom-sheet-panel') panelStyles.push(props.style as Record<string, unknown>);
+      return createElement(original.View as string, props);
+    },
     KeyboardAvoidingView: ({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) => {
       avoiding.push(props);
       return createElement('div', null, children);
@@ -456,5 +463,14 @@ describe('keyboard', () => {
     await open('other');
     const panel = getField(tr('trip.cancel_note_label', D)).closest<HTMLElement>('[data-testid="bottom-sheet-panel"]')!;
     expect(getComputedStyle(panel).backgroundColor).toBe('rgb(24, 32, 58)');
+  });
+
+  // Seen in the emulator: with `backgroundColor: undefined`, "Crear ticket" had no background and could not be
+  // read. A browser ignores that key, so what is checked is that it is not written.
+  it('a sheet with no color of its own keeps the one of its class', async () => {
+    panelStyles.length = 0;
+    await renderScreen(BottomSheet, { visible: true, onClose: vi.fn(), children: null });
+    expect(panelStyles.length).toBeGreaterThan(0);
+    for (const style of panelStyles) expect(style).not.toHaveProperty('backgroundColor');
   });
 });
