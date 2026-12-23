@@ -1468,3 +1468,24 @@ describe('fleetService.getMyMemberships', () => {
     await expect(fleetService.getMyMemberships()).rejects.toThrow('connection failure');
   });
 });
+
+describe('deciding a request that is not pending any more (00812 erases on the decision)', () => {
+  it.each(['approved', 'rejected', 'suspended'])('refuses both decisions on a company already %s, and logs nothing', async (status) => {
+    seed('corporate_accounts', account({ status }));
+
+    await expect(corporateService.rejectAccount(ACCOUNT_A, ADMIN, 'Motivo')).rejects.toMatchObject({ code: 'account_changed' });
+    await expect(corporateService.approveAccount(ACCOUNT_A, ADMIN)).rejects.toMatchObject({ code: 'account_changed' });
+
+    expect(db.corporate_accounts).toEqual([expect.objectContaining({ id: ACCOUNT_A, status })]);
+    expect(db.admin_actions).toEqual([]);
+  });
+
+  it('rejects a pending request with its reason', async () => {
+    seed('corporate_accounts', account({}));
+    await corporateService.rejectAccount(ACCOUNT_A, ADMIN, 'Faltan papeles');
+    expect(db.corporate_accounts).toEqual([
+      expect.objectContaining({ id: ACCOUNT_A, status: 'rejected', suspended_reason: 'Faltan papeles' }),
+    ]);
+    expect(db.admin_actions).toEqual([expect.objectContaining({ action: 'reject_corporate', target_id: ACCOUNT_A, reason: 'Faltan papeles' })]);
+  });
+});
