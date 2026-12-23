@@ -16,6 +16,7 @@ import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import {
   camelPaint, mapBasePaint, mapStyleFor, MAP_STYLE_FIRST_LABEL_LAYER_ID, MAP_THEME, type MapThemeName, type MapThemeTokens,
 } from '@tricigo/utils';
+import { useDrawableMapTheme } from '@/hooks/useDynamicOfflineMap';
 import { useThemeStore } from '@/stores/theme.store';
 import { getMapboxGL } from '@/lib/mapbox';
 
@@ -47,7 +48,9 @@ export interface MapStyle {
  */
 export function useMapStyle(): MapStyle {
   // The app's theme, not the phone's: who forces light or dark in Settings expects the map to follow.
-  const theme: MapThemeName = useThemeStore((s) => s.resolvedScheme) === 'dark' ? 'dark' : 'light';
+  const wanted: MapThemeName = useThemeStore((s) => s.resolvedScheme) === 'dark' ? 'dark' : 'light';
+  // Without signal, the theme of the pack that is on the phone: the other one would be a blank map.
+  const { mapTheme: theme, onStyleLoaded } = useDrawableMapTheme(wanted);
   const styleURL = mapStyleFor(theme);
   const [gate, setGate] = useState({ styleURL, ready: false, failed: false, attempt: 0 });
   if (gate.styleURL !== styleURL) setGate({ ...gate, styleURL, ready: false, failed: false });
@@ -60,7 +63,10 @@ export function useMapStyle(): MapStyle {
   }, [ready, styleURL, attempt]);
 
   // Also after the timeout: Mapbox keeps asking, and the style can come late.
-  const onLoaded = useCallback(() => setGate((g) => (g.ready ? g : { ...g, ready: true, failed: false })), []);
+  const onLoaded = useCallback(() => {
+    setGate((g) => (g.ready ? g : { ...g, ready: true, failed: false }));
+    onStyleLoaded();
+  }, [onStyleLoaded]);
   const retry = useCallback(() => setGate((g) => ({ ...g, ready: false, failed: false, attempt: g.attempt + 1 })), []);
 
   return { theme, tokens: MAP_THEME[theme], styleURL, ready, failed: gate.failed, attempt, onLoaded, retry };

@@ -272,6 +272,9 @@ const parts: Record<string, unknown> = {
   PointAnnotation,
   MarkerView,
   StyleURL: {},
+  // Asked while the files of the maps load: no packs here, and nothing to keep out of the log.
+  offlineManager: null,
+  Logger: { setLogCallback: () => undefined },
 };
 for (const kind of ['Symbol', 'Circle', 'Line', 'Fill', 'Background', 'FillExtrusion', 'Raster']) {
   parts[`${kind}Layer`] = layerOf(kind.toLowerCase());
