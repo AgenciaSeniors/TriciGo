@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { asScreenText, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { incidentService, rideService, trustedContactService } from '@tricigo/api';
 import { Alert, Dimensions, Linking } from 'react-native';
@@ -370,7 +371,8 @@ describe('driver arriving and arrived at the pickup', () => {
       expect(14 + cover + 44).toBeLessThanOrEqual(mapH);
       // Over the map it is the cover; under it, the map has no cover.
       expect(cover).toBe(over ? h : 0);
-      expect(over).toBe(h + 58 <= mapH);
+      // TG8-C3-04: and the room under the SOS button (12 + 56 + 8 below the map's top at 16).
+      expect(over).toBe(h + 58 + 60 <= mapH);
     }
     // Closed: nothing covers the map.
     await press(document.querySelector('[role="alert"]') as HTMLElement);
@@ -706,4 +708,41 @@ describe('scrolling the panel', () => {
     expect(getComputedStyle(title).backgroundColor).not.toBe('');
     expect(getComputedStyle(title).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
   }, 15_000);
+});
+
+
+// TG8-C3-04 (cross-review tg8-map-attribution-c3): with a 193 pt banner on a 256 pt map
+// and a 24 pt status bar, "Recentrar" (right 14, 44 pt, 14 over the cover) landed on the
+// SOS button (right 16, 56 pt, 12 under the status bar). The two never meet now.
+describe('"Recentrar" and the SOS button', () => {
+  it.each(['driver_en_route', 'in_progress'] as const)('never overlap with a tall banner (%s)', async (status) => {
+    setSafeAreaInsets({ top: 24 });
+    const realGet = Dimensions.get.bind(Dimensions);
+    const dims = vi.spyOn(Dimensions, 'get').mockImplementation(((what: 'window' | 'screen') =>
+      what === 'window' ? { width: 360, height: 640, scale: 2, fontScale: 2 } : realGet(what)) as never);
+    if (status === 'in_progress') mapbox.toDropoffMin = 1;
+    driver.current = status === 'driver_en_route' ? point(0.1) : point(9.8);
+    useRideStore.getState().setActiveRide(ride(status) as never);
+    useRideStore.getState().setRideWithDriver(withDriver(status) as never);
+    useRideStore.getState().setFlowStep('active');
+    await renderScreen(RideActiveView);
+    const mapEl = () => document.querySelector('[data-testid="ride-map"]')!;
+    await waitFor(() => { if (!document.querySelector('[role="alert"]')) throw new Error('no banner'); }, 3000);
+    const box = document.querySelector('[data-testid="ride-map-box"]')!;
+    const mapTop = 16;
+    await act(async () => { await layoutView(box, { y: mapTop, height: 256 }); });
+    const banner = document.querySelector('[role="alert"]') as HTMLElement;
+    await act(async () => { await layoutView(banner, { y: 0, height: 193 }); });
+    const mapH = Number(mapEl().getAttribute('data-height'));
+    const cover = Number(mapEl().getAttribute('data-bottom-overlay'));
+    // Both on the right edge: SOS x from W-72 to W-16, "Recentrar" from W-58 to W-14.
+    const sos = { top: 24 + 12, bottom: 24 + 12 + 56 };
+    const recenterBottom = mapTop + mapH - 14 - cover;
+    const recenter = { top: recenterBottom - 44, bottom: recenterBottom };
+    expect(recenter.top >= sos.bottom || recenter.bottom <= sos.top).toBe(true);
+    // The strip for the logo stays on the map too.
+    expect(mapH - cover).toBeGreaterThanOrEqual(44);
+    dims.mockRestore();
+    setSafeAreaInsets({ top: 0 });
+  }, 20_000);
 });

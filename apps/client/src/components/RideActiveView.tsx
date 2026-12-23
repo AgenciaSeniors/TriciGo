@@ -62,6 +62,10 @@ import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The recenter button's room over the map's bottom cover: 14 pt margin and 44 pt tall (RideMapView). */
 const RECENTER_FAB_SPACE = 14 + 44;
+/** The floating SOS button: its top under the status bar, its size, and the gap kept under it. */
+const SOS_TOP = 12;
+const SOS_SIZE = 56;
+const SOS_GAP = 8;
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
 const STATUS_TITLE_CHILD_INDEX = 1;
@@ -379,7 +383,13 @@ export function RideActiveView() {
   // TG8-04: over the map the banner must leave the logo's strip and "Recentrar" (14 + 44 pt).
   // Taller (large text on a short phone), it goes in the flow under the map, text whole.
   // Its height is the same in both places (same width), so the choice does not loop.
-  const proximityOverMap = overlayFitsOverMap(mapHeight, proximityBannerH ?? PROXIMITY_BANNER_HEIGHT, RECENTER_FAB_SPACE);
+  // TG8-C3-04: "Recentrar" sits on the map's right edge, under the floating SOS button
+  // (insets.top + 12, 56 pt, in this screen). Over the map the banner also leaves the
+  // room between the SOS button's bottom and the map's top, so the two never touch.
+  // The map's top is measured; until then it is the screen's top padding (16).
+  const [mapTop, setMapTop] = useState<number | null>(null);
+  const sosRoom = Math.max(0, insets.top + SOS_TOP + SOS_SIZE + SOS_GAP - (mapTop ?? 16));
+  const proximityOverMap = overlayFitsOverMap(mapHeight, proximityBannerH ?? PROXIMITY_BANNER_HEIGHT, RECENTER_FAB_SPACE + sosRoom);
   const proximityPlacement = proximityOverMap ? 'overlay' : 'flow';
   const proximityCover = proximityShown && proximityOverMap ? proximityBannerH ?? PROXIMITY_BANNER_HEIGHT : 0;
 
@@ -1116,10 +1126,10 @@ export function RideActiveView() {
         onPress={handleSOS}
         style={{
           position: 'absolute',
-          top: insets.top + 12,
+          top: insets.top + SOS_TOP,
           right: 16,
-          width: 56,
-          height: 56,
+          width: SOS_SIZE,
+          height: SOS_SIZE,
           borderRadius: 28,
           backgroundColor: '#DC2626',
           alignItems: 'center',
@@ -1218,7 +1228,7 @@ export function RideActiveView() {
       />
 
       {/* Live map with route polyline */}
-      <View style={{ position: 'relative' }}>
+      <View testID="ride-map-box" onLayout={(e) => setMapTop(e.nativeEvent.layout.y)} style={{ position: 'relative' }}>
         <RideMapView
           bottomOverlay={proximityCover}
           pickupLocation={activeRide.pickup_location}
